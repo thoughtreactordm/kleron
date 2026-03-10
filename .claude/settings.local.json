@@ -1,0 +1,11 @@
+{
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "notion"
+  ],
+  "permissions": {
+    "allow": [
+      "mcp__notion__notion-fetch"
+    ]
+  }
+}
