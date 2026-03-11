@@ -9,7 +9,17 @@
       "mcp__notion__notion-search",
       "mcp__notion__notion-create-database",
       "mcp__notion__notion-create-pages",
-      "mcp__notion__notion-update-page"
+      "mcp__notion__notion-update-page",
+      "Bash(cd \"C:/Users/Michael/Projects/allurbase\" && npx tsc --noEmit 2>&1 | head -30)",
+      "mcp__nuxt-ui-remote__list-composables",
+      "Bash(npx tsc:*)",
+      "Bash(npx eslint:*)",
+      "Bash(cat C:/Users/Michael/Projects/allurbase/node_modules/jiti/package.json | python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d.get\\('exports', {}\\), indent=2\\)\\)\" 2>/dev/null || node -e \"const d=require\\('./node_modules/jiti/package.json'\\); console.log\\(JSON.stringify\\(d.exports, null, 2\\)\\)\" 2>/dev/null || cat C:/Users/Michael/Projects/allurbase/node_modules/jiti/package.json)",
+      "Bash(grep -rn \"jiti\\\\|picomatch\" C:/Users/Michael/Projects/allurbase/node_modules/tailwindcss/dist/*.mjs 2>/dev/null | grep \"^[^:]*:[0-9]*:import\" | head -10)",
+      "Bash(find . -name \"vite.config.*\" -type f 2>/dev/null | head -20)",
+      "Bash(npm ls:*)",
+      "Bash(ls node_modules/@nuxt/ui/vue-plugin* 2>/dev/null && echo \"---\" && ls node_modules/@nuxt/ui/dist/runtime/plugins/ 2>/dev/null && echo \"---\" && cat node_modules/@nuxt/ui/dist/runtime/plugins/vue-plugin.js 2>/dev/null | head -30)",
+      "Bash(node -e \"console.log\\(require\\('node_modules/semver/package.json'\\).version\\)\")"
     ]
   },
   "enableAllProjectMcpServers": true,

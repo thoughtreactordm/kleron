@@ -41,23 +41,23 @@ agent work to begin.
 
 ## Commits
 
-| Commit | Task | Description |
-|--------|------|-------------|
-| `994af9d` | P0-1 | Pinia store setup |
-| `5171712` | P0-2 | TypeScript data shapes (FileNode, Project, RecentProject) |
-| `92cdff3` | P0-3 | IPC bridge for `dialog:openFolder` |
-| `a1a230d` | P0-4 | IPC bridge for `fs:readDirectory` |
-| `53dc766` | P0-5 | Router refactor + nav guard + Welcome/Settings stubs |
-| `8bad33b` | P0-6 | Welcome screen with Open Folder flow |
-| `2101aa5` | P0-7 | App.vue layout restructure + FileExplorer/TerminalPanel stubs |
-| `0de771a` | P0-8 | FileExplorer and file tree implementation |
-| `9201274` | P0-9 | TerminalPanel scaffold |
-| `5616646` | P0-10 | TopMenu — functional File/Edit/View/Go menus |
-| `2af5e26` | P0-11 | Settings view scaffold |
-| `a093e90` | P0-12 | `window:setTitle` IPC bridge |
-| `c0f44ad` | P0-13 | App layout polish + resizable terminal panel |
-| `401f082` | —    | Tooling: vite optimizeDeps, eslint, path-browserify, VSCode config |
-| `c73e5b3` | —    | Remove Home.vue — superseded by Welcome and Spec views |
+| Commit    | Task  | Description                                                        |
+| --------- | ----- | ------------------------------------------------------------------ |
+| `994af9d` | P0-1  | Pinia store setup                                                  |
+| `5171712` | P0-2  | TypeScript data shapes (FileNode, Project, RecentProject)          |
+| `92cdff3` | P0-3  | IPC bridge for `dialog:openFolder`                                 |
+| `a1a230d` | P0-4  | IPC bridge for `fs:readDirectory`                                  |
+| `53dc766` | P0-5  | Router refactor + nav guard + Welcome/Settings stubs               |
+| `8bad33b` | P0-6  | Welcome screen with Open Folder flow                               |
+| `2101aa5` | P0-7  | App.vue layout restructure + FileExplorer/TerminalPanel stubs      |
+| `0de771a` | P0-8  | FileExplorer and file tree implementation                          |
+| `9201274` | P0-9  | TerminalPanel scaffold                                             |
+| `5616646` | P0-10 | TopMenu — functional File/Edit/View/Go menus                       |
+| `2af5e26` | P0-11 | Settings view scaffold                                             |
+| `a093e90` | P0-12 | `window:setTitle` IPC bridge                                       |
+| `c0f44ad` | P0-13 | App layout polish + resizable terminal panel                       |
+| `401f082` | —     | Tooling: vite optimizeDeps, eslint, path-browserify, VSCode config |
+| `c73e5b3` | —     | Remove Home.vue — superseded by Welcome and Spec views             |
 
 ## Test plan
 
