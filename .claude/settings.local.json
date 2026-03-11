@@ -5,7 +5,11 @@
       "mcp__nuxt-ui-remote__get-documentation-page",
       "mcp__nuxt-ui-remote__list-getting-started-guides",
       "mcp__nuxt-ui-remote__get-component",
-      "Bash(find node_modules/@nuxt/ui/dist -name \"*.mjs\" | xargs grep -l \"NavigationMenu\" | head -5)"
+      "Bash(find node_modules/@nuxt/ui/dist -name \"*.mjs\" | xargs grep -l \"NavigationMenu\" | head -5)",
+      "mcp__notion__notion-search",
+      "mcp__notion__notion-create-database",
+      "mcp__notion__notion-create-pages",
+      "mcp__notion__notion-update-page"
     ]
   },
   "enableAllProjectMcpServers": true,
