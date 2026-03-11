@@ -1,10 +1,36 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import { execFileSync } from 'child_process'
+import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null
+
+// ---------------------------------------------------------------------------
+// PTY Registry — keyed by UUID supplied from the renderer
+// ---------------------------------------------------------------------------
+const ptyRegistry = new Map<string, IPty>()
+
+/**
+ * Resolve the default shell for the current platform.
+ * Windows: prefer pwsh (PowerShell 7+), fall back to powershell.exe (5.1).
+ * Others: bash.
+ */
+function resolveShell(requested?: string): string {
+  if (requested) return requested
+
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('pwsh', ['--version'], { stdio: 'ignore' })
+      return 'pwsh'
+    } catch {
+      return 'powershell.exe'
+    }
+  }
+  return 'bash'
+}
 
 function createWindow(): void {
   mainWindow = new BrowserWindow({
@@ -21,7 +47,7 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
-    mainWindow.show()
+    mainWindow?.show()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
@@ -68,6 +94,67 @@ app.whenReady().then(() => {
     return result.filePaths[0]
   })
 
+  // -----------------------------------------------------------------------
+  // Terminal IPC handlers
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle(
+    'terminal:spawn',
+    (
+      _event,
+      opts: { id: string; shell?: string; cwd?: string; env?: Record<string, string> }
+    ) => {
+      const shell = resolveShell(opts.shell)
+      const cwd = opts.cwd || process.cwd()
+      const env = { ...process.env, ...opts.env } as Record<string, string>
+
+      const term = pty.spawn(shell, [], {
+        name: 'xterm-color',
+        cols: 80,
+        rows: 30,
+        cwd,
+        env
+      })
+
+      ptyRegistry.set(opts.id, term)
+
+      term.onData((data) => {
+        mainWindow?.webContents.send('terminal:data', { id: opts.id, data })
+      })
+
+      term.onExit(({ exitCode }) => {
+        ptyRegistry.delete(opts.id)
+        mainWindow?.webContents.send('terminal:exit', { id: opts.id, exitCode })
+      })
+
+      return opts.id
+    }
+  )
+
+  ipcMain.on('terminal:input', (_event, payload: { id: string; data: string }) => {
+    const term = ptyRegistry.get(payload.id)
+    if (term) term.write(payload.data)
+  })
+
+  ipcMain.on('terminal:resize', (_event, payload: { id: string; cols: number; rows: number }) => {
+    const term = ptyRegistry.get(payload.id)
+    if (term) {
+      try {
+        term.resize(payload.cols, payload.rows)
+      } catch {
+        // Resize can throw if process already exited — safe to ignore
+      }
+    }
+  })
+
+  ipcMain.handle('terminal:kill', (_event, payload: { id: string }) => {
+    const term = ptyRegistry.get(payload.id)
+    if (term) {
+      term.kill()
+      ptyRegistry.delete(payload.id)
+    }
+  })
+
   ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true })
     return entries
@@ -92,6 +179,18 @@ app.whenReady().then(() => {
     // dock icon is clicked and there are no other windows open.
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+})
+
+// Kill all live PTY processes before quitting
+app.on('before-quit', () => {
+  for (const [id, term] of ptyRegistry) {
+    try {
+      term.kill()
+    } catch {
+      // already dead — ignore
+    }
+    ptyRegistry.delete(id)
+  }
 })
 
 // Quit when all windows are closed, except on macOS. There, it's common
