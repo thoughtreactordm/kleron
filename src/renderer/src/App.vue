@@ -21,9 +21,9 @@
       </UDashboardPanel>
 
       <!-- Center+Bottom: main content column -->
-      <UDashboardPanel id="main-content" class="flex flex-col overflow-hidden">
+      <UDashboardPanel id="main-content" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
-        <div class="flex-1 overflow-auto">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
           <RouterView />
         </div>
 

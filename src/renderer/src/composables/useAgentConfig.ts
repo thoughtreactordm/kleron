@@ -12,7 +12,7 @@ const AGENTS: AgentConfig[] = [
   {
     id: 'composer',
     label: 'Composer 1.5',
-    cliCommand: 'cursor',
+    cliCommand: 'agent',
     flagFormat: '--file {path}',
     shell: 'powershell'
   }
