@@ -1,7 +1,10 @@
 <template>
-  <div class="flex h-full overflow-hidden">
-    <!-- Left: Spec editor (~60%) -->
-    <div class="flex-[6] min-w-0 flex flex-col border-r border-default">
+  <div ref="containerRef" class="flex h-full overflow-hidden">
+    <!-- Left: Spec editor (~60% default, min 300px) -->
+    <div
+      class="shrink-0 flex flex-col overflow-hidden"
+      :style="{ width: leftPanelWidth + 'px' }"
+    >
       <UEditor
         v-if="specStore.currentDoc"
         v-slot="{ editor }"
@@ -20,30 +23,75 @@
       </div>
     </div>
 
-    <!-- Right: Timeline (~40%) -->
-    <div class="flex-[4] min-w-[240px] min-h-0">
+    <!-- Drag handle -->
+    <div
+      class="relative w-2 shrink-0 cursor-ew-resize hover:bg-primary/20 active:bg-primary/30 flex items-center justify-center z-10"
+      @mousedown="startResize"
+    >
+      <div class="h-8 w-0.5 rounded-full bg-muted" />
+    </div>
+
+    <!-- Right: Timeline (min 240px) -->
+    <div class="flex-1 min-w-60 min-h-0 overflow-auto">
       <Timeline />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import Timeline from '@renderer/components/Timeline.vue'
 import SpecToolbar from '@renderer/components/SpecToolbar.vue'
 import { useSpecStore } from '@renderer/stores/spec'
 
 const specStore = useSpecStore()
+const containerRef = ref<HTMLElement | null>(null)
 
-// Ensure we have a doc when landing on Spec view with none (enables create-new flow)
-onMounted(() => {
-  if (!specStore.currentDoc) {
-    specStore.newDoc()
-  }
-})
+const MIN_LEFT = 300
+const MIN_RIGHT = 240
+
+const leftPanelWidth = ref(600)
+const isResizing = ref(false)
 
 const editorContent = computed({
   get: () => specStore.currentDoc?.content ?? '',
   set: (value: string) => specStore.updateContent(value)
+})
+
+function startResize(e: MouseEvent): void {
+  e.preventDefault()
+  isResizing.value = true
+  document.body.style.cursor = 'ew-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function onMouseMove(e: MouseEvent): void {
+  if (!isResizing.value || !containerRef.value) return
+  const containerWidth = containerRef.value.offsetWidth
+  const newLeft = leftPanelWidth.value + e.movementX
+  const maxLeft = containerWidth - MIN_RIGHT - 8 // 8px for handle
+  leftPanelWidth.value = Math.max(MIN_LEFT, Math.min(newLeft, maxLeft))
+}
+
+function onMouseUp(): void {
+  isResizing.value = false
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+}
+
+onMounted(() => {
+  if (!specStore.currentDoc) {
+    specStore.newDoc()
+  }
+  if (containerRef.value) {
+    leftPanelWidth.value = Math.round(containerRef.value.offsetWidth * 0.6)
+  }
+  window.addEventListener('mousemove', onMouseMove)
+  window.addEventListener('mouseup', onMouseUp)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onMouseMove)
+  window.removeEventListener('mouseup', onMouseUp)
 })
 </script>
