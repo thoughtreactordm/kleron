@@ -1,3 +1,4 @@
+export * from './chat'
 export * from './fs'
 export * from './project'
 export * from './spec'
