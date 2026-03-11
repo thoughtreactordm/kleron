@@ -15,6 +15,16 @@ const api = {
         children?: unknown
       }>
     >,
+  fs: {
+    readFile: (filePath: string) =>
+      ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
+    writeFile: (filePath: string, content: string) =>
+      ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
+    ensureDir: (dirPath: string) =>
+      ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
+    exists: (filePath: string) =>
+      ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>
+  },
   terminal: {
     spawn: (opts: { id: string; shell?: string; cwd?: string; env?: Record<string, string> }) =>
       ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,

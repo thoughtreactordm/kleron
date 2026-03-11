@@ -15,6 +15,12 @@ declare global {
           children?: unknown
         }>
       >
+      fs: {
+        readFile: (filePath: string) => Promise<string>
+        writeFile: (filePath: string, content: string) => Promise<void>
+        ensureDir: (dirPath: string) => Promise<void>
+        exists: (filePath: string) => Promise<boolean>
+      }
       terminal: {
         spawn: (opts: {
           id: string

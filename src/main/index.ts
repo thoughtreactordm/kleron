@@ -7,6 +7,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null
+let currentProjectPath: string | null = null
 
 // ---------------------------------------------------------------------------
 // PTY Registry — keyed by UUID supplied from the renderer
@@ -30,6 +31,20 @@ function resolveShell(requested?: string): string {
     }
   }
   return 'bash'
+}
+
+/**
+ * Validate that a resolved path is within the current project root.
+ * Throws if no project is open or the path escapes the project directory.
+ */
+function assertWithinProject(filePath: string): string {
+  if (!currentProjectPath) throw new Error('No project is open')
+  const resolved = path.resolve(filePath)
+  const root = path.resolve(currentProjectPath)
+  if (!resolved.startsWith(root + path.sep) && resolved !== root) {
+    throw new Error('Path is outside the project directory')
+  }
+  return resolved
 }
 
 function createWindow(): void {
@@ -91,6 +106,7 @@ app.whenReady().then(() => {
       title: 'Open Project Folder'
     })
     if (result.canceled || result.filePaths.length === 0) return null
+    currentProjectPath = result.filePaths[0]
     return result.filePaths[0]
   })
 
@@ -170,6 +186,34 @@ app.whenReady().then(() => {
         if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
         return a.name.localeCompare(b.name)
       })
+  })
+
+  // -----------------------------------------------------------------------
+  // File IPC handlers (WS-2)
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle('fs:readFile', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    return fs.readFileSync(resolved, 'utf-8')
+  })
+
+  ipcMain.handle(
+    'fs:writeFile',
+    (_event, filePath: string, content: string) => {
+      const resolved = assertWithinProject(filePath)
+      fs.mkdirSync(path.dirname(resolved), { recursive: true })
+      fs.writeFileSync(resolved, content, 'utf-8')
+    }
+  )
+
+  ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
+    const resolved = assertWithinProject(dirPath)
+    fs.mkdirSync(resolved, { recursive: true })
+  })
+
+  ipcMain.handle('fs:exists', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    return fs.existsSync(resolved)
   })
 
   createWindow()
