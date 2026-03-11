@@ -8,11 +8,3 @@ export interface ChatMessage {
   terminalId?: string
   agentLabel?: string
 }
-
-export interface AgentConfig {
-  id: string
-  label: string
-  cliCommand: string
-  flagFormat: string
-  shell: 'powershell' | 'bash'
-}
