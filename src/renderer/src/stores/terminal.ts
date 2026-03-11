@@ -30,7 +30,7 @@ export const useTerminalStore = defineStore('terminal', {
     openTab(opts: { shell?: 'powershell' | 'bash'; cwd: string; agentId?: string }): string {
       const store = this
       if (!exitListenerUnsub) {
-        exitListenerUnsub = window.api.terminal.onExit((payload) => {
+        exitListenerUnsub = window.api.onTerminalExit((payload) => {
           const t = store.tabs.find((x) => x.id === payload.id)
           if (t) {
             t.status = 'exited'
@@ -55,8 +55,8 @@ export const useTerminalStore = defineStore('terminal', {
       this.tabs.push(tab)
       this.activeTabId = id
 
-      window.api.terminal
-        .spawn({
+      window.api
+        .terminalSpawn({
           id,
           // Let main process resolve the actual shell binary (pwsh → powershell.exe fallback)
           shell: shell === 'powershell' ? undefined : shell,
@@ -78,7 +78,7 @@ export const useTerminalStore = defineStore('terminal', {
       const idx = this.tabs.findIndex((t) => t.id === id)
       if (idx === -1) return
 
-      window.api.terminal.kill({ id })
+      window.api.terminalKill({ id })
       this.tabs.splice(idx, 1)
 
       if (this.activeTabId === id) {

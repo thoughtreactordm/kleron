@@ -27,7 +27,7 @@ function fit(): void {
     try {
       fitAddon.fit()
       const { cols, rows } = term
-      window.api.terminal.resize({ id: props.tabId, cols, rows })
+      window.api.terminalResize({ id: props.tabId, cols, rows })
     } catch {
       // fit can throw if container has zero size
     }
@@ -57,10 +57,10 @@ onMounted(() => {
   fit()
 
   term.onData((data) => {
-    window.api.terminal.input({ id: props.tabId, data })
+    window.api.terminalInput({ id: props.tabId, data })
   })
 
-  dataUnsub = window.api.terminal.onData((payload) => {
+  dataUnsub = window.api.onTerminalData((payload) => {
     if (payload.id !== props.tabId || !term) return
     term.write(payload.data)
   })
