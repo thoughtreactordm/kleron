@@ -5,22 +5,14 @@
       <UChatMessages :should-scroll-to-bottom="true" :spacing-offset="16">
         <template v-if="chatStore.messages.length === 0" #default>
           <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
-            <UIcon
-              name="i-lucide-message-square"
-              class="mx-auto mb-3 size-10 text-muted"
-            />
-            <p class="text-sm text-muted">
-              Start a conversation or kick off an agent.
-            </p>
+            <UIcon name="i-lucide-message-square" class="mx-auto mb-3 size-10 text-muted" />
+            <p class="text-sm text-muted">Start a conversation or kick off an agent.</p>
           </div>
         </template>
         <template v-else #default>
           <template v-for="msg in chatStore.messages" :key="msg.id">
             <!-- System: centered muted -->
-            <div
-              v-if="msg.role === 'system'"
-              class="flex justify-center py-2"
-            >
+            <div v-if="msg.role === 'system'" class="flex justify-center py-2">
               <p class="text-sm text-muted">
                 {{ msg.content }}
               </p>
@@ -35,13 +27,7 @@
               variant="soft"
             />
             <!-- Agent: left-aligned with optional agentLabel badge -->
-            <UChatMessage
-              v-else
-              :id="msg.id"
-              role="assistant"
-              side="left"
-              variant="naked"
-            >
+            <UChatMessage v-else :id="msg.id" role="assistant" side="left" variant="naked">
               <template #content>
                 <div class="space-y-1">
                   <UBadge
@@ -102,9 +88,7 @@ const { agents } = useAgentConfig()
 
 const input = ref('')
 
-const agentSelectItems = computed(() =>
-  agents.value.map((a) => ({ label: a.label, value: a.id }))
-)
+const agentSelectItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
 
 function onAgentChange(id: string): void {
   const agent = agents.value.find((a) => a.id === id)
@@ -125,7 +109,9 @@ function onSubmit(): void {
   input.value = ''
 
   nextTick(() => {
-    const scrollEl = document.querySelector('[data-chat-messages-viewport]') ?? document.querySelector('.overflow-y-auto')
+    const scrollEl =
+      document.querySelector('[data-chat-messages-viewport]') ??
+      document.querySelector('.overflow-y-auto')
     scrollEl?.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' })
   })
 }
