@@ -23,12 +23,13 @@ agent work to begin.
   terminal panel (clamped 120–500 px).
 - **File Explorer** — Fully implemented sidebar with recursive lazy-load
   `FileTreeNode`, file-type icons, project path display, and an Insights mode
-  placeholder. `Ctrl+B` toggles the panel.
+  placeholder. `Ctrl+Shift+E` / `Ctrl+B` both toggle the panel.
 - **Terminal panel** — Scaffolded chrome (tab strip, close button); xterm
   integration deferred to Phase 1. `Ctrl+\`` toggles the panel.
 - **Top menu bar** — All menu bar items wired to real actions (File > Open,
   View > toggle explorer/terminal, Settings, etc.). Mode tabs (SPEC / CHAT /
-  CODE) hidden on welcome and settings routes. `Ctrl+,` navigates to Settings.
+  CODE) hidden on welcome and settings routes. `Ctrl+,` toggles Settings.
+  Keyboard shortcut hints (`kbds`) displayed inline in all wired dropdown items.
 - **Settings view** — Two-column layout with five sections (General,
   Appearance, Agents, MCP, Keyboard Shortcuts); section content deferred to
   Phase 1.
@@ -58,6 +59,10 @@ agent work to begin.
 | `c0f44ad` | P0-13 | App layout polish + resizable terminal panel                       |
 | `401f082` | —     | Tooling: vite optimizeDeps, eslint, path-browserify, VSCode config |
 | `c73e5b3` | —     | Remove Home.vue — superseded by Welcome and Spec views             |
+| `61a4ff4` | —     | gitignore: add `*.tsbuildinfo` and `.claude/settings.local.json`   |
+| `2e9ee19` | —     | fix: move explorer shortcuts to App.vue; add Ctrl+Shift+E          |
+| `b7e8e30` | —     | feat: keyboard shortcuts — Ctrl+O, Ctrl+Shift+N, kbds in menus     |
+| `7b69268` | —     | fix: show Ctrl+Shift+E for File Explorer; widen dropdown to w-56   |
 
 ## Test plan
 
@@ -67,11 +72,13 @@ agent work to begin.
       loads the project into the file explorer
 - [ ] File explorer shows the project tree; clicking a directory lazy-loads its
       children; file icons vary by extension
-- [ ] `Ctrl+B` toggles the file explorer sidebar
+- [ ] `Ctrl+Shift+E` and `Ctrl+B` both toggle the file explorer sidebar
 - [ ] `Ctrl+\`` toggles the terminal panel; drag handle resizes it
+- [ ] `Ctrl+O` and `Ctrl+Shift+N` open the native folder picker
 - [ ] Mode tabs (SPEC / CHAT / CODE) appear only when a project is open
-- [ ] `Ctrl+,` and Settings gear icon both navigate to the Settings view;
-      back button/arrow returns to the previous route
+- [ ] `Ctrl+,` toggles the Settings view (navigates there and back); gear
+      icon and back arrow also work
+- [ ] Dropdown menu items show keyboard shortcut badges (kbds) aligned right
 - [ ] Settings sections switch correctly in the sidebar nav
 - [ ] View menu checkmarks reflect explorer/terminal open state
 - [ ] Window title updates to the open project folder name
