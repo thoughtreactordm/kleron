@@ -105,10 +105,10 @@ const menuBar = computed<MenuBarItem[]>(() => [
     label: 'File',
     items: [
       [
-        { label: 'New', onSelect: () => handleNewProject() },
-        { label: 'Open', onSelect: () => handleOpenFolder() }
+        { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
+        { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() }
       ],
-      [{ label: 'Save' }, { label: 'Save As' }]
+      [{ label: 'Save', disabled: true }, { label: 'Save As', disabled: true }]
     ]
   },
   {
@@ -131,16 +131,18 @@ const menuBar = computed<MenuBarItem[]>(() => [
       [
         {
           label: 'File Explorer',
+          kbds: ['ctrl', 'b'],
           icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
           onSelect: () => appStore.toggleFileExplorer()
         },
         {
           label: 'Terminal Panel',
+          kbds: ['ctrl', '`'],
           icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
           onSelect: () => appStore.toggleTerminalPanel()
         }
       ],
-      [{ label: 'Settings', onSelect: () => router.push('/settings') }]
+      [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
     ]
   },
   {
@@ -162,6 +164,6 @@ const modes: NavigationMenuItem[] = [
 ]
 
 defineShortcuts({
-  'ctrl_,': () => router.push('/settings')
+  'ctrl_,': () => (route.path === '/settings' ? router.back() : router.push('/settings'))
 })
 </script>

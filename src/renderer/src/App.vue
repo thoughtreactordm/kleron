@@ -50,12 +50,23 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useDialog } from '@renderer/composables/useDialog'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
 
 const store = useAppStore()
+const router = useRouter()
+const { openFolder } = useDialog()
+
+async function handleOpenFolder(): Promise<void> {
+  const project = await openFolder()
+  if (!project) return
+  store.openProject(project)
+  router.push('/')
+}
 const isResizing = ref(false)
 
 function getProjectFolderName(path: string): string {
@@ -103,6 +114,8 @@ onUnmounted(() => {
 defineShortcuts({
   'ctrl_`': () => store.toggleTerminalPanel(),
   ctrl_b: () => store.toggleFileExplorer(),
-  ctrl_shift_e: () => store.toggleFileExplorer()
+  ctrl_shift_e: () => store.toggleFileExplorer(),
+  ctrl_o: () => handleOpenFolder(),
+  ctrl_shift_n: () => handleOpenFolder()
 })
 </script>
