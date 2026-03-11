@@ -11,6 +11,7 @@
               size="sm"
               :modal="false"
               :content="{ align: 'start' }"
+              :ui="{ content: 'w-56' }"
             >
               <UButton
                 :label="menu.label"
@@ -108,7 +109,10 @@ const menuBar = computed<MenuBarItem[]>(() => [
         { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
         { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() }
       ],
-      [{ label: 'Save', disabled: true }, { label: 'Save As', disabled: true }]
+      [
+        { label: 'Save', disabled: true },
+        { label: 'Save As', disabled: true }
+      ]
     ]
   },
   {
@@ -131,7 +135,7 @@ const menuBar = computed<MenuBarItem[]>(() => [
       [
         {
           label: 'File Explorer',
-          kbds: ['ctrl', 'b'],
+          kbds: ['ctrl', 'shift', 'e'],
           icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
           onSelect: () => appStore.toggleFileExplorer()
         },
