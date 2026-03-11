@@ -4,6 +4,10 @@ out
 .DS_Store
 .eslintcache
 *.log*
+# TypeScript incremental build cache
+*.tsbuildinfo
+# Local Claude Code settings (personal/machine-specific)
+.claude/settings.local.json
 # Auto-generated type declarations
 auto-imports.d.ts
 components.d.ts

@@ -2,12 +2,120 @@
   <UApp>
     <TopMenu />
 
-    <UMain :ui="{ base: 'h-[calc(100vh-var(--ui-header-height))]' }">
-      <RouterView />
-    </UMain>
+    <UDashboardGroup
+      :ui="{
+        base: 'fixed top-[var(--ui-header-height)] inset-x-0 bottom-0 flex overflow-hidden'
+      }"
+      unit="px"
+    >
+      <!-- Left: File Explorer sidebar -->
+      <UDashboardPanel
+        v-if="store.isFileExplorerOpen"
+        id="file-explorer"
+        :default-size="260"
+        :min-size="180"
+        :max-size="480"
+        resizable
+      >
+        <FileExplorer />
+      </UDashboardPanel>
+
+      <!-- Center+Bottom: main content column -->
+      <UDashboardPanel id="main-content" class="flex flex-col overflow-hidden">
+        <!-- Main view -->
+        <div class="flex-1 overflow-auto">
+          <RouterView />
+        </div>
+
+        <!-- Bottom: Terminal panel (vertically resizable) -->
+        <div
+          v-if="store.isTerminalPanelOpen"
+          class="relative shrink-0 flex flex-col"
+          :style="{ height: store.terminalPanelHeight + 'px' }"
+        >
+          <div
+            class="absolute top-0 left-0 right-0 h-2 cursor-ns-resize hover:bg-primary/20 active:bg-primary/30 shrink-0 -translate-y-1/2 z-10 flex items-center justify-center"
+            @mousedown="startTerminalResize"
+          >
+            <div class="w-8 h-0.5 rounded-full bg-muted" />
+          </div>
+          <div class="flex-1 min-h-0 flex flex-col border-t border-default pt-2">
+            <TerminalPanel />
+          </div>
+        </div>
+      </UDashboardPanel>
+    </UDashboardGroup>
   </UApp>
 </template>
 
 <script setup lang="ts">
+import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@renderer/stores/app'
+import { useDialog } from '@renderer/composables/useDialog'
 import TopMenu from './components/TopMenu.vue'
+import FileExplorer from './components/FileExplorer.vue'
+import TerminalPanel from './components/TerminalPanel.vue'
+
+const store = useAppStore()
+const router = useRouter()
+const { openFolder } = useDialog()
+
+async function handleOpenFolder(): Promise<void> {
+  const project = await openFolder()
+  if (!project) return
+  store.openProject(project)
+  router.push('/')
+}
+const isResizing = ref(false)
+
+function getProjectFolderName(path: string): string {
+  const segments = path.split(/[/\\]/).filter(Boolean)
+  return segments.pop() ?? path
+}
+
+watch(
+  () => store.currentProject,
+  (project) => {
+    const title = project ? getProjectFolderName(project.path) : 'allUrBase'
+    window.api.setWindowTitle(title)
+  },
+  { immediate: true }
+)
+
+function startTerminalResize(e: MouseEvent): void {
+  e.preventDefault()
+  isResizing.value = true
+  document.body.style.cursor = 'ns-resize'
+  document.body.style.userSelect = 'none'
+}
+
+function onMouseMove(e: MouseEvent): void {
+  if (!isResizing.value) return
+  store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY)
+}
+
+function onMouseUp(): void {
+  isResizing.value = false
+  document.body.style.cursor = ''
+  document.body.style.userSelect = ''
+}
+
+onMounted(() => {
+  window.addEventListener('mousemove', onMouseMove)
+  window.addEventListener('mouseup', onMouseUp)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('mousemove', onMouseMove)
+  window.removeEventListener('mouseup', onMouseUp)
+})
+
+defineShortcuts({
+  'ctrl_`': () => store.toggleTerminalPanel(),
+  ctrl_b: () => store.toggleFileExplorer(),
+  ctrl_shift_e: () => store.toggleFileExplorer(),
+  ctrl_o: () => handleOpenFolder(),
+  ctrl_shift_n: () => handleOpenFolder()
+})
 </script>
