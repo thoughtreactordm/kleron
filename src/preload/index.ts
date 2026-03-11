@@ -4,10 +4,17 @@ import { electronAPI } from '@electron-toolkit/preload'
 // Custom APIs for renderer
 const api = {
   openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
+  setWindowTitle: (title: string) => ipcRenderer.invoke('window:setTitle', title) as Promise<void>,
   readDirectory: (dirPath: string) =>
     ipcRenderer.invoke('fs:readDirectory', dirPath) as Promise<
-      Array<{ name: string; path: string; type: 'file' | 'directory'; ext?: string; children?: unknown }>
-    >,
+      Array<{
+        name: string
+        path: string
+        type: 'file' | 'directory'
+        ext?: string
+        children?: unknown
+      }>
+    >
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

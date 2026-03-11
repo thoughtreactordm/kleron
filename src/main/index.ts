@@ -4,12 +4,14 @@ import path from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
+let mainWindow: BrowserWindow | null = null
+
 function createWindow(): void {
-  // Create the browser window.
-  const mainWindow = new BrowserWindow({
-    width: 900,
-    height: 670,
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
     show: false,
+    title: 'allUrBase',
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -53,10 +55,14 @@ app.whenReady().then(() => {
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
 
+  ipcMain.handle('window:setTitle', (_event, title: string) => {
+    if (mainWindow) mainWindow.setTitle(title)
+  })
+
   ipcMain.handle('dialog:openFolder', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
-      title: 'Open Project Folder',
+      title: 'Open Project Folder'
     })
     if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
@@ -68,10 +74,10 @@ app.whenReady().then(() => {
       .filter((e) => !e.name.startsWith('.'))
       .map((e) => ({
         name: e.name,
-        path: join(dirPath, e.name),
+        path: path.join(dirPath, e.name),
         type: (e.isDirectory() ? 'directory' : 'file') as 'directory' | 'file',
         ext: e.isFile() ? path.extname(e.name).slice(1) || undefined : undefined,
-        children: undefined,
+        children: undefined
       }))
       .sort((a, b) => {
         if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
