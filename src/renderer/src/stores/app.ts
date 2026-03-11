@@ -6,6 +6,7 @@ export const useAppStore = defineStore('app', {
     currentProject: null as Project | null,
     isFileExplorerOpen: false,
     isTerminalPanelOpen: false,
+    terminalPanelHeight: 280
   }),
   actions: {
     openProject(project: Project) {
@@ -23,5 +24,8 @@ export const useAppStore = defineStore('app', {
     toggleTerminalPanel() {
       this.isTerminalPanelOpen = !this.isTerminalPanelOpen
     },
-  },
+    setTerminalPanelHeight(height: number) {
+      this.terminalPanelHeight = Math.max(120, Math.min(500, height))
+    }
+  }
 })

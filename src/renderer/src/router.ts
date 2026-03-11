@@ -9,8 +9,8 @@ const router = createRouter({
     { path: '/', component: () => import('@renderer/views/Spec.vue') },
     { path: '/chat', component: () => import('@renderer/views/Chat.vue') },
     { path: '/code', component: () => import('@renderer/views/Code.vue') },
-    { path: '/:pathMatch(.*)*', redirect: '/welcome' },
-  ],
+    { path: '/:pathMatch(.*)*', redirect: '/welcome' }
+  ]
 })
 
 const PROJECT_ROUTES = ['/', '/chat', '/code']
@@ -21,6 +21,7 @@ router.beforeEach((to) => {
   if (needsProject && !store.currentProject) {
     return '/welcome'
   }
+  return true
 })
 
 export default router

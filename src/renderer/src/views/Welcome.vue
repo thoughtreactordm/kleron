@@ -25,9 +25,7 @@
 
       <div class="mt-4">
         <p class="mb-2 text-xs font-medium uppercase tracking-widest text-muted">Recent</p>
-        <div class="py-4 text-center text-sm text-muted">
-          No recent projects
-        </div>
+        <div class="py-4 text-center text-sm text-muted">No recent projects</div>
       </div>
     </div>
   </div>
@@ -42,14 +40,14 @@ const router = useRouter()
 const store = useAppStore()
 const { openFolder } = useDialog()
 
-async function handleOpenFolder() {
+async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
   store.openProject(project)
   router.push('/')
 }
 
-async function handleNewProject() {
+async function handleNewProject(): Promise<void> {
   await handleOpenFolder()
 }
 </script>
