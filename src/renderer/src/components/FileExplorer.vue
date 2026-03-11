@@ -79,5 +79,4 @@ function onInsightsClick(): void {
     color: 'neutral'
   })
 }
-
 </script>

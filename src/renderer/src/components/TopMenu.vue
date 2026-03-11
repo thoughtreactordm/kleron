@@ -2,7 +2,7 @@
   <UHeader :ui="{ container: 'mx-0 !px-2 !max-w-none' }" toggle-side="left">
     <template #left>
       <div class="flex items-center gap-2">
-        <span class="font-mono text-lg font-medium">allUrBase</span>
+        <span class="font-mono text-lg font-medium">aUB</span>
         <div class="flex items-center">
           <template v-for="menu in menuBar" :key="menu.label">
             <UDropdownMenu
