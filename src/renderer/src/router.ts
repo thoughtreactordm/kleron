@@ -1,21 +1,26 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAppStore } from '@renderer/stores/app'
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
-    {
-      path: '/',
-      component: () => import('@renderer/views/Spec.vue')
-    },
-    {
-      path: '/chat',
-      component: () => import('@renderer/views/Chat.vue')
-    },
-    {
-      path: '/code',
-      component: () => import('@renderer/views/Code.vue')
-    }
-  ]
+    { path: '/welcome', component: () => import('@renderer/views/Welcome.vue') },
+    { path: '/settings', component: () => import('@renderer/views/Settings.vue') },
+    { path: '/', component: () => import('@renderer/views/Spec.vue') },
+    { path: '/chat', component: () => import('@renderer/views/Chat.vue') },
+    { path: '/code', component: () => import('@renderer/views/Code.vue') },
+    { path: '/:pathMatch(.*)*', redirect: '/welcome' },
+  ],
+})
+
+const PROJECT_ROUTES = ['/', '/chat', '/code']
+
+router.beforeEach((to) => {
+  const store = useAppStore()
+  const needsProject = PROJECT_ROUTES.includes(to.path)
+  if (needsProject && !store.currentProject) {
+    return '/welcome'
+  }
 })
 
 export default router
