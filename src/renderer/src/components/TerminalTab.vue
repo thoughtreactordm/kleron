@@ -76,5 +76,4 @@ onUnmounted(() => {
   term = null
   fitAddon = null
 })
-
 </script>
