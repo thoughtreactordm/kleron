@@ -1,7 +1,11 @@
-import { ref } from 'vue'
+import { ref, type Ref } from 'vue'
 import type { FileNode } from '@renderer/types'
 
-export function useFileSystem() {
+export function useFileSystem(): {
+  readDirectory: (dirPath: string) => Promise<FileNode[]>
+  loading: Ref<boolean>
+  error: Ref<string | null>
+} {
   const loading = ref(false)
   const error = ref<string | null>(null)
 
