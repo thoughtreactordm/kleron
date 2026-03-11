@@ -27,7 +27,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
+import type { Ref } from 'vue'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import type { FileNode } from '@renderer/types'
 
@@ -35,6 +36,16 @@ const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
 const isOpen = ref(false)
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
+
+const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
+
+watch(refreshDir, (dir) => {
+  if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
+    readDirectory(props.node.path).then((children) => {
+      localChildren.value = children
+    })
+  }
+})
 
 const nodeIcon = computed(() => {
   if (props.node.type === 'directory') return 'i-lucide-folder'

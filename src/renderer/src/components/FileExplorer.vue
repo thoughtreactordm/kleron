@@ -38,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import type { FileNode } from '@renderer/types'
@@ -48,6 +48,10 @@ const store = useAppStore()
 const { readDirectory, loading, error } = useFileSystem()
 const toast = useToast()
 const rootNodes = ref<FileNode[]>([])
+
+// Provided to all FileTreeNode descendants so they can refresh when a dir changes
+const refreshDir = ref<string | null>(null)
+provide('refreshDir', refreshDir)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -71,6 +75,22 @@ watch(
   () => loadProject(),
   { immediate: true }
 )
+
+let cleanupFsWatcher: (() => void) | null = null
+
+onMounted(() => {
+  cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
+    refreshDir.value = dir
+    // Reload root nodes when a change occurs directly in the project root
+    if (store.currentProject && dir === store.currentProject.path) {
+      loadProject()
+    }
+  })
+})
+
+onBeforeUnmount(() => {
+  cleanupFsWatcher?.()
+})
 
 function onInsightsClick(): void {
   toast.add({

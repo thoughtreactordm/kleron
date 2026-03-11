@@ -32,6 +32,7 @@ declare global {
       terminalKill: (payload: { id: string }) => Promise<void>
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
+      onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
     }
   }
 }
