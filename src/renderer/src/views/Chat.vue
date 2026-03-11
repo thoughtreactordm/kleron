@@ -92,52 +92,25 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick } from 'vue'
-import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
-import { useTerminalStore } from '@renderer/stores/terminal'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
-import type { AgentConfig, ChatMessage } from '@renderer/types'
+import { useKickoff } from '@renderer/composables/useKickoff'
+import type { ChatMessage } from '@renderer/types'
 
-const appStore = useAppStore()
 const chatStore = useChatStore()
-const terminalStore = useTerminalStore()
 const { agents } = useAgentConfig()
+const { kickoff } = useKickoff()
 
 const input = ref('')
 
 const agentSelectItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
-
-function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
-  if (shell === 'powershell') {
-    return "'" + text.replace(/'/g, "''") + "'"
-  }
-  return "'" + text.replace(/'/g, "'\\''") + "'"
-}
 
 function onAgentChange(id: string): void {
   const agent = agents.value.find((a) => a.id === id)
   if (agent) chatStore.setSelectedAgent(agent)
 }
 
-function kickOffAgent(agent: AgentConfig, prompt: string): string {
-  const cwd = appStore.currentProject?.path ?? ''
-  const tabId = terminalStore.openTab({
-    cwd,
-    shell: agent.shell,
-    agentId: agent.id
-  })
-  appStore.isTerminalPanelOpen = true
-
-  // Claude CLI: claude "prompt" starts interactive session with initial prompt
-  const escaped = escapeForShell(prompt, agent.shell)
-  const command = `${agent.cliCommand} ${escaped}\r`
-  setTimeout(() => {
-    window.api.terminalInput({ id: tabId, data: command })
-  }, 400)
-  return tabId
-}
-
-function onSubmit(): void {
+async function onSubmit(): Promise<void> {
   const text = input.value.trim()
   if (!text) return
 
@@ -151,25 +124,8 @@ function onSubmit(): void {
   input.value = ''
 
   const agent = chatStore.selectedAgent
-  const project = appStore.currentProject
-
-  if (!project) {
-    chatStore.addMessage({
-      id: crypto.randomUUID(),
-      role: 'system',
-      content: 'Open a project folder first to run agents.',
-      timestamp: new Date().toISOString()
-    })
-  } else if (agent) {
-    const tabId = kickOffAgent(agent, text)
-    chatStore.addMessage({
-      id: crypto.randomUUID(),
-      role: 'agent',
-      content: 'Agent running — check the terminal for output.',
-      agentLabel: agent.label,
-      terminalId: tabId,
-      timestamp: new Date().toISOString()
-    })
+  if (agent) {
+    await kickoff({ agent, source: 'chat', prompt: text })
   }
 
   nextTick(() => {

@@ -60,7 +60,7 @@ const kickOffItems = computed<DropdownMenuItem[][]>(() => [
   agents.value.map((agent) => ({
     label: agent.label,
     icon: 'i-lucide-play',
-    onSelect: () => kickoff(agent, specStore.currentDoc ?? null, 'spec')
+    onSelect: () => kickoff({ agent, source: 'spec', specDoc: specStore.currentDoc ?? null })
   }))
 ])
 

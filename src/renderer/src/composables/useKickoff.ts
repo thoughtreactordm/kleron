@@ -1,29 +1,56 @@
 import { useAppStore } from '../stores/app'
+import { useChatStore } from '../stores/chat'
 import { useSpecFiles } from './useSpecFiles'
 import { useTerminalStore } from '../stores/terminal'
 import type { AgentConfig, SpecDoc } from '@renderer/types'
 
 type KickoffSource = 'spec' | 'chat'
 
-function escapePathForShell(path: string, shell: 'powershell' | 'bash'): string {
-  const normalized = path.replace(/\\/g, '/')
+interface KickoffOptions {
+  agent: AgentConfig
+  source?: KickoffSource
+  specDoc?: SpecDoc | null
+  /** Free-form prompt forwarded to the CLI when source is 'chat'. */
+  prompt?: string
+}
+
+function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
   if (shell === 'powershell') {
-    return "'" + normalized.replace(/'/g, "''") + "'"
+    return "'" + text.replace(/'/g, "''") + "'"
   }
-  return "'" + normalized.replace(/'/g, "'\\''") + "'"
+  return "'" + text.replace(/'/g, "'\\''") + "'"
+}
+
+function escapePathForShell(path: string, shell: 'powershell' | 'bash'): string {
+  return escapeForShell(path.replace(/\\/g, '/'), shell)
 }
 
 export function useKickoff() {
   const appStore = useAppStore()
+  const chatStore = useChatStore()
   const terminalStore = useTerminalStore()
   const { saveDoc } = useSpecFiles()
   const toast = useToast()
 
+  async function kickoff(opts: KickoffOptions): Promise<string | null>
+  /** @deprecated Use the options-object overload. */
   async function kickoff(
     agent: AgentConfig,
     specDoc: SpecDoc | null,
-    source: KickoffSource = 'spec'
+    source?: KickoffSource
+  ): Promise<string | null>
+  async function kickoff(
+    agentOrOpts: AgentConfig | KickoffOptions,
+    specDocArg?: SpecDoc | null,
+    sourceArg?: KickoffSource
   ): Promise<string | null> {
+    const isLegacy = 'cliCommand' in agentOrOpts
+    const opts: KickoffOptions = isLegacy
+      ? { agent: agentOrOpts as unknown as AgentConfig, specDoc: specDocArg, source: sourceArg }
+      : (agentOrOpts as KickoffOptions)
+
+    const { agent, specDoc = null, source = 'spec', prompt } = opts
+
     const project = appStore.currentProject
     if (!project) {
       toast.add({
@@ -79,13 +106,32 @@ export function useKickoff() {
     })
     appStore.isTerminalPanelOpen = true
 
-    if (source === 'spec' && specDoc) {
+    let command: string | null = null
+
+    if (source === 'spec' && specDoc?.filepath) {
       const escaped = escapePathForShell(specDoc.filepath, agent.shell)
       const args = agent.flagFormat.replace('{path}', escaped)
-      const command = `${agent.cliCommand} ${args}\r`
+      command = `${agent.cliCommand} ${args}\r`
+    } else if (source === 'chat' && prompt) {
+      const escaped = escapeForShell(prompt, agent.shell)
+      command = `${agent.cliCommand} ${escaped}\r`
+    }
+
+    if (command) {
       setTimeout(() => {
-        window.api.terminalInput({ id: tabId, data: command })
+        window.api.terminalInput({ id: tabId, data: command! })
       }, 400)
+    }
+
+    if (source === 'chat') {
+      chatStore.addMessage({
+        id: crypto.randomUUID(),
+        role: 'agent',
+        content: 'Agent running — check the terminal for output.',
+        agentLabel: agent.label,
+        terminalId: tabId,
+        timestamp: new Date().toISOString()
+      })
     }
 
     return tabId
