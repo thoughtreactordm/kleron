@@ -13,6 +13,9 @@ export default defineConfig({
         '@renderer': resolve('src/renderer/src')
       }
     },
+    optimizeDeps: {
+      include: ['jiti', 'tinyglobby', '@nuxt/kit', 'semver']
+    },
     plugins: [
       vue(),
       ui({
