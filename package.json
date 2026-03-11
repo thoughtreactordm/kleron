@@ -24,6 +24,9 @@
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
+    "@fontsource-variable/noto-sans": "^5.2.10",
+    "@fontsource/space-mono": "^5.2.9",
+    "@iconify-json/lucide": "^1.2.96",
     "@nuxt/ui": "^4.5.1",
     "tailwindcss": "^4.2.1",
     "vue-router": "^4.6.4"

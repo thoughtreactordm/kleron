@@ -18,8 +18,13 @@ export default defineConfig({
       ui({
         ui: {
           colors: {
-            primary: 'teal',
+            primary: 'emerald',
             neutral: 'mist'
+          },
+          header: {
+            slots: {
+              title: 'text-md font-bold font-mono'
+            }
           }
         }
       })

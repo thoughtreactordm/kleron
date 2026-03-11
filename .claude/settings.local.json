@@ -1,11 +1,15 @@
 {
+  "permissions": {
+    "allow": [
+      "mcp__notion__notion-fetch",
+      "mcp__nuxt-ui-remote__get-documentation-page",
+      "mcp__nuxt-ui-remote__list-getting-started-guides",
+      "mcp__nuxt-ui-remote__get-component",
+      "Bash(find node_modules/@nuxt/ui/dist -name \"*.mjs\" | xargs grep -l \"NavigationMenu\" | head -5)"
+    ]
+  },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "notion"
-  ],
-  "permissions": {
-    "allow": [
-      "mcp__notion__notion-fetch"
-    ]
-  }
+  ]
 }

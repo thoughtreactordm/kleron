@@ -1,2 +1,23 @@
+@import '@fontsource-variable/noto-sans';
+@import '@fontsource-variable/noto-sans/wght-italic.css';
+@import '@fontsource/space-mono/400.css';
+@import '@fontsource/space-mono/700.css';
+@import '@fontsource/space-mono/400-italic.css';
+@import '@fontsource/space-mono/700-italic.css';
+
 @import 'tailwindcss';
 @import '@nuxt/ui';
+
+:root {
+  --ui-header-height: 2.2rem;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+.font-mono {
+  font-family: 'Space Mono', monospace;
+}
