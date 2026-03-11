@@ -1,9 +1,5 @@
 import { defineStore } from 'pinia'
-
-interface Project {
-  path: string
-  name: string
-}
+import type { Project } from '../types'
 
 export const useAppStore = defineStore('app', {
   state: () => ({
