@@ -5,6 +5,9 @@ declare global {
     electron: ElectronAPI
     api: {
       openFolder: () => Promise<string | null>
+      readDirectory: (path: string) => Promise<
+        Array<{ name: string; path: string; type: 'file' | 'directory'; ext?: string; children?: unknown }>
+      >
     }
   }
 }
