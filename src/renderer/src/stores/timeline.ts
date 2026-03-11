@@ -1,16 +1,14 @@
 import { defineStore } from 'pinia'
-import type { TimelineEvent, TimelineEventType, TimelineFilter, TimelineSortOrder } from '../types/timeline'
+import type {
+  TimelineEvent,
+  TimelineEventType,
+  TimelineFilter,
+  TimelineSortOrder
+} from '../types/timeline'
 
-const RUNNING_TYPES: TimelineEventType[] = [
-  'agent:started',
-  'agent:output',
-  'terminal:opened'
-]
+const RUNNING_TYPES: TimelineEventType[] = ['agent:started', 'agent:output', 'terminal:opened']
 
-const COMPLETE_TYPES: TimelineEventType[] = [
-  'agent:complete',
-  'terminal:closed'
-]
+const COMPLETE_TYPES: TimelineEventType[] = ['agent:complete', 'terminal:closed']
 
 const ERROR_TYPES: TimelineEventType[] = ['agent:error']
 

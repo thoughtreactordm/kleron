@@ -50,7 +50,8 @@ export const useTerminalStore = defineStore('terminal', {
               timeline.addEvent({
                 type: 'terminal:closed',
                 terminalId: t.id,
-                message: exitCode === 0 ? 'Terminal closed' : `Terminal exited with code ${exitCode}`
+                message:
+                  exitCode === 0 ? 'Terminal closed' : `Terminal exited with code ${exitCode}`
               })
             }
           }
