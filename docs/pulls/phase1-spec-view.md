@@ -31,8 +31,8 @@ Completes the Spec → Code workflow foundation. Users can author specs in the I
 
 ## Changes
 
-| File | Change |
-|---|---|
-| `src/renderer/src/composables/useEditorMenuItems.ts` | New composable: suggestion + emoji items |
-| `src/renderer/src/views/Spec.vue` | UEditorDragHandle, UEditorSuggestionMenu, UEditorEmojiMenu, useEditorMenuItems |
-| `docs/specs/test-spec.md` | Sample spec for testing |
+| File                                                 | Change                                                                         |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `src/renderer/src/composables/useEditorMenuItems.ts` | New composable: suggestion + emoji items                                       |
+| `src/renderer/src/views/Spec.vue`                    | UEditorDragHandle, UEditorSuggestionMenu, UEditorEmojiMenu, useEditorMenuItems |
+| `docs/specs/test-spec.md`                            | Sample spec for testing                                                        |
