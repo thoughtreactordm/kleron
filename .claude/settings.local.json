@@ -19,7 +19,9 @@
       "Bash(find . -name \"vite.config.*\" -type f 2>/dev/null | head -20)",
       "Bash(npm ls:*)",
       "Bash(ls node_modules/@nuxt/ui/vue-plugin* 2>/dev/null && echo \"---\" && ls node_modules/@nuxt/ui/dist/runtime/plugins/ 2>/dev/null && echo \"---\" && cat node_modules/@nuxt/ui/dist/runtime/plugins/vue-plugin.js 2>/dev/null | head -30)",
-      "Bash(node -e \"console.log\\(require\\('node_modules/semver/package.json'\\).version\\)\")"
+      "Bash(node -e \"console.log\\(require\\('node_modules/semver/package.json'\\).version\\)\")",
+      "Bash(git add:*)",
+      "Bash(git push:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
