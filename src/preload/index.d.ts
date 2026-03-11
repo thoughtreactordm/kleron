@@ -15,6 +15,23 @@ declare global {
           children?: unknown
         }>
       >
+      // File IPC (WS-2)
+      fsReadFile: (filePath: string) => Promise<string>
+      fsWriteFile: (filePath: string, content: string) => Promise<void>
+      fsEnsureDir: (dirPath: string) => Promise<void>
+      fsExists: (filePath: string) => Promise<boolean>
+      // Terminal IPC (WS-1)
+      terminalSpawn: (opts: {
+        id: string
+        shell?: string
+        cwd?: string
+        env?: Record<string, string>
+      }) => Promise<string>
+      terminalInput: (payload: { id: string; data: string }) => void
+      terminalResize: (payload: { id: string; cols: number; rows: number }) => void
+      terminalKill: (payload: { id: string }) => Promise<void>
+      onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
+      onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
     }
   }
 }
