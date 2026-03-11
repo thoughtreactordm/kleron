@@ -101,6 +101,8 @@ onUnmounted(() => {
 })
 
 defineShortcuts({
-  'ctrl_`': () => store.toggleTerminalPanel()
+  'ctrl_`': () => store.toggleTerminalPanel(),
+  ctrl_b: () => store.toggleFileExplorer(),
+  ctrl_shift_e: () => store.toggleFileExplorer()
 })
 </script>

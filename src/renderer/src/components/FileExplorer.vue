@@ -80,7 +80,4 @@ function onInsightsClick(): void {
   })
 }
 
-defineShortcuts({
-  ctrl_b: () => store.toggleFileExplorer()
-})
 </script>
