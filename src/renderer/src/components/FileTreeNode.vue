@@ -2,6 +2,7 @@
   <div>
     <button
       class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
+      :class="{ 'bg-elevated text-primary': isActive }"
       :style="{ paddingLeft: `${8 + depth * 12}px` }"
       @click="handleClick"
     >
@@ -27,7 +28,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
+import type { Ref } from 'vue'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import type { FileNode } from '@renderer/types'
 
@@ -35,6 +37,22 @@ const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
 const isOpen = ref(false)
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
+
+const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
+const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
+const onFileClick = inject<(node: FileNode) => void>('onFileClick', () => {})
+
+const isActive = computed(
+  () => props.node.type === 'file' && props.node.path === activeFilePath.value
+)
+
+watch(refreshDir, (dir) => {
+  if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
+    readDirectory(props.node.path).then((children) => {
+      localChildren.value = children
+    })
+  }
+})
 
 const nodeIcon = computed(() => {
   if (props.node.type === 'directory') return 'i-lucide-folder'
@@ -47,7 +65,10 @@ const nodeIcon = computed(() => {
 })
 
 async function handleClick(): Promise<void> {
-  if (props.node.type === 'file') return
+  if (props.node.type === 'file') {
+    onFileClick(props.node)
+    return
+  }
   if (!isOpen.value && localChildren.value === undefined) {
     localChildren.value = await readDirectory(props.node.path)
   }

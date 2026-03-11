@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab } from '../types/terminal'
+import { useTimelineStore } from './timeline'
 
 const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
 
@@ -35,6 +36,24 @@ export const useTerminalStore = defineStore('terminal', {
           if (t) {
             t.status = 'exited'
             t.exitCode = payload.exitCode
+            const timeline = useTimelineStore()
+            const isAgent = !!t.agentId
+            const exitCode = payload.exitCode ?? -1
+            if (isAgent) {
+              timeline.addEvent({
+                type: exitCode === 0 ? 'agent:complete' : 'agent:error',
+                terminalId: t.id,
+                agentLabel: t.agentId,
+                message: exitCode === 0 ? 'Agent finished' : `Agent exited with code ${exitCode}`
+              })
+            } else {
+              timeline.addEvent({
+                type: 'terminal:closed',
+                terminalId: t.id,
+                message:
+                  exitCode === 0 ? 'Terminal closed' : `Terminal exited with code ${exitCode}`
+              })
+            }
           }
         })
       }
@@ -54,6 +73,22 @@ export const useTerminalStore = defineStore('terminal', {
 
       this.tabs.push(tab)
       this.activeTabId = id
+
+      const timeline = useTimelineStore()
+      if (opts.agentId) {
+        timeline.addEvent({
+          type: 'agent:started',
+          terminalId: id,
+          agentLabel: opts.agentId,
+          message: `Started ${opts.agentId}`
+        })
+      } else {
+        timeline.addEvent({
+          type: 'terminal:opened',
+          terminalId: id,
+          message: `${title} opened`
+        })
+      }
 
       window.api
         .terminalSpawn({

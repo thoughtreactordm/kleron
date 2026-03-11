@@ -8,6 +8,7 @@ import icon from '../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null
 let currentProjectPath: string | null = null
+let fsWatcher: fs.FSWatcher | null = null
 
 // ---------------------------------------------------------------------------
 // PTY Registry — keyed by UUID supplied from the renderer
@@ -107,6 +108,27 @@ app.whenReady().then(() => {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     currentProjectPath = result.filePaths[0]
+
+    // Start file watcher for the opened project
+    if (fsWatcher) {
+      fsWatcher.close()
+      fsWatcher = null
+    }
+    const pendingDirs = new Set<string>()
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null
+    fsWatcher = fs.watch(currentProjectPath, { recursive: true }, (_eventType, filename) => {
+      if (!filename || !mainWindow) return
+      pendingDirs.add(path.dirname(path.join(currentProjectPath!, filename)))
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        for (const dir of pendingDirs) {
+          mainWindow?.webContents.send('fs:changed', { dir })
+        }
+        pendingDirs.clear()
+        debounceTimer = null
+      }, 150)
+    })
+
     return result.filePaths[0]
   })
 
@@ -216,6 +238,17 @@ app.whenReady().then(() => {
     return fs.existsSync(resolved)
   })
 
+  // -----------------------------------------------------------------------
+  // File watcher IPC (fs:watch / fs:changed)
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle('fs:unwatch', () => {
+    if (fsWatcher) {
+      fsWatcher.close()
+      fsWatcher = null
+    }
+  })
+
   createWindow()
 
   app.on('activate', function () {
@@ -225,8 +258,10 @@ app.whenReady().then(() => {
   })
 })
 
-// Kill all live PTY processes before quitting
+// Kill all live PTY processes and file watcher before quitting
 app.on('before-quit', () => {
+  fsWatcher?.close()
+  fsWatcher = null
   for (const [id, term] of ptyRegistry) {
     try {
       term.kill()

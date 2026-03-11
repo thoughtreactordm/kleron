@@ -56,6 +56,15 @@ const api = {
     return () => {
       ipcRenderer.removeListener('terminal:exit', handler)
     }
+  },
+
+  // File watcher (fs:changed push)
+  onFsChanged: (callback: (payload: { dir: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { dir: string }) => callback(payload)
+    ipcRenderer.on('fs:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('fs:changed', handler)
+    }
   }
 }
 

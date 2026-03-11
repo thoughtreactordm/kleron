@@ -1,3 +1,5 @@
 export * from './fs'
 export * from './project'
+export * from './spec'
 export * from './terminal'
+export * from './timeline'

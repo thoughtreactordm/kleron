@@ -53,6 +53,7 @@ import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
+import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
@@ -104,11 +105,13 @@ function onMouseUp(): void {
 onMounted(() => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
+  initStdoutParser()
 })
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
+  destroyStdoutParser()
 })
 
 defineShortcuts({
