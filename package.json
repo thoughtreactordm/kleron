@@ -28,6 +28,7 @@
     "@fontsource/space-mono": "^5.2.9",
     "@iconify-json/lucide": "^1.2.96",
     "@nuxt/ui": "^4.5.1",
+    "pinia": "^3.0.4",
     "tailwindcss": "^4.2.1",
     "vue-router": "^4.6.4"
   },
