@@ -1,19 +1,20 @@
 <template>
   <div ref="containerRef" class="flex h-full overflow-hidden">
     <!-- Left: Spec editor (~60% default, min 300px) -->
-    <div
-      class="shrink-0 flex flex-col overflow-hidden"
-      :style="{ width: leftPanelWidth + 'px' }"
-    >
+    <div class="shrink-0 flex flex-col overflow-hidden" :style="{ width: leftPanelWidth + 'px' }">
       <UEditor
         v-if="specStore.currentDoc"
         v-slot="{ editor }"
         v-model="editorContent"
         content-type="markdown"
-        placeholder="Write your spec..."
+        placeholder="Write your spec... (type / for commands, : for emoji)"
         class="flex-1 min-h-0 flex flex-col"
+        :ui="{ content: 'overflow-y-auto' }"
       >
         <SpecToolbar :editor="editor" />
+        <UEditorDragHandle :editor="editor" />
+        <UEditorSuggestionMenu :editor="editor" :items="suggestionItems" />
+        <UEditorEmojiMenu :editor="editor" :items="emojiItems" />
       </UEditor>
       <div v-else class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
@@ -43,8 +44,10 @@ import { ref, computed, onMounted, onUnmounted } from 'vue'
 import Timeline from '@renderer/components/Timeline.vue'
 import SpecToolbar from '@renderer/components/SpecToolbar.vue'
 import { useSpecStore } from '@renderer/stores/spec'
+import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 
 const specStore = useSpecStore()
+const { suggestionItems, emojiItems } = useEditorMenuItems()
 const containerRef = ref<HTMLElement | null>(null)
 
 const MIN_LEFT = 300
