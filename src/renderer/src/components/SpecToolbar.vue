@@ -16,23 +16,35 @@
       :disabled="!specStore.currentDoc?.isDirty"
       @click="handleSave"
     />
-    <UButton
-      icon="i-lucide-play"
-      label="Kick Off"
-      trailing-icon="i-lucide-chevron-down"
+    <UDropdownMenu
+      :items="kickOffItems"
       size="sm"
-      variant="soft"
-      color="neutral"
-      title="Kick off agent (wired in WS-6)"
-    />
+      :modal="false"
+      :content="{ align: 'end' }"
+      :ui="{ content: 'w-48' }"
+    >
+      <UButton
+        icon="i-lucide-play"
+        label="Kick Off"
+        trailing-icon="i-lucide-chevron-down"
+        size="sm"
+        variant="soft"
+        color="neutral"
+        :disabled="!specStore.currentDoc"
+        title="Kick off agent with current spec"
+      />
+    </UDropdownMenu>
   </div>
 </template>
 
 <script setup lang="ts">
 import type { Editor } from '@tiptap/vue-3'
-import type { EditorToolbarItem } from '@nuxt/ui'
+import type { DropdownMenuItem, EditorToolbarItem } from '@nuxt/ui'
+import { computed } from 'vue'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
+import { useKickoff } from '@renderer/composables/useKickoff'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 
 defineProps<{
   editor: Editor | undefined
@@ -40,7 +52,17 @@ defineProps<{
 
 const specStore = useSpecStore()
 const { saveDoc } = useSpecFiles()
+const { kickoff } = useKickoff()
+const { agents } = useAgentConfig()
 const toast = useToast()
+
+const kickOffItems = computed<DropdownMenuItem[][]>(() => [
+  agents.value.map((agent) => ({
+    label: agent.label,
+    icon: 'i-lucide-play',
+    onSelect: () => kickoff(agent, specStore.currentDoc ?? null, 'spec')
+  }))
+])
 
 const formattingItems: EditorToolbarItem[] = [
   { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold' },
