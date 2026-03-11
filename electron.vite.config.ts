@@ -4,7 +4,13 @@ import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 
 export default defineConfig({
-  main: {},
+  main: {
+    build: {
+      rollupOptions: {
+        external: ['node-pty']
+      }
+    }
+  },
   preload: {},
   renderer: {
     root: resolve('src/renderer'),
