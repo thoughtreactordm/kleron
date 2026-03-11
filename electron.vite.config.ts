@@ -20,7 +20,17 @@ export default defineConfig({
       }
     },
     optimizeDeps: {
-      include: ['jiti', 'tinyglobby', '@nuxt/kit', 'semver']
+      include: [
+        'jiti',
+        'tinyglobby',
+        '@nuxt/kit',
+        'semver',
+        '@nuxt/ui > prosemirror-state',
+        '@nuxt/ui > prosemirror-transform',
+        '@nuxt/ui > prosemirror-model',
+        '@nuxt/ui > prosemirror-view',
+        '@nuxt/ui > prosemirror-gapcursor'
+      ]
     },
     plugins: [
       vue(),
