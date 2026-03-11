@@ -12,10 +12,7 @@
       >
         <SpecToolbar :editor="editor" />
       </UEditor>
-      <div
-        v-else
-        class="flex-1 flex items-center justify-center text-muted"
-      >
+      <div v-else class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
           <UIcon name="i-lucide-file-text" class="mx-auto mb-3 size-10 text-neutral-600" />
           <p class="text-sm">Open a spec from the file explorer or create a new one</p>
