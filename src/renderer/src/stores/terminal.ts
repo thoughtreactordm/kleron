@@ -126,6 +126,16 @@ export const useTerminalStore = defineStore('terminal', {
       if (this.tabs.some((t) => t.id === id)) {
         this.activeTabId = id
       }
+    },
+
+    killAll(): void {
+      for (const tab of this.tabs) {
+        if (tab.status === 'running') {
+          window.api.terminalKill({ id: tab.id })
+        }
+      }
+      this.tabs = []
+      this.activeTabId = null
     }
   }
 })

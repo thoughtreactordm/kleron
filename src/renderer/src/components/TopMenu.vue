@@ -34,7 +34,7 @@
       </div>
     </template>
 
-    <template v-if="showModes" #default>
+    <template v-if="route.path !== '/settings'" #default>
       <UNavigationMenu :items="modes" size="sm" variant="link" />
     </template>
     <template #right>
@@ -65,7 +65,7 @@
       </section>
     </template>
 
-    <template v-if="showModes" #body>
+    <template v-if="route.path !== '/settings'" #body>
       <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
     </template>
   </UHeader>
@@ -94,7 +94,10 @@ async function handleNewProject(): Promise<void> {
   await handleOpenFolder()
 }
 
-const showModes = computed(() => route.path !== '/welcome' && route.path !== '/settings')
+function handleCloseProject(): void {
+  appStore.closeProject()
+  router.push('/welcome')
+}
 
 interface MenuBarItem {
   label: string
@@ -112,6 +115,13 @@ const menuBar = computed<MenuBarItem[]>(() => [
       [
         { label: 'Save', disabled: true },
         { label: 'Save As', disabled: true }
+      ],
+      [
+        {
+          label: 'Close Project',
+          disabled: !appStore.currentProject,
+          onSelect: () => handleCloseProject()
+        }
       ]
     ]
   },
@@ -161,11 +171,14 @@ const menuBar = computed<MenuBarItem[]>(() => [
   }
 ])
 
-const modes: NavigationMenuItem[] = [
-  { label: 'SPEC', to: '/', icon: 'i-lucide-file-text' },
-  { label: 'CHAT', to: '/chat', icon: 'i-lucide-message-square' },
-  { label: 'CODE', to: '/code', icon: 'i-lucide-code-2' }
-]
+const modes = computed<NavigationMenuItem[]>(() => {
+  const hasProject = !!appStore.currentProject
+  return [
+    { label: 'SPEC', to: hasProject ? '/' : undefined, icon: 'i-lucide-file-text', disabled: !hasProject },
+    { label: 'CHAT', to: hasProject ? '/chat' : undefined, icon: 'i-lucide-message-square', disabled: !hasProject },
+    { label: 'CODE', to: hasProject ? '/code' : undefined, icon: 'i-lucide-code-2', disabled: !hasProject }
+  ]
+})
 
 defineShortcuts({
   'ctrl_,': () => (route.path === '/settings' ? router.back() : router.push('/settings'))

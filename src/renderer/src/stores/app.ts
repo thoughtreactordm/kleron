@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { Project } from '../types'
+import { useTerminalStore } from './terminal'
 
 export const useAppStore = defineStore('app', {
   state: () => ({
@@ -14,6 +15,7 @@ export const useAppStore = defineStore('app', {
       this.isFileExplorerOpen = true
     },
     closeProject() {
+      useTerminalStore().killAll()
       this.currentProject = null
       this.isFileExplorerOpen = false
       this.isTerminalPanelOpen = false
