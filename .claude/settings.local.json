@@ -26,7 +26,11 @@
       "Bash(git commit:*)",
       "mcp__notion__notion-create-view",
       "mcp__nuxt-ui-remote__get-example",
-      "mcp__nuxt-ui-remote__list-examples"
+      "mcp__nuxt-ui-remote__list-examples",
+      "Bash(npm search:*)",
+      "Bash(cd C:/Users/Michael/Projects/allurbase && npm run typecheck:web 2>&1 | tail -20)",
+      "Bash(cd C:/Users/Michael/Projects/allurbase && npm run typecheck:web 2>&1 | grep \"MonacoTest\\\\|monaco.ts\")",
+      "Bash(cd C:/Users/Michael/Projects/allurbase && npx electron-vite build --outDir out-test 2>&1 | tail -15)"
     ]
   },
   "enableAllProjectMcpServers": true,

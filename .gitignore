@@ -1,6 +1,9 @@
 node_modules
 dist
 out
+out-*
+src/renderer/out
+src/renderer/out-*
 .DS_Store
 .eslintcache
 *.log*
