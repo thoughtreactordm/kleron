@@ -24,7 +24,9 @@
       "Bash(git push:*)",
       "Bash(npx vue-tsc:*)",
       "Bash(git commit:*)",
-      "mcp__notion__notion-create-view"
+      "mcp__notion__notion-create-view",
+      "mcp__nuxt-ui-remote__get-example",
+      "mcp__nuxt-ui-remote__list-examples"
     ]
   },
   "enableAllProjectMcpServers": true,
