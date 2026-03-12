@@ -55,19 +55,21 @@
 
 <script setup lang="ts">
 import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
+import { useCodeStore } from '@renderer/stores/code'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import type { FileNode } from '@renderer/types'
 import FileTreeNode from './FileTreeNode.vue'
 
 const store = useAppStore()
 const specStore = useSpecStore()
-const router = useRouter()
+const codeStore = useCodeStore()
 const { readDirectory, loading, error } = useFileSystem()
-const { saveDoc, openDoc } = useSpecFiles()
+const { saveDoc } = useSpecFiles()
+const { openFile } = useFileOpen()
 const toast = useToast()
 const rootNodes = ref<FileNode[]>([])
 
@@ -75,17 +77,18 @@ const rootNodes = ref<FileNode[]>([])
 const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
-// Active file path provided so FileTreeNode can highlight the open doc
-const activeFilePath = computed(() => specStore.currentDoc?.filepath ?? null)
+// Active file path provided so FileTreeNode can highlight the open doc or code tab
+const activeFilePath = computed(
+  () => specStore.currentDoc?.filepath ?? codeStore.activeTab?.filepath ?? null
+)
 provide('activeFilePath', activeFilePath)
 
 // Dirty-check modal state
 const pendingPath = ref<string | null>(null)
 const dirtyModalOpen = ref(false)
 
-async function doOpenDoc(filepath: string): Promise<void> {
-  await openDoc(filepath)
-  router.push('/')
+async function doOpenFile(filepath: string): Promise<void> {
+  await openFile(filepath)
 }
 
 async function openMdFile(filepath: string): Promise<void> {
@@ -94,7 +97,7 @@ async function openMdFile(filepath: string): Promise<void> {
     dirtyModalOpen.value = true
     return
   }
-  await doOpenDoc(filepath)
+  await doOpenFile(filepath)
 }
 
 async function onDirtySave(): Promise<void> {
@@ -107,14 +110,14 @@ async function onDirtySave(): Promise<void> {
   const path = pendingPath.value!
   dirtyModalOpen.value = false
   pendingPath.value = null
-  await doOpenDoc(path)
+  await doOpenFile(path)
 }
 
 async function onDirtyDiscard(): Promise<void> {
   const path = pendingPath.value!
   dirtyModalOpen.value = false
   pendingPath.value = null
-  await doOpenDoc(path)
+  await doOpenFile(path)
 }
 
 function onDirtyCancel(): void {
@@ -126,6 +129,8 @@ function onDirtyCancel(): void {
 function onFileClick(node: FileNode): void {
   if (node.ext === 'md') {
     openMdFile(node.path)
+  } else {
+    doOpenFile(node.path)
   }
 }
 provide('onFileClick', onFileClick)
