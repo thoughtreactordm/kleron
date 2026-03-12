@@ -174,9 +174,24 @@ const menuBar = computed<MenuBarItem[]>(() => [
 const modes = computed<NavigationMenuItem[]>(() => {
   const hasProject = !!appStore.currentProject
   return [
-    { label: 'SPEC', to: hasProject ? '/' : undefined, icon: 'i-lucide-file-text', disabled: !hasProject },
-    { label: 'CHAT', to: hasProject ? '/chat' : undefined, icon: 'i-lucide-message-square', disabled: !hasProject },
-    { label: 'CODE', to: hasProject ? '/code' : undefined, icon: 'i-lucide-code-2', disabled: !hasProject }
+    {
+      label: 'SPEC',
+      to: hasProject ? '/' : undefined,
+      icon: 'i-lucide-file-text',
+      disabled: !hasProject
+    },
+    {
+      label: 'CHAT',
+      to: hasProject ? '/chat' : undefined,
+      icon: 'i-lucide-message-square',
+      disabled: !hasProject
+    },
+    {
+      label: 'CODE',
+      to: hasProject ? '/code' : undefined,
+      icon: 'i-lucide-code-2',
+      disabled: !hasProject
+    }
   ]
 })
 
