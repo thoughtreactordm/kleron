@@ -23,7 +23,8 @@
       "Bash(git add:*)",
       "Bash(git push:*)",
       "Bash(npx vue-tsc:*)",
-      "Bash(git commit:*)"
+      "Bash(git commit:*)",
+      "mcp__notion__notion-create-view"
     ]
   },
   "enableAllProjectMcpServers": true,
