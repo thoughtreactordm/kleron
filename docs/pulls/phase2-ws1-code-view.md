@@ -17,17 +17,17 @@ Implement Code View with Monaco-based editors per Phase 2 orchestration. Replace
 
 ## Changes
 
-| File | Change |
-| ---- | ------ |
-| `src/renderer/src/types/code.ts` | New: `CodeTab` interface (id, filepath, title, language, content, savedContent, isDirty) |
-| `src/renderer/src/utils/languageFromExt.ts` | New: Maps file extensions to Monaco language IDs |
-| `src/renderer/src/stores/code.ts` | New: Pinia store for tabs, activeTabId, openFile, closeTab, markDirty, markSaved |
-| `src/renderer/src/composables/useFileOpen.ts` | New: Central routing — .md → Spec, else → Code view with new tab |
-| `src/renderer/src/components/code/CodeTab.vue` | New: Monaco editor tab, Ctrl+S save |
-| `src/renderer/src/views/CodeView.vue` | New: Tab strip, empty state, close-confirm modal |
-| `src/renderer/src/components/FileExplorer.vue` | Wire double-click to useFileOpen, provide activeFilePath from codeStore |
-| `src/renderer/src/router.ts` | /code route → CodeView.vue |
-| `src/renderer/src/views/Code.vue` | Removed (placeholder) |
+| File                                           | Change                                                                                   |
+| ---------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `src/renderer/src/types/code.ts`               | New: `CodeTab` interface (id, filepath, title, language, content, savedContent, isDirty) |
+| `src/renderer/src/utils/languageFromExt.ts`    | New: Maps file extensions to Monaco language IDs                                         |
+| `src/renderer/src/stores/code.ts`              | New: Pinia store for tabs, activeTabId, openFile, closeTab, markDirty, markSaved         |
+| `src/renderer/src/composables/useFileOpen.ts`  | New: Central routing — .md → Spec, else → Code view with new tab                         |
+| `src/renderer/src/components/code/CodeTab.vue` | New: Monaco editor tab, Ctrl+S save                                                      |
+| `src/renderer/src/views/CodeView.vue`          | New: Tab strip, empty state, close-confirm modal                                         |
+| `src/renderer/src/components/FileExplorer.vue` | Wire double-click to useFileOpen, provide activeFilePath from codeStore                  |
+| `src/renderer/src/router.ts`                   | /code route → CodeView.vue                                                               |
+| `src/renderer/src/views/Code.vue`              | Removed (placeholder)                                                                    |
 
 ## What's not included
 
