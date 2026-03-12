@@ -1,24 +1,15 @@
 <template>
   <div class="flex h-full min-h-0">
     <!-- Sidebar nav -->
-    <div class="w-48 border-r border-default shrink-0 p-3">
+    <div class="w-56 border-r border-default shrink-0 p-3">
       <p class="text-xs font-medium uppercase tracking-widest text-muted mb-3">Settings</p>
-      <nav class="flex flex-col gap-0.5">
-        <button
-          v-for="section in sections"
-          :key="section.id"
-          class="flex items-center gap-2 px-2 py-1.5 rounded text-sm w-full text-left"
-          :class="
-            activeSection === section.id
-              ? 'bg-elevated font-medium'
-              : 'text-muted hover:bg-elevated'
-          "
-          @click="activeSection = section.id"
-        >
-          <UIcon :name="section.icon" class="size-4" />
-          {{ section.label }}
-        </button>
-      </nav>
+      <UNavigationMenu
+        :items="navItems"
+        orientation="vertical"
+        color="neutral"
+        variant="pill"
+        class="w-full"
+      />
     </div>
 
     <!-- Content area -->
@@ -35,6 +26,7 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
+import type { NavigationMenuItem } from '@nuxt/ui'
 
 const sections = [
   {
@@ -71,4 +63,16 @@ const sections = [
 
 const activeSection = ref('general')
 const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
+
+const navItems = computed<NavigationMenuItem[]>(() =>
+  sections.map((s) => ({
+    label: s.label,
+    icon: s.icon,
+    value: s.id,
+    active: activeSection.value === s.id,
+    onSelect: () => {
+      activeSection.value = s.id
+    }
+  }))
+)
 </script>
