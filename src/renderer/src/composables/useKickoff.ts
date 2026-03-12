@@ -109,9 +109,21 @@ export function useKickoff() {
     let command: string | null = null
 
     if (source === 'spec' && specDoc?.filepath) {
-      const escaped = escapePathForShell(specDoc.filepath, agent.shell)
-      const args = agent.flagFormat.replace('{path}', escaped)
-      command = `${agent.cliCommand} ${args}\r`
+      if (agent.promptMode === 'inline-prompt') {
+        // Pass file content via shell substitution to avoid PTY newline-splitting issues.
+        // PowerShell: agent (Get-Content 'path' -Raw)
+        // Bash:       agent "$(cat 'path')"
+        const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
+        if (agent.shell === 'powershell') {
+          command = `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)\r`
+        } else {
+          command = `${agent.cliCommand} "$(cat ${escapedPath})"\r`
+        }
+      } else {
+        const escaped = escapePathForShell(specDoc.filepath, agent.shell)
+        const args = (agent.flagFormat ?? '').replace('{path}', escaped)
+        command = `${agent.cliCommand} ${args}\r`
+      }
     } else if (source === 'chat' && prompt) {
       const escaped = escapeForShell(prompt, agent.shell)
       command = `${agent.cliCommand} ${escaped}\r`

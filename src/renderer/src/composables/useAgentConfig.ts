@@ -7,15 +7,14 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'claude',
     label: 'Claude Code',
     cliCommand: 'claude',
-    flagFormat: '--file {path}',
+    promptMode: 'inline-prompt',
     shell: 'powershell'
   },
   {
     id: 'composer',
     label: 'Composer 1.5',
-    cliCommand: 'cursor',
-    // TODO: verify Composer 1.5 CLI invocation syntax before WS-6 testing
-    flagFormat: '--file {path}',
+    cliCommand: 'agent',
+    promptMode: 'inline-prompt',
     shell: 'powershell'
   }
 ]
