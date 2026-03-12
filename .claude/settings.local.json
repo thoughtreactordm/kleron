@@ -22,7 +22,8 @@
       "Bash(node -e \"console.log\\(require\\('node_modules/semver/package.json'\\).version\\)\")",
       "Bash(git add:*)",
       "Bash(git push:*)",
-      "Bash(npx vue-tsc:*)"
+      "Bash(npx vue-tsc:*)",
+      "Bash(git commit:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
