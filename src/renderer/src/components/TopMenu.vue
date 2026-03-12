@@ -34,7 +34,7 @@
       </div>
     </template>
 
-    <template v-if="route.path !== '/settings'" #default>
+    <template v-if="hasProject && route.path !== '/settings'" #default>
       <UNavigationMenu :items="modes" size="sm" variant="link" />
     </template>
     <template #right>
@@ -65,7 +65,7 @@
       </section>
     </template>
 
-    <template v-if="route.path !== '/settings'" #body>
+    <template v-if="hasProject && route.path !== '/settings'" #body>
       <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
     </template>
   </UHeader>
@@ -73,20 +73,36 @@
 
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
-import { computed } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
+import { basename } from 'path-browserify'
+import type { RecentProject } from '@renderer/types'
 
 const appStore = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
+const recentProjects = ref<RecentProject[]>([])
+
+async function refreshRecentProjects(): Promise<void> {
+  const raw = await window.api.storeGet('recentProjects')
+  const list = Array.isArray(raw) ? raw : []
+  recentProjects.value = list
+    .filter(
+      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
+    )
+    .slice(0, 10)
+}
+
+onMounted(refreshRecentProjects)
+watch(() => appStore.currentProject, refreshRecentProjects)
 
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  appStore.openProject(project)
+  await appStore.openProject(project)
   router.push('/')
 }
 
@@ -94,9 +110,15 @@ async function handleNewProject(): Promise<void> {
   await handleOpenFolder()
 }
 
-function handleCloseProject(): void {
-  appStore.closeProject()
+async function handleCloseProject(): Promise<void> {
+  await appStore.closeProject()
   router.push('/welcome')
+}
+
+async function handleOpenRecent(path: string): Promise<void> {
+  const name = basename(path)
+  await appStore.openProject({ path, name })
+  router.push('/')
 }
 
 interface MenuBarItem {
@@ -104,96 +126,114 @@ interface MenuBarItem {
   items?: DropdownMenuItem[][]
 }
 
-const menuBar = computed<MenuBarItem[]>(() => [
-  {
-    label: 'File',
-    items: [
-      [
-        { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
-        { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() }
-      ],
-      [
-        { label: 'Save', disabled: true },
-        { label: 'Save As', disabled: true }
-      ],
-      [
-        {
-          label: 'Close Project',
-          disabled: !appStore.currentProject,
-          onSelect: () => handleCloseProject()
+const menuBar = computed<MenuBarItem[]>(() => {
+  const openRecentItem: DropdownMenuItem =
+    recentProjects.value.length > 0
+      ? {
+          label: 'Open Recent…',
+          icon: 'i-lucide-history',
+          children: [
+            recentProjects.value.map((r) => ({
+              label: r.name,
+              icon: 'i-lucide-folder',
+              onSelect: () => handleOpenRecent(r.path)
+            }))
+          ]
         }
-      ]
-    ]
-  },
-  {
-    label: 'Edit',
-    items: [
-      [
-        { label: 'Undo', disabled: true },
-        { label: 'Redo', disabled: true }
-      ],
-      [
-        { label: 'Cut', disabled: true },
-        { label: 'Copy', disabled: true },
-        { label: 'Paste', disabled: true }
-      ]
-    ]
-  },
-  {
-    label: 'View',
-    items: [
-      [
-        {
-          label: 'File Explorer',
-          kbds: ['ctrl', 'shift', 'e'],
-          icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
-          onSelect: () => appStore.toggleFileExplorer()
-        },
-        {
-          label: 'Terminal Panel',
-          kbds: ['ctrl', '`'],
-          icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
-          onSelect: () => appStore.toggleTerminalPanel()
+      : {
+          label: 'No recent projects',
+          icon: 'i-lucide-history',
+          disabled: true
         }
-      ],
-      [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
-    ]
-  },
-  {
-    label: 'Go',
-    items: [
-      [
-        { label: 'Back', disabled: true },
-        { label: 'Forward', disabled: true }
-      ],
-      [{ label: 'Go to File...', disabled: true }]
-    ]
-  }
-])
 
-const modes = computed<NavigationMenuItem[]>(() => {
-  const hasProject = !!appStore.currentProject
   return [
     {
-      label: 'SPEC',
-      to: hasProject ? '/' : undefined,
-      icon: 'i-lucide-file-text',
-      disabled: !hasProject
+      label: 'File',
+      items: [
+        [
+          { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
+          { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() },
+          openRecentItem
+        ],
+        [
+          { label: 'Save', disabled: true },
+          { label: 'Save As', disabled: true }
+        ],
+        [
+          {
+            label: 'Close Project',
+            disabled: !appStore.currentProject,
+            onSelect: () => handleCloseProject()
+          }
+        ]
+      ]
     },
     {
-      label: 'CHAT',
-      to: hasProject ? '/chat' : undefined,
-      icon: 'i-lucide-message-square',
-      disabled: !hasProject
+      label: 'Edit',
+      items: [
+        [
+          { label: 'Undo', disabled: true },
+          { label: 'Redo', disabled: true }
+        ],
+        [
+          { label: 'Cut', disabled: true },
+          { label: 'Copy', disabled: true },
+          { label: 'Paste', disabled: true }
+        ]
+      ]
     },
     {
-      label: 'CODE',
-      to: hasProject ? '/code' : undefined,
-      icon: 'i-lucide-code-2',
-      disabled: !hasProject
+      label: 'View',
+      items: [
+        [
+          {
+            label: 'File Explorer',
+            kbds: ['ctrl', 'shift', 'e'],
+            icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
+            onSelect: () => appStore.toggleFileExplorer()
+          },
+          {
+            label: 'Terminal Panel',
+            kbds: ['ctrl', '`'],
+            icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
+            onSelect: () => appStore.toggleTerminalPanel()
+          }
+        ],
+        [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
+      ]
+    },
+    {
+      label: 'Go',
+      items: [
+        [
+          { label: 'Back', disabled: true },
+          { label: 'Forward', disabled: true }
+        ],
+        [{ label: 'Go to File...', disabled: true }]
+      ]
     }
   ]
 })
+
+const hasProject = computed(() => !!appStore.currentProject)
+
+const modes = computed<NavigationMenuItem[]>(() => [
+  {
+    label: 'SPEC',
+    to: '/',
+    icon: 'i-lucide-file-text'
+  },
+  {
+    label: 'CHAT',
+    to: '/chat',
+    icon: 'i-lucide-message-square'
+  },
+  {
+    label: 'CODE',
+    to: '/code',
+    icon: 'i-lucide-code-2'
+  }
+])
 
 defineShortcuts({
   'ctrl_,': () => (route.path === '/settings' ? router.back() : router.push('/settings'))

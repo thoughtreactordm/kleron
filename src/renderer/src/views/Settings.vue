@@ -16,7 +16,16 @@
     <div class="flex-1 p-8 overflow-auto">
       <h2 class="text-lg font-semibold mb-1">{{ currentSection?.label }}</h2>
       <p class="text-sm text-muted mb-6">{{ currentSection?.description }}</p>
-      <div class="rounded-lg border border-default p-6 text-sm text-muted text-center">
+
+      <!-- Startup section -->
+      <div v-if="activeSection === 'startup'" class="space-y-6">
+        <UFormField label="Reopen last project on startup" :description="reopenDescription">
+          <USwitch :model-value="reopenLastProject" @update:model-value="updateReopenLastProject" />
+        </UFormField>
+      </div>
+
+      <!-- Placeholder for other sections -->
+      <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
         <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
         {{ currentSection?.label }} settings coming in a future update.
       </div>
@@ -25,10 +34,30 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 
+const reopenLastProject = ref(true)
+const reopenDescription =
+  'When enabled, the last opened project reopens automatically on app launch.'
+
+onMounted(async () => {
+  const val = await window.api.storeGet('settings.reopenLastProject')
+  reopenLastProject.value = val !== false
+})
+
+async function updateReopenLastProject(checked: boolean): Promise<void> {
+  reopenLastProject.value = checked
+  await window.api.storeSet('settings.reopenLastProject', checked)
+}
+
 const sections = [
+  {
+    id: 'startup',
+    label: 'Startup',
+    icon: 'i-lucide-rocket',
+    description: 'App launch behavior and welcome screen.'
+  },
   {
     id: 'general',
     label: 'General',
@@ -61,7 +90,7 @@ const sections = [
   }
 ]
 
-const activeSection = ref('general')
+const activeSection = ref('startup')
 const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
 
 const navItems = computed<NavigationMenuItem[]>(() =>

@@ -4,5 +4,5 @@ export interface Project {
 }
 
 export interface RecentProject extends Project {
-  lastOpenedAt: string // ISO 8601 string
+  lastOpened: string // ISO 8601 string
 }
