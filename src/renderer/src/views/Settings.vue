@@ -20,18 +20,12 @@
       <!-- Startup section -->
       <div v-if="activeSection === 'startup'" class="space-y-6">
         <UFormField label="Reopen last project on startup" :description="reopenDescription">
-          <USwitch
-            :model-value="reopenLastProject"
-            @update:model-value="updateReopenLastProject"
-          />
+          <USwitch :model-value="reopenLastProject" @update:model-value="updateReopenLastProject" />
         </UFormField>
       </div>
 
       <!-- Placeholder for other sections -->
-      <div
-        v-else
-        class="rounded-lg border border-default p-6 text-sm text-muted text-center"
-      >
+      <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
         <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
         {{ currentSection?.label }} settings coming in a future update.
       </div>
@@ -44,7 +38,8 @@ import { ref, computed, onMounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 
 const reopenLastProject = ref(true)
-const reopenDescription = 'When enabled, the last opened project reopens automatically on app launch.'
+const reopenDescription =
+  'When enabled, the last opened project reopens automatically on app launch.'
 
 onMounted(async () => {
   const val = await window.api.storeGet('settings.reopenLastProject')

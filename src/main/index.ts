@@ -1,7 +1,12 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import Store from 'electron-store'
+import StoreModule from 'electron-store'
+// Bundler may wrap ESM default as .default
+const Store =
+  typeof StoreModule === 'function'
+    ? StoreModule
+    : (StoreModule as { default: typeof StoreModule }).default
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -188,10 +193,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle(
     'terminal:spawn',
-    (
-      _event,
-      opts: { id: string; shell?: string; cwd?: string; env?: Record<string, string> }
-    ) => {
+    (_event, opts: { id: string; shell?: string; cwd?: string; env?: Record<string, string> }) => {
       const shell = resolveShell(opts.shell)
       const cwd = opts.cwd || process.cwd()
       const env = { ...process.env, ...opts.env } as Record<string, string>
@@ -269,14 +271,11 @@ app.whenReady().then(() => {
     return fs.readFileSync(resolved, 'utf-8')
   })
 
-  ipcMain.handle(
-    'fs:writeFile',
-    (_event, filePath: string, content: string) => {
-      const resolved = assertWithinProject(filePath)
-      fs.mkdirSync(path.dirname(resolved), { recursive: true })
-      fs.writeFileSync(resolved, content, 'utf-8')
-    }
-  )
+  ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
+    const resolved = assertWithinProject(filePath)
+    fs.mkdirSync(path.dirname(resolved), { recursive: true })
+    fs.writeFileSync(resolved, content, 'utf-8')
+  })
 
   ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
     const resolved = assertWithinProject(dirPath)

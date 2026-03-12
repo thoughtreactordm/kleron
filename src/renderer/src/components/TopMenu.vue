@@ -34,7 +34,7 @@
       </div>
     </template>
 
-    <template v-if="route.path !== '/settings'" #default>
+    <template v-if="hasProject && route.path !== '/settings'" #default>
       <UNavigationMenu :items="modes" size="sm" variant="link" />
     </template>
     <template #right>
@@ -65,7 +65,7 @@
       </section>
     </template>
 
-    <template v-if="route.path !== '/settings'" #body>
+    <template v-if="hasProject && route.path !== '/settings'" #body>
       <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
     </template>
   </UHeader>
@@ -168,75 +168,72 @@ const menuBar = computed<MenuBarItem[]>(() => {
         ]
       ]
     },
-  {
-    label: 'Edit',
-    items: [
-      [
-        { label: 'Undo', disabled: true },
-        { label: 'Redo', disabled: true }
-      ],
-      [
-        { label: 'Cut', disabled: true },
-        { label: 'Copy', disabled: true },
-        { label: 'Paste', disabled: true }
+    {
+      label: 'Edit',
+      items: [
+        [
+          { label: 'Undo', disabled: true },
+          { label: 'Redo', disabled: true }
+        ],
+        [
+          { label: 'Cut', disabled: true },
+          { label: 'Copy', disabled: true },
+          { label: 'Paste', disabled: true }
+        ]
       ]
-    ]
-  },
-  {
-    label: 'View',
-    items: [
-      [
-        {
-          label: 'File Explorer',
-          kbds: ['ctrl', 'shift', 'e'],
-          icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
-          onSelect: () => appStore.toggleFileExplorer()
-        },
-        {
-          label: 'Terminal Panel',
-          kbds: ['ctrl', '`'],
-          icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
-          onSelect: () => appStore.toggleTerminalPanel()
-        }
-      ],
-      [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
-    ]
-  },
-  {
-    label: 'Go',
-    items: [
-      [
-        { label: 'Back', disabled: true },
-        { label: 'Forward', disabled: true }
-      ],
-      [{ label: 'Go to File...', disabled: true }]
-    ]
-  }
-  ]})
-
-const modes = computed<NavigationMenuItem[]>(() => {
-  const hasProject = !!appStore.currentProject
-  return [
-    {
-      label: 'SPEC',
-      to: hasProject ? '/' : undefined,
-      icon: 'i-lucide-file-text',
-      disabled: !hasProject
     },
     {
-      label: 'CHAT',
-      to: hasProject ? '/chat' : undefined,
-      icon: 'i-lucide-message-square',
-      disabled: !hasProject
+      label: 'View',
+      items: [
+        [
+          {
+            label: 'File Explorer',
+            kbds: ['ctrl', 'shift', 'e'],
+            icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
+            onSelect: () => appStore.toggleFileExplorer()
+          },
+          {
+            label: 'Terminal Panel',
+            kbds: ['ctrl', '`'],
+            icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
+            onSelect: () => appStore.toggleTerminalPanel()
+          }
+        ],
+        [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
+      ]
     },
     {
-      label: 'CODE',
-      to: hasProject ? '/code' : undefined,
-      icon: 'i-lucide-code-2',
-      disabled: !hasProject
+      label: 'Go',
+      items: [
+        [
+          { label: 'Back', disabled: true },
+          { label: 'Forward', disabled: true }
+        ],
+        [{ label: 'Go to File...', disabled: true }]
+      ]
     }
   ]
 })
+
+const hasProject = computed(() => !!appStore.currentProject)
+
+const modes = computed<NavigationMenuItem[]>(() => [
+  {
+    label: 'SPEC',
+    to: '/',
+    icon: 'i-lucide-file-text'
+  },
+  {
+    label: 'CHAT',
+    to: '/chat',
+    icon: 'i-lucide-message-square'
+  },
+  {
+    label: 'CODE',
+    to: '/code',
+    icon: 'i-lucide-code-2'
+  }
+])
 
 defineShortcuts({
   'ctrl_,': () => (route.path === '/settings' ? router.back() : router.push('/settings'))
