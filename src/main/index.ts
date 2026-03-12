@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
+import Store from 'electron-store'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -9,6 +10,23 @@ import icon from '../../resources/icon.png?asset'
 let mainWindow: BrowserWindow | null = null
 let currentProjectPath: string | null = null
 let fsWatcher: fs.FSWatcher | null = null
+
+// ---------------------------------------------------------------------------
+// electron-store — persistence for recent projects and settings
+// ---------------------------------------------------------------------------
+interface AppStoreSchema {
+  recentProjects: Array<{ path: string; name: string; lastOpened: string }>
+  activeProject: string | null
+  settings: { reopenLastProject?: boolean }
+}
+
+const appStore = new Store<AppStoreSchema>({
+  defaults: {
+    recentProjects: [],
+    activeProject: null,
+    settings: { reopenLastProject: true }
+  }
+})
 
 // ---------------------------------------------------------------------------
 // PTY Registry — keyed by UUID supplied from the renderer
@@ -99,6 +117,38 @@ app.whenReady().then(() => {
 
   ipcMain.handle('window:setTitle', (_event, title: string) => {
     if (mainWindow) mainWindow.setTitle(title)
+  })
+
+  ipcMain.handle('store:get', async (_event, payload: { key: string }) => {
+    return appStore.get(payload.key)
+  })
+
+  ipcMain.handle('store:set', async (_event, payload: { key: string; value: unknown }) => {
+    appStore.set(payload.key, payload.value)
+  })
+
+  ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
+    currentProjectPath = pathOrNull
+    if (fsWatcher) {
+      fsWatcher.close()
+      fsWatcher = null
+    }
+    if (pathOrNull) {
+      const pendingDirs = new Set<string>()
+      let debounceTimer: ReturnType<typeof setTimeout> | null = null
+      fsWatcher = fs.watch(pathOrNull, { recursive: true }, (_eventType, filename) => {
+        if (!filename || !mainWindow) return
+        pendingDirs.add(path.dirname(path.join(pathOrNull, filename)))
+        if (debounceTimer) clearTimeout(debounceTimer)
+        debounceTimer = setTimeout(() => {
+          for (const dir of pendingDirs) {
+            mainWindow?.webContents.send('fs:changed', { dir })
+          }
+          pendingDirs.clear()
+          debounceTimer = null
+        }, 150)
+      })
+    }
   })
 
   ipcMain.handle('dialog:openFolder', async () => {
@@ -249,7 +299,44 @@ app.whenReady().then(() => {
     }
   })
 
+  // Startup: auto-reopen last project if enabled and path exists
+  const activeProject = appStore.get('activeProject') as string | null
+  const reopenLastProject = appStore.get('settings.reopenLastProject') ?? true
+  if (reopenLastProject && activeProject) {
+    try {
+      if (fs.existsSync(activeProject)) {
+        currentProjectPath = activeProject
+        const pendingDirs = new Set<string>()
+        let debounceTimer: ReturnType<typeof setTimeout> | null = null
+        fsWatcher = fs.watch(activeProject, { recursive: true }, (_eventType, filename) => {
+          if (!filename || !mainWindow) return
+          pendingDirs.add(path.dirname(path.join(activeProject, filename)))
+          if (debounceTimer) clearTimeout(debounceTimer)
+          debounceTimer = setTimeout(() => {
+            for (const dir of pendingDirs) {
+              mainWindow?.webContents.send('fs:changed', { dir })
+            }
+            pendingDirs.clear()
+            debounceTimer = null
+          }, 150)
+        })
+      } else {
+        appStore.set('activeProject', null)
+      }
+    } catch {
+      appStore.set('activeProject', null)
+    }
+  }
+
   createWindow()
+
+  // If we auto-reopened, notify renderer once it has loaded
+  if (currentProjectPath) {
+    const pathToReopen = currentProjectPath
+    mainWindow?.webContents.once('did-finish-load', () => {
+      mainWindow?.webContents.send('project:reopen', pathToReopen)
+    })
+  }
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the

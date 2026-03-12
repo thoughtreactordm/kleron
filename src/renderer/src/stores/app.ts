@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { Project } from '../types'
+import type { Project, RecentProject } from '../types'
 import { useTerminalStore } from './terminal'
 
 export const useAppStore = defineStore('app', {
@@ -10,12 +10,27 @@ export const useAppStore = defineStore('app', {
     terminalPanelHeight: 280
   }),
   actions: {
-    openProject(project: Project) {
+    async openProject(project: Project): Promise<void> {
+      await window.api.projectSetPath(project.path)
+      await window.api.storeSet('activeProject', project.path)
+      const recent = (await window.api.storeGet('recentProjects')) as RecentProject[] | undefined
+      const recentList = Array.isArray(recent) ? recent : []
+      const updated: RecentProject[] = [
+        {
+          path: project.path,
+          name: project.name,
+          lastOpened: new Date().toISOString()
+        },
+        ...recentList.filter((r) => r.path !== project.path)
+      ].slice(0, 10)
+      await window.api.storeSet('recentProjects', updated)
       this.currentProject = project
       this.isFileExplorerOpen = true
     },
-    closeProject() {
+    async closeProject(): Promise<void> {
       useTerminalStore().killAll()
+      await window.api.projectSetPath(null)
+      await window.api.storeSet('activeProject', null)
       this.currentProject = null
       this.isFileExplorerOpen = false
       this.isTerminalPanelOpen = false

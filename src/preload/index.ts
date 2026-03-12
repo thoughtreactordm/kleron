@@ -65,6 +65,21 @@ const api = {
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
     }
+  },
+
+  // Store IPC (WS-2)
+  storeGet: (key: string) =>
+    ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
+  storeSet: (key: string, value: unknown) =>
+    ipcRenderer.invoke('store:set', { key, value }) as Promise<void>,
+  projectSetPath: (pathOrNull: string | null) =>
+    ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<void>,
+  onProjectReopen: (callback: (path: string) => void): (() => void) => {
+    const handler = (_: unknown, path: string) => callback(path)
+    ipcRenderer.on('project:reopen', handler)
+    return () => {
+      ipcRenderer.removeListener('project:reopen', handler)
+    }
   }
 }
 

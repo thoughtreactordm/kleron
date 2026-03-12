@@ -54,6 +54,7 @@ import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
+import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
@@ -65,7 +66,7 @@ const { openFolder } = useDialog()
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  store.openProject(project)
+  await store.openProject(project)
   router.push('/')
 }
 const isResizing = ref(false)
@@ -102,16 +103,23 @@ function onMouseUp(): void {
   document.body.style.userSelect = ''
 }
 
+let unsubscribeProjectReopen: (() => void) | null = null
+
 onMounted(() => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
   initStdoutParser()
+  unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
+    const name = basename(path)
+    store.openProject({ path, name }).then(() => router.push('/'))
+  })
 })
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
   destroyStdoutParser()
+  unsubscribeProjectReopen?.()
 })
 
 defineShortcuts({

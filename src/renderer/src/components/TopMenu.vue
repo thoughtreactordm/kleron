@@ -73,20 +73,36 @@
 
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
-import { computed } from 'vue'
+import { computed, ref, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
+import { basename } from 'path-browserify'
+import type { RecentProject } from '@renderer/types'
 
 const appStore = useAppStore()
 const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
+const recentProjects = ref<RecentProject[]>([])
+
+async function refreshRecentProjects(): Promise<void> {
+  const raw = await window.api.storeGet('recentProjects')
+  const list = Array.isArray(raw) ? raw : []
+  recentProjects.value = list
+    .filter(
+      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
+    )
+    .slice(0, 10)
+}
+
+onMounted(refreshRecentProjects)
+watch(() => appStore.currentProject, refreshRecentProjects)
 
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  appStore.openProject(project)
+  await appStore.openProject(project)
   router.push('/')
 }
 
@@ -94,9 +110,15 @@ async function handleNewProject(): Promise<void> {
   await handleOpenFolder()
 }
 
-function handleCloseProject(): void {
-  appStore.closeProject()
+async function handleCloseProject(): Promise<void> {
+  await appStore.closeProject()
   router.push('/welcome')
+}
+
+async function handleOpenRecent(path: string): Promise<void> {
+  const name = basename(path)
+  await appStore.openProject({ path, name })
+  router.push('/')
 }
 
 interface MenuBarItem {
@@ -104,27 +126,48 @@ interface MenuBarItem {
   items?: DropdownMenuItem[][]
 }
 
-const menuBar = computed<MenuBarItem[]>(() => [
-  {
-    label: 'File',
-    items: [
-      [
-        { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
-        { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() }
-      ],
-      [
-        { label: 'Save', disabled: true },
-        { label: 'Save As', disabled: true }
-      ],
-      [
-        {
-          label: 'Close Project',
-          disabled: !appStore.currentProject,
-          onSelect: () => handleCloseProject()
+const menuBar = computed<MenuBarItem[]>(() => {
+  const openRecentItem: DropdownMenuItem =
+    recentProjects.value.length > 0
+      ? {
+          label: 'Open Recent…',
+          icon: 'i-lucide-history',
+          children: [
+            recentProjects.value.map((r) => ({
+              label: r.name,
+              icon: 'i-lucide-folder',
+              onSelect: () => handleOpenRecent(r.path)
+            }))
+          ]
         }
+      : {
+          label: 'No recent projects',
+          icon: 'i-lucide-history',
+          disabled: true
+        }
+
+  return [
+    {
+      label: 'File',
+      items: [
+        [
+          { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
+          { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() },
+          openRecentItem
+        ],
+        [
+          { label: 'Save', disabled: true },
+          { label: 'Save As', disabled: true }
+        ],
+        [
+          {
+            label: 'Close Project',
+            disabled: !appStore.currentProject,
+            onSelect: () => handleCloseProject()
+          }
+        ]
       ]
-    ]
-  },
+    },
   {
     label: 'Edit',
     items: [
@@ -169,7 +212,7 @@ const menuBar = computed<MenuBarItem[]>(() => [
       [{ label: 'Go to File...', disabled: true }]
     ]
   }
-])
+  ]})
 
 const modes = computed<NavigationMenuItem[]>(() => {
   const hasProject = !!appStore.currentProject

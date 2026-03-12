@@ -33,6 +33,10 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
+      storeGet: (key: string) => Promise<unknown>
+      storeSet: (key: string, value: unknown) => Promise<void>
+      projectSetPath: (pathOrNull: string | null) => Promise<void>
+      onProjectReopen: (callback: (path: string) => void) => () => void
     }
   }
 }
