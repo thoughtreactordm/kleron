@@ -1,29 +1,30 @@
 import { computed } from 'vue'
+
 import type { AgentConfig } from '@renderer/types'
 
-const AGENTS: AgentConfig[] = [
+const PHASE1_AGENTS: AgentConfig[] = [
   {
     id: 'claude',
     label: 'Claude Code',
     cliCommand: 'claude',
-    flagFormat: '--file {path}',
+    promptMode: 'inline-prompt',
     shell: 'powershell'
   },
   {
     id: 'composer',
     label: 'Composer 1.5',
     cliCommand: 'agent',
-    flagFormat: '--file {path}',
+    promptMode: 'inline-prompt',
     shell: 'powershell'
   }
 ]
 
 export function useAgentConfig() {
-  const agents = computed(() => AGENTS)
-  const defaultAgent = computed(() => AGENTS[0])
+  const agents = computed(() => PHASE1_AGENTS)
+  const defaultAgent = computed(() => PHASE1_AGENTS[0])
 
   function getAgentById(id: string): AgentConfig | undefined {
-    return AGENTS.find((a) => a.id === id)
+    return PHASE1_AGENTS.find((a) => a.id === id)
   }
 
   return { agents, defaultAgent, getAgentById }
