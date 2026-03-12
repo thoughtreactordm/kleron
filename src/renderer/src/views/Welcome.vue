@@ -5,7 +5,7 @@
       <p class="mt-1 text-sm text-muted">Hybrid human + AI agentic IDE</p>
     </div>
 
-    <div class="flex w-72 flex-col gap-3">
+    <UCard class="w-72" :ui="{ body: 'flex flex-col gap-3' }">
       <UButton
         label="New Project"
         icon="i-lucide-folder-plus"
@@ -22,12 +22,12 @@
         block
         @click="handleOpenFolder"
       />
-
-      <div class="mt-4">
+      <USeparator />
+      <div>
         <p class="mb-2 text-xs font-medium uppercase tracking-widest text-muted">Recent</p>
         <div class="py-4 text-center text-sm text-muted">No recent projects</div>
       </div>
-    </div>
+    </UCard>
   </div>
 </template>
 

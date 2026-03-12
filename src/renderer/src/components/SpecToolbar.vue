@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-2 px-3 py-2 border-b border-default bg-default shrink-0">
     <UEditorToolbar :editor="editor" :items="formattingItems" layout="fixed" />
-    <div class="w-px h-6 bg-border" aria-hidden="true" />
+    <USeparator orientation="vertical" decorative class="h-6" />
     <span
       v-if="specStore.currentDoc?.isDirty"
       class="size-2 rounded-full bg-warning shrink-0"
