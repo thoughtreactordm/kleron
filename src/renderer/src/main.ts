@@ -1,4 +1,6 @@
 import './assets/main.css'
+import './monaco-env'
+import './monaco'
 
 import { createApp } from 'vue'
 import App from './App.vue'
