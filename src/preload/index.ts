@@ -21,14 +21,11 @@ const api = {
     >,
 
   // File IPC (WS-2)
-  fsReadFile: (filePath: string) =>
-    ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
+  fsReadFile: (filePath: string) => ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
   fsWriteFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
-  fsEnsureDir: (dirPath: string) =>
-    ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
-  fsExists: (filePath: string) =>
-    ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
+  fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
+  fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {
@@ -67,9 +64,24 @@ const api = {
     }
   },
 
+  // Git IPC (WS-3)
+  gitStatus: () =>
+    ipcRenderer.invoke('git:status', {}) as Promise<{ branch: string; isDirty: boolean }>,
+  gitGetFileAtRef: (ref: string, filepath: string) =>
+    ipcRenderer.invoke('git:getFileAtRef', { ref, filepath }) as Promise<string>,
+  gitDiffNames: (ref: string) => ipcRenderer.invoke('git:diffNames', { ref }) as Promise<string[]>,
+  gitStage: (filepath: string) => ipcRenderer.invoke('git:stage', { filepath }) as Promise<void>,
+  gitUnstage: (filepath: string) =>
+    ipcRenderer.invoke('git:unstage', { filepath }) as Promise<void>,
+  gitCommit: (message: string) => ipcRenderer.invoke('git:commit', { message }) as Promise<void>,
+  gitPush: () => ipcRenderer.invoke('git:push', {}) as Promise<void>,
+  gitPull: () => ipcRenderer.invoke('git:pull', {}) as Promise<void>,
+  gitFetch: () => ipcRenderer.invoke('git:fetch', {}) as Promise<void>,
+  gitMerge: (branch: string) => ipcRenderer.invoke('git:merge', { branch }) as Promise<void>,
+  gitRebase: (branch: string) => ipcRenderer.invoke('git:rebase', { branch }) as Promise<void>,
+
   // Store IPC (WS-2)
-  storeGet: (key: string) =>
-    ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
+  storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
   storeSet: (key: string, value: unknown) =>
     ipcRenderer.invoke('store:set', { key, value }) as Promise<void>,
   projectSetPath: (pathOrNull: string | null) =>

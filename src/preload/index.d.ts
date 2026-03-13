@@ -33,6 +33,17 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
+      gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
+      gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
+      gitDiffNames: (ref: string) => Promise<string[]>
+      gitStage: (filepath: string) => Promise<void>
+      gitUnstage: (filepath: string) => Promise<void>
+      gitCommit: (message: string) => Promise<void>
+      gitPush: () => Promise<void>
+      gitPull: () => Promise<void>
+      gitFetch: () => Promise<void>
+      gitMerge: (branch: string) => Promise<void>
+      gitRebase: (branch: string) => Promise<void>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
       projectSetPath: (pathOrNull: string | null) => Promise<void>
