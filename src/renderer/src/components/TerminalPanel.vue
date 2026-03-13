@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm">
+  <section id="terminal-panel" class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm">
     <UTabs
       v-if="terminalStore.tabs.length > 0"
       :items="tabItems"
@@ -85,7 +85,7 @@
         </div>
       </div>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">

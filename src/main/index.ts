@@ -136,6 +136,22 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
+  // Intercept Ctrl+W before Chromium's built-in "close window" behavior fires.
+  // Without this, pressing Ctrl+W hard-closes the BrowserWindow mid-PTY-session,
+  // causing a crash dialog. Instead we forward it to the renderer as a close-tab action.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (
+      input.type === 'keyDown' &&
+      input.key.toLowerCase() === 'w' &&
+      input.control &&
+      !input.alt &&
+      !input.meta
+    ) {
+      event.preventDefault()
+      mainWindow?.webContents.send('shortcut:close-tab')
+    }
+  })
+
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.
   if (is.dev && process.env['ELECTRON_RENDERER_URL']) {

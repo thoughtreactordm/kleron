@@ -1,5 +1,5 @@
 <template>
-  <div ref="containerRef" class="terminal-tab h-full w-full min-h-0 overflow-hidden" />
+  <div ref="containerRef" class="terminal-tab h-full w-full min-h-0 overflow-hidden" :data-terminal-tab="tabId" />
 </template>
 
 <script setup lang="ts">

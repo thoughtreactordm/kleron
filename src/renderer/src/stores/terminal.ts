@@ -117,8 +117,8 @@ export const useTerminalStore = defineStore('terminal', {
       this.tabs.splice(idx, 1)
 
       if (this.activeTabId === id) {
-        const next = this.tabs[idx] ?? this.tabs[idx - 1] ?? null
-        this.activeTabId = next ? next.id : null
+        const last = this.tabs[this.tabs.length - 1] ?? null
+        this.activeTabId = last ? last.id : null
       }
     },
 

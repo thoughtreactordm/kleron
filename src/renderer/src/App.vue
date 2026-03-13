@@ -26,7 +26,7 @@
       <!-- Center+Bottom: main content column -->
       <UDashboardPanel id="main-content" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
-        <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div class="flex min-h-0 flex-1 flex-col overflow-hidden" @mousedown="terminalIsActive = false">
           <RouterView />
         </div>
 
@@ -35,6 +35,7 @@
           v-if="store.isTerminalPanelOpen"
           class="relative shrink-0 flex flex-col"
           :style="{ height: store.terminalPanelHeight + 'px' }"
+          @mousedown="terminalIsActive = true"
         >
           <div
             class="absolute top-0 left-0 right-0 h-2 cursor-ns-resize hover:bg-primary/20 active:bg-primary/30 shrink-0 -translate-y-1/2 z-10 flex items-center justify-center"
@@ -56,8 +57,10 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted, onUnmounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useCodeStore } from '@renderer/stores/code'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -67,8 +70,21 @@ import BottomBar from './components/layout/BottomBar.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
 
 const store = useAppStore()
+const codeStore = useCodeStore()
+const terminalStore = useTerminalStore()
 const router = useRouter()
+const route = useRoute()
 const { openFolder } = useDialog()
+
+// Tracks whether keyboard shortcuts should target the terminal panel.
+// Set to true when the panel opens or is clicked; cleared when clicking the main view or panel closes.
+const terminalIsActive = ref(false)
+watch(
+  () => store.isTerminalPanelOpen,
+  (open) => {
+    terminalIsActive.value = open
+  }
+)
 
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
@@ -111,6 +127,23 @@ function onMouseUp(): void {
 }
 
 let unsubscribeProjectReopen: (() => void) | null = null
+let unsubscribeCloseTab: (() => void) | null = null
+
+function handleCloseTab(): void {
+  if (store.isTerminalPanelOpen && terminalIsActive.value) {
+    const active = terminalStore.activeTabId
+    if (active) {
+      terminalStore.closeTab(active)
+      if (terminalStore.tabs.length === 0) {
+        store.isTerminalPanelOpen = false // watcher will clear terminalIsActive
+      }
+      // terminalIsActive stays true so subsequent shortcuts keep targeting the terminal
+    }
+  } else if (route.path === '/code') {
+    const active = codeStore.activeTabId
+    if (active) codeStore.closeTab(active)
+  }
+}
 
 onMounted(() => {
   window.addEventListener('mousemove', onMouseMove)
@@ -120,6 +153,7 @@ onMounted(() => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/'))
   })
+  unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
 })
 
 onUnmounted(() => {
@@ -127,6 +161,7 @@ onUnmounted(() => {
   window.removeEventListener('mouseup', onMouseUp)
   destroyStdoutParser()
   unsubscribeProjectReopen?.()
+  unsubscribeCloseTab?.()
 })
 
 defineShortcuts({

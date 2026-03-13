@@ -48,6 +48,7 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<void>
       projectSetPath: (pathOrNull: string | null) => Promise<void>
       onProjectReopen: (callback: (path: string) => void) => () => void
+      onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
     }
   }

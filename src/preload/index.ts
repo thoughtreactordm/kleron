@@ -94,6 +94,15 @@ const api = {
     }
   },
 
+  // Ctrl+W close-tab shortcut — intercepted in main to prevent Chromium closing the window
+  onCloseTab: (callback: () => void): (() => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('shortcut:close-tab', handler)
+    return () => {
+      ipcRenderer.removeListener('shortcut:close-tab', handler)
+    }
+  },
+
   // Native menu IPC — macOS dispatches menu actions here; renderer handles them
   onMenuAction: (callback: (action: string) => void): (() => void) => {
     const handler = (_: unknown, action: string) => callback(action)
