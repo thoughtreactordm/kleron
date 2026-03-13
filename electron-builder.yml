@@ -9,6 +9,9 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+  # node-pty prebuilds are arch-specific and conflict when merging universal builds.
+  # @electron/rebuild already compiles the correct binary into build/Release/ for each arch.
+  - '!**/node_modules/node-pty/prebuilds/**'
 asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'
