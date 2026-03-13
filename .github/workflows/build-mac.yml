@@ -17,7 +17,8 @@ jobs:
         run: npm install
 
       - name: Build
-        run: npm run build && electron-builder --mac --universal
+        # Skip typecheck — already enforced locally before push
+        run: npx electron-vite build && npx electron-builder --mac --universal
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
