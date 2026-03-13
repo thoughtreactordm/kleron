@@ -18,7 +18,8 @@ jobs:
 
       - name: Build
         # Skip typecheck — already enforced locally before push
-        run: npx electron-vite build && npx electron-builder --mac --universal
+        # --publish never prevents electron-builder from trying to upload the artifact
+        run: npx electron-vite build && npx electron-builder --mac --universal --publish never
         env:
           NODE_OPTIONS: --max-old-space-size=4096
 
