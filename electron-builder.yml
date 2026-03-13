@@ -9,9 +9,6 @@ files:
   - '!{.eslintcache,eslint.config.mjs,.prettierignore,.prettierrc.yaml,dev-app-update.yml,CHANGELOG.md,README.md}'
   - '!{.env,.env.*,.npmrc,pnpm-lock.yaml}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
-  # esbuild is a Vite build tool — not needed at runtime, causes arch conflicts in universal builds
-  - '!**/node_modules/@esbuild/**'
-  - '!**/node_modules/esbuild/**'
 asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'
