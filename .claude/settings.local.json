@@ -30,7 +30,8 @@
       "Bash(npm search:*)",
       "Bash(cd C:/Users/Michael/Projects/allurbase && npm run typecheck:web 2>&1 | tail -20)",
       "Bash(cd C:/Users/Michael/Projects/allurbase && npm run typecheck:web 2>&1 | grep \"MonacoTest\\\\|monaco.ts\")",
-      "Bash(cd C:/Users/Michael/Projects/allurbase && npx electron-vite build --outDir out-test 2>&1 | tail -15)"
+      "Bash(cd C:/Users/Michael/Projects/allurbase && npx electron-vite build --outDir out-test 2>&1 | tail -15)",
+      "mcp__nuxt-ui-remote__get-component-metadata"
     ]
   },
   "enableAllProjectMcpServers": true,

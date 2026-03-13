@@ -92,6 +92,15 @@ const api = {
     return () => {
       ipcRenderer.removeListener('project:reopen', handler)
     }
+  },
+
+  // Native menu IPC — macOS dispatches menu actions here; renderer handles them
+  onMenuAction: (callback: (action: string) => void): (() => void) => {
+    const handler = (_: unknown, action: string) => callback(action)
+    ipcRenderer.on('menu:execute', handler)
+    return () => {
+      ipcRenderer.removeListener('menu:execute', handler)
+    }
   }
 }
 

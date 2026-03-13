@@ -9,6 +9,11 @@ export default defineConfig({
       rollupOptions: {
         external: ['node-pty']
       }
+    },
+    resolve: {
+      alias: {
+        '@shared': resolve('src/shared')
+      }
     }
   },
   preload: {},
@@ -16,7 +21,8 @@ export default defineConfig({
     root: resolve('src/renderer'),
     resolve: {
       alias: {
-        '@renderer': resolve('src/renderer/src')
+        '@renderer': resolve('src/renderer/src'),
+        '@shared': resolve('src/shared')
       }
     },
     optimizeDeps: {

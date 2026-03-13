@@ -1,0 +1,103 @@
+/**
+ * Serializable menu schema shared between the main process (macOS native menu)
+ * and the renderer (in-app UDropdownMenu on Windows/Linux).
+ *
+ * No Vue, no Electron, no Node APIs — pure data.
+ */
+
+export type MenuActionId =
+  | 'file:new'
+  | 'file:open'
+  | 'file:openRecent'
+  | 'file:save'
+  | 'file:saveAs'
+  | 'file:close'
+  | 'edit:undo'
+  | 'edit:redo'
+  | 'edit:cut'
+  | 'edit:copy'
+  | 'edit:paste'
+  | 'view:explorer'
+  | 'view:terminal'
+  | 'view:settings'
+  | 'go:back'
+  | 'go:forward'
+  | 'go:file'
+
+export interface MenuSchemaLeaf {
+  label: string
+  action: MenuActionId
+  kbds?: string[]
+  /** Statically always disabled (e.g. not-yet-implemented items). */
+  disabled?: true
+  /** Disabled at runtime when there is no open project. Renderer handles this; native menu leaves it enabled. */
+  disabledWhen?: 'noProject'
+  /** Renderer expands this into a dynamic submenu; native menu skips the item. */
+  dynamic?: 'recentProjects'
+}
+
+export type MenuSchemaSection = MenuSchemaLeaf[]
+
+export interface MenuSchemaGroup {
+  label: string
+  /** Each inner array is a section separated by a divider. */
+  sections: MenuSchemaSection[]
+}
+
+export const menuSchema: MenuSchemaGroup[] = [
+  {
+    label: 'File',
+    sections: [
+      [
+        { label: 'New',          action: 'file:new',        kbds: ['ctrl', 'shift', 'n'] },
+        { label: 'Open…',        action: 'file:open',       kbds: ['ctrl', 'o'] },
+        { label: 'Open Recent…', action: 'file:openRecent', dynamic: 'recentProjects' }
+      ],
+      [
+        { label: 'Save',    action: 'file:save',   disabled: true },
+        { label: 'Save As', action: 'file:saveAs', disabled: true }
+      ],
+      [
+        { label: 'Close Project', action: 'file:close', disabledWhen: 'noProject' }
+      ]
+    ]
+  },
+  {
+    label: 'Edit',
+    sections: [
+      [
+        { label: 'Undo', action: 'edit:undo', disabled: true },
+        { label: 'Redo', action: 'edit:redo', disabled: true }
+      ],
+      [
+        { label: 'Cut',   action: 'edit:cut',   disabled: true },
+        { label: 'Copy',  action: 'edit:copy',  disabled: true },
+        { label: 'Paste', action: 'edit:paste', disabled: true }
+      ]
+    ]
+  },
+  {
+    label: 'View',
+    sections: [
+      [
+        { label: 'File Explorer',  action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
+        { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] }
+      ],
+      [
+        { label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }
+      ]
+    ]
+  },
+  {
+    label: 'Go',
+    sections: [
+      [
+        { label: 'Back',    action: 'go:back',    disabled: true },
+        { label: 'Forward', action: 'go:forward', disabled: true }
+      ],
+      [
+        { label: 'Go to File…', action: 'go:file', disabled: true }
+      ]
+    ]
+  }
+]
