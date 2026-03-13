@@ -47,21 +47,29 @@
           title="Back to project"
           @click="router.back()"
         />
-        <UButton
-          v-else
-          icon="i-lucide-settings"
-          variant="ghost"
-          size="sm"
-          title="Settings (Ctrl+,)"
-          @click="router.push('/settings')"
-        />
-        <UButton
-          icon="i-lucide-terminal"
-          variant="ghost"
-          size="sm"
-          title="Toggle terminal (Ctrl+`)"
-          @click="appStore.toggleTerminalPanel()"
-        />
+        <template v-else>
+          <UButton
+            icon="i-lucide-settings"
+            variant="ghost"
+            size="sm"
+            title="Settings (Ctrl+,)"
+            @click="router.push('/settings')"
+          />
+          <UButton
+            icon="i-lucide-git-branch"
+            :variant="route.path === '/version-control' ? 'soft' : 'ghost'"
+            size="sm"
+            title="Version Control"
+            @click="router.push('/version-control')"
+          />
+          <UButton
+            icon="i-lucide-terminal"
+            variant="ghost"
+            size="sm"
+            title="Toggle terminal (Ctrl+`)"
+            @click="appStore.toggleTerminalPanel()"
+          />
+        </template>
       </section>
     </template>
 
