@@ -4,7 +4,10 @@
 
     <UDashboardGroup
       :ui="{
-        base: 'fixed top-[var(--ui-header-height)] inset-x-0 bottom-0 flex overflow-hidden'
+        base: [
+          'fixed top-[var(--ui-header-height)] inset-x-0 flex overflow-hidden',
+          store.currentProject ? 'bottom-6' : 'bottom-0'
+        ].join(' ')
       }"
       unit="px"
     >
@@ -45,6 +48,9 @@
         </div>
       </UDashboardPanel>
     </UDashboardGroup>
+
+    <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
+    <BottomBar v-if="store.currentProject" />
   </UApp>
 </template>
 
@@ -57,6 +63,7 @@ import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutPar
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
+import BottomBar from './components/layout/BottomBar.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
 
 const store = useAppStore()

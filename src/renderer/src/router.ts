@@ -6,6 +6,7 @@ const router = createRouter({
   routes: [
     { path: '/welcome', component: () => import('@renderer/views/Welcome.vue') },
     { path: '/settings', component: () => import('@renderer/views/Settings.vue') },
+    { path: '/version-control', component: () => import('@renderer/views/VersionControl.vue') },
     { path: '/', component: () => import('@renderer/views/Spec.vue') },
     { path: '/chat', component: () => import('@renderer/views/Chat.vue') },
     { path: '/code', component: () => import('@renderer/views/CodeView.vue') },
@@ -13,7 +14,7 @@ const router = createRouter({
   ]
 })
 
-const PROJECT_ROUTES = ['/', '/chat', '/code']
+const PROJECT_ROUTES = ['/', '/chat', '/code', '/version-control']
 
 router.beforeEach((to) => {
   const store = useAppStore()

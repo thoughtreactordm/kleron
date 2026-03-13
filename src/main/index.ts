@@ -3,6 +3,8 @@ import fs from 'fs'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
+import { registerGitHandlers } from './ipc/gitHandlers'
+import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -104,9 +106,15 @@ app.whenReady().then(() => {
   })
 
   registerStoreHandlers()
+  registerGitHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
+    if (pathOrNull) {
+      initGit(pathOrNull)
+    } else {
+      clearGit()
+    }
     if (fsWatcher) {
       fsWatcher.close()
       fsWatcher = null
@@ -136,6 +144,7 @@ app.whenReady().then(() => {
     })
     if (result.canceled || result.filePaths.length === 0) return null
     currentProjectPath = result.filePaths[0]
+    initGit(currentProjectPath)
 
     // Start file watcher for the opened project
     if (fsWatcher) {
@@ -278,6 +287,7 @@ app.whenReady().then(() => {
     try {
       if (fs.existsSync(activeProject)) {
         currentProjectPath = activeProject
+        initGit(activeProject)
         const pendingDirs = new Set<string>()
         let debounceTimer: ReturnType<typeof setTimeout> | null = null
         fsWatcher = fs.watch(activeProject, { recursive: true }, (_eventType, filename) => {
