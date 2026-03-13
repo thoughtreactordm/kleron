@@ -1,12 +1,8 @@
 import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import StoreModule from 'electron-store'
-// Bundler may wrap ESM default as .default
-const Store =
-  typeof StoreModule === 'function'
-    ? StoreModule
-    : (StoreModule as { default: typeof StoreModule }).default
+import { store } from './store'
+import { registerStoreHandlers } from './ipc/storeHandlers'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
@@ -15,23 +11,6 @@ import icon from '../../resources/icon.png?asset'
 let mainWindow: BrowserWindow | null = null
 let currentProjectPath: string | null = null
 let fsWatcher: fs.FSWatcher | null = null
-
-// ---------------------------------------------------------------------------
-// electron-store — persistence for recent projects and settings
-// ---------------------------------------------------------------------------
-interface AppStoreSchema {
-  recentProjects: Array<{ path: string; name: string; lastOpened: string }>
-  activeProject: string | null
-  settings: { reopenLastProject?: boolean }
-}
-
-const appStore = new Store<AppStoreSchema>({
-  defaults: {
-    recentProjects: [],
-    activeProject: null,
-    settings: { reopenLastProject: true }
-  }
-})
 
 // ---------------------------------------------------------------------------
 // PTY Registry — keyed by UUID supplied from the renderer
@@ -124,13 +103,7 @@ app.whenReady().then(() => {
     if (mainWindow) mainWindow.setTitle(title)
   })
 
-  ipcMain.handle('store:get', async (_event, payload: { key: string }) => {
-    return appStore.get(payload.key)
-  })
-
-  ipcMain.handle('store:set', async (_event, payload: { key: string; value: unknown }) => {
-    appStore.set(payload.key, payload.value)
-  })
+  registerStoreHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
@@ -299,8 +272,8 @@ app.whenReady().then(() => {
   })
 
   // Startup: auto-reopen last project if enabled and path exists
-  const activeProject = appStore.get('activeProject') as string | null
-  const reopenLastProject = appStore.get('settings.reopenLastProject') ?? true
+  const activeProject = store.get('activeProject') as string | null
+  const reopenLastProject = store.get('settings.reopenLastProject') ?? true
   if (reopenLastProject && activeProject) {
     try {
       if (fs.existsSync(activeProject)) {
@@ -320,10 +293,10 @@ app.whenReady().then(() => {
           }, 150)
         })
       } else {
-        appStore.set('activeProject', null)
+        store.set('activeProject', null)
       }
     } catch {
-      appStore.set('activeProject', null)
+      store.set('activeProject', null)
     }
   }
 
