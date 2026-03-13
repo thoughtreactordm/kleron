@@ -13,7 +13,7 @@ export function useFileSystem(): {
     loading.value = true
     error.value = null
     try {
-      return await window.api.readDirectory(dirPath)
+      return await window.api.readDirectory(dirPath) as FileNode[]
     } catch (e) {
       error.value = String(e)
       return []

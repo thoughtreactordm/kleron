@@ -98,7 +98,8 @@ import TerminalTab from './TerminalTab.vue'
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
 
-function getTab(id: string | number) {
+function getTab(id: string | number | undefined) {
+  if (id == null) return undefined
   return terminalStore.tabs.find((t) => t.id === String(id))
 }
 

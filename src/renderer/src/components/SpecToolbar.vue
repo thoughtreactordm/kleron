@@ -1,6 +1,6 @@
 <template>
   <div class="flex items-center gap-2 px-3 py-2 border-b border-default bg-default shrink-0">
-    <UEditorToolbar :editor="editor" :items="formattingItems" layout="fixed" />
+    <UEditorToolbar v-if="editor" :editor="editor" :items="formattingItems" layout="fixed" />
     <USeparator orientation="vertical" decorative class="h-6" />
     <span
       v-if="specStore.currentDoc?.isDirty"
