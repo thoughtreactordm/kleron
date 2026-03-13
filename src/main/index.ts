@@ -1,4 +1,5 @@
-import { app, shell, BrowserWindow, ipcMain, dialog } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
+import { menuSchema } from '@shared/menuSchema'
 import fs from 'fs'
 import path from 'path'
 import { store } from './store'
@@ -52,12 +53,70 @@ function assertWithinProject(filePath: string): string {
   return resolved
 }
 
+function kbdsToAccelerator(kbds: string[]): string {
+  return kbds
+    .map((k) => {
+      if (k === 'ctrl') return 'CommandOrControl'
+      if (k === 'shift') return 'Shift'
+      if (k === 'alt') return 'Alt'
+      return k.length === 1 ? k.toUpperCase() : k
+    })
+    .join('+')
+}
+
+function setupApplicationMenu(): void {
+  if (process.platform !== 'darwin') return
+
+  const macAppMenu: Electron.MenuItemConstructorOptions = {
+    label: app.name,
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' }
+    ]
+  }
+
+  const schemaMenus: Electron.MenuItemConstructorOptions[] = menuSchema.map((group) => ({
+    label: group.label,
+    submenu: group.sections.flatMap((section, i, arr) => [
+      ...section
+        .filter((item) => !item.dynamic) // skip items that need renderer runtime state
+        .map(
+          (item): Electron.MenuItemConstructorOptions => ({
+            label: item.label,
+            accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+            enabled: !item.disabled,
+            click: () => mainWindow?.webContents.send('menu:execute', item.action)
+          })
+        ),
+      ...(i < arr.length - 1 ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[]) : [])
+    ])
+  }))
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 920,
     show: false,
     title: 'allUrBase',
+    titleBarStyle: 'hidden',
+    // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
+    ...(process.platform !== 'darwin' && {
+      titleBarOverlay: {
+        color: '#1c1917',       // ~stone-900 (matches UHeader bg-default/75 backdrop-blur over stone-950)
+        symbolColor: '#a3a3a3', // stone-400
+        height: 34              // matches --ui-header-height: 2.2rem in main.css
+      }
+    }),
     autoHideMenuBar: true,
     ...(process.platform === 'linux' ? { icon } : {}),
     webPreferences: {
@@ -310,6 +369,7 @@ app.whenReady().then(() => {
     }
   }
 
+  setupApplicationMenu()
   createWindow()
 
   // If we auto-reopened, notify renderer once it has loaded

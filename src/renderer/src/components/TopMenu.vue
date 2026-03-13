@@ -1,5 +1,5 @@
 <template>
-  <UHeader :ui="{ container: 'mx-0 !px-2 !max-w-none' }" toggle-side="left">
+  <UHeader :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }" toggle-side="left">
     <template #left>
       <div class="flex items-center gap-2">
         <span class="font-mono text-lg font-medium">aUB</span>
@@ -38,7 +38,8 @@
       <UNavigationMenu :items="modes" size="sm" variant="link" />
     </template>
     <template #right>
-      <section class="flex items-center gap-2 justify-end w-full">
+      <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
+      <section class="flex items-center gap-2 justify-end w-full pr-[138px]">
         <UButton
           v-if="route.path === '/settings'"
           icon="i-lucide-arrow-left"
@@ -81,12 +82,13 @@
 
 <script setup lang="ts">
 import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
-import { computed, ref, onMounted, watch } from 'vue'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
+import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 
 const appStore = useAppStore()
 const route = useRoute()
@@ -104,7 +106,19 @@ async function refreshRecentProjects(): Promise<void> {
     .slice(0, 10)
 }
 
-onMounted(refreshRecentProjects)
+let unsubscribeMenuAction: (() => void) | null = null
+
+onMounted(() => {
+  refreshRecentProjects()
+  unsubscribeMenuAction = window.api.onMenuAction((action) => {
+    actionHandlers[action as MenuActionId]?.()
+  })
+})
+
+onUnmounted(() => {
+  unsubscribeMenuAction?.()
+})
+
 watch(() => appStore.currentProject, refreshRecentProjects)
 
 async function handleOpenFolder(): Promise<void> {
@@ -114,31 +128,39 @@ async function handleOpenFolder(): Promise<void> {
   router.push('/')
 }
 
-async function handleNewProject(): Promise<void> {
-  await handleOpenFolder()
-}
-
-async function handleCloseProject(): Promise<void> {
-  await appStore.closeProject()
-  router.push('/welcome')
-}
-
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
   await appStore.openProject({ path, name })
   router.push('/')
 }
 
-interface MenuBarItem {
-  label: string
-  items?: DropdownMenuItem[][]
+// Single map of all action handlers — used by both in-app clicks and native menu IPC
+const actionHandlers: Record<MenuActionId, () => void> = {
+  'file:new':        () => handleOpenFolder(),
+  'file:open':       () => handleOpenFolder(),
+  'file:openRecent': () => {},  // handled inline via dynamic submenu rendering
+  'file:save':       () => {},
+  'file:saveAs':     () => {},
+  'file:close':      async () => { await appStore.closeProject(); router.push('/welcome') },
+  'edit:undo':       () => {},
+  'edit:redo':       () => {},
+  'edit:cut':        () => {},
+  'edit:copy':       () => {},
+  'edit:paste':      () => {},
+  'view:explorer':   () => appStore.toggleFileExplorer(),
+  'view:terminal':   () => appStore.toggleTerminalPanel(),
+  'view:settings':   () => (route.path === '/settings' ? router.back() : router.push('/settings')),
+  'go:back':         () => {},
+  'go:forward':      () => {},
+  'go:file':         () => {}
 }
 
-const menuBar = computed<MenuBarItem[]>(() => {
-  const openRecentItem: DropdownMenuItem =
-    recentProjects.value.length > 0
+function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
+  // Dynamic item: expand into a submenu of recent projects
+  if (item.dynamic === 'recentProjects') {
+    return recentProjects.value.length > 0
       ? {
-          label: 'Open Recent…',
+          label: item.label,
           icon: 'i-lucide-history',
           children: [
             recentProjects.value.map((r) => ({
@@ -148,80 +170,34 @@ const menuBar = computed<MenuBarItem[]>(() => {
             }))
           ]
         }
-      : {
-          label: 'No recent projects',
-          icon: 'i-lucide-history',
-          disabled: true
-        }
+      : { label: item.label, icon: 'i-lucide-history', disabled: true }
+  }
 
-  return [
-    {
-      label: 'File',
-      items: [
-        [
-          { label: 'New', kbds: ['ctrl', 'shift', 'n'], onSelect: () => handleNewProject() },
-          { label: 'Open', kbds: ['ctrl', 'o'], onSelect: () => handleOpenFolder() },
-          openRecentItem
-        ],
-        [
-          { label: 'Save', disabled: true },
-          { label: 'Save As', disabled: true }
-        ],
-        [
-          {
-            label: 'Close Project',
-            disabled: !appStore.currentProject,
-            onSelect: () => handleCloseProject()
-          }
-        ]
-      ]
-    },
-    {
-      label: 'Edit',
-      items: [
-        [
-          { label: 'Undo', disabled: true },
-          { label: 'Redo', disabled: true }
-        ],
-        [
-          { label: 'Cut', disabled: true },
-          { label: 'Copy', disabled: true },
-          { label: 'Paste', disabled: true }
-        ]
-      ]
-    },
-    {
-      label: 'View',
-      items: [
-        [
-          {
-            label: 'File Explorer',
-            kbds: ['ctrl', 'shift', 'e'],
-            icon: appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined,
-            onSelect: () => appStore.toggleFileExplorer()
-          },
-          {
-            label: 'Terminal Panel',
-            kbds: ['ctrl', '`'],
-            icon: appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined,
-            onSelect: () => appStore.toggleTerminalPanel()
-          }
-        ],
-        [{ label: 'Settings', kbds: ['ctrl', ','], onSelect: () => router.push('/settings') }]
-      ]
-    },
-    {
-      label: 'Go',
-      items: [
-        [
-          { label: 'Back', disabled: true },
-          { label: 'Forward', disabled: true }
-        ],
-        [{ label: 'Go to File...', disabled: true }]
-      ]
-    }
-  ]
-})
+  // Checked-icon state for toggle actions (in-app only)
+  let icon: string | undefined
+  if (item.action === 'view:explorer') icon = appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined
+  if (item.action === 'view:terminal') icon = appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined
+
+  return {
+    label: item.label,
+    kbds: item.kbds,
+    icon,
+    disabled: item.disabled || (item.disabledWhen === 'noProject' ? !appStore.currentProject : false),
+    onSelect: () => actionHandlers[item.action]()
+  }
+}
+
+interface MenuBarItem {
+  label: string
+  items?: DropdownMenuItem[][]
+}
+
+const menuBar = computed<MenuBarItem[]>(() =>
+  menuSchema.map((group) => ({
+    label: group.label,
+    items: group.sections.map((section) => section.map(schemaLeafToDropdownItem))
+  }))
+)
 
 const hasProject = computed(() => !!appStore.currentProject)
 

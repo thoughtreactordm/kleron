@@ -18,6 +18,22 @@ body,
   height: 100%;
 }
 
+/* Electron frameless window: drag region on the header bar */
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+/* All interactive elements inside the drag region must opt out */
+.titlebar-drag button,
+.titlebar-drag a,
+.titlebar-drag input,
+.titlebar-drag [role='button'],
+.titlebar-drag [role='menuitem'],
+.titlebar-drag [role='menu'],
+.titlebar-drag [role='navigation'] {
+  -webkit-app-region: no-drag;
+}
+
 .font-mono {
   font-family: 'Space Mono', monospace;
 }
