@@ -1,0 +1,51 @@
+import { ref, computed } from 'vue'
+import { defineStore } from 'pinia'
+import type { ReviewTab } from '@renderer/types/review'
+
+export const useReviewStore = defineStore('review', () => {
+  const tabs = ref<ReviewTab[]>([])
+  const activeTabId = ref<string | null>(null)
+
+  const activeTab = computed(() => tabs.value.find((t) => t.id === activeTabId.value) ?? null)
+
+  const unreviewedCount = computed(() => tabs.value.filter((t) => !t.isReviewed).length)
+
+  function hasDiff(filepath: string): boolean {
+    return tabs.value.some((t) => t.filepath === filepath)
+  }
+
+  function openDiff(params: Omit<ReviewTab, 'id' | 'isReviewed'>): void {
+    const existing = tabs.value.find((t) => t.filepath === params.filepath)
+    if (existing) {
+      existing.originalContent = params.originalContent
+      existing.modifiedContent = params.modifiedContent
+      existing.isReviewed = false
+      activeTabId.value = existing.id
+      return
+    }
+    const tab: ReviewTab = { ...params, id: crypto.randomUUID(), isReviewed: false }
+    tabs.value.push(tab)
+    activeTabId.value = tab.id
+  }
+
+  function closeTab(id: string): void {
+    const idx = tabs.value.findIndex((t) => t.id === id)
+    if (idx === -1) return
+    tabs.value.splice(idx, 1)
+    if (activeTabId.value === id) {
+      activeTabId.value = tabs.value[Math.max(0, idx - 1)]?.id ?? null
+    }
+  }
+
+  function setActive(id: string): void {
+    activeTabId.value = id
+    const tab = tabs.value.find((t) => t.id === id)
+    if (tab) tab.isReviewed = true
+  }
+
+  function markAllReviewed(): void {
+    tabs.value.forEach((t) => (t.isReviewed = true))
+  }
+
+  return { tabs, activeTabId, activeTab, unreviewedCount, hasDiff, openDiff, closeTab, setActive, markAllReviewed }
+})

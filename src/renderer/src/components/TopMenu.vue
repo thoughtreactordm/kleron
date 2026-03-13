@@ -85,12 +85,14 @@ import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 
 const appStore = useAppStore()
+const reviewStore = useReviewStore()
 const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
@@ -216,6 +218,12 @@ const modes = computed<NavigationMenuItem[]>(() => [
     label: 'CODE',
     to: '/code',
     icon: 'i-lucide-code-2'
+  },
+  {
+    label: 'REVIEW',
+    to: '/review',
+    icon: 'i-lucide-git-diff',
+    badge: reviewStore.unreviewedCount > 0 ? reviewStore.unreviewedCount : undefined
   }
 ])
 
