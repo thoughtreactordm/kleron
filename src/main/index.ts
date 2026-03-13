@@ -95,7 +95,9 @@ function setupApplicationMenu(): void {
             click: () => mainWindow?.webContents.send('menu:execute', item.action)
           })
         ),
-      ...(i < arr.length - 1 ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[]) : [])
+      ...(i < arr.length - 1
+        ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[])
+        : [])
     ])
   }))
 
@@ -112,9 +114,9 @@ function createWindow(): void {
     // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
     ...(process.platform !== 'darwin' && {
       titleBarOverlay: {
-        color: '#1c1917',       // ~stone-900 (matches UHeader bg-default/75 backdrop-blur over stone-950)
+        color: '#1c1917', // ~stone-900 (matches UHeader bg-default/75 backdrop-blur over stone-950)
         symbolColor: '#a3a3a3', // stone-400
-        height: 34              // matches --ui-header-height: 2.2rem in main.css
+        height: 34 // matches --ui-header-height: 2.2rem in main.css
       }
     }),
     autoHideMenuBar: true,
