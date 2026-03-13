@@ -25,7 +25,7 @@
         </template>
         <template #content="{ item }">
           <div class="h-[calc(100vh-8rem)]">
-            <MonacoDiffEditor
+            <VueMonacoDiffEditor
               v-if="tabMap[item.value]"
               style="height: 100%"
               :language="tabMap[item.value].language"
@@ -43,7 +43,7 @@
 
 <script setup lang="ts">
 import { computed, onActivated } from 'vue'
-import { MonacoDiffEditor } from '@monaco-editor/vue'
+import { VueMonacoDiffEditor } from '@guolao/vue-monaco-editor'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 
 const reviewStore = useReviewStore()
