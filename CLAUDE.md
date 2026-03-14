@@ -44,19 +44,30 @@ src/
 
 ## Development Phases (reference)
 
-- **Phase 0**: Project standup + manual layout scaffold
-- **Phase 1**: Chat agent, project folder open/close, terminals, single-agent SPEC→CODE flow
-- **Phase 2**: Monaco editor in Code View
-- **Phase 3**: Git/version control panel
-- **Phase 4**: Inter-agent orchestration and WebSocket handoff layer
+- **Phase 0**: Project standup + manual layout scaffold *(complete)*
+- **Phase 1**: Spec writing, chat agent, project open/close, terminals, single-agent SPEC→CODE flow *(complete)*
+- **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(active)*
+- **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements
+- **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, keyboard shortcuts, Tailwind/Nuxt UI theme color customization
+- **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
 
 ## Active Task Context
 
-- **Phase**: Phase 2 — Code Viewing, Editing, and Reviewing
-- **Orchestration doc**: https://www.notion.so/321735a359b281fb9ab5c24663d45a89
-- **Kanban**: https://www.notion.so/239aece6545c408ea4907d7fe2a1150e
+- **Phase**: Phase 2.5 — QoL and Polish Pass #1
+- **Orchestration doc**: https://www.notion.so/323735a359b281dba543e5ed73f00aef
+- **Kanban**: https://www.notion.so/503ec16375634a2da31c02e98434a0a0
 
-## Workflow Principles
+## Workflow
+
+Task work follows the **Global Task Protocol** defined in `~/.claude/CLAUDE.md`:
+
+- Set card status → **In Progress** before writing any code
+- Commit after each logical unit using Conventional Commits (`type(scope): description`)
+- Run `/task-signoff` before marking complete — validates spec, lint, build, uncommitted changes
+- Run `/task-review` after signoff passes — sets card to In Review
+- `/task-done` is post-merge only, run by the user
+
+**Project-specific principles:**
 
 - Frontload UI and TypeScript data shapes before dispatching agents on implementation tasks
 - Prefer incremental, reviewable changes — do not make sweeping refactors outside of scope
