@@ -35,6 +35,7 @@ declare global {
       onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
       gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
+      gitHeadSha: () => Promise<string | null>
       gitDiffNames: (ref: string) => Promise<string[]>
       gitStage: (filepath: string) => Promise<void>
       gitUnstage: (filepath: string) => Promise<void>

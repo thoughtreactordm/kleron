@@ -17,23 +17,32 @@ export function useReviewBridge(): { unsubscribe: () => void } {
   const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
 
-  // Dedup: track terminal IDs already handled so we don't fire twice when
-  // both the store watcher AND the terminal:exit IPC event fire for the same tab.
+  // Dedup: prevent double-firing when both the store watcher and terminal:exit IPC
+  // fire for the same session.
   const handledIds = new Set<string>()
+
+  // Capture the HEAD sha at the moment each agent tab opens, so we can diff
+  // against the pre-agent state even if the agent committed its own changes.
+  const initialRefs = new Map<string, string>()
 
   async function handleTerminalExit(terminalId: string): Promise<void> {
     if (handledIds.has(terminalId)) return
     handledIds.add(terminalId)
 
+    // Use the sha captured when the tab opened, falling back to 'HEAD' if
+    // unavailable (e.g. agent finished before the async sha capture resolved).
+    const ref = initialRefs.get(terminalId) ?? 'HEAD'
+    initialRefs.delete(terminalId)
+
     let changedFiles: string[]
     try {
-      changedFiles = await window.api.gitDiffNames('HEAD')
+      changedFiles = await window.api.gitDiffNames(ref)
     } catch (err) {
       console.error('[useReviewBridge] gitDiffNames failed:', err)
       return
     }
 
-    console.log('[useReviewBridge] changedFiles:', changedFiles)
+    console.log('[useReviewBridge] ref:', ref, 'changedFiles:', changedFiles)
     if (changedFiles.length === 0) return
 
     const projectPath = appStore.currentProject?.path ?? ''
@@ -42,7 +51,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
       changedFiles.map(async (filepath) => {
         const absolutePath = projectPath ? toAbsolutePath(projectPath, filepath) : filepath
         const [originalContent, modifiedContent] = await Promise.all([
-          window.api.gitGetFileAtRef('HEAD', filepath).catch(() => ''),
+          window.api.gitGetFileAtRef(ref, filepath).catch(() => ''),
           window.api.fsReadFile(absolutePath).catch(() => '')
         ])
         reviewStore.openDiff({
@@ -64,29 +73,38 @@ export function useReviewBridge(): { unsubscribe: () => void } {
     })
   }
 
-  // PRIMARY TRIGGER: watch for agent tabs disappearing from the store.
-  //
-  // In the kickoff flow the PTY runs a persistent shell (pwsh/bash). When the
-  // agent command finishes the shell stays alive, so terminal:exit never fires
-  // until the user closes the tab. closeTab() removes the tab from the store
-  // *before* the async terminalKill IPC resolves, so by the time terminal:exit
-  // arrives the tab is already gone. Watching the store gives us an immediate,
-  // reliable trigger the moment the user closes an agent tab.
+  // Watch terminal tabs. On new agent tab: capture HEAD sha. On removed agent tab:
+  // trigger the review bridge immediately (before terminal:exit fires asynchronously).
   const stopWatcher = watch(
     () => terminalStore.tabs.map((t) => ({ id: t.id, agentId: t.agentId })),
     (tabs, prevTabs) => {
-      if (!prevTabs) return
-      for (const prev of prevTabs) {
-        if (prev.agentId && !tabs.some((t) => t.id === prev.id)) {
-          handleTerminalExit(prev.id)
+      // Detect newly added agent tabs — capture HEAD sha immediately
+      for (const tab of tabs) {
+        if (tab.agentId && !initialRefs.has(tab.id) && !handledIds.has(tab.id)) {
+          window.api
+            .gitHeadSha()
+            .then((sha) => {
+              if (sha) initialRefs.set(tab.id, sha)
+            })
+            .catch(() => {
+              // no commits — leave initialRefs empty; handleTerminalExit falls back to 'HEAD'
+            })
+        }
+      }
+
+      // Detect removed agent tabs — trigger review
+      if (prevTabs) {
+        for (const prev of prevTabs) {
+          if (prev.agentId && !tabs.some((t) => t.id === prev.id)) {
+            handleTerminalExit(prev.id)
+          }
         }
       }
     }
   )
 
-  // SECONDARY TRIGGER: terminal:exit IPC event for cases where the PTY exits
-  // naturally (e.g. user types `exit` in the shell, or the process self-terminates).
-  // handledIds deduplicates with the watcher above.
+  // Secondary trigger: natural PTY exit (user typed `exit` in shell, or PTY self-terminated).
+  // handledIds deduplicates with the store watcher above.
   const unsubscribeIpc = window.api.onTerminalExit(({ id }) => handleTerminalExit(id))
 
   function unsubscribe(): void {
