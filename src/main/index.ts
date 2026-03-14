@@ -364,6 +364,11 @@ app.whenReady().then(() => {
     return fs.existsSync(resolved)
   })
 
+  ipcMain.handle('fs:deleteFile', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    fs.rmSync(resolved, { recursive: false })
+  })
+
   // -----------------------------------------------------------------------
   // File watcher IPC (fs:watch / fs:changed)
   // -----------------------------------------------------------------------

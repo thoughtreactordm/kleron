@@ -26,6 +26,8 @@ const api = {
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
+  fsDeleteFile: (filePath: string) =>
+    ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {

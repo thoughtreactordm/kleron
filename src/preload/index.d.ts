@@ -20,6 +20,7 @@ declare global {
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       fsEnsureDir: (dirPath: string) => Promise<void>
       fsExists: (filePath: string) => Promise<boolean>
+      fsDeleteFile: (filePath: string) => Promise<void>
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string
