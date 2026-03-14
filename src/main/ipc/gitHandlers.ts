@@ -82,4 +82,18 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:rebase', async (_e, { branch }: { branch: string }) => {
     await getGit().rebase([branch])
   })
+
+  ipcMain.handle('git:fileStatus', async () => {
+    const status = await getGit().status()
+    const staged = status.files
+      .filter((f) => f.index !== ' ' && f.index !== '?')
+      .map((f) => f.path)
+    const unstaged = status.files
+      .filter((f) => f.working_dir !== ' ' && f.working_dir !== '?')
+      .map((f) => f.path)
+    const untracked = status.files
+      .filter((f) => f.index === '?' && f.working_dir === '?')
+      .map((f) => f.path)
+    return { staged, unstaged, untracked }
+  })
 }
