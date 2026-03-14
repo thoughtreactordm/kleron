@@ -1,66 +1,66 @@
 <template>
-  <div class="flex flex-col h-full">
-    <!-- Empty state -->
-    <div v-if="reviewStore.tabs.length === 0" class="flex flex-col items-center justify-center h-full gap-3 text-muted">
-      <UIcon name="i-lucide-git-diff" class="size-10 opacity-40" />
-      <p class="text-sm">No diff tabs open. Kick off an agent to generate changes for review.</p>
-    </div>
+  <div class="flex flex-col h-full overflow-hidden">
+    <UTabs
+      v-if="reviewStore.tabs.length > 0"
+      :items="tabItems"
+      :model-value="reviewStore.activeTabId ?? undefined"
+      :unmount-on-hide="false"
+      color="neutral"
+      variant="link"
+      size="xs"
+      class="h-full min-h-0"
+      :ui="{
+        root: 'items-stretch',
+        list: 'shrink-0 px-2',
+        content: 'flex-1 min-h-0 relative'
+      }"
+      @update:model-value="onTabChange"
+    >
+      <template #trailing="{ item }">
+        <UButton
+          icon="i-lucide-x"
+          size="2xs"
+          variant="ghost"
+          color="neutral"
+          @click.stop="reviewStore.closeTab(String(item.value))"
+        />
+      </template>
 
-    <!-- Tab strip + content -->
-    <template v-else>
-      <UTabs
-        :items="tabItems"
-        :model-value="reviewStore.activeTabId ?? undefined"
-        @update:model-value="onTabChange"
-      >
-        <template #trailing="{ item }">
-          <UButton
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            class="ml-1"
-            @click.stop="reviewStore.closeTab(item.value)"
-          />
-        </template>
-        <template #content="{ item }">
-          <div class="h-[calc(100vh-8rem)]">
-            <VueMonacoDiffEditor
-              v-if="tabMap[item.value]"
-              style="height: 100%"
-              :language="tabMap[item.value].language"
-              :original="tabMap[item.value].originalContent"
-              :modified="tabMap[item.value].modifiedContent"
-              theme="vs-dark"
-              :options="{ renderSideBySide: true, readOnly: true }"
-            />
-          </div>
-        </template>
-      </UTabs>
-    </template>
+      <template v-for="tab in reviewStore.tabs" #[tab.id] :key="tab.id">
+        <div class="absolute inset-0 w-full h-full">
+          <ReviewTab :tab="tab" />
+        </div>
+      </template>
+    </UTabs>
+
+    <div v-else class="flex flex-1 items-center justify-center">
+      <div class="text-center text-muted">
+        <UIcon name="i-lucide-git-diff" class="mx-auto mb-3 size-10 text-neutral-600" />
+        <p class="text-sm">No changes to review. Run an agent to see diffs here.</p>
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import type { TabsItem } from '@nuxt/ui'
 import { computed, onActivated } from 'vue'
-import { VueMonacoDiffEditor } from '@guolao/vue-monaco-editor'
 import { useReviewStore } from '@renderer/stores/reviewStore'
+import ReviewTab from '@renderer/components/review/ReviewTab.vue'
 
 const reviewStore = useReviewStore()
 
-const tabItems = computed(() =>
-  reviewStore.tabs.map((t) => ({
-    label: t.title + (t.isReviewed ? '' : ' ●'),
-    value: t.id
+const tabItems = computed<TabsItem[]>(() =>
+  reviewStore.tabs.map((tab) => ({
+    value: tab.id,
+    label: tab.title + (tab.isReviewed ? '' : ' ●'),
+    slot: tab.id
   }))
 )
 
-const tabMap = computed(() =>
-  Object.fromEntries(reviewStore.tabs.map((t) => [t.id, t]))
-)
-
-function onTabChange(id: string | undefined) {
-  if (id) reviewStore.setActive(id)
+function onTabChange(value: string | number): void {
+  const id = String(value)
+  reviewStore.setActive(id)
 }
 
 onActivated(() => {
