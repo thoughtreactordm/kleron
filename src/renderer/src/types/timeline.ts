@@ -1,6 +1,7 @@
 export type TimelineEventType =
   | 'agent:started'
   | 'agent:output'
+  | 'agent:tool-use'
   | 'agent:complete'
   | 'agent:error'
   | 'terminal:opened'
@@ -18,6 +19,8 @@ export interface TimelineEvent {
   fileCount?: number
   /** Present when type is 'review:ready'; first diff tab id to activate */
   firstTabId?: string | null
+  /** Structured error/details payload. Shown in collapsible for agent:error. */
+  details?: Record<string, unknown>
 }
 
 /** Discriminated event for review:ready — emitted when agent exit populates diff tabs */
