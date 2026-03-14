@@ -1,10 +1,13 @@
 import { ref, watch, onMounted } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 
-export function useGitStatus() {
-  const branch = ref<string | null>(null)
-  const isDirty = ref(false)
+// Shared state — all consumers reflect the same values so a refresh()
+// from any caller (e.g. VersionControl after a commit) updates BottomBar too.
+const branch = ref<string | null>(null)
+const isDirty = ref(false)
+let watching = false
 
+export function useGitStatus() {
   const appStore = useAppStore()
 
   async function refresh(): Promise<void> {
@@ -23,18 +26,22 @@ export function useGitStatus() {
     }
   }
 
-  watch(
-    () => appStore.currentProject,
-    (project) => {
-      if (project) {
-        refresh()
-      } else {
-        branch.value = null
-        isDirty.value = false
-      }
-    },
-    { immediate: true }
-  )
+  // Only set up the project watcher once — subsequent calls just share state.
+  if (!watching) {
+    watching = true
+    watch(
+      () => appStore.currentProject,
+      (project) => {
+        if (project) {
+          refresh()
+        } else {
+          branch.value = null
+          isDirty.value = false
+        }
+      },
+      { immediate: true }
+    )
+  }
 
   onMounted(refresh)
 
