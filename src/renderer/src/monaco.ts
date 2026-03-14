@@ -29,7 +29,7 @@
 
 import loader from '@monaco-editor/loader'
 import * as monaco from 'monaco-editor'
-import themeList from 'monaco-themes/themes/themelist.json'
+import themeList from '../../../node_modules/monaco-themes/themes/themelist.json'
 
 // Use local node_modules — not CDN
 loader.config({ monaco })
