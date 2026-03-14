@@ -29,6 +29,39 @@
 
 import loader from '@monaco-editor/loader'
 import * as monaco from 'monaco-editor'
+import themeList from '../../../node_modules/monaco-themes/themes/themelist.json'
 
 // Use local node_modules — not CDN
 loader.config({ monaco })
+
+// Lazy-load community theme JSON files (relative to this file → project root node_modules)
+const themeModules = import.meta.glob<{ default: monaco.editor.IStandaloneThemeData }>(
+  '../../../node_modules/monaco-themes/themes/*.json'
+)
+
+const definedThemes = new Set<string>(['vs', 'vs-dark', 'hc-black'])
+
+export async function applyMonacoTheme(themeId: string): Promise<void> {
+  if (!definedThemes.has(themeId)) {
+    const displayName = (themeList as Record<string, string>)[themeId]
+    if (displayName) {
+      const key = `../../../node_modules/monaco-themes/themes/${displayName}.json`
+      const mod = await themeModules[key]?.()
+      if (mod) {
+        monaco.editor.defineTheme(themeId, mod.default)
+        definedThemes.add(themeId)
+      }
+    }
+  }
+  monaco.editor.setTheme(themeId)
+}
+
+// Built-in themes first, then all community themes alphabetically
+export const MONACO_THEMES: { label: string; value: string }[] = [
+  { label: 'Dark', value: 'vs-dark' },
+  { label: 'Light', value: 'vs' },
+  { label: 'High Contrast', value: 'hc-black' },
+  ...(Object.entries(themeList as Record<string, string>)
+    .sort(([, a], [, b]) => a.localeCompare(b))
+    .map(([value, label]) => ({ label, value })))
+]

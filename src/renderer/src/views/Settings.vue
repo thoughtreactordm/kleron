@@ -34,6 +34,28 @@
         </UFormField>
       </div>
 
+      <!-- Editor section -->
+      <div v-else-if="activeSection === 'editor'" class="space-y-6">
+        <UFormField label="Font Family" description="Font stack used in the code editor.">
+          <UInput v-model="fontFamily" class="w-full font-mono" />
+        </UFormField>
+
+        <UFormField label="Font Size" description="Editor font size in pixels (8–32).">
+          <UInput
+            v-model.number="fontSize"
+            type="number"
+            :min="8"
+            :max="32"
+            :step="1"
+            class="w-24"
+          />
+        </UFormField>
+
+        <UFormField label="Color Theme" description="Monaco editor color theme.">
+          <USelect v-model="theme" :items="MONACO_THEMES" value-key="value" class="w-48" />
+        </UFormField>
+      </div>
+
       <!-- Placeholder for other sections -->
       <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
         <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
@@ -47,14 +69,21 @@
 import { ref, computed, onMounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useSettings } from '@renderer/composables/useSettings'
+import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { MONACO_THEMES } from '@renderer/monaco'
 
 const { reopenLastProject, skipDeleteConfirm, load, setReopenLastProject, setSkipDeleteConfirm } =
   useSettings()
 
+const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
+
 const reopenDescription =
   'When enabled, the last opened project reopens automatically on app launch.'
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadEditorSettings()
+})
 
 const sections = [
   {
@@ -68,6 +97,12 @@ const sections = [
     label: 'General',
     icon: 'i-lucide-sliders-horizontal',
     description: 'App-wide preferences and defaults.'
+  },
+  {
+    id: 'editor',
+    label: 'Editor',
+    icon: 'i-lucide-code-2',
+    description: 'Monaco editor font, size, and color theme.'
   },
   {
     id: 'appearance',

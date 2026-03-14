@@ -63,6 +63,8 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
+import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { applyMonacoTheme } from '@renderer/monaco'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
@@ -128,6 +130,10 @@ function onMouseUp(): void {
 }
 
 const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
+const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
+
+watch(theme, (t) => applyMonacoTheme(t), { immediate: true })
+watch([fontFamily, fontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
@@ -152,6 +158,7 @@ onMounted(() => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
   initStdoutParser()
+  loadEditorSettings()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/'))
