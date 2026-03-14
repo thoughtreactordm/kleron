@@ -10,8 +10,17 @@ export const useReviewStore = defineStore('review', () => {
 
   const unreviewedCount = computed(() => tabs.value.filter((t) => !t.isReviewed).length)
 
+  function normalizePath(p: string): string {
+    return p.replace(/\\/g, '/')
+  }
+
   function hasDiff(filepath: string): boolean {
-    return tabs.value.some((t) => t.filepath === filepath)
+    return findTabByPath(filepath) != null
+  }
+
+  function findTabByPath(filepath: string): ReviewTab | undefined {
+    const normalized = normalizePath(filepath)
+    return tabs.value.find((t) => normalizePath(t.filepath) === normalized)
   }
 
   function openDiff(params: Omit<ReviewTab, 'id' | 'isReviewed'>): void {
@@ -47,5 +56,16 @@ export const useReviewStore = defineStore('review', () => {
     tabs.value.forEach((t) => (t.isReviewed = true))
   }
 
-  return { tabs, activeTabId, activeTab, unreviewedCount, hasDiff, openDiff, closeTab, setActive, markAllReviewed }
+  return {
+    tabs,
+    activeTabId,
+    activeTab,
+    unreviewedCount,
+    hasDiff,
+    findTabByPath,
+    openDiff,
+    closeTab,
+    setActive,
+    markAllReviewed
+  }
 })
