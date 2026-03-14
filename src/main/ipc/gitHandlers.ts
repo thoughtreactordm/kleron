@@ -20,8 +20,15 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:diffNames', async (_e, { ref }: { ref: string }) => {
     const g = getGit()
-    const [diffResult, status] = await Promise.all([g.diff(['--name-only', ref]), g.status()])
-    const modified = diffResult.trim().split('\n').filter(Boolean)
+    const status = await g.status()
+    // git diff fails when HEAD doesn't exist (no commits yet) — treat that as empty
+    let modified: string[] = []
+    try {
+      const diffResult = await g.diff(['--name-only', ref])
+      modified = diffResult.trim().split('\n').filter(Boolean)
+    } catch {
+      // no commits / HEAD missing — fall through with empty modified list
+    }
     // Include untracked files (new files created by the agent) and staged new files
     const untracked = [...status.not_added, ...status.created]
     return [...new Set([...modified, ...untracked])]

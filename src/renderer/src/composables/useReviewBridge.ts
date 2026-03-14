@@ -2,7 +2,12 @@ import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTimelineStore } from '@renderer/stores/timeline'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
-import { join } from 'path-browserify'
+
+/** Build an absolute path using the same separator as the project path (Windows-safe). */
+function toAbsolutePath(projectPath: string, relativePath: string): string {
+  const sep = projectPath.includes('\\') ? '\\' : '/'
+  return projectPath + sep + relativePath.split('/').join(sep)
+}
 
 export function useReviewBridge(): { unsubscribe: () => void } {
   const appStore = useAppStore()
@@ -13,8 +18,9 @@ export function useReviewBridge(): { unsubscribe: () => void } {
     let changedFiles: string[]
     try {
       changedFiles = await window.api.gitDiffNames('HEAD')
-    } catch {
-      return // not a git repo or git not initialized
+    } catch (err) {
+      console.error('[useReviewBridge] gitDiffNames failed:', err)
+      return
     }
 
     if (changedFiles.length === 0) return
@@ -23,7 +29,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
 
     await Promise.all(
       changedFiles.map(async (filepath) => {
-        const absolutePath = projectPath ? join(projectPath, filepath) : filepath
+        const absolutePath = projectPath ? toAbsolutePath(projectPath, filepath) : filepath
         const [originalContent, modifiedContent] = await Promise.all([
           window.api.gitGetFileAtRef('HEAD', filepath).catch(() => ''),
           window.api.fsReadFile(absolutePath).catch(() => '')
