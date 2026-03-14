@@ -264,7 +264,17 @@ app.whenReady().then(() => {
       // so the PTY exits when the command exits (triggers terminal:exit automatically).
       // Interactive mode: no command arg — persistent shell session.
       const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
-      const spawnArgs = opts.command ? (isPwsh ? ['-Command', opts.command] : ['-c', opts.command]) : []
+      // One-shot mode: run the agent command then keep the shell visible so
+      // the user can read output. The PTY stays alive until the tab is closed,
+      // at which point the store watcher triggers the review bridge.
+      // Bash: -c exits automatically; pwsh: -NoExit keeps it open after the command.
+      const spawnArgs = opts.command
+        ? isPwsh
+          ? ['-NoLogo', '-NoExit', '-Command', opts.command]
+          : ['-c', opts.command]
+        : isPwsh
+          ? ['-NoLogo']
+          : []
 
       const term = pty.spawn(shell, spawnArgs, {
         name: 'xterm-color',
