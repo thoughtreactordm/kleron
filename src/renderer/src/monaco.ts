@@ -32,3 +32,7 @@ import * as monaco from 'monaco-editor'
 
 // Use local node_modules — not CDN
 loader.config({ monaco })
+
+export function applyMonacoTheme(theme: 'vs' | 'vs-dark' | 'hc-black'): void {
+  monaco.editor.setTheme(theme)
+}

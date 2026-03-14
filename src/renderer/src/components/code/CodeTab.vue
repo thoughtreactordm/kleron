@@ -13,21 +13,23 @@
 <script setup lang="ts">
 import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as monaco from 'monaco-editor'
-import { computed } from 'vue'
+import { computed, onUnmounted } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
+import { useEditorSettings } from '@renderer/composables/useEditorSettings'
 
 const props = defineProps<{
   tab: CodeTab
 }>()
 
 const codeStore = useCodeStore()
+const { fontFamily, fontSize } = useEditorSettings()
 
 const monacoOptions = computed(() => ({
   automaticLayout: true,
   minimap: { enabled: true },
-  fontSize: 14,
-  fontFamily: "'Menlo', 'Monaco', 'Courier New', monospace"
+  fontSize: fontSize.value,
+  fontFamily: fontFamily.value
 }))
 
 function onContentChange(value: string | undefined): void {
@@ -52,6 +54,11 @@ function onEditorMount(
   editor: monaco.editor.IStandaloneCodeEditor,
   monacoInstance: typeof monaco
 ): void {
+  codeStore.registerEditor(props.tab.id, editor)
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 }
+
+onUnmounted(() => {
+  codeStore.unregisterEditor(props.tab.id)
+})
 </script>

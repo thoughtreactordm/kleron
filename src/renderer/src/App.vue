@@ -64,6 +64,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { applyMonacoTheme } from '@renderer/monaco'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
@@ -129,7 +130,10 @@ function onMouseUp(): void {
 }
 
 const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
-const { load: loadEditorSettings } = useEditorSettings()
+const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
+
+watch(theme, (t) => applyMonacoTheme(t), { immediate: true })
+watch([fontFamily, fontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null

@@ -1,5 +1,9 @@
 import { defineStore } from 'pinia'
+import type * as Monaco from 'monaco-editor'
 import type { CodeTab } from '../types/code'
+
+// Editor instance registry — lives outside Pinia state to avoid Vue reactivity on DOM objects
+const editorRefs = new Map<string, Monaco.editor.IStandaloneCodeEditor>()
 
 function generateId(): string {
   return crypto.randomUUID()
@@ -81,6 +85,20 @@ export const useCodeStore = defineStore('code', {
       if (!tab) return
       tab.savedContent = tab.content
       tab.isDirty = false
+    },
+
+    registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {
+      editorRefs.set(id, editor)
+    },
+
+    unregisterEditor(id: string): void {
+      editorRefs.delete(id)
+    },
+
+    applyFontOptions(fontFamily: string, fontSize: number): void {
+      editorRefs.forEach((editor) => {
+        editor.updateOptions({ fontFamily, fontSize })
+      })
     }
   }
 })
