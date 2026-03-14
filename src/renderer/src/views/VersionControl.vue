@@ -1,15 +1,48 @@
 <template>
-  <div class="flex h-full min-h-0">
-    <!-- Left column: staged + unstaged file lists -->
-    <div class="w-72 shrink-0 border-r border-default flex flex-col min-h-0">
-      <div class="flex-1 overflow-auto min-h-0 flex flex-col">
+  <div class="flex h-full min-h-0 flex-col">
+    <!-- Header -->
+    <div class="flex items-center justify-between border-b border-default px-4 py-2 shrink-0">
+      <p class="text-sm font-medium">Version Control</p>
+      <UButton
+        icon="i-lucide-x"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        title="Close"
+        @click="close"
+      />
+    </div>
+
+    <!-- Empty state: no git repo or git error -->
+    <div v-if="gitError" class="flex flex-1 items-center justify-center">
+      <div class="text-center text-muted">
+        <UIcon name="i-lucide-git-branch-plus" class="mx-auto mb-3 size-10 text-neutral-600" />
+        <p class="text-sm">Not a git repository</p>
+        <p class="text-xs mt-1">Initialize git in your project folder to use version control</p>
+      </div>
+    </div>
+
+    <!-- Main layout: fixed-split file lists + git actions -->
+    <div v-else class="flex flex-1 min-h-0 overflow-hidden">
+      <!-- Left: staged + unstaged file lists -->
+      <div class="w-72 shrink-0 border-r border-default flex flex-col min-h-0 overflow-auto">
         <!-- Staged files -->
         <div class="p-3 border-b border-default">
-          <p class="text-xs font-medium uppercase tracking-widest text-muted mb-2">
-            Staged ({{ stagedFiles.length }})
-          </p>
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs font-medium uppercase tracking-widest text-muted">
+              Staged ({{ stagedFiles.length }})
+            </p>
+            <UButton
+              v-if="stagedFiles.length > 0"
+              label="Unstage All"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="unstageAll"
+            />
+          </div>
           <div v-if="stagedFiles.length === 0" class="text-xs text-muted italic">
-            No staged files
+            No staged changes
           </div>
           <ul v-else class="space-y-0.5">
             <li
@@ -39,11 +72,21 @@
 
         <!-- Unstaged / untracked files -->
         <div class="p-3">
-          <p class="text-xs font-medium uppercase tracking-widest text-muted mb-2">
-            Unstaged ({{ unstagedFiles.length }})
-          </p>
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs font-medium uppercase tracking-widest text-muted">
+              Unstaged ({{ unstagedFiles.length }})
+            </p>
+            <UButton
+              v-if="unstagedFiles.length > 0"
+              label="Stage All"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="stageAll"
+            />
+          </div>
           <div v-if="unstagedFiles.length === 0" class="text-xs text-muted italic">
-            No unstaged changes
+            Working tree clean
           </div>
           <ul v-else class="space-y-0.5">
             <li
@@ -71,130 +114,180 @@
           </ul>
         </div>
       </div>
-    </div>
 
-    <!-- Right column: git action panel -->
-    <div class="flex-1 overflow-auto p-5 space-y-5">
-      <!-- Commit -->
-      <div class="space-y-2">
-        <p class="text-xs font-medium uppercase tracking-widest text-muted">Commit</p>
-        <UTextarea
-          v-model="commitMessage"
-          placeholder="feat: describe your change"
-          :rows="3"
-          :ui="{ base: 'text-sm' }"
-        />
-        <div class="flex items-center gap-2">
-          <UButton
-            label="Commit"
-            size="sm"
-            :disabled="!canCommit"
-            :loading="loading.commit"
-            @click="commit"
+      <!-- Right: git action panel -->
+      <div class="flex-1 overflow-auto p-5 space-y-5">
+        <!-- Commit -->
+        <div class="space-y-2">
+          <p class="text-xs font-medium uppercase tracking-widest text-muted">Commit</p>
+          <UTextarea
+            v-model="commitMessage"
+            placeholder="feat: describe your change"
+            :rows="3"
+            :ui="{ base: 'text-sm' }"
           />
+          <div class="flex items-center gap-2">
+            <UButton
+              label="Commit"
+              size="sm"
+              :disabled="!canCommit"
+              :loading="loading.commit"
+              @click="commit"
+            />
+          </div>
+          <p v-if="errors.commit" class="text-xs text-error">{{ errors.commit }}</p>
         </div>
-        <p v-if="errors.commit" class="text-xs text-error">{{ errors.commit }}</p>
-      </div>
 
-      <USeparator label="Remote" />
+        <USeparator label="Remote" />
 
-      <!-- Push / Pull / Fetch -->
-      <div class="space-y-2">
-        <div class="flex items-center gap-2">
-          <UButton
-            label="Push"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            :loading="loading.push"
-            @click="push"
-          />
-          <UButton
-            label="Pull"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            :loading="loading.pull"
-            @click="pull"
-          />
-          <UButton
-            label="Fetch"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            :loading="loading.fetch"
-            @click="fetch"
-          />
+        <!-- Push / Pull / Fetch -->
+        <div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <UButton
+              label="Push"
+              size="sm"
+              variant="outline"
+              color="neutral"
+              :loading="loading.push"
+              @click="push"
+            />
+            <UButton
+              label="Pull"
+              size="sm"
+              variant="outline"
+              color="neutral"
+              :loading="loading.pull"
+              @click="pull"
+            />
+            <UButton
+              label="Fetch"
+              size="sm"
+              variant="outline"
+              color="neutral"
+              :loading="loading.fetch"
+              @click="fetch"
+            />
+          </div>
+          <p v-if="errors.push" class="text-xs text-error">{{ errors.push }}</p>
+          <p v-if="errors.pull" class="text-xs text-error">{{ errors.pull }}</p>
+          <p v-if="errors.fetch" class="text-xs text-error">{{ errors.fetch }}</p>
         </div>
-        <p v-if="errors.push" class="text-xs text-error">{{ errors.push }}</p>
-        <p v-if="errors.pull" class="text-xs text-error">{{ errors.pull }}</p>
-        <p v-if="errors.fetch" class="text-xs text-error">{{ errors.fetch }}</p>
-      </div>
 
-      <USeparator label="Branch" />
+        <USeparator label="Branch" />
 
-      <!-- Merge -->
-      <div class="space-y-2">
-        <div class="flex items-center gap-2">
-          <span class="text-sm w-14 shrink-0">Merge:</span>
-          <UInput
-            v-model="mergeTarget"
-            placeholder="branch-name"
-            size="sm"
-            class="flex-1"
-            @keydown.enter="merge"
-          />
-          <UButton
-            label="Go"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            :disabled="!mergeTarget.trim()"
-            :loading="loading.merge"
-            @click="merge"
-          />
+        <!-- Merge -->
+        <div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <span class="text-sm w-14 shrink-0">Merge:</span>
+            <UInput
+              v-model="mergeTarget"
+              placeholder="branch-name"
+              size="sm"
+              class="flex-1"
+              @keydown.enter="merge"
+            />
+            <UButton
+              label="Go"
+              size="sm"
+              variant="outline"
+              color="neutral"
+              :disabled="!mergeTarget.trim()"
+              :loading="loading.merge"
+              @click="merge"
+            />
+          </div>
+          <p v-if="errors.merge" class="text-xs text-error">{{ errors.merge }}</p>
         </div>
-        <p v-if="errors.merge" class="text-xs text-error">{{ errors.merge }}</p>
-      </div>
 
-      <!-- Rebase -->
-      <div class="space-y-2">
-        <div class="flex items-center gap-2">
-          <span class="text-sm w-14 shrink-0">Rebase:</span>
-          <UInput
-            v-model="rebaseTarget"
-            placeholder="branch-name"
-            size="sm"
-            class="flex-1"
-            @keydown.enter="rebase"
-          />
-          <UButton
-            label="Go"
-            size="sm"
-            variant="outline"
-            color="neutral"
-            :disabled="!rebaseTarget.trim()"
-            :loading="loading.rebase"
-            @click="rebase"
-          />
+        <!-- Rebase -->
+        <div class="space-y-2">
+          <div class="flex items-center gap-2">
+            <span class="text-sm w-14 shrink-0">Rebase:</span>
+            <UInput
+              v-model="rebaseTarget"
+              placeholder="branch-name"
+              size="sm"
+              class="flex-1"
+              @keydown.enter="rebase"
+            />
+            <UButton
+              label="Go"
+              size="sm"
+              variant="outline"
+              color="neutral"
+              :disabled="!rebaseTarget.trim()"
+              :loading="loading.rebase"
+              @click="rebase"
+            />
+          </div>
+          <p v-if="errors.rebase" class="text-xs text-error">{{ errors.rebase }}</p>
         </div>
-        <p v-if="errors.rebase" class="text-xs text-error">{{ errors.rebase }}</p>
+
+        <USeparator label="Recent Commits" />
+
+        <!-- Commit log -->
+        <div class="space-y-0.5 pb-2">
+          <div v-if="commitLog.length === 0" class="text-xs text-muted italic">
+            No commits yet
+          </div>
+          <div
+            v-for="entry in commitLog"
+            :key="entry.hash"
+            class="flex items-baseline gap-2 py-0.5 group"
+          >
+            <a
+              v-if="commitUrl(entry.fullHash)"
+              :href="commitUrl(entry.fullHash)!"
+              target="_blank"
+              class="text-primary shrink-0 font-mono text-xs hover:underline"
+              @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
+            >{{ entry.hash }}</a>
+            <span v-else class="text-primary shrink-0 font-mono text-xs">{{ entry.hash }}</span>
+            <span class="flex-1 text-xs truncate" :title="entry.message">{{ entry.message }}</span>
+            <span
+              v-if="entry.refs"
+              class="text-xs text-warning truncate max-w-24 shrink-0"
+              :title="entry.refs"
+            >{{ entry.refs }}</span>
+            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{ relativeTime(entry.date) }}</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@renderer/stores/app'
 import { useGitStatus } from '@renderer/composables/useGitStatus'
-import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { basename } from 'path-browserify'
+import { useReviewStore } from '@renderer/stores/reviewStore'
+import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { basename, join } from 'path-browserify'
 
+const router = useRouter()
+const store = useAppStore()
 const { refresh: refreshGitStatus } = useGitStatus()
-const { openFile } = useFileOpen()
+const reviewStore = useReviewStore()
+
+function close(): void {
+  router.back()
+}
+
+interface CommitEntry {
+  hash: string
+  fullHash: string
+  message: string
+  date: string
+  refs: string
+}
 
 const stagedFiles = ref<string[]>([])
 const unstagedFiles = ref<string[]>([])
+const commitLog = ref<CommitEntry[]>([])
+const githubBase = ref<string | null>(null)
+const gitError = ref(false)
 
 const commitMessage = ref('')
 const mergeTarget = ref('')
@@ -219,6 +312,36 @@ function fileName(filepath: string): string {
   return basename(filepath)
 }
 
+function openExternal(url: string): void {
+  window.open(url, '_blank')
+}
+
+function parseGithubBase(remoteUrl: string): string | null {
+  // SSH: git@github.com:owner/repo.git
+  const ssh = remoteUrl.match(/git@github\.com:([^/]+\/.+?)(?:\.git)?$/)
+  if (ssh) return `https://github.com/${ssh[1]}`
+  // HTTPS: https://github.com/owner/repo.git
+  const https = remoteUrl.match(/https?:\/\/github\.com\/([^/]+\/.+?)(?:\.git)?$/)
+  if (https) return `https://github.com/${https[1]}`
+  return null
+}
+
+function commitUrl(fullHash: string): string | null {
+  return githubBase.value ? `${githubBase.value}/commit/${fullHash}` : null
+}
+
+function relativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime()
+  const m = Math.floor(diff / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.floor(h / 24)
+  if (d < 30) return `${d}d ago`
+  return `${Math.floor(d / 30)}mo ago`
+}
+
 function showError(action: string, msg: string): void {
   errors.value = { ...errors.value, [action]: msg }
 }
@@ -234,17 +357,55 @@ function errorMessage(e: unknown): string {
 }
 
 async function loadFileStatus(): Promise<void> {
+  if (!store.currentProject) {
+    gitError.value = false
+    stagedFiles.value = []
+    unstagedFiles.value = []
+    return
+  }
   try {
-    const status = await window.api.gitFileStatus()
+    const [status, log, remoteUrl] = await Promise.all([
+      window.api.gitFileStatus(),
+      window.api.gitLog(20),
+      window.api.gitRemoteUrl()
+    ])
+    githubBase.value = remoteUrl ? parseGithubBase(remoteUrl) : null
+    gitError.value = false
     stagedFiles.value = status.staged
     // merge unstaged + untracked, deduplicate
     const combined = [...new Set([...status.unstaged, ...status.untracked])]
     // exclude files already in staged from the unstaged list
     unstagedFiles.value = combined.filter((f) => !status.staged.includes(f))
+    commitLog.value = log
+    // Queue all changed files for review in the background
+    const allChanged = [...new Set([...status.staged, ...combined])]
+    queueAllForReview(allChanged)
   } catch {
+    gitError.value = true
     stagedFiles.value = []
     unstagedFiles.value = []
+    commitLog.value = []
   }
+}
+
+function queueAllForReview(relativePaths: string[]): void {
+  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
+  if (!projectPath || relativePaths.length === 0) return
+  relativePaths.forEach((rel) => {
+    const abs = join(projectPath, rel)
+    Promise.all([
+      window.api.gitGetFileAtRef('HEAD', rel).catch(() => ''),
+      window.api.fsReadFile(abs).catch(() => '')
+    ]).then(([originalContent, modifiedContent]) => {
+      reviewStore.openDiff({
+        filepath: abs,
+        title: basename(rel),
+        language: languageFromExt(rel),
+        originalContent,
+        modifiedContent
+      })
+    })
+  })
 }
 
 async function refreshAll(): Promise<void> {
@@ -270,8 +431,38 @@ async function unstage(filepath: string): Promise<void> {
   }
 }
 
-async function handleFileClick(filepath: string): Promise<void> {
-  await openFile(filepath)
+async function stageAll(): Promise<void> {
+  for (const f of [...unstagedFiles.value]) {
+    await window.api.gitStage(f)
+  }
+  await refreshAll()
+}
+
+async function unstageAll(): Promise<void> {
+  for (const f of [...stagedFiles.value]) {
+    await window.api.gitUnstage(f)
+  }
+  await refreshAll()
+}
+
+async function handleFileClick(relativePath: string): Promise<void> {
+  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
+  if (!projectPath) return
+  const absolutePath = `${projectPath}/${relativePath}`
+
+  const [originalContent, modifiedContent] = await Promise.all([
+    window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+    window.api.fsReadFile(absolutePath).catch(() => '')
+  ])
+
+  reviewStore.openDiff({
+    filepath: absolutePath,
+    title: basename(relativePath),
+    language: languageFromExt(relativePath),
+    originalContent,
+    modifiedContent
+  })
+  router.push('/review')
 }
 
 async function commit(): Promise<void> {
@@ -355,5 +546,11 @@ async function rebase(): Promise<void> {
   }
 }
 
-onMounted(loadFileStatus)
+watch(
+  () => store.currentProject,
+  () => loadFileStatus(),
+  { immediate: true }
+)
+
+defineShortcuts({ escape: () => close() })
 </script>
