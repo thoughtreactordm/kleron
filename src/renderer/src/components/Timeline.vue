@@ -60,7 +60,17 @@
                   <template v-else>
                     <p class="text-xs text-muted mt-0.5">{{ relativeTime(event.timestamp) }}</p>
                     <UButton
-                      v-if="event.terminalId"
+                      v-if="event.terminalId && event.type === 'agent:complete'"
+                      size="2xs"
+                      variant="link"
+                      color="primary"
+                      label="Open Review"
+                      icon="i-lucide-git-compare"
+                      class="mt-1 -ml-1"
+                      @click="openReviewForTerminal(event.terminalId!)"
+                    />
+                    <UButton
+                      v-else-if="event.terminalId"
                       size="2xs"
                       variant="link"
                       color="primary"
@@ -69,6 +79,30 @@
                       class="mt-1 -ml-1"
                       @click="focusTerminal(event.terminalId!)"
                     />
+                    <UCollapsible
+                      v-if="event.type === 'agent:error' && event.details"
+                      class="mt-2 group"
+                    >
+                      <UButton
+                        size="2xs"
+                        variant="ghost"
+                        color="neutral"
+                        label="Error details"
+                        trailing-icon="i-lucide-chevron-down"
+                        block
+                        :ui="{
+                          trailingIcon:
+                            'group-data-[state=open]:rotate-180 transition-transform duration-200'
+                        }"
+                        class="group"
+                      />
+                      <template #content>
+                        <pre
+                          class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto"
+                          >{{ formatDetails(event.details) }}</pre
+                        >
+                      </template>
+                    </UCollapsible>
                   </template>
                 </div>
                 <p
@@ -96,6 +130,7 @@
 </template>
 
 <script setup lang="ts">
+import { handleAgentTerminalExit } from '@renderer/reviewBridgeHandler'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -130,6 +165,7 @@ function eventIcon(type: TimelineEventType): string {
     case 'agent:error':
       return 'i-lucide-x-circle'
     case 'agent:output':
+    case 'agent:tool-use':
       return 'i-lucide-terminal'
     case 'terminal:opened':
       return 'i-lucide-terminal'
@@ -151,6 +187,7 @@ function eventIconClass(type: TimelineEventType): string {
     case 'agent:error':
       return 'text-error'
     case 'agent:output':
+    case 'agent:tool-use':
     case 'terminal:opened':
     case 'terminal:closed':
       return 'text-muted'
@@ -169,8 +206,29 @@ function formatTime(iso: string): string {
 function openReview(event: TimelineEvent): void {
   if (event.type !== 'review:ready') return
   router.push('/review')
-  if (event.firstTabId) {
-    reviewStore.setActive(event.firstTabId)
+  const tabId = event.firstTabId
+  if (tabId && reviewStore.tabs.some((t) => t.id === tabId)) {
+    reviewStore.setActive(tabId)
+  } else if (reviewStore.tabs.length > 0) {
+    reviewStore.setActive(reviewStore.tabs[0].id)
+  }
+}
+
+async function openReviewForTerminal(terminalId: string): Promise<void> {
+  let reviewReady = timelineStore.events.find(
+    (e) => e.type === 'review:ready' && e.terminalId === terminalId
+  )
+  if (!reviewReady) {
+    await handleAgentTerminalExit(terminalId)
+    reviewReady = timelineStore.events.find(
+      (e) => e.type === 'review:ready' && e.terminalId === terminalId
+    )
+  }
+  router.push('/review')
+  if (reviewReady?.firstTabId) {
+    reviewStore.setActive(reviewReady.firstTabId)
+  } else if (reviewStore.tabs.length > 0) {
+    reviewStore.setActive(reviewStore.tabs[0].id)
   }
 }
 
@@ -188,5 +246,13 @@ function focusTerminal(terminalId: string): void {
   if (!terminalStore.tabs.some((t) => t.id === terminalId)) return
   if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
   terminalStore.setActive(terminalId)
+}
+
+function formatDetails(details: Record<string, unknown>): string {
+  try {
+    return JSON.stringify(details, null, 2)
+  } catch {
+    return String(details)
+  }
 }
 </script>
