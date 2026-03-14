@@ -69,7 +69,16 @@
             size="sm"
             title="Toggle terminal (Ctrl+`)"
             @click="appStore.toggleTerminalPanel()"
-          />
+          >
+            <template v-if="terminalStore.runningAgentCount > 0" #trailing>
+              <UBadge
+                :label="String(terminalStore.runningAgentCount)"
+                color="primary"
+                variant="solid"
+                size="sm"
+              />
+            </template>
+          </UButton>
         </template>
       </section>
     </template>
@@ -86,6 +95,7 @@ import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
@@ -93,6 +103,7 @@ import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menu
 
 const appStore = useAppStore()
 const reviewStore = useReviewStore()
+const terminalStore = useTerminalStore()
 const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
@@ -229,9 +240,14 @@ const modes = computed<NavigationMenuItem[]>(() => [
     label: 'REVIEW',
     to: '/review',
     icon: 'i-lucide-view',
-    chip:
+    badge:
       reviewStore.unreviewedCount > 0
-        ? { color: 'primary', text: reviewStore.unreviewedCount }
+        ? {
+            label: String(reviewStore.unreviewedCount),
+            color: 'primary' as const,
+            variant: 'solid' as const,
+            size: 'sm' as const
+          }
         : undefined
   }
 ])
