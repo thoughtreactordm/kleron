@@ -229,7 +229,10 @@ const modes = computed<NavigationMenuItem[]>(() => [
     label: 'REVIEW',
     to: '/review',
     icon: 'i-lucide-view',
-    badge: reviewStore.unreviewedCount > 0 ? reviewStore.unreviewedCount : undefined
+    chip:
+      reviewStore.unreviewedCount > 0
+        ? { color: 'primary', text: reviewStore.unreviewedCount }
+        : undefined
   }
 ])
 

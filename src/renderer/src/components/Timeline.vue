@@ -39,19 +39,44 @@
                 :class="eventIconClass(event.type)"
                 class="size-4 shrink-0 mt-0.5"
               />
-              <div class="min-w-0 flex-1">
-                <p class="text-sm text-default truncate">{{ event.message }}</p>
-                <p class="text-xs text-muted mt-0.5">{{ relativeTime(event.timestamp) }}</p>
-                <UButton
-                  v-if="event.terminalId"
-                  size="2xs"
-                  variant="link"
-                  color="primary"
-                  label="Open Terminal"
-                  icon="i-lucide-terminal"
-                  class="mt-1 -ml-1"
-                  @click="focusTerminal(event.terminalId!)"
-                />
+              <div class="min-w-0 flex-1 flex justify-between gap-2">
+                <div>
+                  <p class="text-sm text-default truncate">
+                    {{
+                      event.type === 'review:ready'
+                        ? `Agent changed ${event.fileCount ?? 0} file(s) — ready for review.`
+                        : event.message
+                    }}
+                  </p>
+                  <UButton
+                    v-if="event.type === 'review:ready'"
+                    size="2xs"
+                    variant="link"
+                    color="primary"
+                    label="Open Review →"
+                    class="mt-1 -ml-1"
+                    @click="openReview(event)"
+                  />
+                  <template v-else>
+                    <p class="text-xs text-muted mt-0.5">{{ relativeTime(event.timestamp) }}</p>
+                    <UButton
+                      v-if="event.terminalId"
+                      size="2xs"
+                      variant="link"
+                      color="primary"
+                      label="Open Terminal"
+                      icon="i-lucide-terminal"
+                      class="mt-1 -ml-1"
+                      @click="focusTerminal(event.terminalId!)"
+                    />
+                  </template>
+                </div>
+                <p
+                  v-if="event.type === 'review:ready'"
+                  class="text-xs text-muted shrink-0 self-start"
+                >
+                  {{ formatTime(event.timestamp) }}
+                </p>
               </div>
             </div>
           </UCard>
@@ -72,13 +97,17 @@
 
 <script setup lang="ts">
 import { useAppStore } from '@renderer/stores/app'
+import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
-import type { TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
+import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
+import { useRouter } from 'vue-router'
 
 const appStore = useAppStore()
+const reviewStore = useReviewStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
+const router = useRouter()
 
 const filters: { value: 'all' | 'running' | 'complete' | 'error'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -106,6 +135,8 @@ function eventIcon(type: TimelineEventType): string {
       return 'i-lucide-terminal'
     case 'terminal:closed':
       return 'i-lucide-square'
+    case 'review:ready':
+      return 'i-lucide-git-diff'
     default:
       return ((_: never) => 'i-lucide-circle')(type)
   }
@@ -115,6 +146,7 @@ function eventIconClass(type: TimelineEventType): string {
   switch (type) {
     case 'agent:started':
     case 'agent:complete':
+    case 'review:ready':
       return 'text-success'
     case 'agent:error':
       return 'text-error'
@@ -124,6 +156,21 @@ function eventIconClass(type: TimelineEventType): string {
       return 'text-muted'
     default:
       return ((_: never) => 'text-muted')(type)
+  }
+}
+
+function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+}
+
+function openReview(event: TimelineEvent): void {
+  if (event.type !== 'review:ready') return
+  router.push('/review')
+  if (event.firstTabId) {
+    reviewStore.setActive(event.firstTabId)
   }
 }
 
