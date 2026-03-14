@@ -17,7 +17,7 @@ const theme: Ref<string> = ref(DEFAULT_THEME)
 let loaded = false
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
-export function useEditorSettings() {
+export function useEditorSettings(): { fontFamily: Ref<string>; fontSize: Ref<number>; theme: Ref<string>; load: () => Promise<void> } {
   async function load(): Promise<void> {
     if (loaded) return
     loaded = true

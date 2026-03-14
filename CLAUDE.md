@@ -35,7 +35,7 @@ src/
 - Keep components focused and composable. Prefer small, single-responsibility components.
 - Do not over-engineer. Only build what the current phase requires.
 
-## App Layout (Phase 0 target)
+## App Layout
 
 - **Top Header**: Logo | File/Edit/View/Go menus | Centered view tabs (SPEC / CHAT / CODE) | Right: Terminal toggle + tabs
 - **View Container**: Startup screen (fresh project) or active view content
@@ -49,6 +49,12 @@ src/
 - **Phase 2**: Monaco editor in Code View
 - **Phase 3**: Git/version control panel
 - **Phase 4**: Inter-agent orchestration and WebSocket handoff layer
+
+## Active Task Context
+
+- **Phase**: Phase 2 — Code Viewing, Editing, and Reviewing
+- **Orchestration doc**: https://www.notion.so/321735a359b281fb9ab5c24663d45a89
+- **Kanban**: https://www.notion.so/239aece6545c408ea4907d7fe2a1150e
 
 ## Workflow Principles
 
