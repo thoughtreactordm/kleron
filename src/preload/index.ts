@@ -26,11 +26,14 @@ const api = {
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
+  fsDeleteFile: (filePath: string) =>
+    ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {
     id: string
     shell?: string
+    command?: string
     cwd?: string
     env?: Record<string, string>
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,
@@ -69,6 +72,7 @@ const api = {
     ipcRenderer.invoke('git:status', {}) as Promise<{ branch: string; isDirty: boolean }>,
   gitGetFileAtRef: (ref: string, filepath: string) =>
     ipcRenderer.invoke('git:getFileAtRef', { ref, filepath }) as Promise<string>,
+  gitHeadSha: () => ipcRenderer.invoke('git:headSha') as Promise<string | null>,
   gitDiffNames: (ref: string) => ipcRenderer.invoke('git:diffNames', { ref }) as Promise<string[]>,
   gitStage: (filepath: string) => ipcRenderer.invoke('git:stage', { filepath }) as Promise<void>,
   gitUnstage: (filepath: string) =>

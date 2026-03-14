@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab } from '../types/terminal'
 import { useTimelineStore } from './timeline'
+import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 
 const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
 
@@ -24,11 +25,22 @@ export const useTerminalStore = defineStore('terminal', {
     activeTab(state): TerminalTab | null {
       if (!state.activeTabId) return null
       return state.tabs.find((t) => t.id === state.activeTabId) ?? null
+    },
+    runningAgentCount(state): number {
+      return state.tabs.filter((t) => t.agentId && t.status === 'running').length
     }
   },
 
   actions: {
-    openTab(opts: { shell?: 'powershell' | 'bash'; cwd: string; agentId?: string }): string {
+    openTab(opts: {
+      shell?: 'powershell' | 'bash'
+      cwd: string
+      agentId?: string
+      command?: string
+      baselineSha?: string
+      untrackedBaseline?: string[]
+      executionMode?: 'auto' | 'confirm'
+    }): string {
       const store = this
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -37,15 +49,40 @@ export const useTerminalStore = defineStore('terminal', {
             t.status = 'exited'
             t.exitCode = payload.exitCode
             const timeline = useTimelineStore()
+            const toast = useToast()
             const isAgent = !!t.agentId
             const exitCode = payload.exitCode ?? -1
             if (isAgent) {
+              const details: Record<string, unknown> =
+                exitCode !== 0
+                  ? {
+                      exitCode,
+                      shell: t.shell,
+                      cwd: t.cwd,
+                      command: t.command ?? null,
+                      output: t.outputBuffer
+                        ? t.outputBuffer.length > 8192
+                          ? `... (truncated) ${t.outputBuffer.slice(-8192)}`
+                          : t.outputBuffer
+                        : null
+                    }
+                  : {}
               timeline.addEvent({
                 type: exitCode === 0 ? 'agent:complete' : 'agent:error',
                 terminalId: t.id,
                 agentLabel: t.agentId,
-                message: exitCode === 0 ? 'Agent finished' : `Agent exited with code ${exitCode}`
+                message: exitCode === 0 ? 'Agent finished' : `Agent exited with code ${exitCode}`,
+                ...(Object.keys(details).length > 0 && { details })
               })
+              if (exitCode !== 0) {
+                toast.add({
+                  title: 'Agent failed',
+                  description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`,
+                  color: 'error',
+                  icon: 'i-lucide-alert-circle'
+                })
+              }
+              handleAgentTerminalExit(payload.id)
             } else {
               timeline.addEvent({
                 type: 'terminal:closed',
@@ -68,7 +105,12 @@ export const useTerminalStore = defineStore('terminal', {
         shell,
         cwd: opts.cwd,
         agentId: opts.agentId,
-        status: 'running'
+        status: 'running',
+        baselineSha: opts.baselineSha,
+        untrackedBaseline: opts.untrackedBaseline,
+        executionMode: opts.executionMode,
+        outputBuffer: '',
+        command: opts.command
       }
 
       this.tabs.push(tab)
@@ -95,6 +137,7 @@ export const useTerminalStore = defineStore('terminal', {
           id,
           // Let main process resolve the actual shell binary (pwsh → powershell.exe fallback)
           shell: shell === 'powershell' ? undefined : shell,
+          command: opts.command,
           cwd: opts.cwd
         })
         .catch((err) => {
@@ -136,6 +179,13 @@ export const useTerminalStore = defineStore('terminal', {
       }
       this.tabs = []
       this.activeTabId = null
+    },
+
+    appendOutput(id: string, data: string): void {
+      const tab = this.tabs.find((t) => t.id === id)
+      if (tab) {
+        tab.outputBuffer = (tab.outputBuffer ?? '') + data
+      }
     }
   }
 })

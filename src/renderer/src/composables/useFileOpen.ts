@@ -25,9 +25,9 @@ export function useFileOpen() {
       return
     }
 
-    if (reviewStore.hasDiff(filepath)) {
-      const tab = reviewStore.tabs.find((t) => t.filepath === filepath)!
-      reviewStore.setActive(tab.id)
+    const reviewTab = reviewStore.findTabByPath(filepath)
+    if (reviewTab) {
+      reviewStore.setActive(reviewTab.id)
       router.push('/review')
       return
     }

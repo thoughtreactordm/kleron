@@ -252,12 +252,30 @@ app.whenReady().then(() => {
 
   ipcMain.handle(
     'terminal:spawn',
-    (_event, opts: { id: string; shell?: string; cwd?: string; env?: Record<string, string> }) => {
+    (
+      _event,
+      opts: { id: string; shell?: string; command?: string; cwd?: string; env?: Record<string, string> }
+    ) => {
       const shell = resolveShell(opts.shell)
       const cwd = opts.cwd || process.cwd()
       const env = { ...process.env, ...opts.env } as Record<string, string>
 
-      const term = pty.spawn(shell, [], {
+      // Agent one-shot mode: run the command via the shell's -c / -Command flag
+      // so the PTY exits when the command exits (triggers terminal:exit automatically).
+      // Interactive mode: no command arg — persistent shell session.
+      const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
+      // One-shot mode: run the agent command via -c / -Command so the PTY exits
+      // when the command exits, triggering terminal:exit automatically.
+      // Interactive mode (no command): persistent shell session.
+      const spawnArgs = opts.command
+        ? isPwsh
+          ? ['-NoLogo', '-Command', opts.command]
+          : ['-c', opts.command]
+        : isPwsh
+          ? ['-NoLogo']
+          : []
+
+      const term = pty.spawn(shell, spawnArgs, {
         name: 'xterm-color',
         cols: 80,
         rows: 30,
@@ -344,6 +362,11 @@ app.whenReady().then(() => {
   ipcMain.handle('fs:exists', (_event, filePath: string) => {
     const resolved = assertWithinProject(filePath)
     return fs.existsSync(resolved)
+  })
+
+  ipcMain.handle('fs:deleteFile', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    fs.rmSync(resolved, { recursive: false })
   })
 
   // -----------------------------------------------------------------------

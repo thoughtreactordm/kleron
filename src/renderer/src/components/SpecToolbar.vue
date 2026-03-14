@@ -16,6 +16,31 @@
       :disabled="!specStore.currentDoc?.isDirty"
       @click="handleSave"
     />
+
+    <!-- Execution mode toggle -->
+    <div class="flex items-center rounded-md border border-default overflow-hidden">
+      <UButton
+        size="xs"
+        :variant="executionMode === 'auto' ? 'solid' : 'ghost'"
+        :color="executionMode === 'auto' ? 'primary' : 'neutral'"
+        label="Auto"
+        icon="i-lucide-zap"
+        :ui="{ base: 'rounded-none' }"
+        title="Runs headlessly, reports changes when done"
+        @click="executionMode = 'auto'"
+      />
+      <UButton
+        size="xs"
+        :variant="executionMode === 'confirm' ? 'solid' : 'ghost'"
+        :color="executionMode === 'confirm' ? 'primary' : 'neutral'"
+        label="Confirm"
+        icon="i-lucide-shield-check"
+        :ui="{ base: 'rounded-none' }"
+        title="Interactive terminal, you approve each step"
+        @click="executionMode = 'confirm'"
+      />
+    </div>
+
     <UDropdownMenu
       :items="kickOffItems"
       size="sm"
@@ -40,7 +65,8 @@
 <script setup lang="ts">
 import type { Editor } from '@tiptap/vue-3'
 import type { DropdownMenuItem, EditorToolbarItem } from '@nuxt/ui'
-import { computed } from 'vue'
+import type { ExecutionMode } from '@renderer/types/terminal'
+import { computed, ref } from 'vue'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
@@ -56,11 +82,19 @@ const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
 const toast = useToast()
 
+const executionMode = ref<ExecutionMode>('auto')
+
 const kickOffItems = computed<DropdownMenuItem[][]>(() => [
   agents.value.map((agent) => ({
     label: agent.label,
     icon: 'i-lucide-play',
-    onSelect: () => kickoff({ agent, source: 'spec', specDoc: specStore.currentDoc ?? null })
+    onSelect: () =>
+      kickoff({
+        agent,
+        source: 'spec',
+        specDoc: specStore.currentDoc ?? null,
+        mode: executionMode.value
+      })
   }))
 ])
 

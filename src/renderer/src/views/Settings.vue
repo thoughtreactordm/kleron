@@ -20,7 +20,17 @@
       <!-- Startup section -->
       <div v-if="activeSection === 'startup'" class="space-y-6">
         <UFormField label="Reopen last project on startup" :description="reopenDescription">
-          <USwitch :model-value="reopenLastProject" @update:model-value="updateReopenLastProject" />
+          <USwitch :model-value="reopenLastProject" @update:model-value="setReopenLastProject" />
+        </UFormField>
+      </div>
+
+      <!-- General section -->
+      <div v-else-if="activeSection === 'general'" class="space-y-6">
+        <UFormField
+          label="Skip delete confirmation"
+          description="When enabled, files are deleted immediately without a confirmation dialog."
+        >
+          <USwitch :model-value="skipDeleteConfirm" @update:model-value="setSkipDeleteConfirm" />
         </UFormField>
       </div>
 
@@ -36,20 +46,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
+import { useSettings } from '@renderer/composables/useSettings'
 
-const reopenLastProject = ref(true)
+const { reopenLastProject, skipDeleteConfirm, load, setReopenLastProject, setSkipDeleteConfirm } =
+  useSettings()
+
 const reopenDescription =
   'When enabled, the last opened project reopens automatically on app launch.'
 
-onMounted(async () => {
-  const val = await window.api.storeGet('settings.reopenLastProject')
-  reopenLastProject.value = val !== false
-})
-
-async function updateReopenLastProject(checked: boolean): Promise<void> {
-  reopenLastProject.value = checked
-  await window.api.storeSet('settings.reopenLastProject', checked)
-}
+onMounted(load)
 
 const sections = [
   {

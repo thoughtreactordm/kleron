@@ -17,4 +17,20 @@ export interface AgentConfig {
    */
   flagFormat?: string
   shell: 'powershell' | 'bash'
+  /**
+   * Flags for auto (headless) mode. When omitted, defaults to a generic set.
+   * Claude: -p --verbose --output-format stream-json --dangerously-skip-permissions
+   * Cursor: -p --force --output-format stream-json (no --verbose or --dangerously-skip-permissions)
+   */
+  headlessFlags?: string
+  /**
+   * When true (default), auto mode with spec source pipes file content via stdin.
+   * When false, uses specFilePromptTemplate with {path} replaced (e.g. Cursor reads files via tool calls).
+   */
+  promptFromStdin?: boolean
+  /**
+   * Template for spec source when promptFromStdin is false. {path} is replaced with the spec file path.
+   * Cursor agent reads referenced files via tool calls, so we pass the path in the prompt.
+   */
+  specFilePromptTemplate?: string
 }

@@ -18,9 +18,37 @@ export function registerGitHandlers(): void {
     }
   )
 
+  // Returns the full SHA of HEAD, or null if the repo has no commits yet.
+  ipcMain.handle('git:headSha', async () => {
+    try {
+      return (await getGit().revparse(['HEAD'])).trim()
+    } catch {
+      return null
+    }
+  })
+
   ipcMain.handle('git:diffNames', async (_e, { ref }: { ref: string }) => {
-    const result = await getGit().diff(['--name-only', ref])
-    return result.trim().split('\n').filter(Boolean)
+    const g = getGit()
+    const status = await g.status()
+    // git diff <ref> compares working tree to ref — catches uncommitted changes.
+    // git diff <ref> HEAD compares ref to current HEAD — catches committed changes.
+    // We union both so we capture changes regardless of whether the agent committed.
+    let modified: string[] = []
+    try {
+      const [wtDiff, commitDiff] = await Promise.all([
+        g.diff(['--name-only', ref]),
+        g.diff(['--name-only', ref, 'HEAD'])
+      ])
+      modified = [
+        ...wtDiff.trim().split('\n').filter(Boolean),
+        ...commitDiff.trim().split('\n').filter(Boolean)
+      ]
+    } catch {
+      // ref doesn't exist (no commits yet) — fall through with empty list
+    }
+    // Untracked files (new files the agent created but didn't commit)
+    const untracked = [...status.not_added, ...status.created]
+    return [...new Set([...modified, ...untracked])]
   })
 
   ipcMain.handle('git:stage', async (_e, { filepath }: { filepath: string }) => {

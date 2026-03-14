@@ -6,9 +6,14 @@ import type {
   TimelineSortOrder
 } from '../types/timeline'
 
-const RUNNING_TYPES: TimelineEventType[] = ['agent:started', 'agent:output', 'terminal:opened']
+const RUNNING_TYPES: TimelineEventType[] = [
+  'agent:started',
+  'agent:output',
+  'agent:tool-use',
+  'terminal:opened'
+]
 
-const COMPLETE_TYPES: TimelineEventType[] = ['agent:complete', 'terminal:closed']
+const COMPLETE_TYPES: TimelineEventType[] = ['agent:complete', 'terminal:closed', 'review:ready']
 
 const ERROR_TYPES: TimelineEventType[] = ['agent:error']
 

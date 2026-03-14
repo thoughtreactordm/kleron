@@ -1,5 +1,9 @@
 <template>
-  <div ref="containerRef" class="terminal-tab h-full w-full min-h-0 overflow-hidden" :data-terminal-tab="tabId" />
+  <div
+    ref="containerRef"
+    class="terminal-tab h-full w-full min-h-0 overflow-hidden"
+    :data-terminal-tab="tabId"
+  />
 </template>
 
 <script setup lang="ts">
@@ -59,6 +63,10 @@ onMounted(() => {
   term.onData((data) => {
     window.api.terminalInput({ id: props.tabId, data })
   })
+
+  if (tab.outputBuffer) {
+    term.write(tab.outputBuffer)
+  }
 
   dataUnsub = window.api.onTerminalData((payload) => {
     if (payload.id !== props.tabId || !term) return

@@ -3,6 +3,7 @@ import { useChatStore } from '../stores/chat'
 import { useSpecFiles } from './useSpecFiles'
 import { useTerminalStore } from '../stores/terminal'
 import type { AgentConfig, SpecDoc } from '@renderer/types'
+import type { ExecutionMode } from '@renderer/types/terminal'
 
 type KickoffSource = 'spec' | 'chat'
 
@@ -12,7 +13,11 @@ interface KickoffOptions {
   specDoc?: SpecDoc | null
   /** Free-form prompt forwarded to the CLI when source is 'chat'. */
   prompt?: string
+  mode?: ExecutionMode
 }
+
+const DEFAULT_HEADLESS_FLAGS =
+  '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
 function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
   if (shell === 'powershell') {
@@ -23,6 +28,75 @@ function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
 
 function escapePathForShell(path: string, shell: 'powershell' | 'bash'): string {
   return escapeForShell(path.replace(/\\/g, '/'), shell)
+}
+
+interface CommandParts {
+  /** For piped input: the command that reads the file and pipes to the agent */
+  pipe?: string
+  /** The agent command with flags and prompt (if any) */
+  agent: string
+}
+
+/**
+ * Build the full command parts.
+ *
+ * In auto mode with spec source, pipes file content via stdin so that CLI
+ * flags and the prompt don't collide in argument parsing.
+ * In confirm mode, uses the original subexpression / inline approach.
+ */
+function buildCommandParts(
+  agent: AgentConfig,
+  source: KickoffSource,
+  specDoc: SpecDoc | null,
+  prompt: string | undefined,
+  mode: ExecutionMode
+): CommandParts | undefined {
+  const flags = mode === 'auto' ? `${agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS} ` : ''
+
+  if (source === 'spec' && specDoc?.filepath) {
+    const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
+
+    if (mode === 'auto') {
+      if (agent.promptFromStdin === false && agent.specFilePromptTemplate) {
+        // Cursor agent etc.: pass file path in prompt — agent reads file via tool calls
+        const rawPath = specDoc.filepath.replace(/\\/g, '/')
+        const promptText = agent.specFilePromptTemplate.replace('{path}', rawPath)
+        const escapedPrompt = escapeForShell(promptText, agent.shell)
+        return {
+          agent: `${agent.cliCommand} ${flags.trim()} ${escapedPrompt}`
+        }
+      }
+      // Pipe file content to stdin — Claude and others that support it
+      if (agent.shell === 'powershell') {
+        return {
+          pipe: `Get-Content ${escapedPath} -Raw`,
+          agent: `${agent.cliCommand} ${flags.trim()}`
+        }
+      }
+      return {
+        pipe: `cat ${escapedPath}`,
+        agent: `${agent.cliCommand} ${flags.trim()}`
+      }
+    }
+
+    // Confirm mode — use original subexpression approach
+    if (agent.promptMode === 'inline-prompt') {
+      if (agent.shell === 'powershell') {
+        return { agent: `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)` }
+      }
+      return { agent: `${agent.cliCommand} "$(cat ${escapedPath})"` }
+    }
+    const escaped = escapePathForShell(specDoc.filepath, agent.shell)
+    const args = (agent.flagFormat ?? '').replace('{path}', escaped)
+    return { agent: `${agent.cliCommand} ${args}` }
+  }
+
+  if (source === 'chat' && prompt) {
+    const escaped = escapeForShell(prompt, agent.shell)
+    return { agent: `${agent.cliCommand} ${flags}${escaped}` }
+  }
+
+  return undefined
 }
 
 export function useKickoff() {
@@ -49,7 +123,7 @@ export function useKickoff() {
       ? { agent: agentOrOpts as unknown as AgentConfig, specDoc: specDocArg, source: sourceArg }
       : (agentOrOpts as KickoffOptions)
 
-    const { agent, specDoc = null, source = 'spec', prompt } = opts
+    const { agent, specDoc = null, source = 'spec', prompt, mode = 'auto' } = opts
 
     const project = appStore.currentProject
     if (!project) {
@@ -99,40 +173,41 @@ export function useKickoff() {
     }
 
     const cwd = project.path
+
+    // Capture git baseline BEFORE spawn so the review bridge can correctly
+    // attribute agent changes vs pre-existing state.
+    const [baselineSha, untrackedBaseline] = await Promise.all([
+      window.api.gitHeadSha().catch(() => null),
+      window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+    ])
+
+    const parts = buildCommandParts(agent, source, specDoc, prompt, mode)
+
+    // Assemble the final shell command. For auto mode with piped input:
+    //   Get-Content ... | claude -p --verbose ...; exit $LASTEXITCODE
+    // Exit suffix forces the shell to terminate — ConPTY on Windows doesn't
+    // always propagate child exit to the PTY cleanly.
+    let command: string | undefined
+    if (parts) {
+      const base = parts.pipe ? `${parts.pipe} | ${parts.agent}` : parts.agent
+      if (mode === 'auto') {
+        command = agent.shell === 'powershell' ? `${base}; exit $LASTEXITCODE` : `${base}; exit $?`
+      } else {
+        command = base
+      }
+    }
+
     const tabId = terminalStore.openTab({
       cwd,
       shell: agent.shell,
-      agentId: agent.label
+      agentId: agent.label,
+      command,
+      baselineSha: baselineSha ?? undefined,
+      untrackedBaseline,
+      executionMode: mode
     })
-    appStore.isTerminalPanelOpen = true
-
-    let command: string | null = null
-
-    if (source === 'spec' && specDoc?.filepath) {
-      if (agent.promptMode === 'inline-prompt') {
-        // Pass file content via shell substitution to avoid PTY newline-splitting issues.
-        // PowerShell: agent (Get-Content 'path' -Raw)
-        // Bash:       agent "$(cat 'path')"
-        const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
-        if (agent.shell === 'powershell') {
-          command = `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)\r`
-        } else {
-          command = `${agent.cliCommand} "$(cat ${escapedPath})"\r`
-        }
-      } else {
-        const escaped = escapePathForShell(specDoc.filepath, agent.shell)
-        const args = (agent.flagFormat ?? '').replace('{path}', escaped)
-        command = `${agent.cliCommand} ${args}\r`
-      }
-    } else if (source === 'chat' && prompt) {
-      const escaped = escapeForShell(prompt, agent.shell)
-      command = `${agent.cliCommand} ${escaped}\r`
-    }
-
-    if (command) {
-      setTimeout(() => {
-        window.api.terminalInput({ id: tabId, data: command! })
-      }, 400)
+    if (mode === 'confirm') {
+      appStore.isTerminalPanelOpen = true
     }
 
     if (source === 'chat') {

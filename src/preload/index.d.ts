@@ -20,10 +20,12 @@ declare global {
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       fsEnsureDir: (dirPath: string) => Promise<void>
       fsExists: (filePath: string) => Promise<boolean>
+      fsDeleteFile: (filePath: string) => Promise<void>
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string
         shell?: string
+        command?: string
         cwd?: string
         env?: Record<string, string>
       }) => Promise<string>
@@ -35,6 +37,7 @@ declare global {
       onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
       gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
+      gitHeadSha: () => Promise<string | null>
       gitDiffNames: (ref: string) => Promise<string[]>
       gitStage: (filepath: string) => Promise<void>
       gitUnstage: (filepath: string) => Promise<void>

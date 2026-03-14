@@ -2,6 +2,8 @@ export type TerminalShell = 'powershell' | 'bash'
 
 export type TerminalTabStatus = 'running' | 'exited'
 
+export type ExecutionMode = 'auto' | 'confirm'
+
 export interface TerminalTab {
   id: string
   title: string
@@ -10,4 +12,13 @@ export interface TerminalTab {
   agentId?: string
   status: TerminalTabStatus
   exitCode?: number
+  /** Git HEAD SHA captured before the agent spawned — used by the review bridge. */
+  baselineSha?: string
+  /** Pre-existing untracked files at kick-off time — excluded from review diffs. */
+  untrackedBaseline?: string[]
+  executionMode?: ExecutionMode
+  /** Buffered output for tabs that ran while the panel was closed. Replayed when tab mounts. */
+  outputBuffer?: string
+  /** Command that was run (for agent tabs). Stored for error reporting. */
+  command?: string
 }

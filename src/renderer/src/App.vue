@@ -62,6 +62,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
+import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
@@ -126,6 +127,8 @@ function onMouseUp(): void {
   document.body.style.userSelect = ''
 }
 
+const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
+
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 
@@ -160,6 +163,7 @@ onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
   destroyStdoutParser()
+  unsubscribeReviewBridge()
   unsubscribeProjectReopen?.()
   unsubscribeCloseTab?.()
 })
