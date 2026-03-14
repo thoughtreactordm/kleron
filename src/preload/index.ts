@@ -31,6 +31,7 @@ const api = {
   terminalSpawn: (opts: {
     id: string
     shell?: string
+    command?: string
     cwd?: string
     env?: Record<string, string>
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,

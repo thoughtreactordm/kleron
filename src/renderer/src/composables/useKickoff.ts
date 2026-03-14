@@ -99,41 +99,36 @@ export function useKickoff() {
     }
 
     const cwd = project.path
-    const tabId = terminalStore.openTab({
-      cwd,
-      shell: agent.shell,
-      agentId: agent.label
-    })
-    appStore.isTerminalPanelOpen = true
 
-    let command: string | null = null
+    // Build the agent command string. Passed directly to the shell via -c / -Command
+    // so the PTY exits when the agent exits (triggering terminal:exit automatically).
+    let command: string | undefined
 
     if (source === 'spec' && specDoc?.filepath) {
       if (agent.promptMode === 'inline-prompt') {
-        // Pass file content via shell substitution to avoid PTY newline-splitting issues.
-        // PowerShell: agent (Get-Content 'path' -Raw)
-        // Bash:       agent "$(cat 'path')"
         const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
         if (agent.shell === 'powershell') {
-          command = `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)\r`
+          command = `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)`
         } else {
-          command = `${agent.cliCommand} "$(cat ${escapedPath})"\r`
+          command = `${agent.cliCommand} "$(cat ${escapedPath})"`
         }
       } else {
         const escaped = escapePathForShell(specDoc.filepath, agent.shell)
         const args = (agent.flagFormat ?? '').replace('{path}', escaped)
-        command = `${agent.cliCommand} ${args}\r`
+        command = `${agent.cliCommand} ${args}`
       }
     } else if (source === 'chat' && prompt) {
       const escaped = escapeForShell(prompt, agent.shell)
-      command = `${agent.cliCommand} ${escaped}\r`
+      command = `${agent.cliCommand} ${escaped}`
     }
 
-    if (command) {
-      setTimeout(() => {
-        window.api.terminalInput({ id: tabId, data: command! })
-      }, 400)
-    }
+    const tabId = terminalStore.openTab({
+      cwd,
+      shell: agent.shell,
+      agentId: agent.label,
+      command
+    })
+    appStore.isTerminalPanelOpen = true
 
     if (source === 'chat') {
       chatStore.addMessage({

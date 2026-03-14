@@ -28,7 +28,7 @@ export const useTerminalStore = defineStore('terminal', {
   },
 
   actions: {
-    openTab(opts: { shell?: 'powershell' | 'bash'; cwd: string; agentId?: string }): string {
+    openTab(opts: { shell?: 'powershell' | 'bash'; cwd: string; agentId?: string; command?: string }): string {
       const store = this
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -95,6 +95,7 @@ export const useTerminalStore = defineStore('terminal', {
           id,
           // Let main process resolve the actual shell binary (pwsh → powershell.exe fallback)
           shell: shell === 'powershell' ? undefined : shell,
+          command: opts.command,
           cwd: opts.cwd
         })
         .catch((err) => {

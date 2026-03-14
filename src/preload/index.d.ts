@@ -24,6 +24,7 @@ declare global {
       terminalSpawn: (opts: {
         id: string
         shell?: string
+        command?: string
         cwd?: string
         env?: Record<string, string>
       }) => Promise<string>
