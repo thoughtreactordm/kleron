@@ -52,7 +52,7 @@
         </UFormField>
 
         <UFormField label="Color Theme" description="Monaco editor color theme.">
-          <USelect v-model="theme" :items="themeOptions" value-key="value" class="w-48" />
+          <USelect v-model="theme" :items="MONACO_THEMES" value-key="value" class="w-48" />
         </UFormField>
       </div>
 
@@ -70,17 +70,12 @@ import { ref, computed, onMounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useSettings } from '@renderer/composables/useSettings'
 import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { MONACO_THEMES } from '@renderer/monaco'
 
 const { reopenLastProject, skipDeleteConfirm, load, setReopenLastProject, setSkipDeleteConfirm } =
   useSettings()
 
 const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
-
-const themeOptions = [
-  { label: 'Dark', value: 'vs-dark' },
-  { label: 'Light', value: 'vs' },
-  { label: 'High Contrast', value: 'hc-black' }
-]
 
 const reopenDescription =
   'When enabled, the last opened project reopens automatically on app launch.'

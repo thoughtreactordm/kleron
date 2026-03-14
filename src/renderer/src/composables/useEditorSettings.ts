@@ -1,21 +1,19 @@
 import { ref, watch, type Ref } from 'vue'
 
-export type EditorTheme = 'vs' | 'vs-dark' | 'hc-black'
-
 export interface EditorSettings {
   fontFamily: string
   fontSize: number
-  theme: EditorTheme
+  theme: string
 }
 
 const DEFAULT_FONT_FAMILY = 'Menlo, Monaco, Courier New, monospace'
 const DEFAULT_FONT_SIZE = 14
-const DEFAULT_THEME: EditorTheme = 'vs-dark'
+const DEFAULT_THEME = 'vs-dark'
 
 // Module-level state shared across all composable instances
 const fontFamily: Ref<string> = ref(DEFAULT_FONT_FAMILY)
 const fontSize: Ref<number> = ref(DEFAULT_FONT_SIZE)
-const theme: Ref<EditorTheme> = ref(DEFAULT_THEME)
+const theme: Ref<string> = ref(DEFAULT_THEME)
 let loaded = false
 let debounceTimer: ReturnType<typeof setTimeout> | null = null
 
