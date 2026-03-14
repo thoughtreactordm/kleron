@@ -47,6 +47,8 @@ declare global {
       gitFetch: () => Promise<void>
       gitMerge: (branch: string) => Promise<void>
       gitRebase: (branch: string) => Promise<void>
+      gitLog: (maxCount?: number) => Promise<{ hash: string; fullHash: string; message: string; date: string; refs: string }[]>
+      gitRemoteUrl: () => Promise<string | null>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>

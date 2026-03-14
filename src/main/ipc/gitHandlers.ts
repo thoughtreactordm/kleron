@@ -83,6 +83,27 @@ export function registerGitHandlers(): void {
     await getGit().rebase([branch])
   })
 
+  ipcMain.handle('git:log', async (_e, { maxCount }: { maxCount?: number } = {}) => {
+    const log = await getGit().log({ maxCount: maxCount ?? 20 })
+    return log.all.map((c) => ({
+      hash: c.hash.slice(0, 7),
+      fullHash: c.hash,
+      message: c.message,
+      date: c.date,
+      refs: c.refs
+    }))
+  })
+
+  ipcMain.handle('git:remoteUrl', async () => {
+    try {
+      const remotes = await getGit().getRemotes(true)
+      const origin = remotes.find((r) => r.name === 'origin')
+      return origin?.refs?.fetch ?? null
+    } catch {
+      return null
+    }
+  })
+
   ipcMain.handle('git:fileStatus', async () => {
     const status = await getGit().status()
     const staged = status.files

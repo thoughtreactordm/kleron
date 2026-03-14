@@ -83,6 +83,11 @@ const api = {
   gitFetch: () => ipcRenderer.invoke('git:fetch', {}) as Promise<void>,
   gitMerge: (branch: string) => ipcRenderer.invoke('git:merge', { branch }) as Promise<void>,
   gitRebase: (branch: string) => ipcRenderer.invoke('git:rebase', { branch }) as Promise<void>,
+  gitLog: (maxCount?: number) =>
+    ipcRenderer.invoke('git:log', { maxCount }) as Promise<
+      { hash: string; fullHash: string; message: string; date: string; refs: string }[]
+    >,
+  gitRemoteUrl: () => ipcRenderer.invoke('git:remoteUrl') as Promise<string | null>,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
       staged: string[]

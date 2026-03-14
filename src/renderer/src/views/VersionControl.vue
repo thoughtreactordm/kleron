@@ -28,9 +28,19 @@
       <div class="w-72 shrink-0 border-r border-default flex flex-col min-h-0 overflow-auto">
         <!-- Staged files -->
         <div class="p-3 border-b border-default">
-          <p class="text-xs font-medium uppercase tracking-widest text-muted mb-2">
-            Staged ({{ stagedFiles.length }})
-          </p>
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs font-medium uppercase tracking-widest text-muted">
+              Staged ({{ stagedFiles.length }})
+            </p>
+            <UButton
+              v-if="stagedFiles.length > 0"
+              label="Unstage All"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="unstageAll"
+            />
+          </div>
           <div v-if="stagedFiles.length === 0" class="text-xs text-muted italic">
             No staged changes
           </div>
@@ -62,9 +72,19 @@
 
         <!-- Unstaged / untracked files -->
         <div class="p-3">
-          <p class="text-xs font-medium uppercase tracking-widest text-muted mb-2">
-            Unstaged ({{ unstagedFiles.length }})
-          </p>
+          <div class="flex items-center justify-between mb-2">
+            <p class="text-xs font-medium uppercase tracking-widest text-muted">
+              Unstaged ({{ unstagedFiles.length }})
+            </p>
+            <UButton
+              v-if="unstagedFiles.length > 0"
+              label="Stage All"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="stageAll"
+            />
+          </div>
           <div v-if="unstagedFiles.length === 0" class="text-xs text-muted italic">
             Working tree clean
           </div>
@@ -202,6 +222,36 @@
           </div>
           <p v-if="errors.rebase" class="text-xs text-error">{{ errors.rebase }}</p>
         </div>
+
+        <USeparator label="Recent Commits" />
+
+        <!-- Commit log -->
+        <div class="space-y-0.5 pb-2">
+          <div v-if="commitLog.length === 0" class="text-xs text-muted italic">
+            No commits yet
+          </div>
+          <div
+            v-for="entry in commitLog"
+            :key="entry.hash"
+            class="flex items-baseline gap-2 py-0.5 group"
+          >
+            <a
+              v-if="commitUrl(entry.fullHash)"
+              :href="commitUrl(entry.fullHash)!"
+              target="_blank"
+              class="text-primary shrink-0 font-mono text-xs hover:underline"
+              @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
+            >{{ entry.hash }}</a>
+            <span v-else class="text-primary shrink-0 font-mono text-xs">{{ entry.hash }}</span>
+            <span class="flex-1 text-xs truncate" :title="entry.message">{{ entry.message }}</span>
+            <span
+              v-if="entry.refs"
+              class="text-xs text-warning truncate max-w-24 shrink-0"
+              :title="entry.refs"
+            >{{ entry.refs }}</span>
+            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{ relativeTime(entry.date) }}</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -212,20 +262,31 @@ import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStatus } from '@renderer/composables/useGitStatus'
-import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { basename } from 'path-browserify'
+import { useReviewStore } from '@renderer/stores/reviewStore'
+import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { basename, join } from 'path-browserify'
 
 const router = useRouter()
 const store = useAppStore()
 const { refresh: refreshGitStatus } = useGitStatus()
-const { openFile } = useFileOpen()
+const reviewStore = useReviewStore()
 
 function close(): void {
   router.back()
 }
 
+interface CommitEntry {
+  hash: string
+  fullHash: string
+  message: string
+  date: string
+  refs: string
+}
+
 const stagedFiles = ref<string[]>([])
 const unstagedFiles = ref<string[]>([])
+const commitLog = ref<CommitEntry[]>([])
+const githubBase = ref<string | null>(null)
 const gitError = ref(false)
 
 const commitMessage = ref('')
@@ -251,6 +312,36 @@ function fileName(filepath: string): string {
   return basename(filepath)
 }
 
+function openExternal(url: string): void {
+  window.open(url, '_blank')
+}
+
+function parseGithubBase(remoteUrl: string): string | null {
+  // SSH: git@github.com:owner/repo.git
+  const ssh = remoteUrl.match(/git@github\.com:([^/]+\/.+?)(?:\.git)?$/)
+  if (ssh) return `https://github.com/${ssh[1]}`
+  // HTTPS: https://github.com/owner/repo.git
+  const https = remoteUrl.match(/https?:\/\/github\.com\/([^/]+\/.+?)(?:\.git)?$/)
+  if (https) return `https://github.com/${https[1]}`
+  return null
+}
+
+function commitUrl(fullHash: string): string | null {
+  return githubBase.value ? `${githubBase.value}/commit/${fullHash}` : null
+}
+
+function relativeTime(dateStr: string): string {
+  const diff = Date.now() - new Date(dateStr).getTime()
+  const m = Math.floor(diff / 60000)
+  if (m < 1) return 'just now'
+  if (m < 60) return `${m}m ago`
+  const h = Math.floor(m / 60)
+  if (h < 24) return `${h}h ago`
+  const d = Math.floor(h / 24)
+  if (d < 30) return `${d}d ago`
+  return `${Math.floor(d / 30)}mo ago`
+}
+
 function showError(action: string, msg: string): void {
   errors.value = { ...errors.value, [action]: msg }
 }
@@ -273,18 +364,48 @@ async function loadFileStatus(): Promise<void> {
     return
   }
   try {
-    const status = await window.api.gitFileStatus()
+    const [status, log, remoteUrl] = await Promise.all([
+      window.api.gitFileStatus(),
+      window.api.gitLog(20),
+      window.api.gitRemoteUrl()
+    ])
+    githubBase.value = remoteUrl ? parseGithubBase(remoteUrl) : null
     gitError.value = false
     stagedFiles.value = status.staged
     // merge unstaged + untracked, deduplicate
     const combined = [...new Set([...status.unstaged, ...status.untracked])]
     // exclude files already in staged from the unstaged list
     unstagedFiles.value = combined.filter((f) => !status.staged.includes(f))
+    commitLog.value = log
+    // Queue all changed files for review in the background
+    const allChanged = [...new Set([...status.staged, ...combined])]
+    queueAllForReview(allChanged)
   } catch {
     gitError.value = true
     stagedFiles.value = []
     unstagedFiles.value = []
+    commitLog.value = []
   }
+}
+
+function queueAllForReview(relativePaths: string[]): void {
+  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
+  if (!projectPath || relativePaths.length === 0) return
+  relativePaths.forEach((rel) => {
+    const abs = join(projectPath, rel)
+    Promise.all([
+      window.api.gitGetFileAtRef('HEAD', rel).catch(() => ''),
+      window.api.fsReadFile(abs).catch(() => '')
+    ]).then(([originalContent, modifiedContent]) => {
+      reviewStore.openDiff({
+        filepath: abs,
+        title: basename(rel),
+        language: languageFromExt(rel),
+        originalContent,
+        modifiedContent
+      })
+    })
+  })
 }
 
 async function refreshAll(): Promise<void> {
@@ -310,8 +431,38 @@ async function unstage(filepath: string): Promise<void> {
   }
 }
 
-async function handleFileClick(filepath: string): Promise<void> {
-  await openFile(filepath)
+async function stageAll(): Promise<void> {
+  for (const f of [...unstagedFiles.value]) {
+    await window.api.gitStage(f)
+  }
+  await refreshAll()
+}
+
+async function unstageAll(): Promise<void> {
+  for (const f of [...stagedFiles.value]) {
+    await window.api.gitUnstage(f)
+  }
+  await refreshAll()
+}
+
+async function handleFileClick(relativePath: string): Promise<void> {
+  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
+  if (!projectPath) return
+  const absolutePath = `${projectPath}/${relativePath}`
+
+  const [originalContent, modifiedContent] = await Promise.all([
+    window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
+    window.api.fsReadFile(absolutePath).catch(() => '')
+  ])
+
+  reviewStore.openDiff({
+    filepath: absolutePath,
+    title: basename(relativePath),
+    language: languageFromExt(relativePath),
+    originalContent,
+    modifiedContent
+  })
+  router.push('/review')
 }
 
 async function commit(): Promise<void> {
