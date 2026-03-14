@@ -26,13 +26,13 @@ export function useReviewBridge(): { unsubscribe: () => void } {
   const initialRefs = new Map<string, string>()
 
   async function handleTerminalExit(terminalId: string): Promise<void> {
+    console.log('[useReviewBridge] handleTerminalExit called, id:', terminalId, 'alreadyHandled:', handledIds.has(terminalId))
     if (handledIds.has(terminalId)) return
     handledIds.add(terminalId)
 
-    // Use the sha captured when the tab opened, falling back to 'HEAD' if
-    // unavailable (e.g. agent finished before the async sha capture resolved).
     const ref = initialRefs.get(terminalId) ?? 'HEAD'
     initialRefs.delete(terminalId)
+    console.log('[useReviewBridge] using ref:', ref, 'initialRefs had it:', ref !== 'HEAD')
 
     let changedFiles: string[]
     try {
@@ -42,7 +42,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
       return
     }
 
-    console.log('[useReviewBridge] ref:', ref, 'changedFiles:', changedFiles)
+    console.log('[useReviewBridge] changedFiles:', changedFiles)
     if (changedFiles.length === 0) return
 
     const projectPath = appStore.currentProject?.path ?? ''
@@ -78,16 +78,19 @@ export function useReviewBridge(): { unsubscribe: () => void } {
   const stopWatcher = watch(
     () => terminalStore.tabs.map((t) => ({ id: t.id, agentId: t.agentId })),
     (tabs, prevTabs) => {
+      console.log('[useReviewBridge] watcher fired, tabs:', tabs.length, 'prevTabs:', prevTabs?.length)
       // Detect newly added agent tabs — capture HEAD sha immediately
       for (const tab of tabs) {
         if (tab.agentId && !initialRefs.has(tab.id) && !handledIds.has(tab.id)) {
+          console.log('[useReviewBridge] new agent tab detected, capturing sha for:', tab.id)
           window.api
             .gitHeadSha()
             .then((sha) => {
+              console.log('[useReviewBridge] gitHeadSha resolved:', sha, 'for tab:', tab.id)
               if (sha) initialRefs.set(tab.id, sha)
             })
-            .catch(() => {
-              // no commits — leave initialRefs empty; handleTerminalExit falls back to 'HEAD'
+            .catch((err) => {
+              console.error('[useReviewBridge] gitHeadSha failed:', err)
             })
         }
       }
@@ -96,6 +99,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
       if (prevTabs) {
         for (const prev of prevTabs) {
           if (prev.agentId && !tabs.some((t) => t.id === prev.id)) {
+            console.log('[useReviewBridge] agent tab removed, triggering review for:', prev.id)
             handleTerminalExit(prev.id)
           }
         }
