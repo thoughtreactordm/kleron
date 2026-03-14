@@ -64,7 +64,14 @@ export function registerGitHandlers(): void {
   })
 
   ipcMain.handle('git:push', async () => {
-    await getGit().push()
+    const g = getGit()
+    const status = await g.status()
+    if (!status.tracking) {
+      const branch = status.current ?? 'HEAD'
+      await g.push(['--set-upstream', 'origin', branch])
+    } else {
+      await g.push()
+    }
   })
 
   ipcMain.handle('git:pull', async () => {
