@@ -264,13 +264,12 @@ app.whenReady().then(() => {
       // so the PTY exits when the command exits (triggers terminal:exit automatically).
       // Interactive mode: no command arg — persistent shell session.
       const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
-      // One-shot mode: run the agent command then keep the shell visible so
-      // the user can read output. The PTY stays alive until the tab is closed,
-      // at which point the store watcher triggers the review bridge.
-      // Bash: -c exits automatically; pwsh: -NoExit keeps it open after the command.
+      // One-shot mode: run the agent command via -c / -Command so the PTY exits
+      // when the command exits, triggering terminal:exit automatically.
+      // Interactive mode (no command): persistent shell session.
       const spawnArgs = opts.command
         ? isPwsh
-          ? ['-NoLogo', '-NoExit', '-Command', opts.command]
+          ? ['-NoLogo', '-Command', opts.command]
           : ['-c', opts.command]
         : isPwsh
           ? ['-NoLogo']
