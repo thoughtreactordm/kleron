@@ -83,6 +83,12 @@ const api = {
   gitFetch: () => ipcRenderer.invoke('git:fetch', {}) as Promise<void>,
   gitMerge: (branch: string) => ipcRenderer.invoke('git:merge', { branch }) as Promise<void>,
   gitRebase: (branch: string) => ipcRenderer.invoke('git:rebase', { branch }) as Promise<void>,
+  gitFileStatus: () =>
+    ipcRenderer.invoke('git:fileStatus') as Promise<{
+      staged: string[]
+      unstaged: string[]
+      untracked: string[]
+    }>,
 
   // Store IPC (WS-2)
   storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
