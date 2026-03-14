@@ -138,23 +138,26 @@ async function handleOpenRecent(path: string): Promise<void> {
 
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuActionId, () => void> = {
-  'file:new':        () => handleOpenFolder(),
-  'file:open':       () => handleOpenFolder(),
-  'file:openRecent': () => {},  // handled inline via dynamic submenu rendering
-  'file:save':       () => {},
-  'file:saveAs':     () => {},
-  'file:close':      async () => { await appStore.closeProject(); router.push('/welcome') },
-  'edit:undo':       () => {},
-  'edit:redo':       () => {},
-  'edit:cut':        () => {},
-  'edit:copy':       () => {},
-  'edit:paste':      () => {},
-  'view:explorer':   () => appStore.toggleFileExplorer(),
-  'view:terminal':   () => appStore.toggleTerminalPanel(),
-  'view:settings':   () => (route.path === '/settings' ? router.back() : router.push('/settings')),
-  'go:back':         () => {},
-  'go:forward':      () => {},
-  'go:file':         () => {}
+  'file:new': () => handleOpenFolder(),
+  'file:open': () => handleOpenFolder(),
+  'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
+  'file:save': () => {},
+  'file:saveAs': () => {},
+  'file:close': async () => {
+    await appStore.closeProject()
+    router.push('/welcome')
+  },
+  'edit:undo': () => {},
+  'edit:redo': () => {},
+  'edit:cut': () => {},
+  'edit:copy': () => {},
+  'edit:paste': () => {},
+  'view:explorer': () => appStore.toggleFileExplorer(),
+  'view:terminal': () => appStore.toggleTerminalPanel(),
+  'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
+  'go:back': () => {},
+  'go:forward': () => {},
+  'go:file': () => {}
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
@@ -177,14 +180,17 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
 
   // Checked-icon state for toggle actions (in-app only)
   let icon: string | undefined
-  if (item.action === 'view:explorer') icon = appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined
-  if (item.action === 'view:terminal') icon = appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined
+  if (item.action === 'view:explorer')
+    icon = appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined
+  if (item.action === 'view:terminal')
+    icon = appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
     kbds: item.kbds,
     icon,
-    disabled: item.disabled || (item.disabledWhen === 'noProject' ? !appStore.currentProject : false),
+    disabled:
+      item.disabled || (item.disabledWhen === 'noProject' ? !appStore.currentProject : false),
     onSelect: () => actionHandlers[item.action]()
   }
 }
@@ -222,7 +228,7 @@ const modes = computed<NavigationMenuItem[]>(() => [
   {
     label: 'REVIEW',
     to: '/review',
-    icon: 'i-lucide-git-diff',
+    icon: 'i-lucide-view',
     badge: reviewStore.unreviewedCount > 0 ? reviewStore.unreviewedCount : undefined
   }
 ])
