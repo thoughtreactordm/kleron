@@ -136,7 +136,7 @@ function eventIcon(type: TimelineEventType): string {
     case 'terminal:closed':
       return 'i-lucide-square'
     case 'review:ready':
-      return 'i-lucide-git-diff'
+      return 'i-lucide-git-compare'
     default:
       return ((_: never) => 'i-lucide-circle')(type)
   }
