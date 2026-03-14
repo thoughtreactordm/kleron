@@ -3,7 +3,7 @@
     style="height: 100%"
     :language="tab.language"
     :value="tab.content"
-    theme="vs-dark"
+    :theme="theme"
     :options="monacoOptions"
     @change="onContentChange"
     @mount="onEditorMount"
@@ -23,7 +23,7 @@ const props = defineProps<{
 }>()
 
 const codeStore = useCodeStore()
-const { fontFamily, fontSize } = useEditorSettings()
+const { fontFamily, fontSize, theme } = useEditorSettings()
 
 const monacoOptions = computed(() => ({
   automaticLayout: true,
