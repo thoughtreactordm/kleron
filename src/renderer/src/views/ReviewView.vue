@@ -35,7 +35,7 @@
 
     <div v-else class="flex flex-1 items-center justify-center">
       <div class="text-center text-muted">
-        <UIcon name="i-lucide-git-diff" class="mx-auto mb-3 size-10 text-neutral-600" />
+        <UIcon name="i-lucide-git-compare" class="mx-auto mb-3 size-10 text-neutral-600" />
         <p class="text-sm">No changes to review. Run an agent to see diffs here.</p>
       </div>
     </div>
