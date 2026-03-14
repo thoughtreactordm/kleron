@@ -29,18 +29,6 @@ Closes out WS-5: the full agent-exit → diff → review loop is now reliable an
 | Settings | `composables/useSettings.ts` *(new)*, `views/Settings.vue` |
 | App bootstrap | `App.vue` |
 
-## ⚠️ Known issue / tech debt
-
-`useKickoff.ts` contains a debug write of `test.txt` that was left in during development:
-
-```ts
-// Test spec: on kick off, create test.txt in project root with content "Hello, world! - from aUB"
-const testFilePath = `${cwd.replace(/\\/g, '/').replace(/\/$/, '')}/test.txt`
-await window.api.fsWriteFile(testFilePath, 'Hello, world! - from aUB')
-```
-
-This should be removed before the branch is merged.
-
 ## Test plan
 
 - [ ] Open a project, select a spec, choose **Auto** mode, pick an agent — terminal panel stays closed; Review view populates automatically when the agent exits

@@ -174,26 +174,12 @@ export function useKickoff() {
 
     const cwd = project.path
 
-    // Capture git baseline BEFORE any working-tree changes (test.txt, spawn) so the
-    // review bridge can correctly attribute agent changes vs pre-existing state.
+    // Capture git baseline BEFORE spawn so the review bridge can correctly
+    // attribute agent changes vs pre-existing state.
     const [baselineSha, untrackedBaseline] = await Promise.all([
       window.api.gitHeadSha().catch(() => null),
       window.api.gitDiffNames('HEAD').catch(() => [] as string[])
     ])
-
-    // Test spec: on kick off, create test.txt in project root with content "Hello, world! - from aUB"
-    const testFilePath = `${cwd.replace(/\\/g, '/').replace(/\/$/, '')}/test.txt`
-    try {
-      await window.api.fsWriteFile(testFilePath, 'Hello, world! - from aUB')
-    } catch (err) {
-      toast.add({
-        title: 'Could not create test.txt',
-        description: err instanceof Error ? err.message : 'Unknown error',
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-      return null
-    }
 
     const parts = buildCommandParts(agent, source, specDoc, prompt, mode)
 
