@@ -19,8 +19,12 @@ export function registerGitHandlers(): void {
   )
 
   ipcMain.handle('git:diffNames', async (_e, { ref }: { ref: string }) => {
-    const result = await getGit().diff(['--name-only', ref])
-    return result.trim().split('\n').filter(Boolean)
+    const g = getGit()
+    const [diffResult, status] = await Promise.all([g.diff(['--name-only', ref]), g.status()])
+    const modified = diffResult.trim().split('\n').filter(Boolean)
+    // Include untracked files (new files created by the agent) and staged new files
+    const untracked = [...status.not_added, ...status.created]
+    return [...new Set([...modified, ...untracked])]
   })
 
   ipcMain.handle('git:stage', async (_e, { filepath }: { filepath: string }) => {
