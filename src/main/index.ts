@@ -132,14 +132,14 @@ function createWindow(): void {
   })
 
   mainWindow.on('close', () => {
-    for (const [id, term] of ptyRegistry) {
+    for (const term of Array.from(ptyRegistry.values())) {
       try {
         term.kill()
       } catch {
         // already dead — ignore
       }
-      ptyRegistry.delete(id)
     }
+    ptyRegistry.clear()
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {

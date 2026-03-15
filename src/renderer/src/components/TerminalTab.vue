@@ -63,6 +63,11 @@ onMounted(() => {
   term.open(containerRef.value)
   fit()
 
+  // Focus immediately for all new tab mounts (unmount-on-hide="false" means
+  // onMounted only fires for genuinely new tabs, not tab switches).
+  nextTick(() => term?.focus())
+
+  // Reactive focus for the panel re-open case (existing tabs, panel was hidden).
   focusWatcherStop = watch(
     () => terminalStore.pendingFocusTabId,
     (id) => {
@@ -72,8 +77,7 @@ onMounted(() => {
           terminalStore.pendingFocusTabId = null
         })
       }
-    },
-    { immediate: true }
+    }
   )
 
   term.onData((data) => {
