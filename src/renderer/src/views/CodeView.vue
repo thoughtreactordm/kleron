@@ -69,12 +69,19 @@ const tabItems = computed<TabsItem[]>(() =>
   codeStore.tabs.map((tab) => ({
     value: tab.id,
     label: tab.title + (tab.isDirty ? ' ●' : ''),
-    slot: tab.id
+    slot: tab.id,
+    ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
   }))
 )
 
 function onTabSelect(value: string | number): void {
-  codeStore.setActive(String(value))
+  const id = String(value)
+  codeStore.setActive(id)
+  // Clicking a preview tab's header pins it
+  const tab = codeStore.getTab(id)
+  if (tab?.preview) {
+    codeStore.pinTab(id)
+  }
 }
 
 function onCloseTab(id: string): void {

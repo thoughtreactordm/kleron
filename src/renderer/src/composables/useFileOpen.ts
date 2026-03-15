@@ -10,13 +10,15 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
  * - file with pending diff → Review view (WS-4)
  * - otherwise → Code view (new CodeTab)
  */
-export function useFileOpen() {
+export function useFileOpen(): {
+  openFile: (filepath: string, options?: { preview?: boolean }) => Promise<void>
+} {
   const router = useRouter()
   const codeStore = useCodeStore()
   const reviewStore = useReviewStore()
   const { openDoc } = useSpecFiles()
 
-  async function openFile(filepath: string): Promise<void> {
+  async function openFile(filepath: string, options?: { preview?: boolean }): Promise<void> {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
 
     if (ext === 'md') {
@@ -34,7 +36,7 @@ export function useFileOpen() {
 
     const content = await window.api.fsReadFile(filepath)
     const language = languageFromExt(filepath)
-    codeStore.openFile(filepath, content, language)
+    codeStore.openFile(filepath, content, language, options)
     router.push('/code')
   }
 

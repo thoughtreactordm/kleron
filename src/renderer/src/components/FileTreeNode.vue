@@ -58,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject } from 'vue'
+import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
@@ -86,7 +86,7 @@ loadSettings()
 
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
-const onFileClick = inject<(node: FileNode) => void>('onFileClick', () => {})
+const onFileClick = inject<(node: FileNode, preview: boolean) => void>('onFileClick', () => {})
 
 const isActive = computed(
   () => props.node.type === 'file' && props.node.path === activeFilePath.value
@@ -110,16 +110,36 @@ const nodeIcon = computed(() => {
   return 'i-lucide-file'
 })
 
+let clickTimer: ReturnType<typeof setTimeout> | null = null
+
 async function handleClick(): Promise<void> {
-  if (props.node.type === 'file') {
-    onFileClick(props.node)
+  if (props.node.type === 'directory') {
+    if (!isOpen.value && localChildren.value === undefined) {
+      localChildren.value = await readDirectory(props.node.path)
+    }
+    isOpen.value = !isOpen.value
     return
   }
-  if (!isOpen.value && localChildren.value === undefined) {
-    localChildren.value = await readDirectory(props.node.path)
+
+  // Distinguish single vs double click via timer
+  if (clickTimer !== null) {
+    clearTimeout(clickTimer)
+    clickTimer = null
+    onFileClick(props.node, false) // double-click → pinned
+    return
   }
-  isOpen.value = !isOpen.value
+  clickTimer = setTimeout(() => {
+    clickTimer = null
+    onFileClick(props.node, true) // single-click → preview
+  }, 200)
 }
+
+onUnmounted(() => {
+  if (clickTimer !== null) {
+    clearTimeout(clickTimer)
+    clickTimer = null
+  }
+})
 
 async function openInCodeEditor(): Promise<void> {
   const content = await window.api.fsReadFile(props.node.path)
