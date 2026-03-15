@@ -6,4 +6,5 @@ export interface CodeTab {
   content: string
   savedContent: string
   isDirty: boolean
+  preview: boolean
 }

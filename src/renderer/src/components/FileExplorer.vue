@@ -87,8 +87,8 @@ provide('activeFilePath', activeFilePath)
 const pendingPath = ref<string | null>(null)
 const dirtyModalOpen = ref(false)
 
-async function doOpenFile(filepath: string): Promise<void> {
-  await openFile(filepath)
+async function doOpenFile(filepath: string, options?: { preview?: boolean }): Promise<void> {
+  await openFile(filepath, options)
 }
 
 async function openMdFile(filepath: string): Promise<void> {
@@ -126,11 +126,11 @@ function onDirtyCancel(): void {
 }
 
 // Callback provided to all FileTreeNode descendants for file clicks
-function onFileClick(node: FileNode): void {
+function onFileClick(node: FileNode, preview: boolean): void {
   if (node.ext === 'md') {
     openMdFile(node.path)
   } else {
-    doOpenFile(node.path)
+    doOpenFile(node.path, { preview })
   }
 }
 provide('onFileClick', onFileClick)

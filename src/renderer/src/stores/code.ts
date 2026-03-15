@@ -30,11 +30,48 @@ export const useCodeStore = defineStore('code', {
   },
 
   actions: {
-    openFile(filepath: string, content: string, language: string): string {
-      const existing = this.tabs.find((t) => t.filepath === filepath)
-      if (existing) {
-        this.activeTabId = existing.id
-        return existing.id
+    openFile(
+      filepath: string,
+      content: string,
+      language: string,
+      options?: { preview?: boolean }
+    ): string {
+      const preview = options?.preview ?? false
+
+      // Already open as a pinned tab → just activate
+      const pinnedTab = this.tabs.find((t) => t.filepath === filepath && !t.preview)
+      if (pinnedTab) {
+        this.activeTabId = pinnedTab.id
+        return pinnedTab.id
+      }
+
+      // Already open as a preview tab
+      const existingPreview = this.tabs.find((t) => t.filepath === filepath && t.preview)
+      if (existingPreview) {
+        if (!preview) existingPreview.preview = false
+        this.activeTabId = existingPreview.id
+        return existingPreview.id
+      }
+
+      // Opening as preview: replace any existing preview tab at the same position
+      if (preview) {
+        const idx = this.tabs.findIndex((t) => t.preview)
+        if (idx !== -1) {
+          const id = generateId()
+          const tab: CodeTab = {
+            id,
+            filepath,
+            title: getTitle(filepath),
+            language,
+            content,
+            savedContent: content,
+            isDirty: false,
+            preview: true
+          }
+          this.tabs.splice(idx, 1, tab)
+          this.activeTabId = id
+          return id
+        }
       }
 
       const title = getTitle(filepath)
@@ -47,12 +84,19 @@ export const useCodeStore = defineStore('code', {
         language,
         content,
         savedContent: content,
-        isDirty: false
+        isDirty: false,
+        preview
       }
 
       this.tabs.push(tab)
       this.activeTabId = id
       return id
+    },
+
+    pinTab(tabId: string): void {
+      const tab = this.tabs.find((t) => t.id === tabId)
+      if (!tab) return
+      tab.preview = false
     },
 
     closeTab(id: string): void {

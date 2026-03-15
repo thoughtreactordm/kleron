@@ -56,6 +56,11 @@ function onEditorMount(
 ): void {
   codeStore.registerEditor(props.tab.id, editor)
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
+  editor.onKeyDown(() => {
+    if (props.tab.preview) {
+      codeStore.pinTab(props.tab.id)
+    }
+  })
 }
 
 onUnmounted(() => {
