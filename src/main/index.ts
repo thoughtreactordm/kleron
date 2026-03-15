@@ -297,12 +297,16 @@ app.whenReady().then(() => {
       ptyRegistry.set(opts.id, term)
 
       term.onData((data) => {
-        mainWindow?.webContents.send('terminal:data', { id: opts.id, data })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+        }
       })
 
       term.onExit(({ exitCode }) => {
         ptyRegistry.delete(opts.id)
-        mainWindow?.webContents.send('terminal:exit', { id: opts.id, exitCode })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode })
+        }
       })
 
       return opts.id

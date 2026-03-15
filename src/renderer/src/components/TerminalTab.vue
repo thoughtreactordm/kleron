@@ -63,11 +63,9 @@ onMounted(() => {
   term.open(containerRef.value)
   fit()
 
-  // Focus immediately for all new tab mounts (unmount-on-hide="false" means
-  // onMounted only fires for genuinely new tabs, not tab switches).
-  nextTick(() => term?.focus())
-
   // Reactive focus for the panel re-open case (existing tabs, panel was hidden).
+  // New-tab focus is handled by TerminalPanel after setTimeout(0) to let Radix
+  // settle its ARIA focus management before we steal it.
   focusWatcherStop = watch(
     () => terminalStore.pendingFocusTabId,
     (id) => {
@@ -105,4 +103,6 @@ onUnmounted(() => {
   term = null
   fitAddon = null
 })
+
+defineExpose({ focus: () => term?.focus() })
 </script>

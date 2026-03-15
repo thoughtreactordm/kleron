@@ -43,7 +43,7 @@
           class="absolute inset-0 w-full h-full"
           :class="{ 'opacity-60': tab.status === 'exited' }"
         >
-          <TerminalTab :tab-id="tab.id" />
+          <TerminalTab :tab-id="tab.id" :ref="(el) => setTabRef(tab.id, el)" />
         </div>
       </template>
 
@@ -89,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { ref, computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -97,6 +97,16 @@ import TerminalTab from './TerminalTab.vue'
 
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
+
+const tabRefs = ref<Map<string, { focus: () => void }>>(new Map())
+
+function setTabRef(id: string, el: unknown): void {
+  if (el) {
+    tabRefs.value.set(id, el as { focus: () => void })
+  } else {
+    tabRefs.value.delete(id)
+  }
+}
 
 function getTab(id: string | number | undefined) {
   if (id == null) return undefined
@@ -114,7 +124,10 @@ const tabItems = computed<TabsItem[]>(() => [
 
 function handleNewTerminal(): void {
   const cwd = appStore.currentProject?.path ?? ''
-  terminalStore.openTab({ cwd })
+  const id = terminalStore.openTab({ cwd })
+  // setTimeout(0) fires after the current event loop task — including Reka UI's
+  // ARIA focus management on the tab trigger — so xterm wins the focus race.
+  setTimeout(() => tabRefs.value.get(id)?.focus(), 0)
 }
 
 function handleCloseTab(id: string): void {
