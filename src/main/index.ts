@@ -131,6 +131,17 @@ function createWindow(): void {
     mainWindow?.show()
   })
 
+  mainWindow.on('close', () => {
+    for (const [id, term] of ptyRegistry) {
+      try {
+        term.kill()
+      } catch {
+        // already dead — ignore
+      }
+      ptyRegistry.delete(id)
+    }
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
