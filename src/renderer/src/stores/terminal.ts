@@ -18,7 +18,8 @@ function defaultShell(): 'powershell' | 'bash' {
 export const useTerminalStore = defineStore('terminal', {
   state: () => ({
     tabs: [] as TerminalTab[],
-    activeTabId: null as string | null
+    activeTabId: null as string | null,
+    pendingFocusTabId: null as string | null
   }),
 
   getters: {
@@ -115,6 +116,7 @@ export const useTerminalStore = defineStore('terminal', {
 
       this.tabs.push(tab)
       this.activeTabId = id
+      this.pendingFocusTabId = id
 
       const timeline = useTimelineStore()
       if (opts.agentId) {

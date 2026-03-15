@@ -7,10 +7,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useEditorSettings } from '@renderer/composables/useEditorSettings'
 
 import 'xterm/css/xterm.css'
 
@@ -19,12 +20,14 @@ const props = defineProps<{
 }>()
 
 const terminalStore = useTerminalStore()
+const { fontFamily, fontSize } = useEditorSettings()
 const containerRef = ref<HTMLElement | null>(null)
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let dataUnsub: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
+let focusWatcherStop: (() => void) | null = null
 
 function fit(): void {
   if (fitAddon && term) {
@@ -44,8 +47,8 @@ onMounted(() => {
 
   term = new Terminal({
     cursorBlink: true,
-    fontSize: 13,
-    fontFamily: '"Space Mono", monospace',
+    fontSize: fontSize.value,
+    fontFamily: fontFamily.value,
     theme: {
       background: 'var(--color-elevated, #1a1a1a)',
       foreground: 'var(--color-default, #e5e5e5)',
@@ -59,6 +62,24 @@ onMounted(() => {
 
   term.open(containerRef.value)
   fit()
+
+  // Focus when pendingFocusTabId matches this tab. immediate: true handles new
+  // tabs spawned via keyboard shortcut (App.vue calls openTab directly, bypassing
+  // TerminalPanel's setTimeout path). The watcher also covers panel re-open with
+  // existing tabs. For button-spawned tabs, TerminalPanel's setTimeout(0) fires
+  // later and wins over the nextTick here, defeating Reka's ARIA focus steal.
+  focusWatcherStop = watch(
+    () => terminalStore.pendingFocusTabId,
+    (id) => {
+      if (id === props.tabId && term) {
+        nextTick(() => {
+          term?.focus()
+          terminalStore.pendingFocusTabId = null
+        })
+      }
+    },
+    { immediate: true }
+  )
 
   term.onData((data) => {
     window.api.terminalInput({ id: props.tabId, data })
@@ -78,10 +99,13 @@ onMounted(() => {
 })
 
 onUnmounted(() => {
+  focusWatcherStop?.()
   dataUnsub?.()
   resizeObserver?.disconnect()
   term?.dispose()
   term = null
   fitAddon = null
 })
+
+defineExpose({ focus: () => term?.focus() })
 </script>

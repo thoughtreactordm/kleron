@@ -131,6 +131,17 @@ function createWindow(): void {
     mainWindow?.show()
   })
 
+  mainWindow.on('close', () => {
+    for (const term of Array.from(ptyRegistry.values())) {
+      try {
+        term.kill()
+      } catch {
+        // already dead — ignore
+      }
+    }
+    ptyRegistry.clear()
+  })
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
     shell.openExternal(details.url)
     return { action: 'deny' }
@@ -286,12 +297,16 @@ app.whenReady().then(() => {
       ptyRegistry.set(opts.id, term)
 
       term.onData((data) => {
-        mainWindow?.webContents.send('terminal:data', { id: opts.id, data })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+        }
       })
 
       term.onExit(({ exitCode }) => {
         ptyRegistry.delete(opts.id)
-        mainWindow?.webContents.send('terminal:exit', { id: opts.id, exitCode })
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode })
+        }
       })
 
       return opts.id
