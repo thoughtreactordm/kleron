@@ -176,7 +176,17 @@ onUnmounted(() => {
 })
 
 defineShortcuts({
-  'ctrl_`': () => store.toggleTerminalPanel(),
+  'ctrl_`': () => {
+    const opening = !store.isTerminalPanelOpen
+    store.toggleTerminalPanel()
+    if (opening) {
+      if (terminalStore.tabs.length === 0) {
+        terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
+      } else {
+        terminalStore.pendingFocusTabId = terminalStore.activeTabId
+      }
+    }
+  },
   ctrl_b: () => store.toggleFileExplorer(),
   ctrl_shift_e: () => store.toggleFileExplorer(),
   ctrl_o: () => handleOpenFolder(),
