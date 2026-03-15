@@ -63,9 +63,11 @@ onMounted(() => {
   term.open(containerRef.value)
   fit()
 
-  // Reactive focus for the panel re-open case (existing tabs, panel was hidden).
-  // New-tab focus is handled by TerminalPanel after setTimeout(0) to let Radix
-  // settle its ARIA focus management before we steal it.
+  // Focus when pendingFocusTabId matches this tab. immediate: true handles new
+  // tabs spawned via keyboard shortcut (App.vue calls openTab directly, bypassing
+  // TerminalPanel's setTimeout path). The watcher also covers panel re-open with
+  // existing tabs. For button-spawned tabs, TerminalPanel's setTimeout(0) fires
+  // later and wins over the nextTick here, defeating Reka's ARIA focus steal.
   focusWatcherStop = watch(
     () => terminalStore.pendingFocusTabId,
     (id) => {
@@ -75,7 +77,8 @@ onMounted(() => {
           terminalStore.pendingFocusTabId = null
         })
       }
-    }
+    },
+    { immediate: true }
   )
 
   term.onData((data) => {
