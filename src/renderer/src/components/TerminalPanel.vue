@@ -34,7 +34,7 @@
           size="2xs"
           variant="ghost"
           color="neutral"
-          @click.stop="terminalStore.closeTab(String(item.value))"
+          @click.stop="handleCloseTab(String(item.value))"
         />
       </template>
 
@@ -115,6 +115,13 @@ const tabItems = computed<TabsItem[]>(() => [
 function handleNewTerminal(): void {
   const cwd = appStore.currentProject?.path ?? ''
   terminalStore.openTab({ cwd })
+}
+
+function handleCloseTab(id: string): void {
+  terminalStore.closeTab(id)
+  if (terminalStore.tabs.length === 0) {
+    appStore.isTerminalPanelOpen = false
+  }
 }
 
 function onTabSelect(value: string | number) {
