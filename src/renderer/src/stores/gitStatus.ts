@@ -66,8 +66,8 @@ export const useGitStatusStore = defineStore('gitStatus', () => {
         }
       }
     } catch {
-      fileStatuses.value.clear()
-      dirStatuses.value.clear()
+      // Keep last known state on error — transient git failures (lock contention
+      // etc.) should not cause a visible flash by clearing all colors.
     }
   }
 

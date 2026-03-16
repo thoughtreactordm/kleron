@@ -204,16 +204,13 @@ onMounted(() => {
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
-    // Refresh git status on real file changes, but ignore .git/ internal
-    // writes (git status itself updates .git/index for mtime caching, which
-    // would otherwise create a refresh feedback loop).
-    if (!dir.replace(/\\/g, '/').includes('/.git')) {
-      if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
-      gitRefreshTimer = setTimeout(() => {
-        gitRefreshTimer = null
-        if (!unmounted) gitStatusStore.refresh()
-      }, 300)
-    }
+    // Debounce git status refresh. .git/ events are suppressed in the main
+    // process watcher, so every event here is a real project file change.
+    if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
+    gitRefreshTimer = setTimeout(() => {
+      gitRefreshTimer = null
+      if (!unmounted) gitStatusStore.refresh()
+    }, 1000)
   })
 })
 

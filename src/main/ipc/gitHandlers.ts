@@ -113,7 +113,7 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:fileStatuses', async () => {
     try {
-      const output = await getGit().raw(['status', '--porcelain=v1', '--ignored'])
+      const output = await getGit().raw(['status', '--porcelain=v1'])
       const result: { filepath: string; status: string }[] = []
       for (const line of output.split('\n')) {
         if (line.length < 3) continue
