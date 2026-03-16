@@ -80,6 +80,7 @@ import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useCodeStore } from '@renderer/stores/code'
+import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -91,6 +92,7 @@ import FileTreeNode from './FileTreeNode.vue'
 const store = useAppStore()
 const specStore = useSpecStore()
 const codeStore = useCodeStore()
+const gitStatusStore = useGitStatusStore()
 const { readDirectory, loading, error } = useFileSystem()
 const { saveDoc } = useSpecFiles()
 const { openFile } = useFileOpen()
@@ -184,7 +186,11 @@ async function loadProject(): Promise<void> {
 
 watch(
   () => store.currentProject,
-  () => loadProject(),
+  (project) => {
+    loadProject()
+    if (project) gitStatusStore.refresh()
+    else gitStatusStore.fileStatuses.clear()
+  },
   { immediate: true }
 )
 
@@ -196,6 +202,7 @@ onMounted(() => {
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
+    gitStatusStore.refresh()
   })
 })
 

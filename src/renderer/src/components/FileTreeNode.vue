@@ -15,7 +15,7 @@
       >
         <span class="size-3 shrink-0" aria-hidden="true" />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
-        <span class="truncate">{{ node.name }}</span>
+        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
       <div
         v-else
@@ -51,7 +51,7 @@
           class="size-3 text-muted shrink-0"
         />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
-        <span class="truncate">{{ node.name }}</span>
+        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
       <div
         v-else
@@ -132,6 +132,8 @@ import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useAppStore } from '@renderer/stores/app'
+import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -142,6 +144,8 @@ const { readDirectory } = useFileSystem()
 const router = useRouter()
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
+const appStore = useAppStore()
+const gitStatusStore = useGitStatusStore()
 const toast = useToast()
 const { skipDeleteConfirm, load: loadSettings, setSkipDeleteConfirm } = useSettings()
 
@@ -163,6 +167,21 @@ const createInputRef = ref<HTMLInputElement | null>(null)
 let createCancelled = false
 
 loadSettings()
+
+const gitColorClass = computed<string>(() => {
+  const projectRoot = appStore.currentProject?.path
+  if (!projectRoot) return ''
+  const status =
+    props.node.type === 'file'
+      ? gitStatusStore.getFileStatus(props.node.path, projectRoot)
+      : gitStatusStore.getDirStatus(props.node.path, projectRoot)
+  if (!status) return ''
+  if (status === 'new' || status === 'staged') return 'text-blue-400'
+  if (status === 'modified') return 'text-yellow-400'
+  if (status === 'staged_modified') return 'text-green-400'
+  if (status === 'untracked' || status === 'ignored') return 'opacity-45'
+  return ''
+})
 
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
