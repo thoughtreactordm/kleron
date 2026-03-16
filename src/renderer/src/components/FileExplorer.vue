@@ -195,6 +195,8 @@ watch(
 )
 
 let cleanupFsWatcher: (() => void) | null = null
+let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null
+let unmounted = false
 
 onMounted(() => {
   cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
@@ -202,11 +204,22 @@ onMounted(() => {
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
-    gitStatusStore.refresh()
+    // Debounce git status refresh — fs events can be rapid (e.g. git writing
+    // lock files), so coalesce multiple events into a single refresh.
+    if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
+    gitRefreshTimer = setTimeout(() => {
+      gitRefreshTimer = null
+      if (!unmounted) gitStatusStore.refresh()
+    }, 300)
   })
 })
 
 onBeforeUnmount(() => {
+  unmounted = true
+  if (gitRefreshTimer !== null) {
+    clearTimeout(gitRefreshTimer)
+    gitRefreshTimer = null
+  }
   cleanupFsWatcher?.()
 })
 

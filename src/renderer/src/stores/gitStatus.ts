@@ -18,14 +18,25 @@ export const useGitStatusStore = defineStore('gitStatus', () => {
   async function refresh(): Promise<void> {
     try {
       const statuses = await window.api.gitFileStatuses()
-      fileStatuses.value = new Map(
-        statuses.map((s) => [
-          s.filepath.replace(/\\/g, '/'),
-          { filepath: s.filepath.replace(/\\/g, '/'), status: s.status as GitFileStatusValue }
-        ])
+      const incoming = new Map(
+        statuses.map((s) => {
+          const fp = s.filepath.replace(/\\/g, '/')
+          return [fp, { filepath: fp, status: s.status as GitFileStatusValue }] as const
+        })
       )
+      // Remove stale keys
+      for (const key of fileStatuses.value.keys()) {
+        if (!incoming.has(key)) fileStatuses.value.delete(key)
+      }
+      // Add / update changed keys
+      for (const [key, val] of incoming) {
+        const existing = fileStatuses.value.get(key)
+        if (!existing || existing.status !== val.status) {
+          fileStatuses.value.set(key, val)
+        }
+      }
     } catch {
-      fileStatuses.value = new Map()
+      fileStatuses.value.clear()
     }
   }
 
