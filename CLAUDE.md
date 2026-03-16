@@ -54,8 +54,8 @@ src/
 ## Active Task Context
 
 - **Phase**: Phase 2.75 — Settings Audit and Improvement
-- **Orchestration doc**: TBD
-- **Kanban**: TBD
+- **Orchestration doc**: https://www.notion.so/325735a359b2813b81b1fb8b67a236ea
+- **Kanban**: https://www.notion.so/dc1465c9da0244a7b92f2c38ae347dc3
 
 ## Workflow
 
