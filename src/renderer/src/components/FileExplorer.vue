@@ -75,7 +75,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed, provide, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
 import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
@@ -207,12 +207,11 @@ onBeforeUnmount(() => {
 // Root-level context menu + inline create
 // -------------------------------------------------------------------------
 
-async function startRootCreate(type: 'file' | 'folder'): Promise<void> {
+function startRootCreate(type: 'file' | 'folder'): void {
   rootInlineCreateType.value = type
   rootInlineCreateName.value = ''
   rootCreateCancelled = false
-  await nextTick()
-  rootCreateInputRef.value?.focus()
+  setTimeout(() => rootCreateInputRef.value?.focus(), 50)
 }
 
 function handleRootCreateKeydown(e: KeyboardEvent): void {

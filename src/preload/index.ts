@@ -28,6 +28,8 @@ const api = {
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
   fsDeleteFile: (filePath: string) =>
     ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
+  fsDeleteDir: (dirPath: string) =>
+    ipcRenderer.invoke('fs:deleteDir', dirPath) as Promise<void>,
   fsCreateFile: (dirPath: string, name: string) =>
     ipcRenderer.invoke('fs:createFile', { dirPath, name }) as Promise<string>,
   fsCreateDir: (dirPath: string, name: string) =>

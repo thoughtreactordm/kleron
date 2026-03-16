@@ -106,7 +106,7 @@
   </div>
 
   <!-- Delete confirm modal -->
-  <UModal v-model:open="deleteModalOpen" title="Delete file">
+  <UModal v-model:open="deleteModalOpen" :title="node.type === 'directory' ? 'Delete folder' : 'Delete file'">
     <template #body>
       <p class="text-sm text-muted">
         Are you sure you want to delete <strong>{{ node.name }}</strong
@@ -126,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
@@ -237,13 +237,14 @@ onUnmounted(() => {
 // Rename
 // -------------------------------------------------------------------------
 
-async function startRename(): Promise<void> {
+function startRename(): void {
   isRenaming.value = true
   renameValue.value = props.node.name
   renameCancelled = false
-  await nextTick()
-  renameInputRef.value?.focus()
-  renameInputRef.value?.select()
+  setTimeout(() => {
+    renameInputRef.value?.focus()
+    renameInputRef.value?.select()
+  }, 50)
 }
 
 function handleRenameKeydown(e: KeyboardEvent): void {
@@ -291,8 +292,7 @@ async function startCreate(type: 'file' | 'folder'): Promise<void> {
   inlineCreateType.value = type
   inlineCreateName.value = ''
   createCancelled = false
-  await nextTick()
-  createInputRef.value?.focus()
+  setTimeout(() => createInputRef.value?.focus(), 50)
 }
 
 function handleCreateKeydown(e: KeyboardEvent): void {
@@ -441,6 +441,21 @@ const dirContextItems = computed<ContextMenuItem[][]>(() => [
       icon: 'i-lucide-pencil',
       onSelect: startRename
     }
+  ],
+  [
+    {
+      label: 'Delete Folder',
+      icon: 'i-lucide-trash-2',
+      color: 'error' as const,
+      onSelect: () => {
+        if (skipDeleteConfirm.value) {
+          deleteDir()
+        } else {
+          dontAskAgain.value = false
+          deleteModalOpen.value = true
+        }
+      }
+    }
   ]
 ])
 
@@ -461,11 +476,28 @@ async function deleteFile(): Promise<void> {
   }
 }
 
+async function deleteDir(): Promise<void> {
+  try {
+    await window.api.fsDeleteDir(props.node.path)
+  } catch (e) {
+    toast.add({
+      title: 'Delete failed',
+      description: String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
 async function confirmDelete(): Promise<void> {
   deleteModalOpen.value = false
   if (dontAskAgain.value) {
     await setSkipDeleteConfirm(true)
   }
-  await deleteFile()
+  if (props.node.type === 'directory') {
+    await deleteDir()
+  } else {
+    await deleteFile()
+  }
 }
 </script>

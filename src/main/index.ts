@@ -383,6 +383,11 @@ app.whenReady().then(() => {
     fs.rmSync(resolved, { recursive: false })
   })
 
+  ipcMain.handle('fs:deleteDir', (_event, dirPath: string) => {
+    const resolved = assertWithinProject(dirPath)
+    fs.rmSync(resolved, { recursive: true })
+  })
+
   ipcMain.handle(
     'fs:createFile',
     (_event, { dirPath, name }: { dirPath: string; name: string }) => {
