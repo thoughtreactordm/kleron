@@ -54,6 +54,10 @@ declare global {
       gitRebase: (branch: string) => Promise<void>
       gitLog: (maxCount?: number) => Promise<{ hash: string; fullHash: string; message: string; date: string; refs: string }[]>
       gitRemoteUrl: () => Promise<string | null>
+      gitBranches: () => Promise<{ local: string[]; remote: string[] }>
+      gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
+      gitCheckoutBranch: (name: string) => Promise<void>
+      gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
       storeGet: (key: string) => Promise<unknown>

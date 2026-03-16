@@ -143,6 +143,51 @@ export function registerGitHandlers(): void {
     }
   })
 
+  ipcMain.handle('git:branches', async () => {
+    const output = await getGit().raw(['branch', '-a'])
+    const local: string[] = []
+    const remote: string[] = []
+    for (const line of output.split('\n')) {
+      const name = line.replace(/^\*?\s+/, '').trim()
+      if (!name) continue
+      if (name.startsWith('remotes/')) {
+        const stripped = name.replace(/^remotes\/origin\//, '')
+        if (stripped === 'HEAD' || stripped.includes('->')) continue
+        remote.push(stripped)
+      } else {
+        local.push(name)
+      }
+    }
+    return { local, remote }
+  })
+
+  ipcMain.handle(
+    'git:createBranch',
+    async (_e, { name, checkout }: { name: string; checkout?: boolean }) => {
+      if (checkout) {
+        await getGit().checkoutLocalBranch(name)
+      } else {
+        await getGit().branch([name])
+      }
+    }
+  )
+
+  ipcMain.handle('git:checkoutBranch', async (_e, { name }: { name: string }) => {
+    await getGit().checkout(name)
+  })
+
+  ipcMain.handle('git:unpushedCount', async () => {
+    try {
+      const g = getGit()
+      const status = await g.status()
+      const branch = status.current ?? 'HEAD'
+      const output = await g.raw(['rev-list', '--count', `origin/${branch}..${branch}`])
+      return parseInt(output.trim(), 10) || 0
+    } catch {
+      return 0
+    }
+  })
+
   ipcMain.handle('git:fileStatus', async () => {
     const status = await getGit().status()
     const staged = status.files
