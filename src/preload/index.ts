@@ -98,6 +98,13 @@ const api = {
       { hash: string; fullHash: string; message: string; date: string; refs: string }[]
     >,
   gitRemoteUrl: () => ipcRenderer.invoke('git:remoteUrl') as Promise<string | null>,
+  gitBranches: () =>
+    ipcRenderer.invoke('git:branches') as Promise<{ local: string[]; remote: string[] }>,
+  gitCreateBranch: (name: string, checkout?: boolean) =>
+    ipcRenderer.invoke('git:createBranch', { name, checkout }) as Promise<void>,
+  gitCheckoutBranch: (name: string) =>
+    ipcRenderer.invoke('git:checkoutBranch', { name }) as Promise<void>,
+  gitUnpushedCount: () => ipcRenderer.invoke('git:unpushedCount') as Promise<number>,
   gitFileStatuses: () =>
     ipcRenderer.invoke('git:fileStatuses') as Promise<
       { filepath: string; status: string }[]
