@@ -158,6 +158,12 @@ export class SettingsService extends EventEmitter {
     this.emit('openFile', this.filePath)
   }
 
+  /** Register a callback invoked whenever settings change. Returns an unsubscribe function. */
+  onChange(cb: (settings: SettingsSchema) => void): () => void {
+    this.on('changed', cb)
+    return () => this.off('changed', cb)
+  }
+
   /** Stop the file watcher (call on app quit). */
   stopWatching(): void {
     if (this.debounceTimer) clearTimeout(this.debounceTimer)
