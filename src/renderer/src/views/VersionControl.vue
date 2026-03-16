@@ -128,14 +128,15 @@
           />
           <div class="flex items-center gap-2">
             <UButton
-              label="Commit"
+              :label="primaryLabel ?? '—'"
               size="sm"
-              :disabled="!canCommit"
-              :loading="loading.commit"
-              @click="commit"
+              :disabled="primaryDisabled"
+              :loading="primaryLoading"
+              @click="primaryAction"
             />
           </div>
           <p v-if="errors.commit" class="text-xs text-error">{{ errors.commit }}</p>
+          <p v-if="errors.push" class="text-xs text-error">{{ errors.push }}</p>
         </div>
 
         <USeparator label="Remote" />
@@ -143,14 +144,6 @@
         <!-- Push / Pull / Fetch -->
         <div class="space-y-2">
           <div class="flex items-center gap-2">
-            <UButton
-              label="Push"
-              size="sm"
-              variant="outline"
-              color="neutral"
-              :loading="loading.push"
-              @click="push"
-            />
             <UButton
               label="Pull"
               size="sm"
@@ -168,7 +161,6 @@
               @click="fetch"
             />
           </div>
-          <p v-if="errors.push" class="text-xs text-error">{{ errors.push }}</p>
           <p v-if="errors.pull" class="text-xs text-error">{{ errors.pull }}</p>
           <p v-if="errors.fetch" class="text-xs text-error">{{ errors.fetch }}</p>
         </div>
@@ -179,19 +171,19 @@
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <span class="text-sm w-14 shrink-0">Merge:</span>
-            <UInput
+            <USelectMenu
               v-model="mergeTarget"
-              placeholder="branch-name"
+              :items="allBranches"
+              placeholder="Select branch…"
               size="sm"
               class="flex-1"
-              @keydown.enter="merge"
             />
             <UButton
               label="Go"
               size="sm"
               variant="outline"
               color="neutral"
-              :disabled="!mergeTarget.trim()"
+              :disabled="!mergeTarget"
               :loading="loading.merge"
               @click="merge"
             />
@@ -203,19 +195,19 @@
         <div class="space-y-2">
           <div class="flex items-center gap-2">
             <span class="text-sm w-14 shrink-0">Rebase:</span>
-            <UInput
+            <USelectMenu
               v-model="rebaseTarget"
-              placeholder="branch-name"
+              :items="allBranches"
+              placeholder="Select branch…"
               size="sm"
               class="flex-1"
-              @keydown.enter="rebase"
             />
             <UButton
               label="Go"
               size="sm"
               variant="outline"
               color="neutral"
-              :disabled="!rebaseTarget.trim()"
+              :disabled="!rebaseTarget"
               :loading="loading.rebase"
               @click="rebase"
             />
@@ -292,8 +284,8 @@ const githubBase = ref<string | null>(null)
 const gitError = ref(false)
 
 const commitMessage = ref('')
-const mergeTarget = ref('')
-const rebaseTarget = ref('')
+const mergeTarget = ref<string | undefined>(undefined)
+const rebaseTarget = ref<string | undefined>(undefined)
 
 const loading = ref<Record<string, boolean>>({
   commit: false,
@@ -306,9 +298,25 @@ const loading = ref<Record<string, boolean>>({
 
 const errors = ref<Record<string, string>>({})
 
-const canCommit = computed(
-  () => commitMessage.value.trim().length > 0 && stagedFiles.value.length > 0
-)
+const unpushedCount = ref(0)
+const branches = ref<string[]>([])
+const allBranches = computed(() => branches.value)
+
+const primaryLabel = computed<string | null>(() => {
+  if (unpushedCount.value > 0) return `Push (${unpushedCount.value})`
+  if (stagedFiles.value.length > 0) return 'Commit'
+  return null
+})
+
+const primaryDisabled = computed(() => {
+  if (unpushedCount.value > 0) return false
+  if (stagedFiles.value.length > 0) return commitMessage.value.trim().length === 0
+  return true
+})
+
+const primaryLoading = computed(() => {
+  return unpushedCount.value > 0 ? loading.value.push : loading.value.commit
+})
 
 function fileName(filepath: string): string {
   return basename(filepath)
@@ -410,10 +418,28 @@ function queueAllForReview(relativePaths: string[]): void {
   })
 }
 
+async function loadBranches(): Promise<void> {
+  try {
+    const result = await window.api.gitBranches()
+    branches.value = [...result.local, ...result.remote]
+  } catch {
+    branches.value = []
+  }
+}
+
+async function loadUnpushedCount(): Promise<void> {
+  try {
+    unpushedCount.value = await window.api.gitUnpushedCount()
+  } catch {
+    unpushedCount.value = 0
+  }
+}
+
 async function refreshAll(): Promise<void> {
   await loadFileStatus()
   await refreshGitStatus()
   await gitStatusStore.refresh()
+  await loadUnpushedCount()
 }
 
 async function stage(filepath: string): Promise<void> {
@@ -521,11 +547,19 @@ async function fetch(): Promise<void> {
   }
 }
 
+async function primaryAction(): Promise<void> {
+  if (unpushedCount.value > 0) {
+    await push()
+  } else {
+    await commit()
+  }
+}
+
 async function merge(): Promise<void> {
-  if (!mergeTarget.value.trim()) return
+  if (!mergeTarget.value) return
   loading.value.merge = true
   try {
-    await window.api.gitMerge(mergeTarget.value.trim())
+    await window.api.gitMerge(mergeTarget.value)
     clearError('merge')
     await refreshAll()
   } catch (e) {
@@ -536,10 +570,10 @@ async function merge(): Promise<void> {
 }
 
 async function rebase(): Promise<void> {
-  if (!rebaseTarget.value.trim()) return
+  if (!rebaseTarget.value) return
   loading.value.rebase = true
   try {
-    await window.api.gitRebase(rebaseTarget.value.trim())
+    await window.api.gitRebase(rebaseTarget.value)
     clearError('rebase')
     await refreshAll()
   } catch (e) {
@@ -551,7 +585,11 @@ async function rebase(): Promise<void> {
 
 watch(
   () => store.currentProject,
-  () => loadFileStatus(),
+  () => {
+    loadFileStatus()
+    loadBranches()
+    loadUnpushedCount()
+  },
   { immediate: true }
 )
 

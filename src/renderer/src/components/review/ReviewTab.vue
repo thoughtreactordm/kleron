@@ -6,7 +6,7 @@
         :language="tab.language"
         :original="tab.originalContent"
         :modified="tab.modifiedContent"
-        theme="vs-dark"
+        :theme="editorTheme"
         :options="diffOptions"
       />
     </div>
@@ -38,17 +38,21 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { VueMonacoDiffEditor } from '@guolao/vue-monaco-editor'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useGitStatus } from '@renderer/composables/useGitStatus'
 import { useAppStore } from '@renderer/stores/app'
+import { useEditorSettings } from '@renderer/composables/useEditorSettings'
 import type { ReviewTab } from '@renderer/types/review'
 
 const props = defineProps<{ tab: ReviewTab }>()
 
+const router = useRouter()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
 const { refresh: refreshGitStatus } = useGitStatus()
+const { theme: editorTheme } = useEditorSettings()
 const staging = ref(false)
 
 const diffOptions = {
@@ -67,6 +71,9 @@ async function approve(): Promise<void> {
     await window.api.gitStage(relativePath)
     reviewStore.closeTab(props.tab.id)
     await refreshGitStatus()
+    if (reviewStore.tabs.length === 0) {
+      router.push('/version-control')
+    }
   } finally {
     staging.value = false
   }
