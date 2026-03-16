@@ -42,10 +42,9 @@ export const useTerminalStore = defineStore('terminal', {
       untrackedBaseline?: string[]
       executionMode?: 'auto' | 'confirm'
     }): string {
-      const store = this
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
-          const t = store.tabs.find((x) => x.id === payload.id)
+          const t = this.tabs.find((x) => x.id === payload.id)
           if (t) {
             t.status = 'exited'
             t.exitCode = payload.exitCode

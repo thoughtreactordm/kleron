@@ -30,6 +30,7 @@ const PHASE1_AGENTS: AgentConfig[] = [
   }
 ]
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const agents = computed(() => PHASE1_AGENTS)
   const defaultAgent = computed(() => PHASE1_AGENTS[0])

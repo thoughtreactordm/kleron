@@ -5,6 +5,7 @@ const reopenLastProject: Ref<boolean> = ref(true)
 const skipDeleteConfirm: Ref<boolean> = ref(false)
 let loaded = false
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useSettings() {
   async function load(): Promise<void> {
     if (loaded) return
