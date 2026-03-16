@@ -12,13 +12,13 @@
         <span class="max-w-[200px] truncate">{{ branch }}</span>
         <span v-if="isDirty" class="text-warning shrink-0" aria-label="Uncommitted changes">●</span>
       </button>
-      <div class="flex items-center gap-0.5">
+      <div class="flex items-center gap-0.5 ml-1">
         <UButton
           icon="i-lucide-git-branch-plus"
           size="xs"
           color="neutral"
           variant="ghost"
-          class="size-4 p-0 shrink-0"
+          class="shrink-0"
           title="Create branch"
           @click="openCreateModal"
         />
@@ -27,7 +27,7 @@
           size="xs"
           color="neutral"
           variant="ghost"
-          class="size-4 p-0 shrink-0"
+          class="shrink-0"
           title="Checkout branch"
           @click="openCheckoutModal"
         />
