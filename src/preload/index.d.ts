@@ -21,6 +21,11 @@ declare global {
       fsEnsureDir: (dirPath: string) => Promise<void>
       fsExists: (filePath: string) => Promise<boolean>
       fsDeleteFile: (filePath: string) => Promise<void>
+      fsDeleteDir: (dirPath: string) => Promise<void>
+      fsCreateFile: (dirPath: string, name: string) => Promise<string>
+      fsCreateDir: (dirPath: string, name: string) => Promise<string>
+      fsRename: (oldPath: string, newPath: string) => Promise<void>
+      fsDuplicate: (filepath: string) => Promise<string>
       // Terminal IPC (WS-1)
       terminalSpawn: (opts: {
         id: string

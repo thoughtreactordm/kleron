@@ -340,7 +340,6 @@ app.whenReady().then(() => {
   ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true })
     return entries
-      .filter((e) => !e.name.startsWith('.'))
       .map((e) => ({
         name: e.name,
         path: path.join(dirPath, e.name),
@@ -382,6 +381,54 @@ app.whenReady().then(() => {
   ipcMain.handle('fs:deleteFile', (_event, filePath: string) => {
     const resolved = assertWithinProject(filePath)
     fs.rmSync(resolved, { recursive: false })
+  })
+
+  ipcMain.handle('fs:deleteDir', (_event, dirPath: string) => {
+    const resolved = assertWithinProject(dirPath)
+    fs.rmSync(resolved, { recursive: true })
+  })
+
+  ipcMain.handle(
+    'fs:createFile',
+    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+      const resolved = assertWithinProject(path.join(dirPath, name))
+      fs.mkdirSync(path.dirname(resolved), { recursive: true })
+      fs.writeFileSync(resolved, '', 'utf-8')
+      return resolved
+    }
+  )
+
+  ipcMain.handle(
+    'fs:createDir',
+    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+      const resolved = assertWithinProject(path.join(dirPath, name))
+      fs.mkdirSync(resolved, { recursive: true })
+      return resolved
+    }
+  )
+
+  ipcMain.handle(
+    'fs:rename',
+    (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
+      const resolvedOld = assertWithinProject(oldPath)
+      const resolvedNew = assertWithinProject(newPath)
+      fs.renameSync(resolvedOld, resolvedNew)
+    }
+  )
+
+  ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
+    const resolved = assertWithinProject(filepath)
+    const ext = path.extname(resolved)
+    const base = path.basename(resolved, ext)
+    const dir = path.dirname(resolved)
+    let suffix = 1
+    let newPath: string
+    do {
+      newPath = path.join(dir, `${base}_${String(suffix).padStart(3, '0')}${ext}`)
+      suffix++
+    } while (fs.existsSync(newPath))
+    fs.copyFileSync(resolved, newPath)
+    return newPath
   })
 
   // -----------------------------------------------------------------------
