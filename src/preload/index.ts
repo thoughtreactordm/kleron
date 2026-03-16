@@ -28,6 +28,14 @@ const api = {
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
   fsDeleteFile: (filePath: string) =>
     ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
+  fsCreateFile: (dirPath: string, name: string) =>
+    ipcRenderer.invoke('fs:createFile', { dirPath, name }) as Promise<string>,
+  fsCreateDir: (dirPath: string, name: string) =>
+    ipcRenderer.invoke('fs:createDir', { dirPath, name }) as Promise<string>,
+  fsRename: (oldPath: string, newPath: string) =>
+    ipcRenderer.invoke('fs:rename', { oldPath, newPath }) as Promise<void>,
+  fsDuplicate: (filepath: string) =>
+    ipcRenderer.invoke('fs:duplicate', { filepath }) as Promise<string>,
 
   // Terminal IPC (WS-1)
   terminalSpawn: (opts: {
