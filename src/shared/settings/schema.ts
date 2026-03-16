@@ -1,0 +1,627 @@
+// ---------------------------------------------------------------------------
+// Shared Settings Schema — single source of truth for main, preload, renderer
+// ---------------------------------------------------------------------------
+
+// ── Tailwind palette unions ────────────────────────────────────────────────
+
+/** Tailwind 4.2 chromatic color names available for the primary accent. */
+export type TailwindColor =
+  | 'red'
+  | 'orange'
+  | 'amber'
+  | 'yellow'
+  | 'lime'
+  | 'green'
+  | 'emerald'
+  | 'teal'
+  | 'cyan'
+  | 'sky'
+  | 'blue'
+  | 'indigo'
+  | 'violet'
+  | 'purple'
+  | 'fuchsia'
+  | 'pink'
+  | 'rose'
+
+/** Tailwind 4.2 neutral color names available for the neutral base. */
+export type TailwindNeutral =
+  | 'slate'
+  | 'gray'
+  | 'zinc'
+  | 'neutral'
+  | 'stone'
+  | 'mist'
+  | 'mauve'
+  | 'taupe'
+  | 'olive'
+
+// ── Settings schema interface (flat dot-notation keys) ─────────────────────
+
+/** Every user-configurable setting, keyed by flat dot-notation path. */
+export interface SettingsSchema {
+  // Startup
+  /** Reopen the last active project on app launch */
+  'startup.reopenLastProject': boolean
+
+  // General
+  /** Delete files immediately without confirmation dialog */
+  'general.skipDeleteConfirm': boolean
+  /** Warn before checkout when working directory is dirty */
+  'general.confirmBeforeCheckout': boolean
+
+  // Editor
+  /** Font stack for the code editor */
+  'editor.fontFamily': string
+  /** Editor font size in pixels */
+  'editor.fontSize': number
+  /** Monaco color theme ID (from built-in or community themes) */
+  'editor.theme': string
+  /** Show the minimap in the code editor */
+  'editor.minimap': boolean
+  /** How lines wrap in the editor */
+  'editor.wordWrap': 'off' | 'on' | 'bounded'
+  /** Line number display mode */
+  'editor.lineNumbers': 'on' | 'off' | 'relative'
+  /** Number of spaces per tab stop */
+  'editor.tabSize': number
+  /** Insert spaces when pressing Tab */
+  'editor.insertSpaces': boolean
+  /** Colorize matching bracket pairs */
+  'editor.bracketPairColorization': boolean
+  /** When to render whitespace characters */
+  'editor.renderWhitespace': 'none' | 'boundary' | 'all'
+  /** Editor cursor animation style */
+  'editor.cursorBlinking': 'blink' | 'smooth' | 'phase' | 'expand' | 'solid'
+  /** Editor cursor shape */
+  'editor.cursorStyle': 'line' | 'block' | 'underline'
+  /** Animate scrolling in the editor */
+  'editor.smoothScrolling': boolean
+  /** Show sticky scroll context headers (class/function scopes) */
+  'editor.stickyScroll': boolean
+  /** Show indentation guides */
+  'editor.guides.indentation': boolean
+  /** Show bracket pair guides */
+  'editor.guides.bracketPairs': boolean
+  /** Enable code folding */
+  'editor.folding': boolean
+  /** Edit matching HTML tags simultaneously */
+  'editor.linkedEditing': boolean
+  /** Auto-format files on save (requires language formatter) */
+  'editor.formatOnSave': boolean
+  /** When to auto-save dirty files */
+  'editor.autoSave': 'off' | 'afterDelay' | 'onFocusChange'
+  /** Delay in ms before auto-save triggers (when afterDelay) */
+  'editor.autoSaveDelay': number
+
+  // Terminal
+  /** Font stack for the terminal (separate from editor) */
+  'terminal.fontFamily': string
+  /** Terminal font size in pixels */
+  'terminal.fontSize': number
+  /** Shell to use for new terminals (auto detects platform default) */
+  'terminal.defaultShell': 'auto' | 'powershell' | 'bash'
+  /** Blink the terminal cursor */
+  'terminal.cursorBlink': boolean
+  /** Terminal cursor shape */
+  'terminal.cursorStyle': 'block' | 'underline' | 'bar'
+  /** Maximum number of lines in the terminal scrollback buffer */
+  'terminal.scrollback': number
+  /** Automatically copy selected text to clipboard */
+  'terminal.copyOnSelect': boolean
+  /** Paste from clipboard on right-click */
+  'terminal.rightClickPaste': boolean
+
+  // Appearance
+  /** Primary accent color (buttons, active states, links) */
+  'appearance.primaryColor': TailwindColor
+  /** Neutral base color (backgrounds, text, borders) */
+  'appearance.neutralColor': TailwindNeutral
+  /** Auto-derive Monaco editor colors from the UI palette */
+  'appearance.editorMatchUI': boolean
+  /** Curated ANSI color palette for the terminal */
+  'appearance.terminalAnsiPalette': string
+  /** UI zoom level */
+  'appearance.uiScale': number
+  /** Base border radius in rem (maps to --ui-radius) */
+  'appearance.uiRadius': number
+
+  // File Explorer
+  /** Glob patterns to hide from the file tree */
+  'explorer.excludePatterns': string[]
+  /** File sort order (directories always sort first) */
+  'explorer.sortOrder': 'name' | 'type' | 'modified'
+  /** Collapse single-child folder chains */
+  'explorer.compactFolders': boolean
+
+  // Version Control
+  /** Diff viewer layout in the review panel */
+  'git.diffLayout': 'side-by-side' | 'inline'
+  /** Default strategy for git pull */
+  'git.defaultPullMode': 'merge' | 'rebase'
+  /** Auto-fetch remote branches when opening a project */
+  'git.fetchOnOpen': boolean
+  /** Automatically stage file changes on save */
+  'git.autoStageOnSave': boolean
+
+  // Keyboard shortcuts (placeholder — WS-D will flesh out action IDs)
+  /** User shortcut overrides keyed by action ID */
+  shortcuts: Record<string, string>
+}
+
+// ── Defaults ───────────────────────────────────────────────────────────────
+
+export const SETTINGS_DEFAULTS: SettingsSchema = {
+  // Startup
+  'startup.reopenLastProject': true,
+
+  // General
+  'general.skipDeleteConfirm': false,
+  'general.confirmBeforeCheckout': true,
+
+  // Editor
+  'editor.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'editor.fontSize': 14,
+  'editor.theme': 'vs-dark',
+  'editor.minimap': true,
+  'editor.wordWrap': 'off',
+  'editor.lineNumbers': 'on',
+  'editor.tabSize': 2,
+  'editor.insertSpaces': true,
+  'editor.bracketPairColorization': true,
+  'editor.renderWhitespace': 'none',
+  'editor.cursorBlinking': 'blink',
+  'editor.cursorStyle': 'line',
+  'editor.smoothScrolling': false,
+  'editor.stickyScroll': true,
+  'editor.guides.indentation': true,
+  'editor.guides.bracketPairs': true,
+  'editor.folding': true,
+  'editor.linkedEditing': false,
+  'editor.formatOnSave': false,
+  'editor.autoSave': 'off',
+  'editor.autoSaveDelay': 1000,
+
+  // Terminal
+  'terminal.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'terminal.fontSize': 14,
+  'terminal.defaultShell': 'auto',
+  'terminal.cursorBlink': true,
+  'terminal.cursorStyle': 'block',
+  'terminal.scrollback': 5000,
+  'terminal.copyOnSelect': false,
+  'terminal.rightClickPaste': true,
+
+  // Appearance
+  'appearance.primaryColor': 'amber',
+  'appearance.neutralColor': 'stone',
+  'appearance.editorMatchUI': false,
+  'appearance.terminalAnsiPalette': 'default',
+  'appearance.uiScale': 1.0,
+  'appearance.uiRadius': 0.25,
+
+  // File Explorer
+  'explorer.excludePatterns': ['node_modules', '.git'],
+  'explorer.sortOrder': 'name',
+  'explorer.compactFolders': true,
+
+  // Version Control
+  'git.diffLayout': 'side-by-side',
+  'git.defaultPullMode': 'merge',
+  'git.fetchOnOpen': true,
+  'git.autoStageOnSave': false,
+
+  // Shortcuts
+  shortcuts: {}
+}
+
+// ── Setting groups ─────────────────────────────────────────────────────────
+
+export type SettingsGroup =
+  | 'startup'
+  | 'general'
+  | 'editor'
+  | 'terminal'
+  | 'appearance'
+  | 'explorer'
+  | 'git'
+  | 'shortcuts'
+
+// ── Per-key metadata (drives validation + UI generation) ───────────────────
+
+export type SettingValueType = 'boolean' | 'string' | 'number' | 'string[]' | 'record'
+
+export interface SettingMetadata {
+  key: keyof SettingsSchema
+  valueType: SettingValueType
+  default: SettingsSchema[keyof SettingsSchema]
+  description: string
+  group: SettingsGroup
+  enum?: readonly string[]
+  min?: number
+  max?: number
+}
+
+export const SETTINGS_METADATA: readonly SettingMetadata[] = [
+  // ── Startup ──────────────────────────────────────────────────────────────
+  {
+    key: 'startup.reopenLastProject',
+    valueType: 'boolean',
+    default: true,
+    description: 'Reopen the last active project on app launch',
+    group: 'startup'
+  },
+
+  // ── General ──────────────────────────────────────────────────────────────
+  {
+    key: 'general.skipDeleteConfirm',
+    valueType: 'boolean',
+    default: false,
+    description: 'Delete files immediately without confirmation dialog',
+    group: 'general'
+  },
+  {
+    key: 'general.confirmBeforeCheckout',
+    valueType: 'boolean',
+    default: true,
+    description: 'Warn before checkout when working directory is dirty',
+    group: 'general'
+  },
+
+  // ── Editor ───────────────────────────────────────────────────────────────
+  {
+    key: 'editor.fontFamily',
+    valueType: 'string',
+    default: 'Menlo, Monaco, Courier New, monospace',
+    description: 'Font stack for the code editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.fontSize',
+    valueType: 'number',
+    default: 14,
+    description: 'Editor font size in pixels',
+    group: 'editor',
+    min: 8,
+    max: 32
+  },
+  {
+    key: 'editor.theme',
+    valueType: 'string',
+    default: 'vs-dark',
+    description: 'Monaco color theme ID (from built-in or community themes)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.minimap',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the minimap in the code editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.wordWrap',
+    valueType: 'string',
+    default: 'off',
+    description: 'How lines wrap in the editor',
+    group: 'editor',
+    enum: ['off', 'on', 'bounded']
+  },
+  {
+    key: 'editor.lineNumbers',
+    valueType: 'string',
+    default: 'on',
+    description: 'Line number display mode',
+    group: 'editor',
+    enum: ['on', 'off', 'relative']
+  },
+  {
+    key: 'editor.tabSize',
+    valueType: 'number',
+    default: 2,
+    description: 'Number of spaces per tab stop',
+    group: 'editor',
+    min: 1,
+    max: 8
+  },
+  {
+    key: 'editor.insertSpaces',
+    valueType: 'boolean',
+    default: true,
+    description: 'Insert spaces when pressing Tab',
+    group: 'editor'
+  },
+  {
+    key: 'editor.bracketPairColorization',
+    valueType: 'boolean',
+    default: true,
+    description: 'Colorize matching bracket pairs',
+    group: 'editor'
+  },
+  {
+    key: 'editor.renderWhitespace',
+    valueType: 'string',
+    default: 'none',
+    description: 'When to render whitespace characters',
+    group: 'editor',
+    enum: ['none', 'boundary', 'all']
+  },
+  {
+    key: 'editor.cursorBlinking',
+    valueType: 'string',
+    default: 'blink',
+    description: 'Editor cursor animation style',
+    group: 'editor',
+    enum: ['blink', 'smooth', 'phase', 'expand', 'solid']
+  },
+  {
+    key: 'editor.cursorStyle',
+    valueType: 'string',
+    default: 'line',
+    description: 'Editor cursor shape',
+    group: 'editor',
+    enum: ['line', 'block', 'underline']
+  },
+  {
+    key: 'editor.smoothScrolling',
+    valueType: 'boolean',
+    default: false,
+    description: 'Animate scrolling in the editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.stickyScroll',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show sticky scroll context headers (class/function scopes)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.guides.indentation',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show indentation guides',
+    group: 'editor'
+  },
+  {
+    key: 'editor.guides.bracketPairs',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show bracket pair guides',
+    group: 'editor'
+  },
+  {
+    key: 'editor.folding',
+    valueType: 'boolean',
+    default: true,
+    description: 'Enable code folding',
+    group: 'editor'
+  },
+  {
+    key: 'editor.linkedEditing',
+    valueType: 'boolean',
+    default: false,
+    description: 'Edit matching HTML tags simultaneously',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatOnSave',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-format files on save (requires language formatter)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.autoSave',
+    valueType: 'string',
+    default: 'off',
+    description: 'When to auto-save dirty files',
+    group: 'editor',
+    enum: ['off', 'afterDelay', 'onFocusChange']
+  },
+  {
+    key: 'editor.autoSaveDelay',
+    valueType: 'number',
+    default: 1000,
+    description: 'Delay in ms before auto-save triggers (when afterDelay)',
+    group: 'editor',
+    min: 100,
+    max: 60000
+  },
+
+  // ── Terminal ─────────────────────────────────────────────────────────────
+  {
+    key: 'terminal.fontFamily',
+    valueType: 'string',
+    default: 'Menlo, Monaco, Courier New, monospace',
+    description: 'Font stack for the terminal (separate from editor)',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.fontSize',
+    valueType: 'number',
+    default: 14,
+    description: 'Terminal font size in pixels',
+    group: 'terminal',
+    min: 8,
+    max: 24
+  },
+  {
+    key: 'terminal.defaultShell',
+    valueType: 'string',
+    default: 'auto',
+    description: 'Shell to use for new terminals (auto detects platform default)',
+    group: 'terminal',
+    enum: ['auto', 'powershell', 'bash']
+  },
+  {
+    key: 'terminal.cursorBlink',
+    valueType: 'boolean',
+    default: true,
+    description: 'Blink the terminal cursor',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.cursorStyle',
+    valueType: 'string',
+    default: 'block',
+    description: 'Terminal cursor shape',
+    group: 'terminal',
+    enum: ['block', 'underline', 'bar']
+  },
+  {
+    key: 'terminal.scrollback',
+    valueType: 'number',
+    default: 5000,
+    description: 'Maximum number of lines in the terminal scrollback buffer',
+    group: 'terminal',
+    min: 100,
+    max: 100000
+  },
+  {
+    key: 'terminal.copyOnSelect',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically copy selected text to clipboard',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.rightClickPaste',
+    valueType: 'boolean',
+    default: true,
+    description: 'Paste from clipboard on right-click',
+    group: 'terminal'
+  },
+
+  // ── Appearance ───────────────────────────────────────────────────────────
+  {
+    key: 'appearance.primaryColor',
+    valueType: 'string',
+    default: 'amber',
+    description: 'Primary accent color (buttons, active states, links)',
+    group: 'appearance',
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose'
+    ]
+  },
+  {
+    key: 'appearance.neutralColor',
+    valueType: 'string',
+    default: 'stone',
+    description: 'Neutral base color (backgrounds, text, borders)',
+    group: 'appearance',
+    enum: ['slate', 'gray', 'zinc', 'neutral', 'stone', 'mist', 'mauve', 'taupe', 'olive']
+  },
+  {
+    key: 'appearance.editorMatchUI',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-derive Monaco editor colors from the UI palette',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.terminalAnsiPalette',
+    valueType: 'string',
+    default: 'default',
+    description: 'Curated ANSI color palette for the terminal',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.uiScale',
+    valueType: 'number',
+    default: 1.0,
+    description: 'UI zoom level',
+    group: 'appearance',
+    enum: ['0.8', '0.9', '1.0', '1.1', '1.2']
+  },
+  {
+    key: 'appearance.uiRadius',
+    valueType: 'number',
+    default: 0.25,
+    description: 'Base border radius in rem (maps to --ui-radius)',
+    group: 'appearance',
+    min: 0,
+    max: 1
+  },
+
+  // ── File Explorer ────────────────────────────────────────────────────────
+  {
+    key: 'explorer.excludePatterns',
+    valueType: 'string[]',
+    default: ['node_modules', '.git'],
+    description: 'Glob patterns to hide from the file tree',
+    group: 'explorer'
+  },
+  {
+    key: 'explorer.sortOrder',
+    valueType: 'string',
+    default: 'name',
+    description: 'File sort order (directories always sort first)',
+    group: 'explorer',
+    enum: ['name', 'type', 'modified']
+  },
+  {
+    key: 'explorer.compactFolders',
+    valueType: 'boolean',
+    default: true,
+    description: 'Collapse single-child folder chains',
+    group: 'explorer'
+  },
+
+  // ── Version Control ──────────────────────────────────────────────────────
+  {
+    key: 'git.diffLayout',
+    valueType: 'string',
+    default: 'side-by-side',
+    description: 'Diff viewer layout in the review panel',
+    group: 'git',
+    enum: ['side-by-side', 'inline']
+  },
+  {
+    key: 'git.defaultPullMode',
+    valueType: 'string',
+    default: 'merge',
+    description: 'Default strategy for git pull',
+    group: 'git',
+    enum: ['merge', 'rebase']
+  },
+  {
+    key: 'git.fetchOnOpen',
+    valueType: 'boolean',
+    default: true,
+    description: 'Auto-fetch remote branches when opening a project',
+    group: 'git'
+  },
+  {
+    key: 'git.autoStageOnSave',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically stage file changes on save',
+    group: 'git'
+  },
+
+  // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
+  {
+    key: 'shortcuts',
+    valueType: 'record',
+    default: {},
+    description: 'User shortcut overrides keyed by action ID',
+    group: 'shortcuts'
+  }
+] as const
