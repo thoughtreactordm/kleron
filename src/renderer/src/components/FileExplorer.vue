@@ -204,13 +204,16 @@ onMounted(() => {
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
-    // Debounce git status refresh — fs events can be rapid (e.g. git writing
-    // lock files), so coalesce multiple events into a single refresh.
-    if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
-    gitRefreshTimer = setTimeout(() => {
-      gitRefreshTimer = null
-      if (!unmounted) gitStatusStore.refresh()
-    }, 300)
+    // Refresh git status on real file changes, but ignore .git/ internal
+    // writes (git status itself updates .git/index for mtime caching, which
+    // would otherwise create a refresh feedback loop).
+    if (!dir.replace(/\\/g, '/').includes('/.git')) {
+      if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
+      gitRefreshTimer = setTimeout(() => {
+        gitRefreshTimer = null
+        if (!unmounted) gitStatusStore.refresh()
+      }, 300)
+    }
   })
 })
 
