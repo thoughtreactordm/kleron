@@ -178,14 +178,15 @@ export class SettingsService extends EventEmitter {
   /**
    * If settings.json does not yet exist but the old electron-store has settings keys,
    * migrate them into the new file format. Runs once on first launch after upgrade.
+   * After migration, removes old settings.* keys from electron-store.
    */
-  migrateFromStore(storeGet: (key: string) => unknown): void {
+  migrateFromStore(storeGet: (key: string) => unknown, storeDelete: (key: string) => void): void {
     if (fs.existsSync(this.filePath)) return
 
-    const migrated: Partial<SettingsSchema> = {}
+    console.log('[SettingsService] First launch detected — scanning for legacy electron-store settings...')
 
     // Map old electron-store keys to new flat schema keys
-    const migrations: Array<[string, keyof SettingsSchema]> = [
+    const KEY_MAP: Array<[string, keyof SettingsSchema]> = [
       ['settings.reopenLastProject', 'startup.reopenLastProject'],
       ['settings.skipDeleteConfirm', 'general.skipDeleteConfirm'],
       ['settings.editor.fontFamily', 'editor.fontFamily'],
@@ -193,21 +194,47 @@ export class SettingsService extends EventEmitter {
       ['settings.editor.theme', 'editor.theme']
     ]
 
-    let hasMigrated = false
-    for (const [storeKey, schemaKey] of migrations) {
+    const migrated: Partial<SettingsSchema> = {}
+    const keysToClean: string[] = []
+
+    for (const [storeKey, schemaKey] of KEY_MAP) {
       const val = storeGet(storeKey)
-      if (val !== undefined && val !== null) {
-        const error = validateValue(schemaKey, val)
-        if (!error) {
-          ;(migrated as Record<string, unknown>)[schemaKey] = val
-          hasMigrated = true
-        }
+
+      if (val === undefined || val === null) continue
+
+      // Track all found keys for cleanup regardless of whether the value is non-default
+      keysToClean.push(storeKey)
+
+      // Only write to settings.json if the value differs from the new schema default
+      if (JSON.stringify(val) === JSON.stringify(SETTINGS_DEFAULTS[schemaKey])) {
+        console.log(`[SettingsService] migrate: ${storeKey} is at default — skipping write`)
+        continue
       }
+
+      const error = validateValue(schemaKey, val)
+      if (error) {
+        console.warn(`[SettingsService] migrate: ${storeKey} failed validation (${error}) — skipping`)
+        continue
+      }
+
+      ;(migrated as Record<string, unknown>)[schemaKey] = val
+      console.log(`[SettingsService] migrate: ${storeKey} → ${schemaKey} = ${JSON.stringify(val)}`)
     }
 
-    if (hasMigrated) {
+    if (Object.keys(migrated).length > 0) {
       writeJsonFile(this.filePath, migrated as Record<string, unknown>)
       this.userOverrides = migrated
+      console.log(
+        `[SettingsService] Migration complete — wrote ${Object.keys(migrated).length} setting(s) to settings.json`
+      )
+    } else {
+      console.log('[SettingsService] Migration complete — no non-default settings found')
+    }
+
+    // Remove all migrated keys from electron-store
+    for (const key of keysToClean) {
+      storeDelete(key)
+      console.log(`[SettingsService] migrate: removed legacy key "${key}" from electron-store`)
     }
   }
 
