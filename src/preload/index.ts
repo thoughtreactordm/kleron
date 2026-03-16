@@ -52,14 +52,14 @@ const api = {
   terminalKill: (payload: { id: string }) =>
     ipcRenderer.invoke('terminal:kill', payload) as Promise<void>,
   onTerminalData: (callback: (payload: { id: string; data: string }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { id: string; data: string }) => callback(payload)
+    const handler = (_: unknown, payload: { id: string; data: string }): void => callback(payload)
     ipcRenderer.on('terminal:data', handler)
     return () => {
       ipcRenderer.removeListener('terminal:data', handler)
     }
   },
   onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { id: string; exitCode: number }) => callback(payload)
+    const handler = (_: unknown, payload: { id: string; exitCode: number }): void => callback(payload)
     ipcRenderer.on('terminal:exit', handler)
     return () => {
       ipcRenderer.removeListener('terminal:exit', handler)
@@ -68,7 +68,7 @@ const api = {
 
   // File watcher (fs:changed push)
   onFsChanged: (callback: (payload: { dir: string }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { dir: string }) => callback(payload)
+    const handler = (_: unknown, payload: { dir: string }): void => callback(payload)
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
@@ -110,7 +110,7 @@ const api = {
   projectSetPath: (pathOrNull: string | null) =>
     ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<void>,
   onProjectReopen: (callback: (path: string) => void): (() => void) => {
-    const handler = (_: unknown, path: string) => callback(path)
+    const handler = (_: unknown, path: string): void => callback(path)
     ipcRenderer.on('project:reopen', handler)
     return () => {
       ipcRenderer.removeListener('project:reopen', handler)
@@ -119,7 +119,7 @@ const api = {
 
   // Ctrl+W close-tab shortcut — intercepted in main to prevent Chromium closing the window
   onCloseTab: (callback: () => void): (() => void) => {
-    const handler = () => callback()
+    const handler = (): void => callback()
     ipcRenderer.on('shortcut:close-tab', handler)
     return () => {
       ipcRenderer.removeListener('shortcut:close-tab', handler)
@@ -128,7 +128,7 @@ const api = {
 
   // Native menu IPC — macOS dispatches menu actions here; renderer handles them
   onMenuAction: (callback: (action: string) => void): (() => void) => {
-    const handler = (_: unknown, action: string) => callback(action)
+    const handler = (_: unknown, action: string): void => callback(action)
     ipcRenderer.on('menu:execute', handler)
     return () => {
       ipcRenderer.removeListener('menu:execute', handler)

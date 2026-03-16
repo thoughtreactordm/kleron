@@ -1,35 +1,103 @@
 <template>
   <div>
-    <UContextMenu v-if="node.type === 'file'" :items="contextItems" class="w-full">
+    <!-- File node -->
+    <UContextMenu v-if="node.type === 'file'" :items="fileContextItems" class="w-full">
       <button
+        v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="{ 'bg-elevated text-primary': isActive }"
+        :class="[
+          { 'bg-elevated text-primary': isActive },
+          { 'opacity-50': node.name.startsWith('.') }
+        ]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
+        @contextmenu.stop
       >
         <span class="size-3 shrink-0" aria-hidden="true" />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
         <span class="truncate">{{ node.name }}</span>
       </button>
+      <div
+        v-else
+        class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
+        :class="{ 'opacity-50': node.name.startsWith('.') }"
+        :style="{ paddingLeft: `${8 + depth * 12}px` }"
+        @contextmenu.stop
+      >
+        <span class="size-3 shrink-0" aria-hidden="true" />
+        <UIcon :name="nodeIcon" class="size-4 shrink-0" />
+        <input
+          ref="renameInputRef"
+          v-model="renameValue"
+          class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
+          @keydown="handleRenameKeydown"
+          @blur="commitRename"
+        />
+      </div>
     </UContextMenu>
 
-    <button
-      v-else
-      class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-      :style="{ paddingLeft: `${8 + depth * 12}px` }"
-      @click="handleClick"
-    >
-      <UIcon
-        :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-        class="size-3 text-muted shrink-0"
-      />
-      <UIcon :name="nodeIcon" class="size-4 shrink-0" />
-      <span class="truncate">{{ node.name }}</span>
-    </button>
+    <!-- Directory node -->
+    <UContextMenu v-else :items="dirContextItems" class="w-full">
+      <button
+        v-if="!isRenaming"
+        class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
+        :class="{ 'opacity-50': node.name.startsWith('.') }"
+        :style="{ paddingLeft: `${8 + depth * 12}px` }"
+        @click="handleClick"
+        @contextmenu.stop
+      >
+        <UIcon
+          :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="size-3 text-muted shrink-0"
+        />
+        <UIcon :name="nodeIcon" class="size-4 shrink-0" />
+        <span class="truncate">{{ node.name }}</span>
+      </button>
+      <div
+        v-else
+        class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
+        :class="{ 'opacity-50': node.name.startsWith('.') }"
+        :style="{ paddingLeft: `${8 + depth * 12}px` }"
+        @contextmenu.stop
+      >
+        <UIcon
+          :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          class="size-3 text-muted shrink-0"
+        />
+        <UIcon :name="nodeIcon" class="size-4 shrink-0" />
+        <input
+          ref="renameInputRef"
+          v-model="renameValue"
+          class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
+          @keydown="handleRenameKeydown"
+          @blur="commitRename"
+        />
+      </div>
+    </UContextMenu>
 
-    <template v-if="isOpen && localChildren">
+    <template v-if="isOpen">
+      <!-- Inline create input -->
+      <div
+        v-if="inlineCreateType"
+        class="flex items-center gap-1.5 px-2 py-0.5 text-sm"
+        :style="{ paddingLeft: `${8 + (depth + 1) * 12}px` }"
+        @contextmenu.stop
+      >
+        <UIcon
+          :name="inlineCreateType === 'file' ? 'i-lucide-file' : 'i-lucide-folder'"
+          class="size-4 shrink-0 text-muted"
+        />
+        <input
+          ref="createInputRef"
+          v-model="inlineCreateName"
+          class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
+          placeholder="Name…"
+          @keydown="handleCreateKeydown"
+          @blur="commitCreate"
+        />
+      </div>
       <FileTreeNode
-        v-for="child in localChildren"
+        v-for="child in localChildren ?? []"
         :key="child.path"
         :node="child"
         :depth="depth + 1"
@@ -58,7 +126,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject, onUnmounted } from 'vue'
+import { ref, computed, watch, inject, onUnmounted, nextTick } from 'vue'
 import type { Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
@@ -81,6 +149,18 @@ const isOpen = ref(false)
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
 const deleteModalOpen = ref(false)
 const dontAskAgain = ref(false)
+
+// --- Rename state ---
+const isRenaming = ref(false)
+const renameValue = ref('')
+const renameInputRef = ref<HTMLInputElement | null>(null)
+let renameCancelled = false
+
+// --- Inline create state (directories only) ---
+const inlineCreateType = ref<'file' | 'folder' | null>(null)
+const inlineCreateName = ref('')
+const createInputRef = ref<HTMLInputElement | null>(null)
+let createCancelled = false
 
 loadSettings()
 
@@ -110,6 +190,19 @@ const nodeIcon = computed(() => {
   return 'i-lucide-file'
 })
 
+function dirOf(p: string): string {
+  const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'))
+  return idx > 0 ? p.slice(0, idx) : p
+}
+
+function sepOf(p: string): string {
+  return p.includes('\\') ? '\\' : '/'
+}
+
+// -------------------------------------------------------------------------
+// Click handling
+// -------------------------------------------------------------------------
+
 let clickTimer: ReturnType<typeof setTimeout> | null = null
 
 async function handleClick(): Promise<void> {
@@ -121,7 +214,6 @@ async function handleClick(): Promise<void> {
     return
   }
 
-  // Distinguish single vs double click via timer
   if (clickTimer !== null) {
     clearTimeout(clickTimer)
     clickTimer = null
@@ -141,6 +233,132 @@ onUnmounted(() => {
   }
 })
 
+// -------------------------------------------------------------------------
+// Rename
+// -------------------------------------------------------------------------
+
+async function startRename(): Promise<void> {
+  isRenaming.value = true
+  renameValue.value = props.node.name
+  renameCancelled = false
+  await nextTick()
+  renameInputRef.value?.focus()
+  renameInputRef.value?.select()
+}
+
+function handleRenameKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    renameInputRef.value?.blur()
+  } else if (e.key === 'Escape') {
+    e.stopPropagation()
+    renameCancelled = true
+    isRenaming.value = false
+  }
+}
+
+async function commitRename(): Promise<void> {
+  if (renameCancelled) return
+  const newName = renameValue.value.trim()
+  isRenaming.value = false
+  if (!newName || newName === props.node.name) return
+
+  const parent = dirOf(props.node.path)
+  const newPath = `${parent}${sepOf(props.node.path)}${newName}`
+
+  try {
+    await window.api.fsRename(props.node.path, newPath)
+    refreshDir.value = parent
+  } catch (e) {
+    toast.add({
+      title: 'Rename failed',
+      description: String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+// -------------------------------------------------------------------------
+// Inline create (directories only)
+// -------------------------------------------------------------------------
+
+async function startCreate(type: 'file' | 'folder'): Promise<void> {
+  if (localChildren.value === undefined) {
+    localChildren.value = await readDirectory(props.node.path)
+  }
+  isOpen.value = true
+  inlineCreateType.value = type
+  inlineCreateName.value = ''
+  createCancelled = false
+  await nextTick()
+  createInputRef.value?.focus()
+}
+
+function handleCreateKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    createInputRef.value?.blur()
+  } else if (e.key === 'Escape') {
+    e.stopPropagation()
+    createCancelled = true
+    inlineCreateType.value = null
+    inlineCreateName.value = ''
+  }
+}
+
+async function commitCreate(): Promise<void> {
+  if (createCancelled) return
+  const name = inlineCreateName.value.trim()
+  const type = inlineCreateType.value
+  inlineCreateType.value = null
+  inlineCreateName.value = ''
+  if (!name || !type) return
+
+  try {
+    if (type === 'file') {
+      const newPath = await window.api.fsCreateFile(props.node.path, name)
+      refreshDir.value = props.node.path
+      const content = await window.api.fsReadFile(newPath)
+      const language = languageFromExt(newPath)
+      codeStore.openFile(newPath, content, language)
+      router.push('/code')
+    } else {
+      await window.api.fsCreateDir(props.node.path, name)
+      refreshDir.value = props.node.path
+    }
+  } catch (e) {
+    toast.add({
+      title: `Create ${type} failed`,
+      description: String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+// -------------------------------------------------------------------------
+// Duplicate
+// -------------------------------------------------------------------------
+
+async function duplicateFile(): Promise<void> {
+  try {
+    await window.api.fsDuplicate(props.node.path)
+    refreshDir.value = dirOf(props.node.path)
+  } catch (e) {
+    toast.add({
+      title: 'Duplicate failed',
+      description: String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+// -------------------------------------------------------------------------
+// Open actions (context menu)
+// -------------------------------------------------------------------------
+
 async function openInCodeEditor(): Promise<void> {
   const content = await window.api.fsReadFile(props.node.path)
   const language = languageFromExt(props.node.path)
@@ -157,7 +375,11 @@ function openInReview(): void {
 
 const hasReviewDiff = computed(() => reviewStore.hasDiff(props.node.path))
 
-const contextItems = computed<ContextMenuItem[][]>(() => [
+// -------------------------------------------------------------------------
+// Context menu items
+// -------------------------------------------------------------------------
+
+const fileContextItems = computed<ContextMenuItem[][]>(() => [
   [
     {
       label: 'Open in Code Editor',
@@ -169,6 +391,18 @@ const contextItems = computed<ContextMenuItem[][]>(() => [
       icon: 'i-lucide-git-compare',
       disabled: !hasReviewDiff.value,
       onSelect: openInReview
+    }
+  ],
+  [
+    {
+      label: 'Rename',
+      icon: 'i-lucide-pencil',
+      onSelect: startRename
+    },
+    {
+      label: 'Duplicate',
+      icon: 'i-lucide-copy',
+      onSelect: duplicateFile
     }
   ],
   [
@@ -187,6 +421,32 @@ const contextItems = computed<ContextMenuItem[][]>(() => [
     }
   ]
 ])
+
+const dirContextItems = computed<ContextMenuItem[][]>(() => [
+  [
+    {
+      label: 'New File',
+      icon: 'i-lucide-file-plus',
+      onSelect: () => startCreate('file')
+    },
+    {
+      label: 'New Folder',
+      icon: 'i-lucide-folder-plus',
+      onSelect: () => startCreate('folder')
+    }
+  ],
+  [
+    {
+      label: 'Rename',
+      icon: 'i-lucide-pencil',
+      onSelect: startRename
+    }
+  ]
+])
+
+// -------------------------------------------------------------------------
+// Delete
+// -------------------------------------------------------------------------
 
 async function deleteFile(): Promise<void> {
   try {

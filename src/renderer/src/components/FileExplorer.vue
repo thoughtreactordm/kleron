@@ -15,25 +15,46 @@
       </div>
     </div>
 
-    <!-- Tree body -->
-    <div class="flex-1 overflow-y-auto pb-4">
-      <div v-if="loading" class="px-3 py-2 text-xs text-muted">Loading...</div>
-      <div v-else-if="error" class="px-3 py-2 text-xs text-red-500">{{ error }}</div>
-      <template v-else>
-        <div
-          v-if="store.currentProject"
-          class="sticky top-0 z-10 px-2 py-1.5 pb-2 bg-default border-b border-default shrink-0"
-        >
-          <div class="text-xs font-medium truncate">{{ projectFolderName }}</div>
-          <div class="text-[10px] font-light font-mono text-muted truncate mt-0.5">
-            {{ store.currentProject.path }}
+    <!-- Tree body — right-clicking empty area shows root-level New File / New Folder -->
+    <UContextMenu :items="rootContextItems" class="flex-1 overflow-hidden">
+      <div class="h-full overflow-y-auto pb-4">
+        <div v-if="loading" class="px-3 py-2 text-xs text-muted">Loading...</div>
+        <div v-else-if="error" class="px-3 py-2 text-xs text-red-500">{{ error }}</div>
+        <template v-else>
+          <div
+            v-if="store.currentProject"
+            class="sticky top-0 z-10 px-2 py-1.5 pb-2 bg-default border-b border-default shrink-0"
+          >
+            <div class="text-xs font-medium truncate">{{ projectFolderName }}</div>
+            <div class="text-[10px] font-light font-mono text-muted truncate mt-0.5">
+              {{ store.currentProject.path }}
+            </div>
           </div>
-        </div>
-        <div class="pt-2">
-          <FileTreeNode v-for="node in rootNodes" :key="node.path" :node="node" :depth="0" />
-        </div>
-      </template>
-    </div>
+          <div class="pt-2">
+            <!-- Root-level inline create input -->
+            <div
+              v-if="rootInlineCreateType"
+              class="flex items-center gap-1.5 px-2 py-0.5 text-sm pl-4"
+              @contextmenu.stop
+            >
+              <UIcon
+                :name="rootInlineCreateType === 'file' ? 'i-lucide-file' : 'i-lucide-folder'"
+                class="size-4 shrink-0 text-muted"
+              />
+              <input
+                ref="rootCreateInputRef"
+                v-model="rootInlineCreateName"
+                class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
+                placeholder="Name…"
+                @keydown="handleRootCreateKeydown"
+                @blur="commitRootCreate"
+              />
+            </div>
+            <FileTreeNode v-for="node in rootNodes" :key="node.path" :node="node" :depth="0" />
+          </div>
+        </template>
+      </div>
+    </UContextMenu>
   </div>
 
   <!-- Unsaved changes modal -->
@@ -54,14 +75,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, computed, provide, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useCodeStore } from '@renderer/stores/code'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
+import type { ContextMenuItem } from '@nuxt/ui'
 import FileTreeNode from './FileTreeNode.vue'
 
 const store = useAppStore()
@@ -78,7 +102,7 @@ const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
 // Active file path provided so FileTreeNode can highlight the open doc or code tab
-const activeFilePath = computed(
+const activeFilePath: ComputedRef<string | null> = computed(
   () => specStore.currentDoc?.filepath ?? codeStore.activeTab?.filepath ?? null
 )
 provide('activeFilePath', activeFilePath)
@@ -86,6 +110,12 @@ provide('activeFilePath', activeFilePath)
 // Dirty-check modal state
 const pendingPath = ref<string | null>(null)
 const dirtyModalOpen = ref(false)
+
+// Root-level inline create state
+const rootInlineCreateType = ref<'file' | 'folder' | null>(null)
+const rootInlineCreateName = ref('')
+const rootCreateInputRef = ref<HTMLInputElement | null>(null)
+let rootCreateCancelled = false
 
 async function doOpenFile(filepath: string, options?: { preview?: boolean }): Promise<void> {
   await openFile(filepath, options)
@@ -135,9 +165,9 @@ function onFileClick(node: FileNode, preview: boolean): void {
 }
 provide('onFileClick', onFileClick)
 
-function getProjectFolderName(path: string): string {
-  const segments = path.split(/[/\\]/).filter(Boolean)
-  return segments.pop() ?? path
+function getProjectFolderName(p: string): string {
+  const segments = p.split(/[/\\]/).filter(Boolean)
+  return segments.pop() ?? p
 }
 
 const projectFolderName = computed(() =>
@@ -163,7 +193,6 @@ let cleanupFsWatcher: (() => void) | null = null
 onMounted(() => {
   cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
     refreshDir.value = dir
-    // Reload root nodes when a change occurs directly in the project root
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
@@ -172,6 +201,78 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   cleanupFsWatcher?.()
+})
+
+// -------------------------------------------------------------------------
+// Root-level context menu + inline create
+// -------------------------------------------------------------------------
+
+async function startRootCreate(type: 'file' | 'folder'): Promise<void> {
+  rootInlineCreateType.value = type
+  rootInlineCreateName.value = ''
+  rootCreateCancelled = false
+  await nextTick()
+  rootCreateInputRef.value?.focus()
+}
+
+function handleRootCreateKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Enter') {
+    e.preventDefault()
+    rootCreateInputRef.value?.blur()
+  } else if (e.key === 'Escape') {
+    e.stopPropagation()
+    rootCreateCancelled = true
+    rootInlineCreateType.value = null
+    rootInlineCreateName.value = ''
+  }
+}
+
+async function commitRootCreate(): Promise<void> {
+  if (rootCreateCancelled) return
+  const name = rootInlineCreateName.value.trim()
+  const type = rootInlineCreateType.value
+  rootInlineCreateType.value = null
+  rootInlineCreateName.value = ''
+  if (!name || !type || !store.currentProject) return
+
+  const rootPath = store.currentProject.path
+  try {
+    if (type === 'file') {
+      const newPath = await window.api.fsCreateFile(rootPath, name)
+      await loadProject()
+      const content = await window.api.fsReadFile(newPath)
+      const language = languageFromExt(newPath)
+      codeStore.openFile(newPath, content, language)
+    } else {
+      await window.api.fsCreateDir(rootPath, name)
+      await loadProject()
+    }
+  } catch (e) {
+    toast.add({
+      title: `Create ${type} failed`,
+      description: String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+const rootContextItems = computed<ContextMenuItem[][]>(() => {
+  if (!store.currentProject) return []
+  return [
+    [
+      {
+        label: 'New File',
+        icon: 'i-lucide-file-plus',
+        onSelect: () => startRootCreate('file')
+      },
+      {
+        label: 'New Folder',
+        icon: 'i-lucide-folder-plus',
+        onSelect: () => startRootCreate('folder')
+      }
+    ]
+  ]
 })
 
 function onInsightsClick(): void {
