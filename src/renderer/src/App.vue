@@ -56,14 +56,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
-import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { applyMonacoTheme } from '@renderer/monaco'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -130,10 +130,13 @@ function onMouseUp(): void {
 }
 
 const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
-const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
+const settingsStore = useSettingsStore()
+const editorTheme = computed(() => settingsStore.get('editor.theme'))
+const editorFontFamily = computed(() => settingsStore.get('editor.fontFamily'))
+const editorFontSize = computed(() => settingsStore.get('editor.fontSize'))
 
-watch(theme, (t) => applyMonacoTheme(t), { immediate: true })
-watch([fontFamily, fontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
+watch(editorTheme, (t) => applyMonacoTheme(t), { immediate: true })
+watch([editorFontFamily, editorFontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
@@ -154,11 +157,12 @@ function handleCloseTab(): void {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
   initStdoutParser()
-  loadEditorSettings()
+  await settingsStore.hydrate()
+  initSettingsListener()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/'))

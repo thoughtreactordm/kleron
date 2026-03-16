@@ -131,7 +131,7 @@ import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
-import { useSettings } from '@renderer/composables/useSettings'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
@@ -141,7 +141,8 @@ const reviewStore = useReviewStore()
 const appStore = useAppStore()
 const gitStatusStore = useGitStatusStore()
 const toast = useToast()
-const { skipDeleteConfirm, load: loadSettings, setSkipDeleteConfirm } = useSettings()
+const settingsStore = useSettingsStore()
+const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
 
 const isOpen = ref(false)
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
@@ -159,8 +160,6 @@ const inlineCreateType = ref<'file' | 'folder' | null>(null)
 const inlineCreateName = ref('')
 const createInputRef = ref<HTMLInputElement | null>(null)
 let createCancelled = false
-
-loadSettings()
 
 const gitColorClass = computed<string>(() => {
   const projectRoot = appStore.currentProject?.path
@@ -524,7 +523,7 @@ async function deleteDir(): Promise<void> {
 async function confirmDelete(): Promise<void> {
   deleteModalOpen.value = false
   if (dontAskAgain.value) {
-    await setSkipDeleteConfirm(true)
+    await settingsStore.set('general.skipDeleteConfirm', true)
   }
   if (props.node.type === 'directory') {
     await deleteDir()
