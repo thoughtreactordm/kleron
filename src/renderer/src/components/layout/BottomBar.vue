@@ -3,32 +3,35 @@
     class="fixed bottom-0 inset-x-0 z-20 flex h-6 min-h-6 items-center gap-1 border-t border-default bg-elevated/50 px-3 text-xs text-muted"
   >
     <template v-if="branch">
-      <UIcon name="i-lucide-git-branch" class="size-3.5 shrink-0" />
       <button
-        class="max-w-[200px] truncate hover:text-default transition-colors cursor-pointer"
+        class="flex items-center gap-1 rounded px-1 hover:bg-elevated hover:text-default transition-colors cursor-pointer"
+        title="Go to Version Control"
         @click="goToVersionControl"
       >
-        {{ branch }}
+        <UIcon name="i-lucide-git-branch" class="size-3.5 shrink-0" />
+        <span class="max-w-[200px] truncate">{{ branch }}</span>
+        <span v-if="isDirty" class="text-warning shrink-0" aria-label="Uncommitted changes">●</span>
       </button>
-      <span v-if="isDirty" class="text-warning shrink-0" aria-label="Uncommitted changes">●</span>
-      <UButton
-        icon="i-lucide-git-branch-plus"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        class="size-4 p-0 shrink-0"
-        title="Create branch"
-        @click="openCreateModal"
-      />
-      <UButton
-        icon="i-lucide-git-branch"
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        class="size-4 p-0 shrink-0"
-        title="Checkout branch"
-        @click="openCheckoutModal"
-      />
+      <div class="flex items-center gap-0.5">
+        <UButton
+          icon="i-lucide-git-branch-plus"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="size-4 p-0 shrink-0"
+          title="Create branch"
+          @click="openCreateModal"
+        />
+        <UButton
+          icon="i-lucide-git-branch"
+          size="xs"
+          color="neutral"
+          variant="ghost"
+          class="size-4 p-0 shrink-0"
+          title="Checkout branch"
+          @click="openCheckoutModal"
+        />
+      </div>
     </template>
     <template v-else>
       <span class="text-muted">—</span>
