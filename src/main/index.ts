@@ -5,6 +5,8 @@ import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
+import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { settingsService } from './services/SettingsService'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
@@ -195,6 +197,12 @@ app.whenReady().then(() => {
 
   registerStoreHandlers()
   registerGitHandlers()
+
+  // Initialize SettingsService before window creation
+  settingsService.migrateFromStore((key) => store.get(key))
+  settingsService.load()
+  settingsService.watchFile()
+  registerSettingsHandlers(() => mainWindow)
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
@@ -497,6 +505,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   fsWatcher?.close()
   fsWatcher = null
+  settingsService.stopWatching()
   for (const [id, term] of ptyRegistry) {
     try {
       term.kill()
