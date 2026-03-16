@@ -99,6 +99,7 @@ function buildCommandParts(
   return undefined
 }
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useKickoff() {
   const appStore = useAppStore()
   const chatStore = useChatStore()

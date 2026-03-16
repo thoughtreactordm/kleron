@@ -108,7 +108,7 @@ function setTabRef(id: string, el: unknown): void {
   }
 }
 
-function getTab(id: string | number | undefined) {
+function getTab(id: string | number | undefined): ReturnType<typeof terminalStore.tabs.find> {
   if (id == null) return undefined
   return terminalStore.tabs.find((t) => t.id === String(id))
 }
@@ -137,7 +137,7 @@ function handleCloseTab(id: string): void {
   }
 }
 
-function onTabSelect(value: string | number) {
+function onTabSelect(value: string | number): void {
   if (value === 'add_tab') {
     handleNewTerminal()
     return

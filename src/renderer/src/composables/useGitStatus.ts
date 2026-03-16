@@ -1,4 +1,4 @@
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch, onMounted, type Ref } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 
 // Shared state — all consumers reflect the same values so a refresh()
@@ -7,7 +7,7 @@ const branch = ref<string | null>(null)
 const isDirty = ref(false)
 let watching = false
 
-export function useGitStatus() {
+export function useGitStatus(): { branch: Ref<string | null>; isDirty: Ref<boolean>; refresh: () => Promise<void> } {
   const appStore = useAppStore()
 
   async function refresh(): Promise<void> {

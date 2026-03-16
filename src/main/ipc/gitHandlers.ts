@@ -111,6 +111,38 @@ export function registerGitHandlers(): void {
     }
   })
 
+  ipcMain.handle('git:fileStatuses', async () => {
+    try {
+      const output = await getGit().raw(['status', '--porcelain=v1'])
+      const result: { filepath: string; status: string }[] = []
+      for (const line of output.split('\n')) {
+        if (line.length < 3) continue
+        const x = line[0]
+        const y = line[1]
+        const filepath = line.slice(3).replace(/^"(.*)"$/, '$1').trim()
+        if (!filepath) continue
+        let status: string
+        if (x === '?' && y === '?') {
+          status = 'untracked'
+        } else if (x === '!' && y === '!') {
+          status = 'ignored'
+        } else if (x === 'A') {
+          status = 'new'
+        } else if (x === 'M' && (y === ' ' || y === 'M')) {
+          status = 'staged_modified'
+        } else if (x === ' ' && y === 'M') {
+          status = 'modified'
+        } else {
+          continue
+        }
+        result.push({ filepath, status })
+      }
+      return result
+    } catch {
+      return []
+    }
+  })
+
   ipcMain.handle('git:fileStatus', async () => {
     const status = await getGit().status()
     const staged = status.files

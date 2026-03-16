@@ -98,6 +98,10 @@ const api = {
       { hash: string; fullHash: string; message: string; date: string; refs: string }[]
     >,
   gitRemoteUrl: () => ipcRenderer.invoke('git:remoteUrl') as Promise<string | null>,
+  gitFileStatuses: () =>
+    ipcRenderer.invoke('git:fileStatuses') as Promise<
+      { filepath: string; status: string }[]
+    >,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
       staged: string[]

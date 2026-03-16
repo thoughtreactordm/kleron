@@ -212,6 +212,7 @@ app.whenReady().then(() => {
       let debounceTimer: ReturnType<typeof setTimeout> | null = null
       fsWatcher = fs.watch(pathOrNull, { recursive: true }, (_eventType, filename) => {
         if (!filename || !mainWindow) return
+        if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
         pendingDirs.add(path.dirname(path.join(pathOrNull, filename)))
         if (debounceTimer) clearTimeout(debounceTimer)
         debounceTimer = setTimeout(() => {
@@ -243,6 +244,7 @@ app.whenReady().then(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     fsWatcher = fs.watch(currentProjectPath, { recursive: true }, (_eventType, filename) => {
       if (!filename || !mainWindow) return
+      if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
       pendingDirs.add(path.dirname(path.join(currentProjectPath!, filename)))
       if (debounceTimer) clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => {
@@ -454,6 +456,7 @@ app.whenReady().then(() => {
         let debounceTimer: ReturnType<typeof setTimeout> | null = null
         fsWatcher = fs.watch(activeProject, { recursive: true }, (_eventType, filename) => {
           if (!filename || !mainWindow) return
+          if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
           pendingDirs.add(path.dirname(path.join(activeProject, filename)))
           if (debounceTimer) clearTimeout(debounceTimer)
           debounceTimer = setTimeout(() => {

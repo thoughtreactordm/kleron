@@ -174,6 +174,7 @@ function eventIcon(type: TimelineEventType): string {
     case 'review:ready':
       return 'i-lucide-git-compare'
     default:
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       return ((_: never) => 'i-lucide-circle')(type)
   }
 }
@@ -192,6 +193,7 @@ function eventIconClass(type: TimelineEventType): string {
     case 'terminal:closed':
       return 'text-muted'
     default:
+      // eslint-disable-next-line @typescript-eslint/no-unused-vars
       return ((_: never) => 'text-muted')(type)
   }
 }

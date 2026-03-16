@@ -25,6 +25,7 @@ function generateFilename(content: string): string {
   return `spec-${Date.now()}.md`
 }
 
+// eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useSpecFiles() {
   const appStore = useAppStore()
   const specStore = useSpecStore()

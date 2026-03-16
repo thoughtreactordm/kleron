@@ -5,22 +5,18 @@
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="[
-          { 'bg-elevated text-primary': isActive },
-          { 'opacity-50': node.name.startsWith('.') }
-        ]"
+        :class="[{ 'bg-elevated text-primary': isActive }]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @contextmenu.stop
       >
         <span class="size-3 shrink-0" aria-hidden="true" />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
-        <span class="truncate">{{ node.name }}</span>
+        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
       <div
         v-else
         class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @contextmenu.stop
       >
@@ -41,7 +37,6 @@
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @contextmenu.stop
@@ -51,12 +46,11 @@
           class="size-3 text-muted shrink-0"
         />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
-        <span class="truncate">{{ node.name }}</span>
+        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
       <div
         v-else
         class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @contextmenu.stop
       >
@@ -93,7 +87,7 @@
           class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
           placeholder="Name…"
           @keydown="handleCreateKeydown"
-          @blur="commitCreate"
+          @focusout="onCreateFocusOut"
         />
       </div>
       <FileTreeNode
@@ -132,6 +126,8 @@ import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useAppStore } from '@renderer/stores/app'
+import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -142,6 +138,8 @@ const { readDirectory } = useFileSystem()
 const router = useRouter()
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
+const appStore = useAppStore()
+const gitStatusStore = useGitStatusStore()
 const toast = useToast()
 const { skipDeleteConfirm, load: loadSettings, setSkipDeleteConfirm } = useSettings()
 
@@ -163,6 +161,22 @@ const createInputRef = ref<HTMLInputElement | null>(null)
 let createCancelled = false
 
 loadSettings()
+
+const gitColorClass = computed<string>(() => {
+  const projectRoot = appStore.currentProject?.path
+  if (!projectRoot) return ''
+  const status =
+    props.node.type === 'file'
+      ? gitStatusStore.getFileStatus(props.node.path, projectRoot)
+      : gitStatusStore.getDirStatus(props.node.path, projectRoot)
+  if (!status) return ''
+  if (status === 'new' || status === 'staged') return 'text-blue-400'
+  if (status === 'modified') return 'text-yellow-400'
+  if (status === 'staged_modified') return 'text-green-400'
+  if (status === 'untracked') return 'text-green-400'
+  if (status === 'ignored') return 'opacity-45'
+  return ''
+})
 
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
@@ -207,6 +221,9 @@ let clickTimer: ReturnType<typeof setTimeout> | null = null
 
 async function handleClick(): Promise<void> {
   if (props.node.type === 'directory') {
+    // Don't toggle while an inline create input is active — the context menu
+    // close may re-fire a click on the trigger and would immediately collapse it.
+    if (inlineCreateType.value) return
     if (!isOpen.value && localChildren.value === undefined) {
       localChildren.value = await readDirectory(props.node.path)
     }
@@ -285,20 +302,32 @@ async function commitRename(): Promise<void> {
 // -------------------------------------------------------------------------
 
 async function startCreate(type: 'file' | 'folder'): Promise<void> {
+  // Set type before any await so the handleClick guard works even while
+  // children are loading asynchronously.
+  inlineCreateType.value = type
+  createCancelled = false
   if (localChildren.value === undefined) {
     localChildren.value = await readDirectory(props.node.path)
   }
   isOpen.value = true
-  inlineCreateType.value = type
   inlineCreateName.value = ''
-  createCancelled = false
   setTimeout(() => createInputRef.value?.focus(), 50)
+}
+
+function onCreateFocusOut(): void {
+  if (inlineCreateType.value && !createCancelled) {
+    requestAnimationFrame(() => {
+      if (inlineCreateType.value && !createCancelled) {
+        createInputRef.value?.focus()
+      }
+    })
+  }
 }
 
 function handleCreateKeydown(e: KeyboardEvent): void {
   if (e.key === 'Enter') {
     e.preventDefault()
-    createInputRef.value?.blur()
+    commitCreate()
   } else if (e.key === 'Escape') {
     e.stopPropagation()
     createCancelled = true
@@ -311,9 +340,12 @@ async function commitCreate(): Promise<void> {
   if (createCancelled) return
   const name = inlineCreateName.value.trim()
   const type = inlineCreateType.value
+  // Don't dismiss on blur when no name was entered — spurious blurs from the
+  // context menu close would otherwise kill the input before the user can type.
+  // Press Escape to cancel an empty create.
+  if (!name || !type) return
   inlineCreateType.value = null
   inlineCreateName.value = ''
-  if (!name || !type) return
 
   try {
     if (type === 'file') {
