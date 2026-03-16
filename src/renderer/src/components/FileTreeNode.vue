@@ -5,10 +5,7 @@
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="[
-          { 'bg-elevated text-primary': isActive },
-          { 'opacity-50': node.name.startsWith('.') }
-        ]"
+        :class="[{ 'bg-elevated text-primary': isActive }]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @contextmenu.stop
@@ -20,7 +17,6 @@
       <div
         v-else
         class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @contextmenu.stop
       >
@@ -41,7 +37,6 @@
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @contextmenu.stop
@@ -56,7 +51,6 @@
       <div
         v-else
         class="flex items-center w-full px-2 py-0.5 text-sm gap-1.5"
-        :class="{ 'opacity-50': node.name.startsWith('.') }"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @contextmenu.stop
       >
@@ -93,7 +87,7 @@
           class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
           placeholder="Name…"
           @keydown="handleCreateKeydown"
-          @blur="commitCreate"
+          @focusout="onCreateFocusOut"
         />
       </div>
       <FileTreeNode
@@ -179,7 +173,8 @@ const gitColorClass = computed<string>(() => {
   if (status === 'new' || status === 'staged') return 'text-blue-400'
   if (status === 'modified') return 'text-yellow-400'
   if (status === 'staged_modified') return 'text-green-400'
-  if (status === 'untracked' || status === 'ignored') return 'opacity-45'
+  if (status === 'untracked') return 'text-green-400'
+  if (status === 'ignored') return 'opacity-45'
   return ''
 })
 
@@ -226,6 +221,9 @@ let clickTimer: ReturnType<typeof setTimeout> | null = null
 
 async function handleClick(): Promise<void> {
   if (props.node.type === 'directory') {
+    // Don't toggle while an inline create input is active — the context menu
+    // close may re-fire a click on the trigger and would immediately collapse it.
+    if (inlineCreateType.value) return
     if (!isOpen.value && localChildren.value === undefined) {
       localChildren.value = await readDirectory(props.node.path)
     }
@@ -304,20 +302,32 @@ async function commitRename(): Promise<void> {
 // -------------------------------------------------------------------------
 
 async function startCreate(type: 'file' | 'folder'): Promise<void> {
+  // Set type before any await so the handleClick guard works even while
+  // children are loading asynchronously.
+  inlineCreateType.value = type
+  createCancelled = false
   if (localChildren.value === undefined) {
     localChildren.value = await readDirectory(props.node.path)
   }
   isOpen.value = true
-  inlineCreateType.value = type
   inlineCreateName.value = ''
-  createCancelled = false
   setTimeout(() => createInputRef.value?.focus(), 50)
+}
+
+function onCreateFocusOut(): void {
+  if (inlineCreateType.value && !createCancelled) {
+    requestAnimationFrame(() => {
+      if (inlineCreateType.value && !createCancelled) {
+        createInputRef.value?.focus()
+      }
+    })
+  }
 }
 
 function handleCreateKeydown(e: KeyboardEvent): void {
   if (e.key === 'Enter') {
     e.preventDefault()
-    createInputRef.value?.blur()
+    commitCreate()
   } else if (e.key === 'Escape') {
     e.stopPropagation()
     createCancelled = true
@@ -330,9 +340,12 @@ async function commitCreate(): Promise<void> {
   if (createCancelled) return
   const name = inlineCreateName.value.trim()
   const type = inlineCreateType.value
+  // Don't dismiss on blur when no name was entered — spurious blurs from the
+  // context menu close would otherwise kill the input before the user can type.
+  // Press Escape to cancel an empty create.
+  if (!name || !type) return
   inlineCreateType.value = null
   inlineCreateName.value = ''
-  if (!name || !type) return
 
   try {
     if (type === 'file') {
