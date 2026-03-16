@@ -146,6 +146,30 @@ const api = {
     return () => {
       ipcRenderer.removeListener('menu:execute', handler)
     }
+  },
+
+  // Settings IPC (WS-A-2)
+  settingsGet: (key: string) => ipcRenderer.invoke('settings:get', key) as Promise<unknown>,
+  settingsGetAll: () => ipcRenderer.invoke('settings:getAll') as Promise<Record<string, unknown>>,
+  settingsSet: (key: string, value: unknown) =>
+    ipcRenderer.invoke('settings:set', key, value) as Promise<void>,
+  settingsReset: (key: string) => ipcRenderer.invoke('settings:reset', key) as Promise<void>,
+  settingsOpenFile: () => ipcRenderer.invoke('settings:openFile') as Promise<void>,
+  onSettingsChanged: (
+    callback: (settings: Record<string, unknown>) => void
+  ): (() => void) => {
+    const handler = (_: unknown, settings: Record<string, unknown>): void => callback(settings)
+    ipcRenderer.on('settings:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('settings:changed', handler)
+    }
+  },
+  onSettingsOpenFile: (callback: (filePath: string) => void): (() => void) => {
+    const handler = (_: unknown, filePath: string): void => callback(filePath)
+    ipcRenderer.on('settings:openFile', handler)
+    return () => {
+      ipcRenderer.removeListener('settings:openFile', handler)
+    }
   }
 }
 

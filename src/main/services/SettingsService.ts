@@ -1,0 +1,223 @@
+import { app } from 'electron'
+import fs from 'fs'
+import path from 'path'
+import { EventEmitter } from 'events'
+import { SETTINGS_DEFAULTS, SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/** Strip single-line (//) and block (/* *\/) comments from a JSON string. */
+function stripJsonComments(text: string): string {
+  // Remove block comments first, then line comments
+  return text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*/g, '')
+}
+
+function readJsonFile(filePath: string): Record<string, unknown> {
+  try {
+    const raw = fs.readFileSync(filePath, 'utf-8')
+    return JSON.parse(stripJsonComments(raw)) as Record<string, unknown>
+  } catch {
+    return {}
+  }
+}
+
+function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
+  fs.mkdirSync(path.dirname(filePath), { recursive: true })
+  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf-8')
+}
+
+/** Validate a value against the metadata constraints for its key. Returns null if valid, error message if invalid. */
+function validateValue(key: keyof SettingsSchema, value: unknown): string | null {
+  const meta = SETTINGS_METADATA.find((m) => m.key === key)
+  if (!meta) return null // unknown key — pass through
+
+  if (meta.valueType === 'boolean' && typeof value !== 'boolean') {
+    return `${key}: expected boolean`
+  }
+  if (meta.valueType === 'number') {
+    if (typeof value !== 'number') return `${key}: expected number`
+    if (meta.min !== undefined && value < meta.min) return `${key}: must be >= ${meta.min}`
+    if (meta.max !== undefined && value > meta.max) return `${key}: must be <= ${meta.max}`
+  }
+  if (meta.valueType === 'string') {
+    if (typeof value !== 'string') return `${key}: expected string`
+    if (meta.enum && !meta.enum.includes(value)) {
+      return `${key}: must be one of ${meta.enum.join(', ')}`
+    }
+  }
+  if (meta.valueType === 'string[]') {
+    if (!Array.isArray(value) || !value.every((v) => typeof v === 'string')) {
+      return `${key}: expected string[]`
+    }
+  }
+  if (meta.valueType === 'record') {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return `${key}: expected object`
+    }
+  }
+  return null
+}
+
+// ---------------------------------------------------------------------------
+// SettingsService
+// ---------------------------------------------------------------------------
+
+export class SettingsService extends EventEmitter {
+  private filePath: string
+  private userOverrides: Partial<SettingsSchema> = {}
+  private fileWatcher: fs.FSWatcher | null = null
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  constructor() {
+    super()
+    this.filePath = path.join(app.getPath('userData'), 'settings.json')
+  }
+
+  /** Read settings.json from disk and merge with defaults. */
+  load(): void {
+    const raw = readJsonFile(this.filePath)
+    this.userOverrides = raw as Partial<SettingsSchema>
+
+    // Ensure the file exists (create empty {} on first launch)
+    if (!fs.existsSync(this.filePath)) {
+      writeJsonFile(this.filePath, {})
+    }
+  }
+
+  /** Return the resolved value for a single key (override ?? default). */
+  get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
+    if (key in this.userOverrides) {
+      return this.userOverrides[key] as SettingsSchema[K]
+    }
+    return SETTINGS_DEFAULTS[key]
+  }
+
+  /** Return the full resolved settings object (defaults merged with overrides). */
+  getAll(): SettingsSchema {
+    return { ...SETTINGS_DEFAULTS, ...this.userOverrides }
+  }
+
+  /**
+   * Validate, write to file, update in-memory overrides, and broadcast.
+   * Throws if validation fails.
+   */
+  set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): void {
+    const error = validateValue(key, value)
+    if (error) throw new Error(error)
+
+    this.userOverrides[key] = value
+    this.persist()
+    this.emit('changed', this.getAll())
+  }
+
+  /**
+   * Remove the key from the user overrides file so it falls back to default.
+   * Broadcasts the updated settings.
+   */
+  reset<K extends keyof SettingsSchema>(key: K): void {
+    delete this.userOverrides[key]
+    this.persist()
+    this.emit('changed', this.getAll())
+  }
+
+  /**
+   * Start watching settings.json for external edits.
+   * Debounced to ~100ms to avoid duplicate events.
+   */
+  watchFile(): void {
+    if (this.fileWatcher) return
+
+    // Ensure file exists before watching
+    if (!fs.existsSync(this.filePath)) {
+      writeJsonFile(this.filePath, {})
+    }
+
+    this.fileWatcher = fs.watch(this.filePath, () => {
+      if (this.debounceTimer) clearTimeout(this.debounceTimer)
+      this.debounceTimer = setTimeout(() => {
+        this.debounceTimer = null
+        const raw = readJsonFile(this.filePath)
+        this.userOverrides = raw as Partial<SettingsSchema>
+        this.emit('changed', this.getAll())
+      }, 100)
+    })
+
+    this.fileWatcher.on('error', () => {
+      // Watcher may error if file is deleted — stop watching silently
+      this.fileWatcher?.close()
+      this.fileWatcher = null
+    })
+  }
+
+  /** Signal the renderer to open settings.json in a Monaco tab. */
+  openInEditor(): void {
+    this.emit('openFile', this.filePath)
+  }
+
+  /** Register a callback invoked whenever settings change. Returns an unsubscribe function. */
+  onChange(cb: (settings: SettingsSchema) => void): () => void {
+    this.on('changed', cb)
+    return () => this.off('changed', cb)
+  }
+
+  /** Stop the file watcher (call on app quit). */
+  stopWatching(): void {
+    if (this.debounceTimer) clearTimeout(this.debounceTimer)
+    this.fileWatcher?.close()
+    this.fileWatcher = null
+  }
+
+  // ---------------------------------------------------------------------------
+  // Migration: electron-store settings.* → settings.json (first launch only)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * If settings.json does not yet exist but the old electron-store has settings keys,
+   * migrate them into the new file format. Runs once on first launch after upgrade.
+   */
+  migrateFromStore(storeGet: (key: string) => unknown): void {
+    if (fs.existsSync(this.filePath)) return
+
+    const migrated: Partial<SettingsSchema> = {}
+
+    // Map old electron-store keys to new flat schema keys
+    const migrations: Array<[string, keyof SettingsSchema]> = [
+      ['settings.reopenLastProject', 'startup.reopenLastProject'],
+      ['settings.skipDeleteConfirm', 'general.skipDeleteConfirm'],
+      ['settings.editor.fontFamily', 'editor.fontFamily'],
+      ['settings.editor.fontSize', 'editor.fontSize'],
+      ['settings.editor.theme', 'editor.theme']
+    ]
+
+    let hasMigrated = false
+    for (const [storeKey, schemaKey] of migrations) {
+      const val = storeGet(storeKey)
+      if (val !== undefined && val !== null) {
+        const error = validateValue(schemaKey, val)
+        if (!error) {
+          ;(migrated as Record<string, unknown>)[schemaKey] = val
+          hasMigrated = true
+        }
+      }
+    }
+
+    if (hasMigrated) {
+      writeJsonFile(this.filePath, migrated as Record<string, unknown>)
+      this.userOverrides = migrated
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Private
+  // ---------------------------------------------------------------------------
+
+  private persist(): void {
+    writeJsonFile(this.filePath, this.userOverrides as Record<string, unknown>)
+  }
+}
+
+export const settingsService = new SettingsService()

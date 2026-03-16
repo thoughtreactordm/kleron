@@ -66,6 +66,14 @@ declare global {
       onProjectReopen: (callback: (path: string) => void) => () => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
+      // Settings IPC (WS-A-2)
+      settingsGet: (key: string) => Promise<unknown>
+      settingsGetAll: () => Promise<Record<string, unknown>>
+      settingsSet: (key: string, value: unknown) => Promise<void>
+      settingsReset: (key: string) => Promise<void>
+      settingsOpenFile: () => Promise<void>
+      onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
+      onSettingsOpenFile: (callback: (filePath: string) => void) => () => void
     }
   }
 }
