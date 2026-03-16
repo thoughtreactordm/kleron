@@ -46,16 +46,16 @@ src/
 
 - **Phase 0**: Project standup + manual layout scaffold *(complete)*
 - **Phase 1**: Spec writing, chat agent, project open/close, terminals, single-agent SPEC→CODE flow *(complete)*
-- **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(active)*
-- **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements
+- **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(complete)*
+- **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements *(complete)*
 - **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, keyboard shortcuts, Tailwind/Nuxt UI theme color customization
 - **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
 
 ## Active Task Context
 
-- **Phase**: Phase 2.5 — QoL and Polish Pass #1
-- **Orchestration doc**: https://www.notion.so/323735a359b281dba543e5ed73f00aef
-- **Kanban**: https://www.notion.so/503ec16375634a2da31c02e98434a0a0
+- **Phase**: Phase 2.75 — Settings Audit and Improvement
+- **Orchestration doc**: TBD
+- **Kanban**: TBD
 
 ## Workflow
 

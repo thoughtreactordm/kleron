@@ -33,7 +33,10 @@
       "Bash(cd C:/Users/Michael/Projects/allurbase && npx electron-vite build --outDir out-test 2>&1 | tail -15)",
       "mcp__nuxt-ui-remote__get-component-metadata",
       "Bash(git show:*)",
-      "Bash(npm run:*)"
+      "Bash(npm run:*)",
+      "Bash(ls:*)",
+      "Bash(find:*)",
+      "Bash(grep:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
