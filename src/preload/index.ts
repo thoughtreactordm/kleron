@@ -153,6 +153,8 @@ const api = {
     ipcRenderer.invoke('settings:set', key, value) as Promise<void>,
   settingsReset: (key: string) => ipcRenderer.invoke('settings:reset', key) as Promise<void>,
   settingsOpenFile: () => ipcRenderer.invoke('settings:openFile') as Promise<void>,
+  settingsWriteFile: (content: string) =>
+    ipcRenderer.invoke('settings:writeFile', content) as Promise<void>,
   onSettingsChanged: (callback: (settings: Record<string, unknown>) => void): (() => void) => {
     const handler = (_: unknown, settings: Record<string, unknown>): void => callback(settings)
     ipcRenderer.on('settings:changed', handler)
@@ -160,8 +162,9 @@ const api = {
       ipcRenderer.removeListener('settings:changed', handler)
     }
   },
-  onSettingsOpenFile: (callback: (filePath: string) => void): (() => void) => {
-    const handler = (_: unknown, filePath: string): void => callback(filePath)
+  onSettingsOpenFile: (callback: (filePath: string, content: string) => void): (() => void) => {
+    const handler = (_: unknown, filePath: string, content: string): void =>
+      callback(filePath, content)
     ipcRenderer.on('settings:openFile', handler)
     return () => {
       ipcRenderer.removeListener('settings:openFile', handler)

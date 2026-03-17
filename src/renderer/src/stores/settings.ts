@@ -54,6 +54,16 @@ export const useSettingsStore = defineStore('settings', {
   }
 })
 
+// ── Settings file path ─────────────────────────────────────────────────────
+// Set when the file is opened for editing so CodeTab can detect it and use
+// the settings-specific save path instead of the project-guarded fsWriteFile.
+
+export let settingsFilePath: string | null = null
+
+export function setSettingsFilePath(path: string): void {
+  settingsFilePath = path
+}
+
 // ── IPC listener bootstrap ─────────────────────────────────────────────────
 // Called once in App.vue after the store is created so the store stays in
 // sync with external edits (file watch, other windows, etc.).

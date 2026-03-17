@@ -66,7 +66,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
-import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useSettingsStore, initSettingsListener, setSettingsFilePath } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -142,6 +142,7 @@ watch([editorFontFamily, editorFontSize], ([ff, fs]) => codeStore.applyFontOptio
 
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
+let unsubscribeSettingsOpenFile: (() => void) | null = null
 
 function handleCloseTab(): void {
   if (store.isTerminalPanelOpen && terminalIsActive.value) {
@@ -171,6 +172,11 @@ onMounted(async () => {
     store.openProject({ path, name }).then(() => router.push('/'))
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
+  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
+    setSettingsFilePath(filePath)
+    codeStore.openFile(filePath, content || '{}', 'json')
+    router.push('/code')
+  })
 })
 
 onUnmounted(() => {
@@ -180,6 +186,7 @@ onUnmounted(() => {
   unsubscribeReviewBridge()
   unsubscribeProjectReopen?.()
   unsubscribeCloseTab?.()
+  unsubscribeSettingsOpenFile?.()
 })
 
 const { resolve } = useShortcuts()

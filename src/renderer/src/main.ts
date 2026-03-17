@@ -1,6 +1,7 @@
 import './assets/main.css'
 import './monaco-env'
 import './monaco'
+import { registerSettingsJsonSchema } from './monaco'
 
 import { createApp } from 'vue'
 import App from './App.vue'
@@ -11,6 +12,7 @@ import { addCollection } from '@iconify/vue'
 import lucide from '@iconify-json/lucide/icons.json'
 
 addCollection(lucide)
+registerSettingsJsonSchema()
 
 const app = createApp(App)
 
