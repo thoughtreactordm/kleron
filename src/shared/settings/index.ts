@@ -8,3 +8,5 @@ export {
   type TailwindColor,
   type TailwindNeutral
 } from './schema'
+
+export { ANSI_PALETTES, type AnsiPalette } from './ansiPalettes'

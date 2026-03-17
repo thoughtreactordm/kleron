@@ -34,56 +34,46 @@
       </div>
     </template>
 
-    <template v-if="hasProject && route.path !== '/settings'" #default>
+    <template v-if="hasProject" #default>
       <UNavigationMenu :items="modes" size="sm" variant="link" />
     </template>
     <template #right>
       <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
       <section class="flex items-center gap-2 justify-end w-full pr-[138px]">
         <UButton
-          v-if="route.path === '/settings'"
-          icon="i-lucide-arrow-left"
+          icon="i-lucide-settings"
+          :variant="route.path === '/settings' ? 'soft' : 'ghost'"
+          size="sm"
+          title="Settings (Ctrl+,)"
+          @click="route.path === '/settings' ? router.back() : router.push('/settings')"
+        />
+        <UButton
+          icon="i-lucide-git-branch"
+          :variant="route.path === '/version-control' ? 'soft' : 'ghost'"
+          size="sm"
+          title="Version Control"
+          @click="router.push('/version-control')"
+        />
+        <UButton
+          icon="i-lucide-terminal"
           variant="ghost"
           size="sm"
-          title="Back to project"
-          @click="router.back()"
-        />
-        <template v-else>
-          <UButton
-            icon="i-lucide-settings"
-            variant="ghost"
-            size="sm"
-            title="Settings (Ctrl+,)"
-            @click="router.push('/settings')"
-          />
-          <UButton
-            icon="i-lucide-git-branch"
-            :variant="route.path === '/version-control' ? 'soft' : 'ghost'"
-            size="sm"
-            title="Version Control"
-            @click="router.push('/version-control')"
-          />
-          <UButton
-            icon="i-lucide-terminal"
-            variant="ghost"
-            size="sm"
-            title="Toggle terminal (Ctrl+`)"
-            @click="appStore.toggleTerminalPanel()"
-          >
-            <template v-if="terminalStore.runningAgentCount > 0" #trailing>
-              <UBadge
-                :label="String(terminalStore.runningAgentCount)"
-                color="primary"
-                variant="solid"
-                size="sm"
-              />
-            </template>
-          </UButton>
-        </template>
+          title="Toggle terminal (Ctrl+`)"
+          @click="appStore.toggleTerminalPanel()"
+        >
+          <template v-if="terminalStore.runningAgentCount > 0" #trailing>
+            <UBadge
+              :label="String(terminalStore.runningAgentCount)"
+              color="primary"
+              variant="solid"
+              size="sm"
+            />
+          </template>
+        </UButton>
       </section>
     </template>
 
-    <template v-if="hasProject && route.path !== '/settings'" #body>
+    <template v-if="hasProject" #body>
       <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
     </template>
   </UHeader>

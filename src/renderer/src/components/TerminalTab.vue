@@ -12,6 +12,11 @@ import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
+import {
+  buildXtermTheme,
+  registerTerminal,
+  unregisterTerminal
+} from '@renderer/composables/useThemeSync'
 
 import 'xterm/css/xterm.css'
 
@@ -46,21 +51,17 @@ onMounted(() => {
   if (!tab || !containerRef.value) return
 
   term = new Terminal({
-    cursorBlink: true,
-    fontSize: settingsStore.get('editor.fontSize'),
-    fontFamily: settingsStore.get('editor.fontFamily'),
-    theme: {
-      background: 'var(--color-elevated, #1a1a1a)',
-      foreground: 'var(--color-default, #e5e5e5)',
-      cursor: 'var(--color-primary, #6366f1)',
-      cursorAccent: 'var(--color-elevated, #1a1a1a)'
-    }
+    cursorBlink: settingsStore.get('terminal.cursorBlink'),
+    fontSize: settingsStore.get('terminal.fontSize'),
+    fontFamily: settingsStore.get('terminal.fontFamily'),
+    theme: buildXtermTheme(settingsStore.get('appearance.terminalAnsiPalette'))
   })
 
   fitAddon = new FitAddon()
   term.loadAddon(fitAddon)
 
   term.open(containerRef.value)
+  registerTerminal(props.tabId, term)
   fit()
 
   // Focus when pendingFocusTabId matches this tab. immediate: true handles new
@@ -102,6 +103,7 @@ onUnmounted(() => {
   focusWatcherStop?.()
   dataUnsub?.()
   resizeObserver?.disconnect()
+  unregisterTerminal(props.tabId)
   term?.dispose()
   term = null
   fitAddon = null
