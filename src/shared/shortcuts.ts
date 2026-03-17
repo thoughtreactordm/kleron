@@ -1,0 +1,28 @@
+// ---------------------------------------------------------------------------
+// Shared Shortcut Registry — single source of truth for all action bindings
+// ---------------------------------------------------------------------------
+
+/** Union of all registered shortcut action IDs. */
+export type ShortcutAction =
+  | 'terminal.toggle'
+  | 'fileExplorer.toggle'
+  | 'fileExplorer.toggleAlt'
+  | 'project.open'
+  | 'project.openAlt'
+  | 'settings.toggle'
+  | 'versionControl.close'
+
+/**
+ * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
+ * User overrides are stored in settings.shortcuts.* using the same format.
+ * An empty string override means the shortcut is unbound.
+ */
+export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
+  'terminal.toggle': 'ctrl_`',
+  'fileExplorer.toggle': 'ctrl_b',
+  'fileExplorer.toggleAlt': 'ctrl_shift_e',
+  'project.open': 'ctrl_o',
+  'project.openAlt': 'ctrl_shift_n',
+  'settings.toggle': 'ctrl_,',
+  'versionControl.close': 'escape'
+}

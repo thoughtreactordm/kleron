@@ -90,6 +90,7 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const appStore = useAppStore()
 const reviewStore = useReviewStore()
@@ -242,7 +243,13 @@ const modes = computed<NavigationMenuItem[]>(() => [
   }
 ])
 
-defineShortcuts({
-  'ctrl_,': () => (route.path === '/settings' ? router.back() : router.push('/settings'))
-})
+const { resolve } = useShortcuts()
+
+defineShortcuts(
+  computed(() => {
+    const key = resolve('settings.toggle')
+    if (!key) return {}
+    return { [key]: () => (route.path === '/settings' ? router.back() : router.push('/settings')) }
+  })
+)
 </script>

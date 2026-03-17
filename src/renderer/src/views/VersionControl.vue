@@ -258,6 +258,7 @@ import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const router = useRouter()
 const store = useAppStore()
@@ -593,5 +594,13 @@ watch(
   { immediate: true }
 )
 
-defineShortcuts({ escape: () => close() })
+const { resolve } = useShortcuts()
+
+defineShortcuts(
+  computed(() => {
+    const key = resolve('versionControl.close')
+    if (!key) return {}
+    return { [key]: () => close() }
+  })
+)
 </script>

@@ -68,6 +68,7 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
@@ -181,21 +182,39 @@ onUnmounted(() => {
   unsubscribeCloseTab?.()
 })
 
-defineShortcuts({
-  'ctrl_`': () => {
-    const opening = !store.isTerminalPanelOpen
-    store.toggleTerminalPanel()
-    if (opening) {
-      if (terminalStore.tabs.length === 0) {
-        terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
-      } else {
-        terminalStore.pendingFocusTabId = terminalStore.activeTabId
+const { resolve } = useShortcuts()
+
+defineShortcuts(
+  computed(() => {
+    const map: Record<string, () => void> = {}
+
+    const terminalToggle = resolve('terminal.toggle')
+    if (terminalToggle)
+      map[terminalToggle] = () => {
+        const opening = !store.isTerminalPanelOpen
+        store.toggleTerminalPanel()
+        if (opening) {
+          if (terminalStore.tabs.length === 0) {
+            terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
+          } else {
+            terminalStore.pendingFocusTabId = terminalStore.activeTabId
+          }
+        }
       }
-    }
-  },
-  ctrl_b: () => store.toggleFileExplorer(),
-  ctrl_shift_e: () => store.toggleFileExplorer(),
-  ctrl_o: () => handleOpenFolder(),
-  ctrl_shift_n: () => handleOpenFolder()
-})
+
+    const feToggle = resolve('fileExplorer.toggle')
+    if (feToggle) map[feToggle] = () => store.toggleFileExplorer()
+
+    const feToggleAlt = resolve('fileExplorer.toggleAlt')
+    if (feToggleAlt) map[feToggleAlt] = () => store.toggleFileExplorer()
+
+    const projOpen = resolve('project.open')
+    if (projOpen) map[projOpen] = () => handleOpenFolder()
+
+    const projOpenAlt = resolve('project.openAlt')
+    if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
+
+    return map
+  })
+)
 </script>
