@@ -245,6 +245,98 @@
           </div>
         </div>
 
+        <!-- Terminal section -->
+        <div v-else-if="activeSection === 'terminal'" class="space-y-8">
+          <!-- Font -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
+            <div class="space-y-4">
+              <UFormField
+                label="Font Family"
+                description="Font stack used in the terminal (separate from the editor)."
+              >
+                <UInput v-model="termFontFamily" class="w-full font-mono" />
+              </UFormField>
+
+              <UFormField label="Font Size" description="Terminal font size in pixels (8–24).">
+                <UInput
+                  v-model.number="termFontSize"
+                  type="number"
+                  :min="8"
+                  :max="24"
+                  :step="1"
+                  class="w-24"
+                />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Cursor -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
+            <div class="space-y-4">
+              <UFormField label="Cursor Blink" description="Blink the terminal cursor.">
+                <USwitch v-model="termCursorBlink" />
+              </UFormField>
+
+              <UFormField label="Cursor Style" description="Terminal cursor shape.">
+                <USelect
+                  v-model="termCursorStyle"
+                  :items="TERMINAL_CURSOR_STYLE_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Behavior -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
+            <div class="space-y-4">
+              <UFormField
+                label="Default Shell"
+                description="Shell used when opening new terminals. Auto detects the platform default."
+              >
+                <USelect
+                  v-model="termDefaultShell"
+                  :items="TERMINAL_SHELL_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Scrollback"
+                description="Maximum number of lines retained in the terminal scrollback buffer (100–100000)."
+              >
+                <UInput
+                  v-model.number="termScrollback"
+                  type="number"
+                  :min="100"
+                  :max="100000"
+                  :step="100"
+                  class="w-32"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Copy on Select"
+                description="Automatically copy selected text to the clipboard."
+              >
+                <USwitch v-model="termCopyOnSelect" />
+              </UFormField>
+
+              <UFormField
+                label="Right-click Paste"
+                description="Paste from clipboard on right-click in the terminal."
+              >
+                <USwitch v-model="termRightClickPaste" />
+              </UFormField>
+            </div>
+          </div>
+        </div>
+
         <!-- Appearance section -->
         <div v-else-if="activeSection === 'appearance'" class="space-y-6">
           <div>
@@ -469,6 +561,18 @@ const AUTO_SAVE_ITEMS = [
   { label: 'On Focus Change', value: 'onFocusChange' }
 ]
 
+const TERMINAL_SHELL_ITEMS = [
+  { label: 'Auto', value: 'auto' },
+  { label: 'PowerShell', value: 'powershell' },
+  { label: 'Bash', value: 'bash' }
+]
+
+const TERMINAL_CURSOR_STYLE_ITEMS = [
+  { label: 'Block', value: 'block' },
+  { label: 'Underline', value: 'underline' },
+  { label: 'Bar', value: 'bar' }
+]
+
 const settingsStore = useSettingsStore()
 
 // ── Startup ──────────────────────────────────────────────────────────────────
@@ -602,6 +706,49 @@ const autoSaveDelay = computed({
   set: (v: number) => settingsStore.set('editor.autoSaveDelay', v)
 })
 
+// ── Terminal ──────────────────────────────────────────────────────────────────
+const termFontFamily = computed({
+  get: () => settingsStore.get('terminal.fontFamily'),
+  set: (v: string) => settingsStore.set('terminal.fontFamily', v)
+})
+
+const termFontSize = computed({
+  get: () => settingsStore.get('terminal.fontSize'),
+  set: (v: number) => settingsStore.set('terminal.fontSize', v)
+})
+
+const termDefaultShell = computed({
+  get: () => settingsStore.get('terminal.defaultShell'),
+  set: (v: string) =>
+    settingsStore.set('terminal.defaultShell', v as SettingsSchema['terminal.defaultShell'])
+})
+
+const termCursorBlink = computed({
+  get: () => settingsStore.get('terminal.cursorBlink'),
+  set: (v: boolean) => settingsStore.set('terminal.cursorBlink', v)
+})
+
+const termCursorStyle = computed({
+  get: () => settingsStore.get('terminal.cursorStyle'),
+  set: (v: string) =>
+    settingsStore.set('terminal.cursorStyle', v as SettingsSchema['terminal.cursorStyle'])
+})
+
+const termScrollback = computed({
+  get: () => settingsStore.get('terminal.scrollback'),
+  set: (v: number) => settingsStore.set('terminal.scrollback', v)
+})
+
+const termCopyOnSelect = computed({
+  get: () => settingsStore.get('terminal.copyOnSelect'),
+  set: (v: boolean) => settingsStore.set('terminal.copyOnSelect', v)
+})
+
+const termRightClickPaste = computed({
+  get: () => settingsStore.get('terminal.rightClickPaste'),
+  set: (v: boolean) => settingsStore.set('terminal.rightClickPaste', v)
+})
+
 // ── Appearance ────────────────────────────────────────────────────────────────
 const primaryColor = computed({
   get: () => settingsStore.get('appearance.primaryColor'),
@@ -659,6 +806,12 @@ const sections = [
     label: 'Editor',
     icon: 'i-lucide-code-2',
     description: 'Monaco editor display, cursor, and behavior settings.'
+  },
+  {
+    id: 'terminal',
+    label: 'Terminal',
+    icon: 'i-lucide-terminal',
+    description: 'Terminal font, cursor, shell, and behavior settings.'
   },
   {
     id: 'appearance',

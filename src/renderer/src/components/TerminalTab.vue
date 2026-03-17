@@ -7,7 +7,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, watchEffect, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -33,6 +33,9 @@ let fitAddon: FitAddon | null = null
 let dataUnsub: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
 let focusWatcherStop: (() => void) | null = null
+let settingsWatcherStop: (() => void) | null = null
+let contextMenuHandler: ((e: MouseEvent) => void) | null = null
+let selectionChangeDisposable: { dispose: () => void } | null = null
 
 function fit(): void {
   if (fitAddon && term) {
@@ -52,8 +55,10 @@ onMounted(() => {
 
   term = new Terminal({
     cursorBlink: settingsStore.get('terminal.cursorBlink'),
+    cursorStyle: settingsStore.get('terminal.cursorStyle'),
     fontSize: settingsStore.get('terminal.fontSize'),
     fontFamily: settingsStore.get('terminal.fontFamily'),
+    scrollback: settingsStore.get('terminal.scrollback'),
     theme: buildXtermTheme(
       settingsStore.get('appearance.terminalAnsiPalette'),
       settingsStore.get('appearance.neutralColor'),
@@ -67,6 +72,38 @@ onMounted(() => {
   term.open(containerRef.value)
   registerTerminal(props.tabId, term)
   fit()
+
+  // Watch terminal settings and apply to xterm at runtime.
+  // watchEffect re-runs whenever any accessed settingsStore reactive dep changes.
+  const localTerm = term
+  settingsWatcherStop = watchEffect(() => {
+    localTerm.options.fontFamily = settingsStore.get('terminal.fontFamily')
+    localTerm.options.fontSize = settingsStore.get('terminal.fontSize')
+    localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
+    localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
+    localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
+  })
+
+  // copyOnSelect: copy selection to clipboard when enabled.
+  selectionChangeDisposable = localTerm.onSelectionChange(() => {
+    if (settingsStore.get('terminal.copyOnSelect')) {
+      const sel = localTerm.getSelection()
+      if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
+    }
+  })
+
+  // rightClickPaste: paste clipboard text into terminal on right-click.
+  contextMenuHandler = (e: MouseEvent) => {
+    if (!settingsStore.get('terminal.rightClickPaste')) return
+    e.preventDefault()
+    navigator.clipboard
+      .readText()
+      .then((text) => {
+        if (text) window.api.terminalInput({ id: props.tabId, data: text })
+      })
+      .catch(() => undefined)
+  }
+  containerRef.value.addEventListener('contextmenu', contextMenuHandler)
 
   // Focus when pendingFocusTabId matches this tab. immediate: true handles new
   // tabs spawned via keyboard shortcut (App.vue calls openTab directly, bypassing
@@ -105,6 +142,11 @@ onMounted(() => {
 
 onUnmounted(() => {
   focusWatcherStop?.()
+  settingsWatcherStop?.()
+  selectionChangeDisposable?.dispose()
+  if (contextMenuHandler && containerRef.value) {
+    containerRef.value.removeEventListener('contextmenu', contextMenuHandler)
+  }
   dataUnsub?.()
   resizeObserver?.disconnect()
   unregisterTerminal(props.tabId)

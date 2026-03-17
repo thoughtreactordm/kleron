@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab } from '../types/terminal'
 import { useTimelineStore } from './timeline'
+import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 
 const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
@@ -11,8 +12,9 @@ function generateId(): string {
   return crypto.randomUUID()
 }
 
-function defaultShell(): 'powershell' | 'bash' {
-  return isWin ? 'powershell' : 'bash'
+function resolveDefaultShell(setting: 'auto' | 'powershell' | 'bash'): 'powershell' | 'bash' {
+  if (setting === 'auto') return isWin ? 'powershell' : 'bash'
+  return setting
 }
 
 export const useTerminalStore = defineStore('terminal', {
@@ -95,7 +97,8 @@ export const useTerminalStore = defineStore('terminal', {
         })
       }
 
-      const shell = opts.shell ?? defaultShell()
+      const settingsStore = useSettingsStore()
+      const shell = opts.shell ?? resolveDefaultShell(settingsStore.get('terminal.defaultShell'))
       const id = generateId()
       const title = shell === 'powershell' ? 'PowerShell' : 'Bash'
 
