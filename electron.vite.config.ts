@@ -2,6 +2,7 @@ import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
+import { version } from './package.json'
 
 export default defineConfig({
   main: {
@@ -19,6 +20,9 @@ export default defineConfig({
   preload: {},
   renderer: {
     root: resolve('src/renderer'),
+    define: {
+      __APP_VERSION__: JSON.stringify(version)
+    },
     resolve: {
       alias: {
         '@renderer': resolve('src/renderer/src'),

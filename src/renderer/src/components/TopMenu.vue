@@ -77,6 +77,20 @@
       <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
     </template>
   </UHeader>
+
+  <UModal v-model:open="showAbout" title="About allUrBase" :ui="{ footer: 'justify-center' }">
+    <template #body>
+      <div class="flex flex-col items-center gap-3 py-2 text-center">
+        <span class="font-mono text-3xl font-bold">aUB</span>
+        <p class="text-sm text-muted">allUrBase</p>
+        <UBadge :label="`v${appVersion}`" color="primary" variant="soft" size="md" />
+        <p class="text-xs text-muted mt-2">Built with love by Michael DeLally</p>
+      </div>
+    </template>
+    <template #footer>
+      <UButton label="Close" color="neutral" variant="soft" @click="showAbout = false" />
+    </template>
+  </UModal>
 </template>
 
 <script setup lang="ts">
@@ -99,6 +113,8 @@ const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
+const showAbout = ref(false)
+const appVersion = __APP_VERSION__
 
 async function refreshRecentProjects(): Promise<void> {
   const raw = await window.api.storeGet('recentProjects')
@@ -159,7 +175,8 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:back': () => {},
   'go:forward': () => {},
-  'go:file': () => {}
+  'go:file': () => {},
+  'help:about': () => { showAbout.value = true }
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
