@@ -3,6 +3,7 @@ import type { Terminal } from 'xterm'
 import type { ITheme } from 'xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
+import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'
 
 // ── CSS utilities ──────────────────────────────────────────────────────────
 
@@ -91,12 +92,22 @@ export function buildXtermTheme(paletteId: string): ITheme {
   }
 }
 
-// ── Downstream stub (filled in by later workstream) ────────────────────────
+// ── Monaco sync ───────────────────────────────────────────────────────────
 
-/** WS-B-3: Generate and apply a Monaco theme derived from the UI palette. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function syncMonacoTheme(_primary: string, _neutral: string): void {
-  // Implemented in WS-B-3
+/**
+ * Apply the correct Monaco theme based on the current editorMatchUI setting.
+ * - Match UI on  → generate + apply derived theme from current CSS vars
+ * - Match UI off → apply the user's selected community/built-in theme
+ *
+ * Must be called after CSS variables have been applied (e.g. after nextTick).
+ */
+async function syncMonacoTheme(): Promise<void> {
+  const settings = useSettingsStore()
+  if (settings.get('appearance.editorMatchUI')) {
+    applyMatchUITheme()
+  } else {
+    await applyMonacoTheme(settings.get('editor.theme'))
+  }
 }
 
 // ── xterm sync ────────────────────────────────────────────────────────────
@@ -123,7 +134,7 @@ export function syncXtermTheme(): void {
  *   1. Nuxt UI (runtime `appConfig.ui.colors`)
  *   2. CSS custom properties (`--ui-radius`, zoom)
  *   3. Electron titlebar overlay (neutral-900)
- *   4. Monaco (WS-B-3 stub) and xterm (WS-B-2)
+ *   4. Monaco (Match UI mode or selected theme) and xterm
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
@@ -136,7 +147,7 @@ export function useThemeSync(): void {
     async (primary) => {
       appConfig.ui.colors.primary = primary
       await nextTick()
-      syncMonacoTheme(primary, settings.get('appearance.neutralColor'))
+      await syncMonacoTheme()
       syncXtermTheme()
     },
     { immediate: true }
@@ -155,10 +166,19 @@ export function useThemeSync(): void {
         window.api.setTitleBarOverlay(hex)
       }
 
-      syncMonacoTheme(settings.get('appearance.primaryColor'), neutral)
+      await syncMonacoTheme()
       syncXtermTheme()
     },
     { immediate: true }
+  )
+
+  // ── Monaco Match UI toggle ───────────────────────────────────────────────
+  watch(
+    () => settings.get('appearance.editorMatchUI'),
+    async () => {
+      await nextTick()
+      await syncMonacoTheme()
+    }
   )
 
   // ── Terminal ANSI palette ────────────────────────────────────────────────

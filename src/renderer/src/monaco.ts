@@ -34,6 +34,38 @@ import themeList from '../../../node_modules/monaco-themes/themes/themelist.json
 // Use local node_modules — not CDN
 loader.config({ monaco })
 
+// ── CSS var resolution helpers ─────────────────────────────────────────────
+
+function resolveVarRgb(cssVar: string): string | null {
+  try {
+    const el = document.createElement('div')
+    el.style.cssText = `display:none;color:var(${cssVar})`
+    document.body.appendChild(el)
+    const rgb = getComputedStyle(el).color
+    document.body.removeChild(el)
+    return rgb
+  } catch {
+    return null
+  }
+}
+
+function rgbToHex6(rgb: string): string | null {
+  const m = rgb.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+  if (!m) return null
+  return `#${parseInt(m[1]).toString(16).padStart(2, '0')}${parseInt(m[2]).toString(16).padStart(2, '0')}${parseInt(m[3]).toString(16).padStart(2, '0')}`
+}
+
+function varHex(cssVar: string): string | null {
+  const rgb = resolveVarRgb(cssVar)
+  return rgb ? rgbToHex6(rgb) : null
+}
+
+function varHexAlpha(cssVar: string, alpha: number): string | null {
+  const hex6 = varHex(cssVar)
+  if (!hex6) return null
+  return `${hex6}${Math.round(alpha * 255).toString(16).padStart(2, '0')}`
+}
+
 // Lazy-load community theme JSON files (relative to this file → project root node_modules)
 const themeModules = import.meta.glob<{ default: monaco.editor.IStandaloneThemeData }>(
   '../../../node_modules/monaco-themes/themes/*.json'
@@ -65,3 +97,48 @@ export const MONACO_THEMES: { label: string; value: string }[] = [
     .sort(([, a], [, b]) => a.localeCompare(b))
     .map(([value, label]) => ({ label, value })))
 ]
+
+// ── Match UI theme ──────────────────────────────────────────────────────────
+
+/**
+ * Generate a Monaco theme derived from the current Nuxt UI CSS variable values
+ * and apply it. Base is `vs-dark` with `inherit: true` so syntax token rules
+ * fall through — only editor chrome colors are overridden.
+ *
+ * Must be called after CSS variables have been applied (e.g. after nextTick
+ * following an appConfig color change).
+ */
+export function applyMatchUITheme(): void {
+  const colors: Record<string, string> = {}
+
+  const bg = varHex('--ui-color-neutral-900')
+  const fg = varHex('--ui-color-neutral-100')
+  const cursor = varHex('--ui-color-primary-400')
+  const lineNum = varHex('--ui-color-neutral-500')
+  const widgetBg = varHex('--ui-color-neutral-800')
+  const selection = varHexAlpha('--ui-color-primary-800', 0.5)
+  const lineHL = varHexAlpha('--ui-color-neutral-800', 0.3)
+
+  if (bg) colors['editor.background'] = bg
+  if (fg) colors['editor.foreground'] = fg
+  if (cursor) colors['editorCursor.foreground'] = cursor
+  if (lineNum) {
+    colors['editorLineNumber.foreground'] = lineNum
+    colors['editorLineNumber.activeForeground'] = fg ?? lineNum
+  }
+  if (widgetBg) {
+    colors['editorWidget.background'] = widgetBg
+    colors['editorSuggestWidget.background'] = widgetBg
+  }
+  if (selection) colors['editor.selectionBackground'] = selection
+  if (lineHL) colors['editor.lineHighlightBackground'] = lineHL
+
+  monaco.editor.defineTheme('match-ui', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [],
+    colors
+  })
+  definedThemes.add('match-ui')
+  monaco.editor.setTheme('match-ui')
+}
