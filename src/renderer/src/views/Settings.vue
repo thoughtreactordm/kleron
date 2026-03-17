@@ -3,14 +3,24 @@
     <!-- Header -->
     <div class="flex items-center justify-between border-b border-default px-4 py-2 shrink-0">
       <p class="text-sm font-medium">Settings</p>
-      <UButton
-        icon="i-lucide-x"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        title="Close"
-        @click="router.back()"
-      />
+      <div class="flex items-center gap-1">
+        <UButton
+          icon="i-lucide-file-json"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="Edit as JSON"
+          @click="window.api.settingsOpenFile()"
+        />
+        <UButton
+          icon="i-lucide-x"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="Close"
+          @click="router.back()"
+        />
+      </div>
     </div>
 
     <!-- Sidebar + content -->
