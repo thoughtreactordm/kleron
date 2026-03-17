@@ -1,7 +1,10 @@
 import { watch, nextTick } from 'vue'
+import type { Terminal } from 'xterm'
+import type { ITheme } from 'xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
 
-// ── CSS utility ───────────────────────────────────────────────────────────
+// ── CSS utilities ──────────────────────────────────────────────────────────
 
 /**
  * Resolve a CSS custom property to a hex color string by mounting a throwaway
@@ -21,6 +24,21 @@ function resolveColorVarToHex(cssVar: string): string | null {
   }
 }
 
+function resolveColorVarToRgba(cssVar: string, alpha: number): string | null {
+  try {
+    const el = document.createElement('div')
+    el.style.cssText = `display:none;color:var(${cssVar})`
+    document.body.appendChild(el)
+    const rgb = getComputedStyle(el).color
+    document.body.removeChild(el)
+    const m = rgb.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+    if (!m) return null
+    return `rgba(${m[1]},${m[2]},${m[3]},${alpha})`
+  } catch {
+    return null
+  }
+}
+
 function rgbToHex(rgb: string): string | null {
   const m = rgb.match(/^rgba?\((\d+),\s*(\d+),\s*(\d+)/)
   if (!m) return null
@@ -30,7 +48,50 @@ function rgbToHex(rgb: string): string | null {
   return `#${r}${g}${b}`
 }
 
-// ── Downstream stubs (filled in by later workstreams) ─────────────────────
+// ── xterm Terminal registry ────────────────────────────────────────────────
+
+/** Live xterm Terminal instances keyed by terminal tab ID. */
+const _terminalRegistry = new Map<string, Terminal>()
+
+/** Register an xterm Terminal so it receives theme updates. */
+export function registerTerminal(id: string, term: Terminal): void {
+  _terminalRegistry.set(id, term)
+}
+
+/** Remove a terminal from the theme registry (called on unmount). */
+export function unregisterTerminal(id: string): void {
+  _terminalRegistry.delete(id)
+}
+
+// ── xterm theme builder ────────────────────────────────────────────────────
+
+/**
+ * Build an xterm ITheme by reading resolved Nuxt UI CSS variables and merging
+ * in the requested ANSI palette preset.
+ *
+ * Must be called after CSS variables have been applied (e.g. after nextTick
+ * following an appConfig color change).
+ */
+export function buildXtermTheme(paletteId: string): ITheme {
+  const palette = ANSI_PALETTES[paletteId] ?? ANSI_PALETTES['default']
+
+  const background = resolveColorVarToHex('--ui-color-neutral-900') ?? '#1c1917'
+  const foreground = resolveColorVarToHex('--ui-color-neutral-100') ?? '#f5f5f4'
+  const cursor = resolveColorVarToHex('--ui-color-primary-400') ?? '#fbbf24'
+  const selectionBackground =
+    resolveColorVarToRgba('--ui-color-primary-800', 0.5) ?? 'rgba(120,53,15,0.5)'
+
+  return {
+    background,
+    foreground,
+    cursor,
+    cursorAccent: background,
+    selectionBackground,
+    ...palette
+  }
+}
+
+// ── Downstream stub (filled in by later workstream) ────────────────────────
 
 /** WS-B-3: Generate and apply a Monaco theme derived from the UI palette. */
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -38,10 +99,19 @@ export function syncMonacoTheme(_primary: string, _neutral: string): void {
   // Implemented in WS-B-3
 }
 
-/** WS-B-2: Apply an xterm ITheme derived from the current UI CSS variables. */
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-export function syncXtermTheme(_primary: string, _neutral: string): void {
-  // Implemented in WS-B-2
+// ── xterm sync ────────────────────────────────────────────────────────────
+
+/**
+ * Rebuild the xterm theme from current CSS variables and push it to all
+ * registered Terminal instances.
+ */
+export function syncXtermTheme(): void {
+  const settings = useSettingsStore()
+  const paletteId = settings.get('appearance.terminalAnsiPalette')
+  const theme = buildXtermTheme(paletteId)
+  for (const term of _terminalRegistry.values()) {
+    term.options.theme = theme
+  }
 }
 
 // ── Composable ────────────────────────────────────────────────────────────
@@ -53,7 +123,7 @@ export function syncXtermTheme(_primary: string, _neutral: string): void {
  *   1. Nuxt UI (runtime `appConfig.ui.colors`)
  *   2. CSS custom properties (`--ui-radius`, zoom)
  *   3. Electron titlebar overlay (neutral-900)
- *   4. Monaco (WS-B-3 stub) and xterm (WS-B-2 stub)
+ *   4. Monaco (WS-B-3 stub) and xterm (WS-B-2)
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
@@ -67,7 +137,7 @@ export function useThemeSync(): void {
       appConfig.ui.colors.primary = primary
       await nextTick()
       syncMonacoTheme(primary, settings.get('appearance.neutralColor'))
-      syncXtermTheme(primary, settings.get('appearance.neutralColor'))
+      syncXtermTheme()
     },
     { immediate: true }
   )
@@ -86,9 +156,17 @@ export function useThemeSync(): void {
       }
 
       syncMonacoTheme(settings.get('appearance.primaryColor'), neutral)
-      syncXtermTheme(settings.get('appearance.primaryColor'), neutral)
+      syncXtermTheme()
     },
     { immediate: true }
+  )
+
+  // ── Terminal ANSI palette ────────────────────────────────────────────────
+  watch(
+    () => settings.get('appearance.terminalAnsiPalette'),
+    () => {
+      syncXtermTheme()
+    }
   )
 
   // ── Border radius ───────────────────────────────────────────────────────
