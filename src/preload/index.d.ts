@@ -76,6 +76,7 @@ declare global {
       settingsSet: (key: string, value: unknown) => Promise<void>
       settingsReset: (key: string) => Promise<void>
       settingsOpenFile: () => Promise<void>
+      settingsWriteFile: (content: string) => Promise<void>
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
       // Appearance IPC (WS-B-1)

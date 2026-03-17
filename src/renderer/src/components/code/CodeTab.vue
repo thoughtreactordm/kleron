@@ -16,7 +16,7 @@ import * as monaco from 'monaco-editor'
 import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
-import { useSettingsStore } from '@renderer/stores/settings'
+import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 
 const props = defineProps<{
   tab: CodeTab
@@ -77,8 +77,12 @@ async function saveTab(): Promise<void> {
     }
   }
 
-  window.api
-    .fsWriteFile(tab.filepath, tab.content)
+  const savePromise =
+    tab.filepath === settingsFilePath
+      ? window.api.settingsWriteFile(tab.content)
+      : window.api.fsWriteFile(tab.filepath, tab.content)
+
+  savePromise
     .then(() => {
       codeStore.markSaved(tab.id)
     })

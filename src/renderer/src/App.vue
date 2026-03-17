@@ -66,7 +66,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
-import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useSettingsStore, initSettingsListener, setSettingsFilePath } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -173,7 +173,7 @@ onMounted(async () => {
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
   unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
-    console.log('[App] settings:openFile received', { filePath, contentLength: content?.length })
+    setSettingsFilePath(filePath)
     codeStore.openFile(filePath, content || '{}', 'json')
     router.push('/code')
   })

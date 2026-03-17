@@ -158,6 +158,11 @@ export class SettingsService extends EventEmitter {
     this.emit('openFile', this.filePath)
   }
 
+  /** Write raw content to settings.json (used when saving from the Monaco editor). */
+  writeFileContent(content: string): void {
+    fs.writeFileSync(this.filePath, content, 'utf-8')
+  }
+
   /** Register a callback invoked whenever settings change. Returns an unsubscribe function. */
   onChange(cb: (settings: SettingsSchema) => void): () => void {
     this.on('changed', cb)

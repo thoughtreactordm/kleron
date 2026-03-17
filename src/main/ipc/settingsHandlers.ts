@@ -47,4 +47,10 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   ipcMain.handle('settings:openFile', () => {
     settingsService.openInEditor()
   })
+
+  // ── settings:writeFile invoke (save from Monaco editor) ──────────────────
+
+  ipcMain.handle('settings:writeFile', (_event, content: string) => {
+    settingsService.writeFileContent(content)
+  })
 }
