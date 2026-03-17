@@ -20,7 +20,7 @@
       <!-- Startup section -->
       <div v-if="activeSection === 'startup'" class="space-y-6">
         <UFormField label="Reopen last project on startup" :description="reopenDescription">
-          <USwitch :model-value="reopenLastProject" @update:model-value="setReopenLastProject" />
+          <USwitch v-model="reopenLastProject" />
         </UFormField>
       </div>
 
@@ -30,7 +30,7 @@
           label="Skip delete confirmation"
           description="When enabled, files are deleted immediately without a confirmation dialog."
         >
-          <USwitch :model-value="skipDeleteConfirm" @update:model-value="setSkipDeleteConfirm" />
+          <USwitch v-model="skipDeleteConfirm" />
         </UFormField>
       </div>
 
@@ -66,24 +66,40 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { useSettings } from '@renderer/composables/useSettings'
-import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
 
-const { reopenLastProject, skipDeleteConfirm, load, setReopenLastProject, setSkipDeleteConfirm } =
-  useSettings()
+const settingsStore = useSettingsStore()
 
-const { fontFamily, fontSize, theme, load: loadEditorSettings } = useEditorSettings()
+const reopenLastProject = computed({
+  get: () => settingsStore.get('startup.reopenLastProject'),
+  set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
+})
+
+const skipDeleteConfirm = computed({
+  get: () => settingsStore.get('general.skipDeleteConfirm'),
+  set: (v: boolean) => settingsStore.set('general.skipDeleteConfirm', v)
+})
+
+const fontFamily = computed({
+  get: () => settingsStore.get('editor.fontFamily'),
+  set: (v: string) => settingsStore.set('editor.fontFamily', v)
+})
+
+const fontSize = computed({
+  get: () => settingsStore.get('editor.fontSize'),
+  set: (v: number) => settingsStore.set('editor.fontSize', v)
+})
+
+const theme = computed({
+  get: () => settingsStore.get('editor.theme'),
+  set: (v: string) => settingsStore.set('editor.theme', v)
+})
 
 const reopenDescription =
   'When enabled, the last opened project reopens automatically on app launch.'
-
-onMounted(() => {
-  load()
-  loadEditorSettings()
-})
 
 const sections = [
   {

@@ -16,20 +16,22 @@ import * as monaco from 'monaco-editor'
 import { computed, onUnmounted } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
-import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{
   tab: CodeTab
 }>()
 
 const codeStore = useCodeStore()
-const { fontFamily, fontSize, theme } = useEditorSettings()
+const settingsStore = useSettingsStore()
+
+const theme = computed(() => settingsStore.get('editor.theme'))
 
 const monacoOptions = computed(() => ({
   automaticLayout: true,
   minimap: { enabled: true },
-  fontSize: fontSize.value,
-  fontFamily: fontFamily.value
+  fontSize: settingsStore.get('editor.fontSize'),
+  fontFamily: settingsStore.get('editor.fontFamily')
 }))
 
 function onContentChange(value: string | undefined): void {

@@ -37,13 +37,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { VueMonacoDiffEditor } from '@guolao/vue-monaco-editor'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useGitStatus } from '@renderer/composables/useGitStatus'
 import { useAppStore } from '@renderer/stores/app'
-import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { useSettingsStore } from '@renderer/stores/settings'
 import type { ReviewTab } from '@renderer/types/review'
 
 const props = defineProps<{ tab: ReviewTab }>()
@@ -52,7 +52,8 @@ const router = useRouter()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
 const { refresh: refreshGitStatus } = useGitStatus()
-const { theme: editorTheme } = useEditorSettings()
+const settingsStore = useSettingsStore()
+const editorTheme = computed(() => settingsStore.get('editor.theme'))
 const staging = ref(false)
 
 const diffOptions = {

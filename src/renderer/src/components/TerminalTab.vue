@@ -11,7 +11,7 @@ import { ref, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { useEditorSettings } from '@renderer/composables/useEditorSettings'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 import 'xterm/css/xterm.css'
 
@@ -20,7 +20,7 @@ const props = defineProps<{
 }>()
 
 const terminalStore = useTerminalStore()
-const { fontFamily, fontSize } = useEditorSettings()
+const settingsStore = useSettingsStore()
 const containerRef = ref<HTMLElement | null>(null)
 
 let term: Terminal | null = null
@@ -47,8 +47,8 @@ onMounted(() => {
 
   term = new Terminal({
     cursorBlink: true,
-    fontSize: fontSize.value,
-    fontFamily: fontFamily.value,
+    fontSize: settingsStore.get('editor.fontSize'),
+    fontFamily: settingsStore.get('editor.fontFamily'),
     theme: {
       background: 'var(--color-elevated, #1a1a1a)',
       foreground: 'var(--color-default, #e5e5e5)',
