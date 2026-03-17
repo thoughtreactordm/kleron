@@ -452,6 +452,11 @@
           </UFormField>
         </div>
 
+        <!-- Keyboard Shortcuts section -->
+        <div v-else-if="activeSection === 'shortcuts'">
+          <KeyboardShortcutsSettings />
+        </div>
+
         <!-- Placeholder for other sections -->
         <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
           <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
@@ -469,6 +474,7 @@ import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
 import type { TailwindColor, TailwindNeutral, SettingsSchema } from '@shared/settings/schema'
+import KeyboardShortcutsSettings from '@renderer/components/KeyboardShortcutsSettings.vue'
 
 const router = useRouter()
 
