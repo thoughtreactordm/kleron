@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as monaco from 'monaco-editor'
-import { computed, onUnmounted } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -25,24 +25,57 @@ const props = defineProps<{
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 
+const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
+let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+
+// Theme is driven by Appearance settings — not part of monacoOptions to avoid
+// conflicts with useThemeSync's monaco.editor.setTheme() calls.
 const theme = computed(() =>
   settingsStore.get('appearance.editorMatchUI') ? 'match-ui' : settingsStore.get('editor.theme')
 )
 
-const monacoOptions = computed(() => ({
+const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOptions>(() => ({
   automaticLayout: true,
-  minimap: { enabled: true },
+
+  // Font
   fontSize: settingsStore.get('editor.fontSize'),
-  fontFamily: settingsStore.get('editor.fontFamily')
+  fontFamily: settingsStore.get('editor.fontFamily'),
+
+  // Display
+  minimap: { enabled: settingsStore.get('editor.minimap') },
+  wordWrap: settingsStore.get('editor.wordWrap'),
+  lineNumbers: settingsStore.get('editor.lineNumbers'),
+  renderWhitespace: settingsStore.get('editor.renderWhitespace'),
+  smoothScrolling: settingsStore.get('editor.smoothScrolling'),
+  stickyScroll: { enabled: settingsStore.get('editor.stickyScroll') },
+
+  // Cursor
+  cursorBlinking: settingsStore.get('editor.cursorBlinking'),
+  cursorStyle: settingsStore.get('editor.cursorStyle'),
+
+  // Behavior
+  tabSize: settingsStore.get('editor.tabSize'),
+  insertSpaces: settingsStore.get('editor.insertSpaces'),
+  bracketPairColorization: { enabled: settingsStore.get('editor.bracketPairColorization') },
+  guides: {
+    indentation: settingsStore.get('editor.guides.indentation'),
+    bracketPairs: settingsStore.get('editor.guides.bracketPairs')
+  },
+  folding: settingsStore.get('editor.folding'),
+  linkedEditing: settingsStore.get('editor.linkedEditing')
 }))
 
-function onContentChange(value: string | undefined): void {
-  codeStore.markDirty(props.tab.id, value ?? '')
-}
-
-function saveTab(): void {
+async function saveTab(): Promise<void> {
   const tab = props.tab
   if (!tab.isDirty) return
+
+  if (settingsStore.get('editor.formatOnSave') && editorRef.value) {
+    try {
+      await editorRef.value.getAction('editor.action.formatDocument')?.run()
+    } catch {
+      // No formatter registered for this language — save anyway
+    }
+  }
 
   window.api
     .fsWriteFile(tab.filepath, tab.content)
@@ -54,20 +87,44 @@ function saveTab(): void {
     })
 }
 
+function scheduleAutoSave(): void {
+  if (settingsStore.get('editor.autoSave') !== 'afterDelay') return
+  if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(() => {
+    saveTab()
+    autoSaveTimer = null
+  }, settingsStore.get('editor.autoSaveDelay'))
+}
+
+function onContentChange(value: string | undefined): void {
+  codeStore.markDirty(props.tab.id, value ?? '')
+  scheduleAutoSave()
+}
+
 function onEditorMount(
   editor: monaco.editor.IStandaloneCodeEditor,
   monacoInstance: typeof monaco
 ): void {
+  editorRef.value = editor
   codeStore.registerEditor(props.tab.id, editor)
+
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
+
   editor.onKeyDown(() => {
     if (props.tab.preview) {
       codeStore.pinTab(props.tab.id)
     }
   })
+
+  editor.onDidBlurEditorText(() => {
+    if (settingsStore.get('editor.autoSave') === 'onFocusChange') {
+      saveTab()
+    }
+  })
 }
 
 onUnmounted(() => {
+  if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   codeStore.unregisterEditor(props.tab.id)
 })
 </script>
