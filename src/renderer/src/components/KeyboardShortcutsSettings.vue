@@ -5,7 +5,7 @@
       v-model="search"
       placeholder="Search by action or binding..."
       icon="i-lucide-search"
-      class="max-w-sm"
+      class="w-full"
     />
 
     <!-- Table -->
