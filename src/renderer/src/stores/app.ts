@@ -41,8 +41,8 @@ export const useAppStore = defineStore('app', {
     toggleTerminalPanel() {
       this.isTerminalPanelOpen = !this.isTerminalPanelOpen
     },
-    setTerminalPanelHeight(height: number) {
-      this.terminalPanelHeight = Math.max(120, Math.min(500, height))
+    setTerminalPanelHeight(height: number, maxHeight = 500) {
+      this.terminalPanelHeight = Math.max(120, Math.min(maxHeight, height))
     }
   }
 })

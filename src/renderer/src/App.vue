@@ -124,7 +124,7 @@ function startTerminalResize(e: MouseEvent): void {
 
 function onMouseMove(e: MouseEvent): void {
   if (!isResizing.value) return
-  store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY)
+  store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
 }
 
 function onMouseUp(): void {
