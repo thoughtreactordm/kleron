@@ -52,7 +52,11 @@ declare global {
       gitFetch: () => Promise<void>
       gitMerge: (branch: string) => Promise<void>
       gitRebase: (branch: string) => Promise<void>
-      gitLog: (maxCount?: number) => Promise<{ hash: string; fullHash: string; message: string; date: string; refs: string }[]>
+      gitLog: (
+        maxCount?: number
+      ) => Promise<
+        { hash: string; fullHash: string; message: string; date: string; refs: string }[]
+      >
       gitRemoteUrl: () => Promise<string | null>
       gitBranches: () => Promise<{ local: string[]; remote: string[] }>
       gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
@@ -75,7 +79,7 @@ declare global {
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string) => void) => () => void
       // Appearance IPC (WS-B-1)
-      setTitleBarOverlay: (color: string) => Promise<void>
+      setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
     }
   }
 }

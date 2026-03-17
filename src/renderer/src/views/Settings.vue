@@ -85,7 +85,9 @@
                 :class="[
                   'size-8 rounded-md ring-2 transition-colors',
                   PRIMARY_SWATCH_CLASSES[c],
-                  primaryColor === c ? 'ring-primary ring-offset-2 ring-offset-default' : 'ring-transparent hover:ring-default'
+                  primaryColor === c
+                    ? 'ring-primary ring-offset-2 ring-offset-default'
+                    : 'ring-transparent hover:ring-default'
                 ]"
                 :title="c"
                 @click="primaryColor = c"
@@ -100,10 +102,37 @@
           </div>
 
           <div>
-            <p class="text-sm font-medium text-default mb-2">Neutral Color</p>
+            <p class="text-sm font-medium text-default mb-2">Secondary Color</p>
             <p class="text-xs text-muted mb-2">
-              Base color for backgrounds, text, and borders.
+              Alternative accent for secondary actions and badges.
             </p>
+            <div class="flex flex-wrap gap-2">
+              <button
+                v-for="c in PRIMARY_COLORS"
+                :key="c"
+                type="button"
+                :class="[
+                  'size-8 rounded-md ring-2 transition-colors',
+                  PRIMARY_SWATCH_CLASSES[c],
+                  secondaryColor === c
+                    ? 'ring-primary ring-offset-2 ring-offset-default'
+                    : 'ring-transparent hover:ring-default'
+                ]"
+                :title="c"
+                @click="secondaryColor = c"
+              >
+                <UIcon
+                  v-if="secondaryColor === c"
+                  name="i-lucide-check"
+                  class="size-4 text-white drop-shadow-md mx-auto block"
+                />
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <p class="text-sm font-medium text-default mb-2">Neutral Color</p>
+            <p class="text-xs text-muted mb-2">Base color for backgrounds, text, and borders.</p>
             <div class="flex flex-wrap gap-2">
               <button
                 v-for="c in NEUTRAL_COLORS"
@@ -112,7 +141,9 @@
                 :class="[
                   'size-8 rounded-md ring-2 transition-colors',
                   NEUTRAL_SWATCH_CLASSES[c],
-                  neutralColor === c ? 'ring-primary ring-offset-2 ring-offset-default' : 'ring-transparent hover:ring-default'
+                  neutralColor === c
+                    ? 'ring-primary ring-offset-2 ring-offset-default'
+                    : 'ring-transparent hover:ring-default'
                 ]"
                 :title="c"
                 @click="neutralColor = c"
@@ -145,29 +176,12 @@
             />
           </UFormField>
 
-          <UFormField
-            label="UI Scale"
-            description="Zoom level for the interface."
-          >
-            <USelect
-              v-model="uiScale"
-              :items="UI_SCALE_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
+          <UFormField label="UI Scale" description="Zoom level for the interface.">
+            <USelect v-model="uiScale" :items="UI_SCALE_ITEMS" value-key="value" class="w-48" />
           </UFormField>
 
-          <UFormField
-            label="UI Radius"
-            :description="`Base border radius: ${uiRadius} rem`"
-          >
-            <USlider
-              v-model="uiRadius"
-              :min="0"
-              :max="1"
-              :step="0.125"
-              tooltip
-            />
+          <UFormField label="UI Radius" :description="`Base border radius: ${uiRadius} rem`">
+            <USlider v-model="uiRadius" :min="0" :max="1" :step="0.125" tooltip />
           </UFormField>
         </div>
 
@@ -272,6 +286,11 @@ const theme = computed({
 const primaryColor = computed({
   get: () => settingsStore.get('appearance.primaryColor'),
   set: (v: TailwindColor) => settingsStore.set('appearance.primaryColor', v)
+})
+
+const secondaryColor = computed({
+  get: () => settingsStore.get('appearance.secondaryColor'),
+  set: (v: TailwindColor) => settingsStore.set('appearance.secondaryColor', v)
 })
 
 const neutralColor = computed({

@@ -26,7 +26,10 @@
       <!-- Center+Bottom: main content column -->
       <UDashboardPanel id="main-content" class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
-        <div class="flex min-h-0 flex-1 flex-col overflow-hidden" @mousedown="terminalIsActive = false">
+        <div
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
+          @mousedown="terminalIsActive = false"
+        >
           <RouterView />
         </div>
 
@@ -65,7 +68,6 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
-import { applyMonacoTheme } from '@renderer/monaco'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import TopMenu from './components/TopMenu.vue'
@@ -132,11 +134,9 @@ function onMouseUp(): void {
 
 const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
 const settingsStore = useSettingsStore()
-const editorTheme = computed(() => settingsStore.get('editor.theme'))
 const editorFontFamily = computed(() => settingsStore.get('editor.fontFamily'))
 const editorFontSize = computed(() => settingsStore.get('editor.fontSize'))
 
-watch(editorTheme, (t) => applyMonacoTheme(t), { immediate: true })
 watch([editorFontFamily, editorFontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
 
 let unsubscribeProjectReopen: (() => void) | null = null

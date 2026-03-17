@@ -195,9 +195,9 @@ app.whenReady().then(() => {
     if (mainWindow) mainWindow.setTitle(title)
   })
 
-  ipcMain.handle('window:setTitleBarOverlay', (_event, color: string) => {
+  ipcMain.handle('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
     if (mainWindow && process.platform !== 'darwin') {
-      mainWindow.setTitleBarOverlay({ color })
+      mainWindow.setTitleBarOverlay(symbolColor ? { color, symbolColor } : { color })
     }
   })
 
@@ -229,7 +229,8 @@ app.whenReady().then(() => {
       let debounceTimer: ReturnType<typeof setTimeout> | null = null
       fsWatcher = fs.watch(pathOrNull, { recursive: true }, (_eventType, filename) => {
         if (!filename || !mainWindow) return
-        if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
+        if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
+          return
         pendingDirs.add(path.dirname(path.join(pathOrNull, filename)))
         if (debounceTimer) clearTimeout(debounceTimer)
         debounceTimer = setTimeout(() => {
@@ -261,7 +262,8 @@ app.whenReady().then(() => {
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     fsWatcher = fs.watch(currentProjectPath, { recursive: true }, (_eventType, filename) => {
       if (!filename || !mainWindow) return
-      if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
+      if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
+        return
       pendingDirs.add(path.dirname(path.join(currentProjectPath!, filename)))
       if (debounceTimer) clearTimeout(debounceTimer)
       debounceTimer = setTimeout(() => {
@@ -284,7 +286,13 @@ app.whenReady().then(() => {
     'terminal:spawn',
     (
       _event,
-      opts: { id: string; shell?: string; command?: string; cwd?: string; env?: Record<string, string> }
+      opts: {
+        id: string
+        shell?: string
+        command?: string
+        cwd?: string
+        env?: Record<string, string>
+      }
     ) => {
       const shell = resolveShell(opts.shell)
       const cwd = opts.cwd || process.cwd()
@@ -417,14 +425,11 @@ app.whenReady().then(() => {
     }
   )
 
-  ipcMain.handle(
-    'fs:createDir',
-    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
-      const resolved = assertWithinProject(path.join(dirPath, name))
-      fs.mkdirSync(resolved, { recursive: true })
-      return resolved
-    }
-  )
+  ipcMain.handle('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+    const resolved = assertWithinProject(path.join(dirPath, name))
+    fs.mkdirSync(resolved, { recursive: true })
+    return resolved
+  })
 
   ipcMain.handle(
     'fs:rename',
@@ -473,7 +478,8 @@ app.whenReady().then(() => {
         let debounceTimer: ReturnType<typeof setTimeout> | null = null
         fsWatcher = fs.watch(activeProject, { recursive: true }, (_eventType, filename) => {
           if (!filename || !mainWindow) return
-          if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\')) return
+          if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
+            return
           pendingDirs.add(path.dirname(path.join(activeProject, filename)))
           if (debounceTimer) clearTimeout(debounceTimer)
           debounceTimer = setTimeout(() => {

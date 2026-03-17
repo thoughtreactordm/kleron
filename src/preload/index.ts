@@ -28,8 +28,7 @@ const api = {
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
   fsDeleteFile: (filePath: string) =>
     ipcRenderer.invoke('fs:deleteFile', filePath) as Promise<void>,
-  fsDeleteDir: (dirPath: string) =>
-    ipcRenderer.invoke('fs:deleteDir', dirPath) as Promise<void>,
+  fsDeleteDir: (dirPath: string) => ipcRenderer.invoke('fs:deleteDir', dirPath) as Promise<void>,
   fsCreateFile: (dirPath: string, name: string) =>
     ipcRenderer.invoke('fs:createFile', { dirPath, name }) as Promise<string>,
   fsCreateDir: (dirPath: string, name: string) =>
@@ -61,7 +60,8 @@ const api = {
     }
   },
   onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { id: string; exitCode: number }): void => callback(payload)
+    const handler = (_: unknown, payload: { id: string; exitCode: number }): void =>
+      callback(payload)
     ipcRenderer.on('terminal:exit', handler)
     return () => {
       ipcRenderer.removeListener('terminal:exit', handler)
@@ -106,9 +106,7 @@ const api = {
     ipcRenderer.invoke('git:checkoutBranch', { name }) as Promise<void>,
   gitUnpushedCount: () => ipcRenderer.invoke('git:unpushedCount') as Promise<number>,
   gitFileStatuses: () =>
-    ipcRenderer.invoke('git:fileStatuses') as Promise<
-      { filepath: string; status: string }[]
-    >,
+    ipcRenderer.invoke('git:fileStatuses') as Promise<{ filepath: string; status: string }[]>,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
       staged: string[]
@@ -155,9 +153,7 @@ const api = {
     ipcRenderer.invoke('settings:set', key, value) as Promise<void>,
   settingsReset: (key: string) => ipcRenderer.invoke('settings:reset', key) as Promise<void>,
   settingsOpenFile: () => ipcRenderer.invoke('settings:openFile') as Promise<void>,
-  onSettingsChanged: (
-    callback: (settings: Record<string, unknown>) => void
-  ): (() => void) => {
+  onSettingsChanged: (callback: (settings: Record<string, unknown>) => void): (() => void) => {
     const handler = (_: unknown, settings: Record<string, unknown>): void => callback(settings)
     ipcRenderer.on('settings:changed', handler)
     return () => {
@@ -173,8 +169,8 @@ const api = {
   },
 
   // Appearance IPC (WS-B-1)
-  setTitleBarOverlay: (color: string) =>
-    ipcRenderer.invoke('window:setTitleBarOverlay', color) as Promise<void>
+  setTitleBarOverlay: (color: string, symbolColor?: string) =>
+    ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

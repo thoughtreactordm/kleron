@@ -54,7 +54,11 @@ onMounted(() => {
     cursorBlink: settingsStore.get('terminal.cursorBlink'),
     fontSize: settingsStore.get('terminal.fontSize'),
     fontFamily: settingsStore.get('terminal.fontFamily'),
-    theme: buildXtermTheme(settingsStore.get('appearance.terminalAnsiPalette'))
+    theme: buildXtermTheme(
+      settingsStore.get('appearance.terminalAnsiPalette'),
+      settingsStore.get('appearance.neutralColor'),
+      settingsStore.get('appearance.primaryColor')
+    )
   })
 
   fitAddon = new FitAddon()
