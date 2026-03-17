@@ -195,6 +195,12 @@ app.whenReady().then(() => {
     if (mainWindow) mainWindow.setTitle(title)
   })
 
+  ipcMain.handle('window:setTitleBarOverlay', (_event, color: string) => {
+    if (mainWindow && process.platform !== 'darwin') {
+      mainWindow.setTitleBarOverlay({ color })
+    }
+  })
+
   registerStoreHandlers()
   registerGitHandlers()
 
