@@ -46,28 +46,203 @@
           >
             <USwitch v-model="skipDeleteConfirm" />
           </UFormField>
+
+          <UFormField
+            label="Confirm before checkout"
+            description="Show a warning before switching branches when the working directory has uncommitted changes."
+          >
+            <USwitch v-model="confirmBeforeCheckout" />
+          </UFormField>
         </div>
 
         <!-- Editor section -->
-        <div v-else-if="activeSection === 'editor'" class="space-y-6">
-          <UFormField label="Font Family" description="Font stack used in the code editor.">
-            <UInput v-model="fontFamily" class="w-full font-mono" />
-          </UFormField>
+        <div v-else-if="activeSection === 'editor'" class="space-y-8">
+          <!-- Font -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
+            <div class="space-y-4">
+              <UFormField label="Font Family" description="Font stack used in the code editor.">
+                <UInput v-model="fontFamily" class="w-full font-mono" />
+              </UFormField>
 
-          <UFormField label="Font Size" description="Editor font size in pixels (8–32).">
-            <UInput
-              v-model.number="fontSize"
-              type="number"
-              :min="8"
-              :max="32"
-              :step="1"
-              class="w-24"
-            />
-          </UFormField>
+              <UFormField label="Font Size" description="Editor font size in pixels (8–32).">
+                <UInput
+                  v-model.number="fontSize"
+                  type="number"
+                  :min="8"
+                  :max="32"
+                  :step="1"
+                  class="w-24"
+                />
+              </UFormField>
 
-          <UFormField label="Color Theme" description="Monaco editor color theme.">
-            <USelect v-model="theme" :items="MONACO_THEMES" value-key="value" class="w-48" />
-          </UFormField>
+              <UFormField label="Color Theme" description="Monaco editor color theme.">
+                <USelect v-model="theme" :items="MONACO_THEMES" value-key="value" class="w-48" />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Display -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Display</p>
+            <div class="space-y-4">
+              <UFormField label="Minimap" description="Show the code minimap on the right side.">
+                <USwitch v-model="minimap" />
+              </UFormField>
+
+              <UFormField label="Word Wrap" description="How long lines wrap in the editor.">
+                <USelect
+                  v-model="wordWrap"
+                  :items="WORD_WRAP_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField label="Line Numbers" description="Line number display mode.">
+                <USelect
+                  v-model="lineNumbers"
+                  :items="LINE_NUMBERS_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Render Whitespace"
+                description="When to render whitespace characters."
+              >
+                <USelect
+                  v-model="renderWhitespace"
+                  :items="RENDER_WHITESPACE_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField label="Smooth Scrolling" description="Animate scrolling in the editor.">
+                <USwitch v-model="smoothScrolling" />
+              </UFormField>
+
+              <UFormField
+                label="Sticky Scroll"
+                description="Show sticky class/function scope headers while scrolling."
+              >
+                <USwitch v-model="stickyScroll" />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Cursor -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
+            <div class="space-y-4">
+              <UFormField label="Cursor Blinking" description="Cursor animation style.">
+                <USelect
+                  v-model="cursorBlinking"
+                  :items="CURSOR_BLINKING_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField label="Cursor Style" description="Cursor shape.">
+                <USelect
+                  v-model="cursorStyle"
+                  :items="CURSOR_STYLE_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Behavior -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
+            <div class="space-y-4">
+              <UFormField label="Tab Size" description="Number of spaces per tab stop (1–8).">
+                <UInput
+                  v-model.number="tabSize"
+                  type="number"
+                  :min="1"
+                  :max="8"
+                  :step="1"
+                  class="w-24"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Insert Spaces"
+                description="Insert spaces instead of a tab character when pressing Tab."
+              >
+                <USwitch v-model="insertSpaces" />
+              </UFormField>
+
+              <UFormField
+                label="Bracket Pair Colorization"
+                description="Colorize matching bracket pairs."
+              >
+                <USwitch v-model="bracketPairColorization" />
+              </UFormField>
+
+              <UFormField label="Indentation Guides" description="Show indentation guide lines.">
+                <USwitch v-model="guidesIndentation" />
+              </UFormField>
+
+              <UFormField label="Bracket Pair Guides" description="Show bracket pair guide lines.">
+                <USwitch v-model="guidesBracketPairs" />
+              </UFormField>
+
+              <UFormField label="Code Folding" description="Enable code folding in the gutter.">
+                <USwitch v-model="folding" />
+              </UFormField>
+
+              <UFormField
+                label="Linked Editing"
+                description="Edit matching HTML/XML tags simultaneously."
+              >
+                <USwitch v-model="linkedEditing" />
+              </UFormField>
+            </div>
+          </div>
+
+          <!-- Auto-save -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Auto-save</p>
+            <div class="space-y-4">
+              <UFormField
+                label="Format on Save"
+                description="Auto-format the file on save (requires a language formatter)."
+              >
+                <USwitch v-model="formatOnSave" />
+              </UFormField>
+
+              <UFormField label="Auto Save" description="When to automatically save dirty files.">
+                <USelect
+                  v-model="autoSave"
+                  :items="AUTO_SAVE_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+
+              <UFormField
+                v-if="autoSave === 'afterDelay'"
+                label="Auto Save Delay"
+                description="Delay in milliseconds before auto-save triggers (100–60000)."
+              >
+                <UInput
+                  v-model.number="autoSaveDelay"
+                  type="number"
+                  :min="100"
+                  :max="60000"
+                  :step="100"
+                  class="w-32"
+                />
+              </UFormField>
+            </div>
+          </div>
         </div>
 
         <!-- Appearance section -->
@@ -201,7 +376,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
-import type { TailwindColor, TailwindNeutral } from '@shared/settings/schema'
+import type { TailwindColor, TailwindNeutral, SettingsSchema } from '@shared/settings/schema'
 
 const router = useRouter()
 
@@ -256,18 +431,64 @@ const UI_SCALE_ITEMS = [
   { label: '120%', value: 1.2 }
 ]
 
+const WORD_WRAP_ITEMS = [
+  { label: 'Off', value: 'off' },
+  { label: 'On', value: 'on' },
+  { label: 'Bounded', value: 'bounded' }
+]
+
+const LINE_NUMBERS_ITEMS = [
+  { label: 'On', value: 'on' },
+  { label: 'Off', value: 'off' },
+  { label: 'Relative', value: 'relative' }
+]
+
+const RENDER_WHITESPACE_ITEMS = [
+  { label: 'None', value: 'none' },
+  { label: 'Boundary', value: 'boundary' },
+  { label: 'All', value: 'all' }
+]
+
+const CURSOR_BLINKING_ITEMS = [
+  { label: 'Blink', value: 'blink' },
+  { label: 'Smooth', value: 'smooth' },
+  { label: 'Phase', value: 'phase' },
+  { label: 'Expand', value: 'expand' },
+  { label: 'Solid', value: 'solid' }
+]
+
+const CURSOR_STYLE_ITEMS = [
+  { label: 'Line', value: 'line' },
+  { label: 'Block', value: 'block' },
+  { label: 'Underline', value: 'underline' }
+]
+
+const AUTO_SAVE_ITEMS = [
+  { label: 'Off', value: 'off' },
+  { label: 'After Delay', value: 'afterDelay' },
+  { label: 'On Focus Change', value: 'onFocusChange' }
+]
+
 const settingsStore = useSettingsStore()
 
+// ── Startup ──────────────────────────────────────────────────────────────────
 const reopenLastProject = computed({
   get: () => settingsStore.get('startup.reopenLastProject'),
   set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
 })
 
+// ── General ──────────────────────────────────────────────────────────────────
 const skipDeleteConfirm = computed({
   get: () => settingsStore.get('general.skipDeleteConfirm'),
   set: (v: boolean) => settingsStore.set('general.skipDeleteConfirm', v)
 })
 
+const confirmBeforeCheckout = computed({
+  get: () => settingsStore.get('general.confirmBeforeCheckout'),
+  set: (v: boolean) => settingsStore.set('general.confirmBeforeCheckout', v)
+})
+
+// ── Editor — Font ─────────────────────────────────────────────────────────────
 const fontFamily = computed({
   get: () => settingsStore.get('editor.fontFamily'),
   set: (v: string) => settingsStore.set('editor.fontFamily', v)
@@ -283,6 +504,105 @@ const theme = computed({
   set: (v: string) => settingsStore.set('editor.theme', v)
 })
 
+// ── Editor — Display ──────────────────────────────────────────────────────────
+const minimap = computed({
+  get: () => settingsStore.get('editor.minimap'),
+  set: (v: boolean) => settingsStore.set('editor.minimap', v)
+})
+
+const wordWrap = computed({
+  get: () => settingsStore.get('editor.wordWrap'),
+  set: (v: string) => settingsStore.set('editor.wordWrap', v as SettingsSchema['editor.wordWrap'])
+})
+
+const lineNumbers = computed({
+  get: () => settingsStore.get('editor.lineNumbers'),
+  set: (v: string) =>
+    settingsStore.set('editor.lineNumbers', v as SettingsSchema['editor.lineNumbers'])
+})
+
+const renderWhitespace = computed({
+  get: () => settingsStore.get('editor.renderWhitespace'),
+  set: (v: string) =>
+    settingsStore.set('editor.renderWhitespace', v as SettingsSchema['editor.renderWhitespace'])
+})
+
+const smoothScrolling = computed({
+  get: () => settingsStore.get('editor.smoothScrolling'),
+  set: (v: boolean) => settingsStore.set('editor.smoothScrolling', v)
+})
+
+const stickyScroll = computed({
+  get: () => settingsStore.get('editor.stickyScroll'),
+  set: (v: boolean) => settingsStore.set('editor.stickyScroll', v)
+})
+
+// ── Editor — Cursor ───────────────────────────────────────────────────────────
+const cursorBlinking = computed({
+  get: () => settingsStore.get('editor.cursorBlinking'),
+  set: (v: string) =>
+    settingsStore.set('editor.cursorBlinking', v as SettingsSchema['editor.cursorBlinking'])
+})
+
+const cursorStyle = computed({
+  get: () => settingsStore.get('editor.cursorStyle'),
+  set: (v: string) =>
+    settingsStore.set('editor.cursorStyle', v as SettingsSchema['editor.cursorStyle'])
+})
+
+// ── Editor — Behavior ─────────────────────────────────────────────────────────
+const tabSize = computed({
+  get: () => settingsStore.get('editor.tabSize'),
+  set: (v: number) => settingsStore.set('editor.tabSize', v)
+})
+
+const insertSpaces = computed({
+  get: () => settingsStore.get('editor.insertSpaces'),
+  set: (v: boolean) => settingsStore.set('editor.insertSpaces', v)
+})
+
+const bracketPairColorization = computed({
+  get: () => settingsStore.get('editor.bracketPairColorization'),
+  set: (v: boolean) => settingsStore.set('editor.bracketPairColorization', v)
+})
+
+const guidesIndentation = computed({
+  get: () => settingsStore.get('editor.guides.indentation'),
+  set: (v: boolean) => settingsStore.set('editor.guides.indentation', v)
+})
+
+const guidesBracketPairs = computed({
+  get: () => settingsStore.get('editor.guides.bracketPairs'),
+  set: (v: boolean) => settingsStore.set('editor.guides.bracketPairs', v)
+})
+
+const folding = computed({
+  get: () => settingsStore.get('editor.folding'),
+  set: (v: boolean) => settingsStore.set('editor.folding', v)
+})
+
+const linkedEditing = computed({
+  get: () => settingsStore.get('editor.linkedEditing'),
+  set: (v: boolean) => settingsStore.set('editor.linkedEditing', v)
+})
+
+// ── Editor — Auto-save ────────────────────────────────────────────────────────
+const formatOnSave = computed({
+  get: () => settingsStore.get('editor.formatOnSave'),
+  set: (v: boolean) => settingsStore.set('editor.formatOnSave', v)
+})
+
+const autoSave = computed({
+  get: () => settingsStore.get('editor.autoSave'),
+  set: (v: string) => settingsStore.set('editor.autoSave', v as SettingsSchema['editor.autoSave'])
+})
+
+const autoSaveDelay = computed({
+  get: () => settingsStore.get('editor.autoSaveDelay'),
+  set: (v: number) => settingsStore.set('editor.autoSaveDelay', v)
+})
+
+// ── Appearance ────────────────────────────────────────────────────────────────
 const primaryColor = computed({
   get: () => settingsStore.get('appearance.primaryColor'),
   set: (v: TailwindColor) => settingsStore.set('appearance.primaryColor', v)
@@ -338,7 +658,7 @@ const sections = [
     id: 'editor',
     label: 'Editor',
     icon: 'i-lucide-code-2',
-    description: 'Monaco editor font, size, and color theme.'
+    description: 'Monaco editor display, cursor, and behavior settings.'
   },
   {
     id: 'appearance',
