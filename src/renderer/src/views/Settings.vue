@@ -10,7 +10,7 @@
           variant="ghost"
           color="neutral"
           title="Edit as JSON"
-          @click="window.api.settingsOpenFile()"
+          @click="openSettingsJson()"
         />
         <UButton
           icon="i-lucide-x"
@@ -854,6 +854,10 @@ const sections = [
     description: 'View and customize keyboard bindings.'
   }
 ]
+
+function openSettingsJson(): void {
+  window.api.settingsOpenFile()
+}
 
 const activeSection = ref('startup')
 const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
