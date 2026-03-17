@@ -173,7 +173,8 @@ onMounted(async () => {
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
   unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
-    codeStore.openFile(filePath, content, 'json')
+    console.log('[App] settings:openFile received', { filePath, contentLength: content?.length })
+    codeStore.openFile(filePath, content || '{}', 'json')
     router.push('/code')
   })
 })
