@@ -12,8 +12,12 @@
     </div>
 
     <!-- Action bar -->
-    <div class="shrink-0 flex items-center justify-between gap-3 border-t border-default bg-elevated px-4 py-2">
-      <span class="text-xs text-muted truncate font-mono" :title="tab.filepath">{{ tab.title }}</span>
+    <div
+      class="shrink-0 flex items-center justify-between gap-3 border-t border-default bg-elevated px-4 py-2"
+    >
+      <span class="text-xs text-muted truncate font-mono" :title="tab.filepath">{{
+        tab.title
+      }}</span>
       <div class="flex items-center gap-2 shrink-0">
         <UButton
           icon="i-lucide-check"
@@ -53,7 +57,9 @@ const reviewStore = useReviewStore()
 const appStore = useAppStore()
 const { refresh: refreshGitStatus } = useGitStatus()
 const settingsStore = useSettingsStore()
-const editorTheme = computed(() => settingsStore.get('editor.theme'))
+const editorTheme = computed(() =>
+  settingsStore.get('appearance.editorMatchUI') ? 'match-ui' : settingsStore.get('editor.theme')
+)
 const staging = ref(false)
 
 const diffOptions = {
@@ -66,9 +72,7 @@ async function approve(): Promise<void> {
   staging.value = true
   try {
     const projectPath = appStore.currentProject?.path.replace(/\\/g, '/') ?? ''
-    const relativePath = props.tab.filepath
-      .replace(/\\/g, '/')
-      .replace(projectPath + '/', '')
+    const relativePath = props.tab.filepath.replace(/\\/g, '/').replace(projectPath + '/', '')
     await window.api.gitStage(relativePath)
     reviewStore.closeTab(props.tab.id)
     await refreshGitStatus()

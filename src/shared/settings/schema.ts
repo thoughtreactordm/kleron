@@ -115,6 +115,8 @@ export interface SettingsSchema {
   // Appearance
   /** Primary accent color (buttons, active states, links) */
   'appearance.primaryColor': TailwindColor
+  /** Secondary accent color (alternative actions, badges) */
+  'appearance.secondaryColor': TailwindColor
   /** Neutral base color (backgrounds, text, borders) */
   'appearance.neutralColor': TailwindNeutral
   /** Auto-derive Monaco editor colors from the UI palette */
@@ -194,6 +196,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Appearance
   'appearance.primaryColor': 'amber',
+  'appearance.secondaryColor': 'sky',
   'appearance.neutralColor': 'stone',
   'appearance.editorMatchUI': false,
   'appearance.terminalAnsiPalette': 'default',
@@ -499,6 +502,32 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'amber',
     description: 'Primary accent color (buttons, active states, links)',
+    group: 'appearance',
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose'
+    ]
+  },
+  {
+    key: 'appearance.secondaryColor',
+    valueType: 'string',
+    default: 'sky',
+    description: 'Secondary accent color (alternative actions, badges)',
     group: 'appearance',
     enum: [
       'red',

@@ -25,7 +25,9 @@ const props = defineProps<{
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 
-const theme = computed(() => settingsStore.get('editor.theme'))
+const theme = computed(() =>
+  settingsStore.get('appearance.editorMatchUI') ? 'match-ui' : settingsStore.get('editor.theme')
+)
 
 const monacoOptions = computed(() => ({
   automaticLayout: true,
