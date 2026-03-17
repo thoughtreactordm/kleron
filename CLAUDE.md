@@ -35,6 +35,12 @@ src/
 - Keep components focused and composable. Prefer small, single-responsibility components.
 - Do not over-engineer. Only build what the current phase requires.
 
+### Settings & Theming (established Phase 2.75)
+- **Settings consumer**: Use `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted
+- **Settings source of truth**: `src/shared/settings/schema.ts` — all new settings keys must be added here first
+- **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
+- **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
+
 ## App Layout
 
 - **Top Header**: Logo | File/Edit/View/Go menus | Centered view tabs (SPEC / CHAT / CODE) | Right: Terminal toggle + tabs
@@ -48,7 +54,7 @@ src/
 - **Phase 1**: Spec writing, chat agent, project open/close, terminals, single-agent SPEC→CODE flow *(complete)*
 - **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(complete)*
 - **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements *(complete)*
-- **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, keyboard shortcuts, Tailwind/Nuxt UI theme color customization
+- **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, runtime Nuxt UI theming; WS-A (settings infrastructure) and WS-B (appearance/theme system) complete; WS-C–F (settings panels, shortcuts, JSON editing) deferred
 - **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
 
 ## Active Task Context
