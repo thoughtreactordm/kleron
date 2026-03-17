@@ -199,7 +199,10 @@ app.whenReady().then(() => {
   registerGitHandlers()
 
   // Initialize SettingsService before window creation
-  settingsService.migrateFromStore((key) => store.get(key))
+  settingsService.migrateFromStore(
+    (key) => store.get(key as never),
+    (key) => store.delete(key as never)
+  )
   settingsService.load()
   settingsService.watchFile()
   registerSettingsHandlers(() => mainWindow)
