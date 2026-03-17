@@ -160,8 +160,9 @@ const api = {
       ipcRenderer.removeListener('settings:changed', handler)
     }
   },
-  onSettingsOpenFile: (callback: (filePath: string) => void): (() => void) => {
-    const handler = (_: unknown, filePath: string): void => callback(filePath)
+  onSettingsOpenFile: (callback: (filePath: string, content: string) => void): (() => void) => {
+    const handler = (_: unknown, filePath: string, content: string): void =>
+      callback(filePath, content)
     ipcRenderer.on('settings:openFile', handler)
     return () => {
       ipcRenderer.removeListener('settings:openFile', handler)

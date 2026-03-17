@@ -1,4 +1,5 @@
 import { ipcMain, BrowserWindow } from 'electron'
+import fs from 'fs'
 import { settingsService } from '../services/SettingsService'
 import type { SettingsSchema } from '@shared/settings'
 
@@ -36,7 +37,8 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   settingsService.on('openFile', (filePath: string) => {
     const win = getWindow()
     if (win && !win.isDestroyed()) {
-      win.webContents.send('settings:openFile', filePath)
+      const content = fs.existsSync(filePath) ? fs.readFileSync(filePath, 'utf-8') : '{}'
+      win.webContents.send('settings:openFile', filePath, content)
     }
   })
 

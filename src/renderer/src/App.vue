@@ -172,8 +172,7 @@ onMounted(async () => {
     store.openProject({ path, name }).then(() => router.push('/'))
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
-  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile(async (filePath: string) => {
-    const content = await window.api.fsReadFile(filePath)
+  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
     codeStore.openFile(filePath, content, 'json')
     router.push('/code')
   })
