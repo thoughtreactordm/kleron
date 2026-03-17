@@ -64,6 +64,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { applyMonacoTheme } from '@renderer/monaco'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -163,6 +164,7 @@ onMounted(async () => {
   initStdoutParser()
   await settingsStore.hydrate()
   initSettingsListener()
+  useThemeSync()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/'))

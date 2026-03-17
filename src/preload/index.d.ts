@@ -74,6 +74,8 @@ declare global {
       settingsOpenFile: () => Promise<void>
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string) => void) => () => void
+      // Appearance IPC (WS-B-1)
+      setTitleBarOverlay: (color: string) => Promise<void>
     }
   }
 }

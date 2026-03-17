@@ -170,7 +170,11 @@ const api = {
     return () => {
       ipcRenderer.removeListener('settings:openFile', handler)
     }
-  }
+  },
+
+  // Appearance IPC (WS-B-1)
+  setTitleBarOverlay: (color: string) =>
+    ipcRenderer.invoke('window:setTitleBarOverlay', color) as Promise<void>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
