@@ -59,9 +59,23 @@ src/
 
 ## Active Task Context
 
-- **Phase**: Phase 2.75 — Settings Audit and Improvement
-- **Orchestration doc**: https://www.notion.so/325735a359b2813b81b1fb8b67a236ea
-- **Kanban**: https://www.notion.so/dc1465c9da0244a7b92f2c38ae347dc3
+- **Phase**: Phase 3 — Interagent Communication & Automation
+- **Orchestration doc**: https://www.notion.so/327735a359b281c1b842fff41070a162
+- **Kanban**: https://www.notion.so/b4ed0d06ddae4bcd9160e6f19337fdf2
+- **Pre-production brainstorm**: `docs/ideas/phase-3-pre-production.md`
+
+### Phase 3 Structure
+
+Phase 3 uses a **three-tier** Notion structure: Orchestration Doc → Workstream Specs → Kanban Cards. Each kanban card references its parent workstream spec for architectural context. The orchestration doc contains cross-cutting decisions that apply to all workstreams.
+
+**Workstreams** (in dependency order):
+- **WS-A**: Stream Parser & Timeline Upgrade (Layer 0) — no deps
+- **WS-B**: Git Worktree Service (Infra) — no deps
+- **WS-C**: Orchestration Protocol (Layer 1) — depends on WS-A
+- **WS-D**: Agent Registry & Spawn Overhaul (Infra) — depends on WS-B
+- **WS-E**: App MCP Server (Layer 2) — depends on WS-C, WS-D
+- **WS-F**: SDK Orchestrator & Chat (Layer 3) — depends on WS-A, WS-E
+- **WS-G**: Cost Tracking & Guardrails (Cross-cutting) — depends on WS-A, WS-D
 
 ## Workflow
 
