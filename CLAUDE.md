@@ -64,6 +64,20 @@ src/
 - **Orchestration doc**: https://www.notion.so/327735a359b2819aa375ffc45b2e770d
 - **Kanban**: https://www.notion.so/2a7f15705c414d2a8b04219f9b83c7e2
 
+### Phase 3 Structure
+
+Phase 3 uses a **three-tier** Notion structure: Orchestration Doc → Workstream Specs → Kanban Cards. Each kanban card references its parent workstream spec for architectural context. The orchestration doc contains cross-cutting decisions that apply to all workstreams.
+
+**Workstreams** (in dependency order):
+- **WS-A**: Stream Parser & Timeline Upgrade (Layer 0) — no deps
+- **WS-B**: Git Worktree Service (Infra) — no deps
+- **WS-C**: Orchestration Protocol (Layer 1) — depends on WS-A
+- **WS-D**: Agent Registry & Spawn Overhaul (Infra) — depends on WS-B
+- **WS-E**: App MCP Server (Layer 2) — depends on WS-C, WS-D
+- **WS-F**: SDK Orchestrator & Chat (Layer 3) — depends on WS-A, WS-E
+- **WS-G**: Cost Tracking & Guardrails (Cross-cutting) — depends on WS-A, WS-D
+
+
 ## Workflow
 
 Task work follows the **Global Task Protocol** defined in `~/.claude/CLAUDE.md`:

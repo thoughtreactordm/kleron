@@ -6,7 +6,7 @@ AllUrBase today launches agents (Claude Code, Cursor Composer) as **isolated one
 
 - Receives its prompt via stdin pipe or inline CLI flag
 - Runs in its own terminal tab with no awareness of other agents
-- Communicates back to the app only through terminal output capture and git diffss
+- Communicates back to the app only through terminal output capture and git diffs
 - Has no mechanism to signal, delegate to, or receive instructions from another agent
 
 The review bridge is the closest thing to a "handoff" — when an agent exits, the app diffs git changes and opens review tabs. But this is a post-mortem inspection, not a live coordination protocol.
@@ -802,17 +802,17 @@ The shift to direct API usage changes the cost model fundamentally. Subscription
 
 **Recommendation**: Start with the hybrid approach. The SDK orchestrator (Layer 3) should default to Sonnet for most decisions, with an "escalate to Opus" option for complex planning. Build a cost dashboard early so you can see actual spend and adjust.
 
-> **Follow-up question**: Would you want per-workstream budget caps? e.g., "This workstream can spend at most $5 before pausing for approval." This would be a natural extension of the billing max idea. **-- Yes, this is a good idea**
+**Per-workstream budget caps**: Confirmed. Each workstream gets a configurable dollar cap. When spend hits the threshold, the workstream pauses and notifies the human. This lives in the orchestration plan (`plan.json`) and is enforced by the cost tracker in real-time. Default: $10, adjustable per workstream at kickoff or mid-flight.
 
 ### 2. Concurrency Model
 
-**Decision**: Hard cap of 4 simultaneous agents. Configurable in settings.
+**Decision**: Global cap of 4 simultaneous agents (default), adjustable up to 12 via a slider in settings.
 
 This is a smart constraint — both for cognitive load and for practical reasons:
 
-- **Resource limits**: Each PTY + agent process consumes ~100–200MB RAM. 4 agents = ~0.5–1GB overhead on top of Electron (~300MB base). Comfortable for a modern dev machine.
-- **API rate limits**: Anthropic's API has per-organization rate limits. 4 concurrent Opus requests is well within standard tier limits. Claude Code subscription has its own concurrency rules.
-- **Git contention**: More than 4 agents touching the same repo creates significant merge conflict risk (see Git Strategy below).
+- **Resource limits**: Each PTY + agent process consumes ~100–200MB RAM. At the default of 4: ~0.5–1GB overhead on top of Electron (~300MB base). At the max of 12: ~1.5–2.5GB — still manageable on a 16GB+ machine but worth surfacing in a resource monitor. The settings slider should show estimated RAM impact.
+- **API rate limits**: Anthropic's API has per-organization rate limits. 4 concurrent Opus requests is well within standard tier limits. At 12 concurrent, rate limiting becomes a real concern — the orchestrator should queue agent spawns if the API returns 429s rather than failing outright. Claude Code subscription has its own concurrency rules.
+- **Git contention**: With worktrees (see #6), even 12 agents can work in parallel without file conflicts. The merge step becomes the bottleneck — the orchestrator should serialize merges to avoid conflicts cascading.
 
 **Smart fallback design**:
 
@@ -831,7 +831,7 @@ The model fallback should be configurable per workstream:
 - **Conservative**: Pause and ask human
 - **Budget cap**: Hard dollar limit, halt at threshold regardless
 
-> **Follow-up question**: Should the 4-agent limit be global or per-workstream? You might want 2 agents on workstream A and 2 on workstream B, or all 4 on a single urgent workstream. **-- Global, with an override to increase from 4 to 12 (using a slider in settings)**
+The global cap applies across all workstreams. If two workstreams are running, they share the pool. The orchestrator handles allocation — it can prioritize a time-sensitive workstream by giving it more of the pool. The slider in settings (`orchestration.maxConcurrentAgents`) should have clear labels: 4 (conservative), 8 (moderate), 12 (maximum). Values above 8 should show a warning about increased RAM and API rate pressure.
 
 ### 3. Failure Recovery
 
@@ -909,8 +909,7 @@ This structured handoff is what gets passed to the next agent — not the 50K to
 Here are the concrete guardrails for preventing runaway automation:
 
 **Tier 1 — Hard limits (non-overridable)**
-
-- **Max concurrent agents**: 4 (from decision #2)
+- **Max concurrent agents**: 4–12 range, configurable via slider (from decision #2)
 - **Max agent spawn depth**: 2 levels (orchestrator → specialist, specialist cannot spawn further agents). Prevents recursive agent spawning loops.
 - **Max total cost per workstream**: Configurable dollar cap (default: $10). Workstream pauses at threshold.
 - **Max single agent runtime**: Configurable timeout (default: 30 minutes). Agent is killed if exceeded.
@@ -982,9 +981,7 @@ main ─────────────────────────
 
 - Worktrees share the `.git` directory, so `git stash` and some operations can collide — agents should be instructed to commit, not stash
 - File watchers need to be scoped per worktree, not global
-- The File Explorer should show the main worktree, not agent worktrees (unless inspecting)
-
-> **Follow-up question**: Should the human be able to "peek" into an agent's worktree from the File Explorer while it's running? Useful for monitoring, but adds UI complexity. **-- No, this isn't necessary. Human only needs to interface with files ready for review**
+- The File Explorer always shows the main worktree. Agent worktrees are invisible to the user — they only surface through the review bridge when diffs are ready. No "peek" capability needed; this keeps the UI focused and avoids half-finished code creating confusion.
 
 ### 7. Review Granularity
 
@@ -1045,14 +1042,19 @@ Building on the "senior architect harness" concept — how do we actually implem
 - Pros: Most efficient, tightest app integration, model flexibility
 - Cons: Must implement tool use manually (or use Agent SDK's tool framework)
 
-**Option C: Hybrid — SDK chat with CLI delegation**
+**Option C: Hybrid — SDK chat with CLI delegation** (recommended)
 
 - Chat conversation runs on SDK (cheap, fast, persistent)
 - When the chat agent decides to execute, it spawns Claude Code / Cursor via PTY
 - Best of both worlds: lightweight conversation + heavy-duty execution
 - This is essentially the "SDK for thinking, CLI for doing" pattern from Approach 6
 
-> **Question for you**: Does the Chat view need to support multiple simultaneous conversations? Or is it one chat session per project, accumulating context over the workstream? **-- Chat view should be a working session, much like Claude code, with the ability to change models and clear/compact context at whim (or when needed)**
+**Decision**: Chat is a single working session per project — not multi-conversation, but a persistent session akin to Claude Code's terminal experience. Key capabilities:
+
+- **Model switching mid-session**: A dropdown or command to switch between Haiku/Sonnet/Opus without clearing context. Use Haiku for quick questions, escalate to Opus for complex architectural reasoning.
+- **Context management**: Manual clear (`/clear`) and compact (`/compact`) commands. Compact uses Haiku to summarize the conversation into a condensed context, preserving key decisions while freeing token headroom. The app should also auto-compact when context approaches the model's window limit, with a notification: "Context compacted — N tokens freed."
+- **Session persistence**: The working session state (messages, model, context) should survive app restarts. Store serialized conversation in `.allurbase/chat-session.json` or similar. This means you can close AllUrBase, reopen, and pick up where you left off.
+- **Orchestration integration**: The chat session IS the orchestrator interface. When you tell the chat to "implement these 3 tasks from the Kanban," it plans via SDK, then spawns CLI agents. The chat shows the plan, progress updates, and surfaces review requests inline.
 
 ### 9. Cursor CLI Longevity Risk (new)
 
@@ -1064,7 +1066,14 @@ The `agent` CLI (Cursor Composer) is a dependency worth flagging. Cursor is a VC
 
 **Mitigation**: Design the agent registry and spawn system to be agent-agnostic from day one. The `AgentConfig` interface already supports this — but the orchestration layer should never have Cursor-specific logic baked in. If Cursor disappears, swapping in another agent (Windsurf, Aider, Copilot CLI, a custom Agent SDK agent) should be a config change, not a code change.
 
-> **Question for you**: Are there other CLI agents you're evaluating or interested in beyond Claude Code and Cursor? Knowing this helps prioritize which agent adapters to build. **-- The only agent on my radar right now would probably be GPT-5.4, but I'm not particularly keen on giving money to Scam Altman**
+**Agent landscape**: Claude Code is the primary agent for the foreseeable future. Cursor is secondary and at risk of deprecation or lock-in. GPT-5.4 is on the radar but low priority — OpenAI's CLI tooling and pricing would need to be competitive to justify integration. The pragmatic path:
+
+1. **Claude Code**: First-class, deeply integrated (stream-json parsing, sub-agents, MCP)
+2. **Custom Agent SDK agents**: Second priority — building lightweight specialist agents using Anthropic's Agent SDK gives us full control without CLI dependency. These could replace Cursor for focused tasks.
+3. **Generic CLI adapter**: A thin adapter that works with any CLI agent that accepts a prompt and produces output. Cursor, Aider, Copilot CLI, or future tools plug in here. No deep integration, just spawn-and-monitor.
+4. **OpenAI / other providers**: Only if their CLI agent story matures and pricing is competitive. The SDK orchestrator (Layer 3) could use OpenAI's API as an alternative model provider without needing a separate CLI agent.
+
+This means the agent registry in settings should support three tiers: **native** (Claude Code with full parsing), **SDK** (custom agents built with Agent SDK), and **generic** (any CLI tool with basic spawn/monitor).
 
 ---
 
