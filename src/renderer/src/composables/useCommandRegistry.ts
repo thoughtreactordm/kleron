@@ -1,4 +1,4 @@
-import { ref, readonly } from 'vue'
+import { ref, type Ref } from 'vue'
 import { COMMAND_SEED, type Command } from '@shared/commands'
 import { useShortcuts } from './useShortcuts'
 
@@ -15,7 +15,11 @@ import { useShortcuts } from './useShortcuts'
  * registerAction('file:open', () => openProject())
  * ```
  */
-export function useCommandRegistry() {
+export function useCommandRegistry(): {
+  commands: Ref<Command[]>
+  registerAction: (id: string, action: () => void) => void
+  refreshShortcuts: () => void
+} {
   const { resolve } = useShortcuts()
 
   const commands = ref<Command[]>(
@@ -28,7 +32,7 @@ export function useCommandRegistry() {
 
   // Merge resolved shortcuts into the command list. Called once on init and
   // can be called again after settings change to refresh bindings.
-  function refreshShortcuts() {
+  function refreshShortcuts(): void {
     for (const cmd of commands.value) {
       // Only known ShortcutAction IDs will resolve; others return empty string.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -43,7 +47,7 @@ export function useCommandRegistry() {
    * Wire a live action handler for the given command id.
    * Safe to call multiple times — later calls overwrite earlier ones.
    */
-  function registerAction(id: string, action: () => void) {
+  function registerAction(id: string, action: () => void): void {
     const cmd = commands.value.find((c) => c.id === id)
     if (cmd) {
       cmd.action = action
@@ -51,7 +55,7 @@ export function useCommandRegistry() {
   }
 
   return {
-    commands: readonly(commands),
+    commands,
     registerAction,
     refreshShortcuts
   }
