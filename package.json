@@ -1,6 +1,6 @@
 {
   "name": "allurbase",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "An Electron application with Vue and TypeScript",
   "main": "./out/main/index.js",
   "author": "example.com",
@@ -15,10 +15,11 @@
     "dev": "electron-vite dev",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",
+    "generate-icons": "node scripts/generate-icons.mjs",
     "build:unpack": "npm run build && electron-builder --dir",
-    "build:win": "npm run build && electron-builder --win",
+    "build:win": "npm run generate-icons && npm run build && electron-builder --win",
     "build:mac": "npm run build && electron-builder --mac",
-    "build:linux": "npm run build && electron-builder --linux"
+    "build:linux": "npm run generate-icons && npm run build && electron-builder --linux"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",
@@ -52,6 +53,7 @@
     "monaco-editor": "^0.55.1",
     "path-browserify": "^1.0.1",
     "pinia": "^3.0.4",
+    "png-to-ico": "^3.0.1",
     "prettier": "^3.7.4",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.9.3",

@@ -36,7 +36,9 @@
       "Bash(npm run:*)",
       "Bash(ls:*)",
       "Bash(find:*)",
-      "Bash(grep:*)"
+      "Bash(grep:*)",
+      "Bash(mkdir -p \"C:/Users/Michael/Projects/allurbase/scripts\")",
+      "Bash(mkdir -p \"C:/Users/Michael/Projects/allurbase/build\")"
     ]
   },
   "enableAllProjectMcpServers": true,

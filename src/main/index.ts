@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow, ipcMain, dialog, Menu } from 'electron'
+import { app, shell, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage } from 'electron'
 import { menuSchema } from '@shared/menuSchema'
 import fs from 'fs'
 import path from 'path'
@@ -14,6 +14,7 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
 let currentProjectPath: string | null = null
 let fsWatcher: fs.FSWatcher | null = null
 
@@ -122,7 +123,7 @@ function createWindow(): void {
       }
     }),
     autoHideMenuBar: true,
-    ...(process.platform === 'linux' ? { icon } : {}),
+    ...(process.platform !== 'darwin' ? { icon } : {}),
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.js'),
       sandbox: false
@@ -130,6 +131,9 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => {
+    if (process.platform !== 'darwin') {
+      mainWindow?.setIcon(nativeImage.createFromPath(icon))
+    }
     mainWindow?.show()
   })
 
@@ -179,7 +183,7 @@ function createWindow(): void {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.electron')
+  electronApp.setAppUserModelId('com.allurbase.app')
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -500,6 +504,19 @@ app.whenReady().then(() => {
 
   setupApplicationMenu()
   createWindow()
+
+  if (process.platform !== 'darwin') {
+    tray = new Tray(icon)
+    tray.setToolTip('allUrBase')
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: 'Show', click: () => mainWindow?.show() },
+        { type: 'separator' },
+        { label: 'Quit', click: () => app.quit() }
+      ])
+    )
+    tray.on('double-click', () => mainWindow?.show())
+  }
 
   // If we auto-reopened, notify renderer once it has loaded
   if (currentProjectPath) {
