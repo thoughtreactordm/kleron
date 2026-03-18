@@ -73,15 +73,26 @@ onMounted(() => {
   registerTerminal(props.tabId, term)
   fit()
 
-  // Watch terminal settings and apply to xterm at runtime.
+  // Watch terminal settings and apply to xterm at runtime. Also re-registers
+  // the custom key handler so shiftEnterNewline changes take effect immediately.
   // watchEffect re-runs whenever any accessed settingsStore reactive dep changes.
   const localTerm = term
+  const localTabId = props.tabId
   settingsWatcherStop = watchEffect(() => {
     localTerm.options.fontFamily = settingsStore.get('terminal.fontFamily')
     localTerm.options.fontSize = settingsStore.get('terminal.fontSize')
     localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
     localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
     localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
+
+    const shiftEnter = settingsStore.get('terminal.shiftEnterNewline')
+    localTerm.attachCustomKeyEventHandler((event) => {
+      if (shiftEnter && event.type === 'keydown' && event.key === 'Enter' && event.shiftKey) {
+        window.api.terminalInput({ id: localTabId, data: '\x1b[13;2~' })
+        return false
+      }
+      return true
+    })
   })
 
   // copyOnSelect: copy selection to clipboard when enabled.

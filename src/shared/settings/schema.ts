@@ -111,6 +111,8 @@ export interface SettingsSchema {
   'terminal.copyOnSelect': boolean
   /** Paste from clipboard on right-click */
   'terminal.rightClickPaste': boolean
+  /** Send shift+enter as an escape sequence instead of plain enter */
+  'terminal.shiftEnterNewline': boolean
 
   // Appearance
   /** Primary accent color (buttons, active states, links) */
@@ -193,6 +195,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.scrollback': 5000,
   'terminal.copyOnSelect': false,
   'terminal.rightClickPaste': true,
+  'terminal.shiftEnterNewline': true,
 
   // Appearance
   'appearance.primaryColor': 'amber',
@@ -493,6 +496,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Paste from clipboard on right-click',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.shiftEnterNewline',
+    valueType: 'boolean',
+    default: true,
+    description: 'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
     group: 'terminal'
   },
 
