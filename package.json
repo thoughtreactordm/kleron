@@ -1,10 +1,10 @@
 {
-  "name": "allurbase",
-  "version": "0.1.1",
-  "description": "An Electron application with Vue and TypeScript",
+  "name": "allUrBase",
+  "version": "0.1.2",
+  "description": "Bespoke AI-centric spec-driven IDE-lite",
   "main": "./out/main/index.js",
-  "author": "example.com",
-  "homepage": "https://electron-vite.org",
+  "author": "Michael DeLally",
+  "homepage": "https://michaeldelally.com",
   "scripts": {
     "format": "prettier --write .",
     "lint": "eslint --cache .",
@@ -53,7 +53,6 @@
     "monaco-editor": "^0.55.1",
     "path-browserify": "^1.0.1",
     "pinia": "^3.0.4",
-    "png-to-ico": "^3.0.1",
     "prettier": "^3.7.4",
     "tailwindcss": "^4.2.1",
     "typescript": "^5.9.3",
