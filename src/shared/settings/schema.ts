@@ -148,6 +148,12 @@ export interface SettingsSchema {
   /** Automatically stage file changes on save */
   'git.autoStageOnSave': boolean
 
+  // Command Palette
+  /** Maximum number of results shown in the command palette */
+  'commandPalette.maxResults': number
+  /** Show command icons in the palette list */
+  'commandPalette.showIcons': boolean
+
   // Keyboard shortcuts (placeholder — WS-D will flesh out action IDs)
   /** User shortcut overrides keyed by action ID */
   shortcuts: Record<string, string>
@@ -216,6 +222,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'git.defaultPullMode': 'merge',
   'git.fetchOnOpen': true,
   'git.autoStageOnSave': false,
+
+  // Command Palette
+  'commandPalette.maxResults': 10,
+  'commandPalette.showIcons': true,
 
   // Shortcuts
   shortcuts: {}
@@ -653,6 +663,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Automatically stage file changes on save',
     group: 'git'
+  },
+
+  // ── Command Palette ──────────────────────────────────────────────────────
+  {
+    key: 'commandPalette.maxResults',
+    valueType: 'number',
+    default: 10,
+    description: 'Maximum number of results shown in the command palette',
+    group: 'general',
+    min: 5,
+    max: 50
+  },
+  {
+    key: 'commandPalette.showIcons',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show command icons in the palette list',
+    group: 'general'
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────

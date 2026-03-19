@@ -11,6 +11,8 @@ export type ShortcutAction =
   | 'project.openAlt'
   | 'settings.toggle'
   | 'versionControl.close'
+  | 'commandPalette.toggle'
+  | 'commandPalette.fileSearch'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -24,5 +26,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',
-  'versionControl.close': 'escape'
+  'versionControl.close': 'escape',
+  'commandPalette.toggle': 'ctrl_shift_p',
+  'commandPalette.fileSearch': 'ctrl_p'
 }

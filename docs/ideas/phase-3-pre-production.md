@@ -909,7 +909,6 @@ This structured handoff is what gets passed to the next agent — not the 50K to
 Here are the concrete guardrails for preventing runaway automation:
 
 **Tier 1 — Hard limits (non-overridable)**
-
 - **Max concurrent agents**: 4–12 range, configurable via slider (from decision #2)
 - **Max agent spawn depth**: 2 levels (orchestrator → specialist, specialist cannot spawn further agents). Prevents recursive agent spawning loops.
 - **Max total cost per workstream**: Configurable dollar cap (default: $10). Workstream pauses at threshold.

@@ -55,14 +55,14 @@ src/
 - **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(complete)*
 - **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements *(complete)*
 - **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, runtime Nuxt UI theming; WS-A (settings infrastructure) and WS-B (appearance/theme system) complete; WS-C–F (settings panels, shortcuts, JSON editing) deferred
+- **Phase 2.9**: QoL Polish Pass #2 — Command palette, Ollama integration, terminal splits, terminal UX polish, Insights Mode *(active)*
 - **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
 
 ## Active Task Context
 
-- **Phase**: Phase 3 — Interagent Communication & Automation
-- **Orchestration doc**: https://www.notion.so/327735a359b281c1b842fff41070a162
-- **Kanban**: https://www.notion.so/b4ed0d06ddae4bcd9160e6f19337fdf2
-- **Pre-production brainstorm**: `docs/ideas/phase-3-pre-production.md`
+- **Phase**: Phase 2.9 — QoL Polish Pass #2
+- **Orchestration doc**: https://www.notion.so/327735a359b2819aa375ffc45b2e770d
+- **Kanban**: https://www.notion.so/2a7f15705c414d2a8b04219f9b83c7e2
 
 ### Phase 3 Structure
 
@@ -76,6 +76,7 @@ Phase 3 uses a **three-tier** Notion structure: Orchestration Doc → Workstream
 - **WS-E**: App MCP Server (Layer 2) — depends on WS-C, WS-D
 - **WS-F**: SDK Orchestrator & Chat (Layer 3) — depends on WS-A, WS-E
 - **WS-G**: Cost Tracking & Guardrails (Cross-cutting) — depends on WS-A, WS-D
+
 
 ## Workflow
 
