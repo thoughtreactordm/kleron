@@ -12,7 +12,7 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 ### Command Palette (WS-A)
 
 - [x] **CMND-01**: Command registry infrastructure and `useCommandRegistry` composable *(Done — T29-1)*
-- [ ] **CMND-02**: `CommandPalette.vue` — modal overlay with file search (Ctrl+P) and command search (Ctrl+Shift+P) modes, `>` prefix switching, registered in `App.vue`
+- [x] **CMND-02**: `CommandPalette.vue` — modal overlay with file search (Ctrl+P) and command search (Ctrl+Shift+P) modes, `>` prefix switching, registered in `App.vue`
 
 ### Terminal Polish (WS-B)
 
