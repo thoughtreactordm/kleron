@@ -146,6 +146,8 @@ let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeSettingsOpenFile: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
+let unsubscribeFsChanged: (() => void) | null = null
+let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleCloseTab(): void {
   if (store.isTerminalPanelOpen && terminalIsActive.value) {
@@ -176,6 +178,15 @@ onMounted(async () => {
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
   unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
+  unsubscribeFsChanged = window.api.onFsChanged(() => {
+    // File edits don't touch .git/index so git:changed never fires for them.
+    // Debounce a git refresh here so isDirty updates after a save.
+    if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
+    fsGitRefreshTimer = setTimeout(() => {
+      fsGitRefreshTimer = null
+      gitStore.refresh()
+    }, 500)
+  })
   unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
     setSettingsFilePath(filePath)
     codeStore.openFile(filePath, content || '{}', 'json')
@@ -191,6 +202,8 @@ onUnmounted(() => {
   unsubscribeProjectReopen?.()
   unsubscribeCloseTab?.()
   unsubscribeGitChanged?.()
+  unsubscribeFsChanged?.()
+  if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
   unsubscribeSettingsOpenFile?.()
 })
 
