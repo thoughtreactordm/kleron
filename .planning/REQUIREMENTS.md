@@ -30,8 +30,8 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Ollama Integration (WS-E)
 
-- [ ] **OLLA-01**: `OllamaService.ts` in main process — `generate`, `chat`, `listModels`, streaming; IPC channels registered; preload bridge entries added
-- [ ] **OLLA-02**: `ollama.*` settings keys in schema, AI / Local Models settings panel section, `useOllama` composable in renderer
+- [x] **OLLA-01**: `OllamaService.ts` in main process — `generate`, `chat`, `listModels`, streaming; IPC channels registered; preload bridge entries added
+- [x] **OLLA-02**: `ollama.*` settings keys in schema, AI / Local Models settings panel section, `useOllama` composable in renderer
 
 ### Terminal Tab Naming (WS-F)
 
