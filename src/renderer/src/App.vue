@@ -55,6 +55,12 @@
 
     <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
     <BottomBar v-if="store.currentProject" />
+
+    <!-- Command Palette (CMND-02) -->
+    <CommandPalette
+      v-model="isCommandPaletteOpen"
+      :mode="commandPaletteMode"
+    />
   </UApp>
 </template>
 
@@ -72,6 +78,7 @@ import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
+import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
@@ -209,6 +216,9 @@ onUnmounted(() => {
 
 const { resolve } = useShortcuts()
 
+const isCommandPaletteOpen = ref(false)
+const commandPaletteMode = ref<'file' | 'command'>('file')
+
 defineShortcuts(
   computed(() => {
     const map: Record<string, () => void> = {}
@@ -238,6 +248,20 @@ defineShortcuts(
 
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
+
+    const cmdToggle = resolve('commandPalette.toggle')
+    if (cmdToggle)
+      map[cmdToggle] = () => {
+        commandPaletteMode.value = 'command'
+        isCommandPaletteOpen.value = true
+      }
+
+    const cmdFileSearch = resolve('commandPalette.fileSearch')
+    if (cmdFileSearch)
+      map[cmdFileSearch] = () => {
+        commandPaletteMode.value = 'file'
+        isCommandPaletteOpen.value = true
+      }
 
     return map
   })

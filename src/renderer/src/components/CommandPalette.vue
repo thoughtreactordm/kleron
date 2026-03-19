@@ -103,7 +103,8 @@ watch(
 
 // ── Groups ─────────────────────────────────────────────────────────────────
 
-const groups = computed(() => {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const groups = computed((): any[] => {
   if (currentMode.value === 'command') {
     const query = effectiveQuery.value.toLowerCase()
     const filtered = commands.value.filter(
@@ -139,7 +140,6 @@ const groups = computed(() => {
     {
       id: 'files',
       label: 'Files',
-      ignoreFilter: true, // we already filter above
       items: filtered.map((relPath) => {
         const filename = relPath.split('/').pop() ?? relPath
         return {
