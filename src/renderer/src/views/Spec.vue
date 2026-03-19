@@ -26,7 +26,7 @@
 
     <!-- Drag handle -->
     <div
-      class="relative w-2 shrink-0 cursor-ew-resize hover:bg-primary/20 active:bg-primary/30 flex items-center justify-center z-10"
+      class="relative w-2 shrink-0 cursor-ew-resize hover:bg-primary/20 active:bg-primary/30 flex items-center justify-center z-10 border-x border-default"
       @mousedown="startResize"
     >
       <div class="h-8 w-0.5 rounded-full bg-muted" />
