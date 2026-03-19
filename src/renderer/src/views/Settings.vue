@@ -467,6 +467,63 @@
           <KeyboardShortcutsSettings />
         </div>
 
+        <!-- AI / Local Models section -->
+        <div v-else-if="activeSection === 'ai'" class="space-y-4">
+          <UCard>
+            <div class="space-y-4">
+              <div>
+                <label class="block text-sm font-medium mb-1">Ollama Base URL</label>
+                <UInput
+                  :model-value="settingsStore.get('ollama.baseUrl') as string"
+                  size="sm"
+                  type="url"
+                  placeholder="http://localhost:11434"
+                  @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
+                />
+                <p class="text-xs text-muted mt-1">Default: http://localhost:11434</p>
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1">Default Model</label>
+                <UInput
+                  :model-value="settingsStore.get('ollama.model') as string"
+                  size="sm"
+                  placeholder="e.g. llama3.2, mistral"
+                  @update:model-value="settingsStore.set('ollama.model', $event)"
+                />
+              </div>
+              <USeparator />
+              <p class="text-xs font-medium uppercase tracking-widest text-muted">Per-Feature Model Overrides</p>
+              <div>
+                <label class="block text-sm font-medium mb-1">Insights Model</label>
+                <UInput
+                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''"
+                  size="sm"
+                  placeholder="Uses default model"
+                  @update:model-value="updateModelOverride('insights', $event as string)"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
+                <UInput
+                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''"
+                  size="sm"
+                  placeholder="Uses default model"
+                  @update:model-value="updateModelOverride('tabNaming', $event as string)"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
+                <UInput
+                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ?? ''"
+                  size="sm"
+                  placeholder="Uses default model"
+                  @update:model-value="updateModelOverride('commitDraft', $event as string)"
+                />
+              </div>
+            </div>
+          </UCard>
+        </div>
+
         <!-- Placeholder for other sections -->
         <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
           <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
@@ -836,10 +893,10 @@ const sections = [
     description: 'Theme colors, font size, and UI density.'
   },
   {
-    id: 'agents',
-    label: 'Agents',
+    id: 'ai',
+    label: 'AI / Local Models',
     icon: 'i-lucide-bot',
-    description: 'Configure Claude, Cursor Composer, and other agents.'
+    description: 'Configure Ollama and per-feature model settings.'
   },
   {
     id: 'mcp',
@@ -857,6 +914,17 @@ const sections = [
 
 function openSettingsJson(): void {
   window.api.settingsOpenFile()
+}
+
+function updateModelOverride(feature: string, value: string): void {
+  const current = (settingsStore.get('ollama.models') as Record<string, string>) ?? {}
+  const updated = { ...current }
+  if (value.trim()) {
+    updated[feature] = value.trim()
+  } else {
+    delete updated[feature]
+  }
+  settingsStore.set('ollama.models', updated)
 }
 
 const activeSection = ref('startup')
