@@ -3,10 +3,12 @@ import type { TerminalTab, TerminalPane } from '../types/terminal'
 import { useTimelineStore } from './timeline'
 import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
+import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 
 const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
 
 let exitListenerUnsub: (() => void) | null = null
+const ollamaTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
 function generateId(): string {
   return crypto.randomUUID()
@@ -261,8 +263,63 @@ export const useTerminalStore = defineStore('terminal', {
 
     appendOutput(id: string, data: string): void {
       const tab = this.allTabs.find((t) => t.id === id)
+      if (!tab) return
+
+      tab.outputBuffer = (tab.outputBuffer ?? '') + data
+
+      // Heuristic title parsing — skip if user has manually renamed
+      if (!tab.manualTitle) {
+        const parsed = parseTabTitle(tab.outputBuffer ?? '')
+        if (parsed && parsed !== tab.title) {
+          tab.title = parsed
+          // Heuristic matched — cancel any pending Ollama timer
+          const existing = ollamaTimers.get(id)
+          if (existing) {
+            clearTimeout(existing)
+            ollamaTimers.delete(id)
+          }
+        } else if (!parsed) {
+          // No heuristic match — schedule or reset Ollama fallback at 15s
+          const defaultTitle = tab.shell === 'powershell' ? 'PowerShell' : 'Bash'
+          if (tab.title === defaultTitle) {
+            const existing = ollamaTimers.get(id)
+            if (existing) clearTimeout(existing)
+            ollamaTimers.set(id, setTimeout(async () => {
+              ollamaTimers.delete(id)
+              const currentTab = this.allTabs.find((t) => t.id === id)
+              if (!currentTab || currentTab.manualTitle) return
+              if (currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')) return
+              try {
+                const settingsStore = useSettingsStore()
+                const overrides = settingsStore.get('ollama.models') as Record<string, string>
+                const model = overrides?.tabNaming || (settingsStore.get('ollama.model') as string) || 'llama3.2'
+                const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
+                const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
+                const res = await window.api.ollamaGenerate(prompt, model)
+                if (!res.ok) return
+                const finalTab = this.allTabs.find((t) => t.id === id)
+                if (finalTab && !finalTab.manualTitle) {
+                  finalTab.title = res.result.trim().slice(0, 40)
+                }
+              } catch {
+                // Ollama not available — keep default title
+              }
+            }, 15000))
+          }
+        }
+      }
+    },
+
+    setManualTitle(tabId: string, title: string): void {
+      const tab = this.allTabs.find((t) => t.id === tabId)
       if (tab) {
-        tab.outputBuffer = (tab.outputBuffer ?? '') + data
+        tab.manualTitle = title
+        tab.title = title
+        const timer = ollamaTimers.get(tabId)
+        if (timer) {
+          clearTimeout(timer)
+          ollamaTimers.delete(tabId)
+        }
       }
     }
   }
