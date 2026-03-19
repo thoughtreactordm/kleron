@@ -6,6 +6,7 @@ import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { settingsService } from './services/SettingsService'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
@@ -257,6 +258,7 @@ app.whenReady().then(() => {
   settingsService.load()
   settingsService.watchFile()
   registerSettingsHandlers(() => mainWindow)
+  registerOllamaHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull

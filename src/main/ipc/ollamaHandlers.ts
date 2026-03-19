@@ -1,0 +1,70 @@
+import { ipcMain } from 'electron'
+import {
+  ollamaService,
+  OllamaModelNotFoundError,
+  OllamaNotInstalledError,
+  OllamaNotReadyError
+} from '../services/OllamaService'
+
+export function registerOllamaHandlers(): void {
+  ipcMain.handle(
+    'ollama:generate',
+    async (
+      _e,
+      { prompt, model, format }: { prompt: string; model: string; format?: 'json' }
+    ) => {
+      try {
+        return {
+          ok: true,
+          result: await ollamaService.generate(prompt, model, format ? { format } : undefined)
+        }
+      } catch (err) {
+        return { ok: false, error: errorToPayload(err) }
+      }
+    }
+  )
+
+  ipcMain.handle(
+    'ollama:chat',
+    async (
+      _e,
+      {
+        messages,
+        model,
+        format
+      }: { messages: Array<{ role: string; content: string }>; model: string; format?: 'json' }
+    ) => {
+      try {
+        return {
+          ok: true,
+          result: await ollamaService.chat(messages, model, format ? { format } : undefined)
+        }
+      } catch (err) {
+        return { ok: false, error: errorToPayload(err) }
+      }
+    }
+  )
+
+  ipcMain.handle('ollama:listModels', async () => {
+    try {
+      return { ok: true, result: await ollamaService.listModels() }
+    } catch (err) {
+      return { ok: false, error: errorToPayload(err) }
+    }
+  })
+}
+
+function errorToPayload(
+  err: unknown
+): { type: string; message: string; model?: string } {
+  if (err instanceof OllamaModelNotFoundError) {
+    return { type: 'MODEL_NOT_FOUND', message: err.message, model: err.model }
+  }
+  if (err instanceof OllamaNotInstalledError) {
+    return { type: 'NOT_INSTALLED', message: err.message }
+  }
+  if (err instanceof OllamaNotReadyError) {
+    return { type: 'NOT_READY', message: err.message }
+  }
+  return { type: 'UNKNOWN', message: err instanceof Error ? err.message : String(err) }
+}
