@@ -11,7 +11,6 @@
             variant="ghost"
             :color="insightsStore.activeView ? 'primary' : 'neutral'"
             title="Insights mode"
-            @click="isInsightsOpen = !isInsightsOpen"
           />
         </InsightsPopover>
       </div>
