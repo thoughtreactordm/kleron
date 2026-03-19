@@ -27,4 +27,6 @@ export interface TerminalTab {
   outputBuffer?: string
   /** Command that was run (for agent tabs). Stored for error reporting. */
   command?: string
+  /** User-provided title via double-click rename. When set, suppresses heuristic and Ollama title updates. */
+  manualTitle?: string
 }
