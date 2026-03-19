@@ -28,7 +28,7 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
   const appStore = useAppStore()
   const reviewStore = useReviewStore()
 
-  const tab = terminalStore.tabs.find((t) => t.id === terminalId)
+  const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
   const ref = tab?.baselineSha ?? 'HEAD'
   const baselineFiles = new Set(tab?.untrackedBaseline ?? [])
 

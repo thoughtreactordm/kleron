@@ -38,7 +38,11 @@
       "Bash(find:*)",
       "Bash(grep:*)",
       "Bash(mkdir -p \"C:/Users/Michael/Projects/allurbase/scripts\")",
-      "Bash(mkdir -p \"C:/Users/Michael/Projects/allurbase/build\")"
+      "Bash(mkdir -p \"C:/Users/Michael/Projects/allurbase/build\")",
+      "Bash(wc:*)",
+      "Bash(node:*)",
+      "mcp__nuxt-ui-remote__list-components",
+      "mcp__nuxt-ui-remote__search-components-by-category"
     ]
   },
   "enableAllProjectMcpServers": true,

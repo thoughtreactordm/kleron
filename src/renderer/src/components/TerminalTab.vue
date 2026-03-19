@@ -1,17 +1,20 @@
 <template>
   <div
-    ref="containerRef"
     class="terminal-tab h-full w-full min-h-0 overflow-hidden"
     :data-terminal-tab="tabId"
-  />
+    :style="{ padding: termPadding + 'px' }"
+  >
+    <div ref="containerRef" class="h-full w-full min-h-0" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, watchEffect, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAppStore } from '@renderer/stores/app'
 import {
   buildXtermTheme,
   registerTerminal,
@@ -26,7 +29,11 @@ const props = defineProps<{
 
 const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
+const appStore = useAppStore()
 const containerRef = ref<HTMLElement | null>(null)
+
+// Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
+const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -34,6 +41,8 @@ let dataUnsub: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
 let focusWatcherStop: (() => void) | null = null
 let settingsWatcherStop: (() => void) | null = null
+let activeTabWatcherStop: (() => void) | null = null
+let panelOpenWatcherStop: (() => void) | null = null
 let contextMenuHandler: ((e: MouseEvent) => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
 
@@ -50,7 +59,7 @@ function fit(): void {
 }
 
 onMounted(() => {
-  const tab = terminalStore.tabs.find((t) => t.id === props.tabId)
+  const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
   if (!tab || !containerRef.value) return
 
   term = new Terminal({
@@ -134,6 +143,26 @@ onMounted(() => {
     { immediate: true }
   )
 
+  // Fit-on-show: re-fit when this tab becomes active (activeTabId is the compat getter after pane refactor)
+  activeTabWatcherStop = watch(
+    () => terminalStore.activeTabId,
+    (newId) => {
+      if (newId === props.tabId) {
+        nextTick(() => fitAddon?.fit())
+      }
+    }
+  )
+
+  // Fit-on-show: re-fit when the terminal panel is opened
+  panelOpenWatcherStop = watch(
+    () => appStore.isTerminalPanelOpen,
+    (isOpen) => {
+      if (isOpen && terminalStore.activeTabId === props.tabId) {
+        nextTick(() => fitAddon?.fit())
+      }
+    }
+  )
+
   term.onData((data) => {
     window.api.terminalInput({ id: props.tabId, data })
   })
@@ -154,6 +183,8 @@ onMounted(() => {
 onUnmounted(() => {
   focusWatcherStop?.()
   settingsWatcherStop?.()
+  activeTabWatcherStop?.()
+  panelOpenWatcherStop?.()
   selectionChangeDisposable?.dispose()
   if (contextMenuHandler && containerRef.value) {
     containerRef.value.removeEventListener('contextmenu', contextMenuHandler)

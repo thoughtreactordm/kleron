@@ -4,20 +4,22 @@
     <div class="flex items-center justify-between px-3 py-2 border-b border-default shrink-0">
       <span class="text-xs font-medium uppercase tracking-widest text-muted">Explorer</span>
       <div class="flex items-center gap-1">
-        <UButton
-          icon="i-lucide-sparkles"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          title="Insights mode"
-          @click="onInsightsClick"
-        />
+        <InsightsPopover v-model="isInsightsOpen">
+          <UButton
+            icon="i-lucide-sparkles"
+            size="xs"
+            variant="ghost"
+            :color="insightsStore.activeView ? 'primary' : 'neutral'"
+            title="Insights mode"
+          />
+        </InsightsPopover>
       </div>
     </div>
 
     <!-- Tree body — right-clicking empty area shows root-level New File / New Folder -->
-    <UContextMenu :items="rootContextItems" class="flex-1 overflow-hidden">
-      <div class="h-full overflow-y-auto pb-4">
+    <div class="flex-1 min-h-0 overflow-y-auto pb-4">
+      <UContextMenu :items="rootContextItems" class="min-h-full">
+      <div>
         <div v-if="loading" class="px-3 py-2 text-xs text-muted">Loading...</div>
         <div v-else-if="error" class="px-3 py-2 text-xs text-red-500">{{ error }}</div>
         <template v-else>
@@ -54,7 +56,8 @@
           </div>
         </template>
       </div>
-    </UContextMenu>
+      </UContextMenu>
+    </div>
   </div>
 
   <!-- Unsaved changes modal -->
@@ -80,6 +83,7 @@ import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useCodeStore } from '@renderer/stores/code'
+import { useInsightsStore } from '@renderer/stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -87,15 +91,18 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import FileTreeNode from './FileTreeNode.vue'
+import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
 const specStore = useSpecStore()
 const codeStore = useCodeStore()
+const insightsStore = useInsightsStore()
 const { readDirectory, loading, error } = useFileSystem()
 const { saveDoc } = useSpecFiles()
 const { openFile } = useFileOpen()
 const toast = useToast()
 const rootNodes = ref<FileNode[]>([])
+const isInsightsOpen = ref(false)
 
 // Provided to all FileTreeNode descendants so they can refresh when a dir changes
 const refreshDir = ref<string | null>(null)
@@ -106,6 +113,10 @@ const activeFilePath: ComputedRef<string | null> = computed(
   () => specStore.currentDoc?.filepath ?? codeStore.activeTab?.filepath ?? null
 )
 provide('activeFilePath', activeFilePath)
+
+// Insights view provided to FileTreeNode for filtering/highlighting
+const insightsActive = computed(() => insightsStore.activeView)
+provide('insightsView', insightsActive)
 
 // Dirty-check modal state
 const pendingPath = ref<string | null>(null)
@@ -193,6 +204,7 @@ watch(
 let cleanupFsWatcher: (() => void) | null = null
 
 onMounted(() => {
+  insightsStore.init()
   cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
     refreshDir.value = dir
     if (store.currentProject && dir === store.currentProject.path) {
@@ -276,11 +288,4 @@ const rootContextItems = computed<ContextMenuItem[][]>(() => {
   ]
 })
 
-function onInsightsClick(): void {
-  toast.add({
-    title: 'Insights Mode',
-    description: 'Insights mode is coming in a future update.',
-    color: 'neutral'
-  })
-}
 </script>

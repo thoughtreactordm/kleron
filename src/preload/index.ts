@@ -122,6 +122,8 @@ const api = {
       unstaged: string[]
       untracked: string[]
     }>,
+  gitStagedDiff: () =>
+    ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
 
   // Store IPC (WS-2)
   storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
@@ -182,7 +184,26 @@ const api = {
 
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
-    ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>
+    ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,
+
+  // File listing for command palette (CMND-02)
+  fsListAllFiles: (rootDir: string) =>
+    ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
+
+  // Ollama IPC (OLLA-01)
+  ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
+    ipcRenderer.invoke('ollama:generate', { prompt, model, format }) as Promise<
+      { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+    >,
+  ollamaChat: (messages: Array<{ role: string; content: string }>, model: string, format?: 'json') =>
+    ipcRenderer.invoke('ollama:chat', { messages, model, format }) as Promise<
+      { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+    >,
+  ollamaListModels: () =>
+    ipcRenderer.invoke('ollama:listModels') as Promise<
+      | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
+      | { ok: false; error: { type: string; message: string } }
+    >
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

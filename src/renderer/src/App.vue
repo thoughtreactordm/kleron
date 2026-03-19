@@ -2,29 +2,31 @@
   <UApp>
     <TopMenu />
 
-    <UDashboardGroup
-      :ui="{
-        base: [
-          'fixed top-[var(--ui-header-height)] inset-x-0 flex overflow-hidden',
-          store.currentProject ? 'bottom-6' : 'bottom-0'
-        ].join(' ')
-      }"
-      unit="px"
+    <!-- Main layout: file explorer + content, clears BottomBar -->
+    <div
+      class="fixed inset-x-0 flex overflow-hidden"
+      :style="{ top: 'var(--ui-header-height)', bottom: store.currentProject ? '1.5rem' : '0px' }"
     >
       <!-- Left: File Explorer sidebar -->
-      <UDashboardPanel
+      <div
         v-if="store.isFileExplorerOpen"
-        id="file-explorer"
-        :default-size="260"
-        :min-size="180"
-        :max-size="480"
-        resizable
+        class="shrink-0 flex flex-col"
+        :style="{ width: store.fileExplorerWidth + 'px' }"
       >
         <FileExplorer />
-      </UDashboardPanel>
+      </div>
 
-      <!-- Center+Bottom: main content column -->
-      <UDashboardPanel id="main-content" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <!-- Explorer resize handle — sibling in flex row, sits right of scrollbar -->
+      <div
+        v-if="store.isFileExplorerOpen"
+        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
+        @mousedown="startExplorerResize"
+      >
+        <div class="h-8 w-0.5 rounded-full bg-muted" />
+      </div>
+
+      <!-- Right: main content column -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
         <div
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -47,14 +49,20 @@
             <div class="w-8 h-0.5 rounded-full bg-muted" />
           </div>
           <div class="flex-1 min-h-0 flex flex-col border-t border-default pt-2">
-            <TerminalPanel />
+            <TerminalPaneGroup />
           </div>
         </div>
-      </UDashboardPanel>
-    </UDashboardGroup>
+      </div>
+    </div>
 
     <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
     <BottomBar v-if="store.currentProject" />
+
+    <!-- Command Palette (CMND-02) -->
+    <CommandPalette
+      v-model="isCommandPaletteOpen"
+      :mode="commandPaletteMode"
+    />
   </UApp>
 </template>
 
@@ -72,10 +80,11 @@ import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
+import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
-import TerminalPanel from './components/TerminalPanel.vue'
+import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
@@ -102,6 +111,7 @@ async function handleOpenFolder(): Promise<void> {
   router.push('/')
 }
 const isResizing = ref(false)
+const isExplorerResizing = ref(false)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -124,13 +134,25 @@ function startTerminalResize(e: MouseEvent): void {
   document.body.style.userSelect = 'none'
 }
 
+function startExplorerResize(e: MouseEvent): void {
+  e.preventDefault()
+  isExplorerResizing.value = true
+  document.body.style.cursor = 'ew-resize'
+  document.body.style.userSelect = 'none'
+}
+
 function onMouseMove(e: MouseEvent): void {
-  if (!isResizing.value) return
-  store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
+  if (isResizing.value) {
+    store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
+  }
+  if (isExplorerResizing.value) {
+    store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
+  }
 }
 
 function onMouseUp(): void {
   isResizing.value = false
+  isExplorerResizing.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }
@@ -154,7 +176,7 @@ function handleCloseTab(): void {
     const active = terminalStore.activeTabId
     if (active) {
       terminalStore.closeTab(active)
-      if (terminalStore.tabs.length === 0) {
+      if (terminalStore.allTabs.length === 0) {
         store.isTerminalPanelOpen = false // watcher will clear terminalIsActive
       }
       // terminalIsActive stays true so subsequent shortcuts keep targeting the terminal
@@ -209,6 +231,9 @@ onUnmounted(() => {
 
 const { resolve } = useShortcuts()
 
+const isCommandPaletteOpen = ref(false)
+const commandPaletteMode = ref<'file' | 'command'>('file')
+
 defineShortcuts(
   computed(() => {
     const map: Record<string, () => void> = {}
@@ -219,7 +244,7 @@ defineShortcuts(
         const opening = !store.isTerminalPanelOpen
         store.toggleTerminalPanel()
         if (opening) {
-          if (terminalStore.tabs.length === 0) {
+          if (terminalStore.allTabs.length === 0) {
             terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
           } else {
             terminalStore.pendingFocusTabId = terminalStore.activeTabId
@@ -238,6 +263,20 @@ defineShortcuts(
 
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
+
+    const cmdToggle = resolve('commandPalette.toggle')
+    if (cmdToggle)
+      map[cmdToggle] = () => {
+        commandPaletteMode.value = 'command'
+        isCommandPaletteOpen.value = true
+      }
+
+    const cmdFileSearch = resolve('commandPalette.fileSearch')
+    if (cmdFileSearch)
+      map[cmdFileSearch] = () => {
+        commandPaletteMode.value = 'file'
+        isCommandPaletteOpen.value = true
+      }
 
     return map
   })

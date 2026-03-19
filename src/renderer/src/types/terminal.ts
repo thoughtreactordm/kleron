@@ -1,5 +1,11 @@
 export type TerminalShell = 'powershell' | 'bash'
 
+export interface TerminalPane {
+  id: string
+  tabs: TerminalTab[]
+  activeTabId: string | null
+}
+
 export type TerminalTabStatus = 'running' | 'exited'
 
 export type ExecutionMode = 'auto' | 'confirm'
@@ -21,4 +27,6 @@ export interface TerminalTab {
   outputBuffer?: string
   /** Command that was run (for agent tabs). Stored for error reporting. */
   command?: string
+  /** User-provided title via double-click rename. When set, suppresses heuristic and Ollama title updates. */
+  manualTitle?: string
 }

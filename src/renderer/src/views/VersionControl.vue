@@ -125,7 +125,22 @@
             placeholder="feat: describe your change"
             :rows="3"
             :ui="{ base: 'text-sm' }"
-          />
+          >
+            <template #trailing>
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-sparkles"
+                :label="draftLoading ? 'Drafting…' : 'Draft'"
+                :loading="draftLoading"
+                loading-icon="i-lucide-loader-circle"
+                :disabled="stagedFiles.length === 0 || draftLoading"
+                :title="stagedFiles.length === 0 ? 'Stage files to enable' : 'Draft commit message with Ollama'"
+                @click="draftCommitMessage"
+              />
+            </template>
+          </UTextarea>
           <div class="flex items-center gap-2">
             <UButton
               :label="primaryLabel ?? '—'"
@@ -252,6 +267,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { useOllama, OllamaCallError } from '@renderer/composables/useOllama'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
@@ -273,6 +289,9 @@ interface CommitEntry {
   date: string
   refs: string
 }
+
+const { generate: ollamaGenerate } = useOllama()
+const draftLoading = ref(false)
 
 const stagedFiles = ref<string[]>([])
 const unstagedFiles = ref<string[]>([])
@@ -435,6 +454,27 @@ async function loadUnpushedCount(): Promise<void> {
 async function refreshAll(): Promise<void> {
   await loadFileStatus()
   await loadUnpushedCount()
+}
+
+async function draftCommitMessage(): Promise<void> {
+  if (stagedFiles.value.length === 0) return
+  draftLoading.value = true
+  try {
+    const diff = await window.api.gitStagedDiff()
+    const truncatedDiff = diff.length > 8000 ? diff.slice(0, 8000) + '\n... (truncated)' : diff
+    const prompt = `You are a commit message generator. Based on the following staged git diff, write a single conventional commit message.\n\nRules:\n- Use the format: type(scope): description\n- Types: feat, fix, refactor, docs, test, chore, build, ci, style, perf\n- Scope is optional but preferred\n- Description should be concise (under 72 characters)\n- Output ONLY the commit message, nothing else\n\nStaged diff:\n${truncatedDiff}`
+    const result = await ollamaGenerate(prompt, 'commitDraft')
+    commitMessage.value = result.trim().replace(/^["']|["']$/g, '')
+  } catch (err) {
+    const toast = useToast()
+    const description =
+      err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
+        ? `Model not found. Update the model in Settings > AI.`
+        : 'Could not reach Ollama. Check Settings > AI.'
+    toast.add({ title: 'Draft failed', description, color: 'error', icon: 'i-lucide-alert-circle' })
+  } finally {
+    draftLoading.value = false
+  }
 }
 
 async function stage(filepath: string): Promise<void> {

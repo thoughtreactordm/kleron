@@ -6,6 +6,7 @@ import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { settingsService } from './services/SettingsService'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
@@ -257,6 +258,7 @@ app.whenReady().then(() => {
   settingsService.load()
   settingsService.watchFile()
   registerSettingsHandlers(() => mainWindow)
+  registerOllamaHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
@@ -427,6 +429,52 @@ app.whenReady().then(() => {
         if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
         return a.name.localeCompare(b.name)
       })
+  })
+
+  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => {
+    // Prefer git ls-files — it respects .gitignore automatically
+    try {
+      const { execFile } = await import('child_process')
+      const { promisify } = await import('util')
+      const execFileAsync = promisify(execFile)
+      const { stdout } = await execFileAsync(
+        'git',
+        ['ls-files', '--cached', '--others', '--exclude-standard'],
+        { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
+      )
+      const files = stdout.split('\n').filter(Boolean)
+      if (files.length > 0) return files
+    } catch {
+      // Not a git repo or git not available — fall through to manual walk
+    }
+
+    // Fallback: manual walk with common build/tool dirs excluded
+    const IGNORE_DIRS = new Set([
+      'node_modules', 'dist', 'out', 'build', '.cache', '.turbo',
+      '__pycache__', '.venv', 'venv', 'target', '.gradle', 'vendor',
+      'coverage', '.nyc_output', '.parcel-cache', '.next', '.nuxt',
+      '.svelte-kit', 'storybook-static', '.expo', '.angular'
+    ])
+    const results: string[] = []
+    async function walk(dir: string): Promise<void> {
+      let entries: fs.Dirent[]
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith('.') || IGNORE_DIRS.has(entry.name)) continue
+        const fullPath = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          await walk(fullPath)
+        } else if (entry.isFile()) {
+          results.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'))
+        }
+      }
+    }
+    await walk(rootDir)
+    return results
   })
 
   // -----------------------------------------------------------------------

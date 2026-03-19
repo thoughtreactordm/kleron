@@ -65,6 +65,7 @@ declare global {
       gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
+      gitStagedDiff: () => Promise<string>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
       projectSetPath: (pathOrNull: string | null) => Promise<void>
@@ -82,6 +83,27 @@ declare global {
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      // File listing for command palette (CMND-02)
+      fsListAllFiles: (rootDir: string) => Promise<string[]>
+      // Ollama IPC (OLLA-01)
+      ollamaGenerate: (
+        prompt: string,
+        model: string,
+        format?: 'json'
+      ) => Promise<
+        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      >
+      ollamaChat: (
+        messages: Array<{ role: string; content: string }>,
+        model: string,
+        format?: 'json'
+      ) => Promise<
+        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      >
+      ollamaListModels: () => Promise<
+        | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
+        | { ok: false; error: { type: string; message: string } }
+      >
     }
   }
 }

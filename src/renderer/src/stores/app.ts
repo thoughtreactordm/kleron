@@ -7,7 +7,8 @@ export const useAppStore = defineStore('app', {
     currentProject: null as Project | null,
     isFileExplorerOpen: false,
     isTerminalPanelOpen: false,
-    terminalPanelHeight: 280
+    terminalPanelHeight: 280,
+    fileExplorerWidth: 260
   }),
   actions: {
     async openProject(project: Project): Promise<void> {
@@ -43,6 +44,9 @@ export const useAppStore = defineStore('app', {
     },
     setTerminalPanelHeight(height: number, maxHeight = 500) {
       this.terminalPanelHeight = Math.max(120, Math.min(maxHeight, height))
+    },
+    setFileExplorerWidth(width: number) {
+      this.fileExplorerWidth = Math.max(180, Math.min(480, width))
     }
   }
 })

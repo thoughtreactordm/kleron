@@ -121,7 +121,7 @@ export function initStdoutParser(): void {
   })
 
   const unsubData = window.api.onTerminalData(({ id, data }) => {
-    const tab = terminalStore.tabs.find((t) => t.id === id)
+    const tab = terminalStore.allTabs.find((t) => t.id === id)
     if (!tab?.agentId) return
 
     if (tab.executionMode === 'auto') {

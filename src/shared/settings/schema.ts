@@ -113,6 +113,8 @@ export interface SettingsSchema {
   'terminal.rightClickPaste': boolean
   /** Send shift+enter as an escape sequence instead of plain enter */
   'terminal.shiftEnterNewline': boolean
+  /** Padding in pixels around the terminal content */
+  'terminal.padding': number
 
   // Appearance
   /** Primary accent color (buttons, active states, links) */
@@ -157,6 +159,14 @@ export interface SettingsSchema {
   // Keyboard shortcuts (placeholder — WS-D will flesh out action IDs)
   /** User shortcut overrides keyed by action ID */
   shortcuts: Record<string, string>
+
+  // AI / Local Models
+  /** Base URL for the Ollama API */
+  'ollama.baseUrl': string
+  /** Default Ollama model for all features */
+  'ollama.model': string
+  /** Per-feature model overrides */
+  'ollama.models': Record<string, string>
 }
 
 // ── Defaults ───────────────────────────────────────────────────────────────
@@ -202,6 +212,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.copyOnSelect': false,
   'terminal.rightClickPaste': true,
   'terminal.shiftEnterNewline': true,
+  'terminal.padding': 4,
 
   // Appearance
   'appearance.primaryColor': 'amber',
@@ -228,7 +239,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'commandPalette.showIcons': true,
 
   // Shortcuts
-  shortcuts: {}
+  shortcuts: {},
+
+  // AI / Local Models
+  'ollama.baseUrl': 'http://localhost:11434',
+  'ollama.model': 'llama3.2',
+  'ollama.models': {}
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────
@@ -242,6 +258,7 @@ export type SettingsGroup =
   | 'explorer'
   | 'git'
   | 'shortcuts'
+  | 'ai'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -515,6 +532,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
     group: 'terminal'
   },
+  {
+    key: 'terminal.padding',
+    valueType: 'number',
+    default: 4,
+    description: 'Padding in pixels around the terminal content',
+    group: 'terminal',
+    min: 0,
+    max: 32
+  },
 
   // ── Appearance ───────────────────────────────────────────────────────────
   {
@@ -690,5 +716,28 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User shortcut overrides keyed by action ID',
     group: 'shortcuts'
+  },
+
+  // ── AI / Local Models ─────────────────────────────────────────────────────
+  {
+    key: 'ollama.baseUrl',
+    valueType: 'string',
+    default: 'http://localhost:11434',
+    description: 'Base URL for the Ollama API',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.model',
+    valueType: 'string',
+    default: 'llama3.2',
+    description: 'Default Ollama model for all features',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.models',
+    valueType: 'record',
+    default: {},
+    description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
+    group: 'ai'
   }
 ] as const

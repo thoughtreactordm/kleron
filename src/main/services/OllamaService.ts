@@ -1,0 +1,148 @@
+import { spawn, type ChildProcess } from 'child_process'
+import { settingsService } from './SettingsService'
+
+export class OllamaService {
+  private startingProcess: ChildProcess | null = null
+
+  private getBaseUrl(): string {
+    return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
+  }
+
+  async generate(prompt: string, model: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string> {
+    return this.callWithAutoStart(async () => {
+      const url = `${this.getBaseUrl()}/api/generate`
+      const body = {
+        model,
+        prompt,
+        stream: false,
+        ...(options?.format ? { format: options.format } : {})
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options?.timeoutMs ?? 60000)
+      })
+      if (!res.ok) {
+        if (res.status === 404) throw new OllamaModelNotFoundError(model)
+        throw new Error(`Ollama generate failed: ${res.status} ${res.statusText}`)
+      }
+      const data = await res.json()
+      return data.response as string
+    })
+  }
+
+  async chat(
+    messages: Array<{ role: string; content: string }>,
+    model: string,
+    options?: { format?: 'json'; timeoutMs?: number }
+  ): Promise<string> {
+    return this.callWithAutoStart(async () => {
+      const url = `${this.getBaseUrl()}/api/chat`
+      const body = {
+        model,
+        messages,
+        stream: false,
+        ...(options?.format ? { format: options.format } : {})
+      }
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options?.timeoutMs ?? 60000)
+      })
+      if (!res.ok) {
+        if (res.status === 404) throw new OllamaModelNotFoundError(model)
+        throw new Error(`Ollama chat failed: ${res.status} ${res.statusText}`)
+      }
+      const data = await res.json()
+      return data.message?.content as string
+    })
+  }
+
+  async listModels(): Promise<Array<{ name: string; size: number; modified_at: string }>> {
+    return this.callWithAutoStart(async () => {
+      const url = `${this.getBaseUrl()}/api/tags`
+      const res = await fetch(url)
+      if (!res.ok) throw new Error(`Ollama listModels failed: ${res.status}`)
+      const data = await res.json()
+      return data.models ?? []
+    })
+  }
+
+  private async callWithAutoStart<T>(fn: () => Promise<T>): Promise<T> {
+    try {
+      return await fn()
+    } catch (err) {
+      if (this.isConnectionError(err)) {
+        await this.tryAutoStart()
+        return await fn()
+      }
+      throw err
+    }
+  }
+
+  private isConnectionError(err: unknown): boolean {
+    if (err instanceof OllamaModelNotFoundError) return false
+    if (err instanceof Error && err.name === 'TimeoutError') return false
+    const msg = err instanceof Error ? err.message : String(err)
+    return (
+      msg.includes('ECONNREFUSED') ||
+      msg.includes('fetch failed') ||
+      msg.includes('Failed to fetch')
+    )
+  }
+
+  private async tryAutoStart(): Promise<void> {
+    try {
+      this.startingProcess = spawn('ollama', ['serve'], {
+        detached: true,
+        stdio: 'ignore',
+        shell: true
+      })
+      this.startingProcess.unref()
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      if (msg.includes('ENOENT')) {
+        throw new OllamaNotInstalledError()
+      }
+      throw e
+    }
+
+    // Poll until ready or timeout (~5s)
+    const start = Date.now()
+    while (Date.now() - start < 5000) {
+      await new Promise((r) => setTimeout(r, 500))
+      try {
+        const res = await fetch(`${this.getBaseUrl()}/api/tags`)
+        if (res.ok) return
+      } catch {
+        /* keep polling */
+      }
+    }
+    throw new OllamaNotReadyError()
+  }
+}
+
+export class OllamaModelNotFoundError extends Error {
+  constructor(public model: string) {
+    super(`Model '${model}' not found`)
+    this.name = 'OllamaModelNotFoundError'
+  }
+}
+
+export class OllamaNotInstalledError extends Error {
+  constructor() {
+    super('Ollama is not installed')
+    this.name = 'OllamaNotInstalledError'
+  }
+}
+
+export class OllamaNotReadyError extends Error {
+  constructor() {
+    super('Ollama did not start within timeout')
+    this.name = 'OllamaNotReadyError'
+  }
+}
+
+export const ollamaService = new OllamaService()
