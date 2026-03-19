@@ -35,7 +35,7 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Terminal Tab Naming (WS-F)
 
-- [ ] **TERM-04**: Heuristic terminal tab naming from PTY output patterns; Ollama fallback naming after 15s; double-click inline rename UI
+- [x] **TERM-04**: Heuristic terminal tab naming from PTY output patterns; Ollama fallback naming after 15s; double-click inline rename UI
 
 ### Commit Draft (WS-G)
 
