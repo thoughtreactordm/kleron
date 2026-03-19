@@ -113,6 +113,8 @@ export interface SettingsSchema {
   'terminal.rightClickPaste': boolean
   /** Send shift+enter as an escape sequence instead of plain enter */
   'terminal.shiftEnterNewline': boolean
+  /** Padding in pixels around the terminal content */
+  'terminal.padding': number
 
   // Appearance
   /** Primary accent color (buttons, active states, links) */
@@ -210,6 +212,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.copyOnSelect': false,
   'terminal.rightClickPaste': true,
   'terminal.shiftEnterNewline': true,
+  'terminal.padding': 4,
 
   // Appearance
   'appearance.primaryColor': 'amber',
@@ -528,6 +531,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
     group: 'terminal'
+  },
+  {
+    key: 'terminal.padding',
+    valueType: 'number',
+    default: 4,
+    description: 'Padding in pixels around the terminal content',
+    group: 'terminal',
+    min: 0,
+    max: 32
   },
 
   // ── Appearance ───────────────────────────────────────────────────────────
