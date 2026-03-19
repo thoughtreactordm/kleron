@@ -432,6 +432,29 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => {
+    // Prefer git ls-files — it respects .gitignore automatically
+    try {
+      const { execFile } = await import('child_process')
+      const { promisify } = await import('util')
+      const execFileAsync = promisify(execFile)
+      const { stdout } = await execFileAsync(
+        'git',
+        ['ls-files', '--cached', '--others', '--exclude-standard'],
+        { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
+      )
+      const files = stdout.split('\n').filter(Boolean)
+      if (files.length > 0) return files
+    } catch {
+      // Not a git repo or git not available — fall through to manual walk
+    }
+
+    // Fallback: manual walk with common build/tool dirs excluded
+    const IGNORE_DIRS = new Set([
+      'node_modules', 'dist', 'out', 'build', '.cache', '.turbo',
+      '__pycache__', '.venv', 'venv', 'target', '.gradle', 'vendor',
+      'coverage', '.nyc_output', '.parcel-cache', '.next', '.nuxt',
+      '.svelte-kit', 'storybook-static', '.expo', '.angular'
+    ])
     const results: string[] = []
     async function walk(dir: string): Promise<void> {
       let entries: fs.Dirent[]
@@ -441,7 +464,7 @@ app.whenReady().then(() => {
         return
       }
       for (const entry of entries) {
-        if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+        if (entry.name.startsWith('.') || IGNORE_DIRS.has(entry.name)) continue
         const fullPath = path.join(dir, entry.name)
         if (entry.isDirectory()) {
           await walk(fullPath)
