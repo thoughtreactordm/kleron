@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-19T23:16:57.347Z"
+last_updated: "2026-03-19T23:21:01.056Z"
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 9
-  completed_plans: 8
+  completed_plans: 9
 ---
 
 ---
@@ -39,7 +39,7 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 | Phase | Name | Status | Plans |
 |-------|------|--------|-------|
-| 1 | Complete Phase 2.9 | ◑ In Progress | 8/9 |
+| 1 | Complete Phase 2.9 | ● Complete | 9/9 |
 | 2 | Stream Parser & Worktree Foundation | ○ Pending | 0/8 |
 | 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
 | 4 | App MCP Server | ○ Pending | 0/4 |
@@ -85,8 +85,9 @@ None identified.
 | 2026-03-19 | Use ignoreFilter: true on commands group in UCommandPalette | Prevents double-filtering against raw '>' prefix; effectiveQuery already strips it |
 | 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment | Simulates cursor-rewind so multi-char command names survive pattern matching |
 | 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span | #leading slot is sole rendering path for tab title text; prevents duplication |
+| 2026-03-19 | Replace __unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover | More reliable than name format sentinel regardless of what Ollama returns as view name |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-19 — Completed 01-08-PLAN.md (8/9 plans done)*
+*Last updated: 2026-03-19 — Completed 01-09-PLAN.md (9/9 plans done — Phase 01 complete)*
