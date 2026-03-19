@@ -497,40 +497,76 @@
                 <p class="text-xs text-muted mt-1">Default: http://localhost:11434</p>
               </div>
               <div>
-                <label class="block text-sm font-medium mb-1">Default Model</label>
-                <UInput
+                <div class="flex items-center justify-between mb-1">
+                  <label class="block text-sm font-medium">Default Model</label>
+                  <UButton
+                    icon="i-lucide-refresh-cw"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    :loading="ollamaModelsLoading"
+                    @click="fetchOllamaModels"
+                  />
+                </div>
+                <USelectMenu
                   :model-value="settingsStore.get('ollama.model') as string"
+                  :items="ollamaModelItems"
+                  value-key="value"
                   size="sm"
                   placeholder="e.g. llama3.2, mistral"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
                   @update:model-value="settingsStore.set('ollama.model', $event)"
                 />
+                <p v-if="ollamaModelsError" class="text-xs text-red-400 mt-1">
+                  Could not reach Ollama — check the base URL above.
+                </p>
+                <p v-else-if="!ollamaModelsLoading && ollamaModels.length === 0" class="text-xs text-muted mt-1">
+                  No models found. Make sure Ollama is running.
+                </p>
               </div>
               <USeparator />
               <p class="text-xs font-medium uppercase tracking-widest text-muted">Per-Feature Model Overrides</p>
               <div>
                 <label class="block text-sm font-medium mb-1">Insights Model</label>
-                <UInput
+                <USelectMenu
                   :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''"
+                  :items="ollamaOverrideItems"
+                  value-key="value"
                   size="sm"
                   placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
                   @update:model-value="updateModelOverride('insights', $event as string)"
                 />
               </div>
               <div>
                 <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
-                <UInput
+                <USelectMenu
                   :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''"
+                  :items="ollamaOverrideItems"
+                  value-key="value"
                   size="sm"
                   placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
                   @update:model-value="updateModelOverride('tabNaming', $event as string)"
                 />
               </div>
               <div>
                 <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
-                <UInput
+                <USelectMenu
                   :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ?? ''"
+                  :items="ollamaOverrideItems"
+                  value-key="value"
                   size="sm"
                   placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
                   @update:model-value="updateModelOverride('commitDraft', $event as string)"
                 />
               </div>
@@ -549,13 +585,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
 import type { TailwindColor, TailwindNeutral, SettingsSchema } from '@shared/settings/schema'
 import KeyboardShortcutsSettings from '@renderer/components/KeyboardShortcutsSettings.vue'
+import { useOllama } from '@renderer/composables/useOllama'
 
 const router = useRouter()
 
@@ -946,8 +983,42 @@ function updateModelOverride(feature: string, value: string): void {
   settingsStore.set('ollama.models', updated)
 }
 
+// ── Ollama model list ─────────────────────────────────────────────────────────
+const ollama = useOllama()
+const ollamaModels = ref<string[]>([])
+const ollamaModelsLoading = ref(false)
+const ollamaModelsError = ref(false)
+
+const ollamaModelItems = computed(() =>
+  ollamaModels.value.map((m) => ({ label: m, value: m }))
+)
+
+const ollamaOverrideItems = computed(() => [
+  { label: 'Uses default model', value: '' },
+  ...ollamaModelItems.value
+])
+
+async function fetchOllamaModels() {
+  ollamaModelsLoading.value = true
+  ollamaModelsError.value = false
+  try {
+    const models = await ollama.listModels()
+    ollamaModels.value = models.map((m) => m.name).sort()
+  } catch {
+    ollamaModelsError.value = true
+  } finally {
+    ollamaModelsLoading.value = false
+  }
+}
+
 const activeSection = ref('startup')
 const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
+
+watch(activeSection, (section) => {
+  if (section === 'ai' && ollamaModels.value.length === 0 && !ollamaModelsLoading.value) {
+    fetchOllamaModels()
+  }
+})
 
 const navItems = computed<NavigationMenuItem[]>(() =>
   sections.map((s) => ({
