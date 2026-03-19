@@ -1,9 +1,9 @@
 <template>
   <section id="terminal-panel" class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm">
     <UTabs
-      v-if="terminalStore.tabs.length > 0"
+      v-if="pane && pane.tabs.length > 0"
       :items="tabItems"
-      :model-value="terminalStore.activeTabId ?? undefined"
+      :model-value="pane.activeTabId ?? undefined"
       :unmount-on-hide="false"
       color="neutral"
       variant="link"
@@ -38,7 +38,7 @@
         />
       </template>
 
-      <template v-for="tab in terminalStore.tabs" #[tab.id] :key="tab.id">
+      <template v-for="tab in pane.tabs" #[tab.id] :key="tab.id">
         <div
           class="absolute inset-0 w-full h-full"
           :class="{ 'opacity-60': tab.status === 'exited' }"
@@ -54,7 +54,8 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          @click="appStore.toggleTerminalPanel()"
+          title="Close pane"
+          @click="emit('close-pane')"
         />
       </template>
     </UTabs>
@@ -68,13 +69,6 @@
             variant="ghost"
             color="neutral"
             @click="handleNewTerminal"
-          />
-          <UButton
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="appStore.toggleTerminalPanel()"
           />
         </div>
       </div>
@@ -91,12 +85,23 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
+import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import TerminalTab from './TerminalTab.vue'
 
+const props = defineProps<{
+  paneId: string
+}>()
+
+const emit = defineEmits<{
+  (e: 'close-pane'): void
+}>()
+
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
+
+const pane = computed(() => terminalStore.panes.find((p) => p.id === props.paneId))
 
 const tabRefs = ref<Map<string, { focus: () => void }>>(new Map())
 
@@ -108,13 +113,13 @@ function setTabRef(id: string, el: unknown): void {
   }
 }
 
-function getTab(id: string | number | undefined): ReturnType<typeof terminalStore.tabs.find> {
+function getTab(id: string | number | undefined): TerminalTabType | undefined {
   if (id == null) return undefined
-  return terminalStore.tabs.find((t) => t.id === String(id))
+  return pane.value?.tabs.find((t) => t.id === String(id))
 }
 
 const tabItems = computed<TabsItem[]>(() => [
-  ...terminalStore.tabs.map((tab) => ({
+  ...(pane.value?.tabs ?? []).map((tab) => ({
     value: tab.id,
     label: tab.title,
     slot: tab.id
@@ -124,16 +129,16 @@ const tabItems = computed<TabsItem[]>(() => [
 
 function handleNewTerminal(): void {
   const cwd = appStore.currentProject?.path ?? ''
+  // Ensure the new tab opens in this pane by activating it first
+  terminalStore.setActivePane(props.paneId)
   const id = terminalStore.openTab({ cwd })
-  // setTimeout(0) fires after the current event loop task — including Reka UI's
-  // ARIA focus management on the tab trigger — so xterm wins the focus race.
   setTimeout(() => tabRefs.value.get(id)?.focus(), 0)
 }
 
 function handleCloseTab(id: string): void {
   terminalStore.closeTab(id)
-  if (terminalStore.tabs.length === 0) {
-    appStore.isTerminalPanelOpen = false
+  if (!pane.value || pane.value.tabs.length === 0) {
+    emit('close-pane')
   }
 }
 
