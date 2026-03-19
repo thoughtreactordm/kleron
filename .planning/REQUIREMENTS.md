@@ -16,12 +16,12 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Terminal Polish (WS-B)
 
-- [ ] **TERM-01**: xterm padding configurable via `terminal.padding` setting; fit-on-show fix so terminals fill panel height on open and tab switch
+- [x] **TERM-01**: xterm padding configurable via `terminal.padding` setting; fit-on-show fix so terminals fill panel height on open and tab switch
 
 ### Terminal Splits (WS-C)
 
-- [ ] **TERM-02**: Terminal store refactored to pane-aware model (`TerminalPane[]`), supporting 1–3 independent panes each with their own tab list
-- [ ] **TERM-03**: `TerminalPaneGroup.vue` component and split panel UI — horizontal flex layout, split (+) / close (×) pane controls
+- [x] **TERM-02**: Terminal store refactored to pane-aware model (`TerminalPane[]`), supporting 1–3 independent panes each with their own tab list
+- [x] **TERM-03**: `TerminalPaneGroup.vue` component and split panel UI — horizontal flex layout, split (+) / close (×) pane controls
 
 ### Insights Mode (WS-D)
 
