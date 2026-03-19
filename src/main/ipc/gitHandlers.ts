@@ -201,4 +201,8 @@ export function registerGitHandlers(): void {
       .map((f) => f.path)
     return { staged, unstaged, untracked }
   })
+
+  ipcMain.handle('git:stagedDiff', async () => {
+    return getGit().diff(['--cached'])
+  })
 }

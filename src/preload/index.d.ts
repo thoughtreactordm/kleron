@@ -65,6 +65,7 @@ declare global {
       gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
+      gitStagedDiff: () => Promise<string>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
       projectSetPath: (pathOrNull: string | null) => Promise<void>

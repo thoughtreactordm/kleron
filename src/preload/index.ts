@@ -122,6 +122,8 @@ const api = {
       unstaged: string[]
       untracked: string[]
     }>,
+  gitStagedDiff: () =>
+    ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
 
   // Store IPC (WS-2)
   storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
