@@ -47,7 +47,7 @@
             <div class="w-8 h-0.5 rounded-full bg-muted" />
           </div>
           <div class="flex-1 min-h-0 flex flex-col border-t border-default pt-2">
-            <TerminalPanel />
+            <TerminalPaneGroup />
           </div>
         </div>
       </UDashboardPanel>
@@ -82,7 +82,7 @@ import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
-import TerminalPanel from './components/TerminalPanel.vue'
+import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
