@@ -2,28 +2,29 @@
   <UApp>
     <TopMenu />
 
+    <!-- Main layout: file explorer + content, clears BottomBar -->
     <div
-      class="fixed inset-x-0 overflow-hidden"
+      class="fixed inset-x-0 flex overflow-hidden"
       :style="{ top: 'var(--ui-header-height)', bottom: store.currentProject ? '1.5rem' : '0px' }"
     >
-    <UDashboardGroup
-      :ui="{ base: 'h-full flex overflow-hidden' }"
-      unit="px"
-    >
       <!-- Left: File Explorer sidebar -->
-      <UDashboardPanel
+      <div
         v-if="store.isFileExplorerOpen"
-        id="file-explorer"
-        :default-size="260"
-        :min-size="180"
-        :max-size="480"
-        resizable
+        class="relative shrink-0 flex flex-col border-r border-default"
+        :style="{ width: store.fileExplorerWidth + 'px' }"
       >
         <FileExplorer />
-      </UDashboardPanel>
+        <!-- Right-edge resize handle (same pattern as terminal) -->
+        <div
+          class="absolute top-0 right-0 bottom-0 w-2 cursor-ew-resize -translate-x-1/2 z-10 flex items-center justify-center hover:bg-primary/20 active:bg-primary/30"
+          @mousedown="startExplorerResize"
+        >
+          <div class="h-8 w-0.5 rounded-full bg-muted" />
+        </div>
+      </div>
 
-      <!-- Center+Bottom: main content column -->
-      <UDashboardPanel id="main-content" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <!-- Right: main content column -->
+      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
         <div
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -49,8 +50,7 @@
             <TerminalPaneGroup />
           </div>
         </div>
-      </UDashboardPanel>
-    </UDashboardGroup>
+      </div>
     </div>
 
     <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
@@ -109,6 +109,7 @@ async function handleOpenFolder(): Promise<void> {
   router.push('/')
 }
 const isResizing = ref(false)
+const isExplorerResizing = ref(false)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -131,13 +132,25 @@ function startTerminalResize(e: MouseEvent): void {
   document.body.style.userSelect = 'none'
 }
 
+function startExplorerResize(e: MouseEvent): void {
+  e.preventDefault()
+  isExplorerResizing.value = true
+  document.body.style.cursor = 'ew-resize'
+  document.body.style.userSelect = 'none'
+}
+
 function onMouseMove(e: MouseEvent): void {
-  if (!isResizing.value) return
-  store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
+  if (isResizing.value) {
+    store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
+  }
+  if (isExplorerResizing.value) {
+    store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
+  }
 }
 
 function onMouseUp(): void {
   isResizing.value = false
+  isExplorerResizing.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }
