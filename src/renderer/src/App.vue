@@ -2,13 +2,12 @@
   <UApp>
     <TopMenu />
 
+    <div
+      class="fixed inset-x-0 overflow-hidden"
+      :style="{ top: 'var(--ui-header-height)', bottom: store.currentProject ? '1.5rem' : '0px' }"
+    >
     <UDashboardGroup
-      :ui="{
-        base: [
-          'fixed top-[var(--ui-header-height)] inset-x-0 flex overflow-hidden',
-          store.currentProject ? 'bottom-6' : 'bottom-0'
-        ].join(' ')
-      }"
+      :ui="{ base: 'h-full flex overflow-hidden' }"
       unit="px"
     >
       <!-- Left: File Explorer sidebar -->
@@ -52,6 +51,7 @@
         </div>
       </UDashboardPanel>
     </UDashboardGroup>
+    </div>
 
     <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
     <BottomBar v-if="store.currentProject" />
