@@ -8,7 +8,7 @@
 
 **Goal:** Ship all remaining QoL Polish Pass #2 work so Phase 2.9 is fully closed before Phase 3 begins.
 **Requirements:** CMND-02, TERM-01, TERM-02, TERM-03, INSG-01, INSG-02, OLLA-01, OLLA-02, TERM-04, CMMT-01
-**Plans:** 7/9 plans executed
+**Plans:** 8/9 plans executed
 
 Plans:
 - [ ] 01-01-PLAN.md — Ollama settings panel (AI/Local Models section)
