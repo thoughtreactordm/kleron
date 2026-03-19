@@ -16,6 +16,27 @@
       }"
       @update:model-value="onTabSelect"
     >
+      <template #leading="{ item }">
+        <template v-if="item.value !== 'add_tab'">
+          <input
+            v-if="renamingTabId === item.value"
+            ref="renameInputRef"
+            v-model="renameValue"
+            class="bg-transparent outline-none border-b border-primary/50 text-sm font-mono w-20"
+            @keydown.enter.stop="commitRename"
+            @keydown.escape.stop="renamingTabId = null"
+            @blur="commitRename"
+            @click.stop
+            @dblclick.stop
+          />
+          <span
+            v-else
+            class="cursor-text select-none"
+            @dblclick.stop="startRename(String(item.value))"
+          >{{ getTab(item.value)?.title ?? item.label }}</span>
+        </template>
+      </template>
+
       <template #trailing="{ item }">
         <UBadge
           v-if="
@@ -83,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
 import { useAppStore } from '@renderer/stores/app'
@@ -104,6 +125,9 @@ const terminalStore = useTerminalStore()
 const pane = computed(() => terminalStore.panes.find((p) => p.id === props.paneId))
 
 const tabRefs = ref<Map<string, { focus: () => void }>>(new Map())
+const renamingTabId = ref<string | null>(null)
+const renameValue = ref('')
+const renameInputRef = ref<HTMLInputElement | null>(null)
 
 function setTabRef(id: string, el: unknown): void {
   if (el) {
@@ -140,6 +164,24 @@ function handleCloseTab(id: string): void {
   if (!pane.value || pane.value.tabs.length === 0) {
     emit('close-pane')
   }
+}
+
+function startRename(tabId: string): void {
+  const tab = getTab(tabId)
+  if (!tab) return
+  renamingTabId.value = tabId
+  renameValue.value = tab.manualTitle ?? tab.title
+  nextTick(() => {
+    renameInputRef.value?.focus()
+    renameInputRef.value?.select()
+  })
+}
+
+function commitRename(): void {
+  if (renamingTabId.value && renameValue.value.trim()) {
+    terminalStore.setManualTitle(renamingTabId.value, renameValue.value.trim())
+  }
+  renamingTabId.value = null
 }
 
 function onTabSelect(value: string | number): void {
