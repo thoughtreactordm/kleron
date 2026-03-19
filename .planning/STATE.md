@@ -3,6 +3,19 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
+last_updated: "2026-03-19T23:13:43.531Z"
+progress:
+  total_phases: 6
+  completed_phases: 0
+  total_plans: 9
+  completed_plans: 7
+---
+
+---
+gsd_state_version: 1.0
+milestone: v1.0
+milestone_name: milestone
+status: Executing Phase 01
 last_updated: "2026-03-19T21:33:21.217Z"
 progress:
   total_phases: 6
@@ -26,7 +39,7 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 | Phase | Name | Status | Plans |
 |-------|------|--------|-------|
-| 1 | Complete Phase 2.9 | ○ Pending | 0/10 |
+| 1 | Complete Phase 2.9 | ◑ In Progress | 7/9 |
 | 2 | Stream Parser & Worktree Foundation | ○ Pending | 0/8 |
 | 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
 | 4 | App MCP Server | ○ Pending | 0/4 |
@@ -69,8 +82,9 @@ None identified.
 | 2026-03-19 | WS-F (SDK/Chat) and WS-G (Cost/Guardrails) are separate final phases | Both depend on MCP server; WS-G is cross-cutting and can ship independently after WS-F |
 | 2026-03-19 | Use provide/inject to pass insightsView down to FileTreeNode | Avoids prop-drilling through the recursive file tree component |
 | 2026-03-19 | Highlight dot placed before file icon using a narrow bg-primary bar | Visually distinct accent without overloading the icon or text color |
+| 2026-03-19 | Use ignoreFilter: true on commands group in UCommandPalette | Prevents double-filtering against raw '>' prefix; effectiveQuery already strips it |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-19 after roadmap creation*
+*Last updated: 2026-03-19 — Completed 01-07-PLAN.md (7/9 plans done)*
