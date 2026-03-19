@@ -12,6 +12,7 @@ import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAppStore } from '@renderer/stores/app'
 import {
   buildXtermTheme,
   registerTerminal,
@@ -26,6 +27,7 @@ const props = defineProps<{
 
 const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
+const appStore = useAppStore()
 const containerRef = ref<HTMLElement | null>(null)
 
 let term: Terminal | null = null
@@ -34,6 +36,8 @@ let dataUnsub: (() => void) | null = null
 let resizeObserver: ResizeObserver | null = null
 let focusWatcherStop: (() => void) | null = null
 let settingsWatcherStop: (() => void) | null = null
+let activeTabWatcherStop: (() => void) | null = null
+let panelOpenWatcherStop: (() => void) | null = null
 let contextMenuHandler: ((e: MouseEvent) => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
 
@@ -70,6 +74,7 @@ onMounted(() => {
   term.loadAddon(fitAddon)
 
   term.open(containerRef.value)
+  term.options.padding = settingsStore.get('terminal.padding') as number
   registerTerminal(props.tabId, term)
   fit()
 
@@ -84,6 +89,7 @@ onMounted(() => {
     localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
     localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
     localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
+    localTerm.options.padding = settingsStore.get('terminal.padding') as number
 
     const shiftEnter = settingsStore.get('terminal.shiftEnterNewline')
     localTerm.attachCustomKeyEventHandler((event) => {
@@ -134,6 +140,26 @@ onMounted(() => {
     { immediate: true }
   )
 
+  // Fit-on-show: re-fit when this tab becomes active (activeTabId is the compat getter after pane refactor)
+  activeTabWatcherStop = watch(
+    () => terminalStore.activeTabId,
+    (newId) => {
+      if (newId === props.tabId) {
+        nextTick(() => fitAddon?.fit())
+      }
+    }
+  )
+
+  // Fit-on-show: re-fit when the terminal panel is opened
+  panelOpenWatcherStop = watch(
+    () => appStore.isTerminalPanelOpen,
+    (isOpen) => {
+      if (isOpen && terminalStore.activeTabId === props.tabId) {
+        nextTick(() => fitAddon?.fit())
+      }
+    }
+  )
+
   term.onData((data) => {
     window.api.terminalInput({ id: props.tabId, data })
   })
@@ -154,6 +180,8 @@ onMounted(() => {
 onUnmounted(() => {
   focusWatcherStop?.()
   settingsWatcherStop?.()
+  activeTabWatcherStop?.()
+  panelOpenWatcherStop?.()
   selectionChangeDisposable?.dispose()
   if (contextMenuHandler && containerRef.value) {
     containerRef.value.removeEventListener('contextmenu', contextMenuHandler)
