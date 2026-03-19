@@ -12,8 +12,20 @@ export function stripAnsi(text: string): string {
  */
 export function parseTabTitle(output: string): string | null {
   const clean = stripAnsi(output)
+
+  // Collapse bare \r overwrites (PTY carriage-return-without-newline).
+  // Split on actual newlines, then within each line simulate \r rewind:
+  // each \r resets cursor to column 0, so the last segment after \r wins.
+  const collapsed = clean
+    .split('\n')
+    .map((line) => {
+      const parts = line.split('\r')
+      return parts[parts.length - 1]
+    })
+    .join('\n')
+
   // Take last ~2000 chars to focus on recent output
-  const recent = clean.slice(-2000)
+  const recent = collapsed.slice(-2000)
 
   const patterns: Array<{ regex: RegExp; format: (m: RegExpMatchArray) => string }> = [
     { regex: /npm\s+run\s+(\S+)/m, format: (m) => `npm: ${m[1]}` },
