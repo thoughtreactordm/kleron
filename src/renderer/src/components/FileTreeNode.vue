@@ -213,6 +213,15 @@ const isHighlighted = computed(() => {
   return view.highlight.some(p => normalized.endsWith('/' + p) || normalized === p)
 })
 
+watch(insightsView, async (view) => {
+  if (view && props.node.type === 'directory' && isVisibleInInsights.value) {
+    if (localChildren.value === undefined) {
+      localChildren.value = await readDirectory(props.node.path)
+    }
+    isOpen.value = true
+  }
+}, { immediate: true })
+
 watch(refreshDir, (dir) => {
   if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
     readDirectory(props.node.path).then((children) => {

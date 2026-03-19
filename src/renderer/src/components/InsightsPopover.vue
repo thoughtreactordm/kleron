@@ -15,7 +15,6 @@
             variant="ghost"
             color="neutral"
             icon="i-lucide-x"
-            label="Clear"
             @click="insightsStore.deactivate()"
           />
         </div>
@@ -95,7 +94,7 @@ import { useOllama, OllamaCallError } from '../composables/useOllama'
 import { useAppStore } from '../stores/app'
 
 defineProps<{ modelValue: boolean }>()
-defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
+const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
 
 const insightsStore = useInsightsStore()
 const appStore = useAppStore()
@@ -153,6 +152,7 @@ Respond with ONLY valid JSON, no explanation.`
     }
 
     insightsStore.activate(view)
+    emit('update:modelValue', false)
   } catch (err) {
     if (err instanceof OllamaCallError) {
       if (err.type === 'MODEL_NOT_FOUND') {
