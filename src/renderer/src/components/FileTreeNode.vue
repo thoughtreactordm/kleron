@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div v-if="isVisibleInInsights">
     <!-- File node -->
     <UContextMenu v-if="node.type === 'file'" :items="fileContextItems" class="w-full">
       <button
@@ -11,6 +11,10 @@
         @contextmenu.stop
       >
         <span class="size-3 shrink-0" aria-hidden="true" />
+        <div
+          v-if="isHighlighted"
+          class="w-1 h-4 rounded-full bg-primary shrink-0"
+        />
         <UIcon :name="nodeIcon" class="size-4 shrink-0" />
         <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
@@ -121,7 +125,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, inject, onUnmounted } from 'vue'
-import type { Ref } from 'vue'
+import type { Ref, ComputedRef } from 'vue'
+import type { InsightView } from '../stores/insights'
 import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
@@ -180,10 +185,33 @@ const gitColorClass = computed<string>(() => {
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
 const onFileClick = inject<(node: FileNode, preview: boolean) => void>('onFileClick', () => {})
+const insightsView = inject<ComputedRef<InsightView | null>>('insightsView', computed(() => null))
 
 const isActive = computed(
   () => props.node.type === 'file' && props.node.path === activeFilePath.value
 )
+
+const isVisibleInInsights = computed(() => {
+  const view = insightsView.value
+  if (!view) return true // No active view — show everything
+  const normalized = props.node.path.replace(/\\/g, '/')
+  if (props.node.type === 'file') {
+    return view.showOnly.some(p => normalized.endsWith('/' + p) || normalized === p)
+  }
+  // Directory: visible if any showOnly entry has this dir as an ancestor path segment
+  return view.showOnly.some(p => {
+    const parts = normalized.split('/')
+    const dirName = parts[parts.length - 1]
+    return p.split('/').includes(dirName) || p.startsWith(normalized.split('/').slice(-2).join('/') + '/')
+  })
+})
+
+const isHighlighted = computed(() => {
+  const view = insightsView.value
+  if (!view || props.node.type !== 'file') return false
+  const normalized = props.node.path.replace(/\\/g, '/')
+  return view.highlight.some(p => normalized.endsWith('/' + p) || normalized === p)
+})
 
 watch(refreshDir, (dir) => {
   if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
