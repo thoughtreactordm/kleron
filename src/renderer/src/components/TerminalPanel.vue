@@ -145,7 +145,7 @@ function getTab(id: string | number | undefined): TerminalTabType | undefined {
 const tabItems = computed<TabsItem[]>(() => [
   ...(pane.value?.tabs ?? []).map((tab) => ({
     value: tab.id,
-    label: tab.title,
+    label: '',
     slot: tab.id
   })),
   { value: 'add_tab', icon: 'i-lucide-plus', label: '' }
