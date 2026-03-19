@@ -157,6 +157,14 @@ export interface SettingsSchema {
   // Keyboard shortcuts (placeholder — WS-D will flesh out action IDs)
   /** User shortcut overrides keyed by action ID */
   shortcuts: Record<string, string>
+
+  // AI / Local Models
+  /** Base URL for the Ollama API */
+  'ollama.baseUrl': string
+  /** Default Ollama model for all features */
+  'ollama.model': string
+  /** Per-feature model overrides */
+  'ollama.models': Record<string, string>
 }
 
 // ── Defaults ───────────────────────────────────────────────────────────────
@@ -228,7 +236,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'commandPalette.showIcons': true,
 
   // Shortcuts
-  shortcuts: {}
+  shortcuts: {},
+
+  // AI / Local Models
+  'ollama.baseUrl': 'http://localhost:11434',
+  'ollama.model': 'llama3.2',
+  'ollama.models': {}
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────
@@ -242,6 +255,7 @@ export type SettingsGroup =
   | 'explorer'
   | 'git'
   | 'shortcuts'
+  | 'ai'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -690,5 +704,28 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User shortcut overrides keyed by action ID',
     group: 'shortcuts'
+  },
+
+  // ── AI / Local Models ─────────────────────────────────────────────────────
+  {
+    key: 'ollama.baseUrl',
+    valueType: 'string',
+    default: 'http://localhost:11434',
+    description: 'Base URL for the Ollama API',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.model',
+    valueType: 'string',
+    default: 'llama3.2',
+    description: 'Default Ollama model for all features',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.models',
+    valueType: 'record',
+    default: {},
+    description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
+    group: 'ai'
   }
 ] as const
