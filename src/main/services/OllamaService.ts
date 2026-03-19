@@ -8,7 +8,7 @@ export class OllamaService {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
   }
 
-  async generate(prompt: string, model: string, options?: { format?: 'json' }): Promise<string> {
+  async generate(prompt: string, model: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string> {
     return this.callWithAutoStart(async () => {
       const url = `${this.getBaseUrl()}/api/generate`
       const body = {
@@ -20,7 +20,8 @@ export class OllamaService {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options?.timeoutMs ?? 60000)
       })
       if (!res.ok) {
         if (res.status === 404) throw new OllamaModelNotFoundError(model)
@@ -34,7 +35,7 @@ export class OllamaService {
   async chat(
     messages: Array<{ role: string; content: string }>,
     model: string,
-    options?: { format?: 'json' }
+    options?: { format?: 'json'; timeoutMs?: number }
   ): Promise<string> {
     return this.callWithAutoStart(async () => {
       const url = `${this.getBaseUrl()}/api/chat`
@@ -47,7 +48,8 @@ export class OllamaService {
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body)
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(options?.timeoutMs ?? 60000)
       })
       if (!res.ok) {
         if (res.status === 404) throw new OllamaModelNotFoundError(model)
@@ -82,6 +84,7 @@ export class OllamaService {
 
   private isConnectionError(err: unknown): boolean {
     if (err instanceof OllamaModelNotFoundError) return false
+    if (err instanceof Error && err.name === 'TimeoutError') return false
     const msg = err instanceof Error ? err.message : String(err)
     return (
       msg.includes('ECONNREFUSED') ||

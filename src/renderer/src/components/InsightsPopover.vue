@@ -108,7 +108,10 @@ const errorMessage = ref('')
 async function runQuery(): Promise<void> {
   if (!query.value.trim()) return
   const projectPath = appStore.currentProject?.path
-  if (!projectPath) return
+  if (!projectPath) {
+    errorMessage.value = 'No project is open.'
+    return
+  }
 
   insightsStore.loading = true
   errorMessage.value = ''
@@ -156,6 +159,8 @@ Respond with ONLY valid JSON, no explanation.`
         errorMessage.value = `Model '${err.model}' not found. Update the model in Settings > AI.`
       } else if (err.type === 'NOT_INSTALLED') {
         errorMessage.value = 'Ollama is not installed. Visit ollama.com to install.'
+      } else if (err.type === 'TIMEOUT') {
+        errorMessage.value = 'Ollama timed out (60s). Try a faster model or a shorter query.'
       } else {
         errorMessage.value = 'Could not reach Ollama. Check Settings > AI.'
       }

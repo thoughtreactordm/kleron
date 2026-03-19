@@ -66,5 +66,8 @@ function errorToPayload(
   if (err instanceof OllamaNotReadyError) {
     return { type: 'NOT_READY', message: err.message }
   }
+  if (err instanceof Error && err.name === 'TimeoutError') {
+    return { type: 'TIMEOUT', message: 'Ollama did not respond within 60 seconds' }
+  }
   return { type: 'UNKNOWN', message: err instanceof Error ? err.message : String(err) }
 }
