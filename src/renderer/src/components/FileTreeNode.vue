@@ -214,11 +214,14 @@ const isHighlighted = computed(() => {
 })
 
 watch(insightsView, async (view) => {
-  if (view && props.node.type === 'directory' && isVisibleInInsights.value) {
+  if (props.node.type !== 'directory') return
+  if (view && isVisibleInInsights.value) {
     if (localChildren.value === undefined) {
       localChildren.value = await readDirectory(props.node.path)
     }
     isOpen.value = true
+  } else if (!view) {
+    isOpen.value = false
   }
 }, { immediate: true })
 

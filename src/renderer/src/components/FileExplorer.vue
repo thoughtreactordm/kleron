@@ -17,7 +17,7 @@
     </div>
 
     <!-- Tree body — right-clicking empty area shows root-level New File / New Folder -->
-    <UContextMenu :items="rootContextItems" class="flex-1 overflow-hidden">
+    <UContextMenu :items="rootContextItems" class="flex-1 min-h-0">
       <div class="h-full overflow-y-auto pb-4">
         <div v-if="loading" class="px-3 py-2 text-xs text-muted">Loading...</div>
         <div v-else-if="error" class="px-3 py-2 text-xs text-red-500">{{ error }}</div>
