@@ -25,8 +25,8 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Insights Mode (WS-D)
 
-- [ ] **INSG-01**: Insights store (`InsightView` type, persisted via `store:get/set`) and `InsightsPopover.vue` wired into `FileExplorer.vue`
-- [ ] **INSG-02**: Ollama structured output call for Insights — parses `{ name, showOnly, highlight }` JSON response and applies file tree filter; saved view management
+- [x] **INSG-01**: Insights store (`InsightView` type, persisted via `store:get/set`) and `InsightsPopover.vue` wired into `FileExplorer.vue`
+- [x] **INSG-02**: Ollama structured output call for Insights — parses `{ name, showOnly, highlight }` JSON response and applies file tree filter; saved view management
 
 ### Ollama Integration (WS-E)
 

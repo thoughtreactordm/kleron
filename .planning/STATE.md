@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-19T20:46:54.930Z"
+last_updated: "2026-03-19T21:31:54.859Z"
 progress:
   total_phases: 6
-  completed_phases: 0
+  completed_phases: 1
   total_plans: 6
-  completed_plans: 4
+  completed_plans: 6
 ---
 
 # Project State
@@ -67,6 +67,8 @@ None identified.
 | 2026-03-19 | Phase 3 groups WS-D (Agent Registry) and WS-C (Orchestration Protocol) together | Registry is a prerequisite for orchestration; both depend on WS-A+WS-B and are logically coupled as the coordination layer |
 | 2026-03-19 | WS-E (App MCP Server) is its own phase | It depends on both WS-C and WS-D completing first; isolating it makes the integration surface reviewable before SDK/Chat builds on top |
 | 2026-03-19 | WS-F (SDK/Chat) and WS-G (Cost/Guardrails) are separate final phases | Both depend on MCP server; WS-G is cross-cutting and can ship independently after WS-F |
+| 2026-03-19 | Use provide/inject to pass insightsView down to FileTreeNode | Avoids prop-drilling through the recursive file tree component |
+| 2026-03-19 | Highlight dot placed before file icon using a narrow bg-primary bar | Visually distinct accent without overloading the icon or text color |
 
 ---
 
