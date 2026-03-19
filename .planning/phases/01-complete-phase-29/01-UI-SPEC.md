@@ -65,8 +65,8 @@ All sizes use the established project type scale. No new font sizes introduced i
 | Role | Size | Weight | Line Height | Usage |
 |------|------|--------|-------------|-------|
 | Body | 14px (`text-sm`) | 400 (regular) | 1.5 | Popover content, settings labels, palette results |
-| Label | 12px (`text-xs`) | 500 (medium) | 1.4 | Panel section headers, tab labels, badge text, status indicators |
-| Micro | 10px (`text-[10px]`) | 300 (light) | 1.3 | Subpath / secondary info lines (file explorer path display pattern) |
+| Label | 12px (`text-xs`) | 400 (regular) | 1.4 | Panel section headers, tab labels, badge text, status indicators |
+| Micro | 10px (`text-[10px]`) | 400 (regular) | 1.3 | Subpath / secondary info lines (file explorer path display pattern) |
 | Heading | 16px (`text-base`) | 600 (semibold) | 1.2 | Modal titles, popover titles |
 
 **Mono font** (`font-mono` → Space Mono):
@@ -75,7 +75,7 @@ All sizes use the established project type scale. No new font sizes introduced i
 - Commit message textarea: `text-sm font-mono`
 
 **Explorer section headers** follow the established uppercase tracking pattern:
-`text-xs font-medium uppercase tracking-widest text-muted`
+`text-xs font-normal uppercase tracking-widest text-muted`
 
 ---
 
