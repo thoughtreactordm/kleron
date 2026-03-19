@@ -39,7 +39,7 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Commit Draft (WS-G)
 
-- [ ] **CMMT-01**: "Draft with Ollama" button in Version Control panel — fetches staged diff, generates conventional commit message via Ollama, populates commit textarea
+- [x] **CMMT-01**: "Draft with Ollama" button in Version Control panel — fetches staged diff, generates conventional commit message via Ollama, populates commit textarea
 
 ---
 
