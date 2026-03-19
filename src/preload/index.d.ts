@@ -82,6 +82,25 @@ declare global {
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      // Ollama IPC (OLLA-01)
+      ollamaGenerate: (
+        prompt: string,
+        model: string,
+        format?: 'json'
+      ) => Promise<
+        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      >
+      ollamaChat: (
+        messages: Array<{ role: string; content: string }>,
+        model: string,
+        format?: 'json'
+      ) => Promise<
+        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      >
+      ollamaListModels: () => Promise<
+        | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
+        | { ok: false; error: { type: string; message: string } }
+      >
     }
   }
 }
