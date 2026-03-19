@@ -1,13 +1,15 @@
 <template>
   <div
-    ref="containerRef"
     class="terminal-tab h-full w-full min-h-0 overflow-hidden"
     :data-terminal-tab="tabId"
-  />
+    :style="{ padding: termPadding + 'px' }"
+  >
+    <div ref="containerRef" class="h-full w-full min-h-0" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, watchEffect, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { Terminal } from 'xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -29,6 +31,9 @@ const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const containerRef = ref<HTMLElement | null>(null)
+
+// Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
+const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
 
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
@@ -74,7 +79,6 @@ onMounted(() => {
   term.loadAddon(fitAddon)
 
   term.open(containerRef.value)
-  term.options.padding = settingsStore.get('terminal.padding') as number
   registerTerminal(props.tabId, term)
   fit()
 
@@ -89,7 +93,6 @@ onMounted(() => {
     localTerm.options.cursorBlink = settingsStore.get('terminal.cursorBlink')
     localTerm.options.cursorStyle = settingsStore.get('terminal.cursorStyle')
     localTerm.options.scrollback = settingsStore.get('terminal.scrollback')
-    localTerm.options.padding = settingsStore.get('terminal.padding') as number
 
     const shiftEnter = settingsStore.get('terminal.shiftEnterNewline')
     localTerm.attachCustomKeyEventHandler((event) => {
