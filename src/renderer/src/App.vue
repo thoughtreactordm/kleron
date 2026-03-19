@@ -10,17 +10,19 @@
       <!-- Left: File Explorer sidebar -->
       <div
         v-if="store.isFileExplorerOpen"
-        class="relative shrink-0 flex flex-col border-r border-default"
+        class="shrink-0 flex flex-col"
         :style="{ width: store.fileExplorerWidth + 'px' }"
       >
         <FileExplorer />
-        <!-- Right-edge resize handle (same pattern as terminal) -->
-        <div
-          class="absolute top-0 right-0 bottom-0 w-2 cursor-ew-resize -translate-x-1/2 z-10 flex items-center justify-center hover:bg-primary/20 active:bg-primary/30"
-          @mousedown="startExplorerResize"
-        >
-          <div class="h-8 w-0.5 rounded-full bg-muted" />
-        </div>
+      </div>
+
+      <!-- Explorer resize handle — sibling in flex row, sits right of scrollbar -->
+      <div
+        v-if="store.isFileExplorerOpen"
+        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
+        @mousedown="startExplorerResize"
+      >
+        <div class="h-8 w-0.5 rounded-full bg-muted" />
       </div>
 
       <!-- Right: main content column -->
