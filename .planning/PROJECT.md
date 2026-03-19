@@ -22,6 +22,11 @@ The full loop closes in-app: write a spec, fan it out to parallel agents in isol
 - ✓ Settings system with runtime Nuxt UI theming and Monaco/xterm bridging — existing
 - ✓ File explorer sidebar with toggling and resizing — existing
 - ✓ Command palette — existing (Phase 2.9)
+- ✓ Ollama integration — model selection, useOllama composable, structured output (Phase 2.9)
+- ✓ Terminal splits — multi-pane support with configurable layouts (Phase 2.9)
+- ✓ Terminal tab naming — auto-name tabs from shell prompt (Phase 2.9)
+- ✓ Draft with Ollama — Ollama-powered commit message drafting in VC panel (Phase 2.9)
+- ✓ Insights Mode — natural language file tree filtering via Ollama, saved views, highlight indicators (Phase 2.9)
 - ✓ Notion MCP + /task-* skill workflow for orchestration and task management — existing
 
 ### Active
@@ -46,7 +51,7 @@ The full loop closes in-app: write a spec, fan it out to parallel agents in isol
 
 ## Context
 
-AllUrBase is wrapping up Phase 2.9 (QoL Polish Pass #2 — command palette, Ollama integration, terminal splits, Insights Mode). Phase 3 begins after 2.9 ships.
+Phase 2.9 (QoL Polish Pass #2) is complete — command palette, Ollama integration, terminal splits and tab naming, Draft with Ollama, and Insights Mode all shipped. Phase 3 planning begins next.
 
 The existing agent dispatch flow: SPEC view → user triggers kick-off → app opens terminal pane → sends CLI command with spec content → Claude Code executes. Auto mode runs without human interaction; Confirm mode requires terminal interaction. Phase 3 extends this: multiple terminal panes / worktrees, coordinated through an App MCP Server, with the timeline as the visibility layer.
 
@@ -70,4 +75,4 @@ The Notion MCP + /task-* skill workflow is the established task management appro
 | Chat as soft orchestration layer | Conversational/iterative workflows need a different entry point than formal spec kick-off; same infrastructure, different UX | — Pending |
 
 ---
-*Last updated: 2026-03-19 after initialization*
+*Last updated: 2026-03-19 after Phase 2.9 (complete-phase-29) completion*
