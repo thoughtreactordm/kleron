@@ -1,0 +1,73 @@
+# AllUrBase
+
+## What This Is
+
+AllUrBase is an Electron desktop IDE built around a spec-driven, AI-first development workflow. It coordinates LLM CLI agents (Claude Code, Cursor Composer) via a unified interface covering spec authoring, code editing, diff review, git management, and terminal access. Phase 3 transforms it from a capable launcher into an active orchestrator — the app manages agent lifecycle, coordinates parallel execution, and surfaces everything through a structured timeline.
+
+## Core Value
+
+The full loop closes in-app: write a spec, fan it out to parallel agents in isolated worktrees, watch them work via the timeline, review the output, and merge — without touching a terminal.
+
+## Requirements
+
+### Validated
+
+- ✓ Spec authoring (SPEC view with markdown editor) — existing
+- ✓ Agent kick-off from spec (Auto and Confirm modes, sends spec content to CLI via terminal) — existing
+- ✓ Terminal panel with multi-tab, PowerShell and Bash support — existing
+- ✓ Code editor (Monaco) with syntax highlighting and editing — existing
+- ✓ Diff review and version control panel — existing
+- ✓ Basic git management (status, stage, commit, branch) — existing
+- ✓ Chat view for conversational agent interaction — existing
+- ✓ Settings system with runtime Nuxt UI theming and Monaco/xterm bridging — existing
+- ✓ File explorer sidebar with toggling and resizing — existing
+- ✓ Command palette — existing (Phase 2.9)
+- ✓ Notion MCP + /task-* skill workflow for orchestration and task management — existing
+
+### Active
+
+- [ ] Parallel agent execution — fan one spec out to multiple Claude Code CLI processes running in isolated git worktrees simultaneously
+- [ ] Git worktree service — app creates and manages worktrees per agent run; user reviews and merges
+- [ ] Agent registry and spawn overhaul — track live agents, their status, assigned worktree, and output stream
+- [ ] Stream parser and timeline upgrade — parse structured output from agent streams (tool calls, file edits, thinking) into timeline events
+- [ ] Timeline panel as first-class surface — unified view of agent activity, git events, orchestrator decisions, and cost/token usage across all running agents
+- [ ] App MCP server — AllUrBase exposes an MCP interface agents can call back into for handoffs, state queries, and coordination with the orchestrating agent and human
+- [ ] Orchestration protocol — defines how the orchestrating agent decomposes specs, dispatches sub-agents, and routes results back through the MCP server
+- [ ] SDK orchestrator integration — Claude SDK as optional orchestration layer (complementary to CLI, not replacing it)
+- [ ] Chat as conversational orchestrator — chat view enhanced to dispatch to the same agent infrastructure as spec kick-off, enabling guided/iterative development without a formal spec
+- [ ] Cost tracking and guardrails — token usage visible per agent/run in timeline; configurable limits or warnings
+
+### Out of Scope
+
+- Docker or separate server processes — everything runs inside the Electron shell; no new runtimes
+- Replacing Claude Code CLI as primary executor — SDK orchestration is additive; terminal-based execution remains the foundation
+- Light mode — dark mode only
+- Mobile or web — Electron desktop only
+
+## Context
+
+AllUrBase is wrapping up Phase 2.9 (QoL Polish Pass #2 — command palette, Ollama integration, terminal splits, Insights Mode). Phase 3 begins after 2.9 ships.
+
+The existing agent dispatch flow: SPEC view → user triggers kick-off → app opens terminal pane → sends CLI command with spec content → Claude Code executes. Auto mode runs without human interaction; Confirm mode requires terminal interaction. Phase 3 extends this: multiple terminal panes / worktrees, coordinated through an App MCP Server, with the timeline as the visibility layer.
+
+The Notion MCP + /task-* skill workflow is the established task management approach and must be preserved across Phase 3 workstreams.
+
+## Constraints
+
+- **Architecture**: Electron IPC boundary enforced — worktree/agent management lives in main process; renderer surfaces state only
+- **Runtime**: No Docker, no separate servers — everything runs inside the Electron shell
+- **Executor**: CLI-first — Claude Code CLI remains the primary executor; SDK orchestration is additive
+- **Workflow**: Notion MCP + /task-* skills must continue working as-is throughout Phase 3
+- **Stack**: Electron via electron-vite, Vue 3, @nuxt/ui v4, Tailwind CSS v4, TypeScript throughout
+
+## Key Decisions
+
+| Decision | Rationale | Outcome |
+|----------|-----------|---------|
+| App MCP Server as coordination backbone | Agents need a channel to hand off state to the orchestrator and timeline without tight coupling to app internals | — Pending |
+| App creates worktrees, user merges | Preserves human review and control at the merge boundary; avoids auto-merge complexity in v1 | — Pending |
+| CLI stays primary executor | SDK orchestration is additive; existing terminal-based flow is battle-tested and must not regress | — Pending |
+| Chat as soft orchestration layer | Conversational/iterative workflows need a different entry point than formal spec kick-off; same infrastructure, different UX | — Pending |
+
+---
+*Last updated: 2026-03-19 after initialization*
