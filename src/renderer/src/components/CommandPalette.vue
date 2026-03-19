@@ -117,6 +117,7 @@ const groups = computed((): any[] => {
       {
         id: 'commands',
         label: 'Commands',
+        ignoreFilter: true,
         items: filtered.map((cmd) => ({
           id: cmd.id,
           label: cmd.label,

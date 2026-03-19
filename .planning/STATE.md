@@ -3,6 +3,19 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
+last_updated: "2026-03-19T23:21:01.056Z"
+progress:
+  total_phases: 6
+  completed_phases: 1
+  total_plans: 9
+  completed_plans: 9
+---
+
+---
+gsd_state_version: 1.0
+milestone: v1.0
+milestone_name: milestone
+status: Executing Phase 01
 last_updated: "2026-03-19T21:33:21.217Z"
 progress:
   total_phases: 6
@@ -26,7 +39,7 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 | Phase | Name | Status | Plans |
 |-------|------|--------|-------|
-| 1 | Complete Phase 2.9 | ○ Pending | 0/10 |
+| 1 | Complete Phase 2.9 | ● Complete | 9/9 |
 | 2 | Stream Parser & Worktree Foundation | ○ Pending | 0/8 |
 | 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
 | 4 | App MCP Server | ○ Pending | 0/4 |
@@ -69,8 +82,12 @@ None identified.
 | 2026-03-19 | WS-F (SDK/Chat) and WS-G (Cost/Guardrails) are separate final phases | Both depend on MCP server; WS-G is cross-cutting and can ship independently after WS-F |
 | 2026-03-19 | Use provide/inject to pass insightsView down to FileTreeNode | Avoids prop-drilling through the recursive file tree component |
 | 2026-03-19 | Highlight dot placed before file icon using a narrow bg-primary bar | Visually distinct accent without overloading the icon or text color |
+| 2026-03-19 | Use ignoreFilter: true on commands group in UCommandPalette | Prevents double-filtering against raw '>' prefix; effectiveQuery already strips it |
+| 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment | Simulates cursor-rewind so multi-char command names survive pattern matching |
+| 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span | #leading slot is sole rendering path for tab title text; prevents duplication |
+| 2026-03-19 | Replace __unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover | More reliable than name format sentinel regardless of what Ollama returns as view name |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-19 after roadmap creation*
+*Last updated: 2026-03-19 — Completed 01-09-PLAN.md (9/9 plans done — Phase 01 complete)*

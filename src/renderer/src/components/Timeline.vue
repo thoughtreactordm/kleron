@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col h-full overflow-hidden border-l border-default bg-elevated/30">
+  <div class="flex flex-col h-full overflow-hidden bg-elevated/30">
     <!-- Header: filter chips + sort -->
     <div class="flex items-center justify-between gap-2 shrink-0 p-2 border-b border-default">
       <div class="flex items-center gap-1.5 flex-wrap">

@@ -8,6 +8,18 @@
 
 **Goal:** Ship all remaining QoL Polish Pass #2 work so Phase 2.9 is fully closed before Phase 3 begins.
 **Requirements:** CMND-02, TERM-01, TERM-02, TERM-03, INSG-01, INSG-02, OLLA-01, OLLA-02, TERM-04, CMMT-01
+**Plans:** 9/9 plans complete
+
+Plans:
+- [ ] 01-01-PLAN.md — Ollama settings panel (AI/Local Models section)
+- [ ] 01-02-PLAN.md — Command palette: file search mode (Ctrl+P)
+- [ ] 01-03-PLAN.md — Terminal split panes (up to 3, per-pane close)
+- [ ] 01-04-PLAN.md — Terminal padding setting + fit-on-show fix
+- [ ] 01-05-PLAN.md — Insights Mode store + InsightsPopover (query + filter)
+- [ ] 01-06-PLAN.md — Draft commit with Ollama (Version Control panel)
+- [ ] 01-07-PLAN.md — Gap fix: command palette command mode (ignoreFilter)
+- [ ] 01-08-PLAN.md — Gap fix: terminal tab naming (\r collapse + no duplicate label)
+- [ ] 01-09-PLAN.md — Gap fix: Insights save views (no auto-close, reliable save gate)
 
 ### Success Criteria
 1. User can open the command palette with Ctrl+P (file search) and Ctrl+Shift+P (command search), including `>` prefix switching.

@@ -44,7 +44,7 @@
 
         <!-- Save current view -->
         <div
-          v-if="insightsStore.activeView && !insightsStore.activeView.name.startsWith('__unsaved')"
+          v-if="insightsStore.activeView && isSaved"
           class="flex items-center gap-2"
         >
           <!-- Already saved — no action needed -->
@@ -88,7 +88,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useInsightsStore } from '../stores/insights'
 import { useOllama, OllamaCallError } from '../composables/useOllama'
 import { useAppStore } from '../stores/app'
@@ -103,6 +103,10 @@ const { generate } = useOllama()
 const query = ref('')
 const saveName = ref('')
 const errorMessage = ref('')
+
+const isSaved = computed(() =>
+  insightsStore.savedViews.some((v) => v.name === insightsStore.activeView?.name)
+)
 
 async function runQuery(): Promise<void> {
   if (!query.value.trim()) return
@@ -152,7 +156,6 @@ Respond with ONLY valid JSON, no explanation.`
     }
 
     insightsStore.activate(view)
-    emit('update:modelValue', false)
   } catch (err) {
     if (err instanceof OllamaCallError) {
       if (err.type === 'MODEL_NOT_FOUND') {
