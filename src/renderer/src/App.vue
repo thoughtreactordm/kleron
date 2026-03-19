@@ -161,7 +161,7 @@ function handleCloseTab(): void {
     const active = terminalStore.activeTabId
     if (active) {
       terminalStore.closeTab(active)
-      if (terminalStore.tabs.length === 0) {
+      if (terminalStore.allTabs.length === 0) {
         store.isTerminalPanelOpen = false // watcher will clear terminalIsActive
       }
       // terminalIsActive stays true so subsequent shortcuts keep targeting the terminal
@@ -229,7 +229,7 @@ defineShortcuts(
         const opening = !store.isTerminalPanelOpen
         store.toggleTerminalPanel()
         if (opening) {
-          if (terminalStore.tabs.length === 0) {
+          if (terminalStore.allTabs.length === 0) {
             terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
           } else {
             terminalStore.pendingFocusTabId = terminalStore.activeTabId

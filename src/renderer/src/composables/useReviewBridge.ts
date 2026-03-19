@@ -11,7 +11,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
   const terminalStore = useTerminalStore()
 
   const stopWatcher = watch(
-    () => terminalStore.tabs.map((t) => ({ id: t.id, agentId: t.agentId })),
+    () => terminalStore.allTabs.map((t) => ({ id: t.id, agentId: t.agentId })),
     (tabs, prevTabs) => {
       if (prevTabs) {
         for (const prev of prevTabs) {
@@ -24,7 +24,7 @@ export function useReviewBridge(): { unsubscribe: () => void } {
   )
 
   const unsubscribeIpc = window.api.onTerminalExit(({ id }) => {
-    const tab = terminalStore.tabs.find((t) => t.id === id)
+    const tab = terminalStore.allTabs.find((t) => t.id === id)
     if (tab?.agentId) handleAgentTerminalExit(id)
   })
 

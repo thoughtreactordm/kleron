@@ -54,7 +54,7 @@ function fit(): void {
 }
 
 onMounted(() => {
-  const tab = terminalStore.tabs.find((t) => t.id === props.tabId)
+  const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
   if (!tab || !containerRef.value) return
 
   term = new Terminal({

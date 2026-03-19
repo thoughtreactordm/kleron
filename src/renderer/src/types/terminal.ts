@@ -1,5 +1,11 @@
 export type TerminalShell = 'powershell' | 'bash'
 
+export interface TerminalPane {
+  id: string
+  tabs: TerminalTab[]
+  activeTabId: string | null
+}
+
 export type TerminalTabStatus = 'running' | 'exited'
 
 export type ExecutionMode = 'auto' | 'confirm'

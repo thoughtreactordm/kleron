@@ -245,7 +245,7 @@ function relativeTime(iso: string): string {
 }
 
 function focusTerminal(terminalId: string): void {
-  if (!terminalStore.tabs.some((t) => t.id === terminalId)) return
+  if (!terminalStore.allTabs.some((t) => t.id === terminalId)) return
   if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
   terminalStore.setActive(terminalId)
 }
