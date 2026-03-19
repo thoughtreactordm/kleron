@@ -343,6 +343,20 @@
               >
                 <USwitch v-model="termRightClickPaste" />
               </UFormField>
+
+              <UFormField
+                label="Terminal Padding"
+                description="Padding in pixels around the terminal content (0–32)."
+              >
+                <UInput
+                  v-model.number="termPadding"
+                  type="number"
+                  :min="0"
+                  :max="32"
+                  :step="4"
+                  class="w-24"
+                />
+              </UFormField>
             </div>
           </div>
         </div>
@@ -820,6 +834,11 @@ const termCopyOnSelect = computed({
 const termRightClickPaste = computed({
   get: () => settingsStore.get('terminal.rightClickPaste'),
   set: (v: boolean) => settingsStore.set('terminal.rightClickPaste', v)
+})
+
+const termPadding = computed({
+  get: () => settingsStore.get('terminal.padding'),
+  set: (v: number) => settingsStore.set('terminal.padding', v)
 })
 
 // ── Appearance ────────────────────────────────────────────────────────────────
