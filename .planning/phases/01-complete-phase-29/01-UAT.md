@@ -1,5 +1,5 @@
 ---
-status: complete
+status: diagnosed
 phase: 01-complete-phase-29
 source: 01-01-SUMMARY.md, 01-02-SUMMARY.md, 01-03-SUMMARY.md, 01-04-SUMMARY.md, 01-05-SUMMARY.md, 01-06-SUMMARY.md
 started: 2026-03-19T22:00:00Z
@@ -73,21 +73,39 @@ skipped: 0
   reason: "User reported: > appears in the command input, but there are no actual commands to be seen"
   severity: major
   test: 4
-  artifacts: []
-  missing: []
+  root_cause: "CommandPalette passes the raw searchTerm (including the '>' prefix) to UCommandPalette's v-model:search-term, so Fuse.js tries to match '> foo' against command labels and finds zero results; effectiveQuery (which strips the prefix) is computed but never fed to UCommandPalette"
+  artifacts:
+    - path: "src/renderer/src/components/CommandPalette.vue"
+      issue: "v-model:search-term bound to raw searchTerm instead of effectiveQuery; commands group missing ignoreFilter: true"
+  missing:
+    - "Add ignoreFilter: true to the commands group in the groups computed so UCommandPalette skips internal Fuse filtering and uses the already-filtered items array"
 
 - truth: "Tab title updates to reflect detected command (16 patterns); tab title appears once per tab"
   status: failed
   reason: "User reported: Seems like only git and npm are detected after the PowerShell default. It also shows the same thing twice in each tab"
   severity: major
   test: 7
-  artifacts: []
-  missing: []
+  root_cause: "Two separate bugs: (A) parseTabTitle is fed the raw cumulative outputBuffer which contains bare \\r carriage returns from PowerShell PTY overwriting characters, fragmenting multi-character command names so only short 3-letter words like 'git'/'npm' survive; (B) tabItems sets label: tab.title AND the #leading slot also renders tab.title, causing UTabs to render the title twice"
+  artifacts:
+    - path: "src/renderer/src/utils/terminalTitleParser.ts"
+      issue: "stripAnsi does not collapse \\r-overwritten content; patterns matched against fragmented buffer text"
+    - path: "src/renderer/src/stores/terminal.ts"
+      issue: "parseTabTitle called on raw cumulative outputBuffer rather than line-buffered clean text"
+    - path: "src/renderer/src/components/TerminalPanel.vue"
+      issue: "tabItems sets label: tab.title while #leading slot also renders the title — UTabs renders both"
+  missing:
+    - "Strip bare \\r from buffer or match only against the last newline-terminated line before running patterns"
+    - "Set label: '' in tabItems computed so UTabs does not render its own label span (let #leading slot own the title)"
 
 - truth: "Insights views can be saved and reactivated from a saved views list"
   status: failed
   reason: "User reported: works, but there is no way to save views"
   severity: major
   test: 9
-  artifacts: []
-  missing: []
+  root_cause: "The popover auto-closes immediately after runQuery activates a view (emits update:modelValue false on line 155), so the save-as UI is never visible; additionally the __unsaved sentinel is unreliable because Ollama always returns a name so the v-else-if save branch is never reached even if the popover stayed open"
+  artifacts:
+    - path: "src/renderer/src/components/InsightsPopover.vue"
+      issue: "runQuery emits false (closes popover) right after activate(), hiding the save-as UI; save gate uses name.startsWith('__unsaved') but Ollama always returns a name string so gate is never truthy"
+  missing:
+    - "Remove the auto-close emit from runQuery so the save-as UI is visible after query completes"
+    - "Replace __unsaved string sentinel with a boolean saved flag (or check activeView not in savedViews) to reliably show save UI for unsaved views"
