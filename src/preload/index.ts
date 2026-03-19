@@ -184,6 +184,10 @@ const api = {
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,
 
+  // File listing for command palette (CMND-02)
+  fsListAllFiles: (rootDir: string) =>
+    ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
+
   // Ollama IPC (OLLA-01)
   ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
     ipcRenderer.invoke('ollama:generate', { prompt, model, format }) as Promise<

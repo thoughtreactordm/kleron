@@ -431,6 +431,29 @@ app.whenReady().then(() => {
       })
   })
 
+  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => {
+    const results: string[] = []
+    async function walk(dir: string): Promise<void> {
+      let entries: fs.Dirent[]
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue
+        const fullPath = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          await walk(fullPath)
+        } else if (entry.isFile()) {
+          results.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'))
+        }
+      }
+    }
+    await walk(rootDir)
+    return results
+  })
+
   // -----------------------------------------------------------------------
   // File IPC handlers (WS-2)
   // -----------------------------------------------------------------------

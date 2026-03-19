@@ -82,6 +82,8 @@ declare global {
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      // File listing for command palette (CMND-02)
+      fsListAllFiles: (rootDir: string) => Promise<string[]>
       // Ollama IPC (OLLA-01)
       ollamaGenerate: (
         prompt: string,
