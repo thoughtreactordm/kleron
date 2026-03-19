@@ -127,7 +127,7 @@ import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useAppStore } from '@renderer/stores/app'
-import { useGitStatusStore } from '@renderer/stores/gitStatus'
+import { useGitStore } from '@renderer/stores/git'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -139,7 +139,7 @@ const router = useRouter()
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
-const gitStatusStore = useGitStatusStore()
+const gitStore = useGitStore()
 const toast = useToast()
 const settingsStore = useSettingsStore()
 const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
@@ -166,8 +166,8 @@ const gitColorClass = computed<string>(() => {
   if (!projectRoot) return ''
   const status =
     props.node.type === 'file'
-      ? gitStatusStore.getFileStatus(props.node.path, projectRoot)
-      : gitStatusStore.getDirStatus(props.node.path, projectRoot)
+      ? gitStore.getFileStatus(props.node.path, projectRoot)
+      : gitStore.getDirStatus(props.node.path, projectRoot)
   if (!status) return ''
   if (status === 'new' || status === 'staged') return 'text-blue-400'
   if (status === 'modified') return 'text-yellow-400'

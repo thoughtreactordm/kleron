@@ -80,7 +80,6 @@ import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useCodeStore } from '@renderer/stores/code'
-import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
@@ -92,7 +91,6 @@ import FileTreeNode from './FileTreeNode.vue'
 const store = useAppStore()
 const specStore = useSpecStore()
 const codeStore = useCodeStore()
-const gitStatusStore = useGitStatusStore()
 const { readDirectory, loading, error } = useFileSystem()
 const { saveDoc } = useSpecFiles()
 const { openFile } = useFileOpen()
@@ -186,17 +184,13 @@ async function loadProject(): Promise<void> {
 
 watch(
   () => store.currentProject,
-  (project) => {
+  () => {
     loadProject()
-    if (project) gitStatusStore.refresh()
-    else gitStatusStore.fileStatuses.clear()
   },
   { immediate: true }
 )
 
 let cleanupFsWatcher: (() => void) | null = null
-let gitRefreshTimer: ReturnType<typeof setTimeout> | null = null
-let unmounted = false
 
 onMounted(() => {
   cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
@@ -204,22 +198,10 @@ onMounted(() => {
     if (store.currentProject && dir === store.currentProject.path) {
       loadProject()
     }
-    // Debounce git status refresh. .git/ events are suppressed in the main
-    // process watcher, so every event here is a real project file change.
-    if (gitRefreshTimer !== null) clearTimeout(gitRefreshTimer)
-    gitRefreshTimer = setTimeout(() => {
-      gitRefreshTimer = null
-      if (!unmounted) gitStatusStore.refresh()
-    }, 1000)
   })
 })
 
 onBeforeUnmount(() => {
-  unmounted = true
-  if (gitRefreshTimer !== null) {
-    clearTimeout(gitRefreshTimer)
-    gitRefreshTimer = null
-  }
   cleanupFsWatcher?.()
 })
 

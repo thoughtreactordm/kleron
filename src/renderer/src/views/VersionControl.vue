@@ -253,8 +253,6 @@
 import { ref, computed, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
-import { useGitStatus } from '@renderer/composables/useGitStatus'
-import { useGitStatusStore } from '@renderer/stores/gitStatus'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
@@ -262,8 +260,6 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const router = useRouter()
 const store = useAppStore()
-const { refresh: refreshGitStatus } = useGitStatus()
-const gitStatusStore = useGitStatusStore()
 const reviewStore = useReviewStore()
 
 function close(): void {
@@ -438,8 +434,6 @@ async function loadUnpushedCount(): Promise<void> {
 
 async function refreshAll(): Promise<void> {
   await loadFileStatus()
-  await refreshGitStatus()
-  await gitStatusStore.refresh()
   await loadUnpushedCount()
 }
 

@@ -1,5 +1,6 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
+import { useAppStore } from './app'
 import type { GitFileStatus, GitFileStatusValue } from '@renderer/types'
 
 // Priority order: lower index = higher priority
@@ -12,15 +13,40 @@ const STATUS_PRIORITY: GitFileStatusValue[] = [
   'ignored'
 ]
 
-export const useGitStatusStore = defineStore('gitStatus', () => {
-  // Keyed by normalized relative filepath (forward slashes)
+export const useGitStore = defineStore('git', () => {
+  const appStore = useAppStore()
+
+  // Branch + dirty state (from useGitStatus)
+  const branch = ref<string | null>(null)
+  const isDirty = ref(false)
+
+  // File status state (from gitStatus store)
   const fileStatuses = ref(new Map<string, GitFileStatus>())
-  // Keyed by normalized relative dir path — pre-computed to avoid ITERATE tracking
   const dirStatuses = ref(new Map<string, GitFileStatusValue>())
 
   async function refresh(): Promise<void> {
-    try {
-      const statuses = await window.api.gitFileStatuses()
+    if (!appStore.currentProject) {
+      branch.value = null
+      isDirty.value = false
+      fileStatuses.value.clear()
+      dirStatuses.value.clear()
+      return
+    }
+
+    // Fetch both in parallel — batch update to avoid intermediate renders
+    const [statusResult, fileStatusesResult] = await Promise.allSettled([
+      window.api.gitStatus(),
+      window.api.gitFileStatuses()
+    ])
+
+    if (statusResult.status === 'fulfilled') {
+      branch.value = statusResult.value.branch
+      isDirty.value = statusResult.value.isDirty
+    }
+    // On error keep last known branch/dirty state (transient git failures shouldn't flash)
+
+    if (fileStatusesResult.status === 'fulfilled') {
+      const statuses = fileStatusesResult.value
 
       // Build incoming file map
       const incoming = new Map<string, GitFileStatus>(
@@ -30,14 +56,15 @@ export const useGitStatusStore = defineStore('gitStatus', () => {
         })
       )
 
-      // Build incoming dir map: for each file, propagate status up to all ancestor dirs
+      // Build incoming dir map: propagate status up to all ancestor dirs
       const incomingDirs = new Map<string, GitFileStatusValue>()
       for (const [filepath, entry] of incoming) {
         const parts = filepath.split('/')
         for (let i = 1; i < parts.length; i++) {
           const dirPath = parts.slice(0, i).join('/')
           const current = incomingDirs.get(dirPath)
-          const currentIdx = current !== undefined ? STATUS_PRIORITY.indexOf(current) : STATUS_PRIORITY.length
+          const currentIdx =
+            current !== undefined ? STATUS_PRIORITY.indexOf(current) : STATUS_PRIORITY.length
           const entryIdx = STATUS_PRIORITY.indexOf(entry.status)
           if (entryIdx !== -1 && entryIdx < currentIdx) {
             incomingDirs.set(dirPath, entry.status)
@@ -65,10 +92,8 @@ export const useGitStatusStore = defineStore('gitStatus', () => {
           dirStatuses.value.set(key, val)
         }
       }
-    } catch {
-      // Keep last known state on error — transient git failures (lock contention
-      // etc.) should not cause a visible flash by clearing all colors.
     }
+    // On error keep last known file colors — transient failures shouldn't clear the tree
   }
 
   function getFileStatus(absolutePath: string, projectRoot: string): GitFileStatusValue | null {
@@ -79,7 +104,23 @@ export const useGitStatusStore = defineStore('gitStatus', () => {
     return dirStatuses.value.get(toRelative(absolutePath, projectRoot)) ?? null
   }
 
-  return { fileStatuses, refresh, getFileStatus, getDirStatus }
+  // Watch project changes — refresh on open, clear on close
+  watch(
+    () => appStore.currentProject,
+    (project) => {
+      if (project) {
+        refresh()
+      } else {
+        branch.value = null
+        isDirty.value = false
+        fileStatuses.value.clear()
+        dirStatuses.value.clear()
+      }
+    },
+    { immediate: true }
+  )
+
+  return { branch, isDirty, fileStatuses, refresh, getFileStatus, getDirStatus }
 })
 
 function toRelative(absolutePath: string, projectRoot: string): string {

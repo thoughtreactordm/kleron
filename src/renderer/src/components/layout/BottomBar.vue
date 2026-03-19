@@ -102,11 +102,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
-import { useGitStatus } from '@renderer/composables/useGitStatus'
+import { useGitStore } from '@renderer/stores/git'
 
-const { branch, isDirty, refresh } = useGitStatus()
+const gitStore = useGitStore()
+const branch = computed(() => gitStore.branch)
+const isDirty = computed(() => gitStore.isDirty)
 const router = useRouter()
 
 function goToVersionControl(): void {
@@ -142,7 +144,6 @@ async function confirmCreate(): Promise<void> {
   isCreating.value = true
   try {
     await window.api.gitCreateBranch(newBranchName.value, true)
-    await refresh()
     showCreateModal.value = false
   } catch (e) {
     createError.value = e instanceof Error ? e.message : 'Failed to create branch.'
@@ -205,7 +206,6 @@ async function performCheckout(name: string): Promise<void> {
   checkoutError.value = ''
   try {
     await window.api.gitCheckoutBranch(name)
-    await refresh()
     showCheckoutModal.value = false
   } catch (e) {
     checkoutError.value = e instanceof Error ? e.message : 'Checkout failed.'

@@ -77,6 +77,15 @@ const api = {
     }
   },
 
+  // Git watcher (git:changed push) — fires when .git/HEAD or .git/index changes
+  onGitChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('git:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('git:changed', handler)
+    }
+  },
+
   // Git IPC (WS-3)
   gitStatus: () =>
     ipcRenderer.invoke('git:status', {}) as Promise<{ branch: string; isDirty: boolean }>,

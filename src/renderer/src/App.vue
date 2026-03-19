@@ -62,6 +62,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useGitStore } from '@renderer/stores/git'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
@@ -77,6 +78,7 @@ import BottomBar from './components/layout/BottomBar.vue'
 import TerminalPanel from './components/TerminalPanel.vue'
 
 const store = useAppStore()
+const gitStore = useGitStore()
 const codeStore = useCodeStore()
 const terminalStore = useTerminalStore()
 const router = useRouter()
@@ -143,6 +145,7 @@ watch([editorFontFamily, editorFontSize], ([ff, fs]) => codeStore.applyFontOptio
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeSettingsOpenFile: (() => void) | null = null
+let unsubscribeGitChanged: (() => void) | null = null
 
 function handleCloseTab(): void {
   if (store.isTerminalPanelOpen && terminalIsActive.value) {
@@ -172,6 +175,7 @@ onMounted(async () => {
     store.openProject({ path, name }).then(() => router.push('/'))
   })
   unsubscribeCloseTab = window.api.onCloseTab(handleCloseTab)
+  unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
   unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
     setSettingsFilePath(filePath)
     codeStore.openFile(filePath, content || '{}', 'json')
@@ -186,6 +190,7 @@ onUnmounted(() => {
   unsubscribeReviewBridge()
   unsubscribeProjectReopen?.()
   unsubscribeCloseTab?.()
+  unsubscribeGitChanged?.()
   unsubscribeSettingsOpenFile?.()
 })
 

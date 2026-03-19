@@ -40,6 +40,7 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
+      onGitChanged: (callback: () => void) => () => void
       gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
       gitHeadSha: () => Promise<string | null>

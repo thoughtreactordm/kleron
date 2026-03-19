@@ -17,6 +17,47 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let currentProjectPath: string | null = null
 let fsWatcher: fs.FSWatcher | null = null
+let gitHeadWatcher: fs.FSWatcher | null = null
+let gitIndexWatcher: fs.FSWatcher | null = null
+
+function teardownGitWatchers(): void {
+  gitHeadWatcher?.close()
+  gitHeadWatcher = null
+  gitIndexWatcher?.close()
+  gitIndexWatcher = null
+}
+
+function setupGitWatchers(projectPath: string): void {
+  teardownGitWatchers()
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  function onGitFileChange(): void {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    if (debounceTimer) clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null
+      mainWindow?.webContents.send('git:changed')
+    }, 150)
+  }
+
+  const headPath = path.join(projectPath, '.git', 'HEAD')
+  const indexPath = path.join(projectPath, '.git', 'index')
+
+  try {
+    if (fs.existsSync(headPath)) {
+      gitHeadWatcher = fs.watch(headPath, onGitFileChange)
+    }
+  } catch {
+    // Not a git repo or watch not supported — silently skip
+  }
+  try {
+    if (fs.existsSync(indexPath)) {
+      gitIndexWatcher = fs.watch(indexPath, onGitFileChange)
+    }
+  } catch {
+    // Not a git repo or watch not supported — silently skip
+  }
+}
 
 // ---------------------------------------------------------------------------
 // PTY Registry — keyed by UUID supplied from the renderer
@@ -228,6 +269,7 @@ app.whenReady().then(() => {
       fsWatcher.close()
       fsWatcher = null
     }
+    teardownGitWatchers()
     if (pathOrNull) {
       const pendingDirs = new Set<string>()
       let debounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -245,6 +287,7 @@ app.whenReady().then(() => {
           debounceTimer = null
         }, 150)
       })
+      setupGitWatchers(pathOrNull)
     }
   })
 
@@ -262,6 +305,7 @@ app.whenReady().then(() => {
       fsWatcher.close()
       fsWatcher = null
     }
+    teardownGitWatchers()
     const pendingDirs = new Set<string>()
     let debounceTimer: ReturnType<typeof setTimeout> | null = null
     fsWatcher = fs.watch(currentProjectPath, { recursive: true }, (_eventType, filename) => {
@@ -278,6 +322,7 @@ app.whenReady().then(() => {
         debounceTimer = null
       }, 150)
     })
+    setupGitWatchers(currentProjectPath)
 
     return result.filePaths[0]
   })
@@ -494,6 +539,7 @@ app.whenReady().then(() => {
             debounceTimer = null
           }, 150)
         })
+        setupGitWatchers(activeProject)
       } else {
         store.set('activeProject', null)
       }
@@ -537,6 +583,7 @@ app.whenReady().then(() => {
 app.on('before-quit', () => {
   fsWatcher?.close()
   fsWatcher = null
+  teardownGitWatchers()
   settingsService.stopWatching()
   for (const [id, term] of ptyRegistry) {
     try {
