@@ -1,5 +1,28 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden bg-elevated/30">
+    <!-- Active Worktrees section -->
+    <WorktreeSection
+      @review="handleWorktreeReview"
+      @merge="handleWorktreeMerge"
+      @discard="openDiscardDialog"
+    />
+
+    <!-- Worktree filter indicator (when filtering by worktree) -->
+    <div
+      v-if="timelineStore.activeWorktreeFilter"
+      class="flex items-center gap-2 px-2 py-1 border-b border-default bg-elevated/30"
+    >
+      <span class="text-xs text-muted">Filtering:</span>
+      <span class="text-xs text-default font-mono truncate">{{ activeFilterBranchName }}</span>
+      <UButton
+        size="2xs"
+        variant="ghost"
+        icon="i-lucide-x"
+        :aria-label="'Clear worktree filter'"
+        @click="timelineStore.setActiveWorktreeFilter(null)"
+      />
+    </div>
+
     <!-- Header: filter chips + sort -->
     <div class="flex items-center justify-between gap-2 shrink-0 p-2 border-b border-default">
       <div class="flex items-center gap-1.5 flex-wrap">
@@ -41,7 +64,10 @@
               />
               <div class="min-w-0 flex-1 flex justify-between gap-2">
                 <div>
-                  <p class="text-sm text-default truncate">
+                  <p
+                    class="text-sm text-default truncate"
+                    :class="{ 'italic font-mono': event.type === 'agent:thinking' }"
+                  >
                     {{
                       event.type === 'review:ready'
                         ? `Agent changed ${event.fileCount ?? 0} file(s) — ready for review.`
@@ -126,23 +152,43 @@
         />
       </div>
     </UScrollArea>
+
+    <!-- Discard confirmation dialog -->
+    <WorktreeDiscardDialog
+      :open="discardDialogOpen"
+      :branch-name="discardTarget?.branch ?? ''"
+      @confirm="confirmDiscard"
+      @cancel="cancelDiscard"
+      @update:open="discardDialogOpen = $event"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
+import { ref, computed } from 'vue'
 import { handleAgentTerminalExit } from '@renderer/reviewBridgeHandler'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
 import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
+import type { WorktreeInfo } from '@renderer/types/worktree'
 import { useRouter } from 'vue-router'
+import WorktreeSection from './WorktreeSection.vue'
+import WorktreeDiscardDialog from './WorktreeDiscardDialog.vue'
 
 const appStore = useAppStore()
 const reviewStore = useReviewStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
+const worktreesStore = useWorktreesStore()
 const router = useRouter()
+const toast = useToast()
+
+// Discard dialog state
+const discardDialogOpen = ref(false)
+const discardTarget = ref<WorktreeInfo | null>(null)
 
 const filters: { value: 'all' | 'running' | 'complete' | 'error'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -150,6 +196,12 @@ const filters: { value: 'all' | 'running' | 'complete' | 'error'; label: string 
   { value: 'complete', label: 'Complete' },
   { value: 'error', label: 'Error' }
 ]
+
+const activeFilterBranchName = computed(() => {
+  if (!timelineStore.activeWorktreeFilter) return ''
+  const wt = worktreesStore.byId(timelineStore.activeWorktreeFilter)
+  return wt?.branch ?? timelineStore.activeWorktreeFilter
+})
 
 function toggleSort(): void {
   const next: TimelineSortOrder = timelineStore.sortOrder === 'desc' ? 'asc' : 'desc'
@@ -164,8 +216,15 @@ function eventIcon(type: TimelineEventType): string {
       return 'i-lucide-check-circle'
     case 'agent:error':
       return 'i-lucide-x-circle'
-    case 'agent:output':
+    case 'agent:thinking':
+      return 'i-lucide-brain'
+    case 'agent:file-edit':
+      return 'i-lucide-file-edit'
+    case 'agent:shell-cmd':
+      return 'i-lucide-terminal-square'
     case 'agent:tool-use':
+      return 'i-lucide-wrench'
+    case 'agent:output':
       return 'i-lucide-terminal'
     case 'terminal:opened':
       return 'i-lucide-terminal'
@@ -187,8 +246,13 @@ function eventIconClass(type: TimelineEventType): string {
       return 'text-success'
     case 'agent:error':
       return 'text-error'
-    case 'agent:output':
+    case 'agent:thinking':
+      return 'text-primary'
+    case 'agent:file-edit':
+      return 'text-warning'
+    case 'agent:shell-cmd':
     case 'agent:tool-use':
+    case 'agent:output':
     case 'terminal:opened':
     case 'terminal:closed':
       return 'text-muted'
@@ -256,5 +320,77 @@ function formatDetails(details: Record<string, unknown>): string {
   } catch {
     return String(details)
   }
+}
+
+function handleWorktreeReview(_wt: WorktreeInfo): void {
+  // Will be wired in Plan 05 — for now, navigate to review view
+  router.push('/review')
+}
+
+async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
+  try {
+    const result = await window.api.worktreeMerge(wt.branch)
+    if (result.success) {
+      // Clean up worktree directory and branch
+      await window.api.worktreeDiscard(wt.path, wt.branch)
+      worktreesStore.remove(wt.id)
+      timelineStore.setActiveWorktreeFilter(null)
+      toast.add({ title: 'Worktree merged and cleaned up', color: 'success', icon: 'i-lucide-check' })
+    } else {
+      toast.add({
+        title: 'Merge conflicts detected',
+        description: 'Resolve conflicts manually in the terminal, then merge again.',
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle',
+        actions: [
+          {
+            label: 'Open Terminal',
+            click: () => focusTerminal(wt.terminalId)
+          }
+        ]
+      })
+    }
+  } catch (err) {
+    toast.add({
+      title: 'Merge failed',
+      description: err instanceof Error ? err.message : 'Unknown error',
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
+}
+
+function openDiscardDialog(wt: WorktreeInfo): void {
+  discardTarget.value = wt
+  discardDialogOpen.value = true
+}
+
+async function confirmDiscard(): Promise<void> {
+  if (!discardTarget.value) return
+  const wt = discardTarget.value
+  try {
+    await window.api.worktreeDiscard(wt.path, wt.branch)
+    worktreesStore.remove(wt.id)
+    timelineStore.setActiveWorktreeFilter(null)
+    toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
+  } catch (err) {
+    toast.add({
+      title: 'Discard failed',
+      description:
+        err instanceof Error
+          ? err.message
+          : 'Could not remove worktree automatically \u2014 remove manually via terminal.',
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  } finally {
+    discardDialogOpen.value = false
+    discardTarget.value = null
+  }
+}
+
+function cancelDiscard(): void {
+  discardDialogOpen.value = false
+  discardTarget.value = null
 }
 </script>
