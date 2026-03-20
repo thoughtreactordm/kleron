@@ -1,3 +1,4 @@
+import type { TimelineEventType } from '../types/timeline'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
 
@@ -15,15 +16,26 @@ const AGENT_START_PATTERNS: RegExp[] = [
 // Auto-mode: stream-json line parser
 // ---------------------------------------------------------------------------
 
+/** Tool names that map to agent:file-edit events. */
+const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+
+/** Tool names that map to agent:shell-cmd events. */
+const SHELL_CMD_TOOLS = new Set(['Bash'])
+
 /**
- * Extracts plain text from a Claude stream-json assistant message.
- * The `message.content` array contains typed blocks; we only care about text.
+ * Format a human-readable message for a tool_use block.
+ * File-edit tools show the file path; shell tools show the truncated command.
  */
-function extractAssistantText(content: unknown[]): string {
-  return content
-    .filter((b): b is { type: 'text'; text: string } => (b as { type: string }).type === 'text')
-    .map((b) => b.text)
-    .join('')
+function formatToolMessage(name: string, input: Record<string, unknown> | undefined): string {
+  if (FILE_EDIT_TOOLS.has(name)) {
+    const filePath = (input?.path ?? input?.file_path ?? '') as string
+    return `${name}: ${filePath || 'file'}`
+  }
+  if (SHELL_CMD_TOOLS.has(name)) {
+    const cmd = (input?.command ?? '') as string
+    return `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`
+  }
+  return name
 }
 
 function summarizeToolUse(event: Record<string, unknown>): string {
@@ -41,13 +53,24 @@ function summarizeToolUse(event: Record<string, unknown>): string {
   return 'unknown tool'
 }
 
+type ParsedEventResult = {
+  type: TimelineEventType
+  message: string
+  costUsd?: number
+  inputTokens?: number
+  outputTokens?: number
+}
+
 /**
  * Process a single parsed stream-json object from Claude `--print --output-format stream-json`.
- * Returns a timeline event payload or null if the event should be ignored.
+ * Returns one or more timeline event payloads, or null if the event should be ignored.
+ *
+ * The `assistant` event can contain multiple content blocks (thinking, text, tool_use) —
+ * returns an array so every block produces a discrete timeline event.
  */
 function processStreamEvent(
   event: Record<string, unknown>
-): { type: 'agent:output' | 'agent:tool-use'; message: string } | null {
+): ParsedEventResult | ParsedEventResult[] | null {
   const eventType = event.type as string | undefined
 
   switch (eventType) {
@@ -57,6 +80,7 @@ function processStreamEvent(
         type: 'agent:tool-use',
         message: summarizeToolUse(event)
       }
+
     case 'tool_use':
       return {
         type: 'agent:tool-use',
@@ -66,23 +90,52 @@ function processStreamEvent(
     case 'assistant': {
       const msg = event.message as { content?: unknown[] } | undefined
       if (!msg?.content) return null
-      const text = extractAssistantText(msg.content).trim()
-      if (!text) return null
-      return {
-        type: 'agent:output',
-        message: text.slice(0, 300)
+
+      const results: ParsedEventResult[] = []
+
+      for (const block of msg.content) {
+        const b = block as {
+          type: string
+          text?: string
+          thinking?: string
+          name?: string
+          input?: Record<string, unknown>
+        }
+
+        if (b.type === 'thinking' && b.thinking) {
+          const preview = b.thinking.slice(0, 150)
+          results.push({
+            type: 'agent:thinking',
+            message: `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`
+          })
+        } else if (b.type === 'tool_use' && b.name) {
+          const evType: TimelineEventType = FILE_EDIT_TOOLS.has(b.name)
+            ? 'agent:file-edit'
+            : SHELL_CMD_TOOLS.has(b.name)
+              ? 'agent:shell-cmd'
+              : 'agent:tool-use'
+          results.push({ type: evType, message: formatToolMessage(b.name, b.input) })
+        } else if (b.type === 'text' && b.text?.trim()) {
+          results.push({ type: 'agent:output', message: b.text.trim().slice(0, 300) })
+        }
       }
+
+      return results.length > 0 ? results : null
     }
 
     case 'result': {
       const cost = event.total_cost_usd as number | undefined
       const duration = event.duration_ms as number | undefined
+      const usage = event.usage as { input_tokens?: number; output_tokens?: number } | undefined
       const parts: string[] = ['Agent finished']
       if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
       if (cost != null) parts.push(`$${cost.toFixed(4)}`)
       return {
-        type: 'agent:output',
-        message: parts.join(' — ')
+        type: 'agent:complete' as TimelineEventType,
+        message: parts.join(' \u2014 '),
+        costUsd: cost,
+        inputTokens: usage?.input_tokens,
+        outputTokens: usage?.output_tokens
       }
     }
 
@@ -144,12 +197,19 @@ export function initStdoutParser(): void {
 
         const result = processStreamEvent(parsed)
         if (result) {
-          timelineStore.addEvent({
-            type: result.type,
-            terminalId: id,
-            agentLabel: tab.agentId,
-            message: result.message
-          })
+          const results = Array.isArray(result) ? result : [result]
+          for (const r of results) {
+            timelineStore.addEvent({
+              type: r.type,
+              terminalId: id,
+              agentLabel: tab.agentId,
+              message: r.message,
+              worktreeId: tab.worktreeId,
+              ...(r.costUsd != null && { costUsd: r.costUsd }),
+              ...(r.inputTokens != null && { inputTokens: r.inputTokens }),
+              ...(r.outputTokens != null && { outputTokens: r.outputTokens })
+            })
+          }
         }
       }
     } else {
