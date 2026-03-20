@@ -50,7 +50,7 @@ Transforming AllUrBase from a capable launcher into an active orchestrator.
 ### Timeline (WS-A)
 
 - [x] **TMLN-01**: App parses structured output from agent streams (tool calls, file edits, shell commands, thinking blocks) into discrete timeline events
-- [ ] **TMLN-02**: Timeline panel displays events from all running agents in a unified chronological stream
+- [x] **TMLN-02**: Timeline panel displays events from all running agents in a unified chronological stream
 - [x] **TMLN-03**: Timeline distinguishes event types visually (agent activity, git events, orchestrator decisions, cost/token usage)
 - [x] **TMLN-04**: Timeline persists session history so past runs can be reviewed after agents complete
 
