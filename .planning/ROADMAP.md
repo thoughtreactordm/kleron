@@ -34,14 +34,14 @@ Plans:
 
 **Goal:** Build the two infrastructure layers with no dependencies — structured output parsing into timeline events and isolated worktree management — so all downstream Phase 3 workstreams have a foundation to build on.
 **Requirements:** TMLN-01, TMLN-02, TMLN-03, TMLN-04, WTREE-01, WTREE-02, WTREE-03, WTREE-04
-**Plans:** 4/5 plans executed
+**Plans:** 5/5 plans complete
 
 Plans:
 - [x] 02-01-PLAN.md — Timeline types + stream parser extension (thinking/file-edit/shell-cmd routing)
 - [x] 02-02-PLAN.md — WorktreeService + IPC handlers + preload bridge
 - [x] 02-03-PLAN.md — Timeline persistence + worktrees store
 - [x] 02-04-PLAN.md — Timeline UI: new event rendering + Active Worktrees section
-- [ ] 02-05-PLAN.md — Kickoff integration + merge/discard flow + ReviewView worktree diffs
+- [x] 02-05-PLAN.md — Kickoff integration + merge/discard flow + ReviewView worktree diffs
 
 ### Success Criteria
 1. Agent output streams are parsed in real-time and discrete timeline events (tool calls, file edits, shell commands, thinking blocks) appear in the timeline panel as an agent runs.

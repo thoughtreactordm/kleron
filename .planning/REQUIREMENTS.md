@@ -58,7 +58,7 @@ Transforming AllUrBase from a capable launcher into an active orchestrator.
 
 - [x] **WTREE-01**: App creates an isolated git worktree per agent run from the main process
 - [x] **WTREE-02**: User can see active worktrees and their associated agent in the UI
-- [ ] **WTREE-03**: User can initiate a merge or diff review from a completed worktree
+- [x] **WTREE-03**: User can initiate a merge or diff review from a completed worktree
 - [x] **WTREE-04**: App cleans up worktrees after user merges or explicitly discards
 
 ### Orchestration Protocol (WS-C)

@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-20T23:12:45.346Z"
+last_updated: "2026-03-20T23:44:20.317Z"
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 14
-  completed_plans: 13
+  completed_plans: 14
 ---
 
 # Project State
@@ -27,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 | Phase | Name | Status | Plans |
 |-------|------|--------|-------|
 | 1 | Complete Phase 2.9 | ● Complete | 9/9 |
-| 2 | Stream Parser & Worktree Foundation | ○ Pending | 0/8 |
+| 2 | Stream Parser & Worktree Foundation | ● Complete | 5/5 |
 | 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
 | 4 | App MCP Server | ○ Pending | 0/4 |
 | 5 | SDK Orchestrator & Chat Dispatch | ○ Pending | 0/3 |
@@ -37,21 +37,19 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 ## Current Phase
 
-**Phase 1** — Complete Phase 2.9
-Status: Executing Phase 01
+**Phase 2** — Stream Parser & Worktree Foundation (WS-A + WS-B)
+Status: Complete
 
 ### Requirements in scope
 
-- CMND-02: CommandPalette.vue — modal overlay with file/command search modes
-- TERM-01: xterm padding setting + fit-on-show fix
-- TERM-02: Terminal store refactored to pane-aware model
-- TERM-03: TerminalPaneGroup.vue split panel UI
-- INSG-01: Insights store and InsightsPopover.vue
-- INSG-02: Ollama structured output call for Insights
-- OLLA-01: OllamaService.ts in main process with IPC
-- OLLA-02: ollama.* settings keys and useOllama composable
-- TERM-04: Heuristic terminal tab naming with Ollama fallback
-- CMMT-01: "Draft with Ollama" button in Version Control panel
+- TMLN-01: Timeline types and stream parser extension
+- TMLN-02: Timeline event type visual distinction
+- TMLN-03: Timeline session history persistence
+- TMLN-04: Timeline history loads on project open
+- WTREE-01: Git worktree creation per agent run
+- WTREE-02: Active worktrees visible in UI
+- WTREE-03: Diff review and merge/discard from completed worktree
+- WTREE-04: Worktree cleanup after merge/discard
 
 ### Blockers
 
@@ -82,8 +80,11 @@ None identified.
 | 2026-03-20 | Worktree filter overrides type filter entirely in filteredEvents getter | activeWorktreeFilter bypasses type chips for clear single-worktree event scoping |
 | 2026-03-20 | TimelineRunSession[] persistence format with flatMap on load | Preserves run session structure for future querying while keeping store shape unchanged |
 | 2026-03-20 | Persistence failures are non-fatal (try/catch swallows errors) | Timeline is visibility only; storage errors must never break the UI |
+| 2026-03-20 | Worktree creation uses temp UUID then updates terminalId after openTab | Avoids coupling worktree creation to terminal store internals |
+| 2026-03-20 | Worktree creation failure is non-fatal with warning toast | Ensures agents can still run even if worktree setup fails |
+| 2026-03-20 | handleWorktreeReview wires directly into review store inline | Keeps integration simple and co-located with the UI trigger |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-20 — Completed 02-03-PLAN.md (timeline persistence + worktrees store)*
+*Last updated: 2026-03-20 — Completed 02-05-PLAN.md (kickoff integration + worktree lifecycle wiring)*
