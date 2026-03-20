@@ -23,6 +23,8 @@ export interface TerminalTab {
   /** Pre-existing untracked files at kick-off time — excluded from review diffs. */
   untrackedBaseline?: string[]
   executionMode?: ExecutionMode
+  /** Worktree ID when this tab runs an agent in an isolated worktree. */
+  worktreeId?: string
   /** Buffered output for tabs that ran while the panel was closed. Replayed when tab mounts. */
   outputBuffer?: string
   /** Command that was run (for agent tabs). Stored for error reporting. */
