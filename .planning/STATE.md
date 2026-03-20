@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-20T22:59:10.692Z"
+last_updated: "2026-03-20T23:01:15.473Z"
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 14
-  completed_plans: 10
+  completed_plans: 11
 ---
 
 # Project State
@@ -76,8 +76,11 @@ None identified.
 | 2026-03-20 | Used fs/promises (not node: prefix) imports in WorktreeService | Matches project import convention established in src/main/index.ts |
 | 2026-03-20 | listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId | Git only has branch/path data; renderer store owns live status and agent metadata |
 | 2026-03-20 | mergeWorktree auto-aborts on conflict detection | Leaves repo in clean state; user resolves conflicts manually via terminal then retries |
+| 2026-03-20 | FILE_EDIT_TOOLS/SHELL_CMD_TOOLS Set constants route tool names to agent:file-edit/agent:shell-cmd | Deterministic O(1) routing; all other tools fall through to agent:tool-use |
+| 2026-03-20 | processStreamEvent returns ParsedEventResult[] for multi-block assistant messages | A single assistant event can contain thinking + text + tool_use blocks; array return emits all as discrete timeline events |
+| 2026-03-20 | Token counts accessed from event.usage.input_tokens not top-level fields | Anthropic API nests usage counts; event.total_cost_usd is top-level but token counts are nested |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-20 — Completed 02-02-PLAN.md (WorktreeService + IPC wiring)*
+*Last updated: 2026-03-20 — Completed 02-01-PLAN.md (stream parser type foundation and stdoutParser overhaul)*
