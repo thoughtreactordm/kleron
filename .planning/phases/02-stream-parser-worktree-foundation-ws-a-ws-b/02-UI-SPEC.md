@@ -47,7 +47,7 @@ Exceptions:
 - Active Worktrees row height: 32px (`h-8`) — compact enough to leave room for timeline events below
 - Filter chip row: 8px vertical padding (`py-2`) matching existing Timeline header
 - Collapse/expand toggle icon hit area: 24px minimum (`size-6`)
-- Event card inner padding: 10px (`!p-2.5`) — matches existing `UCard` override in Timeline.vue
+- Event card inner padding: 8px (`p-2`) — the existing `!p-2.5` (10px) override in Timeline.vue must be corrected to `p-2` during implementation
 
 ---
 
@@ -127,9 +127,13 @@ All components use @nuxt/ui v4.5. Verify props via `mcp__nuxt-ui-remote` before 
 
 | Component | Nuxt UI primitives used | Notes |
 |-----------|------------------------|-------|
-| `WorktreeSection.vue` | `UCollapsible`, `UButton`, `UBadge` | Collapsible section within Timeline.vue. Expanded by default. |
+| `WorktreeSection.vue` | `UCollapsible`, `UButton`, `UBadge` | Collapsible section within Timeline.vue. Expanded by default. Collapse/expand toggle carries `aria-label="Collapse Active Worktrees"` / `aria-label="Expand Active Worktrees"` depending on state. |
 | `WorktreeRow.vue` | `UBadge` | Single row: branch name + agent label + status badge. Clickable — sets worktree filter. |
 | `WorktreeDiscardDialog.vue` | `UModal`, `UButton` | Confirmation dialog for discard action only. |
+
+### Focal Point
+
+**Primary focal point: Active Worktrees section header row.** This is the first element the user's eye lands on when opening the Timeline panel. It must be visually distinct from the filter chips below — use the `text-xs font-semibold` heading style and a `border-b border-default` separator below the section.
 
 ### Nuxt UI primitives used (reference)
 
@@ -156,12 +160,12 @@ All components use @nuxt/ui v4.5. Verify props via `mcp__nuxt-ui-remote` before 
 | Worktree row — running status | "Running" | UBadge, color="success" |
 | Worktree row — done status | "Done" | UBadge, color="neutral" |
 | Worktree row — error status | "Error" | UBadge, color="error" |
-| Worktree row — Review CTA | "Review" | UButton size="2xs" variant="link" — appears on done worktrees |
-| Worktree row — Merge CTA | "Merge" | UButton size="2xs" variant="link" color="primary" — appears on done worktrees |
+| Worktree row — Review CTA | "Review Changes" | UButton size="2xs" variant="link" — appears on done worktrees |
+| Worktree row — Merge CTA | "Merge Branch" | UButton size="2xs" variant="link" color="primary" — appears on done worktrees |
 | Worktree row — Discard CTA | "Discard" | UButton size="2xs" variant="link" color="error" — appears on done worktrees |
 | Discard confirmation title | "Discard worktree?" | UModal title |
 | Discard confirmation body | "This will permanently delete all unmerged agent work in {branch-name}. This cannot be undone." | Dynamic branch name interpolated |
-| Discard confirmation cancel | "Cancel" | UButton variant="ghost" |
+| Discard confirmation cancel | "Keep Worktree" | UButton variant="ghost" — names what the action preserves |
 | Discard confirmation confirm | "Discard worktree" | UButton color="error" — destructive primary |
 | Merge conflict toast title | "Merge conflicts detected" | UToast color="warning" |
 | Merge conflict toast body | "Resolve conflicts manually in the terminal, then merge again." | Static copy |
@@ -182,6 +186,7 @@ All components use @nuxt/ui v4.5. Verify props via `mcp__nuxt-ui-remote` before 
 - Rendered above the filter chip row in `Timeline.vue` (between panel top and the `border-b border-default` divider).
 - `UCollapsible` wrapper. Expanded by default. Collapse state is NOT persisted — resets to expanded on panel close/reopen.
 - Collapsed header shows: chevron icon + "Active Worktrees" label + count badge (e.g. "3"). Height: 32px.
+- Collapse/expand toggle: `aria-label="Collapse Active Worktrees"` when expanded; `aria-label="Expand Active Worktrees"` when collapsed.
 - When expanded: renders `WorktreeRow` for each active worktree. Max visible height before scroll: unrestricted — panel itself scrolls.
 - When empty and expanded: shows "No active worktrees" in text-muted at 12px, 8px vertical padding.
 
@@ -191,7 +196,7 @@ All components use @nuxt/ui v4.5. Verify props via `mcp__nuxt-ui-remote` before 
 - Branch name: text-sm text-default, truncated with ellipsis if overflows. `font-mono` class applied.
 - Agent label: text-xs text-muted (e.g. "claude").
 - Status badge: `UBadge` size="sm" with color matching status.
-- CTAs (Review / Merge / Discard): appear only when status is "done". Inline, separated by `|` divider character in text-muted.
+- CTAs (Review Changes / Merge Branch / Discard): appear only when status is "done". Inline, separated by `|` divider character in text-muted.
 - **Click on row itself** (not on CTA buttons): sets `activeWorktreeFilter` in timeline store to this `worktreeId`. Left border accent line (2px, `border-primary`) indicates active filter. Clicking the active row again clears the filter.
 - Hover: `bg-elevated/50` background highlight on row.
 
@@ -205,7 +210,7 @@ All components use @nuxt/ui v4.5. Verify props via `mcp__nuxt-ui-remote` before 
 
 - Clicking "Discard" on a worktree row opens `WorktreeDiscardDialog` (UModal, not inline).
 - Modal is not dismissible by clicking outside — user must explicitly cancel or confirm. (`prevent-close` or equivalent UModal prop.)
-- Confirm button is color="error". Cancel button is default/ghost. Confirm button labeled "Discard worktree" (not just "Confirm") to make the destructive action unambiguous.
+- Confirm button is color="error". Cancel button is default/ghost labeled "Keep Worktree". Confirm button labeled "Discard worktree" (not just "Confirm") to make the destructive action unambiguous.
 
 ### Thinking Block Rendering
 
