@@ -49,15 +49,15 @@ Transforming AllUrBase from a capable launcher into an active orchestrator.
 
 ### Timeline (WS-A)
 
-- [ ] **TMLN-01**: App parses structured output from agent streams (tool calls, file edits, shell commands, thinking blocks) into discrete timeline events
+- [x] **TMLN-01**: App parses structured output from agent streams (tool calls, file edits, shell commands, thinking blocks) into discrete timeline events
 - [ ] **TMLN-02**: Timeline panel displays events from all running agents in a unified chronological stream
-- [ ] **TMLN-03**: Timeline distinguishes event types visually (agent activity, git events, orchestrator decisions, cost/token usage)
-- [ ] **TMLN-04**: Timeline persists session history so past runs can be reviewed after agents complete
+- [x] **TMLN-03**: Timeline distinguishes event types visually (agent activity, git events, orchestrator decisions, cost/token usage)
+- [x] **TMLN-04**: Timeline persists session history so past runs can be reviewed after agents complete
 
 ### Worktrees (WS-B)
 
 - [x] **WTREE-01**: App creates an isolated git worktree per agent run from the main process
-- [ ] **WTREE-02**: User can see active worktrees and their associated agent in the UI
+- [x] **WTREE-02**: User can see active worktrees and their associated agent in the UI
 - [ ] **WTREE-03**: User can initiate a merge or diff review from a completed worktree
 - [x] **WTREE-04**: App cleans up worktrees after user merges or explicitly discards
 

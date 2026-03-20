@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-20T23:01:15.473Z"
+last_updated: "2026-03-20T23:08:52.557Z"
 progress:
   total_phases: 6
   completed_phases: 1
   total_plans: 14
-  completed_plans: 11
+  completed_plans: 12
 ---
 
 # Project State
@@ -79,8 +79,11 @@ None identified.
 | 2026-03-20 | FILE_EDIT_TOOLS/SHELL_CMD_TOOLS Set constants route tool names to agent:file-edit/agent:shell-cmd | Deterministic O(1) routing; all other tools fall through to agent:tool-use |
 | 2026-03-20 | processStreamEvent returns ParsedEventResult[] for multi-block assistant messages | A single assistant event can contain thinking + text + tool_use blocks; array return emits all as discrete timeline events |
 | 2026-03-20 | Token counts accessed from event.usage.input_tokens not top-level fields | Anthropic API nests usage counts; event.total_cost_usd is top-level but token counts are nested |
+| 2026-03-20 | Worktree filter overrides type filter entirely in filteredEvents getter | activeWorktreeFilter bypasses type chips for clear single-worktree event scoping |
+| 2026-03-20 | TimelineRunSession[] persistence format with flatMap on load | Preserves run session structure for future querying while keeping store shape unchanged |
+| 2026-03-20 | Persistence failures are non-fatal (try/catch swallows errors) | Timeline is visibility only; storage errors must never break the UI |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-20 — Completed 02-01-PLAN.md (stream parser type foundation and stdoutParser overhaul)*
+*Last updated: 2026-03-20 — Completed 02-03-PLAN.md (timeline persistence + worktrees store)*
