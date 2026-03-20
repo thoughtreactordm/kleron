@@ -3,25 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: executing
-last_updated: "2026-03-19T23:21:01.056Z"
+last_updated: "2026-03-20T22:59:10.692Z"
 progress:
   total_phases: 6
   completed_phases: 1
-  total_plans: 9
-  completed_plans: 9
----
-
----
-gsd_state_version: 1.0
-milestone: v1.0
-milestone_name: milestone
-status: Executing Phase 01
-last_updated: "2026-03-19T21:33:21.217Z"
-progress:
-  total_phases: 6
-  completed_phases: 1
-  total_plans: 6
-  completed_plans: 6
+  total_plans: 14
+  completed_plans: 10
 ---
 
 # Project State
@@ -31,7 +18,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-19)
 
 **Core value:** The full loop closes in-app: write a spec, fan it out to parallel agents in isolated worktrees, watch them work via the timeline, review the output, and merge — without touching a terminal.
-**Current focus:** Phase 01 — complete-phase-29
+**Current focus:** Phase 02 — stream-parser-worktree-foundation-ws-a-ws-b
 
 ---
 
@@ -86,8 +73,11 @@ None identified.
 | 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment | Simulates cursor-rewind so multi-char command names survive pattern matching |
 | 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span | #leading slot is sole rendering path for tab title text; prevents duplication |
 | 2026-03-19 | Replace __unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover | More reliable than name format sentinel regardless of what Ollama returns as view name |
+| 2026-03-20 | Used fs/promises (not node: prefix) imports in WorktreeService | Matches project import convention established in src/main/index.ts |
+| 2026-03-20 | listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId | Git only has branch/path data; renderer store owns live status and agent metadata |
+| 2026-03-20 | mergeWorktree auto-aborts on conflict detection | Leaves repo in clean state; user resolves conflicts manually via terminal then retries |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-19 — Completed 01-09-PLAN.md (9/9 plans done — Phase 01 complete)*
+*Last updated: 2026-03-20 — Completed 02-02-PLAN.md (WorktreeService + IPC wiring)*
