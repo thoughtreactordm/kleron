@@ -73,6 +73,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useTimelineStore } from '@renderer/stores/timeline'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import { useSettingsStore, initSettingsListener, setSettingsFilePath } from '@renderer/stores/settings'
@@ -90,6 +91,7 @@ const store = useAppStore()
 const gitStore = useGitStore()
 const codeStore = useCodeStore()
 const terminalStore = useTerminalStore()
+const timelineStore = useTimelineStore()
 const router = useRouter()
 const route = useRoute()
 const { openFolder } = useDialog()
@@ -123,6 +125,10 @@ watch(
   (project) => {
     const title = project ? getProjectFolderName(project.path) : 'allUrBase'
     window.api.setWindowTitle(title)
+    // Load persisted timeline history when project opens
+    if (project) {
+      timelineStore.loadPersistedHistory(project.path)
+    }
   },
   { immediate: true }
 )

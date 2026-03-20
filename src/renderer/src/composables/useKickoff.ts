@@ -2,6 +2,8 @@ import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
 import { useSpecFiles } from './useSpecFiles'
 import { useTerminalStore } from '../stores/terminal'
+import { useWorktreesStore } from '../stores/worktrees'
+import { useTimelineStore } from '../stores/timeline'
 import type { AgentConfig, SpecDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 
@@ -104,6 +106,8 @@ export function useKickoff() {
   const appStore = useAppStore()
   const chatStore = useChatStore()
   const terminalStore = useTerminalStore()
+  const worktreesStore = useWorktreesStore()
+  const timelineStore = useTimelineStore()
   const { saveDoc } = useSpecFiles()
   const toast = useToast()
 
@@ -198,15 +202,56 @@ export function useKickoff() {
       }
     }
 
+    // Create worktree for agent run (auto mode only)
+    let worktreeId: string | undefined
+    let worktreeCwd = cwd
+    if (mode === 'auto') {
+      try {
+        // Generate a temporary ID for the terminal (openTab will assign the real ID)
+        const tempTabId = crypto.randomUUID()
+        const wtInfo = await window.api.worktreeCreate({
+          projectPath: project.path,
+          agentLabel: agent.label,
+          terminalId: tempTabId
+        })
+        worktreeId = wtInfo.id
+        worktreeCwd = wtInfo.path
+        worktreesStore.add({
+          id: wtInfo.id,
+          branch: wtInfo.branch,
+          path: wtInfo.path,
+          status: 'running',
+          agentLabel: agent.label,
+          terminalId: tempTabId,
+          createdAt: wtInfo.createdAt
+        })
+      } catch (err) {
+        // Worktree creation failed — fall back to running in project root
+        toast.add({
+          title: 'Worktree creation failed',
+          description: err instanceof Error ? err.message : 'Agent will run in project root.',
+          color: 'warning',
+          icon: 'i-lucide-alert-triangle'
+        })
+      }
+    }
+
     const tabId = terminalStore.openTab({
-      cwd,
+      cwd: worktreeCwd,
       shell: agent.shell,
       agentId: agent.label,
       command,
       baselineSha: baselineSha ?? undefined,
       untrackedBaseline,
-      executionMode: mode
+      executionMode: mode,
+      worktreeId
     })
+
+    // Update the worktree's terminalId to match the actual tab ID
+    if (worktreeId) {
+      const wt = worktreesStore.byId(worktreeId)
+      if (wt) wt.terminalId = tabId
+    }
     if (mode === 'confirm') {
       appStore.isTerminalPanelOpen = true
     }

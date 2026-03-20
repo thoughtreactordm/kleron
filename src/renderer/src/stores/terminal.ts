@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab, TerminalPane } from '../types/terminal'
 import { useTimelineStore } from './timeline'
+import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
@@ -58,6 +59,7 @@ export const useTerminalStore = defineStore('terminal', {
       baselineSha?: string
       untrackedBaseline?: string[]
       executionMode?: 'auto' | 'confirm'
+      worktreeId?: string
     }): string {
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -99,6 +101,13 @@ export const useTerminalStore = defineStore('terminal', {
                   icon: 'i-lucide-alert-circle'
                 })
               }
+              // Update worktree status on agent exit
+              if (t.worktreeId) {
+                const worktreesStore = useWorktreesStore()
+                worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
+              }
+              // Persist timeline run to electron-store
+              timeline.persistCurrentRun(t.id, t.agentId!, t.worktreeId)
               handleAgentTerminalExit(payload.id)
             } else {
               timeline.addEvent({
@@ -135,7 +144,8 @@ export const useTerminalStore = defineStore('terminal', {
         untrackedBaseline: opts.untrackedBaseline,
         executionMode: opts.executionMode,
         outputBuffer: '',
-        command: opts.command
+        command: opts.command,
+        worktreeId: opts.worktreeId
       }
 
       // Add to active pane (or first pane if no active)
