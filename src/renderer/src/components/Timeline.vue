@@ -386,7 +386,7 @@ async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
         actions: [
           {
             label: 'Open Terminal',
-            click: () => focusTerminal(wt.terminalId)
+            onClick: () => focusTerminal(wt.terminalId)
           }
         ]
       })

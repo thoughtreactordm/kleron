@@ -3,7 +3,6 @@ import { useChatStore } from '../stores/chat'
 import { useSpecFiles } from './useSpecFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
-import { useTimelineStore } from '../stores/timeline'
 import type { AgentConfig, SpecDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 
@@ -107,7 +106,6 @@ export function useKickoff() {
   const chatStore = useChatStore()
   const terminalStore = useTerminalStore()
   const worktreesStore = useWorktreesStore()
-  const timelineStore = useTimelineStore()
   const { saveDoc } = useSpecFiles()
   const toast = useToast()
 
