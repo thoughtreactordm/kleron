@@ -66,6 +66,20 @@ declare global {
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
       gitStagedDiff: () => Promise<string>
+      // Worktree IPC (Phase 2 — WS-B)
+      worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) => Promise<{
+        id: string; branch: string; path: string; status: string;
+        agentLabel: string; terminalId: string; createdAt: string
+      }>
+      worktreeList: () => Promise<Array<{
+        id: string; branch: string; path: string; status: string;
+        agentLabel: string; terminalId: string; createdAt: string
+      }>>
+      worktreeMerge: (branchName: string) => Promise<{ success: boolean; error?: string }>
+      worktreeDiscard: (wtPath: string, branchName: string) => Promise<void>
+      worktreeGetDiff: (branchName: string) => Promise<{
+        files: string[]; patches: Record<string, string>
+      }>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
       projectSetPath: (pathOrNull: string | null) => Promise<void>

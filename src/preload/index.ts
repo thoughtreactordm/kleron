@@ -125,6 +125,26 @@ const api = {
   gitStagedDiff: () =>
     ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
 
+  // Worktree IPC (Phase 2 — WS-B)
+  worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
+    ipcRenderer.invoke('worktree:create', opts) as Promise<{
+      id: string; branch: string; path: string; status: string;
+      agentLabel: string; terminalId: string; createdAt: string
+    }>,
+  worktreeList: () =>
+    ipcRenderer.invoke('worktree:list') as Promise<Array<{
+      id: string; branch: string; path: string; status: string;
+      agentLabel: string; terminalId: string; createdAt: string
+    }>>,
+  worktreeMerge: (branchName: string) =>
+    ipcRenderer.invoke('worktree:merge', { branchName }) as Promise<{ success: boolean; error?: string }>,
+  worktreeDiscard: (wtPath: string, branchName: string) =>
+    ipcRenderer.invoke('worktree:discard', { wtPath, branchName }) as Promise<void>,
+  worktreeGetDiff: (branchName: string) =>
+    ipcRenderer.invoke('worktree:getDiff', { branchName }) as Promise<{
+      files: string[]; patches: Record<string, string>
+    }>,
+
   // Store IPC (WS-2)
   storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
   storeSet: (key: string, value: unknown) =>

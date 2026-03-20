@@ -7,6 +7,7 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
+import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { settingsService } from './services/SettingsService'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
@@ -249,6 +250,7 @@ app.whenReady().then(() => {
 
   registerStoreHandlers()
   registerGitHandlers()
+  registerWorktreeHandlers()
 
   // Initialize SettingsService before window creation
   settingsService.migrateFromStore(
