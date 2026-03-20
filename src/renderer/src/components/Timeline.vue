@@ -174,6 +174,7 @@ import { useTimelineStore } from '@renderer/stores/timeline'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
 import type { WorktreeInfo } from '@renderer/types/worktree'
+import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { useRouter } from 'vue-router'
 import WorktreeSection from './WorktreeSection.vue'
 import WorktreeDiscardDialog from './WorktreeDiscardDialog.vue'
@@ -322,9 +323,49 @@ function formatDetails(details: Record<string, unknown>): string {
   }
 }
 
-function handleWorktreeReview(_wt: WorktreeInfo): void {
-  // Will be wired in Plan 05 — for now, navigate to review view
-  router.push('/review')
+async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
+  try {
+    const diff = await window.api.worktreeGetDiff(wt.branch)
+    if (diff.files.length === 0) {
+      toast.add({
+        title: 'No changes',
+        description: 'This worktree has no file changes to review.',
+        color: 'neutral',
+        icon: 'i-lucide-info'
+      })
+      return
+    }
+
+    // Populate review store with worktree diff data — fetch original from HEAD, modified from branch
+    reviewStore.markAllReviewed()
+    await Promise.all(
+      diff.files.map(async (filepath) => {
+        const [originalContent, modifiedContent] = await Promise.all([
+          window.api.gitGetFileAtRef('HEAD', filepath).catch(() => ''),
+          window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
+        ])
+        reviewStore.openDiff({
+          filepath,
+          title: filepath.split(/[/\\]/).pop()!,
+          language: languageFromExt(filepath),
+          originalContent,
+          modifiedContent
+        })
+      })
+    )
+
+    if (reviewStore.tabs.length > 0) {
+      reviewStore.setActive(reviewStore.tabs[0].id)
+    }
+    router.push('/review')
+  } catch (err) {
+    toast.add({
+      title: 'Review failed',
+      description: err instanceof Error ? err.message : 'Could not load worktree diff.',
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
 }
 
 async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
