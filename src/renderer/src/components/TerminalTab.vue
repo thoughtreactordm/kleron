@@ -45,6 +45,7 @@ let activeTabWatcherStop: (() => void) | null = null
 let panelOpenWatcherStop: (() => void) | null = null
 let contextMenuHandler: ((e: MouseEvent) => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
+let resizeThrottleTimer: ReturnType<typeof setTimeout> | null = null
 
 function fit(): void {
   if (fitAddon && term) {
@@ -56,6 +57,14 @@ function fit(): void {
       // fit can throw if container has zero size
     }
   }
+}
+
+function throttledFit(): void {
+  if (resizeThrottleTimer) return
+  resizeThrottleTimer = setTimeout(() => {
+    resizeThrottleTimer = null
+    fit()
+  }, 100)
 }
 
 onMounted(() => {
@@ -148,7 +157,7 @@ onMounted(() => {
     () => terminalStore.activeTabId,
     (newId) => {
       if (newId === props.tabId) {
-        nextTick(() => fitAddon?.fit())
+        nextTick(() => fit())
       }
     }
   )
@@ -158,7 +167,7 @@ onMounted(() => {
     () => appStore.isTerminalPanelOpen,
     (isOpen) => {
       if (isOpen && terminalStore.activeTabId === props.tabId) {
-        nextTick(() => fitAddon?.fit())
+        nextTick(() => fit())
       }
     }
   )
@@ -176,11 +185,16 @@ onMounted(() => {
     term.write(payload.data)
   })
 
-  resizeObserver = new ResizeObserver(() => fit())
+  resizeObserver = new ResizeObserver(() => throttledFit())
   resizeObserver.observe(containerRef.value)
+
+  // Delayed second fit — ensures container has settled after initial layout paint.
+  // Fixes new terminals opening at partial height.
+  requestAnimationFrame(() => fit())
 })
 
 onUnmounted(() => {
+  if (resizeThrottleTimer) clearTimeout(resizeThrottleTimer)
   focusWatcherStop?.()
   settingsWatcherStop?.()
   activeTabWatcherStop?.()

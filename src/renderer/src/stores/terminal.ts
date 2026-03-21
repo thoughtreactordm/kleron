@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab, TerminalPane } from '../types/terminal'
 import { useTimelineStore } from './timeline'
+import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
@@ -9,6 +10,16 @@ const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().
 
 let exitListenerUnsub: (() => void) | null = null
 const ollamaTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+// --- Output buffer constants ---
+/** Max outputBuffer size per tab (512 KB). Tail is kept when exceeded. */
+const MAX_OUTPUT_BUFFER = 512 * 1024
+/** Stop running parseTabTitle after this many bytes of output (title is determined early). */
+const TITLE_PARSE_CUTOFF = 8192
+/** Pending output chunks batched before committing to the store. */
+const pendingOutput = new Map<string, string>()
+let outputFlushTimer: ReturnType<typeof setTimeout> | null = null
+const OUTPUT_FLUSH_INTERVAL = 200
 
 function generateId(): string {
   return crypto.randomUUID()
@@ -58,6 +69,7 @@ export const useTerminalStore = defineStore('terminal', {
       baselineSha?: string
       untrackedBaseline?: string[]
       executionMode?: 'auto' | 'confirm'
+      worktreeId?: string
     }): string {
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -99,6 +111,13 @@ export const useTerminalStore = defineStore('terminal', {
                   icon: 'i-lucide-alert-circle'
                 })
               }
+              // Update worktree status on agent exit
+              if (t.worktreeId) {
+                const worktreesStore = useWorktreesStore()
+                worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
+              }
+              // Persist timeline run to electron-store
+              timeline.persistCurrentRun(t.id, t.agentId!, t.worktreeId)
               handleAgentTerminalExit(payload.id)
             } else {
               timeline.addEvent({
@@ -135,12 +154,12 @@ export const useTerminalStore = defineStore('terminal', {
         untrackedBaseline: opts.untrackedBaseline,
         executionMode: opts.executionMode,
         outputBuffer: '',
-        command: opts.command
+        command: opts.command,
+        worktreeId: opts.worktreeId
       }
 
       // Add to active pane (or first pane if no active)
-      const targetPane =
-        this.panes.find((p) => p.id === this.activePaneId) ?? this.panes[0]
+      const targetPane = this.panes.find((p) => p.id === this.activePaneId) ?? this.panes[0]
       targetPane.tabs.push(tab)
       targetPane.activeTabId = id
       this.activePaneId = targetPane.id
@@ -167,7 +186,8 @@ export const useTerminalStore = defineStore('terminal', {
           id,
           shell: shell === 'powershell' ? undefined : shell,
           command: opts.command,
-          cwd: opts.cwd
+          cwd: opts.cwd,
+          agentId: opts.agentId
         })
         .catch((err) => {
           console.error('[terminal] spawn failed:', err)
@@ -261,53 +281,88 @@ export const useTerminalStore = defineStore('terminal', {
       this.activePaneId = null
     },
 
+    /**
+     * Queue output data for batched flush. Avoids per-chunk reactive updates
+     * and expensive allTabs lookups on high-throughput terminals.
+     */
     appendOutput(id: string, data: string): void {
-      const tab = this.allTabs.find((t) => t.id === id)
-      if (!tab) return
+      const existing = pendingOutput.get(id)
+      pendingOutput.set(id, existing ? existing + data : data)
 
-      tab.outputBuffer = (tab.outputBuffer ?? '') + data
+      if (!outputFlushTimer) {
+        outputFlushTimer = setTimeout(() => {
+          outputFlushTimer = null
+          this._flushOutput()
+        }, OUTPUT_FLUSH_INTERVAL)
+      }
+    },
 
-      // Heuristic title parsing — skip if user has manually renamed
-      if (!tab.manualTitle) {
-        const parsed = parseTabTitle(tab.outputBuffer ?? '')
-        if (parsed && parsed !== tab.title) {
-          tab.title = parsed
-          // Heuristic matched — cancel any pending Ollama timer
-          const existing = ollamaTimers.get(id)
-          if (existing) {
-            clearTimeout(existing)
-            ollamaTimers.delete(id)
-          }
-        } else if (!parsed) {
-          // No heuristic match — schedule or reset Ollama fallback at 15s
-          const defaultTitle = tab.shell === 'powershell' ? 'PowerShell' : 'Bash'
-          if (tab.title === defaultTitle) {
+    /** Commit all pending output chunks to their respective tabs. */
+    _flushOutput(): void {
+      for (const [id, data] of pendingOutput) {
+        const tab = this.allTabs.find((t) => t.id === id)
+        if (!tab) continue
+
+        let buf = (tab.outputBuffer ?? '') + data
+
+        // Cap buffer size — keep the tail
+        if (buf.length > MAX_OUTPUT_BUFFER) {
+          buf = buf.slice(buf.length - MAX_OUTPUT_BUFFER)
+        }
+        tab.outputBuffer = buf
+
+        // Heuristic title parsing — skip if user has manually renamed or past cutoff
+        if (!tab.manualTitle && buf.length <= TITLE_PARSE_CUTOFF) {
+          const parsed = parseTabTitle(buf)
+          if (parsed && parsed !== tab.title) {
+            tab.title = parsed
             const existing = ollamaTimers.get(id)
-            if (existing) clearTimeout(existing)
-            ollamaTimers.set(id, setTimeout(async () => {
+            if (existing) {
+              clearTimeout(existing)
               ollamaTimers.delete(id)
-              const currentTab = this.allTabs.find((t) => t.id === id)
-              if (!currentTab || currentTab.manualTitle) return
-              if (currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')) return
-              try {
-                const settingsStore = useSettingsStore()
-                const overrides = settingsStore.get('ollama.models') as Record<string, string>
-                const model = overrides?.tabNaming || (settingsStore.get('ollama.model') as string) || 'llama3.2'
-                const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
-                const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
-                const res = await window.api.ollamaGenerate(prompt, model)
-                if (!res.ok) return
-                const finalTab = this.allTabs.find((t) => t.id === id)
-                if (finalTab && !finalTab.manualTitle) {
-                  finalTab.title = res.result.trim().slice(0, 40)
-                }
-              } catch {
-                // Ollama not available — keep default title
-              }
-            }, 15000))
+            }
+          } else if (!parsed) {
+            // No heuristic match — schedule or reset Ollama fallback at 15s
+            const defaultTitle = tab.shell === 'powershell' ? 'PowerShell' : 'Bash'
+            if (tab.title === defaultTitle) {
+              const existing = ollamaTimers.get(id)
+              if (existing) clearTimeout(existing)
+              ollamaTimers.set(
+                id,
+                setTimeout(async () => {
+                  ollamaTimers.delete(id)
+                  const currentTab = this.allTabs.find((t) => t.id === id)
+                  if (!currentTab || currentTab.manualTitle) return
+                  if (
+                    currentTab.title !==
+                    (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')
+                  )
+                    return
+                  try {
+                    const settingsStore = useSettingsStore()
+                    const overrides = settingsStore.get('ollama.models') as Record<string, string>
+                    const model =
+                      overrides?.tabNaming ||
+                      (settingsStore.get('ollama.model') as string) ||
+                      'llama3.2'
+                    const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
+                    const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
+                    const res = await window.api.ollamaGenerate(prompt, model)
+                    if (!res.ok) return
+                    const finalTab = this.allTabs.find((t) => t.id === id)
+                    if (finalTab && !finalTab.manualTitle) {
+                      finalTab.title = res.result.trim().slice(0, 40)
+                    }
+                  } catch {
+                    // Ollama not available — keep default title
+                  }
+                }, 15000)
+              )
+            }
           }
         }
       }
+      pendingOutput.clear()
     },
 
     setManualTitle(tabId: string, title: string): void {

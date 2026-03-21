@@ -150,6 +150,12 @@ export interface SettingsSchema {
   /** Automatically stage file changes on save */
   'git.autoStageOnSave': boolean
 
+  // Timeline
+  /** Whether the Timeline right-side panel is open */
+  'timeline.panelOpen': boolean
+  /** Width of the Timeline panel in pixels */
+  'timeline.panelWidth': number
+
   // Command Palette
   /** Maximum number of results shown in the command palette */
   'commandPalette.maxResults': number
@@ -233,6 +239,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'git.defaultPullMode': 'merge',
   'git.fetchOnOpen': true,
   'git.autoStageOnSave': false,
+
+  // Timeline
+  'timeline.panelOpen': false,
+  'timeline.panelWidth': 320,
 
   // Command Palette
   'commandPalette.maxResults': 10,
@@ -529,7 +539,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'terminal.shiftEnterNewline',
     valueType: 'boolean',
     default: true,
-    description: 'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
+    description:
+      'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
     group: 'terminal'
   },
   {
@@ -689,6 +700,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Automatically stage file changes on save',
     group: 'git'
+  },
+
+  // ── Timeline ────────────────────────────────────────────────────────────
+  {
+    key: 'timeline.panelOpen',
+    valueType: 'boolean',
+    default: false,
+    description: 'Whether the Timeline right-side panel is open',
+    group: 'general'
+  },
+  {
+    key: 'timeline.panelWidth',
+    valueType: 'number',
+    default: 320,
+    description: 'Width of the Timeline panel in pixels',
+    group: 'general',
+    min: 200,
+    max: 600
   },
 
   // ── Command Palette ──────────────────────────────────────────────────────

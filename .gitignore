@@ -15,3 +15,6 @@ src/renderer/out-*
 # Auto-generated type declarations
 auto-imports.d.ts
 components.d.ts
+
+# Agent worktrees
+.claude/worktrees/

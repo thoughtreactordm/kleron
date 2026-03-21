@@ -1,3 +1,5 @@
+import type { TimelineEventType } from '../types/timeline'
+import type { StreamEvent, AgentCostData, HandoffData } from '@shared/streamEvents'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
 
@@ -12,84 +14,25 @@ const AGENT_START_PATTERNS: RegExp[] = [
 ]
 
 // ---------------------------------------------------------------------------
-// Auto-mode: stream-json line parser
+// Map StreamEvent types → TimelineEventType
 // ---------------------------------------------------------------------------
 
-/**
- * Extracts plain text from a Claude stream-json assistant message.
- * The `message.content` array contains typed blocks; we only care about text.
- */
-function extractAssistantText(content: unknown[]): string {
-  return content
-    .filter((b): b is { type: 'text'; text: string } => (b as { type: string }).type === 'text')
-    .map((b) => b.text)
-    .join('')
+const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
+  'agent:started': 'agent:started',
+  'agent:reasoning': 'agent:reasoning',
+  'agent:tool-use': 'agent:tool-use',
+  'agent:tool-result': 'agent:tool-result',
+  'agent:thinking': 'agent:thinking',
+  'agent:file-edit': 'agent:file-edit',
+  'agent:shell-cmd': 'agent:shell-cmd',
+  'agent:cost-update': 'agent:cost-update',
+  'agent:complete': 'agent:complete',
+  'agent:error': 'agent:error',
+  'agent:handoff': 'agent:handoff'
 }
 
-function summarizeToolUse(event: Record<string, unknown>): string {
-  // Claude: tool_use with event.tool / event.name
-  const claude = (event.tool as string) ?? (event.name as string)
-  if (claude) return claude
-  // Cursor: tool_call with tool_call.readToolCall | tool_call.writeToolCall
-  const tc = event.tool_call as Record<string, unknown> | undefined
-  if (tc?.readToolCall) return 'read'
-  if (tc?.writeToolCall) return 'write'
-  if (tc?.function) {
-    const fn = tc.function as { name?: string }
-    return fn.name ?? 'function'
-  }
-  return 'unknown tool'
-}
-
-/**
- * Process a single parsed stream-json object from Claude `--print --output-format stream-json`.
- * Returns a timeline event payload or null if the event should be ignored.
- */
-function processStreamEvent(
-  event: Record<string, unknown>
-): { type: 'agent:output' | 'agent:tool-use'; message: string } | null {
-  const eventType = event.type as string | undefined
-
-  switch (eventType) {
-    case 'tool_call':
-      // Cursor uses tool_call; Claude uses tool_use
-      return {
-        type: 'agent:tool-use',
-        message: summarizeToolUse(event)
-      }
-    case 'tool_use':
-      return {
-        type: 'agent:tool-use',
-        message: summarizeToolUse(event)
-      }
-
-    case 'assistant': {
-      const msg = event.message as { content?: unknown[] } | undefined
-      if (!msg?.content) return null
-      const text = extractAssistantText(msg.content).trim()
-      if (!text) return null
-      return {
-        type: 'agent:output',
-        message: text.slice(0, 300)
-      }
-    }
-
-    case 'result': {
-      const cost = event.total_cost_usd as number | undefined
-      const duration = event.duration_ms as number | undefined
-      const parts: string[] = ['Agent finished']
-      if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
-      if (cost != null) parts.push(`$${cost.toFixed(4)}`)
-      return {
-        type: 'agent:output',
-        message: parts.join(' — ')
-      }
-    }
-
-    default:
-      return null
-  }
-}
+/** Event types too noisy for the timeline — raw unparseable PTY output. */
+const TIMELINE_SUPPRESSED = new Set(['agent:raw'])
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -100,12 +43,10 @@ let cleanupFn: (() => void) | null = null
 /**
  * Initialize the stdout parser. Call once from App.vue on mount.
  *
- * - Auto-mode terminals: buffers newline-delimited JSON, parses each line,
- *   and emits structured timeline events.
+ * - Listens for typed StreamEvents from the main-process StreamParserService
+ *   via the `parser:event` IPC channel and maps them to timeline events.
+ * - Buffers raw terminal data for the terminal output display.
  * - Confirm-mode terminals: regex heuristic for agent start banners.
- *
- * terminal:exit → agent:complete / agent:error events are handled by
- * useTerminalStore to avoid duplicates.
  */
 export function initStdoutParser(): void {
   if (cleanupFn) return
@@ -113,69 +54,62 @@ export function initStdoutParser(): void {
   const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
 
-  // Per-terminal line buffer for incomplete JSON lines
-  const lineBuffers = new Map<string, string>()
-
+  // Single listener for raw terminal data — buffers output and checks confirm-mode heuristics
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
     terminalStore.appendOutput(id, data)
-  })
 
-  const unsubData = window.api.onTerminalData(({ id, data }) => {
+    // Confirm-mode heuristic — detect agent start banners in interactive terminals
     const tab = terminalStore.allTabs.find((t) => t.id === id)
-    if (!tab?.agentId) return
-
-    if (tab.executionMode === 'auto') {
-      // Buffer and split on newlines — PTY chunks don't align with JSON lines
-      const buf = (lineBuffers.get(id) ?? '') + data
-      const lines = buf.split('\n')
-      // Last element is either empty (line ended with \n) or an incomplete line
-      lineBuffers.set(id, lines.pop()!)
-
-      for (const line of lines) {
-        const trimmed = line.trim()
-        if (!trimmed) continue
-
-        let parsed: Record<string, unknown>
-        try {
-          parsed = JSON.parse(trimmed)
-        } catch {
-          continue
-        }
-
-        const result = processStreamEvent(parsed)
-        if (result) {
-          timelineStore.addEvent({
-            type: result.type,
-            terminalId: id,
-            agentLabel: tab.agentId,
-            message: result.message
-          })
-        }
-      }
-    } else {
-      // Confirm mode — legacy regex heuristics
+    if (tab?.agentId && tab.executionMode === 'confirm') {
       const matched = AGENT_START_PATTERNS.some((pattern) => pattern.test(data))
-      if (!matched) return
-
-      timelineStore.addEvent({
-        type: 'agent:output',
-        terminalId: id,
-        agentLabel: tab.agentId,
-        message: data.trim().slice(0, 200)
-      })
+      if (matched) {
+        timelineStore.addEvent({
+          type: 'agent:output',
+          terminalId: id,
+          agentLabel: tab.agentId,
+          message: data.trim().slice(0, 200)
+        })
+      }
     }
   })
 
-  // Clean up line buffers when terminals exit
-  const unsubExit = window.api.onTerminalExit(({ id }) => {
-    lineBuffers.delete(id)
+  // Main-process parser events — typed StreamEvents via IPC
+  const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
+    // Skip noisy event types that would spam the timeline
+    if (TIMELINE_SUPPRESSED.has(event.type)) return
+
+    const timelineType = STREAM_TO_TIMELINE[event.type]
+    if (!timelineType) return
+
+    const tab = terminalStore.allTabs.find((t) => t.id === event.agentId)
+
+    timelineStore.addEvent({
+      type: timelineType,
+      terminalId: event.agentId,
+      agentLabel: event.agentLabel ?? tab?.agentId,
+      message: event.message,
+      worktreeId: tab?.worktreeId,
+      ...(event.costUsd != null && { costUsd: event.costUsd }),
+      ...(event.inputTokens != null && { inputTokens: event.inputTokens }),
+      ...(event.outputTokens != null && { outputTokens: event.outputTokens })
+    })
+  })
+
+  // Per-agent cost updates from main process
+  const unsubCost = window.api.onParserCost((cost: AgentCostData) => {
+    timelineStore.updateAgentCost(cost)
+  })
+
+  // Structured handoff data on agent completion
+  const unsubHandoff = window.api.onParserHandoff((handoff: HandoffData) => {
+    timelineStore.storeHandoff(handoff)
   })
 
   cleanupFn = () => {
     unsubBuffer()
-    unsubData()
-    unsubExit()
-    lineBuffers.clear()
+    unsubParser()
+    unsubCost()
+    unsubHandoff()
   }
 }
 

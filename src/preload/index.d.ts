@@ -33,6 +33,7 @@ declare global {
         command?: string
         cwd?: string
         env?: Record<string, string>
+        agentId?: string
       }) => Promise<string>
       terminalInput: (payload: { id: string; data: string }) => void
       terminalResize: (payload: { id: string; cols: number; rows: number }) => void
@@ -66,8 +67,46 @@ declare global {
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
       gitStagedDiff: () => Promise<string>
+      // Worktree IPC (Phase 2 — WS-B)
+      worktreeCreate: (opts: {
+        projectPath: string
+        agentLabel: string
+        terminalId: string
+      }) => Promise<{
+        id: string
+        branch: string
+        path: string
+        status: string
+        agentLabel: string
+        terminalId: string
+        createdAt: string
+      }>
+      worktreeList: () => Promise<
+        Array<{
+          id: string
+          branch: string
+          path: string
+          status: string
+          agentLabel: string
+          terminalId: string
+          createdAt: string
+        }>
+      >
+      worktreeMerge: (
+        branchName: string,
+        worktreePath?: string
+      ) => Promise<{ success: boolean; merged: boolean; error?: string }>
+      worktreeDiscard: (wtPath: string, branchName: string) => Promise<void>
+      worktreeGetDiff: (
+        branchName: string,
+        worktreePath?: string
+      ) => Promise<{
+        files: string[]
+        patches: Record<string, string>
+      }>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
+      storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       projectSetPath: (pathOrNull: string | null) => Promise<void>
       onProjectReopen: (callback: (path: string) => void) => () => void
       onCloseTab: (callback: () => void) => () => void
@@ -85,20 +124,32 @@ declare global {
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
+      // Stream parser IPC (WS-A — Phase 3)
+      onParserEvent: (
+        callback: (event: import('../shared/streamEvents').StreamEvent) => void
+      ) => () => void
+      onParserCost: (
+        callback: (cost: import('../shared/streamEvents').AgentCostData) => void
+      ) => () => void
+      onParserHandoff: (
+        callback: (handoff: import('../shared/streamEvents').HandoffData) => void
+      ) => () => void
       // Ollama IPC (OLLA-01)
       ollamaGenerate: (
         prompt: string,
         model: string,
         format?: 'json'
       ) => Promise<
-        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+        | { ok: true; result: string }
+        | { ok: false; error: { type: string; message: string; model?: string } }
       >
       ollamaChat: (
         messages: Array<{ role: string; content: string }>,
         model: string,
         format?: 'json'
       ) => Promise<
-        { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+        | { ok: true; result: string }
+        | { ok: false; error: { type: string; message: string; model?: string } }
       >
       ollamaListModels: () => Promise<
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }

@@ -25,7 +25,7 @@
         <div class="h-8 w-0.5 rounded-full bg-muted" />
       </div>
 
-      <!-- Right: main content column -->
+      <!-- Center: main content column -->
       <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
         <div
@@ -53,16 +53,31 @@
           </div>
         </div>
       </div>
+
+      <!-- Timeline resize handle -->
+      <div
+        v-if="store.isTimelinePanelOpen"
+        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
+        @mousedown="startTimelineResize"
+      >
+        <div class="h-8 w-0.5 rounded-full bg-muted" />
+      </div>
+
+      <!-- Right: Timeline panel -->
+      <div
+        v-if="store.isTimelinePanelOpen"
+        class="shrink-0 flex flex-col"
+        :style="{ width: store.timelinePanelWidth + 'px' }"
+      >
+        <TimelinePanel />
+      </div>
     </div>
 
     <!-- BottomBar: fixed at window bottom, full width (VSCode-style) -->
     <BottomBar v-if="store.currentProject" />
 
     <!-- Command Palette (CMND-02) -->
-    <CommandPalette
-      v-model="isCommandPaletteOpen"
-      :mode="commandPaletteMode"
-    />
+    <CommandPalette v-model="isCommandPaletteOpen" :mode="commandPaletteMode" />
   </UApp>
 </template>
 
@@ -73,9 +88,14 @@ import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useTimelineStore } from '@renderer/stores/timeline'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
-import { useSettingsStore, initSettingsListener, setSettingsFilePath } from '@renderer/stores/settings'
+import {
+  useSettingsStore,
+  initSettingsListener,
+  setSettingsFilePath
+} from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -85,11 +105,13 @@ import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
+import TimelinePanel from './components/timeline/TimelinePanel.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
 const codeStore = useCodeStore()
 const terminalStore = useTerminalStore()
+const timelineStore = useTimelineStore()
 const router = useRouter()
 const route = useRoute()
 const { openFolder } = useDialog()
@@ -112,6 +134,7 @@ async function handleOpenFolder(): Promise<void> {
 }
 const isResizing = ref(false)
 const isExplorerResizing = ref(false)
+const isTimelineResizing = ref(false)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -123,6 +146,10 @@ watch(
   (project) => {
     const title = project ? getProjectFolderName(project.path) : 'allUrBase'
     window.api.setWindowTitle(title)
+    // Load persisted timeline history when project opens
+    if (project) {
+      timelineStore.loadPersistedHistory(project.path)
+    }
   },
   { immediate: true }
 )
@@ -141,6 +168,13 @@ function startExplorerResize(e: MouseEvent): void {
   document.body.style.userSelect = 'none'
 }
 
+function startTimelineResize(e: MouseEvent): void {
+  e.preventDefault()
+  isTimelineResizing.value = true
+  document.body.style.cursor = 'ew-resize'
+  document.body.style.userSelect = 'none'
+}
+
 function onMouseMove(e: MouseEvent): void {
   if (isResizing.value) {
     store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
@@ -148,11 +182,20 @@ function onMouseMove(e: MouseEvent): void {
   if (isExplorerResizing.value) {
     store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
   }
+  if (isTimelineResizing.value) {
+    // Dragging the left edge of the panel: moving left = wider, moving right = narrower
+    store.setTimelinePanelWidth(store.timelinePanelWidth - e.movementX)
+  }
 }
 
 function onMouseUp(): void {
+  // Persist timeline panel width on resize end
+  if (isTimelineResizing.value) {
+    settingsStore.set('timeline.panelWidth', store.timelinePanelWidth)
+  }
   isResizing.value = false
   isExplorerResizing.value = false
+  isTimelineResizing.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }
@@ -170,6 +213,13 @@ let unsubscribeSettingsOpenFile: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
 let unsubscribeFsChanged: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Best-effort flush of timeline persistence on window close.
+ *  beforeunload cannot await async operations, so this is fire-and-forget.
+ *  The 3s debounce in schedulePersist means events are usually already saved. */
+function handleBeforeUnload(): void {
+  timelineStore.flushPersist()
+}
 
 function handleCloseTab(): void {
   if (store.isTerminalPanelOpen && terminalIsActive.value) {
@@ -190,8 +240,12 @@ function handleCloseTab(): void {
 onMounted(async () => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
+  window.addEventListener('beforeunload', handleBeforeUnload)
   initStdoutParser()
   await settingsStore.hydrate()
+  // Restore timeline panel state from settings
+  store.isTimelinePanelOpen = settingsStore.get('timeline.panelOpen') as boolean
+  store.timelinePanelWidth = settingsStore.get('timeline.panelWidth') as number
   initSettingsListener()
   useThemeSync()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
@@ -209,16 +263,19 @@ onMounted(async () => {
       gitStore.refresh()
     }, 500)
   })
-  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
-    setSettingsFilePath(filePath)
-    codeStore.openFile(filePath, content || '{}', 'json')
-    router.push('/code')
-  })
+  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile(
+    (filePath: string, content: string) => {
+      setSettingsFilePath(filePath)
+      codeStore.openFile(filePath, content || '{}', 'json')
+      router.push('/code')
+    }
+  )
 })
 
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   unsubscribeReviewBridge()
   unsubscribeProjectReopen?.()
@@ -250,6 +307,13 @@ defineShortcuts(
             terminalStore.pendingFocusTabId = terminalStore.activeTabId
           }
         }
+      }
+
+    const tlToggle = resolve('timeline.toggle')
+    if (tlToggle)
+      map[tlToggle] = () => {
+        store.toggleTimelinePanel()
+        settingsStore.set('timeline.panelOpen', store.isTimelinePanelOpen)
       }
 
     const feToggle = resolve('fileExplorer.toggle')

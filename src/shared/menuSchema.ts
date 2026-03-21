@@ -18,6 +18,7 @@ export type MenuActionId =
   | 'edit:copy'
   | 'edit:paste'
   | 'view:explorer'
+  | 'view:timeline'
   | 'view:terminal'
   | 'view:settings'
   | 'go:back'
@@ -50,17 +51,15 @@ export const menuSchema: MenuSchemaGroup[] = [
     label: 'File',
     sections: [
       [
-        { label: 'New',          action: 'file:new',        kbds: ['ctrl', 'shift', 'n'] },
-        { label: 'Open…',        action: 'file:open',       kbds: ['ctrl', 'o'] },
+        { label: 'New', action: 'file:new', kbds: ['ctrl', 'shift', 'n'] },
+        { label: 'Open…', action: 'file:open', kbds: ['ctrl', 'o'] },
         { label: 'Open Recent…', action: 'file:openRecent', dynamic: 'recentProjects' }
       ],
       [
-        { label: 'Save',    action: 'file:save',   disabled: true },
+        { label: 'Save', action: 'file:save', disabled: true },
         { label: 'Save As', action: 'file:saveAs', disabled: true }
       ],
-      [
-        { label: 'Close Project', action: 'file:close', disabledWhen: 'noProject' }
-      ]
+      [{ label: 'Close Project', action: 'file:close', disabledWhen: 'noProject' }]
     ]
   },
   {
@@ -71,8 +70,8 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Redo', action: 'edit:redo', disabled: true }
       ],
       [
-        { label: 'Cut',   action: 'edit:cut',   disabled: true },
-        { label: 'Copy',  action: 'edit:copy',  disabled: true },
+        { label: 'Cut', action: 'edit:cut', disabled: true },
+        { label: 'Copy', action: 'edit:copy', disabled: true },
         { label: 'Paste', action: 'edit:paste', disabled: true }
       ]
     ]
@@ -81,32 +80,25 @@ export const menuSchema: MenuSchemaGroup[] = [
     label: 'View',
     sections: [
       [
-        { label: 'File Explorer',  action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
+        { label: 'File Explorer', action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
+        { label: 'Timeline Panel', action: 'view:timeline', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] }
       ],
-      [
-        { label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }
-      ]
+      [{ label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }]
     ]
   },
   {
     label: 'Go',
     sections: [
       [
-        { label: 'Back',    action: 'go:back',    disabled: true },
+        { label: 'Back', action: 'go:back', disabled: true },
         { label: 'Forward', action: 'go:forward', disabled: true }
       ],
-      [
-        { label: 'Go to File…', action: 'go:file', disabled: true }
-      ]
+      [{ label: 'Go to File…', action: 'go:file', disabled: true }]
     ]
   },
   {
     label: 'Help',
-    sections: [
-      [
-        { label: 'About…', action: 'help:about' }
-      ]
-    ]
+    sections: [[{ label: 'About…', action: 'help:about' }]]
   }
 ]

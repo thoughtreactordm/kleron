@@ -7,8 +7,10 @@ export const useAppStore = defineStore('app', {
     currentProject: null as Project | null,
     isFileExplorerOpen: false,
     isTerminalPanelOpen: false,
+    isTimelinePanelOpen: false,
     terminalPanelHeight: 280,
-    fileExplorerWidth: 260
+    fileExplorerWidth: 260,
+    timelinePanelWidth: 320
   }),
   actions: {
     async openProject(project: Project): Promise<void> {
@@ -42,11 +44,17 @@ export const useAppStore = defineStore('app', {
     toggleTerminalPanel() {
       this.isTerminalPanelOpen = !this.isTerminalPanelOpen
     },
+    toggleTimelinePanel() {
+      this.isTimelinePanelOpen = !this.isTimelinePanelOpen
+    },
     setTerminalPanelHeight(height: number, maxHeight = 500) {
       this.terminalPanelHeight = Math.max(120, Math.min(maxHeight, height))
     },
     setFileExplorerWidth(width: number) {
       this.fileExplorerWidth = Math.max(180, Math.min(480, width))
+    },
+    setTimelinePanelWidth(width: number) {
+      this.timelinePanelWidth = Math.max(200, Math.min(600, width))
     }
   }
 })

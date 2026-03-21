@@ -2,26 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-last_updated: "2026-03-19T23:21:01.056Z"
+status: completed
+last_updated: "2026-03-21T00:28:57.753Z"
 progress:
   total_phases: 6
-  completed_phases: 1
-  total_plans: 9
-  completed_plans: 9
----
-
----
-gsd_state_version: 1.0
-milestone: v1.0
-milestone_name: milestone
-status: Executing Phase 01
-last_updated: "2026-03-19T21:33:21.217Z"
-progress:
-  total_phases: 6
-  completed_phases: 1
-  total_plans: 6
-  completed_plans: 6
+  completed_phases: 2
+  total_plans: 17
+  completed_plans: 17
 ---
 
 # Project State
@@ -31,7 +18,7 @@ progress:
 See: .planning/PROJECT.md (updated 2026-03-19)
 
 **Core value:** The full loop closes in-app: write a spec, fan it out to parallel agents in isolated worktrees, watch them work via the timeline, review the output, and merge — without touching a terminal.
-**Current focus:** Phase 01 — complete-phase-29
+**Current focus:** Phase 02 — stream-parser-worktree-foundation-ws-a-ws-b
 
 ---
 
@@ -40,7 +27,7 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 | Phase | Name | Status | Plans |
 |-------|------|--------|-------|
 | 1 | Complete Phase 2.9 | ● Complete | 9/9 |
-| 2 | Stream Parser & Worktree Foundation | ○ Pending | 0/8 |
+| 2 | Stream Parser & Worktree Foundation | ● Complete | 5/5 |
 | 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
 | 4 | App MCP Server | ○ Pending | 0/4 |
 | 5 | SDK Orchestrator & Chat Dispatch | ○ Pending | 0/3 |
@@ -50,21 +37,19 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 ## Current Phase
 
-**Phase 1** — Complete Phase 2.9
-Status: Executing Phase 01
+**Phase 2** — Stream Parser & Worktree Foundation (WS-A + WS-B)
+Status: Complete
 
 ### Requirements in scope
 
-- CMND-02: CommandPalette.vue — modal overlay with file/command search modes
-- TERM-01: xterm padding setting + fit-on-show fix
-- TERM-02: Terminal store refactored to pane-aware model
-- TERM-03: TerminalPaneGroup.vue split panel UI
-- INSG-01: Insights store and InsightsPopover.vue
-- INSG-02: Ollama structured output call for Insights
-- OLLA-01: OllamaService.ts in main process with IPC
-- OLLA-02: ollama.* settings keys and useOllama composable
-- TERM-04: Heuristic terminal tab naming with Ollama fallback
-- CMMT-01: "Draft with Ollama" button in Version Control panel
+- TMLN-01: Timeline types and stream parser extension
+- TMLN-02: Timeline event type visual distinction
+- TMLN-03: Timeline session history persistence
+- TMLN-04: Timeline history loads on project open
+- WTREE-01: Git worktree creation per agent run
+- WTREE-02: Active worktrees visible in UI
+- WTREE-03: Diff review and merge/discard from completed worktree
+- WTREE-04: Worktree cleanup after merge/discard
 
 ### Blockers
 
@@ -86,8 +71,27 @@ None identified.
 | 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment | Simulates cursor-rewind so multi-char command names survive pattern matching |
 | 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span | #leading slot is sole rendering path for tab title text; prevents duplication |
 | 2026-03-19 | Replace __unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover | More reliable than name format sentinel regardless of what Ollama returns as view name |
+| 2026-03-20 | Used fs/promises (not node: prefix) imports in WorktreeService | Matches project import convention established in src/main/index.ts |
+| 2026-03-20 | listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId | Git only has branch/path data; renderer store owns live status and agent metadata |
+| 2026-03-20 | mergeWorktree auto-aborts on conflict detection | Leaves repo in clean state; user resolves conflicts manually via terminal then retries |
+| 2026-03-20 | FILE_EDIT_TOOLS/SHELL_CMD_TOOLS Set constants route tool names to agent:file-edit/agent:shell-cmd | Deterministic O(1) routing; all other tools fall through to agent:tool-use |
+| 2026-03-20 | processStreamEvent returns ParsedEventResult[] for multi-block assistant messages | A single assistant event can contain thinking + text + tool_use blocks; array return emits all as discrete timeline events |
+| 2026-03-20 | Token counts accessed from event.usage.input_tokens not top-level fields | Anthropic API nests usage counts; event.total_cost_usd is top-level but token counts are nested |
+| 2026-03-20 | Worktree filter overrides type filter entirely in filteredEvents getter | activeWorktreeFilter bypasses type chips for clear single-worktree event scoping |
+| 2026-03-20 | TimelineRunSession[] persistence format with flatMap on load | Preserves run session structure for future querying while keeping store shape unchanged |
+| 2026-03-20 | Persistence failures are non-fatal (try/catch swallows errors) | Timeline is visibility only; storage errors must never break the UI |
+| 2026-03-20 | Worktree creation uses temp UUID then updates terminalId after openTab | Avoids coupling worktree creation to terminal store internals |
+| 2026-03-20 | Worktree creation failure is non-fatal with warning toast | Ensures agents can still run even if worktree setup fails |
+| 2026-03-20 | handleWorktreeReview wires directly into review store inline | Keeps integration simple and co-located with the UI trigger |
+| 2026-03-21 | getWorktreeDiff uses two-strategy approach: committed branch diffs first, then uncommitted worktree changes via git -C | Agents rarely commit; working-tree detection is the primary path |
+| 2026-03-21 | mergeWorktree auto-commits uncommitted changes before merging; returns merged:false for truly empty worktrees | Callers need to distinguish real merges from no-ops to show correct toast |
+| 2026-03-21 | fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback | Already exists in preload bridge; avoids adding new IPC for a simple file read |
+| 2026-03-21 | Use timelineKey() path sanitization instead of disabling accessPropertiesByDotNotation globally | Avoids breaking existing store.get dot-path calls throughout main-process code |
+| 2026-03-21 | Eager persistAll on addEvent (3s debounce) decouples timeline persistence from terminal exit handler lifecycle | persistCurrentRun depended on exit handler which races with before-quit; debounced eager writes are independent of process lifecycle |
+| 2026-03-21 | UCollapsible auto-toggles on default slot click in Nuxt UI v4 — manual @click handler caused double-toggle; removal fixed WorktreeSection collapsible | CollapsibleRoot wraps default slot in CollapsibleTrigger(as-child); explicit @click was redundant and canceled each click |
+| 2026-03-21 | Icon-only variant=soft size=2xs buttons replace text link CTAs in WorktreeRow | Pipe-separated text links were visually inconsistent with the row; icon-only with UTooltip is compact and accessible |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-19 — Completed 01-09-PLAN.md (9/9 plans done — Phase 01 complete)*
+*Last updated: 2026-03-21 — Completed 02-06-PLAN.md (gap closure: stream parser fixes + worktree UI: CTA buttons + collapsible)*
