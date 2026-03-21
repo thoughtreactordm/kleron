@@ -325,7 +325,7 @@ function formatDetails(details: Record<string, unknown>): string {
 
 async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
   try {
-    const diff = await window.api.worktreeGetDiff(wt.branch)
+    const diff = await window.api.worktreeGetDiff(wt.branch, wt.path)
     if (diff.files.length === 0) {
       toast.add({
         title: 'No changes',
@@ -336,14 +336,20 @@ async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
       return
     }
 
-    // Populate review store with worktree diff data — fetch original from HEAD, modified from branch
+    // Populate review store with worktree diff data.
+    // Use HEAD as the original (merge-base for worktree branches).
+    // For modified content: try branch ref first (committed changes),
+    // fall back to reading the file from the worktree filesystem (uncommitted changes).
     reviewStore.markAllReviewed()
     await Promise.all(
       diff.files.map(async (filepath) => {
-        const [originalContent, modifiedContent] = await Promise.all([
-          window.api.gitGetFileAtRef('HEAD', filepath).catch(() => ''),
-          window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
-        ])
+        const originalContent = await window.api.gitGetFileAtRef('HEAD', filepath).catch(() => '')
+        let modifiedContent = await window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
+        if (!modifiedContent) {
+          // Branch ref failed — file is uncommitted; read from worktree disk
+          const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
+          modifiedContent = await window.api.fsReadFile(worktreeFilePath).catch(() => '')
+        }
         reviewStore.openDiff({
           filepath,
           title: filepath.split(/[/\\]/).pop()!,
@@ -370,17 +376,24 @@ async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
 
 async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
   try {
-    const result = await window.api.worktreeMerge(wt.branch)
-    if (result.success) {
+    const result = await window.api.worktreeMerge(wt.branch, wt.path)
+    if (result.success && result.merged) {
       // Clean up worktree directory and branch
       await window.api.worktreeDiscard(wt.path, wt.branch)
       worktreesStore.remove(wt.id)
       timelineStore.setActiveWorktreeFilter(null)
       toast.add({ title: 'Worktree merged and cleaned up', color: 'success', icon: 'i-lucide-check' })
+    } else if (result.success && !result.merged) {
+      toast.add({
+        title: 'Nothing to merge',
+        description: result.error || 'The worktree has no changes.',
+        color: 'warning',
+        icon: 'i-lucide-info'
+      })
     } else {
       toast.add({
         title: 'Merge conflicts detected',
-        description: 'Resolve conflicts manually in the terminal, then merge again.',
+        description: result.error || 'Resolve conflicts manually in the terminal, then merge again.',
         color: 'warning',
         icon: 'i-lucide-alert-triangle',
         actions: [
