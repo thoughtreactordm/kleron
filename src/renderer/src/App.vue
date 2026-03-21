@@ -25,7 +25,7 @@
         <div class="h-8 w-0.5 rounded-full bg-muted" />
       </div>
 
-      <!-- Right: main content column -->
+      <!-- Center: main content column -->
       <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
         <!-- Main view -->
         <div
@@ -52,6 +52,24 @@
             <TerminalPaneGroup />
           </div>
         </div>
+      </div>
+
+      <!-- Timeline resize handle -->
+      <div
+        v-if="store.isTimelinePanelOpen"
+        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
+        @mousedown="startTimelineResize"
+      >
+        <div class="h-8 w-0.5 rounded-full bg-muted" />
+      </div>
+
+      <!-- Right: Timeline panel -->
+      <div
+        v-if="store.isTimelinePanelOpen"
+        class="shrink-0 flex flex-col"
+        :style="{ width: store.timelinePanelWidth + 'px' }"
+      >
+        <TimelinePanel />
       </div>
     </div>
 
@@ -86,6 +104,7 @@ import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
+import TimelinePanel from './components/timeline/TimelinePanel.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
@@ -114,6 +133,7 @@ async function handleOpenFolder(): Promise<void> {
 }
 const isResizing = ref(false)
 const isExplorerResizing = ref(false)
+const isTimelineResizing = ref(false)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -147,6 +167,13 @@ function startExplorerResize(e: MouseEvent): void {
   document.body.style.userSelect = 'none'
 }
 
+function startTimelineResize(e: MouseEvent): void {
+  e.preventDefault()
+  isTimelineResizing.value = true
+  document.body.style.cursor = 'ew-resize'
+  document.body.style.userSelect = 'none'
+}
+
 function onMouseMove(e: MouseEvent): void {
   if (isResizing.value) {
     store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
@@ -154,11 +181,20 @@ function onMouseMove(e: MouseEvent): void {
   if (isExplorerResizing.value) {
     store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
   }
+  if (isTimelineResizing.value) {
+    // Dragging the left edge of the panel: moving left = wider, moving right = narrower
+    store.setTimelinePanelWidth(store.timelinePanelWidth - e.movementX)
+  }
 }
 
 function onMouseUp(): void {
+  // Persist timeline panel width on resize end
+  if (isTimelineResizing.value) {
+    settingsStore.set('timeline.panelWidth', store.timelinePanelWidth)
+  }
   isResizing.value = false
   isExplorerResizing.value = false
+  isTimelineResizing.value = false
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }
@@ -206,6 +242,9 @@ onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   initStdoutParser()
   await settingsStore.hydrate()
+  // Restore timeline panel state from settings
+  store.isTimelinePanelOpen = settingsStore.get('timeline.panelOpen') as boolean
+  store.timelinePanelWidth = settingsStore.get('timeline.panelWidth') as number
   initSettingsListener()
   useThemeSync()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
@@ -265,6 +304,13 @@ defineShortcuts(
             terminalStore.pendingFocusTabId = terminalStore.activeTabId
           }
         }
+      }
+
+    const tlToggle = resolve('timeline.toggle')
+    if (tlToggle)
+      map[tlToggle] = () => {
+        store.toggleTimelinePanel()
+        settingsStore.set('timeline.panelOpen', store.isTimelinePanelOpen)
       }
 
     const feToggle = resolve('fileExplorer.toggle')

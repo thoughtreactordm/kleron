@@ -18,6 +18,7 @@ export type MenuActionId =
   | 'edit:copy'
   | 'edit:paste'
   | 'view:explorer'
+  | 'view:timeline'
   | 'view:terminal'
   | 'view:settings'
   | 'go:back'
@@ -82,6 +83,7 @@ export const menuSchema: MenuSchemaGroup[] = [
     sections: [
       [
         { label: 'File Explorer',  action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
+        { label: 'Timeline Panel', action: 'view:timeline', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] }
       ],
       [

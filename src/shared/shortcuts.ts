@@ -7,6 +7,7 @@ export type ShortcutAction =
   | 'terminal.toggle'
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
+  | 'timeline.toggle'
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
@@ -23,6 +24,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'terminal.toggle': 'ctrl_`',
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
+  'timeline.toggle': 'ctrl_shift_t',
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',

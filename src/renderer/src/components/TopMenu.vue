@@ -98,6 +98,7 @@ import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useDialog } from '@renderer/composables/useDialog'
@@ -107,6 +108,7 @@ import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menu
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const appStore = useAppStore()
+const settingsStore = useSettingsStore()
 const reviewStore = useReviewStore()
 const terminalStore = useTerminalStore()
 const route = useRoute()
@@ -171,6 +173,10 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'edit:copy': () => {},
   'edit:paste': () => {},
   'view:explorer': () => appStore.toggleFileExplorer(),
+  'view:timeline': () => {
+    appStore.toggleTimelinePanel()
+    settingsStore.set('timeline.panelOpen', appStore.isTimelinePanelOpen)
+  },
   'view:terminal': () => appStore.toggleTerminalPanel(),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:back': () => {},
@@ -201,6 +207,8 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   let icon: string | undefined
   if (item.action === 'view:explorer')
     icon = appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined
+  if (item.action === 'view:timeline')
+    icon = appStore.isTimelinePanelOpen ? 'i-lucide-check' : undefined
   if (item.action === 'view:terminal')
     icon = appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined
 

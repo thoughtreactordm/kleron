@@ -221,14 +221,22 @@ function eventIcon(type: TimelineEventType): string {
       return 'i-lucide-x-circle'
     case 'agent:thinking':
       return 'i-lucide-brain'
+    case 'agent:reasoning':
+      return 'i-lucide-message-square'
     case 'agent:file-edit':
       return 'i-lucide-file-edit'
     case 'agent:shell-cmd':
       return 'i-lucide-terminal-square'
     case 'agent:tool-use':
       return 'i-lucide-wrench'
+    case 'agent:tool-result':
+      return 'i-lucide-check-square'
+    case 'agent:cost-update':
+      return 'i-lucide-coins'
     case 'agent:output':
       return 'i-lucide-terminal'
+    case 'agent:raw':
+      return 'i-lucide-code'
     case 'terminal:opened':
       return 'i-lucide-terminal'
     case 'terminal:closed':
@@ -236,8 +244,7 @@ function eventIcon(type: TimelineEventType): string {
     case 'review:ready':
       return 'i-lucide-git-compare'
     default:
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      return ((_: never) => 'i-lucide-circle')(type)
+      return 'i-lucide-circle'
   }
 }
 
@@ -250,18 +257,22 @@ function eventIconClass(type: TimelineEventType): string {
     case 'agent:error':
       return 'text-error'
     case 'agent:thinking':
+    case 'agent:reasoning':
       return 'text-primary'
     case 'agent:file-edit':
       return 'text-warning'
+    case 'agent:cost-update':
+      return 'text-info'
+    case 'agent:tool-result':
     case 'agent:shell-cmd':
     case 'agent:tool-use':
     case 'agent:output':
+    case 'agent:raw':
     case 'terminal:opened':
     case 'terminal:closed':
       return 'text-muted'
     default:
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars
-      return ((_: never) => 'text-muted')(type)
+      return 'text-muted'
   }
 }
 
