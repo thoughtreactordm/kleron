@@ -15,17 +15,17 @@
 
     <!-- CTAs for done worktrees -->
     <template v-if="worktree.status === 'done'">
-      <div class="flex items-center gap-0.5 ml-1">
+      <UFieldGroup size="2xs" class="ml-1">
         <UTooltip text="Review Changes">
-          <UButton size="2xs" variant="soft" color="primary" icon="i-lucide-eye" @click.stop="$emit('review')" />
+          <UButton variant="soft" color="primary" icon="i-lucide-eye" @click.stop="$emit('review')" />
         </UTooltip>
         <UTooltip text="Merge Branch">
-          <UButton size="2xs" variant="soft" color="primary" icon="i-lucide-git-merge" @click.stop="$emit('merge')" />
+          <UButton variant="soft" color="primary" icon="i-lucide-git-merge" @click.stop="$emit('merge')" />
         </UTooltip>
         <UTooltip text="Discard">
-          <UButton size="2xs" variant="soft" color="error" icon="i-lucide-trash-2" @click.stop="$emit('discard')" />
+          <UButton variant="soft" color="error" icon="i-lucide-trash-2" @click.stop="$emit('discard')" />
         </UTooltip>
-      </div>
+      </UFieldGroup>
     </template>
   </div>
 </template>
