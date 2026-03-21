@@ -297,6 +297,30 @@ export const useTimelineStore = defineStore('timeline', {
       this.activeWorktreeFilter = null
       this.agentCosts = {}
       this.agentHandoffs = {}
+    },
+
+    /** Clear all events from memory AND delete persisted data for the current project. */
+    async clearAll(): Promise<void> {
+      // Cancel any pending debounced persist
+      if (persistTimer) {
+        clearTimeout(persistTimer)
+        persistTimer = null
+      }
+
+      this.events = []
+      this.agentCosts = {}
+      this.agentHandoffs = {}
+      this.activeWorktreeFilter = null
+
+      // Remove persisted data for current project
+      if (this.currentProjectPath) {
+        const key = timelineKey(this.currentProjectPath)
+        try {
+          await window.api.storeSet(key, null)
+        } catch {
+          // Non-fatal
+        }
+      }
     }
   }
 })

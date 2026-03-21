@@ -2,6 +2,7 @@ appId: com.allurbase.app
 productName: allurbase
 directories:
   buildResources: build
+  output: dist/${version}
 files:
   - '!**/.vscode/*'
   - '!src/*'

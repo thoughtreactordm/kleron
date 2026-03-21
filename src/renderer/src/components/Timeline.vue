@@ -36,14 +36,25 @@
           @click="timelineStore.setFilter(f.value)"
         />
       </div>
-      <UButton
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :icon="timelineStore.sortOrder === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'"
-        :title="timelineStore.sortOrder === 'desc' ? 'Newest first' : 'Oldest first'"
-        @click="toggleSort"
-      />
+      <div class="flex items-center gap-0.5">
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-trash-2"
+          title="Clear all events"
+          :disabled="timelineStore.events.length === 0"
+          @click="confirmClear"
+        />
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :icon="timelineStore.sortOrder === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'"
+          :title="timelineStore.sortOrder === 'desc' ? 'Newest first' : 'Oldest first'"
+          @click="toggleSort"
+        />
+      </div>
     </div>
 
     <!-- Event list -->
@@ -280,6 +291,15 @@ const activeFilterBranchName = computed(() => {
 function toggleSort(): void {
   const next: TimelineSortOrder = timelineStore.sortOrder === 'desc' ? 'asc' : 'desc'
   timelineStore.setSortOrder(next)
+}
+
+function confirmClear(): void {
+  timelineStore.clearAll()
+  toast.add({
+    title: 'Timeline cleared',
+    color: 'neutral',
+    icon: 'i-lucide-trash-2'
+  })
 }
 
 function eventIcon(type: TimelineEventType): string {
