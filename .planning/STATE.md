@@ -2,13 +2,13 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: executing
-last_updated: "2026-03-20T23:44:20.317Z"
+status: completed
+last_updated: "2026-03-21T00:26:02.235Z"
 progress:
   total_phases: 6
-  completed_phases: 2
-  total_plans: 14
-  completed_plans: 14
+  completed_phases: 1
+  total_plans: 17
+  completed_plans: 15
 ---
 
 # Project State
@@ -83,8 +83,11 @@ None identified.
 | 2026-03-20 | Worktree creation uses temp UUID then updates terminalId after openTab | Avoids coupling worktree creation to terminal store internals |
 | 2026-03-20 | Worktree creation failure is non-fatal with warning toast | Ensures agents can still run even if worktree setup fails |
 | 2026-03-20 | handleWorktreeReview wires directly into review store inline | Keeps integration simple and co-located with the UI trigger |
+| 2026-03-21 | getWorktreeDiff uses two-strategy approach: committed branch diffs first, then uncommitted worktree changes via git -C | Agents rarely commit; working-tree detection is the primary path |
+| 2026-03-21 | mergeWorktree auto-commits uncommitted changes before merging; returns merged:false for truly empty worktrees | Callers need to distinguish real merges from no-ops to show correct toast |
+| 2026-03-21 | fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback | Already exists in preload bridge; avoids adding new IPC for a simple file read |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-20 — Completed 02-05-PLAN.md (kickoff integration + worktree lifecycle wiring)*
+*Last updated: 2026-03-21 — Completed 02-07-PLAN.md (fix worktree diff review and merge for uncommitted changes)*
