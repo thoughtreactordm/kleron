@@ -177,6 +177,13 @@ let unsubscribeGitChanged: (() => void) | null = null
 let unsubscribeFsChanged: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
+/** Best-effort flush of timeline persistence on window close.
+ *  beforeunload cannot await async operations, so this is fire-and-forget.
+ *  The 3s debounce in schedulePersist means events are usually already saved. */
+function handleBeforeUnload(): void {
+  timelineStore.flushPersist()
+}
+
 function handleCloseTab(): void {
   if (store.isTerminalPanelOpen && terminalIsActive.value) {
     const active = terminalStore.activeTabId
@@ -196,6 +203,7 @@ function handleCloseTab(): void {
 onMounted(async () => {
   window.addEventListener('mousemove', onMouseMove)
   window.addEventListener('mouseup', onMouseUp)
+  window.addEventListener('beforeunload', handleBeforeUnload)
   initStdoutParser()
   await settingsStore.hydrate()
   initSettingsListener()
@@ -225,6 +233,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('mousemove', onMouseMove)
   window.removeEventListener('mouseup', onMouseUp)
+  window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   unsubscribeReviewBridge()
   unsubscribeProjectReopen?.()
