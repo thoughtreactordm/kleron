@@ -123,27 +123,43 @@ const api = {
       unstaged: string[]
       untracked: string[]
     }>,
-  gitStagedDiff: () =>
-    ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
+  gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
 
   // Worktree IPC (Phase 2 — WS-B)
   worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
     ipcRenderer.invoke('worktree:create', opts) as Promise<{
-      id: string; branch: string; path: string; status: string;
-      agentLabel: string; terminalId: string; createdAt: string
+      id: string
+      branch: string
+      path: string
+      status: string
+      agentLabel: string
+      terminalId: string
+      createdAt: string
     }>,
   worktreeList: () =>
-    ipcRenderer.invoke('worktree:list') as Promise<Array<{
-      id: string; branch: string; path: string; status: string;
-      agentLabel: string; terminalId: string; createdAt: string
-    }>>,
+    ipcRenderer.invoke('worktree:list') as Promise<
+      Array<{
+        id: string
+        branch: string
+        path: string
+        status: string
+        agentLabel: string
+        terminalId: string
+        createdAt: string
+      }>
+    >,
   worktreeMerge: (branchName: string, worktreePath?: string) =>
-    ipcRenderer.invoke('worktree:merge', { branchName, worktreePath }) as Promise<{ success: boolean; merged: boolean; error?: string }>,
+    ipcRenderer.invoke('worktree:merge', { branchName, worktreePath }) as Promise<{
+      success: boolean
+      merged: boolean
+      error?: string
+    }>,
   worktreeDiscard: (wtPath: string, branchName: string) =>
     ipcRenderer.invoke('worktree:discard', { wtPath, branchName }) as Promise<void>,
   worktreeGetDiff: (branchName: string, worktreePath?: string) =>
     ipcRenderer.invoke('worktree:getDiff', { branchName, worktreePath }) as Promise<{
-      files: string[]; patches: Record<string, string>
+      files: string[]
+      patches: Record<string, string>
     }>,
 
   // Store IPC (WS-2)
@@ -215,25 +231,41 @@ const api = {
     ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
 
   // Stream parser IPC (WS-A — Phase 3)
-  onParserEvent: (callback: (event: import('../shared/streamEvents').StreamEvent) => void): (() => void) => {
-    const handler = (_: unknown, data: import('../shared/streamEvents').StreamEvent): void => callback(data)
+  onParserEvent: (
+    callback: (event: import('../shared/streamEvents').StreamEvent) => void
+  ): (() => void) => {
+    const handler = (_: unknown, data: import('../shared/streamEvents').StreamEvent): void =>
+      callback(data)
     ipcRenderer.on('parser:event', handler)
-    return () => { ipcRenderer.removeListener('parser:event', handler) }
+    return () => {
+      ipcRenderer.removeListener('parser:event', handler)
+    }
   },
-  onParserCost: (callback: (cost: import('../shared/streamEvents').AgentCostData) => void): (() => void) => {
-    const handler = (_: unknown, data: import('../shared/streamEvents').AgentCostData): void => callback(data)
+  onParserCost: (
+    callback: (cost: import('../shared/streamEvents').AgentCostData) => void
+  ): (() => void) => {
+    const handler = (_: unknown, data: import('../shared/streamEvents').AgentCostData): void =>
+      callback(data)
     ipcRenderer.on('parser:cost', handler)
-    return () => { ipcRenderer.removeListener('parser:cost', handler) }
+    return () => {
+      ipcRenderer.removeListener('parser:cost', handler)
+    }
   },
 
   // Ollama IPC (OLLA-01)
   ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
     ipcRenderer.invoke('ollama:generate', { prompt, model, format }) as Promise<
-      { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      | { ok: true; result: string }
+      | { ok: false; error: { type: string; message: string; model?: string } }
     >,
-  ollamaChat: (messages: Array<{ role: string; content: string }>, model: string, format?: 'json') =>
+  ollamaChat: (
+    messages: Array<{ role: string; content: string }>,
+    model: string,
+    format?: 'json'
+  ) =>
     ipcRenderer.invoke('ollama:chat', { messages, model, format }) as Promise<
-      { ok: true; result: string } | { ok: false; error: { type: string; message: string; model?: string } }
+      | { ok: true; result: string }
+      | { ok: false; error: { type: string; message: string; model?: string } }
     >,
   ollamaListModels: () =>
     ipcRenderer.invoke('ollama:listModels') as Promise<

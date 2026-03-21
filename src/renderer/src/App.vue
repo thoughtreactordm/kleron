@@ -77,10 +77,7 @@
     <BottomBar v-if="store.currentProject" />
 
     <!-- Command Palette (CMND-02) -->
-    <CommandPalette
-      v-model="isCommandPaletteOpen"
-      :mode="commandPaletteMode"
-    />
+    <CommandPalette v-model="isCommandPaletteOpen" :mode="commandPaletteMode" />
   </UApp>
 </template>
 
@@ -94,7 +91,11 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
-import { useSettingsStore, initSettingsListener, setSettingsFilePath } from '@renderer/stores/settings'
+import {
+  useSettingsStore,
+  initSettingsListener,
+  setSettingsFilePath
+} from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -262,11 +263,13 @@ onMounted(async () => {
       gitStore.refresh()
     }, 500)
   })
-  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
-    setSettingsFilePath(filePath)
-    codeStore.openFile(filePath, content || '{}', 'json')
-    router.push('/code')
-  })
+  unsubscribeSettingsOpenFile = window.api.onSettingsOpenFile(
+    (filePath: string, content: string) => {
+      setSettingsFilePath(filePath)
+      codeStore.openFile(filePath, content || '{}', 'json')
+      router.push('/code')
+    }
+  )
 })
 
 onUnmounted(() => {

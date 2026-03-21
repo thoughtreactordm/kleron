@@ -129,11 +129,15 @@ class AgentParser {
             ? 'agent:shell-cmd'
             : 'agent:tool-use'
         return [
-          this.makeEvent(evType, this.formatToolMessage(name, obj.input as Record<string, unknown>), {
-            toolName: name,
-            toolInput: obj.input,
-            callId: obj.id as string
-          })
+          this.makeEvent(
+            evType,
+            this.formatToolMessage(name, obj.input as Record<string, unknown>),
+            {
+              toolName: name,
+              toolInput: obj.input,
+              callId: obj.id as string
+            }
+          )
         ]
       }
 

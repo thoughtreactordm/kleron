@@ -149,8 +149,7 @@ export const useTerminalStore = defineStore('terminal', {
       }
 
       // Add to active pane (or first pane if no active)
-      const targetPane =
-        this.panes.find((p) => p.id === this.activePaneId) ?? this.panes[0]
+      const targetPane = this.panes.find((p) => p.id === this.activePaneId) ?? this.panes[0]
       targetPane.tabs.push(tab)
       targetPane.activeTabId = id
       this.activePaneId = targetPane.id
@@ -295,27 +294,36 @@ export const useTerminalStore = defineStore('terminal', {
           if (tab.title === defaultTitle) {
             const existing = ollamaTimers.get(id)
             if (existing) clearTimeout(existing)
-            ollamaTimers.set(id, setTimeout(async () => {
-              ollamaTimers.delete(id)
-              const currentTab = this.allTabs.find((t) => t.id === id)
-              if (!currentTab || currentTab.manualTitle) return
-              if (currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')) return
-              try {
-                const settingsStore = useSettingsStore()
-                const overrides = settingsStore.get('ollama.models') as Record<string, string>
-                const model = overrides?.tabNaming || (settingsStore.get('ollama.model') as string) || 'llama3.2'
-                const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
-                const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
-                const res = await window.api.ollamaGenerate(prompt, model)
-                if (!res.ok) return
-                const finalTab = this.allTabs.find((t) => t.id === id)
-                if (finalTab && !finalTab.manualTitle) {
-                  finalTab.title = res.result.trim().slice(0, 40)
+            ollamaTimers.set(
+              id,
+              setTimeout(async () => {
+                ollamaTimers.delete(id)
+                const currentTab = this.allTabs.find((t) => t.id === id)
+                if (!currentTab || currentTab.manualTitle) return
+                if (
+                  currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')
+                )
+                  return
+                try {
+                  const settingsStore = useSettingsStore()
+                  const overrides = settingsStore.get('ollama.models') as Record<string, string>
+                  const model =
+                    overrides?.tabNaming ||
+                    (settingsStore.get('ollama.model') as string) ||
+                    'llama3.2'
+                  const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
+                  const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
+                  const res = await window.api.ollamaGenerate(prompt, model)
+                  if (!res.ok) return
+                  const finalTab = this.allTabs.find((t) => t.id === id)
+                  if (finalTab && !finalTab.manualTitle) {
+                    finalTab.title = res.result.trim().slice(0, 40)
+                  }
+                } catch {
+                  // Ollama not available — keep default title
                 }
-              } catch {
-                // Ollama not available — keep default title
-              }
-            }, 15000))
+              }, 15000)
+            )
           }
         }
       }

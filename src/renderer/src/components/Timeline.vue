@@ -54,7 +54,9 @@
             v-for="event in timelineStore.filteredEvents"
             :key="event.id"
             class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
-            :class="{ 'opacity-50': event.type === 'agent:raw' || event.type === 'agent:cost-update' }"
+            :class="{
+              'opacity-50': event.type === 'agent:raw' || event.type === 'agent:cost-update'
+            }"
           >
             <div class="flex items-start gap-2">
               <UIcon
@@ -67,7 +69,8 @@
                   <p
                     class="text-xs text-default leading-snug"
                     :class="{
-                      'italic font-mono text-primary/80': event.type === 'agent:thinking' || event.type === 'agent:reasoning',
+                      'italic font-mono text-primary/80':
+                        event.type === 'agent:thinking' || event.type === 'agent:reasoning',
                       'font-mono text-muted': event.type === 'agent:raw',
                       truncate: !expandedEvents.has(event.id)
                     }"
@@ -78,7 +81,9 @@
                         : event.message
                     }}
                   </p>
-                  <span class="text-[10px] text-muted shrink-0">{{ relativeTime(event.timestamp) }}</span>
+                  <span class="text-[10px] text-muted shrink-0">{{
+                    relativeTime(event.timestamp)
+                  }}</span>
                 </div>
 
                 <!-- Cost display on agent:complete -->
@@ -86,13 +91,19 @@
                   v-if="event.type === 'agent:complete' && event.costUsd != null"
                   class="text-[10px] text-muted mt-0.5 font-mono"
                 >
-                  {{ formatTokens(event.inputTokens) }} in / {{ formatTokens(event.outputTokens) }} out
-                  &middot; ${{ event.costUsd.toFixed(4) }}
+                  {{ formatTokens(event.inputTokens) }} in /
+                  {{ formatTokens(event.outputTokens) }} out &middot; ${{
+                    event.costUsd.toFixed(4)
+                  }}
                 </p>
 
                 <!-- Per-agent live cost (from agentCosts map) -->
                 <p
-                  v-else-if="event.type === 'agent:started' && event.terminalId && timelineStore.agentCosts[event.terminalId]"
+                  v-else-if="
+                    event.type === 'agent:started' &&
+                    event.terminalId &&
+                    timelineStore.agentCosts[event.terminalId]
+                  "
                   class="text-[10px] text-muted mt-0.5 font-mono"
                 >
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].inputTokens) }} in /
@@ -134,7 +145,13 @@
                     @click="openReviewForTerminal(event.terminalId!)"
                   />
                   <UButton
-                    v-else-if="event.terminalId && (event.type === 'agent:tool-use' || event.type === 'agent:file-edit' || event.type === 'agent:shell-cmd' || event.type === 'agent:started')"
+                    v-else-if="
+                      event.terminalId &&
+                      (event.type === 'agent:tool-use' ||
+                        event.type === 'agent:file-edit' ||
+                        event.type === 'agent:shell-cmd' ||
+                        event.type === 'agent:started')
+                    "
                     size="2xs"
                     variant="link"
                     color="primary"
@@ -164,7 +181,10 @@
                     class="group"
                   />
                   <template #content>
-                    <pre class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto">{{ formatDetails(event.details) }}</pre>
+                    <pre
+                      class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto"
+                      >{{ formatDetails(event.details) }}</pre
+                    >
                   </template>
                 </UCollapsible>
               </div>
@@ -330,8 +350,6 @@ function eventIconClass(type: TimelineEventType): string {
   }
 }
 
-
-
 function openReview(event: TimelineEvent): void {
   if (event.type !== 'review:ready') return
   router.push('/review')
@@ -446,7 +464,11 @@ async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
       timelineStore.setActiveWorktreeFilter(null)
       // Refresh git state so Version Control reflects the merge
       gitStore.refresh()
-      toast.add({ title: 'Worktree merged and cleaned up', color: 'success', icon: 'i-lucide-check' })
+      toast.add({
+        title: 'Worktree merged and cleaned up',
+        color: 'success',
+        icon: 'i-lucide-check'
+      })
     } else if (result.success && !result.merged) {
       toast.add({
         title: 'Nothing to merge',
@@ -457,7 +479,8 @@ async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
     } else {
       toast.add({
         title: 'Merge conflicts detected',
-        description: result.error || 'Resolve conflicts manually in the terminal, then merge again.',
+        description:
+          result.error || 'Resolve conflicts manually in the terminal, then merge again.',
         color: 'warning',
         icon: 'i-lucide-alert-triangle',
         actions: [

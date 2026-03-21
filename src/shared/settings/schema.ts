@@ -539,7 +539,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'terminal.shiftEnterNewline',
     valueType: 'boolean',
     default: true,
-    description: 'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
+    description:
+      'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
     group: 'terminal'
   },
   {

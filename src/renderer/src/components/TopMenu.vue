@@ -182,7 +182,9 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'go:back': () => {},
   'go:forward': () => {},
   'go:file': () => {},
-  'help:about': () => { showAbout.value = true }
+  'help:about': () => {
+    showAbout.value = true
+  }
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {

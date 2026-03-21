@@ -464,10 +464,27 @@ app.whenReady().then(() => {
 
     // Fallback: manual walk with common build/tool dirs excluded
     const IGNORE_DIRS = new Set([
-      'node_modules', 'dist', 'out', 'build', '.cache', '.turbo',
-      '__pycache__', '.venv', 'venv', 'target', '.gradle', 'vendor',
-      'coverage', '.nyc_output', '.parcel-cache', '.next', '.nuxt',
-      '.svelte-kit', 'storybook-static', '.expo', '.angular'
+      'node_modules',
+      'dist',
+      'out',
+      'build',
+      '.cache',
+      '.turbo',
+      '__pycache__',
+      '.venv',
+      'venv',
+      'target',
+      '.gradle',
+      'vendor',
+      'coverage',
+      '.nyc_output',
+      '.parcel-cache',
+      '.next',
+      '.nuxt',
+      '.svelte-kit',
+      'storybook-static',
+      '.expo',
+      '.angular'
     ])
     const results: string[] = []
     async function walk(dir: string): Promise<void> {
