@@ -177,7 +177,8 @@ export const useTerminalStore = defineStore('terminal', {
           id,
           shell: shell === 'powershell' ? undefined : shell,
           command: opts.command,
-          cwd: opts.cwd
+          cwd: opts.cwd,
+          agentId: opts.agentId
         })
         .catch((err) => {
           console.error('[terminal] spawn failed:', err)

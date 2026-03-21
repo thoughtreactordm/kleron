@@ -1,0 +1,263 @@
+// ---------------------------------------------------------------------------
+// StreamParserService — main-process stream-json parser for agent PTY output
+// ---------------------------------------------------------------------------
+
+import { BrowserWindow } from 'electron'
+import { stripAnsi } from '../../shared/stripAnsi'
+import type { StreamEvent, StreamEventType, AgentCostData } from '../../shared/streamEvents'
+
+const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
+const SHELL_CMD_TOOLS = new Set(['Bash'])
+const MAX_RING_BUFFER = 1000
+
+// ---------------------------------------------------------------------------
+// AgentParser — per-terminal parser instance
+// ---------------------------------------------------------------------------
+
+class AgentParser {
+  private lineBuffer = ''
+  private ringBuffer: StreamEvent[] = []
+  private cost: AgentCostData
+
+  constructor(
+    private tabId: string,
+    private agentLabel: string,
+    private emitFn: (event: StreamEvent) => void,
+    private emitCostFn: (cost: AgentCostData) => void
+  ) {
+    this.cost = { agentId: tabId, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+  }
+
+  feed(chunk: string): void {
+    const buf = this.lineBuffer + chunk
+    const lines = buf.split('\n')
+    // Last element is either empty (line ended with \n) or an incomplete line
+    this.lineBuffer = lines.pop()!
+
+    for (const rawLine of lines) {
+      const line = stripAnsi(rawLine).trim()
+      if (!line) continue
+
+      const events = this.parseLine(line)
+      for (const event of events) {
+        this.ringBuffer.push(event)
+        if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+        this.emitFn(event)
+      }
+    }
+  }
+
+  private parseLine(line: string): StreamEvent[] {
+    let parsed: Record<string, unknown>
+    try {
+      parsed = JSON.parse(line)
+    } catch {
+      // Non-JSON output — emit as raw
+      return [this.makeEvent('agent:raw', line, { line })]
+    }
+    return this.processStreamObject(parsed)
+  }
+
+  private processStreamObject(obj: Record<string, unknown>): StreamEvent[] {
+    const eventType = obj.type as string | undefined
+
+    // Unwrap stream_event envelope from Claude CLI
+    if (eventType === 'stream_event') {
+      const inner = obj.event as Record<string, unknown> | undefined
+      if (!inner) return []
+      return this.processStreamObject(inner)
+    }
+
+    switch (eventType) {
+      case 'system': {
+        if (obj.subtype === 'init') {
+          const model = (obj.model as string) ?? 'unknown'
+          return [this.makeEvent('agent:started', `Agent started (${model})`, { model })]
+        }
+        return []
+      }
+
+      case 'assistant': {
+        const msg = obj.message as { content?: unknown[] } | undefined
+        if (!msg?.content) return []
+
+        const results: StreamEvent[] = []
+        for (const block of msg.content) {
+          const b = block as {
+            type: string
+            text?: string
+            thinking?: string
+            name?: string
+            input?: Record<string, unknown>
+            id?: string
+          }
+
+          if (b.type === 'thinking' && b.thinking) {
+            const preview = b.thinking.slice(0, 150)
+            results.push(
+              this.makeEvent(
+                'agent:thinking',
+                `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`
+              )
+            )
+          } else if (b.type === 'text' && b.text?.trim()) {
+            results.push(this.makeEvent('agent:reasoning', b.text.trim().slice(0, 300)))
+          } else if (b.type === 'tool_use' && b.name) {
+            const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
+              ? 'agent:file-edit'
+              : SHELL_CMD_TOOLS.has(b.name)
+                ? 'agent:shell-cmd'
+                : 'agent:tool-use'
+            results.push(
+              this.makeEvent(evType, this.formatToolMessage(b.name, b.input), {
+                toolName: b.name,
+                toolInput: b.input,
+                callId: b.id
+              })
+            )
+          }
+        }
+        return results
+      }
+
+      case 'tool_use': {
+        // Top-level tool_use (Cursor format)
+        const name = (obj.tool as string) ?? (obj.name as string) ?? 'unknown tool'
+        const evType: StreamEventType = FILE_EDIT_TOOLS.has(name)
+          ? 'agent:file-edit'
+          : SHELL_CMD_TOOLS.has(name)
+            ? 'agent:shell-cmd'
+            : 'agent:tool-use'
+        return [
+          this.makeEvent(evType, this.formatToolMessage(name, obj.input as Record<string, unknown>), {
+            toolName: name,
+            toolInput: obj.input,
+            callId: obj.id as string
+          })
+        ]
+      }
+
+      case 'tool_result': {
+        const content = (obj.content as string) ?? ''
+        const isError = (obj.is_error as boolean) ?? false
+        return [
+          this.makeEvent(
+            'agent:tool-result',
+            `Result: ${content.slice(0, 100)}${content.length > 100 ? '\u2026' : ''}`,
+            {
+              callId: obj.tool_use_id as string,
+              content: content.slice(0, 500),
+              isError
+            }
+          )
+        ]
+      }
+
+      case 'result': {
+        const cost = obj.total_cost_usd as number | undefined
+        const duration = obj.duration_ms as number | undefined
+        const usage = obj.usage as { input_tokens?: number; output_tokens?: number } | undefined
+
+        if (cost != null) this.cost.costUsd = cost
+        if (usage?.input_tokens != null) this.cost.inputTokens = usage.input_tokens
+        if (usage?.output_tokens != null) this.cost.outputTokens = usage.output_tokens
+
+        const events: StreamEvent[] = []
+
+        // Emit cost update
+        events.push(
+          this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, {
+            costUsd: this.cost.costUsd,
+            inputTokens: this.cost.inputTokens,
+            outputTokens: this.cost.outputTokens
+          })
+        )
+        this.emitCostFn({ ...this.cost })
+
+        if (obj.subtype === 'error') {
+          const errMsg = (obj.error as string) ?? 'Agent error'
+          events.push(this.makeEvent('agent:error', errMsg))
+        } else {
+          const parts: string[] = ['Agent finished']
+          if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
+          if (cost != null) parts.push(`$${cost.toFixed(4)}`)
+          events.push(
+            this.makeEvent('agent:complete', parts.join(' \u2014 '), {
+              costUsd: this.cost.costUsd,
+              inputTokens: this.cost.inputTokens,
+              outputTokens: this.cost.outputTokens
+            })
+          )
+        }
+        return events
+      }
+
+      default:
+        return []
+    }
+  }
+
+  private formatToolMessage(name: string, input?: Record<string, unknown>): string {
+    if (FILE_EDIT_TOOLS.has(name)) {
+      const filePath = (input?.path ?? input?.file_path ?? '') as string
+      return `${name}: ${filePath || 'file'}`
+    }
+    if (SHELL_CMD_TOOLS.has(name)) {
+      const cmd = (input?.command ?? '') as string
+      return `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`
+    }
+    return name
+  }
+
+  private makeEvent(
+    type: StreamEventType,
+    message: string,
+    extra?: Partial<StreamEvent>
+  ): StreamEvent {
+    return {
+      type,
+      message,
+      agentId: this.tabId,
+      agentLabel: this.agentLabel,
+      timestamp: Date.now(),
+      ...extra
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// StreamParserService — singleton managing per-agent parsers
+// ---------------------------------------------------------------------------
+
+export class StreamParserService {
+  private parsers = new Map<string, AgentParser>()
+  private window: BrowserWindow | null = null
+
+  setWindow(win: BrowserWindow): void {
+    this.window = win
+  }
+
+  attach(tabId: string, agentLabel: string): void {
+    const emitFn = (event: StreamEvent): void => {
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('parser:event', event)
+      }
+    }
+    const emitCostFn = (cost: AgentCostData): void => {
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('parser:cost', cost)
+      }
+    }
+    this.parsers.set(tabId, new AgentParser(tabId, agentLabel, emitFn, emitCostFn))
+  }
+
+  detach(tabId: string): void {
+    this.parsers.delete(tabId)
+  }
+
+  feed(tabId: string, data: string): void {
+    this.parsers.get(tabId)?.feed(data)
+  }
+}
+
+export const streamParserService = new StreamParserService()

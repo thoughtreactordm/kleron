@@ -45,6 +45,7 @@ const api = {
     command?: string
     cwd?: string
     env?: Record<string, string>
+    agentId?: string
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,
   terminalInput: (payload: { id: string; data: string }) =>
     ipcRenderer.send('terminal:input', payload),
@@ -212,6 +213,18 @@ const api = {
   // File listing for command palette (CMND-02)
   fsListAllFiles: (rootDir: string) =>
     ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
+
+  // Stream parser IPC (WS-A — Phase 3)
+  onParserEvent: (callback: (event: import('../shared/streamEvents').StreamEvent) => void): (() => void) => {
+    const handler = (_: unknown, data: import('../shared/streamEvents').StreamEvent): void => callback(data)
+    ipcRenderer.on('parser:event', handler)
+    return () => { ipcRenderer.removeListener('parser:event', handler) }
+  },
+  onParserCost: (callback: (cost: import('../shared/streamEvents').AgentCostData) => void): (() => void) => {
+    const handler = (_: unknown, data: import('../shared/streamEvents').AgentCostData): void => callback(data)
+    ipcRenderer.on('parser:cost', handler)
+    return () => { ipcRenderer.removeListener('parser:cost', handler) }
+  },
 
   // Ollama IPC (OLLA-01)
   ollamaGenerate: (prompt: string, model: string, format?: 'json') =>

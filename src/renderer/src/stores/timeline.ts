@@ -9,10 +9,14 @@ import type {
 const RUNNING_TYPES: TimelineEventType[] = [
   'agent:started',
   'agent:output',
+  'agent:reasoning',
   'agent:tool-use',
+  'agent:tool-result',
   'agent:thinking',
   'agent:file-edit',
   'agent:shell-cmd',
+  'agent:cost-update',
+  'agent:raw',
   'terminal:opened'
 ]
 

@@ -33,6 +33,7 @@ declare global {
         command?: string
         cwd?: string
         env?: Record<string, string>
+        agentId?: string
       }) => Promise<string>
       terminalInput: (payload: { id: string; data: string }) => void
       terminalResize: (payload: { id: string; cols: number; rows: number }) => void
@@ -100,6 +101,9 @@ declare global {
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
+      // Stream parser IPC (WS-A — Phase 3)
+      onParserEvent: (callback: (event: import('../shared/streamEvents').StreamEvent) => void) => () => void
+      onParserCost: (callback: (cost: import('../shared/streamEvents').AgentCostData) => void) => () => void
       // Ollama IPC (OLLA-01)
       ollamaGenerate: (
         prompt: string,

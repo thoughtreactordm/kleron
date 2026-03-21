@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { settingsService } from './services/SettingsService'
+import { streamParserService } from './services/StreamParserService'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
@@ -345,19 +346,17 @@ app.whenReady().then(() => {
         command?: string
         cwd?: string
         env?: Record<string, string>
+        agentId?: string
       }
     ) => {
       const shell = resolveShell(opts.shell)
       const cwd = opts.cwd || process.cwd()
       const env = { ...process.env, ...opts.env } as Record<string, string>
 
-      // Agent one-shot mode: run the command via the shell's -c / -Command flag
-      // so the PTY exits when the command exits (triggers terminal:exit automatically).
-      // Interactive mode: no command arg — persistent shell session.
-      const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
       // One-shot mode: run the agent command via -c / -Command so the PTY exits
       // when the command exits, triggering terminal:exit automatically.
       // Interactive mode (no command): persistent shell session.
+      const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
       const spawnArgs = opts.command
         ? isPwsh
           ? ['-NoLogo', '-Command', opts.command]
@@ -376,14 +375,27 @@ app.whenReady().then(() => {
 
       ptyRegistry.set(opts.id, term)
 
+      // Attach stream parser for agent terminals
+      if (opts.agentId) {
+        streamParserService.attach(opts.id, opts.agentId)
+      }
+
       term.onData((data) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+        }
+        // Feed data to stream parser (main process, before IPC to renderer)
+        if (opts.agentId) {
+          streamParserService.feed(opts.id, data)
         }
       })
 
       term.onExit(({ exitCode }) => {
         ptyRegistry.delete(opts.id)
+        // Detach stream parser
+        if (opts.agentId) {
+          streamParserService.detach(opts.id)
+        }
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode })
         }
@@ -600,6 +612,11 @@ app.whenReady().then(() => {
 
   setupApplicationMenu()
   createWindow()
+
+  // Wire stream parser to the main window for IPC pushes
+  if (mainWindow) {
+    streamParserService.setWindow(mainWindow)
+  }
 
   if (process.platform !== 'darwin') {
     tray = new Tray(icon)
