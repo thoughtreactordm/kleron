@@ -172,6 +172,7 @@ import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useGitStore } from '@renderer/stores/git'
 import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
@@ -184,6 +185,7 @@ const reviewStore = useReviewStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
 const worktreesStore = useWorktreesStore()
+const gitStore = useGitStore()
 const router = useRouter()
 const toast = useToast()
 
@@ -382,6 +384,8 @@ async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
       await window.api.worktreeDiscard(wt.path, wt.branch)
       worktreesStore.remove(wt.id)
       timelineStore.setActiveWorktreeFilter(null)
+      // Refresh git state so Version Control reflects the merge
+      gitStore.refresh()
       toast.add({ title: 'Worktree merged and cleaned up', color: 'success', icon: 'i-lucide-check' })
     } else if (result.success && !result.merged) {
       toast.add({
@@ -426,6 +430,7 @@ async function confirmDiscard(): Promise<void> {
     await window.api.worktreeDiscard(wt.path, wt.branch)
     worktreesStore.remove(wt.id)
     timelineStore.setActiveWorktreeFilter(null)
+    gitStore.refresh()
     toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
   } catch (err) {
     toast.add({
