@@ -20,7 +20,10 @@ const MAX_RING_BUFFER = 1000
 // ---------------------------------------------------------------------------
 
 class AgentParser {
-  private lineBuffer = ''
+  private jsonBuffer = ''
+  private braceDepth = 0
+  private inString = false
+  private escapeNext = false
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
 
@@ -35,33 +38,87 @@ class AgentParser {
   }
 
   feed(chunk: string): void {
-    const buf = this.lineBuffer + chunk
-    const lines = buf.split('\n')
-    // Last element is either empty (line ended with \n) or an incomplete line
-    this.lineBuffer = lines.pop()!
+    const clean = stripAnsi(chunk)
 
-    for (const rawLine of lines) {
-      const line = stripAnsi(rawLine).trim()
-      if (!line) continue
+    for (const ch of clean) {
+      // Skip all control characters (charCode < 0x20) — these are PTY artifacts
+      // from line wrapping, cursor movement, etc. Valid JSON never contains raw
+      // control chars; they're always escaped (\\n, \\t, \\uXXXX).
+      if (ch.charCodeAt(0) < 0x20) continue
 
-      const events = this.parseLine(line)
-      for (const event of events) {
-        this.ringBuffer.push(event)
-        if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
-        this.emitFn(event)
+      // Track JSON string boundaries so braces inside strings are ignored
+      if (this.escapeNext) {
+        this.escapeNext = false
+        if (this.braceDepth > 0) this.jsonBuffer += ch
+        continue
       }
+
+      if (ch === '\\' && this.inString) {
+        this.escapeNext = true
+        if (this.braceDepth > 0) this.jsonBuffer += ch
+        continue
+      }
+
+      if (ch === '"' && this.braceDepth > 0) {
+        this.inString = !this.inString
+        this.jsonBuffer += ch
+        continue
+      }
+
+      if (!this.inString) {
+        if (ch === '{') {
+          if (this.braceDepth === 0) {
+            // Start of a new top-level JSON object
+            this.jsonBuffer = '{'
+          } else {
+            this.jsonBuffer += ch
+          }
+          this.braceDepth++
+          continue
+        }
+
+        if (ch === '}') {
+          this.braceDepth--
+          this.jsonBuffer += ch
+          if (this.braceDepth === 0) {
+            // Complete JSON object — parse it
+            this.emitParsedObject(this.jsonBuffer)
+            this.jsonBuffer = ''
+          }
+          continue
+        }
+      }
+
+      if (this.braceDepth > 0) {
+        this.jsonBuffer += ch
+      }
+      // Characters outside a JSON object are ignored (PTY wrapping noise, etc.)
+    }
+  }
+
+  private emitParsedObject(json: string): void {
+    let parsed: Record<string, unknown>
+    try {
+      parsed = JSON.parse(json)
+    } catch {
+      // Malformed JSON despite balanced braces — emit as raw
+      this.emitEvents(this.parseLine(json))
+      return
+    }
+    this.emitEvents(this.processStreamObject(parsed))
+  }
+
+  private emitEvents(events: StreamEvent[]): void {
+    for (const event of events) {
+      this.ringBuffer.push(event)
+      if (this.ringBuffer.length > MAX_RING_BUFFER) this.ringBuffer.shift()
+      this.emitFn(event)
     }
   }
 
   private parseLine(line: string): StreamEvent[] {
-    let parsed: Record<string, unknown>
-    try {
-      parsed = JSON.parse(line)
-    } catch {
-      // Non-JSON output — emit as raw
-      return [this.makeEvent('agent:raw', line, { line })]
-    }
-    return this.processStreamObject(parsed)
+    // Fallback for malformed content — emit as raw
+    return [this.makeEvent('agent:raw', line.slice(0, 200), { line: line.slice(0, 500) })]
   }
 
   private processStreamObject(obj: Record<string, unknown>): StreamEvent[] {

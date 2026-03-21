@@ -42,7 +42,8 @@
       "Bash(wc:*)",
       "Bash(node:*)",
       "mcp__nuxt-ui-remote__list-components",
-      "mcp__nuxt-ui-remote__search-components-by-category"
+      "mcp__nuxt-ui-remote__search-components-by-category",
+      "Bash(find /c/Users/Michael/Projects/allurbase/src -type f \\\\\\(-name *stream* -o -name *parse* -o -name *timeline* -o -name *agent* -o -name *event* -o -name *orchestr* \\\\\\))"
     ]
   },
   "enableAllProjectMcpServers": true,
