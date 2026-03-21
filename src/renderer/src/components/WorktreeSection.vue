@@ -4,7 +4,6 @@
     <button
       class="flex items-center gap-2 w-full px-2 py-1.5 text-xs font-semibold text-default hover:bg-elevated/50 transition-colors"
       :aria-label="isOpen ? 'Collapse Active Worktrees' : 'Expand Active Worktrees'"
-      @click="isOpen = !isOpen"
     >
       <UIcon
         name="i-lucide-chevron-right"
