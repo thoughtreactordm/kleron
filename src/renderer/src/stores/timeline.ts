@@ -21,6 +21,7 @@ const COMPLETE_TYPES: TimelineEventType[] = ['agent:complete', 'terminal:closed'
 const ERROR_TYPES: TimelineEventType[] = ['agent:error']
 
 const MAX_PERSISTED_RUNS = 50
+const PERSIST_DEBOUNCE_MS = 3000
 
 interface TimelineRunSession {
   runId: string
@@ -31,6 +32,17 @@ interface TimelineRunSession {
   completedAt?: string
   events: TimelineEvent[]
 }
+
+/** Convert a project path to a safe electron-store key (no dots or backslashes). */
+function timelineKey(projectPath: string): string {
+  // Replace dots and backslashes/forward slashes with underscores to avoid
+  // electron-store dot-notation key splitting which corrupts path-based keys.
+  const safeKey = projectPath.replace(/[\\/.]/g, '_')
+  return `timeline_${safeKey}`
+}
+
+// Module-level debounce timer — lives outside the store to survive reactivity
+let persistTimer: ReturnType<typeof setTimeout> | null = null
 
 export const useTimelineStore = defineStore('timeline', {
   state: () => ({
@@ -81,6 +93,8 @@ export const useTimelineStore = defineStore('timeline', {
         timestamp: new Date().toISOString()
       }
       this.events.push(e)
+      // Eagerly schedule a debounced persist so events survive app close
+      this.schedulePersist()
     },
 
     clearEvents(): void {
@@ -100,10 +114,63 @@ export const useTimelineStore = defineStore('timeline', {
       this.activeWorktreeFilter = worktreeId
     },
 
+    /** Schedule a debounced persistAll call (3s after last event). */
+    schedulePersist(): void {
+      if (persistTimer) clearTimeout(persistTimer)
+      persistTimer = setTimeout(() => {
+        persistTimer = null
+        this.persistAll()
+      }, PERSIST_DEBOUNCE_MS)
+    },
+
+    /** Persist ALL current events grouped by terminalId into sessions. */
+    async persistAll(): Promise<void> {
+      if (!this.currentProjectPath) return
+      const key = timelineKey(this.currentProjectPath)
+
+      // Group events by terminalId into sessions
+      const sessionMap = new Map<string, TimelineEvent[]>()
+      for (const evt of this.events) {
+        const tid = evt.terminalId ?? '__global__'
+        if (!sessionMap.has(tid)) sessionMap.set(tid, [])
+        sessionMap.get(tid)!.push(evt)
+      }
+
+      const sessions: TimelineRunSession[] = [...sessionMap.entries()].map(([tid, events]) => ({
+        runId: tid,
+        terminalId: tid,
+        agentLabel: events[0].agentLabel ?? '',
+        worktreeId: events[0].worktreeId,
+        startedAt: events[0].timestamp,
+        completedAt: events[events.length - 1].timestamp,
+        events
+      }))
+
+      // Cap at MAX_PERSISTED_RUNS — remove oldest
+      while (sessions.length > MAX_PERSISTED_RUNS) {
+        sessions.shift()
+      }
+
+      try {
+        await window.api.storeSet(key, sessions)
+      } catch {
+        // Persistence failure is non-fatal
+      }
+    },
+
+    /** Immediately flush any pending debounced persist — call before app/window close. */
+    async flushPersist(): Promise<void> {
+      if (persistTimer) {
+        clearTimeout(persistTimer)
+        persistTimer = null
+      }
+      await this.persistAll()
+    },
+
     /** Load persisted timeline history for a project on project open. */
     async loadPersistedHistory(projectPath: string): Promise<void> {
       this.currentProjectPath = projectPath
-      const key = `timeline.${projectPath}`
+      const key = timelineKey(projectPath)
       try {
         const sessions = (await window.api.storeGet(key)) as TimelineRunSession[] | null
         if (!sessions || !Array.isArray(sessions)) return
@@ -115,14 +182,17 @@ export const useTimelineStore = defineStore('timeline', {
       }
     },
 
-    /** Persist a completed agent run session to electron-store. Capped at MAX_PERSISTED_RUNS. */
+    /** Persist a completed agent run session to electron-store.
+     *  @deprecated Eager persistAll (called via schedulePersist from addEvent) now handles
+     *  persistence. This method is kept for backward compatibility but is effectively a no-op
+     *  since persistAll already covers all events including this terminal's events. */
     async persistCurrentRun(
       terminalId: string,
       agentLabel: string,
       worktreeId?: string
     ): Promise<void> {
       if (!this.currentProjectPath) return
-      const key = `timeline.${this.currentProjectPath}`
+      const key = timelineKey(this.currentProjectPath)
 
       // Collect events for this terminal
       const runEvents = this.events.filter((e) => e.terminalId === terminalId)
