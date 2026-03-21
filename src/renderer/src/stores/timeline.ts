@@ -221,9 +221,22 @@ export const useTimelineStore = defineStore('timeline', {
       }
     },
 
-    /** Load persisted timeline history for a project on project open. */
+    /** Load persisted timeline history for a project on project open.
+     *  Flushes any pending persist for the previous project first, then
+     *  clears in-memory state and loads the new project's history. */
     async loadPersistedHistory(projectPath: string): Promise<void> {
+      // Flush pending writes for the previous project before switching
+      if (this.currentProjectPath && this.currentProjectPath !== projectPath) {
+        this.flushPersist()
+      }
+
+      // Clear all in-memory state for a clean slate
+      this.events = []
+      this.agentCosts = {}
+      this.agentHandoffs = {}
+      this.activeWorktreeFilter = null
       this.currentProjectPath = projectPath
+
       const key = timelineKey(projectPath)
       try {
         const sessions = (await window.api.storeGet(key)) as TimelineRunSession[] | null
@@ -278,10 +291,12 @@ export const useTimelineStore = defineStore('timeline', {
       }
     },
 
-    /** Clear all events and reset worktree filter (e.g. on project close). */
+    /** Clear all events and reset filters/metadata (e.g. on project close). */
     clearPersistedHistory(): void {
       this.events = []
       this.activeWorktreeFilter = null
+      this.agentCosts = {}
+      this.agentHandoffs = {}
     }
   }
 })

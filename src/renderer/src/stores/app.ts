@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type { Project, RecentProject } from '../types'
 import { useTerminalStore } from './terminal'
+import { useTimelineStore } from './timeline'
 
 export const useAppStore = defineStore('app', {
   state: () => ({
@@ -31,6 +32,11 @@ export const useAppStore = defineStore('app', {
       this.isFileExplorerOpen = true
     },
     async closeProject(): Promise<void> {
+      const timelineStore = useTimelineStore()
+      timelineStore.flushPersist()
+      timelineStore.clearPersistedHistory()
+      timelineStore.currentProjectPath = null
+
       useTerminalStore().killAll()
       await window.api.projectSetPath(null)
       await window.api.storeSet('activeProject', null)
