@@ -1,5 +1,5 @@
 import type { TimelineEventType } from '../types/timeline'
-import type { StreamEvent } from '@shared/streamEvents'
+import type { StreamEvent, AgentCostData } from '@shared/streamEvents'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
 
@@ -91,10 +91,16 @@ export function initStdoutParser(): void {
     })
   })
 
+  // Per-agent cost updates from main process
+  const unsubCost = window.api.onParserCost((cost: AgentCostData) => {
+    timelineStore.updateAgentCost(cost)
+  })
+
   cleanupFn = () => {
     unsubBuffer()
     unsubConfirm()
     unsubParser()
+    unsubCost()
   }
 }
 

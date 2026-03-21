@@ -48,98 +48,128 @@
 
     <!-- Event list -->
     <UScrollArea orientation="vertical" class="flex-1 min-h-0">
-      <div class="p-2 space-y-2">
+      <div class="p-2 space-y-1">
         <template v-if="timelineStore.filteredEvents.length > 0">
-          <UCard
+          <div
             v-for="event in timelineStore.filteredEvents"
             :key="event.id"
-            variant="subtle"
-            class="!p-2.5"
+            class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
+            :class="{ 'opacity-50': event.type === 'agent:raw' || event.type === 'agent:cost-update' }"
           >
             <div class="flex items-start gap-2">
               <UIcon
                 :name="eventIcon(event.type)"
                 :class="eventIconClass(event.type)"
-                class="size-4 shrink-0 mt-0.5"
+                class="size-3.5 shrink-0 mt-0.5"
               />
-              <div class="min-w-0 flex-1 flex justify-between gap-2">
-                <div>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-baseline justify-between gap-2">
                   <p
-                    class="text-sm text-default truncate"
-                    :class="{ 'italic font-mono': event.type === 'agent:thinking' }"
+                    class="text-xs text-default leading-snug"
+                    :class="{
+                      'italic font-mono text-primary/80': event.type === 'agent:thinking' || event.type === 'agent:reasoning',
+                      'font-mono text-muted': event.type === 'agent:raw',
+                      truncate: !expandedEvents.has(event.id)
+                    }"
                   >
                     {{
                       event.type === 'review:ready'
-                        ? `Agent changed ${event.fileCount ?? 0} file(s) — ready for review.`
+                        ? `${event.fileCount ?? 0} file(s) ready for review`
                         : event.message
                     }}
                   </p>
+                  <span class="text-[10px] text-muted shrink-0">{{ relativeTime(event.timestamp) }}</span>
+                </div>
+
+                <!-- Cost display on agent:complete -->
+                <p
+                  v-if="event.type === 'agent:complete' && event.costUsd != null"
+                  class="text-[10px] text-muted mt-0.5 font-mono"
+                >
+                  {{ formatTokens(event.inputTokens) }} in / {{ formatTokens(event.outputTokens) }} out
+                  &middot; ${{ event.costUsd.toFixed(4) }}
+                </p>
+
+                <!-- Per-agent live cost (from agentCosts map) -->
+                <p
+                  v-else-if="event.type === 'agent:started' && event.terminalId && timelineStore.agentCosts[event.terminalId]"
+                  class="text-[10px] text-muted mt-0.5 font-mono"
+                >
+                  {{ formatTokens(timelineStore.agentCosts[event.terminalId].inputTokens) }} in /
+                  {{ formatTokens(timelineStore.agentCosts[event.terminalId].outputTokens) }} out
+                  &middot; ${{ timelineStore.agentCosts[event.terminalId].costUsd.toFixed(4) }}
+                </p>
+
+                <!-- Expandable message toggle for long messages -->
+                <UButton
+                  v-if="isExpandable(event)"
+                  size="2xs"
+                  variant="link"
+                  color="neutral"
+                  :label="expandedEvents.has(event.id) ? 'Show less' : 'Show more'"
+                  class="mt-0.5 -ml-1"
+                  @click="toggleExpand(event.id)"
+                />
+
+                <!-- Action buttons -->
+                <div class="flex items-center gap-1 mt-0.5">
                   <UButton
                     v-if="event.type === 'review:ready'"
                     size="2xs"
                     variant="link"
                     color="primary"
-                    label="Open Review →"
-                    class="mt-1 -ml-1"
+                    label="Open Review"
+                    icon="i-lucide-git-compare"
+                    class="-ml-1"
                     @click="openReview(event)"
                   />
-                  <template v-else>
-                    <p class="text-xs text-muted mt-0.5">{{ relativeTime(event.timestamp) }}</p>
-                    <UButton
-                      v-if="event.terminalId && event.type === 'agent:complete'"
-                      size="2xs"
-                      variant="link"
-                      color="primary"
-                      label="Open Review"
-                      icon="i-lucide-git-compare"
-                      class="mt-1 -ml-1"
-                      @click="openReviewForTerminal(event.terminalId!)"
-                    />
-                    <UButton
-                      v-else-if="event.terminalId"
-                      size="2xs"
-                      variant="link"
-                      color="primary"
-                      label="Open Terminal"
-                      icon="i-lucide-terminal"
-                      class="mt-1 -ml-1"
-                      @click="focusTerminal(event.terminalId!)"
-                    />
-                    <UCollapsible
-                      v-if="event.type === 'agent:error' && event.details"
-                      class="mt-2 group"
-                    >
-                      <UButton
-                        size="2xs"
-                        variant="ghost"
-                        color="neutral"
-                        label="Error details"
-                        trailing-icon="i-lucide-chevron-down"
-                        block
-                        :ui="{
-                          trailingIcon:
-                            'group-data-[state=open]:rotate-180 transition-transform duration-200'
-                        }"
-                        class="group"
-                      />
-                      <template #content>
-                        <pre
-                          class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto"
-                          >{{ formatDetails(event.details) }}</pre
-                        >
-                      </template>
-                    </UCollapsible>
-                  </template>
+                  <UButton
+                    v-else-if="event.terminalId && event.type === 'agent:complete'"
+                    size="2xs"
+                    variant="link"
+                    color="primary"
+                    label="Review"
+                    icon="i-lucide-git-compare"
+                    class="-ml-1"
+                    @click="openReviewForTerminal(event.terminalId!)"
+                  />
+                  <UButton
+                    v-else-if="event.terminalId && (event.type === 'agent:tool-use' || event.type === 'agent:file-edit' || event.type === 'agent:shell-cmd' || event.type === 'agent:started')"
+                    size="2xs"
+                    variant="link"
+                    color="primary"
+                    label="Terminal"
+                    icon="i-lucide-terminal"
+                    class="-ml-1"
+                    @click="focusTerminal(event.terminalId!)"
+                  />
                 </div>
-                <p
-                  v-if="event.type === 'review:ready'"
-                  class="text-xs text-muted shrink-0 self-start"
+
+                <!-- Error details collapsible -->
+                <UCollapsible
+                  v-if="event.type === 'agent:error' && event.details"
+                  class="mt-1 group"
                 >
-                  {{ formatTime(event.timestamp) }}
-                </p>
+                  <UButton
+                    size="2xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Error details"
+                    trailing-icon="i-lucide-chevron-down"
+                    block
+                    :ui="{
+                      trailingIcon:
+                        'group-data-[state=open]:rotate-180 transition-transform duration-200'
+                    }"
+                    class="group"
+                  />
+                  <template #content>
+                    <pre class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto">{{ formatDetails(event.details) }}</pre>
+                  </template>
+                </UCollapsible>
               </div>
             </div>
-          </UCard>
+          </div>
         </template>
         <UEmpty
           v-else
@@ -192,6 +222,30 @@ const toast = useToast()
 // Discard dialog state
 const discardDialogOpen = ref(false)
 const discardTarget = ref<WorktreeInfo | null>(null)
+
+// Expandable event tracking
+const expandedEvents = ref(new Set<string>())
+
+function isExpandable(event: TimelineEvent): boolean {
+  if (event.type === 'agent:thinking' || event.type === 'agent:reasoning') {
+    return event.message.length > 80
+  }
+  return false
+}
+
+function toggleExpand(id: string): void {
+  if (expandedEvents.value.has(id)) {
+    expandedEvents.value.delete(id)
+  } else {
+    expandedEvents.value.add(id)
+  }
+}
+
+function formatTokens(tokens?: number): string {
+  if (tokens == null) return '0'
+  if (tokens >= 1000) return `${(tokens / 1000).toFixed(1)}K`
+  return String(tokens)
+}
 
 const filters: { value: 'all' | 'running' | 'complete' | 'error'; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -276,12 +330,7 @@ function eventIconClass(type: TimelineEventType): string {
   }
 }
 
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString(undefined, {
-    hour: 'numeric',
-    minute: '2-digit'
-  })
-}
+
 
 function openReview(event: TimelineEvent): void {
   if (event.type !== 'review:ready') return

@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import type { AgentCostData } from '@shared/streamEvents'
 import type {
   TimelineEvent,
   TimelineEventType,
@@ -56,7 +57,9 @@ export const useTimelineStore = defineStore('timeline', {
     /** When set, overrides the type filter to show only events with matching worktreeId. */
     activeWorktreeFilter: null as string | null,
     /** Current project path — needed for persistence key scoping. */
-    currentProjectPath: null as string | null
+    currentProjectPath: null as string | null,
+    /** Per-agent accumulated cost data, keyed by terminal tab ID. */
+    agentCosts: {} as Record<string, AgentCostData>
   }),
 
   getters: {
@@ -99,6 +102,11 @@ export const useTimelineStore = defineStore('timeline', {
       this.events.push(e)
       // Eagerly schedule a debounced persist so events survive app close
       this.schedulePersist()
+    },
+
+    /** Update accumulated cost data for an agent. */
+    updateAgentCost(cost: AgentCostData): void {
+      this.agentCosts[cost.agentId] = { ...cost }
     },
 
     clearEvents(): void {
