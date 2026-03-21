@@ -17,7 +17,6 @@ const RUNNING_TYPES: TimelineEventType[] = [
   'agent:file-edit',
   'agent:shell-cmd',
   'agent:cost-update',
-  'agent:raw',
   'terminal:opened'
 ]
 

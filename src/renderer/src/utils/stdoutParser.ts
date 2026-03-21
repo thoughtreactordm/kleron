@@ -28,9 +28,11 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
   'agent:cost-update': 'agent:cost-update',
   'agent:complete': 'agent:complete',
   'agent:error': 'agent:error',
-  'agent:raw': 'agent:raw',
   'agent:handoff': 'agent:handoff'
 }
+
+/** Event types too noisy for the timeline — raw unparseable PTY output. */
+const TIMELINE_SUPPRESSED = new Set(['agent:raw'])
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -75,6 +77,9 @@ export function initStdoutParser(): void {
 
   // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
+    // Skip noisy event types that would spam the timeline
+    if (TIMELINE_SUPPRESSED.has(event.type)) return
+
     const timelineType = STREAM_TO_TIMELINE[event.type]
     if (!timelineType) return
 

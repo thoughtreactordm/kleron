@@ -54,9 +54,6 @@
             v-for="event in timelineStore.filteredEvents"
             :key="event.id"
             class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
-            :class="{
-              'opacity-50': event.type === 'agent:raw' || event.type === 'agent:cost-update'
-            }"
           >
             <div class="flex items-start gap-2">
               <UIcon
