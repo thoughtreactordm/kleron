@@ -82,6 +82,7 @@ declare global {
       }>
       storeGet: (key: string) => Promise<unknown>
       storeSet: (key: string, value: unknown) => Promise<void>
+      storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       projectSetPath: (pathOrNull: string | null) => Promise<void>
       onProjectReopen: (callback: (path: string) => void) => () => void
       onCloseTab: (callback: () => void) => () => void

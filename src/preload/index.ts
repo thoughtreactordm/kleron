@@ -149,6 +149,9 @@ const api = {
   storeGet: (key: string) => ipcRenderer.invoke('store:get', { key }) as Promise<unknown>,
   storeSet: (key: string, value: unknown) =>
     ipcRenderer.invoke('store:set', { key, value }) as Promise<void>,
+  /** Synchronous store write — blocks until data is on disk. Use only in beforeunload. */
+  storeSetSync: (key: string, value: unknown) =>
+    ipcRenderer.sendSync('store:setSync', { key, value }) as { ok: boolean; error?: string },
   projectSetPath: (pathOrNull: string | null) =>
     ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<void>,
   onProjectReopen: (callback: (path: string) => void): (() => void) => {

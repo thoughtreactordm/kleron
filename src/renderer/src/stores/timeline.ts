@@ -128,12 +128,12 @@ export const useTimelineStore = defineStore('timeline', {
       if (!this.currentProjectPath) return
       const key = timelineKey(this.currentProjectPath)
 
-      // Group events by terminalId into sessions
+      // Group events by terminalId into sessions (spread to strip reactive proxies)
       const sessionMap = new Map<string, TimelineEvent[]>()
       for (const evt of this.events) {
         const tid = evt.terminalId ?? '__global__'
         if (!sessionMap.has(tid)) sessionMap.set(tid, [])
-        sessionMap.get(tid)!.push(evt)
+        sessionMap.get(tid)!.push({ ...evt })
       }
 
       const sessions: TimelineRunSession[] = [...sessionMap.entries()].map(([tid, events]) => ({
@@ -158,13 +158,44 @@ export const useTimelineStore = defineStore('timeline', {
       }
     },
 
-    /** Immediately flush any pending debounced persist — call before app/window close. */
-    async flushPersist(): Promise<void> {
+    /** Immediately flush pending persist — call before app/window close.
+     *  Uses synchronous IPC (sendSync) to guarantee data reaches disk before teardown. */
+    flushPersist(): void {
       if (persistTimer) {
         clearTimeout(persistTimer)
         persistTimer = null
       }
-      await this.persistAll()
+      if (!this.currentProjectPath) return
+      const key = timelineKey(this.currentProjectPath)
+
+      // Build sessions from in-memory events (same logic as persistAll)
+      const sessionMap = new Map<string, TimelineEvent[]>()
+      for (const evt of this.events) {
+        const tid = evt.terminalId ?? '__global__'
+        if (!sessionMap.has(tid)) sessionMap.set(tid, [])
+        sessionMap.get(tid)!.push({ ...evt })
+      }
+
+      const sessions: TimelineRunSession[] = [...sessionMap.entries()].map(([tid, events]) => ({
+        runId: tid,
+        terminalId: tid,
+        agentLabel: events[0].agentLabel ?? '',
+        worktreeId: events[0].worktreeId,
+        startedAt: events[0].timestamp,
+        completedAt: events[events.length - 1].timestamp,
+        events
+      }))
+
+      while (sessions.length > MAX_PERSISTED_RUNS) {
+        sessions.shift()
+      }
+
+      // Synchronous IPC — blocks until electron-store writes to disk
+      try {
+        window.api.storeSetSync(key, sessions)
+      } catch {
+        // Best-effort
+      }
     },
 
     /** Load persisted timeline history for a project on project open. */
