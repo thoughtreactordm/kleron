@@ -1,6 +1,7 @@
 import type { TimelineEventType } from '../types/timeline'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
+import { stripAnsi } from './terminalTitleParser'
 
 // ---------------------------------------------------------------------------
 // Confirm-mode: regex heuristics for interactive TUI banners
@@ -192,7 +193,8 @@ export function initStdoutParser(): void {
       lineBuffers.set(id, lines.pop()!)
 
       for (const line of lines) {
-        const trimmed = line.trim()
+        // Strip ANSI escape codes injected by PTY (ConPTY on Windows)
+        const trimmed = stripAnsi(line).trim()
         if (!trimmed) continue
 
         let parsed: Record<string, unknown>
