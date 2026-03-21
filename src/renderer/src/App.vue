@@ -2,74 +2,70 @@
   <UApp>
     <TopMenu />
 
-    <!-- Main layout: file explorer + content, clears BottomBar -->
+    <!-- Main layout: CSS Grid with dynamic terminal placement -->
     <div
-      class="fixed inset-x-0 flex overflow-hidden"
-      :style="{ top: 'var(--ui-header-height)', bottom: store.currentProject ? '1.5rem' : '0px' }"
+      class="fixed inset-x-0 grid overflow-hidden"
+      :style="mainGridStyle"
     >
-      <!-- Left: File Explorer sidebar -->
+      <!-- File Explorer -->
       <div
         v-if="store.isFileExplorerOpen"
-        class="shrink-0 flex flex-col"
-        :style="{ width: store.fileExplorerWidth + 'px' }"
+        class="flex flex-col overflow-hidden min-h-0"
+        style="grid-area: explorer"
       >
         <FileExplorer />
       </div>
 
-      <!-- Explorer resize handle — sibling in flex row, sits right of scrollbar -->
-      <div
+      <!-- Explorer resize handle -->
+      <ResizeHandle
         v-if="store.isFileExplorerOpen"
-        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
-        @mousedown="startExplorerResize"
+        direction="horizontal"
+        style="grid-area: explorerHandle"
+        @resize-start="activeResize = 'explorer'"
+      />
+
+      <!-- Center: main content -->
+      <div
+        class="flex min-h-0 flex-col overflow-hidden"
+        style="grid-area: center"
+        @mousedown="terminalIsActive = false"
       >
-        <div class="h-8 w-0.5 rounded-full bg-muted" />
-      </div>
-
-      <!-- Center: main content column -->
-      <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
-        <!-- Main view -->
-        <div
-          class="flex min-h-0 flex-1 flex-col overflow-hidden"
-          @mousedown="terminalIsActive = false"
-        >
-          <RouterView />
-        </div>
-
-        <!-- Bottom: Terminal panel (vertically resizable) -->
-        <div
-          v-if="store.isTerminalPanelOpen"
-          class="relative shrink-0 flex flex-col"
-          :style="{ height: store.terminalPanelHeight + 'px' }"
-          @mousedown="terminalIsActive = true"
-        >
-          <div
-            class="absolute top-0 left-0 right-0 h-2 cursor-ns-resize hover:bg-primary/20 active:bg-primary/30 shrink-0 -translate-y-1/2 z-10 flex items-center justify-center"
-            @mousedown="startTerminalResize"
-          >
-            <div class="w-8 h-0.5 rounded-full bg-muted" />
-          </div>
-          <div class="flex-1 min-h-0 flex flex-col border-t border-default pt-2">
-            <TerminalPaneGroup />
-          </div>
-        </div>
+        <RouterView />
       </div>
 
       <!-- Timeline resize handle -->
-      <div
+      <ResizeHandle
         v-if="store.isTimelinePanelOpen"
-        class="w-2 shrink-0 cursor-ew-resize flex items-center justify-center hover:bg-primary/20 active:bg-primary/30 border-x border-default"
-        @mousedown="startTimelineResize"
-      >
-        <div class="h-8 w-0.5 rounded-full bg-muted" />
-      </div>
+        direction="horizontal"
+        style="grid-area: timelineHandle"
+        @resize-start="activeResize = 'timeline'"
+      />
 
-      <!-- Right: Timeline panel -->
+      <!-- Timeline panel -->
       <div
         v-if="store.isTimelinePanelOpen"
-        class="shrink-0 flex flex-col"
-        :style="{ width: store.timelinePanelWidth + 'px' }"
+        class="flex flex-col overflow-hidden min-h-0"
+        style="grid-area: timeline"
       >
         <TimelinePanel />
+      </div>
+
+      <!-- Terminal resize handle -->
+      <ResizeHandle
+        v-if="store.isTerminalPanelOpen"
+        direction="vertical"
+        style="grid-area: terminalHandle"
+        @resize-start="activeResize = 'terminal'"
+      />
+
+      <!-- Terminal panel -->
+      <div
+        v-if="store.isTerminalPanelOpen"
+        class="flex flex-col overflow-hidden min-h-0"
+        style="grid-area: terminal"
+        @mousedown="terminalIsActive = true"
+      >
+        <TerminalPaneGroup />
       </div>
     </div>
 
@@ -104,6 +100,7 @@ import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
 import FileExplorer from './components/FileExplorer.vue'
 import BottomBar from './components/layout/BottomBar.vue'
+import ResizeHandle from './components/layout/ResizeHandle.vue'
 import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
 import TimelinePanel from './components/timeline/TimelinePanel.vue'
 
@@ -112,9 +109,73 @@ const gitStore = useGitStore()
 const codeStore = useCodeStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
+const settingsStore = useSettingsStore()
 const router = useRouter()
 const route = useRoute()
 const { openFolder } = useDialog()
+
+// Terminal panel layout setting
+const panelLayout = computed(
+  () => settingsStore.get('terminal.panelLayout') as string
+)
+
+const mainGridStyle = computed(() => {
+  const explorerOpen = store.isFileExplorerOpen
+  const timelineOpen = store.isTimelinePanelOpen
+  const terminalOpen = store.isTerminalPanelOpen
+
+  // Columns: explorer | handle | center (1fr) | handle | timeline
+  const explorerCol = explorerOpen ? `${store.fileExplorerWidth}px` : '0'
+  const explorerHandleCol = explorerOpen ? '0.5rem' : '0'
+  const timelineHandleCol = timelineOpen ? '0.5rem' : '0'
+  const timelineCol = timelineOpen ? `${store.timelinePanelWidth}px` : '0'
+  const gridTemplateColumns = `${explorerCol} ${explorerHandleCol} 1fr ${timelineHandleCol} ${timelineCol}`
+
+  // Rows: content (1fr) + optional terminal handle + terminal
+  const gridTemplateRows = terminalOpen
+    ? `1fr 0.5rem ${store.terminalPanelHeight}px`
+    : '1fr'
+
+  // Grid areas — terminal handle + terminal placement depends on layout mode
+  let gridTemplateAreas: string
+  const contentRow = '"explorer explorerHandle center timelineHandle timeline"'
+
+  if (!terminalOpen) {
+    gridTemplateAreas = contentRow
+  } else {
+    const layout = panelLayout.value
+    let handleRow: string
+    let terminalRow: string
+    switch (layout) {
+      case 'contain':
+        handleRow = '"explorer explorerHandle terminalHandle timelineHandle timeline"'
+        terminalRow = '"explorer explorerHandle terminal timelineHandle timeline"'
+        break
+      case 'push-explorer':
+        handleRow = '"terminalHandle terminalHandle terminalHandle timelineHandle timeline"'
+        terminalRow = '"terminal terminal terminal timelineHandle timeline"'
+        break
+      case 'push-timeline':
+        handleRow = '"explorer explorerHandle terminalHandle terminalHandle terminalHandle"'
+        terminalRow = '"explorer explorerHandle terminal terminal terminal"'
+        break
+      case 'full-bottom':
+      default:
+        handleRow = '"terminalHandle terminalHandle terminalHandle terminalHandle terminalHandle"'
+        terminalRow = '"terminal terminal terminal terminal terminal"'
+        break
+    }
+    gridTemplateAreas = `${contentRow} ${handleRow} ${terminalRow}`
+  }
+
+  return {
+    top: 'var(--ui-header-height)',
+    bottom: store.currentProject ? '1.5rem' : '0px',
+    gridTemplateColumns,
+    gridTemplateRows,
+    gridTemplateAreas
+  }
+})
 
 // Tracks whether keyboard shortcuts should target the terminal panel.
 // Set to true when the panel opens or is clicked; cleared when clicking the main view or panel closes.
@@ -132,9 +193,7 @@ async function handleOpenFolder(): Promise<void> {
   await store.openProject(project)
   router.push('/')
 }
-const isResizing = ref(false)
-const isExplorerResizing = ref(false)
-const isTimelineResizing = ref(false)
+const activeResize = ref<'terminal' | 'explorer' | 'timeline' | null>(null)
 
 function getProjectFolderName(path: string): string {
   const segments = path.split(/[/\\]/).filter(Boolean)
@@ -154,54 +213,30 @@ watch(
   { immediate: true }
 )
 
-function startTerminalResize(e: MouseEvent): void {
-  e.preventDefault()
-  isResizing.value = true
-  document.body.style.cursor = 'ns-resize'
-  document.body.style.userSelect = 'none'
-}
-
-function startExplorerResize(e: MouseEvent): void {
-  e.preventDefault()
-  isExplorerResizing.value = true
-  document.body.style.cursor = 'ew-resize'
-  document.body.style.userSelect = 'none'
-}
-
-function startTimelineResize(e: MouseEvent): void {
-  e.preventDefault()
-  isTimelineResizing.value = true
-  document.body.style.cursor = 'ew-resize'
-  document.body.style.userSelect = 'none'
-}
-
 function onMouseMove(e: MouseEvent): void {
-  if (isResizing.value) {
-    store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
-  }
-  if (isExplorerResizing.value) {
-    store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
-  }
-  if (isTimelineResizing.value) {
-    // Dragging the left edge of the panel: moving left = wider, moving right = narrower
-    store.setTimelinePanelWidth(store.timelinePanelWidth - e.movementX)
+  switch (activeResize.value) {
+    case 'terminal':
+      store.setTerminalPanelHeight(store.terminalPanelHeight - e.movementY, window.innerHeight * 0.9)
+      break
+    case 'explorer':
+      store.setFileExplorerWidth(store.fileExplorerWidth + e.movementX)
+      break
+    case 'timeline':
+      store.setTimelinePanelWidth(store.timelinePanelWidth - e.movementX)
+      break
   }
 }
 
 function onMouseUp(): void {
-  // Persist timeline panel width on resize end
-  if (isTimelineResizing.value) {
+  if (activeResize.value === 'timeline') {
     settingsStore.set('timeline.panelWidth', store.timelinePanelWidth)
   }
-  isResizing.value = false
-  isExplorerResizing.value = false
-  isTimelineResizing.value = false
+  activeResize.value = null
   document.body.style.cursor = ''
   document.body.style.userSelect = ''
 }
 
 const { unsubscribe: unsubscribeReviewBridge } = useReviewBridge()
-const settingsStore = useSettingsStore()
 const editorFontFamily = computed(() => settingsStore.get('editor.fontFamily'))
 const editorFontSize = computed(() => settingsStore.get('editor.fontSize'))
 

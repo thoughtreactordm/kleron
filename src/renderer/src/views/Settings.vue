@@ -257,6 +257,24 @@
 
         <!-- Terminal section -->
         <div v-else-if="activeSection === 'terminal'" class="space-y-8">
+          <!-- Layout -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Layout</p>
+            <div class="space-y-4">
+              <UFormField
+                label="Panel Layout"
+                description="How the terminal panel is positioned relative to the Explorer and Timeline side panels."
+              >
+                <USelect
+                  v-model="termPanelLayout"
+                  :items="TERMINAL_PANEL_LAYOUT_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+            </div>
+          </div>
+
           <!-- Font -->
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
@@ -697,6 +715,13 @@ const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Bar', value: 'bar' }
 ]
 
+const TERMINAL_PANEL_LAYOUT_ITEMS = [
+  { label: 'Full Bottom', value: 'full-bottom' },
+  { label: 'Contain', value: 'contain' },
+  { label: 'Push Explorer', value: 'push-explorer' },
+  { label: 'Push Timeline', value: 'push-timeline' }
+]
+
 const settingsStore = useSettingsStore()
 
 // ── Startup ──────────────────────────────────────────────────────────────────
@@ -878,6 +903,12 @@ const termPadding = computed({
   set: (v: number) => settingsStore.set('terminal.padding', v)
 })
 
+const termPanelLayout = computed({
+  get: () => settingsStore.get('terminal.panelLayout'),
+  set: (v: string) =>
+    settingsStore.set('terminal.panelLayout', v as SettingsSchema['terminal.panelLayout'])
+})
+
 // ── Appearance ────────────────────────────────────────────────────────────────
 const primaryColor = computed({
   get: () => settingsStore.get('appearance.primaryColor'),
@@ -911,7 +942,7 @@ const uiScale = computed({
 
 const uiRadius = computed({
   get: () => settingsStore.get('appearance.uiRadius'),
-  set: (v: number) => settingsStore.set('appearance.uiRadius', v)
+  set: (v: number | number[]) => settingsStore.set('appearance.uiRadius', Array.isArray(v) ? v[0] : v)
 })
 
 const reopenDescription =
