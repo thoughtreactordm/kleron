@@ -54,25 +54,23 @@ export function initStdoutParser(): void {
   const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
 
-  // Buffer raw terminal data for display (all terminals)
+  // Single listener for raw terminal data — buffers output and checks confirm-mode heuristics
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
     terminalStore.appendOutput(id, data)
-  })
 
-  // Confirm-mode heuristic — detect agent start banners in interactive terminals
-  const unsubConfirm = window.api.onTerminalData(({ id, data }) => {
+    // Confirm-mode heuristic — detect agent start banners in interactive terminals
     const tab = terminalStore.allTabs.find((t) => t.id === id)
-    if (!tab?.agentId || tab.executionMode !== 'confirm') return
-
-    const matched = AGENT_START_PATTERNS.some((pattern) => pattern.test(data))
-    if (!matched) return
-
-    timelineStore.addEvent({
-      type: 'agent:output',
-      terminalId: id,
-      agentLabel: tab.agentId,
-      message: data.trim().slice(0, 200)
-    })
+    if (tab?.agentId && tab.executionMode === 'confirm') {
+      const matched = AGENT_START_PATTERNS.some((pattern) => pattern.test(data))
+      if (matched) {
+        timelineStore.addEvent({
+          type: 'agent:output',
+          terminalId: id,
+          agentLabel: tab.agentId,
+          message: data.trim().slice(0, 200)
+        })
+      }
+    }
   })
 
   // Main-process parser events — typed StreamEvents via IPC
@@ -109,7 +107,6 @@ export function initStdoutParser(): void {
 
   cleanupFn = () => {
     unsubBuffer()
-    unsubConfirm()
     unsubParser()
     unsubCost()
     unsubHandoff()
