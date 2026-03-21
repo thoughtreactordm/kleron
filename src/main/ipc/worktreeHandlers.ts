@@ -12,8 +12,8 @@ export function registerWorktreeHandlers(): void {
 
   ipcMain.handle(
     'worktree:merge',
-    async (_e, { branchName }: { branchName: string }) =>
-      WorktreeService.mergeWorktree(branchName)
+    async (_e, { branchName, worktreePath }: { branchName: string; worktreePath?: string }) =>
+      WorktreeService.mergeWorktree(branchName, worktreePath)
   )
 
   ipcMain.handle(
@@ -24,7 +24,7 @@ export function registerWorktreeHandlers(): void {
 
   ipcMain.handle(
     'worktree:getDiff',
-    async (_e, { branchName }: { branchName: string }) =>
-      WorktreeService.getWorktreeDiff(branchName)
+    async (_e, { branchName, worktreePath }: { branchName: string; worktreePath?: string }) =>
+      WorktreeService.getWorktreeDiff(branchName, worktreePath)
   )
 }

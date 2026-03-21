@@ -115,33 +115,61 @@ export async function listWorktrees(): Promise<WorktreeInfo[]> {
 
 /**
  * Merge a worktree branch into the current branch.
+ * If the branch has no commits ahead, auto-commits uncommitted worktree changes first.
  * Detects conflicts, aborts automatically, and returns a structured result.
  */
 export async function mergeWorktree(
-  branchName: string
-): Promise<{ success: boolean; error?: string }> {
+  branchName: string,
+  worktreePath?: string
+): Promise<{ success: boolean; merged: boolean; error?: string }> {
+  const git = getGit()
+  const status = await git.status()
+  const currentBranch = status.current ?? 'HEAD'
+
+  // Check if branch has commits ahead of current branch
+  const log = await git.raw(['log', `${currentBranch}..${branchName}`, '--oneline'])
+  const hasCommits = log.trim().length > 0
+
+  if (!hasCommits && worktreePath) {
+    // Check for uncommitted changes in worktree and auto-commit them
+    const wtStatus = await git.raw(['-C', worktreePath, 'status', '--porcelain'])
+    if (wtStatus.trim().length > 0) {
+      // Stage all and commit in the worktree
+      await git.raw(['-C', worktreePath, 'add', '-A'])
+      await git.raw(['-C', worktreePath, 'commit', '-m', `chore: agent changes from ${branchName}`])
+    } else {
+      return {
+        success: true,
+        merged: false,
+        error: 'No changes to merge \u2014 the worktree has no modifications.'
+      }
+    }
+  }
+
+  // Now merge
   try {
-    await getGit().merge([branchName])
-    return { success: true }
+    const result = await git.merge([branchName])
+    const alreadyUpToDate = result.result?.includes('Already up to date') ?? false
+    return { success: true, merged: !alreadyUpToDate || hasCommits || !!worktreePath }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err)
-    const isConflict =
-      /CONFLICTS|Automatic merge failed|merge conflict/i.test(message)
+    const isConflict = /CONFLICTS|Automatic merge failed|merge conflict/i.test(message)
 
     if (isConflict) {
       try {
-        await getGit().merge(['--abort'])
+        await git.merge(['--abort'])
       } catch {
         // abort failed — the repo may already be in a clean state
       }
       return {
         success: false,
+        merged: false,
         error:
           'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
       }
     }
 
-    return { success: false, error: message }
+    return { success: false, merged: false, error: message }
   }
 }
 
@@ -167,24 +195,67 @@ export async function removeWorktree(wtPath: string, branchName: string): Promis
 
 /**
  * Get the diff between the current branch and a worktree branch.
- * Returns file names and per-file patch strings.
+ * Strategy 1: Check committed branch differences (agent committed their changes).
+ * Strategy 2: If no committed diffs and worktreePath provided, check for uncommitted
+ *             changes in the worktree directory (unstaged, staged, untracked).
  */
 export async function getWorktreeDiff(
-  branchName: string
+  branchName: string,
+  worktreePath?: string
 ): Promise<{ files: string[]; patches: Record<string, string> }> {
   const git = getGit()
   const status = await git.status()
   const currentBranch = status.current ?? 'HEAD'
 
+  // Strategy 1: committed branch differences
   const range = `${currentBranch}...${branchName}`
-
   const namesRaw = await git.raw(['diff', '--name-only', range])
-  const files = namesRaw.trim().split('\n').filter(Boolean)
+  let files = namesRaw.trim().split('\n').filter(Boolean)
+
+  if (files.length > 0) {
+    // Agent committed changes — use branch diff
+    const patches: Record<string, string> = {}
+    for (const file of files) {
+      try {
+        patches[file] = await git.raw(['diff', range, '--', file])
+      } catch {
+        patches[file] = ''
+      }
+    }
+    return { files, patches }
+  }
+
+  // Strategy 2: uncommitted changes in worktree directory
+  if (!worktreePath) return { files: [], patches: {} }
+
+  // Unstaged changes
+  const unstaged = await git.raw(['-C', worktreePath, 'diff', '--name-only', 'HEAD'])
+  // Staged changes
+  const staged = await git.raw(['-C', worktreePath, 'diff', '--name-only', '--cached', 'HEAD'])
+  // Untracked files
+  const untracked = await git.raw(['-C', worktreePath, 'ls-files', '--others', '--exclude-standard'])
+
+  const allFiles = new Set<string>()
+  for (const f of [
+    ...unstaged.trim().split('\n'),
+    ...staged.trim().split('\n'),
+    ...untracked.trim().split('\n')
+  ]) {
+    if (f.trim()) allFiles.add(f.trim())
+  }
+
+  files = [...allFiles]
+  if (files.length === 0) return { files: [], patches: {} }
 
   const patches: Record<string, string> = {}
   for (const file of files) {
     try {
-      patches[file] = await git.raw(['diff', range, '--', file])
+      // Try getting a diff against HEAD (works for tracked modified files)
+      patches[file] = await git.raw(['-C', worktreePath, 'diff', 'HEAD', '--', file])
+      if (!patches[file]) {
+        // Untracked file — generate a simple new-file indicator
+        patches[file] = `new file: ${file}`
+      }
     } catch {
       patches[file] = ''
     }

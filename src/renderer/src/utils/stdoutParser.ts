@@ -73,6 +73,13 @@ function processStreamEvent(
 ): ParsedEventResult | ParsedEventResult[] | null {
   const eventType = event.type as string | undefined
 
+  // Unwrap stream_event envelope from Claude CLI
+  if (eventType === 'stream_event') {
+    const inner = event.event as Record<string, unknown> | undefined
+    if (!inner) return null
+    return processStreamEvent(inner)
+  }
+
   switch (eventType) {
     case 'tool_call':
       // Cursor uses tool_call; Claude uses tool_use
@@ -191,7 +198,8 @@ export function initStdoutParser(): void {
         let parsed: Record<string, unknown>
         try {
           parsed = JSON.parse(trimmed)
-        } catch {
+        } catch (e) {
+          console.warn('[stdoutParser] Failed to parse stream-json line:', trimmed.slice(0, 120), e)
           continue
         }
 

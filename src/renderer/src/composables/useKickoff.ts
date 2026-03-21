@@ -18,7 +18,7 @@ interface KickoffOptions {
 }
 
 const DEFAULT_HEADLESS_FLAGS =
-  '-p --verbose --output-format stream-json --dangerously-skip-permissions'
+  '-p --output-format stream-json --dangerously-skip-permissions'
 
 function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
   if (shell === 'powershell') {

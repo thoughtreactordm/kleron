@@ -136,12 +136,12 @@ const api = {
       id: string; branch: string; path: string; status: string;
       agentLabel: string; terminalId: string; createdAt: string
     }>>,
-  worktreeMerge: (branchName: string) =>
-    ipcRenderer.invoke('worktree:merge', { branchName }) as Promise<{ success: boolean; error?: string }>,
+  worktreeMerge: (branchName: string, worktreePath?: string) =>
+    ipcRenderer.invoke('worktree:merge', { branchName, worktreePath }) as Promise<{ success: boolean; merged: boolean; error?: string }>,
   worktreeDiscard: (wtPath: string, branchName: string) =>
     ipcRenderer.invoke('worktree:discard', { wtPath, branchName }) as Promise<void>,
-  worktreeGetDiff: (branchName: string) =>
-    ipcRenderer.invoke('worktree:getDiff', { branchName }) as Promise<{
+  worktreeGetDiff: (branchName: string, worktreePath?: string) =>
+    ipcRenderer.invoke('worktree:getDiff', { branchName, worktreePath }) as Promise<{
       files: string[]; patches: Record<string, string>
     }>,
 

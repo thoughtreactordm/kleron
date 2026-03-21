@@ -75,9 +75,9 @@ declare global {
         id: string; branch: string; path: string; status: string;
         agentLabel: string; terminalId: string; createdAt: string
       }>>
-      worktreeMerge: (branchName: string) => Promise<{ success: boolean; error?: string }>
+      worktreeMerge: (branchName: string, worktreePath?: string) => Promise<{ success: boolean; merged: boolean; error?: string }>
       worktreeDiscard: (wtPath: string, branchName: string) => Promise<void>
-      worktreeGetDiff: (branchName: string) => Promise<{
+      worktreeGetDiff: (branchName: string, worktreePath?: string) => Promise<{
         files: string[]; patches: Record<string, string>
       }>
       storeGet: (key: string) => Promise<unknown>
