@@ -11,6 +11,7 @@ export type TimelineEventType =
   | 'agent:complete'
   | 'agent:error'
   | 'agent:raw'
+  | 'agent:handoff'
   | 'terminal:opened'
   | 'terminal:closed'
   | 'review:ready'

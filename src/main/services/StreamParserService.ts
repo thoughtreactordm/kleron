@@ -4,7 +4,12 @@
 
 import { BrowserWindow } from 'electron'
 import { stripAnsi } from '../../shared/stripAnsi'
-import type { StreamEvent, StreamEventType, AgentCostData } from '../../shared/streamEvents'
+import type {
+  StreamEvent,
+  StreamEventType,
+  AgentCostData,
+  HandoffData
+} from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
@@ -23,7 +28,8 @@ class AgentParser {
     private tabId: string,
     private agentLabel: string,
     private emitFn: (event: StreamEvent) => void,
-    private emitCostFn: (cost: AgentCostData) => void
+    private emitCostFn: (cost: AgentCostData) => void,
+    private emitHandoffFn: (handoff: HandoffData) => void
   ) {
     this.cost = { agentId: tabId, inputTokens: 0, outputTokens: 0, costUsd: 0 }
   }
@@ -192,6 +198,13 @@ class AgentParser {
               outputTokens: this.cost.outputTokens
             })
           )
+
+          // Emit structured handoff on successful completion
+          const handoff = this.extractHandoff()
+          this.emitHandoffFn(handoff)
+          events.push(
+            this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`)
+          )
         }
         return events
       }
@@ -227,6 +240,68 @@ class AgentParser {
       ...extra
     }
   }
+
+  /** Extract structured handoff data from the ring buffer on agent completion. */
+  private extractHandoff(): HandoffData {
+    const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
+    const decisions: string[] = []
+    const warnings: string[] = []
+
+    for (const event of this.ringBuffer) {
+      // Extract file changes from file-edit tool-use events
+      if (event.type === 'agent:file-edit' && event.toolName && event.toolInput) {
+        const input = event.toolInput as Record<string, unknown>
+        const filePath =
+          (input.file_path as string) ?? (input.path as string) ?? (input.filePath as string) ?? ''
+        if (filePath) {
+          // Write = created (or modified if already seen), Edit = modified
+          const action = event.toolName === 'Write' && !filesChanged.has(filePath)
+            ? 'created'
+            : 'modified'
+          filesChanged.set(filePath, action)
+        }
+      }
+
+      // Best-effort decision extraction from reasoning events
+      if (event.type === 'agent:reasoning' && event.message) {
+        const msg = event.message.toLowerCase()
+        if (
+          msg.includes('decided to') ||
+          msg.includes('choosing') ||
+          msg.includes('will use') ||
+          msg.includes('going with') ||
+          msg.includes('approach:')
+        ) {
+          decisions.push(event.message.slice(0, 200))
+        }
+        // Best-effort warning extraction
+        if (
+          msg.includes('warning') ||
+          msg.includes('caution') ||
+          msg.includes('careful') ||
+          msg.includes('risk') ||
+          msg.includes('note:')
+        ) {
+          warnings.push(event.message.slice(0, 200))
+        }
+      }
+
+      // Extract warnings from error tool results
+      if (event.type === 'agent:tool-result' && event.isError && event.content) {
+        warnings.push(event.content.slice(0, 200))
+      }
+    }
+
+    return {
+      agentId: this.tabId,
+      agentLabel: this.agentLabel,
+      completedAt: Date.now(),
+      filesChanged: [...filesChanged.entries()].map(([path, action]) => ({ path, action })),
+      decisions: decisions.slice(0, 20),
+      warnings: warnings.slice(0, 20),
+      cost: { ...this.cost }
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -252,7 +327,12 @@ export class StreamParserService {
         this.window.webContents.send('parser:cost', cost)
       }
     }
-    this.parsers.set(tabId, new AgentParser(tabId, agentLabel, emitFn, emitCostFn))
+    const emitHandoffFn = (handoff: HandoffData): void => {
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.webContents.send('parser:handoff', handoff)
+      }
+    }
+    this.parsers.set(tabId, new AgentParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
   }
 
   detach(tabId: string): void {

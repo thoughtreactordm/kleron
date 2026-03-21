@@ -1,5 +1,5 @@
 import type { TimelineEventType } from '../types/timeline'
-import type { StreamEvent, AgentCostData } from '@shared/streamEvents'
+import type { StreamEvent, AgentCostData, HandoffData } from '@shared/streamEvents'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
 
@@ -28,7 +28,8 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
   'agent:cost-update': 'agent:cost-update',
   'agent:complete': 'agent:complete',
   'agent:error': 'agent:error',
-  'agent:raw': 'agent:raw'
+  'agent:raw': 'agent:raw',
+  'agent:handoff': 'agent:handoff'
 }
 
 // ---------------------------------------------------------------------------
@@ -96,11 +97,17 @@ export function initStdoutParser(): void {
     timelineStore.updateAgentCost(cost)
   })
 
+  // Structured handoff data on agent completion
+  const unsubHandoff = window.api.onParserHandoff((handoff: HandoffData) => {
+    timelineStore.storeHandoff(handoff)
+  })
+
   cleanupFn = () => {
     unsubBuffer()
     unsubConfirm()
     unsubParser()
     unsubCost()
+    unsubHandoff()
   }
 }
 

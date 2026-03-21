@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import type { AgentCostData } from '@shared/streamEvents'
+import type { AgentCostData, HandoffData } from '@shared/streamEvents'
 import type {
   TimelineEvent,
   TimelineEventType,
@@ -21,7 +21,12 @@ const RUNNING_TYPES: TimelineEventType[] = [
   'terminal:opened'
 ]
 
-const COMPLETE_TYPES: TimelineEventType[] = ['agent:complete', 'terminal:closed', 'review:ready']
+const COMPLETE_TYPES: TimelineEventType[] = [
+  'agent:complete',
+  'agent:handoff',
+  'terminal:closed',
+  'review:ready'
+]
 
 const ERROR_TYPES: TimelineEventType[] = ['agent:error']
 
@@ -59,7 +64,9 @@ export const useTimelineStore = defineStore('timeline', {
     /** Current project path — needed for persistence key scoping. */
     currentProjectPath: null as string | null,
     /** Per-agent accumulated cost data, keyed by terminal tab ID. */
-    agentCosts: {} as Record<string, AgentCostData>
+    agentCosts: {} as Record<string, AgentCostData>,
+    /** Per-agent handoff data, keyed by terminal tab ID. */
+    agentHandoffs: {} as Record<string, HandoffData>
   }),
 
   getters: {
@@ -107,6 +114,11 @@ export const useTimelineStore = defineStore('timeline', {
     /** Update accumulated cost data for an agent. */
     updateAgentCost(cost: AgentCostData): void {
       this.agentCosts[cost.agentId] = { ...cost }
+    },
+
+    /** Store structured handoff data for an agent. */
+    storeHandoff(handoff: HandoffData): void {
+      this.agentHandoffs[handoff.agentId] = { ...handoff }
     },
 
     clearEvents(): void {

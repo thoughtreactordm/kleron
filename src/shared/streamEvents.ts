@@ -14,6 +14,7 @@ export type StreamEventType =
   | 'agent:file-edit'
   | 'agent:shell-cmd'
   | 'agent:thinking'
+  | 'agent:handoff'
 
 export interface StreamEvent {
   type: StreamEventType
@@ -51,4 +52,15 @@ export interface AgentCostData {
   inputTokens: number
   outputTokens: number
   costUsd: number
+}
+
+/** Structured handoff emitted on agent completion — feeds WS-C context/handoffs. */
+export interface HandoffData {
+  agentId: string
+  agentLabel: string
+  completedAt: number
+  filesChanged: { path: string; action: 'created' | 'modified' | 'deleted' }[]
+  decisions: string[]
+  warnings: string[]
+  cost: AgentCostData
 }

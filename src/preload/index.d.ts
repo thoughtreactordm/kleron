@@ -131,6 +131,9 @@ declare global {
       onParserCost: (
         callback: (cost: import('../shared/streamEvents').AgentCostData) => void
       ) => () => void
+      onParserHandoff: (
+        callback: (handoff: import('../shared/streamEvents').HandoffData) => void
+      ) => () => void
       // Ollama IPC (OLLA-01)
       ollamaGenerate: (
         prompt: string,

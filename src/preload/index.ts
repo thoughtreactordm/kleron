@@ -251,6 +251,16 @@ const api = {
       ipcRenderer.removeListener('parser:cost', handler)
     }
   },
+  onParserHandoff: (
+    callback: (handoff: import('../shared/streamEvents').HandoffData) => void
+  ): (() => void) => {
+    const handler = (_: unknown, data: import('../shared/streamEvents').HandoffData): void =>
+      callback(data)
+    ipcRenderer.on('parser:handoff', handler)
+    return () => {
+      ipcRenderer.removeListener('parser:handoff', handler)
+    }
+  },
 
   // Ollama IPC (OLLA-01)
   ollamaGenerate: (prompt: string, model: string, format?: 'json') =>
