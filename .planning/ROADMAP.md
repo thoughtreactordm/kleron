@@ -34,7 +34,7 @@ Plans:
 
 **Goal:** Build the two infrastructure layers with no dependencies — structured output parsing into timeline events and isolated worktree management — so all downstream Phase 3 workstreams have a foundation to build on.
 **Requirements:** TMLN-01, TMLN-02, TMLN-03, TMLN-04, WTREE-01, WTREE-02, WTREE-03, WTREE-04
-**Plans:** 7/8 plans executed
+**Plans:** 8/8 plans complete
 
 Plans:
 - [x] 02-01-PLAN.md — Timeline types + stream parser extension (thinking/file-edit/shell-cmd routing)
@@ -42,7 +42,7 @@ Plans:
 - [x] 02-03-PLAN.md — Timeline persistence + worktrees store
 - [x] 02-04-PLAN.md — Timeline UI: new event rendering + Active Worktrees section
 - [x] 02-05-PLAN.md — Kickoff integration + merge/discard flow + ReviewView worktree diffs
-- [ ] 02-06-PLAN.md — Gap fix: stream parsing, CTA button styling, collapsible worktree section
+- [x] 02-06-PLAN.md — Gap fix: stream parsing, CTA button styling, collapsible worktree section
 - [x] 02-07-PLAN.md — Gap fix: worktree diff review and merge for uncommitted changes
 - [x] 02-08-PLAN.md — Gap fix: timeline persistence across app restart
 

@@ -3,12 +3,12 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: completed
-last_updated: "2026-03-21T00:26:02.235Z"
+last_updated: "2026-03-21T00:28:57.753Z"
 progress:
   total_phases: 6
-  completed_phases: 1
+  completed_phases: 2
   total_plans: 17
-  completed_plans: 15
+  completed_plans: 17
 ---
 
 # Project State
@@ -86,8 +86,12 @@ None identified.
 | 2026-03-21 | getWorktreeDiff uses two-strategy approach: committed branch diffs first, then uncommitted worktree changes via git -C | Agents rarely commit; working-tree detection is the primary path |
 | 2026-03-21 | mergeWorktree auto-commits uncommitted changes before merging; returns merged:false for truly empty worktrees | Callers need to distinguish real merges from no-ops to show correct toast |
 | 2026-03-21 | fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback | Already exists in preload bridge; avoids adding new IPC for a simple file read |
+| 2026-03-21 | Use timelineKey() path sanitization instead of disabling accessPropertiesByDotNotation globally | Avoids breaking existing store.get dot-path calls throughout main-process code |
+| 2026-03-21 | Eager persistAll on addEvent (3s debounce) decouples timeline persistence from terminal exit handler lifecycle | persistCurrentRun depended on exit handler which races with before-quit; debounced eager writes are independent of process lifecycle |
+| 2026-03-21 | UCollapsible auto-toggles on default slot click in Nuxt UI v4 — manual @click handler caused double-toggle; removal fixed WorktreeSection collapsible | CollapsibleRoot wraps default slot in CollapsibleTrigger(as-child); explicit @click was redundant and canceled each click |
+| 2026-03-21 | Icon-only variant=soft size=2xs buttons replace text link CTAs in WorktreeRow | Pipe-separated text links were visually inconsistent with the row; icon-only with UTooltip is compact and accessible |
 
 ---
 
 *State initialized: 2026-03-19*
-*Last updated: 2026-03-21 — Completed 02-07-PLAN.md (fix worktree diff review and merge for uncommitted changes)*
+*Last updated: 2026-03-21 — Completed 02-06-PLAN.md (gap closure: stream parser fixes + worktree UI: CTA buttons + collapsible)*
