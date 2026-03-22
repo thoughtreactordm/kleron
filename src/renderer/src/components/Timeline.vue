@@ -15,7 +15,7 @@
       <span class="text-xs text-muted">Filtering:</span>
       <span class="text-xs text-default font-mono truncate">{{ activeFilterBranchName }}</span>
       <UButton
-        size="2xs"
+        size="xs"
         variant="ghost"
         icon="i-lucide-x"
         :aria-label="'Clear worktree filter'"
@@ -37,23 +37,25 @@
         />
       </div>
       <div class="flex items-center gap-0.5">
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-trash-2"
-          title="Clear all events"
-          :disabled="timelineStore.events.length === 0"
-          @click="confirmClear"
-        />
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          :icon="timelineStore.sortOrder === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'"
-          :title="timelineStore.sortOrder === 'desc' ? 'Newest first' : 'Oldest first'"
-          @click="toggleSort"
-        />
+        <UTooltip text="Clear all events">
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-trash-2"
+            :disabled="timelineStore.events.length === 0"
+            @click="confirmClear"
+          />
+        </UTooltip>
+        <UTooltip :text="timelineStore.sortOrder === 'desc' ? 'Newest first' : 'Oldest first'">
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :icon="timelineStore.sortOrder === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'"
+            @click="toggleSort"
+          />
+        </UTooltip>
       </div>
     </div>
 
@@ -67,29 +69,56 @@
             class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
           >
             <div class="flex items-start gap-2">
+              <!-- Event icon -->
               <UIcon
                 :name="eventIcon(event.type)"
                 :class="eventIconClass(event.type)"
                 class="size-3.5 shrink-0 mt-0.5"
               />
+
               <div class="min-w-0 flex-1">
-                <div class="flex items-baseline justify-between gap-2">
-                  <p
-                    class="text-xs text-default leading-snug"
-                    :class="{
-                      'italic font-mono text-primary/80':
-                        event.type === 'agent:thinking' || event.type === 'agent:reasoning',
-                      'font-mono text-muted': event.type === 'agent:raw',
-                      truncate: !expandedEvents.has(event.id)
-                    }"
-                  >
-                    {{
-                      event.type === 'review:ready'
-                        ? `${event.fileCount ?? 0} file(s) ready for review`
-                        : event.message
-                    }}
-                  </p>
-                  <span class="text-[10px] text-muted shrink-0">{{
+                <!-- First row: agent badge + message + timestamp -->
+                <div class="flex items-start gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-baseline gap-1.5">
+                      <UBadge
+                        v-if="event.agentLabel"
+                        size="xs"
+                        variant="subtle"
+                        color="neutral"
+                        :label="event.agentLabel"
+                        class="shrink-0"
+                      />
+                      <p
+                        class="text-xs text-default leading-snug break-words whitespace-pre-wrap"
+                        :class="[
+                          {
+                            'italic font-mono text-primary/80':
+                              event.type === 'agent:thinking' || event.type === 'agent:reasoning',
+                            'font-mono text-muted': event.type === 'agent:raw'
+                          },
+                          isExpandable(event) && !expandedEvents.has(event.id) ? 'line-clamp-2' : ''
+                        ]"
+                      >
+                        {{
+                          event.type === 'review:ready'
+                            ? `${event.fileCount ?? 0} file(s) ready for review`
+                            : event.message
+                        }}
+                      </p>
+                    </div>
+
+                    <!-- Show more / Show less toggle -->
+                    <button
+                      v-if="isExpandable(event)"
+                      class="text-[11px] text-primary hover:underline cursor-pointer mt-0.5"
+                      @click="toggleExpand(event.id)"
+                    >
+                      {{ expandedEvents.has(event.id) ? 'Show less' : 'Show more' }}
+                    </button>
+                  </div>
+
+                  <span class="text-[11px] text-muted shrink-0 mt-0.5">{{
                     relativeTime(event.timestamp)
                   }}</span>
                 </div>
@@ -97,7 +126,7 @@
                 <!-- Cost display on agent:complete -->
                 <p
                   v-if="event.type === 'agent:complete' && event.costUsd != null"
-                  class="text-[10px] text-muted mt-0.5 font-mono"
+                  class="text-[11px] text-muted mt-0.5 font-mono"
                 >
                   {{ formatTokens(event.inputTokens) }} in /
                   {{ formatTokens(event.outputTokens) }} out &middot; ${{
@@ -112,47 +141,40 @@
                     event.terminalId &&
                     timelineStore.agentCosts[event.terminalId]
                   "
-                  class="text-[10px] text-muted mt-0.5 font-mono"
+                  class="text-[11px] text-muted mt-0.5 font-mono"
                 >
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].inputTokens) }} in /
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].outputTokens) }} out
                   &middot; ${{ timelineStore.agentCosts[event.terminalId].costUsd.toFixed(4) }}
                 </p>
 
-                <!-- Expandable message toggle for long messages -->
-                <UButton
-                  v-if="isExpandable(event)"
-                  size="2xs"
-                  variant="link"
-                  color="neutral"
-                  :label="expandedEvents.has(event.id) ? 'Show less' : 'Show more'"
-                  class="mt-0.5 -ml-1"
-                  @click="toggleExpand(event.id)"
-                />
-
-                <!-- Action buttons -->
-                <div class="flex items-center gap-1 mt-0.5">
-                  <UButton
+                <!-- Action buttons: icon-only with tooltips -->
+                <div class="flex items-center gap-1 mt-1">
+                  <UTooltip
                     v-if="event.type === 'review:ready'"
-                    size="2xs"
-                    variant="link"
-                    color="primary"
-                    label="Open Review"
-                    icon="i-lucide-git-compare"
-                    class="-ml-1"
-                    @click="openReview(event)"
-                  />
-                  <UButton
+                    text="Open Review"
+                  >
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="primary"
+                      icon="i-lucide-git-compare"
+                      @click="openReview(event)"
+                    />
+                  </UTooltip>
+                  <UTooltip
                     v-else-if="event.terminalId && event.type === 'agent:complete'"
-                    size="2xs"
-                    variant="link"
-                    color="primary"
-                    label="Review"
-                    icon="i-lucide-git-compare"
-                    class="-ml-1"
-                    @click="openReviewForTerminal(event.terminalId!)"
-                  />
-                  <UButton
+                    text="Review Changes"
+                  >
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="primary"
+                      icon="i-lucide-git-compare"
+                      @click="openReviewForTerminal(event.terminalId!)"
+                    />
+                  </UTooltip>
+                  <UTooltip
                     v-else-if="
                       event.terminalId &&
                       (event.type === 'agent:tool-use' ||
@@ -160,14 +182,16 @@
                         event.type === 'agent:shell-cmd' ||
                         event.type === 'agent:started')
                     "
-                    size="2xs"
-                    variant="link"
-                    color="primary"
-                    label="Terminal"
-                    icon="i-lucide-terminal"
-                    class="-ml-1"
-                    @click="focusTerminal(event.terminalId!)"
-                  />
+                    text="Focus Terminal"
+                  >
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="primary"
+                      icon="i-lucide-terminal"
+                      @click="focusTerminal(event.terminalId!)"
+                    />
+                  </UTooltip>
                 </div>
 
                 <!-- Error details collapsible -->
@@ -176,7 +200,7 @@
                   class="mt-1 group"
                 >
                   <UButton
-                    size="2xs"
+                    size="xs"
                     variant="ghost"
                     color="neutral"
                     label="Error details"
@@ -255,10 +279,7 @@ const discardTarget = ref<WorktreeInfo | null>(null)
 const expandedEvents = ref(new Set<string>())
 
 function isExpandable(event: TimelineEvent): boolean {
-  if (event.type === 'agent:thinking' || event.type === 'agent:reasoning') {
-    return event.message.length > 80
-  }
-  return false
+  return event.message.length > 120
 }
 
 function toggleExpand(id: string): void {
@@ -441,12 +462,17 @@ async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
     await Promise.all(
       diff.files.map(async (filepath) => {
         const originalContent = await window.api.gitGetFileAtRef('HEAD', filepath).catch(() => '')
-        let modifiedContent = await window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
+
+        // Always read modified content from worktree disk first — this captures
+        // both committed AND uncommitted changes. Fall back to git ref only if
+        // the file doesn't exist on disk (e.g. deleted file or cleaned worktree).
+        const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
+        let modifiedContent = await window.api.fsReadFile(worktreeFilePath).catch(() => '')
         if (!modifiedContent) {
-          // Branch ref failed — file is uncommitted; read from worktree disk
-          const worktreeFilePath = wt.path.replace(/\\/g, '/') + '/' + filepath
-          modifiedContent = await window.api.fsReadFile(worktreeFilePath).catch(() => '')
+          // File not on disk — try committed branch ref (file may have been deleted or worktree cleaned)
+          modifiedContent = await window.api.gitGetFileAtRef(wt.branch, filepath).catch(() => '')
         }
+
         reviewStore.openDiff({
           filepath,
           title: filepath.split(/[/\\]/).pop()!,
@@ -487,10 +513,14 @@ async function handleWorktreeMerge(wt: WorktreeInfo): Promise<void> {
         icon: 'i-lucide-check'
       })
     } else if (result.success && !result.merged) {
+      // No changes — auto-clean the worktree
+      await window.api.worktreeDiscard(wt.path, wt.branch)
+      worktreesStore.remove(wt.id)
+      timelineStore.setActiveWorktreeFilter(null)
       toast.add({
-        title: 'Nothing to merge',
-        description: result.error || 'The worktree has no changes.',
-        color: 'warning',
+        title: 'No changes to merge',
+        description: result.error || 'Worktree cleaned up automatically.',
+        color: 'neutral',
         icon: 'i-lucide-info'
       })
     } else {

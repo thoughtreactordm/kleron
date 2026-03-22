@@ -1,32 +1,30 @@
 <template>
   <div
-    class="flex items-center gap-2 h-8 px-2 rounded cursor-pointer hover:bg-elevated/50 transition-colors"
+    class="flex items-center gap-2 py-2 px-2 rounded cursor-pointer hover:bg-elevated/50 transition-colors"
     :class="{ 'border-l-2 border-primary bg-elevated/30': isActive }"
     @click="$emit('click')"
   >
-    <!-- Branch name -->
-    <span class="text-sm text-default font-mono truncate min-w-0 flex-1">{{ worktree.branch }}</span>
-
     <!-- Agent label -->
-    <span class="text-xs text-muted shrink-0">{{ worktree.agentLabel }}</span>
+    <span class="text-xs font-medium text-default truncate min-w-0">{{ worktree.agentLabel }}</span>
 
     <!-- Status badge -->
     <UBadge size="sm" :color="statusColor" :label="statusLabel" />
 
-    <!-- CTAs for done worktrees -->
-    <template v-if="worktree.status === 'done'">
-      <UFieldGroup size="2xs" class="ml-1">
-        <UTooltip text="Review Changes">
-          <UButton variant="soft" color="primary" icon="i-lucide-eye" @click.stop="$emit('review')" />
-        </UTooltip>
-        <UTooltip text="Merge Branch">
-          <UButton variant="soft" color="primary" icon="i-lucide-git-merge" @click.stop="$emit('merge')" />
-        </UTooltip>
-        <UTooltip text="Discard">
-          <UButton variant="soft" color="error" icon="i-lucide-trash-2" @click.stop="$emit('discard')" />
-        </UTooltip>
-      </UFieldGroup>
-    </template>
+    <!-- Spacer -->
+    <span class="flex-1" />
+
+    <!-- Action buttons for done worktrees -->
+    <div v-if="worktree.status === 'done'" class="flex items-center gap-1">
+      <UTooltip text="Review Changes">
+        <UButton size="xs" variant="soft" color="primary" icon="i-lucide-eye" @click.stop="$emit('review')" />
+      </UTooltip>
+      <UTooltip text="Merge Branch">
+        <UButton size="xs" variant="soft" color="primary" icon="i-lucide-git-merge" @click.stop="$emit('merge')" />
+      </UTooltip>
+      <UTooltip text="Discard">
+        <UButton size="xs" variant="soft" color="error" icon="i-lucide-trash-2" @click.stop="$emit('discard')" />
+      </UTooltip>
+    </div>
   </div>
 </template>
 

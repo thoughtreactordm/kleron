@@ -45,13 +45,24 @@ export async function createWorktree(opts: {
 }): Promise<WorktreeInfo> {
   const git = getGit()
   const now = Date.now()
-  const shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
+
+  let shortHash: string
+  try {
+    shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
+  } catch {
+    // No commits yet — create an initial empty commit so worktrees work
+    await git.raw(['commit', '--allow-empty', '-m', 'chore: initial commit'])
+    shortHash = (await git.revparse(['--short', 'HEAD'])).trim()
+  }
 
   const id = `wt-${now}-${shortHash}`
   const branch = `wt/${now}-${shortHash}`
   const wtPath = path.join(opts.projectPath, '.claude', 'worktrees', id)
 
   await ensureGitignore(opts.projectPath)
+
+  // Prune stale worktree refs before creating (handles leftover state from crashed sessions)
+  await git.raw(['worktree', 'prune']).catch(() => {})
 
   await git.raw(['worktree', 'add', '-b', branch, wtPath])
 

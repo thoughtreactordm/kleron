@@ -18,7 +18,7 @@ interface KickoffOptions {
 }
 
 const DEFAULT_HEADLESS_FLAGS =
-  '-p --output-format stream-json --dangerously-skip-permissions'
+  '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
 function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
   if (shell === 'powershell') {
@@ -52,7 +52,9 @@ function buildCommandParts(
   prompt: string | undefined,
   mode: ExecutionMode
 ): CommandParts | undefined {
-  const flags = mode === 'auto' ? `${agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS} ` : ''
+  const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
+  const modelFlag = agent.model ? ` --model ${agent.model}` : ''
+  const flags = mode === 'auto' ? `${baseFlags}${modelFlag} ` : ''
 
   if (source === 'spec' && specDoc?.filepath) {
     const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
@@ -223,11 +225,18 @@ export function useKickoff() {
           terminalId: tempTabId,
           createdAt: wtInfo.createdAt
         })
-      } catch (err) {
-        // Worktree creation failed — fall back to running in project root
+      } catch (err: unknown) {
+        // Worktree creation failed — fall back to running in project root.
+        // IPC-serialized errors may not be Error instances — extract message defensively.
+        const msg =
+          err instanceof Error
+            ? err.message
+            : typeof err === 'object' && err !== null && 'message' in err
+              ? String((err as { message: unknown }).message)
+              : String(err)
         toast.add({
           title: 'Worktree creation failed',
-          description: err instanceof Error ? err.message : 'Agent will run in project root.',
+          description: `${msg} — agent will run in project root.`,
           color: 'warning',
           icon: 'i-lucide-alert-triangle'
         })

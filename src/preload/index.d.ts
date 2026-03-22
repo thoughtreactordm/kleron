@@ -34,6 +34,7 @@ declare global {
         cwd?: string
         env?: Record<string, string>
         agentId?: string
+        headless?: boolean
       }) => Promise<string>
       terminalInput: (payload: { id: string; data: string }) => void
       terminalResize: (payload: { id: string; cols: number; rows: number }) => void

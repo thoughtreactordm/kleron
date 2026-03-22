@@ -8,25 +8,71 @@ const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-
 /** Cursor agent headless flags — uses --force (no --verbose or --dangerously-skip-permissions) */
 const CURSOR_HEADLESS = '-p --force --output-format stream-json'
 
+/** Shared Cursor agent config — promptFromStdin false, spec passed via template */
+const CURSOR_AGENT_BASE = {
+  cliCommand: 'agent',
+  promptMode: 'inline-prompt' as const,
+  shell: 'powershell' as const,
+  headlessFlags: CURSOR_HEADLESS,
+  promptFromStdin: false,
+  specFilePromptTemplate:
+    'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
+}
+
 const PHASE1_AGENTS: AgentConfig[] = [
+  // -- Claude Code (via `claude` CLI) --
   {
-    id: 'claude',
-    label: 'Claude Code',
+    id: 'claude-opus',
+    label: 'Claude Opus',
     cliCommand: 'claude',
+    model: 'opus',
     promptMode: 'inline-prompt',
     shell: 'powershell',
     headlessFlags: CLAUDE_HEADLESS
   },
   {
-    id: 'composer',
-    label: 'Composer 1.5',
-    cliCommand: 'agent',
+    id: 'claude-sonnet',
+    label: 'Claude Sonnet',
+    cliCommand: 'claude',
+    model: 'sonnet',
     promptMode: 'inline-prompt',
     shell: 'powershell',
-    headlessFlags: CURSOR_HEADLESS,
-    promptFromStdin: false,
-    specFilePromptTemplate:
-      'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
+    headlessFlags: CLAUDE_HEADLESS
+  },
+  {
+    id: 'claude-haiku',
+    label: 'Claude Haiku',
+    cliCommand: 'claude',
+    model: 'haiku',
+    promptMode: 'inline-prompt',
+    shell: 'powershell',
+    headlessFlags: CLAUDE_HEADLESS
+  },
+  // -- Cursor (via `agent` CLI) — Composer models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-composer-2',
+    label: 'Cursor · Composer 2',
+    model: 'composer-2'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-composer-1.5',
+    label: 'Cursor · Composer 1.5',
+    model: 'composer-1.5'
+  },
+  // -- Cursor (via `agent` CLI) — Claude models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus',
+    label: 'Cursor · Opus',
+    model: 'claude-opus-4-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-sonnet',
+    label: 'Cursor · Sonnet',
+    model: 'claude-sonnet-4-6'
   }
 ]
 

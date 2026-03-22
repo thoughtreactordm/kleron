@@ -3,6 +3,8 @@ export interface AgentConfig {
   label: string
   /** CLI binary name, expected on PATH (e.g. 'claude', 'agent') */
   cliCommand: string
+  /** Model alias passed via --model flag (e.g. 'opus', 'sonnet', 'haiku'). When set, appended to headlessFlags. */
+  model?: string
   /**
    * How the spec is passed to the CLI when source is 'spec'.
    * - 'file-flag': uses `flagFormat` to pass the file path (e.g. `--file {path}`)

@@ -46,6 +46,7 @@ const api = {
     cwd?: string
     env?: Record<string, string>
     agentId?: string
+    headless?: boolean
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,
   terminalInput: (payload: { id: string; data: string }) =>
     ipcRenderer.send('terminal:input', payload),

@@ -347,15 +347,13 @@ app.whenReady().then(() => {
         cwd?: string
         env?: Record<string, string>
         agentId?: string
+        headless?: boolean
       }
     ) => {
       const shell = resolveShell(opts.shell)
       const cwd = opts.cwd || process.cwd()
       const env = { ...process.env, ...opts.env } as Record<string, string>
 
-      // One-shot mode: run the agent command via -c / -Command so the PTY exits
-      // when the command exits, triggering terminal:exit automatically.
-      // Interactive mode (no command): persistent shell session.
       const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
       const spawnArgs = opts.command
         ? isPwsh
@@ -365,6 +363,53 @@ app.whenReady().then(() => {
           ? ['-NoLogo']
           : []
 
+      // Headless agent mode: bypass PTY entirely to avoid ConPTY character
+      // duplication on Windows. Use child_process.spawn for clean stdout.
+      if (opts.headless && opts.agentId) {
+        const { spawn: cpSpawn } = require('child_process') as typeof import('child_process')
+        console.log(`[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`)
+        streamParserService.attach(opts.id, opts.agentId)
+
+        const proc = cpSpawn(shell, spawnArgs, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+
+        // Store a minimal interface compatible with ptyRegistry for kill/input
+        const pseudoPty = {
+          pid: proc.pid,
+          kill: (): void => { proc.kill() },
+          write: (): void => {},
+          resize: (): void => {},
+          onData: (): { dispose: () => void } => ({ dispose: () => {} }),
+          onExit: (): { dispose: () => void } => ({ dispose: () => {} })
+        }
+        ptyRegistry.set(opts.id, pseudoPty as unknown as IPty)
+
+        proc.stdout?.on('data', (chunk: Buffer) => {
+          const data = chunk.toString('utf-8')
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+          }
+          streamParserService.feed(opts.id, data)
+        })
+
+        proc.stderr?.on('data', (chunk: Buffer) => {
+          const data = chunk.toString('utf-8')
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+          }
+        })
+
+        proc.on('exit', (code) => {
+          ptyRegistry.delete(opts.id)
+          streamParserService.detach(opts.id)
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
+          }
+        })
+
+        return opts.id
+      }
+
+      // Interactive / confirm-mode: use PTY for terminal emulation
       const term = pty.spawn(shell, spawnArgs, {
         name: 'xterm-color',
         cols: 80,
@@ -375,8 +420,9 @@ app.whenReady().then(() => {
 
       ptyRegistry.set(opts.id, term)
 
-      // Attach stream parser for agent terminals
+      // Attach stream parser for confirm-mode agent terminals (best-effort)
       if (opts.agentId) {
+        console.log(`[terminal:spawn] PTY mode — attaching StreamParser for agentId="${opts.agentId}" tabId="${opts.id}"`)
         streamParserService.attach(opts.id, opts.agentId)
       }
 
@@ -384,7 +430,6 @@ app.whenReady().then(() => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('terminal:data', { id: opts.id, data })
         }
-        // Feed data to stream parser (main process, before IPC to renderer)
         if (opts.agentId) {
           streamParserService.feed(opts.id, data)
         }
@@ -392,7 +437,6 @@ app.whenReady().then(() => {
 
       term.onExit(({ exitCode }) => {
         ptyRegistry.delete(opts.id)
-        // Detach stream parser
         if (opts.agentId) {
           streamParserService.detach(opts.id)
         }

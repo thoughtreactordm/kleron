@@ -14,6 +14,7 @@ import type {
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
+const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
 
 // ---------------------------------------------------------------------------
 // AgentParser — per-terminal parser instance
@@ -26,6 +27,8 @@ class AgentParser {
   private escapeNext = false
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
+  /** True if we received a `result` event with authoritative totals. */
+  private gotResultEvent = false
 
   constructor(
     private tabId: string,
@@ -35,6 +38,45 @@ class AgentParser {
     private emitHandoffFn: (handoff: HandoffData) => void
   ) {
     this.cost = { agentId: tabId, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+  }
+
+  /**
+   * Called when the process exits. If no `result` event was received (e.g. Cursor agents),
+   * emit a final cost/complete/handoff based on accumulated usage from assistant messages.
+   */
+  finalize(): void {
+    if (this.gotResultEvent) return // already emitted via result handler
+
+    const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
+
+    if (hasCost) {
+      this.emitEvents([
+        this.makeEvent('agent:cost-update', `Cost: ${this.cost.inputTokens + this.cost.outputTokens} tokens`, {
+          costUsd: this.cost.costUsd,
+          inputTokens: this.cost.inputTokens,
+          outputTokens: this.cost.outputTokens
+        })
+      ])
+      this.emitCostFn({ ...this.cost })
+    }
+
+    const parts: string[] = ['Agent finished']
+    if (hasCost) {
+      parts.push(`${((this.cost.inputTokens + this.cost.outputTokens) / 1000).toFixed(1)}K tokens`)
+    }
+    this.emitEvents([
+      this.makeEvent('agent:complete', parts.join(' — '), {
+        costUsd: this.cost.costUsd,
+        inputTokens: this.cost.inputTokens,
+        outputTokens: this.cost.outputTokens
+      })
+    ])
+
+    const handoff = this.extractHandoff()
+    this.emitHandoffFn(handoff)
+    this.emitEvents([
+      this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`)
+    ])
   }
 
   feed(chunk: string): void {
@@ -84,6 +126,8 @@ class AgentParser {
             // Complete JSON object — parse it
             this.emitParsedObject(this.jsonBuffer)
             this.jsonBuffer = ''
+            this.inString = false
+            this.escapeNext = false
           }
           continue
         }
@@ -91,6 +135,13 @@ class AgentParser {
 
       if (this.braceDepth > 0) {
         this.jsonBuffer += ch
+        // Safety: if buffer grows beyond limit, the JSON is malformed — reset
+        if (this.jsonBuffer.length > MAX_JSON_BUFFER) {
+          this.jsonBuffer = ''
+          this.braceDepth = 0
+          this.inString = false
+          this.escapeNext = false
+        }
       }
       // Characters outside a JSON object are ignored (PTY wrapping noise, etc.)
     }
@@ -102,9 +153,12 @@ class AgentParser {
       parsed = JSON.parse(json)
     } catch {
       // Malformed JSON despite balanced braces — emit as raw
+      console.warn(`[StreamParser] JSON parse failed (${json.length} chars):`, json.slice(0, 200))
       this.emitEvents(this.parseLine(json))
       return
     }
+    const eventType = parsed.type as string | undefined
+    console.log(`[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`)
     this.emitEvents(this.processStreamObject(parsed))
   }
 
@@ -141,8 +195,20 @@ class AgentParser {
       }
 
       case 'assistant': {
-        const msg = obj.message as { content?: unknown[] } | undefined
-        if (!msg?.content) return []
+        const msg = obj.message as {
+          content?: unknown[]
+          usage?: { input_tokens?: number; output_tokens?: number }
+        } | undefined
+        if (!msg) return []
+
+        // Accumulate per-turn usage from assistant messages (works for both Claude and Cursor)
+        if (msg.usage) {
+          if (msg.usage.input_tokens != null) this.cost.inputTokens += msg.usage.input_tokens
+          if (msg.usage.output_tokens != null) this.cost.outputTokens += msg.usage.output_tokens
+          this.emitCostFn({ ...this.cost })
+        }
+
+        if (!msg.content) return []
 
         const results: StreamEvent[] = []
         for (const block of msg.content) {
@@ -205,7 +271,17 @@ class AgentParser {
       }
 
       case 'tool_result': {
-        const content = (obj.content as string) ?? ''
+        const raw = obj.content
+        // content may be a string or an array of content blocks
+        const content =
+          typeof raw === 'string'
+            ? raw
+            : Array.isArray(raw)
+              ? (raw as Array<{ type?: string; text?: string }>)
+                  .filter((b) => b.type === 'text' && b.text)
+                  .map((b) => b.text)
+                  .join('\n')
+              : ''
         const isError = (obj.is_error as boolean) ?? false
         return [
           this.makeEvent(
@@ -225,9 +301,11 @@ class AgentParser {
         const duration = obj.duration_ms as number | undefined
         const usage = obj.usage as { input_tokens?: number; output_tokens?: number } | undefined
 
+        // Result event has authoritative totals — override accumulated values
         if (cost != null) this.cost.costUsd = cost
         if (usage?.input_tokens != null) this.cost.inputTokens = usage.input_tokens
         if (usage?.output_tokens != null) this.cost.outputTokens = usage.output_tokens
+        this.gotResultEvent = true
 
         const events: StreamEvent[] = []
 
@@ -266,7 +344,17 @@ class AgentParser {
         return events
       }
 
+      // Known event types we intentionally ignore (no timeline value)
+      case 'direct':        // CLI direct output (non-agent text)
+      case 'text':          // Raw text content block
+      case 'rate_limit_event':
+      case 'message':       // Anthropic API message wrapper
+        return []
+
       default:
+        if (eventType) {
+          console.warn(`[StreamParser] Unhandled event type: ${eventType}`)
+        }
         return []
     }
   }
@@ -393,7 +481,11 @@ export class StreamParserService {
   }
 
   detach(tabId: string): void {
-    this.parsers.delete(tabId)
+    const parser = this.parsers.get(tabId)
+    if (parser) {
+      parser.finalize()
+      this.parsers.delete(tabId)
+    }
   }
 
   feed(tabId: string, data: string): void {
