@@ -38,11 +38,15 @@ import { SETTINGS_METADATA } from '@shared/settings'
 loader.config({ monaco })
 
 // Lazy-load community theme JSON files (relative to this file → project root node_modules)
-const themeModules = import.meta.glob<{ default: monaco.editor.IStandaloneThemeData }>(
-  '../../../node_modules/monaco-themes/themes/*.json'
-)
+// In dev mode Vite exposes JSON directly; in production it wraps in { default: ... }
+const themeModules = import.meta.glob<
+  monaco.editor.IStandaloneThemeData & { default?: monaco.editor.IStandaloneThemeData }
+>('../../../node_modules/monaco-themes/themes/*.json')
 
 const definedThemes = new Set<string>(['vs', 'vs-dark', 'hc-black'])
+
+/** Cache of loaded community theme data for reuse. */
+const loadedThemeData = new Map<string, monaco.editor.IStandaloneThemeData>()
 
 function defineMatchUITheme(colors: Record<string, string>): void {
   monaco.editor.defineTheme('match-ui', {
@@ -76,16 +80,32 @@ function buildMatchUIColors(neutral: string, primary: string): Record<string, st
   }
 }
 
+/** Load a community theme's data (lazy, cached). Returns undefined for built-in themes. */
+async function loadThemeData(
+  themeId: string
+): Promise<monaco.editor.IStandaloneThemeData | undefined> {
+  if (loadedThemeData.has(themeId)) return loadedThemeData.get(themeId)
+  const displayName = (themeList as Record<string, string>)[themeId]
+  if (!displayName) return undefined
+  const key = `../../../node_modules/monaco-themes/themes/${displayName}.json`
+  const loader = themeModules[key]
+  if (!loader) return undefined
+  const mod = await loader()
+  // Vite may expose JSON as mod.default (production) or as the module itself (dev)
+  const data = (mod.default ?? mod) as unknown as monaco.editor.IStandaloneThemeData
+  if (data?.rules) {
+    loadedThemeData.set(themeId, data)
+    return data
+  }
+  return undefined
+}
+
 export async function applyMonacoTheme(themeId: string): Promise<void> {
   if (!definedThemes.has(themeId)) {
-    const displayName = (themeList as Record<string, string>)[themeId]
-    if (displayName) {
-      const key = `../../../node_modules/monaco-themes/themes/${displayName}.json`
-      const mod = await themeModules[key]?.()
-      if (mod) {
-        monaco.editor.defineTheme(themeId, mod.default)
-        definedThemes.add(themeId)
-      }
+    const data = await loadThemeData(themeId)
+    if (data) {
+      monaco.editor.defineTheme(themeId, data)
+      definedThemes.add(themeId)
     }
   }
   monaco.editor.setTheme(themeId)
