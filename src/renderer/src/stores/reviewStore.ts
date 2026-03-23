@@ -56,6 +56,17 @@ export const useReviewStore = defineStore('review', () => {
     tabs.value.forEach((t) => (t.isReviewed = true))
   }
 
+  /** Remove all tabs whose filepath is NOT in the keep set (normalized forward-slash paths). */
+  function pruneExcept(keepPaths: Set<string>): void {
+    const before = tabs.value.length
+    tabs.value = tabs.value.filter((t) => keepPaths.has(normalizePath(t.filepath)))
+    if (tabs.value.length !== before && activeTabId.value) {
+      if (!tabs.value.find((t) => t.id === activeTabId.value)) {
+        activeTabId.value = tabs.value[0]?.id ?? null
+      }
+    }
+  }
+
   return {
     tabs,
     activeTabId,
@@ -66,6 +77,7 @@ export const useReviewStore = defineStore('review', () => {
     openDiff,
     closeTab,
     setActive,
-    markAllReviewed
+    markAllReviewed,
+    pruneExcept
   }
 })

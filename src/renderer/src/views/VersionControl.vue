@@ -403,9 +403,11 @@ async function loadFileStatus(): Promise<void> {
     // exclude files already in staged from the unstaged list
     unstagedFiles.value = combined.filter((f) => !status.staged.includes(f))
     commitLog.value = log
-    // Queue all changed files for review in the background
-    const allChanged = [...new Set([...status.staged, ...combined])]
-    queueAllForReview(allChanged)
+    // Queue only unstaged/untracked files for review; prune staged/committed files
+    const projectPath = store.currentProject.path.replace(/\\/g, '/')
+    const keepPaths = new Set(combined.map((rel) => join(projectPath, rel)))
+    reviewStore.pruneExcept(keepPaths)
+    queueAllForReview(combined)
   } catch {
     gitError.value = true
     stagedFiles.value = []
