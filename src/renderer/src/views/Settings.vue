@@ -408,6 +408,9 @@
                 />
               </button>
             </div>
+            <p v-if="primaryMatchesNeutral" class="text-xs text-warning mt-2">
+              Primary color matches your neutral color — accents may be hard to distinguish.
+            </p>
           </div>
 
           <div>
@@ -437,6 +440,9 @@
                 />
               </button>
             </div>
+            <p v-if="secondaryMatchesNeutral" class="text-xs text-warning mt-2">
+              Secondary color matches your neutral color — accents may be hard to distinguish.
+            </p>
           </div>
 
           <div>
@@ -632,7 +638,16 @@ const PRIMARY_SWATCH_CLASSES: Record<TailwindColor, string> = {
   purple: 'bg-purple-500',
   fuchsia: 'bg-fuchsia-500',
   pink: 'bg-pink-500',
-  rose: 'bg-rose-500'
+  rose: 'bg-rose-500',
+  slate: 'bg-slate-500',
+  gray: 'bg-gray-500',
+  zinc: 'bg-zinc-500',
+  neutral: 'bg-neutral-500',
+  stone: 'bg-stone-500',
+  mist: 'bg-mist-500',
+  mauve: 'bg-mauve-500',
+  taupe: 'bg-taupe-500',
+  olive: 'bg-olive-500'
 }
 
 const NEUTRAL_SWATCH_CLASSES: Record<TailwindNeutral, string> = {
@@ -924,6 +939,9 @@ const neutralColor = computed({
   get: () => settingsStore.get('appearance.neutralColor'),
   set: (v: TailwindNeutral) => settingsStore.set('appearance.neutralColor', v)
 })
+
+const primaryMatchesNeutral = computed(() => primaryColor.value === neutralColor.value)
+const secondaryMatchesNeutral = computed(() => secondaryColor.value === neutralColor.value)
 
 const editorMatchUI = computed({
   get: () => settingsStore.get('appearance.editorMatchUI'),

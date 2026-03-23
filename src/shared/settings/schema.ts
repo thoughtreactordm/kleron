@@ -4,7 +4,7 @@
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
-/** Tailwind 4.2 chromatic color names available for the primary accent. */
+/** Tailwind 4.2 color names available for the primary/secondary accent. */
 export type TailwindColor =
   | 'red'
   | 'orange'
@@ -23,6 +23,15 @@ export type TailwindColor =
   | 'fuchsia'
   | 'pink'
   | 'rose'
+  | 'slate'
+  | 'gray'
+  | 'zinc'
+  | 'neutral'
+  | 'stone'
+  | 'mist'
+  | 'mauve'
+  | 'taupe'
+  | 'olive'
 
 /** Tailwind 4.2 neutral color names available for the neutral base. */
 export type TailwindNeutral =
@@ -588,7 +597,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'purple',
       'fuchsia',
       'pink',
-      'rose'
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
     ]
   },
   {
@@ -614,7 +632,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'purple',
       'fuchsia',
       'pink',
-      'rose'
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
     ]
   },
   {

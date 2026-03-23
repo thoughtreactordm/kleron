@@ -10,8 +10,10 @@ import router from './router'
 import { createPinia } from 'pinia'
 import { addCollection } from '@iconify/vue'
 import lucide from '@iconify-json/lucide/icons.json'
+import deviconPlain from '@iconify-json/devicon-plain/icons.json'
 
 addCollection(lucide)
+addCollection(deviconPlain)
 registerSettingsJsonSchema()
 
 const app = createApp(App)
