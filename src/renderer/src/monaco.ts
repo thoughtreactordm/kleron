@@ -43,17 +43,22 @@ const themeModules = import.meta.glob<
   monaco.editor.IStandaloneThemeData & { default?: monaco.editor.IStandaloneThemeData }
 >('../../../node_modules/monaco-themes/themes/*.json')
 
-const definedThemes = new Set<string>(['vs', 'vs-dark', 'hc-black'])
+const BUILTIN_THEMES = new Set<string>(['vs', 'vs-dark', 'hc-black'])
+const definedThemes = new Set<string>(BUILTIN_THEMES)
 
-/** Cache of loaded community theme data for reuse. */
+/** Cache of loaded community theme data for use as Match UI base. */
 const loadedThemeData = new Map<string, monaco.editor.IStandaloneThemeData>()
 
-function defineMatchUITheme(colors: Record<string, string>): void {
+function defineMatchUITheme(
+  colors: Record<string, string>,
+  builtinBase: monaco.editor.BuiltinTheme,
+  communityBase?: monaco.editor.IStandaloneThemeData
+): void {
   monaco.editor.defineTheme('match-ui', {
-    base: 'vs-dark',
+    base: communityBase?.base ?? builtinBase,
     inherit: true,
-    rules: [],
-    colors
+    rules: communityBase?.rules ?? [],
+    colors: { ...(communityBase?.colors ?? {}), ...colors }
   })
   definedThemes.add('match-ui')
 }
@@ -61,22 +66,80 @@ function defineMatchUITheme(colors: Record<string, string>): void {
 /** Pre-define match-ui with stone/amber fallbacks so editors can reference it before useThemeSync runs. */
 function ensureMatchUIThemeDefined(): void {
   if (definedThemes.has('match-ui')) return
-  defineMatchUITheme(buildMatchUIColors('stone', 'amber'))
+  defineMatchUITheme(buildMatchUIColors('stone', 'amber'), 'vs-dark')
 }
 
 function buildMatchUIColors(neutral: string, primary: string): Record<string, string> {
   const bg = twHex(neutral, 900)
+  const bg950 = twHex(neutral, 950)
   const fg = twHex(neutral, 100)
+  const border = twHex(neutral, 700)
+  const subtle = twHex(neutral, 800)
+  const muted = twHex(neutral, 500)
+  const accent = twHex(primary, 400)
+
   return {
+    // Editor core
     'editor.background': bg,
     'editor.foreground': fg,
-    'editorCursor.foreground': twHex(primary, 400),
-    'editorLineNumber.foreground': twHex(neutral, 500),
-    'editorLineNumber.activeForeground': fg,
-    'editorWidget.background': twHex(neutral, 800),
-    'editorSuggestWidget.background': twHex(neutral, 800),
+    'editorCursor.foreground': accent,
     'editor.selectionBackground': twHexAlpha(primary, 800, 0.5),
-    'editor.lineHighlightBackground': twHexAlpha(neutral, 800, 0.3)
+    'editor.inactiveSelectionBackground': twHexAlpha(primary, 800, 0.3),
+    'editor.lineHighlightBackground': twHexAlpha(neutral, 800, 0.3),
+    'editor.lineHighlightBorder': twHexAlpha(neutral, 700, 0.3),
+
+    // Line numbers & gutter
+    'editorLineNumber.foreground': muted,
+    'editorLineNumber.activeForeground': fg,
+    'editorGutter.background': bg,
+
+    // Indent guides & brackets
+    'editorIndentGuide.background': twHexAlpha(neutral, 700, 0.3),
+    'editorIndentGuide.activeBackground': twHexAlpha(neutral, 600, 0.5),
+    'editorBracketMatch.background': twHexAlpha(primary, 700, 0.3),
+    'editorBracketMatch.border': accent,
+
+    // Widgets & popups
+    'editorWidget.background': subtle,
+    'editorWidget.border': border,
+    'editorSuggestWidget.background': subtle,
+    'editorSuggestWidget.border': border,
+    'editorSuggestWidget.selectedBackground': twHexAlpha(primary, 800, 0.4),
+    'editorHoverWidget.background': subtle,
+    'editorHoverWidget.border': border,
+
+    // Scrollbar
+    'scrollbar.shadow': bg950,
+    'scrollbarSlider.background': twHexAlpha(neutral, 600, 0.3),
+    'scrollbarSlider.hoverBackground': twHexAlpha(neutral, 500, 0.5),
+    'scrollbarSlider.activeBackground': twHexAlpha(primary, 600, 0.5),
+
+    // Minimap
+    'minimap.background': bg950,
+    'minimapSlider.background': twHexAlpha(neutral, 600, 0.2),
+    'minimapSlider.hoverBackground': twHexAlpha(neutral, 500, 0.3),
+    'minimapSlider.activeBackground': twHexAlpha(primary, 600, 0.3),
+
+    // Overview ruler (scrollbar annotations)
+    'editorOverviewRuler.border': border,
+
+    // Peek view
+    'peekView.border': accent,
+    'peekViewEditor.background': bg950,
+    'peekViewResult.background': subtle,
+    'peekViewTitle.background': subtle,
+
+    // Diff editor
+    'diffEditor.insertedTextBackground': twHexAlpha(primary, 900, 0.2),
+    'diffEditor.removedTextBackground': twHexAlpha(neutral, 600, 0.15),
+
+    // Find / search
+    'editor.findMatchBackground': twHexAlpha(primary, 700, 0.4),
+    'editor.findMatchHighlightBackground': twHexAlpha(primary, 800, 0.25),
+
+    // Word highlight
+    'editor.wordHighlightBackground': twHexAlpha(primary, 800, 0.25),
+    'editor.wordHighlightStrongBackground': twHexAlpha(primary, 700, 0.35)
   }
 }
 
@@ -125,11 +188,31 @@ export const MONACO_THEMES: { label: string; value: string }[] = [
 
 /**
  * Generate a Monaco theme derived from the active neutral + primary palette
- * and apply it. Reads colors directly from tailwindcss/colors (no CSS var
- * resolution — eliminates timing issues with @unhead style injection).
+ * and apply it. When a base editor theme is provided, its syntax-highlighting
+ * rules are preserved so the user gets their chosen theme's colors for code
+ * tokens while editor chrome (background, gutter, scrollbars, etc.) is
+ * derived from the UI palette.
  */
-export function applyMatchUITheme(neutral: string, primary: string): void {
-  defineMatchUITheme(buildMatchUIColors(neutral, primary))
+export async function applyMatchUITheme(
+  neutral: string,
+  primary: string,
+  editorThemeId?: string
+): Promise<void> {
+  // Determine the Monaco base theme (vs, vs-dark, hc-black) and optional
+  // community theme data for syntax-highlighting rules.
+  let builtinBase: monaco.editor.BuiltinTheme = 'vs-dark'
+  let communityBase: monaco.editor.IStandaloneThemeData | undefined
+
+  if (editorThemeId) {
+    if (BUILTIN_THEMES.has(editorThemeId)) {
+      builtinBase = editorThemeId as monaco.editor.BuiltinTheme
+    } else {
+      communityBase = await loadThemeData(editorThemeId)
+      if (communityBase) builtinBase = communityBase.base
+    }
+  }
+
+  defineMatchUITheme(buildMatchUIColors(neutral, primary), builtinBase, communityBase)
   monaco.editor.setTheme('match-ui')
 }
 

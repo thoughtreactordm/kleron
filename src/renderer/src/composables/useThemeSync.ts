@@ -47,9 +47,10 @@ export function buildXtermTheme(paletteId: string, neutral: string, primary: str
 async function syncMonacoTheme(): Promise<void> {
   const settings = useSettingsStore()
   if (settings.get('appearance.editorMatchUI')) {
-    applyMatchUITheme(
+    await applyMatchUITheme(
       settings.get('appearance.neutralColor'),
-      settings.get('appearance.primaryColor')
+      settings.get('appearance.primaryColor'),
+      settings.get('editor.theme')
     )
   } else {
     await applyMonacoTheme(settings.get('editor.theme'))
