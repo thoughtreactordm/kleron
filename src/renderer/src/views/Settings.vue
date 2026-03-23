@@ -46,6 +46,9 @@
           <UFormField label="Reopen last project on startup" :description="reopenDescription">
             <USwitch v-model="reopenLastProject" />
           </UFormField>
+          <UFormField label="Open Timeline on project open" :description="openTimelineDescription">
+            <USwitch v-model="openTimeline" />
+          </UFormField>
         </div>
 
         <!-- General section -->
@@ -744,6 +747,10 @@ const reopenLastProject = computed({
   get: () => settingsStore.get('startup.reopenLastProject'),
   set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
 })
+const openTimeline = computed({
+  get: () => settingsStore.get('startup.openTimeline'),
+  set: (v: boolean) => settingsStore.set('startup.openTimeline', v)
+})
 
 // ── General ──────────────────────────────────────────────────────────────────
 const skipDeleteConfirm = computed({
@@ -965,6 +972,8 @@ const uiRadius = computed({
 
 const reopenDescription =
   'When enabled, the last opened project reopens automatically on app launch.'
+const openTimelineDescription =
+  'Automatically open the Timeline panel whenever a project is opened.'
 
 const sections = [
   {

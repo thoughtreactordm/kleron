@@ -52,6 +52,8 @@ export interface SettingsSchema {
   // Startup
   /** Reopen the last active project on app launch */
   'startup.reopenLastProject': boolean
+  /** Automatically open the Timeline panel when a project is opened */
+  'startup.openTimeline': boolean
 
   // General
   /** Delete files immediately without confirmation dialog */
@@ -191,6 +193,7 @@ export interface SettingsSchema {
 export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Startup
   'startup.reopenLastProject': true,
+  'startup.openTimeline': false,
 
   // General
   'general.skipDeleteConfirm': false,
@@ -304,6 +307,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Reopen the last active project on app launch',
+    group: 'startup'
+  },
+  {
+    key: 'startup.openTimeline',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically open the Timeline panel when a project is opened',
     group: 'startup'
   },
 

@@ -205,9 +205,17 @@ watch(
   (project) => {
     const title = project ? getProjectFolderName(project.path) : 'allUrBase'
     window.api.setWindowTitle(title)
-    // Load persisted timeline history when project opens
     if (project) {
+      // Load persisted timeline history when project opens
       timelineStore.loadPersistedHistory(project.path)
+      // Auto-open timeline panel if the startup setting is enabled
+      if (settingsStore.get('startup.openTimeline')) {
+        store.isTimelinePanelOpen = true
+        settingsStore.set('timeline.panelOpen', true)
+      }
+    } else {
+      // Close timeline on welcome screen
+      store.isTimelinePanelOpen = false
     }
   },
   { immediate: true }
@@ -278,8 +286,7 @@ onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   initStdoutParser()
   await settingsStore.hydrate()
-  // Restore timeline panel state from settings
-  store.isTimelinePanelOpen = settingsStore.get('timeline.panelOpen') as boolean
+  // Restore timeline panel width only; visibility is driven by the project watcher
   store.timelinePanelWidth = settingsStore.get('timeline.panelWidth') as number
   initSettingsListener()
   useThemeSync()

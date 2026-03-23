@@ -38,6 +38,7 @@ src/
 ### Settings & Theming (established Phase 2.75)
 - **Settings consumer**: Use `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted
 - **Settings source of truth**: `src/shared/settings/schema.ts` — all new settings keys must be added here first
+- **Settings UI**: Every new setting must also be wired into `src/renderer/src/views/Settings.vue` (computed getter/setter, template control, description) — the schema alone does not surface in the UI
 - **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
 - **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
 
