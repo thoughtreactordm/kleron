@@ -2,7 +2,12 @@
   <div class="flex h-full min-h-0 flex-col overflow-hidden">
     <!-- Message thread -->
     <div class="flex-1 min-h-0 overflow-y-auto">
-      <UChatMessages :should-scroll-to-bottom="true" :spacing-offset="16">
+      <UChatMessages
+        :should-scroll-to-bottom="true"
+        :should-auto-scroll="true"
+        :spacing-offset="16"
+        :ui="{ root: 'px-8 pt-8' }"
+      >
         <template v-if="chatStore.messages.length === 0" #default>
           <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
             <UIcon name="i-lucide-message-square" class="mx-auto mb-3 size-10 text-muted" />
@@ -13,21 +18,21 @@
           <template v-for="msg in chatStore.messages" :key="msg.id">
             <!-- System: centered muted -->
             <div v-if="msg.role === 'system'" class="flex justify-center py-2">
-              <p class="text-sm text-muted">
-                {{ msg.content }}
-              </p>
+              <p class="text-sm text-muted">{{ msg.content }}</p>
             </div>
-            <!-- User: right-aligned bubble -->
+
+            <!-- User message -->
             <UChatMessage
               v-else-if="msg.role === 'user'"
               :id="msg.id"
               role="user"
               :content="msg.content"
-              :parts="[]"
+              :parts="[{ type: 'text', text: msg.content }]"
               side="right"
               variant="soft"
             />
-            <!-- Agent: left-aligned with optional agentLabel badge -->
+
+            <!-- Agent message -->
             <UChatMessage
               v-else
               :id="msg.id"
@@ -37,7 +42,7 @@
               variant="naked"
             >
               <template #content>
-                <div class="space-y-1">
+                <div class="space-y-2">
                   <UBadge
                     v-if="msg.agentLabel"
                     :label="msg.agentLabel"
@@ -45,7 +50,83 @@
                     variant="soft"
                     color="neutral"
                   />
-                  <p class="*:first:mt-0 *:last:mb-0">{{ msg.content }}</p>
+
+                  <!-- Structured parts -->
+                  <template v-if="msg.parts && msg.parts.length > 0">
+                    <template v-for="(part, idx) in msg.parts" :key="idx">
+                      <!-- Text (markdown) -->
+                      <div
+                        v-if="part.type === 'text'"
+                        class="chat-markdown text-base leading-relaxed"
+                        v-html="renderMarkdown(part.text)"
+                      />
+
+                      <!-- Thinking (collapsible) -->
+                      <UCollapsible v-else-if="part.type === 'thinking'" class="group">
+                        <UButton
+                          variant="ghost"
+                          color="neutral"
+                          size="xs"
+                          icon="i-lucide-brain"
+                          trailing-icon="i-lucide-chevron-right"
+                          label="Thinking"
+                          :ui="{
+                            trailingIcon:
+                              'transition-transform group-data-[state=open]:rotate-90'
+                          }"
+                        />
+                        <template #content>
+                          <div class="ml-6 mt-1 text-xs text-muted italic border-l-2 border-muted/30 pl-3">
+                            {{ part.text }}
+                          </div>
+                        </template>
+                      </UCollapsible>
+
+                      <!-- Tool use -->
+                      <div
+                        v-else-if="part.type === 'tool-use'"
+                        class="flex items-center gap-1.5 text-xs text-muted"
+                      >
+                        <UIcon :name="toolIcon(part.toolName)" class="size-3.5 shrink-0" />
+                        <span class="truncate">{{ part.summary }}</span>
+                      </div>
+
+                      <!-- Tool result (collapsible) -->
+                      <UCollapsible
+                        v-else-if="part.type === 'tool-result' && part.content"
+                        class="group"
+                      >
+                        <UButton
+                          variant="ghost"
+                          :color="part.isError ? 'error' : 'neutral'"
+                          size="xs"
+                          :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
+                          trailing-icon="i-lucide-chevron-right"
+                          :label="part.isError ? 'Error' : 'Result'"
+                          :ui="{
+                            trailingIcon:
+                              'transition-transform group-data-[state=open]:rotate-90'
+                          }"
+                        />
+                        <template #content>
+                          <pre class="ml-6 mt-1 text-xs text-muted overflow-x-auto rounded bg-elevated p-2 max-h-40">{{ part.content }}</pre>
+                        </template>
+                      </UCollapsible>
+                    </template>
+                  </template>
+
+                  <!-- Fallback: plain content -->
+                  <div
+                    v-else-if="msg.content"
+                    class="chat-markdown text-base leading-relaxed"
+                    v-html="renderMarkdown(msg.content)"
+                  />
+
+                  <!-- Streaming indicator -->
+                  <div v-if="msg.streaming" class="flex items-center gap-2 pt-1">
+                    <UIcon name="i-lucide-loader" class="size-3.5 text-muted animate-spin" />
+                    <span class="text-xs text-muted">Generating...</span>
+                  </div>
                 </div>
               </template>
             </UChatMessage>
@@ -54,22 +135,67 @@
       </UChatMessages>
     </div>
 
-    <!-- Sticky prompt -->
+    <!-- Sticky prompt area -->
     <div
-      class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
     >
+      <!-- Slash command typeahead -->
+      <Transition
+        enter-active-class="transition duration-100 ease-out"
+        enter-from-class="opacity-0 translate-y-1"
+        enter-to-class="opacity-100 translate-y-0"
+        leave-active-class="transition duration-75 ease-in"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 translate-y-1"
+      >
+        <div
+          v-if="showSlashMenu"
+          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+        >
+          <div class="py-1">
+            <button
+              v-for="(cmd, idx) in filteredCommands"
+              :key="cmd.name"
+              :ref="(el) => { if (idx === selectedIndex) scrollItemIntoView(el as HTMLElement) }"
+              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+              :class="idx === selectedIndex ? 'bg-elevated text-highlighted' : 'text-default hover:bg-elevated/50'"
+              @mousedown.prevent="selectCommand(cmd)"
+              @mouseenter="selectedIndex = idx"
+            >
+              <UIcon :name="commandIcon(cmd)" class="size-4 shrink-0 text-muted" />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-baseline gap-2">
+                  <span class="font-medium">/{{ cmd.name }}</span>
+                  <span v-if="cmd.argumentHint" class="text-xs text-muted/60">{{ cmd.argumentHint }}</span>
+                </div>
+                <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
+              </div>
+            </button>
+            <div v-if="filteredCommands.length === 0" class="px-3 py-4 text-center text-sm text-muted">
+              No matching commands
+            </div>
+          </div>
+        </div>
+      </Transition>
+
       <UChatPrompt
         v-model="input"
-        placeholder="Type a message or kick off an agent..."
+        :placeholder="
+          chatStore.isStreaming
+            ? 'Waiting for agent response...'
+            : 'Type a message or / for commands...'
+        "
         variant="subtle"
         class="w-full"
+        :disabled="chatStore.isStreaming"
         @submit="onSubmit"
+        @keydown="onPromptKeydown"
       >
         <template #trailing>
-          <UChatPromptSubmit />
+          <UChatPromptSubmit :disabled="chatStore.isStreaming" />
         </template>
         <template #footer>
-          <div class="flex w-full items-center">
+          <div class="flex w-full items-center justify-between">
             <USelect
               :model-value="chatStore.selectedAgent?.id"
               :items="agentSelectItems"
@@ -81,7 +207,18 @@
               size="sm"
               icon="i-lucide-bot"
               class="min-w-36"
+              :disabled="chatStore.isStreaming"
               @update:model-value="onAgentChange"
+            />
+            <UButton
+              v-if="chatStore.messages.length > 0"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              icon="i-lucide-trash-2"
+              label="Clear"
+              :disabled="chatStore.isStreaming"
+              @click="chatStore.clearChat()"
             />
           </div>
         </template>
@@ -91,19 +228,121 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
+import { marked } from 'marked'
 import { useChatStore } from '@renderer/stores/chat'
+import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import type { ChatMessage } from '@renderer/types'
 
 const chatStore = useChatStore()
+const appStore = useAppStore()
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
 
 const input = ref('')
+const selectedIndex = ref(0)
 
 const agentSelectItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+
+// ── Slash commands (loaded dynamically from ~/.claude/ and project .claude/) ──
+
+interface SlashCommand {
+  name: string
+  description: string
+  argumentHint?: string
+  source: string
+}
+
+const slashCommands = ref<SlashCommand[]>([])
+
+async function loadSlashCommands(): Promise<void> {
+  try {
+    slashCommands.value = await window.api.listSlashCommands(
+      appStore.currentProject?.path
+    )
+  } catch {
+    slashCommands.value = []
+  }
+}
+
+onMounted(() => loadSlashCommands())
+
+// Reload when project changes
+watch(() => appStore.currentProject?.path, () => loadSlashCommands())
+
+const slashQuery = computed(() => {
+  if (!input.value.startsWith('/')) return null
+  // Only match if "/" is at the very start and no space yet (still typing command name)
+  const match = input.value.match(/^\/(\S*)$/)
+  return match ? match[1].toLowerCase() : null
+})
+
+const showSlashMenu = computed(() => slashQuery.value !== null)
+
+const filteredCommands = computed(() => {
+  const q = slashQuery.value
+  if (q === null) return []
+  if (q === '') return slashCommands.value
+  return slashCommands.value.filter(
+    (cmd) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q)
+  )
+})
+
+// Reset selection when filter changes
+watch(filteredCommands, () => {
+  selectedIndex.value = 0
+})
+
+function scrollItemIntoView(el: HTMLElement | null): void {
+  el?.scrollIntoView({ block: 'nearest' })
+}
+
+function commandIcon(cmd: SlashCommand): string {
+  if (cmd.source.includes('skill')) return 'i-lucide-sparkles'
+  if (cmd.name.includes(':')) return 'i-lucide-workflow'
+  return 'i-lucide-slash'
+}
+
+function selectCommand(cmd: SlashCommand): void {
+  input.value = `/${cmd.name} `
+}
+
+function onPromptKeydown(e: KeyboardEvent): void {
+  if (!showSlashMenu.value || filteredCommands.value.length === 0) return
+
+  if (e.key === 'ArrowDown') {
+    e.preventDefault()
+    selectedIndex.value = (selectedIndex.value + 1) % filteredCommands.value.length
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault()
+    selectedIndex.value =
+      (selectedIndex.value - 1 + filteredCommands.value.length) % filteredCommands.value.length
+  } else if (e.key === 'Tab' || (e.key === 'Enter' && showSlashMenu.value)) {
+    e.preventDefault()
+    e.stopPropagation()
+    selectCommand(filteredCommands.value[selectedIndex.value])
+  } else if (e.key === 'Escape') {
+    // Clear the slash to dismiss the menu
+    input.value = ''
+  }
+}
+
+// ── Rendering helpers ─────────────────────────────────────────────────────
+
+function renderMarkdown(text: string): string {
+  return marked.parse(text, { async: false, breaks: true }) as string
+}
+
+function toolIcon(toolName: string): string {
+  if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
+    return 'i-lucide-file-pen'
+  }
+  if (toolName === 'Bash') return 'i-lucide-terminal'
+  if (toolName === 'Read') return 'i-lucide-file-text'
+  if (['Glob', 'Grep'].includes(toolName)) return 'i-lucide-search'
+  return 'i-lucide-wrench'
+}
 
 function onAgentChange(id: string): void {
   const agent = agents.value.find((a) => a.id === id)
@@ -112,27 +351,75 @@ function onAgentChange(id: string): void {
 
 async function onSubmit(): Promise<void> {
   const text = input.value.trim()
-  if (!text) return
+  if (!text || chatStore.isStreaming) return
 
-  const message: ChatMessage = {
+  // Handle /clear locally
+  if (text === '/clear') {
+    chatStore.clearChat()
+    input.value = ''
+    return
+  }
+
+  chatStore.addMessage({
     id: crypto.randomUUID(),
     role: 'user',
     content: text,
     timestamp: new Date().toISOString()
-  }
-  chatStore.addMessage(message)
+  })
   input.value = ''
 
   const agent = chatStore.selectedAgent
   if (agent) {
     await kickoff({ agent, source: 'chat', prompt: text })
   }
-
-  nextTick(() => {
-    const scrollEl =
-      document.querySelector('[data-chat-messages-viewport]') ??
-      document.querySelector('.overflow-y-auto')
-    scrollEl?.scrollTo({ top: scrollEl.scrollHeight, behavior: 'smooth' })
-  })
 }
 </script>
+
+<style scoped>
+.chat-markdown :deep(p) {
+  margin: 0.25em 0;
+}
+.chat-markdown :deep(p:first-child) {
+  margin-top: 0;
+}
+.chat-markdown :deep(p:last-child) {
+  margin-bottom: 0;
+}
+.chat-markdown :deep(pre) {
+  background: var(--ui-bg-elevated);
+  border-radius: 0.375rem;
+  padding: 0.75rem;
+  overflow-x: auto;
+  margin: 0.5em 0;
+  font-size: 0.8125rem;
+}
+.chat-markdown :deep(code) {
+  background: var(--ui-bg-elevated);
+  border-radius: 0.25rem;
+  padding: 0.125rem 0.375rem;
+  font-size: 0.85em;
+}
+.chat-markdown :deep(pre code) {
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+.chat-markdown :deep(ul),
+.chat-markdown :deep(ol) {
+  padding-left: 1.5em;
+  margin: 0.25em 0;
+}
+.chat-markdown :deep(h1),
+.chat-markdown :deep(h2),
+.chat-markdown :deep(h3),
+.chat-markdown :deep(h4) {
+  margin: 0.5em 0 0.25em;
+  font-weight: 600;
+}
+.chat-markdown :deep(blockquote) {
+  border-left: 3px solid var(--ui-border-muted);
+  padding-left: 0.75em;
+  margin: 0.5em 0;
+  opacity: 0.8;
+}
+</style>
