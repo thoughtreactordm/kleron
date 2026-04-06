@@ -46,7 +46,12 @@
       "Bash(find /c/Users/Michael/Projects/allurbase/src -type f \\\\\\(-name *stream* -o -name *parse* -o -name *timeline* -o -name *agent* -o -name *event* -o -name *orchestr* \\\\\\))",
       "WebSearch",
       "WebFetch(domain:paddo.dev)",
-      "WebFetch(domain:www.anthropic.com)"
+      "WebFetch(domain:www.anthropic.com)",
+      "WebFetch(domain:playwright.dev)",
+      "WebFetch(domain:github.com)",
+      "WebFetch(domain:www.electronjs.org)",
+      "WebFetch(domain:voidzero.dev)",
+      "Bash(xargs head:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
