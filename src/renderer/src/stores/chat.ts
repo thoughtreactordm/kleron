@@ -2,12 +2,19 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useSettingsStore } from '@renderer/stores/settings'
 import type { AgentConfig, ChatMessage, ChatMessagePart } from '../types'
 
 export const useChatStore = defineStore('chat', () => {
-  const { defaultAgent } = useAgentConfig()
+  const { agents, defaultAgent } = useAgentConfig()
+  const settingsStore = useSettingsStore()
+
+  const savedModelId = settingsStore.get('chat.defaultModel') as string
+  const initialAgent =
+    agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
+
   const messages = ref<ChatMessage[]>([])
-  const selectedAgent = ref<AgentConfig | null>(defaultAgent.value)
+  const selectedAgent = ref<AgentConfig | null>(initialAgent)
 
   /** Terminal tab ID of the currently streaming agent response. */
   const activeTerminalId = ref<string | null>(null)

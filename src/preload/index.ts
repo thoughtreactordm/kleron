@@ -295,6 +295,29 @@ const api = {
       | { ok: true; result: string }
       | { ok: false; error: { type: string; message: string; model?: string } }
     >,
+  ollamaChatStream: (
+    sessionId: string,
+    messages: Array<{ role: string; content: string }>,
+    model: string
+  ) =>
+    ipcRenderer.invoke('ollama:chatStream', { sessionId, messages, model }) as Promise<
+      | { ok: true; aborted?: boolean }
+      | { ok: false; error: { type: string; message: string; model?: string } }
+    >,
+  ollamaChatAbort: (sessionId: string) =>
+    ipcRenderer.send('ollama:chatAbort', { sessionId }),
+  onOllamaChatToken: (
+    callback: (payload: { sessionId: string; token: string; done?: boolean }) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: { sessionId: string; token: string; done?: boolean }
+    ): void => callback(payload)
+    ipcRenderer.on('ollama:chatToken', handler)
+    return () => {
+      ipcRenderer.removeListener('ollama:chatToken', handler)
+    }
+  },
   ollamaListModels: () =>
     ipcRenderer.invoke('ollama:listModels') as Promise<
       | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }

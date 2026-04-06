@@ -515,6 +515,21 @@
           <KeyboardShortcutsSettings />
         </div>
 
+        <!-- Chat section -->
+        <div v-else-if="activeSection === 'chat'" class="space-y-6">
+          <UFormField
+            label="Default Chat Model"
+            description="The agent pre-selected when opening a new chat session."
+          >
+            <USelect
+              v-model="chatDefaultModel"
+              :items="chatModelItems"
+              value-key="value"
+              class="w-64"
+            />
+          </UFormField>
+        </div>
+
         <!-- AI / Local Models section -->
         <div v-else-if="activeSection === 'ai'" class="space-y-4">
           <UCard>
@@ -627,6 +642,7 @@ import { MONACO_THEMES } from '@renderer/monaco'
 import type { TailwindColor, TailwindNeutral, SettingsSchema } from '@shared/settings/schema'
 import KeyboardShortcutsSettings from '@renderer/components/KeyboardShortcutsSettings.vue'
 import { useOllama } from '@renderer/composables/useOllama'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 
 const router = useRouter()
 
@@ -748,6 +764,15 @@ const TERMINAL_PANEL_LAYOUT_ITEMS = [
 ]
 
 const settingsStore = useSettingsStore()
+const { agents } = useAgentConfig()
+
+const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+
+// ── Chat ─────────────────────────────────────────────────────────────────────
+const chatDefaultModel = computed({
+  get: () => settingsStore.get('chat.defaultModel') as string,
+  set: (v: string) => settingsStore.set('chat.defaultModel', v)
+})
 
 // ── Startup ──────────────────────────────────────────────────────────────────
 const reopenLastProject = computed({
@@ -1017,6 +1042,12 @@ const sections = [
     label: 'Appearance',
     icon: 'i-lucide-palette',
     description: 'Theme colors, font size, and UI density.'
+  },
+  {
+    id: 'chat',
+    label: 'Chat',
+    icon: 'i-lucide-message-square',
+    description: 'Default model and behavior for the Chat view.'
   },
   {
     id: 'ai',

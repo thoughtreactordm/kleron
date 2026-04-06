@@ -45,6 +45,43 @@ export function registerOllamaHandlers(): void {
     }
   )
 
+  ipcMain.handle(
+    'ollama:chatStream',
+    async (
+      event,
+      {
+        sessionId,
+        messages,
+        model
+      }: {
+        sessionId: string
+        messages: Array<{ role: string; content: string }>
+        model: string
+      }
+    ) => {
+      try {
+        await ollamaService.chatStream(sessionId, messages, model, (token) => {
+          if (!event.sender.isDestroyed()) {
+            event.sender.send('ollama:chatToken', { sessionId, token })
+          }
+        })
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ollama:chatToken', { sessionId, token: '', done: true })
+        }
+        return { ok: true }
+      } catch (err) {
+        if ((err as Error).name === 'AbortError') {
+          return { ok: true, aborted: true }
+        }
+        return { ok: false, error: errorToPayload(err) }
+      }
+    }
+  )
+
+  ipcMain.on('ollama:chatAbort', (_e, { sessionId }: { sessionId: string }) => {
+    ollamaService.abortStream(sessionId)
+  })
+
   ipcMain.handle('ollama:listModels', async () => {
     try {
       return { ok: true, result: await ollamaService.listModels() }

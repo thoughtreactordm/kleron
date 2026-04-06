@@ -159,6 +159,18 @@ declare global {
         | { ok: true; result: string }
         | { ok: false; error: { type: string; message: string; model?: string } }
       >
+      ollamaChatStream: (
+        sessionId: string,
+        messages: Array<{ role: string; content: string }>,
+        model: string
+      ) => Promise<
+        | { ok: true; aborted?: boolean }
+        | { ok: false; error: { type: string; message: string; model?: string } }
+      >
+      ollamaChatAbort: (sessionId: string) => void
+      onOllamaChatToken: (
+        callback: (payload: { sessionId: string; token: string; done?: boolean }) => void
+      ) => () => void
       ollamaListModels: () => Promise<
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }

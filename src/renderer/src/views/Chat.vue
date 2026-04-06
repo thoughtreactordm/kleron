@@ -11,7 +11,7 @@
         <template v-if="chatStore.messages.length === 0" #default>
           <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
             <UIcon name="i-lucide-message-square" class="mx-auto mb-3 size-10 text-muted" />
-            <p class="text-sm text-muted">Start a conversation or kick off an agent.</p>
+            <p class="text-sm text-muted">Begin a conversation to explore the codebase or start new work.</p>
           </div>
         </template>
         <template v-else #default>
@@ -46,7 +46,7 @@
                   <UBadge
                     v-if="msg.agentLabel"
                     :label="msg.agentLabel"
-                    size="xs"
+                    size="sm"
                     variant="soft"
                     color="neutral"
                   />
@@ -192,12 +192,21 @@
         @keydown="onPromptKeydown"
       >
         <template #trailing>
-          <UChatPromptSubmit :disabled="chatStore.isStreaming" />
+          <UButton
+            v-if="ollamaSessionId"
+            icon="i-lucide-square"
+            color="error"
+            variant="ghost"
+            size="xs"
+            aria-label="Stop generation"
+            @click="abortOllama"
+          />
+          <UChatPromptSubmit v-else :disabled="chatStore.isStreaming" />
         </template>
         <template #footer>
           <div class="flex w-full items-center justify-between">
             <USelect
-              :model-value="chatStore.selectedAgent?.id"
+              :model-value="effectiveDropdownValue"
               :items="agentSelectItems"
               value-key="value"
               label-key="label"
@@ -228,7 +237,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAppStore } from '@renderer/stores/app'
@@ -239,11 +248,45 @@ const chatStore = useChatStore()
 const appStore = useAppStore()
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
+const toast = useToast()
 
 const input = ref('')
 const selectedIndex = ref(0)
 
-const agentSelectItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+// ── Ollama model integration ─────────────────────────────────────────────
+const ollamaModels = ref<Array<{ name: string }>>([])
+const ollamaSessionId = ref<string | null>(null)
+
+const OLLAMA_PREFIX = 'ollama:'
+
+async function fetchOllamaModels(): Promise<void> {
+  try {
+    const res = await window.api.ollamaListModels()
+    if (res.ok) {
+      ollamaModels.value = res.result.map((m) => ({ name: m.name }))
+    }
+  } catch {
+    ollamaModels.value = []
+  }
+}
+
+function isOllamaSelection(id: string): boolean {
+  return id.startsWith(OLLAMA_PREFIX)
+}
+
+function ollamaModelName(id: string): string {
+  return id.slice(OLLAMA_PREFIX.length)
+}
+
+const agentSelectItems = computed(() => {
+  const cliItems = agents.value.map((a) => ({ label: a.label, value: a.id }))
+  const ollamaItems = ollamaModels.value.map((m) => ({
+    label: `Ollama · ${m.name}`,
+    value: `${OLLAMA_PREFIX}${m.name}`
+  }))
+  if (ollamaItems.length === 0) return cliItems
+  return [...cliItems, ...ollamaItems]
+})
 
 // ── Slash commands (loaded dynamically from ~/.claude/ and project .claude/) ──
 
@@ -266,7 +309,33 @@ async function loadSlashCommands(): Promise<void> {
   }
 }
 
-onMounted(() => loadSlashCommands())
+onMounted(() => {
+  loadSlashCommands()
+  fetchOllamaModels()
+})
+
+// Listen for streaming Ollama tokens
+const cleanupTokenListener = ref<(() => void) | null>(null)
+
+onMounted(() => {
+  cleanupTokenListener.value = window.api.onOllamaChatToken((payload) => {
+    if (!ollamaSessionId.value || payload.sessionId !== ollamaSessionId.value) return
+
+    if (payload.done) {
+      chatStore.completeAgentMessage(ollamaSessionId.value)
+      ollamaSessionId.value = null
+      return
+    }
+
+    if (payload.token) {
+      chatStore.appendPart(payload.sessionId, { type: 'text', text: payload.token })
+    }
+  })
+})
+
+onUnmounted(() => {
+  cleanupTokenListener.value?.()
+})
 
 // Reload when project changes
 watch(() => appStore.currentProject?.path, () => loadSlashCommands())
@@ -345,9 +414,25 @@ function toolIcon(toolName: string): string {
 }
 
 function onAgentChange(id: string): void {
+  if (isOllamaSelection(id)) {
+    chatStore.setSelectedAgent(null)
+    // Store the Ollama model selection via a lightweight ref on the dropdown
+    selectedOllamaId.value = id
+    return
+  }
+  selectedOllamaId.value = null
   const agent = agents.value.find((a) => a.id === id)
   if (agent) chatStore.setSelectedAgent(agent)
 }
+
+/** Tracks the currently selected Ollama model dropdown value (e.g. 'ollama:llama3.2') */
+const selectedOllamaId = ref<string | null>(null)
+
+/** The effective dropdown value for the USelect v-model */
+const effectiveDropdownValue = computed(() => {
+  if (selectedOllamaId.value) return selectedOllamaId.value
+  return chatStore.selectedAgent?.id ?? undefined
+})
 
 async function onSubmit(): Promise<void> {
   const text = input.value.trim()
@@ -368,9 +453,60 @@ async function onSubmit(): Promise<void> {
   })
   input.value = ''
 
+  // Ollama path — direct streaming chat, no terminal
+  if (selectedOllamaId.value && isOllamaSelection(selectedOllamaId.value)) {
+    const model = ollamaModelName(selectedOllamaId.value)
+    await submitOllamaChat(model)
+    return
+  }
+
+  // CLI agent path — existing kickoff flow
   const agent = chatStore.selectedAgent
   if (agent) {
     await kickoff({ agent, source: 'chat', prompt: text })
+  }
+}
+
+function abortOllama(): void {
+  if (ollamaSessionId.value) {
+    window.api.ollamaChatAbort(ollamaSessionId.value)
+    chatStore.completeAgentMessage(ollamaSessionId.value)
+    ollamaSessionId.value = null
+  }
+}
+
+async function submitOllamaChat(model: string): Promise<void> {
+  const sessionId = crypto.randomUUID()
+  ollamaSessionId.value = sessionId
+
+  // Build conversation history for Ollama from prior messages
+  const history: Array<{ role: string; content: string }> = chatStore.messages
+    .filter((m) => (m.role === 'user' || m.role === 'agent') && m.content.trim())
+    .map((m) => ({
+      role: m.role === 'user' ? 'user' : 'assistant',
+      content: m.content
+    }))
+
+  // Create the streaming agent message placeholder
+  chatStore.startAgentMessage(sessionId, `Ollama · ${model}`)
+
+  const res = await window.api.ollamaChatStream(sessionId, history, model)
+
+  if (!res.ok) {
+    chatStore.completeAgentMessage(sessionId)
+    ollamaSessionId.value = null
+    const errorMsg =
+      res.error.type === 'MODEL_NOT_FOUND'
+        ? `Model '${res.error.model}' not found. Run \`ollama pull ${res.error.model}\` first.`
+        : res.error.type === 'NOT_INSTALLED'
+          ? 'Ollama is not installed. Install it from ollama.com.'
+          : res.error.message
+    toast.add({
+      title: 'Ollama error',
+      description: errorMsg,
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
   }
 }
 </script>

@@ -181,6 +181,10 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by action ID */
   shortcuts: Record<string, string>
 
+  // Chat
+  /** Default agent ID used when opening a new chat session */
+  'chat.defaultModel': string
+
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string
@@ -269,6 +273,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Shortcuts
   shortcuts: {},
 
+  // Chat
+  'chat.defaultModel': 'claude-sonnet',
+
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
@@ -287,6 +294,7 @@ export type SettingsGroup =
   | 'git'
   | 'shortcuts'
   | 'ai'
+  | 'chat'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -803,6 +811,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User shortcut overrides keyed by action ID',
     group: 'shortcuts'
+  },
+
+  // ── Chat ─────────────────────────────────────────────────────────────────────
+  {
+    key: 'chat.defaultModel',
+    valueType: 'string',
+    default: 'claude-sonnet',
+    description: 'Default agent used when opening a new chat session',
+    group: 'chat'
   },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
