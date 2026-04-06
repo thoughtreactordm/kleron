@@ -65,3 +65,36 @@ body,
 ::-webkit-scrollbar-button {
   display: none;
 }
+
+/* ── OLED Mode ─────────────────────────────────────────────────────────── */
+/* Deepens neutral backgrounds and borders for true-black OLED displays.  */
+/* Activated by toggling .oled on <html> (useThemeSync).                  */
+/*                                                                        */
+/* Resolution chain: bg-default → --ui-bg → --ui-color-neutral-900        */
+/*                   bg-neutral-900 → --color-neutral-900                 */
+/* We must override at every level to catch all usage patterns.           */
+
+html.oled {
+  /* Nuxt UI semantic tokens (bg-default, bg-elevated, border-default)
+     Base bg goes true-black. Surfaces and borders keep original palette
+     shades so modals/panels remain distinguishable from the background. */
+  --ui-bg: oklch(0 0 0);
+  --ui-bg-muted: var(--ui-color-neutral-800);
+  --ui-bg-elevated: var(--ui-color-neutral-800);
+  --ui-bg-accented: var(--ui-color-neutral-700);
+  --ui-border: var(--ui-color-neutral-800);
+  --ui-border-muted: var(--ui-color-neutral-800);
+  --ui-border-accented: var(--ui-color-neutral-700);
+
+  /* Tailwind utility classes (bg-neutral-900, border-neutral-700) */
+  --color-neutral-950: oklch(0 0 0);
+  --color-neutral-900: oklch(0 0 0);
+}
+
+html.oled ::-webkit-scrollbar-track {
+  background: #000000;
+}
+
+html.oled ::-webkit-scrollbar-corner {
+  background: #000000;
+}

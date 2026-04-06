@@ -80,7 +80,8 @@ onMounted(() => {
     theme: buildXtermTheme(
       settingsStore.get('appearance.terminalAnsiPalette'),
       settingsStore.get('appearance.neutralColor'),
-      settingsStore.get('appearance.primaryColor')
+      settingsStore.get('appearance.primaryColor'),
+      settingsStore.get('appearance.oledMode')
     )
   })
 

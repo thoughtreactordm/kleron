@@ -69,12 +69,16 @@ function ensureMatchUIThemeDefined(): void {
   defineMatchUITheme(buildMatchUIColors('stone', 'amber'), 'vs-dark')
 }
 
-function buildMatchUIColors(neutral: string, primary: string): Record<string, string> {
-  const bg = twHex(neutral, 900)
-  const bg950 = twHex(neutral, 950)
+function buildMatchUIColors(
+  neutral: string,
+  primary: string,
+  oled = false
+): Record<string, string> {
+  const bg = oled ? '#000000' : twHex(neutral, 900)
+  const bg950 = oled ? '#000000' : twHex(neutral, 950)
   const fg = twHex(neutral, 100)
-  const border = twHex(neutral, 700)
-  const subtle = twHex(neutral, 800)
+  const border = oled ? twHex(neutral, 800) : twHex(neutral, 700)
+  const subtle = oled ? twHex(neutral, 900) : twHex(neutral, 800)
   const muted = twHex(neutral, 500)
   const accent = twHex(primary, 400)
 
@@ -196,7 +200,8 @@ export const MONACO_THEMES: { label: string; value: string }[] = [
 export async function applyMatchUITheme(
   neutral: string,
   primary: string,
-  editorThemeId?: string
+  editorThemeId?: string,
+  oled = false
 ): Promise<void> {
   // Determine the Monaco base theme (vs, vs-dark, hc-black) and optional
   // community theme data for syntax-highlighting rules.
@@ -212,7 +217,7 @@ export async function applyMatchUITheme(
     }
   }
 
-  defineMatchUITheme(buildMatchUIColors(neutral, primary), builtinBase, communityBase)
+  defineMatchUITheme(buildMatchUIColors(neutral, primary, oled), builtinBase, communityBase)
   monaco.editor.setTheme('match-ui')
 }
 

@@ -476,6 +476,13 @@
           </div>
 
           <UFormField
+            label="OLED Mode"
+            description="Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors."
+          >
+            <USwitch v-model="oledMode" />
+          </UFormField>
+
+          <UFormField
             label="Match UI"
             description="Auto-derive Monaco editor colors from the active UI palette. When off, uses the Editor color theme."
           >
@@ -949,6 +956,11 @@ const neutralColor = computed({
 
 const primaryMatchesNeutral = computed(() => primaryColor.value === neutralColor.value)
 const secondaryMatchesNeutral = computed(() => secondaryColor.value === neutralColor.value)
+
+const oledMode = computed({
+  get: () => settingsStore.get('appearance.oledMode'),
+  set: (v: boolean) => settingsStore.set('appearance.oledMode', v)
+})
 
 const editorMatchUI = computed({
   get: () => settingsStore.get('appearance.editorMatchUI'),
