@@ -242,6 +242,12 @@ const api = {
   fsListAllFiles: (rootDir: string) =>
     ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
 
+  // Slash command discovery for chat typeahead
+  listSlashCommands: (projectPath?: string) =>
+    ipcRenderer.invoke('slashCommands:list', projectPath) as Promise<
+      Array<{ name: string; description: string; argumentHint?: string; source: string }>
+    >,
+
   // Stream parser IPC (WS-A — Phase 3)
   onParserEvent: (
     callback: (event: import('../shared/streamEvents').StreamEvent) => void

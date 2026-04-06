@@ -8,6 +8,7 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
+import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
 import { initGit, clearGit } from './git/gitService'
@@ -262,6 +263,7 @@ app.whenReady().then(() => {
   settingsService.watchFile()
   registerSettingsHandlers(() => mainWindow)
   registerOllamaHandlers()
+  registerSlashCommandHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull

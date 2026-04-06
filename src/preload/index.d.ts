@@ -126,6 +126,12 @@ declare global {
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
+      // Slash command discovery for chat typeahead
+      listSlashCommands: (
+        projectPath?: string
+      ) => Promise<
+        Array<{ name: string; description: string; argumentHint?: string; source: string }>
+      >
       // Stream parser IPC (WS-A — Phase 3)
       onParserEvent: (
         callback: (event: import('../shared/streamEvents').StreamEvent) => void
