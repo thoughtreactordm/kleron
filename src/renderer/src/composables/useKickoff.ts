@@ -3,10 +3,34 @@ import { useChatStore } from '../stores/chat'
 import { useSpecFiles } from './useSpecFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
-import type { AgentConfig, SpecDoc } from '@renderer/types'
+import type { AgentConfig, ChatMessage, SpecDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 
 type KickoffSource = 'spec' | 'chat'
+
+/**
+ * Build a multi-turn prompt from conversation history.
+ * If there's prior conversation context, wraps it in XML tags
+ * so the agent can see the full thread.
+ */
+function buildMultiTurnPrompt(currentPrompt: string, messages: ChatMessage[]): string {
+  // Filter to user and agent messages with content (skip system messages)
+  const history = messages.filter(
+    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+  )
+
+  // No history — just return the current prompt
+  if (history.length === 0) return currentPrompt
+
+  const turns = history
+    .map((m) => {
+      const tag = m.role === 'user' ? 'user' : 'assistant'
+      return `<${tag}>\n${m.content}\n</${tag}>`
+    })
+    .join('\n')
+
+  return `<conversation_history>\n${turns}\n</conversation_history>\n\nRespond to the latest user message above. Continue the conversation naturally, taking the full history into account.`
+}
 
 interface KickoffOptions {
   agent: AgentConfig
@@ -220,7 +244,13 @@ export function useKickoff() {
       window.api.gitDiffNames('HEAD').catch(() => [] as string[])
     ])
 
-    const parts = buildCommandParts(agent, source, specDoc, prompt, mode, remoteControl)
+    // For chat source, build multi-turn prompt from conversation history
+    const effectivePrompt =
+      source === 'chat' && prompt
+        ? buildMultiTurnPrompt(prompt, chatStore.messages)
+        : prompt
+
+    const parts = buildCommandParts(agent, source, specDoc, effectivePrompt, mode, remoteControl)
 
     // Assemble the final shell command. For auto mode with piped input:
     //   Get-Content ... | claude -p --verbose ...; exit $LASTEXITCODE
@@ -298,14 +328,7 @@ export function useKickoff() {
     }
 
     if (source === 'chat') {
-      chatStore.addMessage({
-        id: crypto.randomUUID(),
-        role: 'agent',
-        content: 'Agent running — check the terminal for output.',
-        agentLabel: agent.label,
-        terminalId: tabId,
-        timestamp: new Date().toISOString()
-      })
+      chatStore.startAgentMessage(tabId, agent.label)
     }
 
     return tabId

@@ -2,6 +2,7 @@ import type { TimelineEventType } from '../types/timeline'
 import type { StreamEvent, AgentCostData, HandoffData } from '@shared/streamEvents'
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
+import { useChatStore } from '../stores/chat'
 
 // ---------------------------------------------------------------------------
 // Confirm-mode: regex heuristics for interactive TUI banners
@@ -35,6 +36,48 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
 const TIMELINE_SUPPRESSED = new Set(['agent:raw'])
 
 // ---------------------------------------------------------------------------
+// Chat store event routing
+// ---------------------------------------------------------------------------
+
+function routeEventToChat(
+  chatStore: ReturnType<typeof useChatStore>,
+  event: StreamEvent
+): void {
+  const terminalId = event.agentId
+
+  switch (event.type) {
+    case 'agent:reasoning':
+      chatStore.appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+      break
+    case 'agent:thinking':
+      chatStore.appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
+      break
+    case 'agent:tool-use':
+    case 'agent:file-edit':
+    case 'agent:shell-cmd':
+      chatStore.appendPart(terminalId, {
+        type: 'tool-use',
+        toolName: event.toolName ?? 'unknown',
+        callId: event.callId,
+        summary: event.message
+      })
+      break
+    case 'agent:tool-result':
+      chatStore.appendPart(terminalId, {
+        type: 'tool-result',
+        callId: event.callId,
+        content: event.content ?? event.message,
+        isError: event.isError
+      })
+      break
+    case 'agent:complete':
+    case 'agent:error':
+      chatStore.completeAgentMessage(terminalId)
+      break
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -53,6 +96,7 @@ export function initStdoutParser(): void {
 
   const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
+  const chatStore = useChatStore()
 
   // Single listener for raw terminal data — buffers output and checks confirm-mode heuristics
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
@@ -93,6 +137,11 @@ export function initStdoutParser(): void {
       ...(event.inputTokens != null && { inputTokens: event.inputTokens }),
       ...(event.outputTokens != null && { outputTokens: event.outputTokens })
     })
+
+    // Route events to chat store for streaming agent messages
+    if (chatStore.activeTerminalId === event.agentId) {
+      routeEventToChat(chatStore, event)
+    }
   })
 
   // Per-agent cost updates from main process

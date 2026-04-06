@@ -1,5 +1,12 @@
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
+/** A discrete block of content within an agent message. */
+export type ChatMessagePart =
+  | { type: 'text'; text: string }
+  | { type: 'thinking'; text: string }
+  | { type: 'tool-use'; toolName: string; callId?: string; summary: string }
+  | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
+
 export interface ChatMessage {
   id: string
   role: ChatMessageRole
@@ -7,4 +14,8 @@ export interface ChatMessage {
   timestamp: string
   terminalId?: string
   agentLabel?: string
+  /** Structured message parts — used for agent messages with rich content. */
+  parts?: ChatMessagePart[]
+  /** True while the agent is still streaming output. */
+  streaming?: boolean
 }
