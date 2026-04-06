@@ -226,11 +226,15 @@ class AgentParser {
             results.push(
               this.makeEvent(
                 'agent:thinking',
-                `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`
+                `Thinking: ${preview}${b.thinking.length > 150 ? '\u2026' : ''}`,
+                { content: b.thinking }
               )
             )
           } else if (b.type === 'text' && b.text?.trim()) {
-            results.push(this.makeEvent('agent:reasoning', b.text.trim().slice(0, 300)))
+            const full = b.text.trim()
+            results.push(
+              this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full })
+            )
           } else if (b.type === 'tool_use' && b.name) {
             const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
               ? 'agent:file-edit'
