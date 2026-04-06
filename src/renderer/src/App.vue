@@ -74,6 +74,9 @@
 
     <!-- Command Palette (CMND-02) -->
     <CommandPalette v-model="isCommandPaletteOpen" :mode="commandPaletteMode" />
+
+    <!-- Remote Control QR modal -->
+    <RemoteControlModal v-model:open="rcModalOpen" :url="rcModalUrl" />
   </UApp>
 </template>
 
@@ -103,6 +106,7 @@ import BottomBar from './components/layout/BottomBar.vue'
 import ResizeHandle from './components/layout/ResizeHandle.vue'
 import TerminalPaneGroup from './components/TerminalPaneGroup.vue'
 import TimelinePanel from './components/timeline/TimelinePanel.vue'
+import RemoteControlModal from './components/RemoteControlModal.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
@@ -250,11 +254,28 @@ const editorFontSize = computed(() => settingsStore.get('editor.fontSize'))
 
 watch([editorFontFamily, editorFontSize], ([ff, fs]) => codeStore.applyFontOptions(ff, fs))
 
+// Remote-control QR modal state
+const rcModalOpen = ref(false)
+const rcModalUrl = ref('')
+
+// Watch for requests from TerminalPanel to re-show the QR modal
+watch(
+  () => terminalStore._pendingRemoteControlUrl,
+  (url) => {
+    if (url) {
+      rcModalUrl.value = url
+      rcModalOpen.value = true
+      terminalStore.consumeRemoteControlRequest()
+    }
+  }
+)
+
 let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeCloseTab: (() => void) | null = null
 let unsubscribeSettingsOpenFile: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
 let unsubscribeFsChanged: (() => void) | null = null
+let unsubscribeRemoteControlUrl: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 /** Best-effort flush of timeline persistence on window close.
@@ -312,6 +333,11 @@ onMounted(async () => {
       router.push('/code')
     }
   )
+  unsubscribeRemoteControlUrl = window.api.onRemoteControlUrl(({ id, url }) => {
+    terminalStore.setRemoteControlUrl(id, url)
+    rcModalUrl.value = url
+    rcModalOpen.value = true
+  })
 })
 
 onUnmounted(() => {
@@ -326,6 +352,7 @@ onUnmounted(() => {
   unsubscribeFsChanged?.()
   if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
   unsubscribeSettingsOpenFile?.()
+  unsubscribeRemoteControlUrl?.()
 })
 
 const { resolve } = useShortcuts()

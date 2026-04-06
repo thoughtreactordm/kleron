@@ -38,6 +38,15 @@
       </template>
 
       <template #trailing="{ item }">
+        <UButton
+          v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
+          icon="i-lucide-globe"
+          size="2xs"
+          variant="ghost"
+          color="primary"
+          title="Show remote control QR code"
+          @click.stop="showRemoteControl(String(item.value))"
+        />
         <UBadge
           v-if="
             item.value !== 'add_tab' &&
@@ -182,6 +191,13 @@ function commitRename(): void {
     terminalStore.setManualTitle(renamingTabId.value, renameValue.value.trim())
   }
   renamingTabId.value = null
+}
+
+function showRemoteControl(tabId: string): void {
+  const tab = getTab(tabId)
+  if (tab?.remoteControlUrl) {
+    terminalStore.requestShowRemoteControl(tab.remoteControlUrl)
+  }
 }
 
 function onTabSelect(value: string | number): void {

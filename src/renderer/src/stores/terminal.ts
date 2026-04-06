@@ -34,7 +34,8 @@ export const useTerminalStore = defineStore('terminal', {
   state: () => ({
     panes: [] as TerminalPane[],
     activePaneId: null as string | null,
-    pendingFocusTabId: null as string | null
+    pendingFocusTabId: null as string | null,
+    _pendingRemoteControlUrl: null as string | null
   }),
 
   getters: {
@@ -377,6 +378,22 @@ export const useTerminalStore = defineStore('terminal', {
           ollamaTimers.delete(tabId)
         }
       }
+    },
+
+    setRemoteControlUrl(tabId: string, url: string): void {
+      const tab = this.allTabs.find((t) => t.id === tabId)
+      if (tab) tab.remoteControlUrl = url
+    },
+
+    /** Request showing the remote-control QR modal for a given URL. Consumed by App.vue. */
+    requestShowRemoteControl(url: string): void {
+      this._pendingRemoteControlUrl = url
+    },
+
+    consumeRemoteControlRequest(): string | null {
+      const url = this._pendingRemoteControlUrl
+      this._pendingRemoteControlUrl = null
+      return url
     }
   }
 })

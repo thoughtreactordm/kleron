@@ -429,6 +429,15 @@ app.whenReady().then(() => {
       term.onData((data) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+
+          // Detect Claude remote-control session URL
+          const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)
+          if (rcMatch) {
+            mainWindow.webContents.send('terminal:remote-control-url', {
+              id: opts.id,
+              url: rcMatch[0]
+            })
+          }
         }
         if (opts.agentId) {
           streamParserService.feed(opts.id, data)

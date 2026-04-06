@@ -1,0 +1,82 @@
+<template>
+  <UModal
+    :open="open"
+    title="Remote Control Session"
+    @update:open="$emit('update:open', $event)"
+  >
+    <template #body>
+      <div class="flex flex-col items-center gap-4">
+        <p class="text-sm text-muted">
+          Scan with your phone or open the URL to control this session from the Claude app.
+        </p>
+        <canvas ref="qrCanvas" class="rounded-lg" />
+        <div class="flex items-center gap-2 w-full">
+          <UInput :model-value="url" readonly class="flex-1 font-mono text-xs" />
+          <UButton
+            icon="i-lucide-copy"
+            size="sm"
+            variant="soft"
+            color="neutral"
+            title="Copy URL"
+            @click="copyUrl"
+          />
+          <UButton
+            icon="i-lucide-external-link"
+            size="sm"
+            variant="soft"
+            color="neutral"
+            title="Open in browser"
+            @click="openUrl"
+          />
+        </div>
+      </div>
+    </template>
+    <template #footer>
+      <div class="flex justify-end">
+        <UButton label="Done" @click="$emit('update:open', false)" />
+      </div>
+    </template>
+  </UModal>
+</template>
+
+<script setup lang="ts">
+import { ref, watch } from 'vue'
+import QRCode from 'qrcode'
+
+const props = defineProps<{
+  open: boolean
+  url: string
+}>()
+
+defineEmits<{
+  'update:open': [value: boolean]
+}>()
+
+const qrCanvas = ref<HTMLCanvasElement | null>(null)
+const toast = useToast()
+
+watch(
+  () => [props.open, props.url] as const,
+  async ([isOpen, urlValue]) => {
+    if (!isOpen || !urlValue) return
+    // Wait a tick for the canvas to be mounted
+    await new Promise((r) => setTimeout(r, 50))
+    if (qrCanvas.value) {
+      await QRCode.toCanvas(qrCanvas.value, urlValue, {
+        width: 240,
+        margin: 2,
+        color: { dark: '#ffffffFF', light: '#00000000' }
+      })
+    }
+  }
+)
+
+function copyUrl(): void {
+  navigator.clipboard.writeText(props.url)
+  toast.add({ title: 'URL copied', color: 'success', icon: 'i-lucide-check' })
+}
+
+function openUrl(): void {
+  window.open(props.url, '_blank')
+}
+</script>

@@ -31,4 +31,6 @@ export interface TerminalTab {
   command?: string
   /** User-provided title via double-click rename. When set, suppresses heuristic and Ollama title updates. */
   manualTitle?: string
+  /** Remote-control session URL detected from terminal output. */
+  remoteControlUrl?: string
 }

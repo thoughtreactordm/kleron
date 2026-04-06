@@ -25,9 +25,11 @@
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.56",
+    "@types/qrcode": "^1.5.6",
     "electron-store": "^11.0.2",
     "monaco-themes": "^0.4.8",
     "node-pty": "^1.1.0",
+    "qrcode": "^1.5.4",
     "simple-git": "^3.33.0"
   },
   "overrides": {

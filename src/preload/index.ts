@@ -70,6 +70,17 @@ const api = {
     }
   },
 
+  // Remote-control session URL detected in terminal output
+  onRemoteControlUrl: (
+    callback: (payload: { id: string; url: string }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: { id: string; url: string }): void => callback(payload)
+    ipcRenderer.on('terminal:remote-control-url', handler)
+    return () => {
+      ipcRenderer.removeListener('terminal:remote-control-url', handler)
+    }
+  },
+
   // File watcher (fs:changed push)
   onFsChanged: (callback: (payload: { dir: string }) => void): (() => void) => {
     const handler = (_: unknown, payload: { dir: string }): void => callback(payload)
