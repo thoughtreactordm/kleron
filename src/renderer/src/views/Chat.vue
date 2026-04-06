@@ -85,18 +85,24 @@
                       <!-- Multiple choice -->
                       <div
                         v-else-if="part.type === 'multiple-choice'"
-                        class="flex flex-wrap gap-2 pt-1"
+                        class="flex flex-col gap-1.5 pt-1"
                       >
-                        <UButton
+                        <button
                           v-for="choice in part.choices"
-                          :key="choice"
-                          :label="choice"
-                          size="sm"
-                          variant="soft"
-                          color="neutral"
+                          :key="choice.key"
+                          class="flex items-start gap-3 rounded-lg border border-default bg-default px-3 py-2.5 text-left transition-colors hover:bg-elevated disabled:pointer-events-none disabled:opacity-50"
                           :disabled="chatStore.isStreaming"
-                          @click="submitChoice(choice)"
-                        />
+                          @click="submitChoice(choice.key)"
+                        >
+                          <UBadge
+                            :label="choice.key"
+                            size="sm"
+                            variant="soft"
+                            color="primary"
+                            class="mt-px shrink-0 font-mono"
+                          />
+                          <span class="text-sm leading-relaxed text-default">{{ choice.text }}</span>
+                        </button>
                       </div>
 
                       <!-- Tool use -->
@@ -451,9 +457,9 @@ const effectiveDropdownValue = computed(() => {
   return chatStore.selectedAgent?.id ?? undefined
 })
 
-async function submitChoice(choice: string): Promise<void> {
+async function submitChoice(key: string): Promise<void> {
   if (chatStore.isStreaming) return
-  input.value = choice
+  input.value = key
   await onSubmit()
 }
 

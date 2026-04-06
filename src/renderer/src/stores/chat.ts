@@ -116,7 +116,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'text':
           return p.text
         case 'multiple-choice':
-          return p.choices.join(' / ')
+          return p.choices.map((c) => `${c.key}) ${c.text}`).join(' / ')
         case 'thinking':
         case 'tool-use':
         case 'tool-result':
@@ -127,36 +127,49 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
     .join('\n\n')
 }
 
+// Matches the start of an MCQ item: "A) ", "A. ", "1) ", "1. "
+const MCQ_ITEM_RE = /^((\d+)|([A-Z]))[.)]\s+\S/
+
 /**
  * Detects a trailing multiple-choice list in a text block.
- * Matches 2–6 items prefixed with "1." "1)" "A." or "A)" at the end of the text.
- * Returns the preamble (text before the list) and the extracted choices, or null.
+ * Supports both compact (single-line) and paragraph-separated (blank-line) formats.
+ * Matches 2–6 items each starting with an uppercase letter or number prefix.
  */
-function extractMCQ(text: string): { preamble: string; choices: string[] } | null {
-  // Uppercase letter or number prefix: "A. ", "A) ", "1. ", "1) "
-  const itemRe = /^(?:\d+[.)]\s+|[A-Z][.)]\s+)\S/
+function extractMCQ(
+  text: string
+): { preamble: string; choices: Array<{ key: string; text: string }> } | null {
+  // Split into paragraphs on one-or-more blank lines
+  const paragraphs = text
+    .trimEnd()
+    .split(/\n[ \t]*\n/)
+    .map((p) => p.trim())
+    .filter(Boolean)
 
-  const lines = text.trimEnd().split('\n')
+  if (paragraphs.length < 2) return null
 
-  // Find the end of trailing content (skip blank lines)
-  let end = lines.length - 1
-  while (end >= 0 && lines[end].trim() === '') end--
-  if (end < 0) return null
+  // Count how many trailing paragraphs start with an MCQ prefix
+  let listCount = 0
+  for (let i = paragraphs.length - 1; i >= 0; i--) {
+    if (MCQ_ITEM_RE.test(paragraphs[i])) {
+      listCount++
+    } else {
+      break
+    }
+  }
 
-  // Walk backwards to find the contiguous list block
-  let start = end
-  while (start > 0 && itemRe.test(lines[start - 1].trim())) start--
+  if (listCount < 2 || listCount > 6) return null
 
-  // Verify the start line itself is a list item
-  if (!itemRe.test(lines[start].trim())) return null
+  const listParagraphs = paragraphs.slice(paragraphs.length - listCount)
+  const preambleParagraphs = paragraphs.slice(0, paragraphs.length - listCount)
 
-  const listLines = lines.slice(start, end + 1).map((l) => l.trim()).filter(Boolean)
-  if (listLines.length < 2 || listLines.length > 6) return null
-  if (!listLines.every((l) => itemRe.test(l))) return null
+  const choices = listParagraphs.map((p) => {
+    const match = p.match(/^((\d+)|([A-Z]))[.)]\s+/)
+    const key = match ? match[1] : ''
+    const textBody = match ? p.slice(match[0].length).trim() : p
+    return { key, text: textBody }
+  })
 
-  const choices = listLines.map((l) => l.replace(/^(?:\d+[.)]\s+|[A-Z][.)]\s+)/, '').trim())
-  const preamble = lines.slice(0, start).join('\n').trim()
-
+  const preamble = preambleParagraphs.join('\n\n').trim()
   return { preamble, choices }
 }
 
