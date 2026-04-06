@@ -82,6 +82,23 @@
                         </template>
                       </UCollapsible>
 
+                      <!-- Multiple choice -->
+                      <div
+                        v-else-if="part.type === 'multiple-choice'"
+                        class="flex flex-wrap gap-2 pt-1"
+                      >
+                        <UButton
+                          v-for="choice in part.choices"
+                          :key="choice"
+                          :label="choice"
+                          size="sm"
+                          variant="soft"
+                          color="neutral"
+                          :disabled="chatStore.isStreaming"
+                          @click="submitChoice(choice)"
+                        />
+                      </div>
+
                       <!-- Tool use -->
                       <div
                         v-else-if="part.type === 'tool-use'"
@@ -433,6 +450,12 @@ const effectiveDropdownValue = computed(() => {
   if (selectedOllamaId.value) return selectedOllamaId.value
   return chatStore.selectedAgent?.id ?? undefined
 })
+
+async function submitChoice(choice: string): Promise<void> {
+  if (chatStore.isStreaming) return
+  input.value = choice
+  await onSubmit()
+}
 
 async function onSubmit(): Promise<void> {
   const text = input.value.trim()

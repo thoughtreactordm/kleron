@@ -6,6 +6,7 @@ export type ChatMessagePart =
   | { type: 'thinking'; text: string }
   | { type: 'tool-use'; toolName: string; callId?: string; summary: string }
   | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
+  | { type: 'multiple-choice'; choices: string[] }
 
 export interface ChatMessage {
   id: string
