@@ -124,7 +124,7 @@
             v-model="commitMessage"
             placeholder="feat: describe your change"
             :rows="3"
-            :ui="{ base: 'text-sm' }"
+            :ui="{ root: 'w-full', base: 'text-sm' }"
           >
             <template #trailing>
               <UButton
