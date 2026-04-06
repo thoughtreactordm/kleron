@@ -31,8 +31,8 @@ export function useSpecFiles() {
   const specStore = useSpecStore()
 
   async function saveDoc(): Promise<void> {
-    const doc = specStore.currentDoc
-    if (!doc) return
+    const tab = specStore.activeTab
+    if (!tab) return
 
     const project = appStore.currentProject
     if (!project) throw new Error('No project open')
@@ -40,29 +40,37 @@ export function useSpecFiles() {
     const specsDir = `${project.path}/docs/specs`
     await window.api.fsEnsureDir(specsDir)
 
-    const isNew = !doc.filepath
-    const filename = isNew ? generateFilename(doc.content) : doc.filename
-    const filepath = isNew ? `${specsDir}/${filename}` : doc.filepath
-    const title = extractTitle(doc.content) ?? filename.replace(/\.md$/, '')
+    const isNew = !tab.filepath
+    const filename = isNew ? generateFilename(tab.content) : tab.filename
+    const filepath = isNew ? `${specsDir}/${filename}` : tab.filepath
+    const title = extractTitle(tab.content) ?? filename.replace(/\.md$/, '')
 
-    await window.api.fsWriteFile(filepath, doc.content)
-    specStore.markSaved(filename, filepath, title)
+    await window.api.fsWriteFile(filepath, tab.content)
+    specStore.markSaved(tab.id, filename, filepath, title)
   }
 
   async function openDoc(filepath: string): Promise<void> {
+    // If already open, just focus
+    const existing = specStore.tabs.find((t) => t.filepath === filepath)
+    if (existing) {
+      specStore.setActive(existing.id)
+      return
+    }
+
     const content = await window.api.fsReadFile(filepath)
     const parts = filepath.replace(/\\/g, '/').split('/')
     const filename = parts[parts.length - 1]
     const title = extractTitle(content) ?? filename.replace(/\.md$/, '')
 
     const doc: SpecDoc = {
+      id: crypto.randomUUID(),
       filename,
       filepath,
       title,
       isDirty: false,
       content
     }
-    specStore.setDoc(doc)
+    specStore.openTab(doc)
   }
 
   return { saveDoc, openDoc }

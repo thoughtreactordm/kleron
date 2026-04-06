@@ -60,21 +60,6 @@
     </div>
   </div>
 
-  <!-- Unsaved changes modal -->
-  <UModal v-model:open="dirtyModalOpen" title="Unsaved changes">
-    <template #body>
-      <p class="text-sm text-muted">
-        You have unsaved changes in the current spec. What would you like to do?
-      </p>
-    </template>
-    <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton label="Cancel" variant="ghost" color="neutral" @click="onDirtyCancel" />
-        <UButton label="Discard" variant="soft" color="error" @click="onDirtyDiscard" />
-        <UButton label="Save" variant="solid" color="primary" @click="onDirtySave" />
-      </div>
-    </template>
-  </UModal>
 </template>
 
 <script setup lang="ts">
@@ -85,7 +70,6 @@ import { useSpecStore } from '@renderer/stores/spec'
 import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
-import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
@@ -98,7 +82,6 @@ const specStore = useSpecStore()
 const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
 const { readDirectory, loading, error } = useFileSystem()
-const { saveDoc } = useSpecFiles()
 const { openFile } = useFileOpen()
 const toast = useToast()
 const rootNodes = ref<FileNode[]>([])
@@ -110,7 +93,7 @@ provide('refreshDir', refreshDir)
 
 // Active file path provided so FileTreeNode can highlight the open doc or code tab
 const activeFilePath: ComputedRef<string | null> = computed(
-  () => specStore.currentDoc?.filepath ?? codeStore.activeTab?.filepath ?? null
+  () => specStore.activeTab?.filepath ?? codeStore.activeTab?.filepath ?? null
 )
 provide('activeFilePath', activeFilePath)
 
@@ -118,9 +101,6 @@ provide('activeFilePath', activeFilePath)
 const insightsActive = computed(() => insightsStore.activeView)
 provide('insightsView', insightsActive)
 
-// Dirty-check modal state
-const pendingPath = ref<string | null>(null)
-const dirtyModalOpen = ref(false)
 
 // Root-level inline create state
 const rootInlineCreateType = ref<'file' | 'folder' | null>(null)
@@ -132,47 +112,9 @@ async function doOpenFile(filepath: string, options?: { preview?: boolean }): Pr
   await openFile(filepath, options)
 }
 
-async function openMdFile(filepath: string): Promise<void> {
-  if (specStore.currentDoc?.isDirty) {
-    pendingPath.value = filepath
-    dirtyModalOpen.value = true
-    return
-  }
-  await doOpenFile(filepath)
-}
-
-async function onDirtySave(): Promise<void> {
-  try {
-    await saveDoc()
-  } catch {
-    toast.add({ title: 'Save failed', color: 'error', icon: 'i-lucide-alert-circle' })
-    return
-  }
-  const path = pendingPath.value!
-  dirtyModalOpen.value = false
-  pendingPath.value = null
-  await doOpenFile(path)
-}
-
-async function onDirtyDiscard(): Promise<void> {
-  const path = pendingPath.value!
-  dirtyModalOpen.value = false
-  pendingPath.value = null
-  await doOpenFile(path)
-}
-
-function onDirtyCancel(): void {
-  dirtyModalOpen.value = false
-  pendingPath.value = null
-}
-
 // Callback provided to all FileTreeNode descendants for file clicks
 function onFileClick(node: FileNode, preview: boolean): void {
-  if (node.ext === 'md') {
-    openMdFile(node.path)
-  } else {
-    doOpenFile(node.path, { preview })
-  }
+  doOpenFile(node.path, { preview })
 }
 provide('onFileClick', onFileClick)
 

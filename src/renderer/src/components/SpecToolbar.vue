@@ -3,7 +3,7 @@
     <UEditorToolbar v-if="editor" :editor="editor!" :items="formattingItems" layout="fixed" />
     <USeparator orientation="vertical" decorative class="h-6" />
     <span
-      v-if="specStore.currentDoc?.isDirty"
+      v-if="specStore.activeTab?.isDirty"
       class="size-2 rounded-full bg-warning shrink-0"
       title="Unsaved changes"
     />
@@ -13,7 +13,7 @@
       size="sm"
       variant="soft"
       color="primary"
-      :disabled="!specStore.currentDoc?.isDirty"
+      :disabled="!specStore.activeTab?.isDirty"
       @click="handleSave"
     />
 
@@ -70,7 +70,7 @@
         size="sm"
         variant="soft"
         color="neutral"
-        :disabled="!specStore.currentDoc"
+        :disabled="!specStore.activeTab"
         title="Kick off agent with current spec"
       />
     </UDropdownMenu>
@@ -117,7 +117,7 @@ const kickOffItems = computed<DropdownMenuItem[][]>(() => {
         kickoff({
           agent,
           source: 'spec',
-          specDoc: specStore.currentDoc ?? null,
+          specDoc: specStore.activeTab ?? null,
           mode: executionMode.value,
           remoteControl: rc
         })

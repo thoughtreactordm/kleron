@@ -169,7 +169,8 @@ async function openFileResult(relPath: string): Promise<void> {
     try {
       const content = await window.api.fsReadFile(absolutePath)
       const filename = relPath.split('/').pop() ?? relPath
-      specStore.setDoc({
+      specStore.openTab({
+        id: crypto.randomUUID(),
         filename,
         filepath: absolutePath,
         title: filename.replace(/\.(md|spec)$/, ''),
