@@ -28,7 +28,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'opus',
     promptMode: 'inline-prompt',
     shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS
+    headlessFlags: CLAUDE_HEADLESS,
+    supportsRemoteControl: true
   },
   {
     id: 'claude-sonnet',
@@ -37,7 +38,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'sonnet',
     promptMode: 'inline-prompt',
     shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS
+    headlessFlags: CLAUDE_HEADLESS,
+    supportsRemoteControl: true
   },
   {
     id: 'claude-haiku',
@@ -46,7 +48,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'haiku',
     promptMode: 'inline-prompt',
     shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS
+    headlessFlags: CLAUDE_HEADLESS,
+    supportsRemoteControl: true
   },
   // -- Cursor (via `agent` CLI) — Composer models --
   {

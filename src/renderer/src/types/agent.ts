@@ -35,4 +35,9 @@ export interface AgentConfig {
    * Cursor agent reads referenced files via tool calls, so we pass the path in the prompt.
    */
   specFilePromptTemplate?: string
+  /**
+   * When true, this agent supports the --remote-control flag, making the session
+   * controllable from the Claude app (claude.ai/code). Only applicable in confirm mode.
+   */
+  supportsRemoteControl?: boolean
 }

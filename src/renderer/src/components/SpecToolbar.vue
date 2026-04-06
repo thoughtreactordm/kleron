@@ -41,6 +41,21 @@
       />
     </div>
 
+    <UButton
+      size="xs"
+      :variant="remoteControl ? 'solid' : 'ghost'"
+      :color="remoteControl ? 'primary' : 'neutral'"
+      icon="i-lucide-globe"
+      label="Remote"
+      :disabled="executionMode !== 'confirm'"
+      :title="
+        executionMode !== 'confirm'
+          ? 'Remote control is only available in Confirm mode'
+          : 'Control this session from the Claude app'
+      "
+      @click="remoteControl = !remoteControl"
+    />
+
     <UDropdownMenu
       :items="kickOffItems"
       size="sm"
@@ -66,7 +81,7 @@
 import type { Editor } from '@tiptap/vue-3'
 import type { DropdownMenuItem, EditorToolbarItem } from '@nuxt/ui'
 import type { ExecutionMode } from '@renderer/types/terminal'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useSpecStore } from '@renderer/stores/spec'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
@@ -83,20 +98,32 @@ const { agents } = useAgentConfig()
 const toast = useToast()
 
 const executionMode = ref<ExecutionMode>('auto')
+const remoteControl = ref(false)
 
-const kickOffItems = computed<DropdownMenuItem[][]>(() => [
-  agents.value.map((agent) => ({
-    label: agent.label,
-    icon: 'i-lucide-play',
-    onSelect: () =>
-      kickoff({
-        agent,
-        source: 'spec',
-        specDoc: specStore.currentDoc ?? null,
-        mode: executionMode.value
-      })
-  }))
-])
+watch(executionMode, (mode) => {
+  if (mode === 'auto') remoteControl.value = false
+})
+
+const kickOffItems = computed<DropdownMenuItem[][]>(() => {
+  const rc = remoteControl.value && executionMode.value === 'confirm'
+  const eligible = rc
+    ? agents.value.filter((a) => a.supportsRemoteControl)
+    : agents.value
+  return [
+    eligible.map((agent) => ({
+      label: agent.label,
+      icon: rc ? 'i-lucide-globe' : 'i-lucide-play',
+      onSelect: () =>
+        kickoff({
+          agent,
+          source: 'spec',
+          specDoc: specStore.currentDoc ?? null,
+          mode: executionMode.value,
+          remoteControl: rc
+        })
+    }))
+  ]
+})
 
 const formattingItems: EditorToolbarItem[] = [
   { kind: 'mark', mark: 'bold', icon: 'i-lucide-bold' },

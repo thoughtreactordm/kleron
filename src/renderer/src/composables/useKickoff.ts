@@ -15,6 +15,8 @@ interface KickoffOptions {
   /** Free-form prompt forwarded to the CLI when source is 'chat'. */
   prompt?: string
   mode?: ExecutionMode
+  /** When true, starts the session with --remote-control so it can be steered from the Claude app. Only valid in confirm mode with agents that support it. */
+  remoteControl?: boolean
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -50,11 +52,43 @@ function buildCommandParts(
   source: KickoffSource,
   specDoc: SpecDoc | null,
   prompt: string | undefined,
-  mode: ExecutionMode
+  mode: ExecutionMode,
+  remoteControl?: boolean
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model ${agent.model}` : ''
   const flags = mode === 'auto' ? `${baseFlags}${modelFlag} ` : ''
+
+  // Remote control: build --remote-control command (confirm mode only)
+  if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
+    const sessionName = specDoc?.title
+      ? `AllUrBase · ${agent.label} · ${specDoc.title}`
+      : `AllUrBase · ${agent.label}`
+    const rcFlag = `--remote-control ${escapeForShell(sessionName, agent.shell)}`
+    const rcModelFlag = agent.model ? `--model ${agent.model}` : ''
+    const rcParts = [agent.cliCommand, rcFlag, rcModelFlag].filter(Boolean).join(' ')
+
+    if (source === 'spec' && specDoc?.filepath) {
+      const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
+      if (agent.promptMode === 'inline-prompt') {
+        if (agent.shell === 'powershell') {
+          return { agent: `${rcParts} (Get-Content ${escapedPath} -Raw)` }
+        }
+        return { agent: `${rcParts} "$(cat ${escapedPath})"` }
+      }
+      const escaped = escapePathForShell(specDoc.filepath, agent.shell)
+      const args = (agent.flagFormat ?? '').replace('{path}', escaped)
+      return { agent: `${rcParts} ${args}` }
+    }
+
+    if (source === 'chat' && prompt) {
+      const escaped = escapeForShell(prompt, agent.shell)
+      return { agent: `${rcParts} ${escaped}` }
+    }
+
+    // No spec or prompt — open a bare remote-control session
+    return { agent: rcParts }
+  }
 
   if (source === 'spec' && specDoc?.filepath) {
     const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
@@ -128,7 +162,7 @@ export function useKickoff() {
       ? { agent: agentOrOpts as unknown as AgentConfig, specDoc: specDocArg, source: sourceArg }
       : (agentOrOpts as KickoffOptions)
 
-    const { agent, specDoc = null, source = 'spec', prompt, mode = 'auto' } = opts
+    const { agent, specDoc = null, source = 'spec', prompt, mode = 'auto', remoteControl } = opts
 
     const project = appStore.currentProject
     if (!project) {
@@ -186,7 +220,7 @@ export function useKickoff() {
       window.api.gitDiffNames('HEAD').catch(() => [] as string[])
     ])
 
-    const parts = buildCommandParts(agent, source, specDoc, prompt, mode)
+    const parts = buildCommandParts(agent, source, specDoc, prompt, mode, remoteControl)
 
     // Assemble the final shell command. For auto mode with piped input:
     //   Get-Content ... | claude -p --verbose ...; exit $LASTEXITCODE
