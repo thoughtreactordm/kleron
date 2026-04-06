@@ -127,49 +127,63 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
     .join('\n\n')
 }
 
-// Matches the start of an MCQ item: "A) ", "A. ", "1) ", "1. "
-const MCQ_ITEM_RE = /^((\d+)|([A-Z]))[.)]\s+\S/
-
 /**
- * Detects a trailing multiple-choice list in a text block.
- * Supports both compact (single-line) and paragraph-separated (blank-line) formats.
- * Matches 2–6 items each starting with an uppercase letter or number prefix.
+ * Detects a multiple-choice list anywhere in the text.
+ *
+ * Strategy: find every line that starts with an MCQ prefix (A) / A. / 1) / 1.)
+ * and check whether they form a sequential key series (A→B→C or 1→2→3).
+ * Each item's text runs from its prefix to the line before the next item (or end).
+ * This handles blank-line-separated paragraphs, consecutive lines, and anything in between.
  */
 function extractMCQ(
   text: string
 ): { preamble: string; choices: Array<{ key: string; text: string }> } | null {
-  // Split into paragraphs on one-or-more blank lines
-  const paragraphs = text
-    .trimEnd()
-    .split(/\n[ \t]*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean)
+  const lines = text.trimEnd().split('\n')
 
-  if (paragraphs.length < 2) return null
-
-  // Count how many trailing paragraphs start with an MCQ prefix
-  let listCount = 0
-  for (let i = paragraphs.length - 1; i >= 0; i--) {
-    if (MCQ_ITEM_RE.test(paragraphs[i])) {
-      listCount++
-    } else {
-      break
+  // Find all line indices that start an MCQ item
+  const ITEM_START = /^([A-Z]|\d+)[.)]\s+\S/
+  const itemLineIndices: number[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (ITEM_START.test(lines[i].trimStart())) {
+      itemLineIndices.push(i)
     }
   }
 
-  if (listCount < 2 || listCount > 6) return null
+  if (itemLineIndices.length < 2 || itemLineIndices.length > 6) return null
 
-  const listParagraphs = paragraphs.slice(paragraphs.length - listCount)
-  const preambleParagraphs = paragraphs.slice(0, paragraphs.length - listCount)
-
-  const choices = listParagraphs.map((p) => {
-    const match = p.match(/^((\d+)|([A-Z]))[.)]\s+/)
-    const key = match ? match[1] : ''
-    const textBody = match ? p.slice(match[0].length).trim() : p
-    return { key, text: textBody }
+  // Extract the key from each item's first line
+  const keyRe = /^([A-Z]|\d+)[.)]\s+/
+  const keys = itemLineIndices.map((li) => {
+    const m = lines[li].trimStart().match(keyRe)
+    return m ? m[1] : ''
   })
 
-  const preamble = preambleParagraphs.join('\n\n').trim()
+  // Verify keys form a sequential series
+  const allLetters = keys.every((k) => /^[A-Z]$/.test(k))
+  const allNumbers = keys.every((k) => /^\d+$/.test(k))
+  if (!allLetters && !allNumbers) return null
+
+  if (allLetters) {
+    const base = keys[0].charCodeAt(0)
+    if (!keys.every((k, i) => k.charCodeAt(0) === base + i)) return null
+  } else {
+    const base = parseInt(keys[0])
+    if (!keys.every((k, i) => parseInt(k) === base + i)) return null
+  }
+
+  // Extract each item's full text (first line prefix stripped + any continuation lines)
+  const choices = itemLineIndices.map((startLine, i) => {
+    const endLine = i < itemLineIndices.length - 1 ? itemLineIndices[i + 1] : lines.length
+    const firstLine = lines[startLine].trimStart().replace(keyRe, '').trim()
+    const continuationLines = lines
+      .slice(startLine + 1, endLine)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    const text = [firstLine, ...continuationLines].join(' ').trim()
+    return { key: keys[i], text }
+  })
+
+  const preamble = lines.slice(0, itemLineIndices[0]).join('\n').trim()
   return { preamble, choices }
 }
 
