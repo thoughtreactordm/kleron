@@ -1,7 +1,7 @@
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden">
     <!-- Message thread -->
-    <div class="flex-1 min-h-0 overflow-y-auto">
+    <div ref="scrollContainerRef" class="flex-1 min-h-0 overflow-y-auto">
       <UChatMessages
         :should-scroll-to-bottom="true"
         :should-auto-scroll="true"
@@ -51,18 +51,18 @@
                     color="neutral"
                   />
 
-                  <!-- Structured parts -->
+                  <!-- Structured parts (consecutive same-tool entries condensed) -->
                   <template v-if="msg.parts && msg.parts.length > 0">
-                    <template v-for="(part, idx) in msg.parts" :key="idx">
+                    <template v-for="(dp, idx) in condenseParts(msg.parts)" :key="idx">
                       <!-- Text (markdown) -->
                       <div
-                        v-if="part.type === 'text'"
+                        v-if="dp.type === 'text'"
                         class="chat-markdown text-base leading-relaxed"
-                        v-html="renderMarkdown(part.text)"
+                        v-html="renderMarkdown(dp.text)"
                       />
 
                       <!-- Thinking (collapsible) -->
-                      <UCollapsible v-else-if="part.type === 'thinking'" class="group">
+                      <UCollapsible v-else-if="dp.type === 'thinking'" class="group">
                         <UButton
                           variant="ghost"
                           color="neutral"
@@ -77,18 +77,18 @@
                         />
                         <template #content>
                           <div class="ml-6 mt-1 text-xs text-muted italic border-l-2 border-muted/30 pl-3">
-                            {{ part.text }}
+                            {{ dp.text }}
                           </div>
                         </template>
                       </UCollapsible>
 
                       <!-- Multiple choice -->
                       <div
-                        v-else-if="part.type === 'multiple-choice'"
+                        v-else-if="dp.type === 'multiple-choice'"
                         class="flex flex-col gap-1.5 pt-1"
                       >
                         <button
-                          v-for="choice in part.choices"
+                          v-for="choice in dp.choices"
                           :key="choice.key"
                           class="flex items-start gap-3 rounded-lg border border-default bg-default px-3 py-2.5 text-left transition-colors hover:bg-elevated disabled:pointer-events-none disabled:opacity-50"
                           :disabled="chatStore.isStreaming"
@@ -105,34 +105,42 @@
                         </button>
                       </div>
 
-                      <!-- Tool use -->
+                      <!-- Tool use (with optional count badge) -->
                       <div
-                        v-else-if="part.type === 'tool-use'"
+                        v-else-if="dp.type === 'tool-use'"
                         class="flex items-center gap-1.5 text-xs text-muted"
                       >
-                        <UIcon :name="toolIcon(part.toolName)" class="size-3.5 shrink-0" />
-                        <span class="truncate">{{ part.summary }}</span>
+                        <UIcon :name="toolIcon(dp.toolName)" class="size-3.5 shrink-0" />
+                        <span class="truncate">{{ dp.summary }}</span>
+                        <UBadge
+                          v-if="dp.count && dp.count > 1"
+                          :label="`×${dp.count}`"
+                          size="xs"
+                          variant="subtle"
+                          color="neutral"
+                          class="ml-0.5 shrink-0 font-mono"
+                        />
                       </div>
 
                       <!-- Tool result (collapsible) -->
                       <UCollapsible
-                        v-else-if="part.type === 'tool-result' && part.content"
+                        v-else-if="dp.type === 'tool-result' && dp.content"
                         class="group"
                       >
                         <UButton
                           variant="ghost"
-                          :color="part.isError ? 'error' : 'neutral'"
+                          :color="dp.isError ? 'error' : 'neutral'"
                           size="xs"
-                          :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
+                          :icon="dp.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
                           trailing-icon="i-lucide-chevron-right"
-                          :label="part.isError ? 'Error' : 'Result'"
+                          :label="dp.isError ? 'Error' : 'Result'"
                           :ui="{
                             trailingIcon:
                               'transition-transform group-data-[state=open]:rotate-90'
                           }"
                         />
                         <template #content>
-                          <pre class="ml-6 mt-1 text-xs text-muted overflow-x-auto rounded bg-elevated p-2 max-h-40">{{ part.content }}</pre>
+                          <pre class="ml-6 mt-1 text-xs text-muted overflow-x-auto rounded bg-elevated p-2 max-h-40">{{ dp.content }}</pre>
                         </template>
                       </UCollapsible>
                     </template>
@@ -260,14 +268,16 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
+import type { ChatMessagePart } from '../types'
 
 const chatStore = useChatStore()
+const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const appStore = useAppStore()
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
@@ -418,6 +428,64 @@ function onPromptKeydown(e: KeyboardEvent): void {
     // Clear the slash to dismiss the menu
     input.value = ''
   }
+}
+
+// ── Auto-scroll on any message content change ───────────────────────────
+// UChatMessages watches its own `messages` prop, but we use slots so it
+// can't detect when parts (thinking / tool-use / mcq) are added.  Manage
+// scroll ourselves: watch messages deeply and stick to the bottom unless
+// the user has scrolled away.
+const STICKY_THRESHOLD = 200
+let stickToBottom = true
+
+function onScroll(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+  stickToBottom = distanceFromBottom <= STICKY_THRESHOLD
+}
+
+function scrollToBottom(): void {
+  const el = scrollContainerRef.value
+  if (!el) return
+  el.scrollTop = el.scrollHeight
+}
+
+onMounted(() => {
+  scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
+  nextTick(scrollToBottom)
+})
+
+onUnmounted(() => {
+  scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+})
+
+watch(
+  () => chatStore.messages,
+  () => {
+    if (!stickToBottom) return
+    nextTick(scrollToBottom)
+  },
+  { deep: true }
+)
+
+// ── Condense consecutive identical tool-use parts ───────────────────────
+type DisplayPart = ChatMessagePart & { count?: number }
+
+function condenseParts(parts: ChatMessagePart[]): DisplayPart[] {
+  const result: DisplayPart[] = []
+  for (const part of parts) {
+    if (part.type === 'tool-use') {
+      const prev = result[result.length - 1]
+      if (prev?.type === 'tool-use' && prev.toolName === part.toolName) {
+        prev.count = (prev.count ?? 1) + 1
+        prev.summary = part.summary // show the latest summary
+        continue
+      }
+    }
+    result.push({ ...part, count: part.type === 'tool-use' ? 1 : undefined })
+  }
+  return result
 }
 
 // ── Rendering helpers ─────────────────────────────────────────────────────

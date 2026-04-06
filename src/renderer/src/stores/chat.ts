@@ -149,7 +149,12 @@ function extractMCQ(
     }
   }
 
-  if (itemLineIndices.length < 2 || itemLineIndices.length > 6) return null
+  // Fallback: single-line inline format like "A) foo / B) bar / C) baz"
+  if (itemLineIndices.length < 2) {
+    return extractInlineMCQ(lines)
+  }
+
+  if (itemLineIndices.length > 6) return null
 
   // Extract the key from each item's first line
   const keyRe = /^([A-Z]|\d+)[.)]\s+/
@@ -185,6 +190,62 @@ function extractMCQ(
 
   const preamble = lines.slice(0, itemLineIndices[0]).join('\n').trim()
   return { preamble, choices }
+}
+
+/**
+ * Detects an inline MCQ list on a single line, e.g.
+ *   "A) foo / B) bar / C) baz"
+ * The choices may appear on the last line; any preceding lines are preamble.
+ */
+function extractInlineMCQ(
+  lines: string[]
+): { preamble: string; choices: Array<{ key: string; text: string }> } | null {
+  // Walk lines bottom-up to find the first non-empty line — that's the candidate
+  let candidateIdx = -1
+  for (let i = lines.length - 1; i >= 0; i--) {
+    if (lines[i].trim()) {
+      candidateIdx = i
+      break
+    }
+  }
+  if (candidateIdx === -1) return null
+
+  const candidate = lines[candidateIdx].trim()
+
+  // Match all "<key>) text" segments. A segment's text runs until the next
+  // segment's key prefix (or end of string).  Allow A-Z and digit keys.
+  const SEGMENT = /(^|\s\/?\s*)([A-Z]|\d+)[.)]\s+/g
+  type Match = { key: string; start: number; textStart: number }
+  const matches: Match[] = []
+  let m: RegExpExecArray | null
+  while ((m = SEGMENT.exec(candidate)) !== null) {
+    matches.push({ key: m[2], start: m.index, textStart: m.index + m[0].length })
+  }
+
+  if (matches.length < 2 || matches.length > 6) return null
+
+  // Verify keys form a sequential series
+  const keys = matches.map((x) => x.key)
+  const allLetters = keys.every((k) => /^[A-Z]$/.test(k))
+  const allNumbers = keys.every((k) => /^\d+$/.test(k))
+  if (!allLetters && !allNumbers) return null
+  if (allLetters) {
+    const base = keys[0].charCodeAt(0)
+    if (!keys.every((k, i) => k.charCodeAt(0) === base + i)) return null
+  } else {
+    const base = parseInt(keys[0])
+    if (!keys.every((k, i) => parseInt(k) === base + i)) return null
+  }
+
+  const choices = matches.map((match, i) => {
+    const end = i < matches.length - 1 ? matches[i + 1].start : candidate.length
+    const raw = candidate.slice(match.textStart, end)
+    // Strip a trailing " / " separator from the previous match's segment
+    return { key: match.key, text: raw.replace(/\s*\/\s*$/, '').trim() }
+  })
+
+  const preambleLines = lines.slice(0, candidateIdx)
+  return { preamble: preambleLines.join('\n').trim(), choices }
 }
 
 /**
