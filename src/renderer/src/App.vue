@@ -52,7 +52,7 @@
 
       <!-- Terminal resize handle -->
       <ResizeHandle
-        v-if="store.isTerminalPanelOpen"
+        v-if="store.isTerminalPanelOpen && !store.terminalFullscreen"
         direction="vertical"
         style="grid-area: terminalHandle"
         @resize-start="activeResize = 'terminal'"
@@ -127,6 +127,7 @@ const mainGridStyle = computed(() => {
   const explorerOpen = store.isFileExplorerOpen
   const timelineOpen = store.isTimelinePanelOpen
   const terminalOpen = store.isTerminalPanelOpen
+  const terminalFullscreen = store.terminalFullscreen
 
   // Columns: explorer | handle | center (1fr) | handle | timeline
   const explorerCol = explorerOpen ? `${store.fileExplorerWidth}px` : '0'
@@ -134,6 +135,19 @@ const mainGridStyle = computed(() => {
   const timelineHandleCol = timelineOpen ? '0.5rem' : '0'
   const timelineCol = timelineOpen ? `${store.timelinePanelWidth}px` : '0'
   const gridTemplateColumns = `${explorerCol} ${explorerHandleCol} 1fr ${timelineHandleCol} ${timelineCol}`
+
+  if (terminalOpen && terminalFullscreen) {
+    return {
+      top: 'var(--ui-header-height)',
+      bottom: store.currentProject ? '1.5rem' : '0px',
+      gridTemplateColumns: '0px 0px 1fr 0px 0px',
+      gridTemplateRows: '0px 0px 1fr',
+      gridTemplateAreas:
+        '"explorer explorerHandle center timelineHandle timeline" ' +
+        '"terminalHandle terminalHandle terminalHandle terminalHandle terminalHandle" ' +
+        '"terminal terminal terminal terminal terminal"'
+    }
+  }
 
   // Rows: content (1fr) + optional terminal handle + terminal
   const gridTemplateRows = terminalOpen

@@ -9,6 +9,7 @@ export const useAppStore = defineStore('app', {
     isFileExplorerOpen: false,
     isTerminalPanelOpen: false,
     isTimelinePanelOpen: false,
+    terminalFullscreen: false,
     terminalPanelHeight: 280,
     fileExplorerWidth: 260,
     timelinePanelWidth: 320
@@ -43,15 +44,22 @@ export const useAppStore = defineStore('app', {
       this.currentProject = null
       this.isFileExplorerOpen = false
       this.isTerminalPanelOpen = false
+      this.terminalFullscreen = false
     },
     toggleFileExplorer() {
       this.isFileExplorerOpen = !this.isFileExplorerOpen
     },
     toggleTerminalPanel() {
+      if (this.isTerminalPanelOpen) {
+        this.terminalFullscreen = false
+      }
       this.isTerminalPanelOpen = !this.isTerminalPanelOpen
     },
     toggleTimelinePanel() {
       this.isTimelinePanelOpen = !this.isTimelinePanelOpen
+    },
+    toggleTerminalFullscreen() {
+      this.terminalFullscreen = !this.terminalFullscreen
     },
     setTerminalPanelHeight(height: number, maxHeight = 500) {
       this.terminalPanelHeight = Math.max(120, Math.min(maxHeight, height))

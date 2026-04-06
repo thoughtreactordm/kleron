@@ -21,6 +21,14 @@
         />
       </UDropdownMenu>
       <UButton
+        :icon="appStore.terminalFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        :title="appStore.terminalFullscreen ? 'Exit fullscreen' : 'Fullscreen terminal'"
+        @click="appStore.toggleTerminalFullscreen()"
+      />
+      <UButton
         icon="i-lucide-x"
         size="xs"
         variant="ghost"
