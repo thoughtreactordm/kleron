@@ -272,7 +272,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { marked } from '@renderer/utils/markdown'
+import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
@@ -534,10 +534,6 @@ function condenseParts(parts: ChatMessagePart[]): DisplayPart[] {
 }
 
 // ── Rendering helpers ─────────────────────────────────────────────────────
-
-function renderMarkdown(text: string): string {
-  return marked.parse(text, { async: false, breaks: true }) as string
-}
 
 function toolIcon(toolName: string): string {
   if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
