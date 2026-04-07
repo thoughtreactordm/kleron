@@ -15,6 +15,9 @@
 
     <!-- Action buttons for done worktrees -->
     <div v-if="worktree.status === 'done'" class="flex items-center gap-1">
+      <UTooltip text="Run Dev Server">
+        <UButton size="xs" variant="soft" color="success" icon="i-lucide-play" @click.stop="$emit('run-dev')" />
+      </UTooltip>
       <UTooltip text="Review Changes">
         <UButton size="xs" variant="soft" color="primary" icon="i-lucide-eye" @click.stop="$emit('review')" />
       </UTooltip>
@@ -39,6 +42,7 @@ const props = defineProps<{
 
 defineEmits<{
   click: []
+  'run-dev': []
   review: []
   merge: []
   discard: []

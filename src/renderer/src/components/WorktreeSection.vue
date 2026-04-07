@@ -27,6 +27,7 @@
             :worktree="wt"
             :is-active="timelineStore.activeWorktreeFilter === wt.id"
             @click="toggleWorktreeFilter(wt.id)"
+            @run-dev="$emit('run-dev', wt)"
             @review="$emit('review', wt)"
             @merge="$emit('merge', wt)"
             @discard="$emit('discard', wt)"
@@ -46,6 +47,7 @@ import type { WorktreeInfo } from '@renderer/types/worktree'
 import WorktreeRow from './WorktreeRow.vue'
 
 defineEmits<{
+  'run-dev': [wt: WorktreeInfo]
   review: [wt: WorktreeInfo]
   merge: [wt: WorktreeInfo]
   discard: [wt: WorktreeInfo]

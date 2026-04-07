@@ -2,6 +2,7 @@
   <div class="flex flex-col h-full overflow-hidden bg-elevated/30">
     <!-- Active Worktrees section -->
     <WorktreeSection
+      @run-dev="handleWorktreeRunDev"
       @review="handleWorktreeReview"
       @merge="handleWorktreeMerge"
       @discard="openDiscardDialog"
@@ -438,6 +439,37 @@ function formatDetails(details: Record<string, unknown>): string {
     return JSON.stringify(details, null, 2)
   } catch {
     return String(details)
+  }
+}
+
+async function handleWorktreeRunDev(wt: WorktreeInfo): Promise<void> {
+  try {
+    const pkgPath = wt.path.replace(/\\/g, '/') + '/package.json'
+    const raw = await window.api.fsReadFile(pkgPath)
+    const pkg = JSON.parse(raw)
+    const devScript = pkg.scripts?.dev
+    if (!devScript) {
+      toast.add({
+        title: 'No dev script found',
+        description: 'package.json does not contain a "dev" script.',
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return
+    }
+
+    if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
+    terminalStore.openTab({
+      cwd: wt.path,
+      command: `npm run dev`
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Could not start dev server',
+      description: err instanceof Error ? err.message : 'Failed to read package.json',
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
   }
 }
 
