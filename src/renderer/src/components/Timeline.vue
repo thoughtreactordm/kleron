@@ -175,24 +175,6 @@
                       @click="openReviewForTerminal(event.terminalId!)"
                     />
                   </UTooltip>
-                  <UTooltip
-                    v-else-if="
-                      event.terminalId &&
-                      (event.type === 'agent:tool-use' ||
-                        event.type === 'agent:file-edit' ||
-                        event.type === 'agent:shell-cmd' ||
-                        event.type === 'agent:started')
-                    "
-                    text="Focus Terminal"
-                  >
-                    <UButton
-                      size="xs"
-                      variant="ghost"
-                      color="primary"
-                      icon="i-lucide-terminal"
-                      @click="focusTerminal(event.terminalId!)"
-                    />
-                  </UTooltip>
                 </div>
 
                 <!-- Error details collapsible -->
