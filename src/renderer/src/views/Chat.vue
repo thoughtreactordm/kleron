@@ -634,7 +634,7 @@ async function submitOllamaChat(model: string): Promise<void> {
   border-radius: 0.375rem;
   overflow-x: auto;
   margin: 0.5em 0;
-  font-size: 0.8125rem;
+  font-size: 1rem;
 }
 .chat-markdown :deep(pre code.hljs) {
   border-radius: 0.375rem;

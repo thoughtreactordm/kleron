@@ -40,4 +40,10 @@ export interface AgentConfig {
    * controllable from the Claude app (claude.ai/code). Only applicable in confirm mode.
    */
   supportsRemoteControl?: boolean
+  /**
+   * When true, this agent's CLI supports `--resume <session-id>` to continue a prior
+   * stream-json session. Used by Chat to keep a single CLI session alive across turns
+   * within one chat thread.
+   */
+  supportsResume?: boolean
 }

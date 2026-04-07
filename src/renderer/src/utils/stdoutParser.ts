@@ -46,6 +46,10 @@ function routeEventToChat(
   const terminalId = event.agentId
 
   switch (event.type) {
+    case 'agent:started':
+      // Capture the CLI session id so the next turn in this chat thread can `--resume`.
+      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId)
+      break
     case 'agent:reasoning':
       chatStore.appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
       break

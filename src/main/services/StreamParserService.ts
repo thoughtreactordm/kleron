@@ -189,7 +189,13 @@ class AgentParser {
       case 'system': {
         if (obj.subtype === 'init') {
           const model = (obj.model as string) ?? 'unknown'
-          return [this.makeEvent('agent:started', `Agent started (${model})`, { model })]
+          const sessionId = obj.session_id as string | undefined
+          return [
+            this.makeEvent('agent:started', `Agent started (${model})`, {
+              model,
+              ...(sessionId && { sessionId })
+            })
+          ]
         }
         return []
       }

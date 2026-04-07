@@ -16,6 +16,24 @@ export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
 
+  /**
+   * Per-thread CLI session state. A chat thread binds to a single worktree the
+   * first time an agent runs in it, so subsequent turns share the same filesystem
+   * (the agent can `ls`, run tests, and edit files the prior turn produced).
+   * `claudeSessionId` is captured from the CLI's stream-json `system/init` event
+   * and replayed via `--resume` on the next turn so the agent itself stays
+   * conversationally stateful — provided the agent's id hasn't changed.
+   */
+  interface ChatSession {
+    worktreeId?: string
+    worktreePath?: string
+    /** Agent id at session creation. Resume only applies when the agent matches. */
+    agentId?: string
+    /** Most recent CLI session id seen via stream-json init. */
+    claudeSessionId?: string
+  }
+  const chatSession = ref<ChatSession>({})
+
   /** Terminal tab ID of the currently streaming agent response. */
   const activeTerminalId = ref<string | null>(null)
 
@@ -89,9 +107,22 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent.value = agent
   }
 
+  /** Bind a worktree to this chat thread (called from useKickoff on the first turn). */
+  function bindChatWorktree(worktreeId: string, worktreePath: string, agentId: string): void {
+    chatSession.value.worktreeId = worktreeId
+    chatSession.value.worktreePath = worktreePath
+    chatSession.value.agentId = agentId
+  }
+
+  /** Update the most recent CLI session id (from stream-json init). */
+  function setClaudeSessionId(sessionId: string): void {
+    chatSession.value.claudeSessionId = sessionId
+  }
+
   function clearChat(): void {
     messages.value = []
     activeTerminalId.value = null
+    chatSession.value = {}
   }
 
   return {
@@ -99,11 +130,14 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     activeTerminalId,
     isStreaming,
+    chatSession,
     addMessage,
     startAgentMessage,
     appendPart,
     completeAgentMessage,
     setSelectedAgent,
+    bindChatWorktree,
+    setClaudeSessionId,
     clearChat
   }
 })

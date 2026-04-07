@@ -77,11 +77,13 @@ function buildCommandParts(
   specDoc: SpecDoc | null,
   prompt: string | undefined,
   mode: ExecutionMode,
-  remoteControl?: boolean
+  remoteControl?: boolean,
+  resumeSessionId?: string
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model ${agent.model}` : ''
-  const flags = mode === 'auto' ? `${baseFlags}${modelFlag} ` : ''
+  const resumeFlagInner = resumeSessionId ? ` --resume ${resumeSessionId}` : ''
+  const flags = mode === 'auto' ? `${baseFlags}${modelFlag}${resumeFlagInner} ` : ''
 
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
@@ -244,13 +246,34 @@ export function useKickoff() {
       window.api.gitDiffNames('HEAD').catch(() => [] as string[])
     ])
 
-    // For chat source, build multi-turn prompt from conversation history
+    // Decide whether this chat turn can resume the prior CLI session.
+    // Resume requires: chat source, a previously captured session id, an agent
+    // that supports --resume, and the same agent.id as the session was opened
+    // with (different model => different session).
+    const session = chatStore.chatSession
+    const canResumeChat =
+      source === 'chat' &&
+      mode === 'auto' &&
+      !!agent.supportsResume &&
+      !!session.claudeSessionId &&
+      session.agentId === agent.id
+
+    // When resuming, the CLI carries its own conversation state, so don't
+    // re-inject the XML history blob — just send the bare new user turn.
     const effectivePrompt =
-      source === 'chat' && prompt
+      source === 'chat' && prompt && !canResumeChat
         ? buildMultiTurnPrompt(prompt, chatStore.messages)
         : prompt
 
-    const parts = buildCommandParts(agent, source, specDoc, effectivePrompt, mode, remoteControl)
+    const parts = buildCommandParts(
+      agent,
+      source,
+      specDoc,
+      effectivePrompt,
+      mode,
+      remoteControl,
+      canResumeChat ? session.claudeSessionId : undefined
+    )
 
     // Assemble the final shell command. For auto mode with piped input:
     //   Get-Content ... | claude -p --verbose ...; exit $LASTEXITCODE
@@ -266,10 +289,20 @@ export function useKickoff() {
       }
     }
 
-    // Create worktree for agent run (auto mode only)
+    // Create worktree for agent run (auto mode only).
+    //
+    // Chat threads bind to a single worktree on the first turn and reuse it for
+    // every subsequent turn so the agent can see and test code it produced
+    // earlier in the conversation. Spec kickoffs always create a fresh worktree
+    // (one worktree per spec run, unchanged from prior behavior).
     let worktreeId: string | undefined
     let worktreeCwd = cwd
-    if (mode === 'auto') {
+    const reuseChatWorktree =
+      source === 'chat' && mode === 'auto' && !!session.worktreePath && !!session.worktreeId
+    if (reuseChatWorktree) {
+      worktreeId = session.worktreeId
+      worktreeCwd = session.worktreePath as string
+    } else if (mode === 'auto') {
       try {
         // Generate a temporary ID for the terminal (openTab will assign the real ID)
         const tempTabId = crypto.randomUUID()
@@ -289,6 +322,10 @@ export function useKickoff() {
           terminalId: tempTabId,
           createdAt: wtInfo.createdAt
         })
+        // Bind this worktree to the chat thread so the next turn reuses it.
+        if (source === 'chat') {
+          chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
+        }
       } catch (err: unknown) {
         // Worktree creation failed — fall back to running in project root.
         // IPC-serialized errors may not be Error instances — extract message defensively.

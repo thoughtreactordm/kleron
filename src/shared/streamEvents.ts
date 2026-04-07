@@ -45,6 +45,8 @@ export interface StreamEvent {
   outputTokens?: number
   /** Raw unparseable line content. */
   line?: string
+  /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
+  sessionId?: string
 }
 
 export interface AgentCostData {
