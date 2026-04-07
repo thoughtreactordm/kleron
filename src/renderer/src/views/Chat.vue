@@ -270,7 +270,19 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { marked } from 'marked'
+import { markedHighlight } from 'marked-highlight'
+import hljs from 'highlight.js'
 import { useChatStore } from '@renderer/stores/chat'
+
+marked.use(
+  markedHighlight({
+    emptyLangClass: 'hljs',
+    highlight(code, lang) {
+      const language = hljs.getLanguage(lang) ? lang : 'plaintext'
+      return hljs.highlight(code, { language }).value
+    }
+  })
+)
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
@@ -619,12 +631,13 @@ async function submitOllamaChat(model: string): Promise<void> {
   margin-bottom: 0;
 }
 .chat-markdown :deep(pre) {
-  background: var(--ui-bg-elevated);
   border-radius: 0.375rem;
-  padding: 0.75rem;
   overflow-x: auto;
   margin: 0.5em 0;
   font-size: 0.8125rem;
+}
+.chat-markdown :deep(pre code.hljs) {
+  border-radius: 0.375rem;
 }
 .chat-markdown :deep(code) {
   background: var(--ui-bg-elevated);
