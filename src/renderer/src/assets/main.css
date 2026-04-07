@@ -99,3 +99,30 @@ html.oled ::-webkit-scrollbar-track {
 html.oled ::-webkit-scrollbar-corner {
   background: oklch(0.1 0 0);
 }
+
+/* ── Dim Mode ──────────────────────────────────────────────────────────── */
+/* Deepens all neutral backgrounds one shade — bg goes from -900 to -950, */
+/* surfaces and borders trickle down accordingly. Mutually exclusive with  */
+/* OLED Mode (Dim takes precedence). Activated by toggling .dim on <html>. */
+
+html.dim {
+  /* Nuxt UI semantic tokens */
+  --ui-bg: var(--ui-color-neutral-950);
+  --ui-bg-muted: var(--ui-color-neutral-900);
+  --ui-bg-elevated: var(--ui-color-neutral-900);
+  --ui-bg-accented: var(--ui-color-neutral-800);
+  --ui-border: var(--ui-color-neutral-900);
+  --ui-border-muted: var(--ui-color-neutral-900);
+  --ui-border-accented: var(--ui-color-neutral-800);
+
+  /* Tailwind utility classes — bg-neutral-900 falls through to -950 */
+  --color-neutral-900: var(--color-neutral-950);
+}
+
+html.dim ::-webkit-scrollbar-track {
+  background: var(--color-neutral-950);
+}
+
+html.dim ::-webkit-scrollbar-corner {
+  background: var(--color-neutral-950);
+}

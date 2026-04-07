@@ -365,7 +365,7 @@ export function useKickoff() {
     }
 
     if (source === 'chat') {
-      chatStore.startAgentMessage(tabId, agent.label)
+      chatStore.startAgentMessage(tabId, agent.label, agent.icon)
     }
 
     return tabId

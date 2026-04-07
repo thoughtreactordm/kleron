@@ -46,6 +46,7 @@
                   <UBadge
                     v-if="msg.agentLabel"
                     :label="msg.agentLabel"
+                    :icon="msg.agentIcon"
                     size="sm"
                     variant="soft"
                     color="neutral"
@@ -236,20 +237,22 @@
         </template>
         <template #footer>
           <div class="flex w-full items-center justify-between">
-            <USelect
-              :model-value="effectiveDropdownValue"
-              :items="agentSelectItems"
-              value-key="value"
-              label-key="label"
-              placeholder="Select agent"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              icon="i-lucide-bot"
-              class="min-w-36"
-              :disabled="chatStore.isStreaming"
-              @update:model-value="onAgentChange"
-            />
+            <UDropdownMenu
+              :items="agentMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+              :ui="{ content: 'min-w-44' }"
+            >
+              <UButton
+                :icon="selectedAgentIcon"
+                :label="selectedAgentLabel"
+                trailing-icon="i-lucide-chevron-down"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :disabled="chatStore.isStreaming"
+              />
+            </UDropdownMenu>
             <UButton
               v-if="chatStore.messages.length > 0"
               variant="ghost"
@@ -274,7 +277,8 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import type { ChatMessagePart } from '../types'
+import type { AgentConfig, ChatMessagePart } from '../types'
+import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
@@ -311,14 +315,55 @@ function ollamaModelName(id: string): string {
   return id.slice(OLLAMA_PREFIX.length)
 }
 
-const agentSelectItems = computed(() => {
-  const cliItems = agents.value.map((a) => ({ label: a.label, value: a.id }))
-  const ollamaItems = ollamaModels.value.map((m) => ({
-    label: `Ollama · ${m.name}`,
-    value: `${OLLAMA_PREFIX}${m.name}`
-  }))
-  if (ollamaItems.length === 0) return cliItems
-  return [...cliItems, ...ollamaItems]
+const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  ollama: 'Ollama'
+}
+
+const agentMenuItems = computed(() => {
+  // Group CLI agents by brand, preserving order from useAgentConfig.
+  const groups = new Map<string, AgentConfig[]>()
+  for (const agent of agents.value) {
+    const key = agent.brand ?? 'other'
+    const list = groups.get(key) ?? []
+    list.push(agent)
+    groups.set(key, list)
+  }
+
+  const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
+    ([brand, brandAgents]) => ({
+      label: BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand,
+      icon: brandAgents[0]?.icon,
+      children: brandAgents.map((agent) => ({
+        label: agent.label,
+        onSelect: () => onAgentChange(agent.id)
+      }))
+    })
+  )
+
+  if (ollamaModels.value.length > 0) {
+    brandItems.push({
+      label: BRAND_LABELS.ollama,
+      icon: 'simple-icons:ollama',
+      children: ollamaModels.value.map((m) => ({
+        label: m.name,
+        onSelect: () => onAgentChange(`${OLLAMA_PREFIX}${m.name}`)
+      }))
+    })
+  }
+
+  return brandItems
+})
+
+const selectedAgentIcon = computed(() => {
+  if (selectedOllamaId.value) return 'simple-icons:ollama'
+  return chatStore.selectedAgent?.icon ?? 'i-lucide-bot'
+})
+
+const selectedAgentLabel = computed(() => {
+  if (selectedOllamaId.value) return ollamaModelName(selectedOllamaId.value)
+  return chatStore.selectedAgent?.label ?? 'Select agent'
 })
 
 // ── Slash commands (loaded dynamically from ~/.claude/ and project .claude/) ──
@@ -519,12 +564,6 @@ function onAgentChange(id: string): void {
 /** Tracks the currently selected Ollama model dropdown value (e.g. 'ollama:llama3.2') */
 const selectedOllamaId = ref<string | null>(null)
 
-/** The effective dropdown value for the USelect v-model */
-const effectiveDropdownValue = computed(() => {
-  if (selectedOllamaId.value) return selectedOllamaId.value
-  return chatStore.selectedAgent?.id ?? undefined
-})
-
 async function submitChoice(key: string): Promise<void> {
   if (chatStore.isStreaming) return
   input.value = key
@@ -585,7 +624,7 @@ async function submitOllamaChat(model: string): Promise<void> {
     }))
 
   // Create the streaming agent message placeholder
-  chatStore.startAgentMessage(sessionId, `Ollama · ${model}`)
+  chatStore.startAgentMessage(sessionId, model, 'simple-icons:ollama')
 
   const res = await window.api.ollamaChatStream(sessionId, history, model)
 
@@ -610,56 +649,149 @@ async function submitOllamaChat(model: string): Promise<void> {
 
 <style scoped>
 .chat-markdown :deep(p) {
-  margin: 0.25em 0;
+  margin: 0.85em 0;
+  font-size: 1.1rem;
+  line-height: 1.75rem;
+  color: var(--color-muted);
 }
+
 .chat-markdown :deep(p:first-child) {
   margin-top: 0;
 }
+
 .chat-markdown :deep(p:last-child) {
   margin-bottom: 0;
 }
+
+.chat-markdown :deep(hr) {
+ border-color: var(--ui-border-muted);
+ margin: 2em 0;
+}
+
+.chat-markdown :deep(code) {
+    background: black;
+    border-radius: var(--ui-radius);
+    padding: 3px;
+    font-weight: 500;
+    font-family: 'Space Mono', monospace;
+}
+
 .chat-markdown :deep(pre) {
-  border-radius: 0.375rem;
-  padding-left: 1em;
+  background: black;
+  border-radius: var(--ui-radius);
+  
+  padding: 1.5em;
   overflow-x: auto;
   margin: 0.5em 0;
-  font-size: 0.9rem;
+  font-size: 1.05rem;
+  font-weight: 500;
   font-family: 'Space Mono', monospace;
 }
-.chat-markdown :deep(pre code.hljs) {
-  border-radius: 0.375rem;
+
+
+.chat-markdown :deep(ul) {
+  list-style: disc;
 }
-.chat-markdown :deep(code) {
-  background: var(--ui-bg-elevated);
-  border-radius: 0.25rem;
-  padding: 0.125rem 0.375rem;
-  font-size: 0.9rem;
-  font-family: 'Space Mono', monospace;
+
+.chat-markdown :deep(ol) {
+  list-style: number;
 }
-.chat-markdown :deep(pre code) {
-  background: none;
-  padding: 0;
-  border-radius: 0;
-  font-size: 0.9rem;
-  font-family: 'Space Mono', monospace;
-}
+
 .chat-markdown :deep(ul),
 .chat-markdown :deep(ol) {
+  font-size: 1rem;
+  line-height: 2rem;
   padding-left: 1.5em;
   margin: 0.25em 0;
 }
+
+.chat-markdown :deep(ol) {
+  padding-left: 2.5em;
+}
+
+.chat-markdown :deep(ul > li)::marker {
+  color: var(--color-secondary);
+}
+
+.chat-markdown :deep(ol > li)::marker {
+  color: var(--ui-text-muted);
+  font-family: monospace; 
+}
+
+.chat-markdown :deep(li > p) {
+  font-size: 1rem;
+}
+
 .chat-markdown :deep(h1),
 .chat-markdown :deep(h2),
 .chat-markdown :deep(h3),
 .chat-markdown :deep(h4) {
   margin: 0.5em 0 0.25em;
   font-weight: 700;
-  color: --var(--ui-text-muted);
+  color: var(--text-elevated);
 }
+
+.chat-markdown :deep(h1) {
+  font-size: var(--text-3xl);
+}
+
+.chat-markdown :deep(h2) {
+font-size: var(--text-2xl);
+}
+
+.chat-markdown :deep(h3) {
+font-size: var(--text-xl);
+}
+
+.chat-markdown :deep(h4) {
+font-size: var(--text-lg);
+}
+
 .chat-markdown :deep(blockquote) {
   border-left: 3px solid var(--color-secondary);
   padding-left: 0.75em;
   margin: 0.5em 0;
   opacity: 0.8;
+}
+
+.chat-markdown :deep(table) {
+  width: 100%;
+  margin: 1em 0;
+  border-collapse: collapse;
+  font-size: 1rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}
+
+.chat-markdown :deep(thead) {
+  /* background: var(--ui-bg-elevated); */
+}
+
+.chat-markdown :deep(th) {
+  padding: 0.5em 0.85em;
+  text-align: left;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.chat-markdown :deep(td) {
+  padding: 0.5em 0.85em;
+  color: var(--ui-text-muted);
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+
+.chat-markdown :deep(tbody tr:last-child td) {
+  border-bottom: none;
+}
+
+.chat-markdown :deep(tbody tr:hover) {
+  background: var(--ui-bg-muted);
+}
+
+.chat-markdown :deep(th + th),
+.chat-markdown :deep(td + td) {
+  border-left: 1px solid var(--ui-border-muted);
 }
 </style>

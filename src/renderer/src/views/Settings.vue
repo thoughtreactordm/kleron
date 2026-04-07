@@ -477,9 +477,20 @@
 
           <UFormField
             label="OLED Mode"
-            description="Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors."
+            :description="
+              dimMode
+                ? 'OLED Mode is disabled while Dim Mode is active.'
+                : 'Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors.'
+            "
           >
-            <USwitch v-model="oledMode" />
+            <USwitch v-model="oledMode" :disabled="dimMode" />
+          </UFormField>
+
+          <UFormField
+            label="Dim Mode"
+            description="Deepen all neutral backgrounds one shade. Preserves theme colors but renders them at darker values. Overrides OLED Mode while active."
+          >
+            <USwitch v-model="dimMode" />
           </UFormField>
 
           <UFormField
@@ -987,6 +998,11 @@ const oledMode = computed({
   set: (v: boolean) => settingsStore.set('appearance.oledMode', v)
 })
 
+const dimMode = computed({
+  get: () => settingsStore.get('appearance.dimMode'),
+  set: (v: boolean) => settingsStore.set('appearance.dimMode', v)
+})
+
 const editorMatchUI = computed({
   get: () => settingsStore.get('appearance.editorMatchUI'),
   set: (v: boolean) => settingsStore.set('appearance.editorMatchUI', v)
@@ -1052,7 +1068,7 @@ const sections = [
   {
     id: 'ai',
     label: 'AI / Local Models',
-    icon: 'i-lucide-bot',
+    icon: 'simple-icons:ollama',
     description: 'Configure Ollama and per-feature model settings.'
   },
   {

@@ -86,6 +86,7 @@ import { useSpecStore } from '@renderer/stores/spec'
 import { useSpecFiles } from '@renderer/composables/useSpecFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import type { AgentConfig } from '@renderer/types'
 
 defineProps<{
   editor: Editor | undefined
@@ -104,25 +105,47 @@ watch(executionMode, (mode) => {
   if (mode === 'auto') remoteControl.value = false
 })
 
+const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  ollama: 'Ollama'
+}
+
 const kickOffItems = computed<DropdownMenuItem[][]>(() => {
   const rc = remoteControl.value && executionMode.value === 'confirm'
   const eligible = rc
     ? agents.value.filter((a) => a.supportsRemoteControl)
     : agents.value
-  return [
-    eligible.map((agent) => ({
-      label: agent.label,
-      icon: rc ? 'i-lucide-globe' : 'i-lucide-play',
-      onSelect: () =>
-        kickoff({
-          agent,
-          source: 'spec',
-          specDoc: specStore.activeTab ?? null,
-          mode: executionMode.value,
-          remoteControl: rc
-        })
-    }))
-  ]
+
+  // Group by brand, preserving the first-seen order from useAgentConfig.
+  const groups = new Map<string, AgentConfig[]>()
+  for (const agent of eligible) {
+    const key = agent.brand ?? 'other'
+    const list = groups.get(key) ?? []
+    list.push(agent)
+    groups.set(key, list)
+  }
+
+  const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
+    ([brand, brandAgents]) => ({
+      label: BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand,
+      icon: brandAgents[0]?.icon,
+      children: brandAgents.map((agent) => ({
+        label: agent.label,
+        icon: rc ? 'i-lucide-globe' : 'i-lucide-play',
+        onSelect: () =>
+          kickoff({
+            agent,
+            source: 'spec',
+            specDoc: specStore.activeTab ?? null,
+            mode: executionMode.value,
+            remoteControl: rc
+          })
+      }))
+    })
+  )
+
+  return [brandItems]
 })
 
 const formattingItems: EditorToolbarItem[] = [

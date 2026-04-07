@@ -11,6 +11,8 @@ const CURSOR_HEADLESS = '-p --force --output-format stream-json'
 /** Shared Cursor agent config — promptFromStdin false, spec passed via template */
 const CURSOR_AGENT_BASE = {
   cliCommand: 'agent',
+  icon: 'simple-icons:cursor',
+  brand: 'cursor' as const,
   promptMode: 'inline-prompt' as const,
   shell: 'powershell' as const,
   headlessFlags: CURSOR_HEADLESS,
@@ -23,7 +25,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     id: 'claude-opus',
-    label: 'Claude Opus',
+    label: 'Opus',
+    icon: 'simple-icons:claude',
+    brand: 'claude',
     cliCommand: 'claude',
     model: 'opus',
     promptMode: 'inline-prompt',
@@ -34,7 +38,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     id: 'claude-sonnet',
-    label: 'Claude Sonnet',
+    label: 'Sonnet',
+    icon: 'simple-icons:claude',
+    brand: 'claude',
     cliCommand: 'claude',
     model: 'sonnet',
     promptMode: 'inline-prompt',
@@ -45,7 +51,9 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     id: 'claude-haiku',
-    label: 'Claude Haiku',
+    label: 'Haiku',
+    icon: 'simple-icons:claude',
+    brand: 'claude',
     cliCommand: 'claude',
     model: 'haiku',
     promptMode: 'inline-prompt',
@@ -58,26 +66,26 @@ const PHASE1_AGENTS: AgentConfig[] = [
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-composer-2',
-    label: 'Cursor · Composer 2',
+    label: 'Composer 2',
     model: 'composer-2'
   },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-composer-1.5',
-    label: 'Cursor · Composer 1.5',
+    label: 'Composer 1.5',
     model: 'composer-1.5'
   },
   // -- Cursor (via `agent` CLI) — Claude models --
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-opus',
-    label: 'Cursor · Opus',
+    label: 'Opus 4.6',
     model: 'claude-opus-4-6'
   },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-sonnet',
-    label: 'Cursor · Sonnet',
+    label: 'Sonnet 4.6',
     model: 'claude-sonnet-4-6'
   }
 ]

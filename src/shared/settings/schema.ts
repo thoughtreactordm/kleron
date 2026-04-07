@@ -138,6 +138,8 @@ export interface SettingsSchema {
   'appearance.neutralColor': TailwindNeutral
   /** Use true-black backgrounds for OLED displays */
   'appearance.oledMode': boolean
+  /** Deepen all neutral backgrounds one shade (overrides OLED while active) */
+  'appearance.dimMode': boolean
   /** Auto-derive Monaco editor colors from the UI palette */
   'appearance.editorMatchUI': boolean
   /** Curated ANSI color palette for the terminal */
@@ -246,6 +248,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.secondaryColor': 'sky',
   'appearance.neutralColor': 'stone',
   'appearance.oledMode': false,
+  'appearance.dimMode': false,
   'appearance.editorMatchUI': false,
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
@@ -678,6 +681,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Use true-black backgrounds for OLED displays',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.dimMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Deepen all neutral backgrounds one shade (overrides OLED while active)',
     group: 'appearance'
   },
   {

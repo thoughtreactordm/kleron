@@ -15,6 +15,8 @@ export interface ChatMessage {
   timestamp: string
   terminalId?: string
   agentLabel?: string
+  /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
+  agentIcon?: string
   /** Structured message parts — used for agent messages with rich content. */
   parts?: ChatMessagePart[]
   /** True while the agent is still streaming output. */

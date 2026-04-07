@@ -47,6 +47,7 @@
     "@fontsource/space-mono": "^5.2.9",
     "@guolao/vue-monaco-editor": "^1.6.0",
     "@iconify-json/lucide": "^1.2.96",
+    "@iconify-json/simple-icons": "^1.2.77",
     "@nuxt/ui": "^4.5.1",
     "@types/node": "^22.19.1",
     "@vitejs/plugin-vue": "^6.0.2",

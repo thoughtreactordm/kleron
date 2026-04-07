@@ -48,7 +48,7 @@ export const useChatStore = defineStore('chat', () => {
    * Create a new agent message linked to a terminal tab and mark it as streaming.
    * Returns the message ID.
    */
-  function startAgentMessage(terminalId: string, agentLabel: string): string {
+  function startAgentMessage(terminalId: string, agentLabel: string, agentIcon?: string): string {
     const id = crypto.randomUUID()
     const message: ChatMessage = {
       id,
@@ -57,6 +57,7 @@ export const useChatStore = defineStore('chat', () => {
       timestamp: new Date().toISOString(),
       terminalId,
       agentLabel,
+      agentIcon,
       parts: [],
       streaming: true
     }
@@ -90,6 +91,13 @@ export const useChatStore = defineStore('chat', () => {
   /** Mark the streaming message for the given terminal as complete. */
   function completeAgentMessage(terminalId: string): void {
     const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
+    // eslint-disable-next-line no-console
+    console.debug('[MCQ] completeAgentMessage', {
+      terminalId,
+      foundStreamingMsg: !!msg,
+      partsLen: msg?.parts?.length ?? 0,
+      partTypes: msg?.parts?.map((p) => p.type) ?? []
+    })
     if (msg) {
       msg.streaming = false
       if (!msg.parts?.length) {
@@ -162,16 +170,39 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
 }
 
 /**
- * Detects a multiple-choice list anywhere in the text.
+ * Returns true if the preamble looks like an agent prompting for a choice —
+ * i.e. its last non-blank line ends with `?` or `:`. An empty preamble fails.
+ *
+ * This is the primary signal that distinguishes a real MCQ from an ordinary
+ * lettered/numbered list (status updates, plans, summaries, step lists).
+ */
+function preambleLooksLikePrompt(preamble: string): boolean {
+  const trimmed = preamble.trim()
+  if (!trimmed) return false
+  const lastLine = trimmed.split('\n').reverse().find((l) => l.trim()) ?? ''
+  return /[?:]\s*$/.test(lastLine.trim())
+}
+
+/**
+ * Detects a multiple-choice list at the *end* of the text.
  *
  * Strategy: find every line that starts with an MCQ prefix (A) / A. / 1) / 1.)
  * and check whether they form a sequential key series (A→B→C or 1→2→3).
  * Each item's text runs from its prefix to the line before the next item (or end).
- * This handles blank-line-separated paragraphs, consecutive lines, and anything in between.
+ *
+ * Guardrails to avoid matching ordinary lists:
+ *  - The preamble must end with `?` or `:` (`preambleLooksLikePrompt`).
+ *  - There must be no significant content after the last item.
+ *  - Numeric lists (1./2./3.) are held to a stricter bar (≤4 short, single-line
+ *    items) since they're far more often used as ordinary ordered lists.
  */
-function extractMCQ(
-  text: string
-): { preamble: string; choices: Array<{ key: string; text: string }> } | null {
+type MCQResult = {
+  preamble: string
+  choices: Array<{ key: string; text: string }>
+  trailing?: string
+}
+
+function extractMCQ(text: string): MCQResult | null {
   const lines = text.trimEnd().split('\n')
 
   // Find all line indices that start an MCQ item
@@ -210,6 +241,38 @@ function extractMCQ(
     if (!keys.every((k, i) => parseInt(k) === base + i)) return null
   }
 
+  // After the last item there may be a short instruction line ("Reply with the
+  // letter…"). We allow a small trailing block and preserve it as a separate
+  // text part, but reject anything substantial — that's a strong signal this
+  // is a regular list, not a prompt. The previous data-loss bug (silently
+  // dropping trailing content) is also fixed by surfacing it via `trailing`.
+  const lastItemStart = itemLineIndices[itemLineIndices.length - 1]
+  let trailingStart = -1
+  for (let i = lastItemStart + 1; i < lines.length; i++) {
+    if (!lines[i].trim()) {
+      // First blank line after the last item ends the item's continuation block.
+      // Anything non-blank past this point is trailing content.
+      for (let j = i + 1; j < lines.length; j++) {
+        if (lines[j].trim()) {
+          trailingStart = j
+          break
+        }
+      }
+      break
+    }
+  }
+
+  let trailing: string | undefined
+  if (trailingStart !== -1) {
+    const trailingLines = lines.slice(trailingStart).filter((l) => l.trim())
+    const trailingText = lines.slice(trailingStart).join('\n').trim()
+    // Trailing must be short and prose-like — no nested lists, no paragraphs.
+    if (trailingLines.length > 3) return null
+    if (trailingText.length > 300) return null
+    if (/^([A-Z]|\d+)[.)]\s+\S/m.test(trailingText)) return null
+    trailing = trailingText
+  }
+
   // Extract each item's full text (first line prefix stripped + any continuation lines)
   const choices = itemLineIndices.map((startLine, i) => {
     const endLine = i < itemLineIndices.length - 1 ? itemLineIndices[i + 1] : lines.length
@@ -222,8 +285,17 @@ function extractMCQ(
     return { key: keys[i], text }
   })
 
+  // Stricter rules for numeric lists — they're overwhelmingly used as ordered
+  // lists, so we only accept them when they look unmistakably like a choice prompt.
+  if (allNumbers) {
+    if (choices.length > 4) return null
+    if (choices.some((c) => c.text.length > 120)) return null
+  }
+
   const preamble = lines.slice(0, itemLineIndices[0]).join('\n').trim()
-  return { preamble, choices }
+  if (!preambleLooksLikePrompt(preamble)) return null
+
+  return { preamble, choices, trailing }
 }
 
 /**
@@ -231,9 +303,7 @@ function extractMCQ(
  *   "A) foo / B) bar / C) baz"
  * The choices may appear on the last line; any preceding lines are preamble.
  */
-function extractInlineMCQ(
-  lines: string[]
-): { preamble: string; choices: Array<{ key: string; text: string }> } | null {
+function extractInlineMCQ(lines: string[]): MCQResult | null {
   // Walk lines bottom-up to find the first non-empty line — that's the candidate
   let candidateIdx = -1
   for (let i = lines.length - 1; i >= 0; i--) {
@@ -278,27 +348,56 @@ function extractInlineMCQ(
     return { key: match.key, text: raw.replace(/\s*\/\s*$/, '').trim() }
   })
 
-  const preambleLines = lines.slice(0, candidateIdx)
-  return { preamble: preambleLines.join('\n').trim(), choices }
+  // Stricter rules for numeric inline lists — see extractMCQ.
+  if (allNumbers) {
+    if (choices.length > 4) return null
+    if (choices.some((c) => c.text.length > 120)) return null
+  }
+
+  const preamble = lines.slice(0, candidateIdx).join('\n').trim()
+  if (!preambleLooksLikePrompt(preamble)) return null
+
+  return { preamble, choices }
 }
 
 /**
- * If the last text part of a completed message contains a trailing MCQ list,
- * splits it into a text part (preamble) and a multiple-choice part.
+ * If a completed message ends with an MCQ, splits the message's text content
+ * into preamble + multiple-choice (+ optional trailing instructions).
+ *
+ * Joins the text from ALL text parts (in order) before extracting, so an MCQ
+ * whose items got split across multiple parts by interleaved thinking/tool
+ * events is still detected. Non-text parts (thinking, tool-use, tool-result)
+ * are preserved at the front of the new parts list.
  */
 function injectMCQPart(msg: import('../types').ChatMessage): void {
   if (!msg.parts) return
 
-  const lastTextIdx = msg.parts.reduce<number>((found, p, i) => (p.type === 'text' ? i : found), -1)
-  if (lastTextIdx === -1) return
+  const textParts = msg.parts.filter((p) => p.type === 'text') as Array<{
+    type: 'text'
+    text: string
+  }>
+  if (textParts.length === 0) return
 
-  const lastText = msg.parts[lastTextIdx] as { type: 'text'; text: string }
-  const mcq = extractMCQ(lastText.text)
+  // Join with newlines so MCQ items split across parts still line up correctly.
+  const joined = textParts.map((p) => p.text).join('\n')
+
+  const mcq = extractMCQ(joined)
+  // eslint-disable-next-line no-console
+  console.debug('[MCQ] check', {
+    textPartCount: textParts.length,
+    joinedLength: joined.length,
+    matched: !!mcq,
+    preview: joined.slice(-200)
+  })
   if (!mcq) return
 
-  const newParts: ChatMessagePart[] = msg.parts.slice(0, lastTextIdx)
+  // Preserve all non-text parts in their original order, then append the
+  // structured MCQ at the end.
+  const nonTextParts = msg.parts.filter((p) => p.type !== 'text')
+  const newParts: ChatMessagePart[] = [...nonTextParts]
   if (mcq.preamble) newParts.push({ type: 'text', text: mcq.preamble })
   newParts.push({ type: 'multiple-choice', choices: mcq.choices })
+  if (mcq.trailing) newParts.push({ type: 'text', text: mcq.trailing })
   msg.parts = newParts
   msg.content = buildFlatContent(msg.parts)
 }

@@ -28,11 +28,13 @@ export function buildXtermTheme(
   paletteId: string,
   neutral: string,
   primary: string,
-  oled = false
+  oled = false,
+  dim = false
 ): ITheme {
   const palette = ANSI_PALETTES[paletteId] ?? ANSI_PALETTES['default']
 
-  const background = oled ? '#000000' : twHex(neutral, 900)
+  // Dim takes precedence over OLED — when dim is on, OLED is suppressed.
+  const background = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
   const foreground = twHex(neutral, 100)
   const cursor = twHex(primary, 400)
   const selectionBackground = twRgba(primary, 800, 0.5)
@@ -52,11 +54,14 @@ export function buildXtermTheme(
 async function syncMonacoTheme(): Promise<void> {
   const settings = useSettingsStore()
   if (settings.get('appearance.editorMatchUI')) {
+    const dim = settings.get('appearance.dimMode')
+    const oled = settings.get('appearance.oledMode') && !dim
     await applyMatchUITheme(
       settings.get('appearance.neutralColor'),
       settings.get('appearance.primaryColor'),
       settings.get('editor.theme'),
-      settings.get('appearance.oledMode')
+      oled,
+      dim
     )
   } else {
     await applyMonacoTheme(settings.get('editor.theme'))
@@ -67,15 +72,26 @@ async function syncMonacoTheme(): Promise<void> {
 
 export function syncXtermTheme(): void {
   const settings = useSettingsStore()
+  const dim = settings.get('appearance.dimMode')
+  const oled = settings.get('appearance.oledMode') && !dim
   const theme = buildXtermTheme(
     settings.get('appearance.terminalAnsiPalette'),
     settings.get('appearance.neutralColor'),
     settings.get('appearance.primaryColor'),
-    settings.get('appearance.oledMode')
+    oled,
+    dim
   )
   for (const term of _terminalRegistry.values()) {
     term.options.theme = theme
   }
+}
+
+// ── Titlebar overlay color ────────────────────────────────────────────────
+
+function titlebarBgHex(neutral: string, oled: boolean, dim: boolean): string {
+  if (dim) return twHex(neutral, 950)
+  if (oled) return '#000000'
+  return twHex(neutral, 900)
 }
 
 // ── Composable ────────────────────────────────────────────────────────────
@@ -122,11 +138,9 @@ export function useThemeSync(): void {
       appConfig.ui.colors.neutral = neutral
 
       // Titlebar reads directly from Tailwind palette — no CSS var timing issues
-      const oled = settings.get('appearance.oledMode')
-      window.api.setTitleBarOverlay(
-        oled ? '#000000' : twHex(neutral, 900),
-        twHex(neutral, 400)
-      )
+      const dim = settings.get('appearance.dimMode')
+      const oled = settings.get('appearance.oledMode') && !dim
+      window.api.setTitleBarOverlay(titlebarBgHex(neutral, oled, dim), twHex(neutral, 400))
 
       await nextTick()
       await syncMonacoTheme()
@@ -139,13 +153,38 @@ export function useThemeSync(): void {
   watch(
     () => settings.get('appearance.oledMode'),
     async (oled) => {
-      // Toggle CSS class for Nuxt UI / scrollbar overrides
-      document.documentElement.classList.toggle('oled', oled)
+      // Dim takes precedence — only apply .oled class when dim is off
+      const dim = settings.get('appearance.dimMode')
+      const effectiveOled = oled && !dim
+      document.documentElement.classList.toggle('oled', effectiveOled)
 
       // Re-sync titlebar
       const neutral = settings.get('appearance.neutralColor')
       window.api.setTitleBarOverlay(
-        oled ? '#000000' : twHex(neutral, 900),
+        titlebarBgHex(neutral, effectiveOled, dim),
+        twHex(neutral, 400)
+      )
+
+      await nextTick()
+      await syncMonacoTheme()
+      syncXtermTheme()
+    },
+    { immediate: true }
+  )
+
+  // ── Dim mode ───────────────────────────────────────────────────────────
+  watch(
+    () => settings.get('appearance.dimMode'),
+    async (dim) => {
+      document.documentElement.classList.toggle('dim', dim)
+      // Dim suppresses OLED — sync the .oled class to match effective state
+      const oledSetting = settings.get('appearance.oledMode')
+      const effectiveOled = oledSetting && !dim
+      document.documentElement.classList.toggle('oled', effectiveOled)
+
+      const neutral = settings.get('appearance.neutralColor')
+      window.api.setTitleBarOverlay(
+        titlebarBgHex(neutral, effectiveOled, dim),
         twHex(neutral, 400)
       )
 

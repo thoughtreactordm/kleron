@@ -72,13 +72,17 @@ function ensureMatchUIThemeDefined(): void {
 function buildMatchUIColors(
   neutral: string,
   primary: string,
-  oled = false
+  oled = false,
+  dim = false
 ): Record<string, string> {
-  const bg = oled ? '#000000' : twHex(neutral, 900)
-  const bg950 = oled ? '#000000' : twHex(neutral, 950)
+  // Dim takes precedence over OLED — when dim is on, OLED is suppressed.
+  const bg = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
+  const bg950 = oled && !dim ? '#000000' : twHex(neutral, 950)
   const fg = twHex(neutral, 100)
-  const border = oled ? twHex(neutral, 800) : twHex(neutral, 700)
-  const subtle = oled ? twHex(neutral, 900) : twHex(neutral, 800)
+  // Dim and OLED both deepen surface/border one shade.
+  const deepen = oled || dim
+  const border = deepen ? twHex(neutral, 800) : twHex(neutral, 700)
+  const subtle = deepen ? twHex(neutral, 900) : twHex(neutral, 800)
   const muted = twHex(neutral, 500)
   const accent = twHex(primary, 400)
 
@@ -201,7 +205,8 @@ export async function applyMatchUITheme(
   neutral: string,
   primary: string,
   editorThemeId?: string,
-  oled = false
+  oled = false,
+  dim = false
 ): Promise<void> {
   // Determine the Monaco base theme (vs, vs-dark, hc-black) and optional
   // community theme data for syntax-highlighting rules.
@@ -217,7 +222,7 @@ export async function applyMatchUITheme(
     }
   }
 
-  defineMatchUITheme(buildMatchUIColors(neutral, primary, oled), builtinBase, communityBase)
+  defineMatchUITheme(buildMatchUIColors(neutral, primary, oled, dim), builtinBase, communityBase)
   monaco.editor.setTheme('match-ui')
 }
 
