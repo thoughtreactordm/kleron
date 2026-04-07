@@ -632,9 +632,11 @@ async function submitOllamaChat(model: string): Promise<void> {
 }
 .chat-markdown :deep(pre) {
   border-radius: 0.375rem;
+  padding-left: 1em;
   overflow-x: auto;
   margin: 0.5em 0;
-  font-size: 1rem;
+  font-size: 0.9rem;
+  font-family: 'Space Mono', monospace;
 }
 .chat-markdown :deep(pre code.hljs) {
   border-radius: 0.375rem;
@@ -643,12 +645,15 @@ async function submitOllamaChat(model: string): Promise<void> {
   background: var(--ui-bg-elevated);
   border-radius: 0.25rem;
   padding: 0.125rem 0.375rem;
-  font-size: 0.85em;
+  font-size: 0.9rem;
+  font-family: 'Space Mono', monospace;
 }
 .chat-markdown :deep(pre code) {
   background: none;
   padding: 0;
   border-radius: 0;
+  font-size: 0.9rem;
+  font-family: 'Space Mono', monospace;
 }
 .chat-markdown :deep(ul),
 .chat-markdown :deep(ol) {
@@ -660,10 +665,11 @@ async function submitOllamaChat(model: string): Promise<void> {
 .chat-markdown :deep(h3),
 .chat-markdown :deep(h4) {
   margin: 0.5em 0 0.25em;
-  font-weight: 600;
+  font-weight: 700;
+  color: --var(--ui-text-muted);
 }
 .chat-markdown :deep(blockquote) {
-  border-left: 3px solid var(--ui-border-muted);
+  border-left: 3px solid var(--color-secondary);
   padding-left: 0.75em;
   margin: 0.5em 0;
   opacity: 0.8;
