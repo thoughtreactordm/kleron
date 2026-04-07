@@ -1,6 +1,6 @@
 {
   "name": "allUrBase",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "Bespoke AI-centric spec-driven IDE-lite",
   "main": "./out/main/index.js",
   "author": "Michael DeLally",
