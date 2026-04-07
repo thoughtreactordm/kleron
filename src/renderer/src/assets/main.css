@@ -78,7 +78,7 @@ html.oled {
   /* Nuxt UI semantic tokens (bg-default, bg-elevated, border-default)
      Base bg goes true-black. Surfaces and borders keep original palette
      shades so modals/panels remain distinguishable from the background. */
-  --ui-bg: oklch(0 0 0);
+  --ui-bg: oklch(0.1 0 0);
   --ui-bg-muted: var(--ui-color-neutral-800);
   --ui-bg-elevated: var(--ui-color-neutral-800);
   --ui-bg-accented: var(--ui-color-neutral-700);
@@ -92,9 +92,9 @@ html.oled {
 }
 
 html.oled ::-webkit-scrollbar-track {
-  background: #000000;
+  background: oklch(0.1 0 0);
 }
 
 html.oled ::-webkit-scrollbar-corner {
-  background: #000000;
+  background: oklch(0.1 0 0);
 }
