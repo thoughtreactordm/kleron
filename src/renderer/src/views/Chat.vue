@@ -269,20 +269,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { marked } from 'marked'
-import { markedHighlight } from 'marked-highlight'
-import hljs from 'highlight.js'
+import { marked } from '@renderer/utils/markdown'
 import { useChatStore } from '@renderer/stores/chat'
-
-marked.use(
-  markedHighlight({
-    emptyLangClass: 'hljs',
-    highlight(code, lang) {
-      const language = hljs.getLanguage(lang) ? lang : 'plaintext'
-      return hljs.highlight(code, { language }).value
-    }
-  })
-)
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
