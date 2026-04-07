@@ -33,17 +33,8 @@ export type TailwindColor =
   | 'taupe'
   | 'olive'
 
-/** Tailwind 4.2 neutral color names available for the neutral base. */
-export type TailwindNeutral =
-  | 'slate'
-  | 'gray'
-  | 'zinc'
-  | 'neutral'
-  | 'stone'
-  | 'mist'
-  | 'mauve'
-  | 'taupe'
-  | 'olive'
+/** Tailwind 4.2 color names available for the neutral base. */
+export type TailwindNeutral = TailwindColor
 
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
@@ -674,7 +665,34 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'stone',
     description: 'Neutral base color (backgrounds, text, borders)',
     group: 'appearance',
-    enum: ['slate', 'gray', 'zinc', 'neutral', 'stone', 'mist', 'mauve', 'taupe', 'olive']
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
+    ]
   },
   {
     key: 'appearance.oledMode',

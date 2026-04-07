@@ -91,18 +91,30 @@
                         <button
                           v-for="choice in dp.choices"
                           :key="choice.key"
-                          class="flex items-start gap-3 rounded-lg border border-default bg-default px-3 py-2.5 text-left transition-colors hover:bg-elevated disabled:pointer-events-none disabled:opacity-50"
-                          :disabled="chatStore.isStreaming"
-                          @click="submitChoice(choice.key)"
+                          class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-all duration-200"
+                          :class="[
+                            dp.selectedKey === choice.key
+                              ? 'border-primary bg-primary/10'
+                              : dp.selectedKey
+                                ? 'border-default bg-default opacity-40'
+                                : 'border-default bg-default hover:bg-elevated'
+                          ]"
+                          :disabled="chatStore.isStreaming || !!dp.selectedKey"
+                          @click="submitChoice(dp, choice.key)"
                         >
                           <UBadge
                             :label="choice.key"
                             size="sm"
-                            variant="soft"
+                            :variant="dp.selectedKey === choice.key ? 'solid' : 'soft'"
                             color="primary"
                             class="mt-px shrink-0 font-mono"
                           />
-                          <span class="text-sm leading-relaxed text-default">{{ choice.text }}</span>
+                          <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
+                          <UIcon
+                            v-if="dp.selectedKey === choice.key"
+                            name="i-lucide-check"
+                            class="mt-0.5 size-4 shrink-0 text-primary"
+                          />
                         </button>
                       </div>
 
@@ -527,8 +539,16 @@ function condenseParts(parts: ChatMessagePart[]): DisplayPart[] {
         prev.summary = part.summary // show the latest summary
         continue
       }
+      // Spread tool-use so we can mutate count/summary on the local copy
+      // without touching the original part in the store.
+      result.push({ ...part, count: 1 })
+      continue
     }
-    result.push({ ...part, count: part.type === 'tool-use' ? 1 : undefined })
+    // Pass other part types through by reference so mutations made by the
+    // template (e.g. setting `selectedKey` on a multiple-choice part when the
+    // user picks a choice) persist on the actual store object and trigger
+    // reactivity.
+    result.push(part)
   }
   return result
 }
@@ -561,8 +581,13 @@ function onAgentChange(id: string): void {
 /** Tracks the currently selected Ollama model dropdown value (e.g. 'ollama:llama3.2') */
 const selectedOllamaId = ref<string | null>(null)
 
-async function submitChoice(key: string): Promise<void> {
+async function submitChoice(
+  part: Extract<ChatMessagePart, { type: 'multiple-choice' }>,
+  key: string
+): Promise<void> {
   if (chatStore.isStreaming) return
+  // Mark which choice was picked so the template can flag it and fade the rest.
+  part.selectedKey = key
   input.value = key
   await onSubmit()
 }

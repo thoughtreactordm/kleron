@@ -6,7 +6,12 @@ export type ChatMessagePart =
   | { type: 'thinking'; text: string }
   | { type: 'tool-use'; toolName: string; callId?: string; summary: string }
   | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
-  | { type: 'multiple-choice'; choices: Array<{ key: string; text: string }> }
+  | {
+      type: 'multiple-choice'
+      choices: Array<{ key: string; text: string }>
+      /** Set after the user picks a choice — locks the buttons and dims unselected ones. */
+      selectedKey?: string
+    }
 
 export interface ChatMessage {
   id: string
