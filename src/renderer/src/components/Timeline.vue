@@ -253,6 +253,7 @@ import { handleAgentTerminalExit } from '@renderer/reviewBridgeHandler'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useTimelineStore } from '@renderer/stores/timeline'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
@@ -264,6 +265,7 @@ import WorktreeSection from './WorktreeSection.vue'
 import WorktreeDiscardDialog from './WorktreeDiscardDialog.vue'
 
 const appStore = useAppStore()
+const settingsStore = useSettingsStore()
 const reviewStore = useReviewStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
@@ -459,9 +461,19 @@ async function handleWorktreeRunDev(wt: WorktreeInfo): Promise<void> {
     }
 
     if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
+    // Build a shell-appropriate chained command. PowerShell 5.1 doesn't support `&&`,
+    // so we fall back to `;` + `$LASTEXITCODE` check there. Bash and PS 7+ both support `&&`.
+    const shellSetting = settingsStore.get('terminal.defaultShell')
+    const isWindows = navigator.userAgent.includes('Windows')
+    const resolvedShell =
+      shellSetting === 'auto' ? (isWindows ? 'powershell' : 'bash') : shellSetting
+    const command =
+      resolvedShell === 'powershell'
+        ? `npm install; if ($LASTEXITCODE -eq 0) { npm run dev }`
+        : `npm install && npm run dev`
     terminalStore.openTab({
       cwd: wt.path,
-      command: `npm run dev`
+      command
     })
   } catch (err) {
     toast.add({
@@ -585,29 +597,41 @@ function openDiscardDialog(wt: WorktreeInfo): void {
   discardDialogOpen.value = true
 }
 
-async function confirmDiscard(): Promise<void> {
+function confirmDiscard(): void {
   if (!discardTarget.value) return
   const wt = discardTarget.value
-  try {
-    await window.api.worktreeDiscard(wt.path, wt.branch)
-    worktreesStore.remove(wt.id)
+  // Close the dialog immediately and mark the worktree as discarding so the
+  // user gets feedback while the (potentially slow) cleanup runs in the
+  // background — deleting node_modules can take many seconds.
+  discardDialogOpen.value = false
+  discardTarget.value = null
+  const previousStatus = wt.status
+  worktreesStore.updateStatus(wt.id, 'discarding')
+  if (timelineStore.activeWorktreeFilter === wt.id) {
     timelineStore.setActiveWorktreeFilter(null)
-    gitStore.refresh()
-    toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
-  } catch (err) {
-    toast.add({
-      title: 'Discard failed',
-      description:
-        err instanceof Error
-          ? err.message
-          : 'Could not remove worktree automatically \u2014 remove manually via terminal.',
-      color: 'error',
-      icon: 'i-lucide-x-circle'
-    })
-  } finally {
-    discardDialogOpen.value = false
-    discardTarget.value = null
   }
+
+  void (async () => {
+    try {
+      await window.api.worktreeDiscard(wt.path, wt.branch)
+      worktreesStore.remove(wt.id)
+      gitStore.refresh()
+      toast.add({ title: 'Worktree discarded', color: 'neutral', icon: 'i-lucide-trash-2' })
+    } catch (err) {
+      // Restore previous status so the row stops showing the spinner and
+      // re-enables the action buttons.
+      worktreesStore.updateStatus(wt.id, previousStatus)
+      toast.add({
+        title: 'Discard failed',
+        description:
+          err instanceof Error
+            ? err.message
+            : 'Could not remove worktree automatically \u2014 remove manually via terminal.',
+        color: 'error',
+        icon: 'i-lucide-x-circle'
+      })
+    }
+  })()
 }
 
 function cancelDiscard(): void {

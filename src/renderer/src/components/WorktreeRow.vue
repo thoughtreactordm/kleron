@@ -8,7 +8,11 @@
     <span class="text-xs font-medium text-default truncate min-w-0">{{ worktree.agentLabel }}</span>
 
     <!-- Status badge -->
-    <UBadge size="sm" :color="statusColor" :label="statusLabel" />
+    <UBadge size="sm" :color="statusColor" :label="statusLabel">
+      <template v-if="worktree.status === 'discarding'" #leading>
+        <UIcon name="i-lucide-loader-circle" class="animate-spin size-3" />
+      </template>
+    </UBadge>
 
     <!-- Spacer -->
     <span class="flex-1" />
@@ -49,18 +53,28 @@ defineEmits<{
 }>()
 
 const statusColor = computed(() => {
-  return props.worktree.status === 'running'
-    ? 'success'
-    : props.worktree.status === 'error'
-      ? 'error'
-      : 'neutral'
+  switch (props.worktree.status) {
+    case 'running':
+      return 'success'
+    case 'error':
+      return 'error'
+    case 'discarding':
+      return 'warning'
+    default:
+      return 'neutral'
+  }
 })
 
 const statusLabel = computed(() => {
-  return props.worktree.status === 'running'
-    ? 'Running'
-    : props.worktree.status === 'error'
-      ? 'Error'
-      : 'Done'
+  switch (props.worktree.status) {
+    case 'running':
+      return 'Running'
+    case 'error':
+      return 'Error'
+    case 'discarding':
+      return 'Discarding…'
+    default:
+      return 'Done'
+  }
 })
 </script>

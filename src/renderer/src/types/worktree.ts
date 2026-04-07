@@ -1,4 +1,4 @@
-export type WorktreeStatus = 'running' | 'done' | 'error'
+export type WorktreeStatus = 'running' | 'done' | 'error' | 'discarding'
 
 export interface WorktreeInfo {
   /** Unique worktree identifier, e.g. 'wt-1711234567890-a1b2c3' */
