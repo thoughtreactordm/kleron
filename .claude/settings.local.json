@@ -51,7 +51,10 @@
       "WebFetch(domain:github.com)",
       "WebFetch(domain:www.electronjs.org)",
       "WebFetch(domain:voidzero.dev)",
-      "Bash(xargs head:*)"
+      "Bash(xargs head:*)",
+      "mcp__nuxt-ui-remote__list-documentation-pages",
+      "Bash(cp src/renderer/src/views/Chat.vue /tmp/Chat.vue.full)",
+      "Read(//tmp/**)"
     ]
   },
   "enableAllProjectMcpServers": true,
