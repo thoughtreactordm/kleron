@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
+import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
 import { initGit, clearGit } from './git/gitService'
@@ -183,6 +184,16 @@ function createWindow(): void {
   })
 
   mainWindow.on('close', () => {
+    // Unmount any active Builder Mode spike preview FIRST. A mounted
+    // WebContentsView with an attached CDP debugger can keep the main
+    // process alive past window close, causing Electron to hang. Detaching
+    // the debugger and removing the view here releases those resources.
+    try {
+      unmountPreview()
+    } catch {
+      // Spike code, never let cleanup throw past close
+    }
+
     for (const term of Array.from(ptyRegistry.values())) {
       try {
         term.kill()
@@ -649,6 +660,23 @@ app.whenReady().then(() => {
     }
   })
 
+  // -----------------------------------------------------------------------
+  // Builder Mode — Spike 1 IPC handlers
+  // Throwaway. Drives src/main/spike/builderSpike.ts. See that file's
+  // header for the spike's purpose. Remove these handlers (and the import
+  // and the spike module) once V1/V3 production code lands.
+  // -----------------------------------------------------------------------
+  ipcMain.handle('spike:builderMount', async (_event, url: string) => {
+    if (!mainWindow) return { ok: false, notes: [{ step: 'mainWindow', ok: false, detail: 'no window' }] }
+    return mountPreview(mainWindow, url)
+  })
+  ipcMain.handle('spike:builderScreenshot', async () => {
+    return captureScreenshot()
+  })
+  ipcMain.handle('spike:builderUnmount', async () => {
+    return unmountPreview()
+  })
+
   // Startup: auto-reopen last project if enabled and path exists
   const activeProject = store.get('activeProject') as string | null
   const reopenLastProject = store.get('settings.reopenLastProject') ?? true
@@ -720,6 +748,15 @@ app.whenReady().then(() => {
 
 // Kill all live PTY processes and file watcher before quitting
 app.on('before-quit', () => {
+  // Safety-net: unmount the Builder Mode spike preview again here in case
+  // the window 'close' handler didn't fire (e.g. forced quit, app.quit()).
+  // unmountPreview() is a no-op if nothing is mounted, so this is safe.
+  try {
+    unmountPreview()
+  } catch {
+    // Spike code, never let cleanup throw past quit
+  }
+
   fsWatcher?.close()
   fsWatcher = null
   teardownGitWatchers()

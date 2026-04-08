@@ -54,7 +54,13 @@
       "Bash(xargs head:*)",
       "mcp__nuxt-ui-remote__list-documentation-pages",
       "Bash(cp src/renderer/src/views/Chat.vue /tmp/Chat.vue.full)",
-      "Read(//tmp/**)"
+      "Read(//tmp/**)",
+      "Bash(netstat -ano)",
+      "Bash(tasklist /FI \"PID eq 32492\")",
+      "Bash(tasklist /FI \"PID eq 11184\")",
+      "Bash(tasklist //FI \"PID eq 32492\")",
+      "Bash(tasklist //FI \"PID eq 11184\")",
+      "Bash(taskkill:*)"
     ]
   },
   "enableAllProjectMcpServers": true,

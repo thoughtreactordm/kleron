@@ -4,6 +4,8 @@ declare global {
   interface Window {
     electron: ElectronAPI
     api: {
+      platform: NodeJS.Platform
+      windowsBuild: number
       openFolder: () => Promise<string | null>
       setWindowTitle: (title: string) => Promise<void>
       readDirectory: (path: string) => Promise<
@@ -175,6 +177,21 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      // Builder Mode Spike 1 — throwaway, see src/main/spike/builderSpike.ts
+      spikeBuilderMount: (url: string) => Promise<{
+        ok: boolean
+        notes: Array<{ step: string; ok: boolean; detail?: string }>
+      }>
+      spikeBuilderScreenshot: () => Promise<{
+        ok: boolean
+        savedPath?: string
+        base64Length?: number
+        notes: Array<{ step: string; ok: boolean; detail?: string }>
+      }>
+      spikeBuilderUnmount: () => Promise<{
+        ok: boolean
+        notes: Array<{ step: string; ok: boolean; detail?: string }>
+      }>
     }
   }
 }

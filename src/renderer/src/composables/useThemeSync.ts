@@ -8,10 +8,15 @@ import { twHex, twRgba } from '@renderer/utils/cssColor'
 
 // ── xterm Terminal registry ────────────────────────────────────────────────
 
-const _terminalRegistry = new Map<string, Terminal>()
+interface RegistryEntry {
+  term: Terminal
+  refit?: () => void
+}
 
-export function registerTerminal(id: string, term: Terminal): void {
-  _terminalRegistry.set(id, term)
+const _terminalRegistry = new Map<string, RegistryEntry>()
+
+export function registerTerminal(id: string, term: Terminal, refit?: () => void): void {
+  _terminalRegistry.set(id, { term, refit })
 }
 
 export function unregisterTerminal(id: string): void {
@@ -81,8 +86,12 @@ export function syncXtermTheme(): void {
     oled,
     dim
   )
-  for (const term of _terminalRegistry.values()) {
-    term.options.theme = theme
+  for (const entry of _terminalRegistry.values()) {
+    entry.term.options.theme = theme
+    // Theme changes can shift font metrics indirectly (e.g. via cell-bg
+    // antialiasing); re-fit so the PTY column count stays in sync with what
+    // xterm is actually rendering.
+    entry.refit?.()
   }
 }
 

@@ -35,6 +35,14 @@ const containerRef = ref<HTMLElement | null>(null)
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
 
+// Sanity-check bounds for FitAddon output. xterm + FitAddon will happily
+// compute pathologically small dimensions when the container is mid-transition
+// (zero/partial size), and the resulting (cols≈9, rows≈2) gets pushed to the
+// PTY, which then wraps every line to ~9 chars until the next real resize.
+// Reject anything below these bounds and wait for the next fit cycle.
+const MIN_FIT_COLS = 20
+const MIN_FIT_ROWS = 5
+
 let term: Terminal | null = null
 let fitAddon: FitAddon | null = null
 let dataUnsub: (() => void) | null = null
@@ -46,17 +54,27 @@ let panelOpenWatcherStop: (() => void) | null = null
 let contextMenuHandler: ((e: MouseEvent) => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
 let resizeThrottleTimer: ReturnType<typeof setTimeout> | null = null
+let lastSentCols = 0
+let lastSentRows = 0
 
 function fit(): void {
-  if (fitAddon && term) {
-    try {
-      fitAddon.fit()
-      const { cols, rows } = term
-      window.api.terminalResize({ id: props.tabId, cols, rows })
-    } catch {
-      // fit can throw if container has zero size
-    }
+  if (!fitAddon || !term || !containerRef.value) return
+  // Bail if the container hasn't laid out yet — fit() against a zero-size
+  // element produces garbage dimensions that get committed to the PTY.
+  const rect = containerRef.value.getBoundingClientRect()
+  if (rect.width <= 0 || rect.height <= 0) return
+  try {
+    fitAddon.fit()
+  } catch {
+    // fit can throw if container has zero size
+    return
   }
+  const { cols, rows } = term
+  if (cols < MIN_FIT_COLS || rows < MIN_FIT_ROWS) return
+  if (cols === lastSentCols && rows === lastSentRows) return
+  lastSentCols = cols
+  lastSentRows = rows
+  window.api.terminalResize({ id: props.tabId, cols, rows })
 }
 
 function throttledFit(): void {
@@ -67,16 +85,44 @@ function throttledFit(): void {
   }, 100)
 }
 
+// Retry fit until the container has a real size. New tabs and panel-open
+// transitions can mount the component before flexbox has assigned dimensions;
+// a single rAF isn't always enough. Caps at ~30 frames (~500ms) to avoid
+// unbounded retries on permanently-hidden tabs.
+function fitWhenReady(attempts = 0): void {
+  if (!term || !containerRef.value) return
+  const rect = containerRef.value.getBoundingClientRect()
+  if (rect.width > 0 && rect.height > 0) {
+    fit()
+    return
+  }
+  if (attempts > 30) return
+  requestAnimationFrame(() => fitWhenReady(attempts + 1))
+}
+
 onMounted(() => {
   const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
   if (!tab || !containerRef.value) return
 
+  // windowsPty enables xterm's ConPTY-aware reflow heuristics. Without it,
+  // ConPTY's CUP-based redraws are misinterpreted as raw cursor moves, which
+  // produces the "input shifted left / overlapping prompt prefix" class of
+  // bug under PowerShell + PSReadLine. Build number is sourced from the
+  // preload at module init.
+  const isWindows = window.api.platform === 'win32'
   term = new Terminal({
     cursorBlink: settingsStore.get('terminal.cursorBlink'),
     cursorStyle: settingsStore.get('terminal.cursorStyle'),
     fontSize: settingsStore.get('terminal.fontSize'),
     fontFamily: settingsStore.get('terminal.fontFamily'),
     scrollback: settingsStore.get('terminal.scrollback'),
+    allowProposedApi: true,
+    ...(isWindows && {
+      windowsPty: {
+        backend: 'conpty' as const,
+        buildNumber: window.api.windowsBuild
+      }
+    }),
     theme: buildXtermTheme(
       settingsStore.get('appearance.terminalAnsiPalette'),
       settingsStore.get('appearance.neutralColor'),
@@ -90,8 +136,8 @@ onMounted(() => {
   term.loadAddon(fitAddon)
 
   term.open(containerRef.value)
-  registerTerminal(props.tabId, term)
-  fit()
+  registerTerminal(props.tabId, term, () => fitWhenReady())
+  fitWhenReady()
 
   // Watch terminal settings and apply to xterm at runtime. Also re-registers
   // the custom key handler so shiftEnterNewline changes take effect immediately.
@@ -159,7 +205,7 @@ onMounted(() => {
     () => terminalStore.activeTabId,
     (newId) => {
       if (newId === props.tabId) {
-        nextTick(() => fit())
+        nextTick(() => fitWhenReady())
       }
     }
   )
@@ -169,7 +215,7 @@ onMounted(() => {
     () => appStore.isTerminalPanelOpen,
     (isOpen) => {
       if (isOpen && terminalStore.activeTabId === props.tabId) {
-        nextTick(() => fit())
+        nextTick(() => fitWhenReady())
       }
     }
   )
@@ -189,10 +235,6 @@ onMounted(() => {
 
   resizeObserver = new ResizeObserver(() => throttledFit())
   resizeObserver.observe(containerRef.value)
-
-  // Delayed second fit — ensures container has settled after initial layout paint.
-  // Fixes new terminals opening at partial height.
-  requestAnimationFrame(() => fit())
 })
 
 onUnmounted(() => {

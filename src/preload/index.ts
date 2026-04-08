@@ -1,5 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
+import os from 'os'
+
+// Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
+// `windowsPty` option to enable the right ConPTY reflow heuristics.
+const windowsBuild =
+  process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
 
 // Custom APIs for renderer
 //
@@ -7,6 +13,10 @@ import { electronAPI } from '@electron-toolkit/preload'
 // containing functions — they get stripped during serialization. All methods
 // must be top-level properties on the exposed object.
 const api = {
+  // Platform info — synchronously available in the renderer at module init
+  platform: process.platform as NodeJS.Platform,
+  windowsBuild,
+
   openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
   setWindowTitle: (title: string) => ipcRenderer.invoke('window:setTitle', title) as Promise<void>,
   readDirectory: (dirPath: string) =>
@@ -322,7 +332,29 @@ const api = {
     ipcRenderer.invoke('ollama:listModels') as Promise<
       | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
       | { ok: false; error: { type: string; message: string } }
-    >
+    >,
+
+  // Builder Mode Spike 1 — throwaway. Drive from renderer DevTools console:
+  //   await window.api.spikeBuilderMount('https://example.com')
+  //   await window.api.spikeBuilderScreenshot()  // returns { ok, savedPath, notes }
+  //   await window.api.spikeBuilderUnmount()
+  spikeBuilderMount: (url: string) =>
+    ipcRenderer.invoke('spike:builderMount', url) as Promise<{
+      ok: boolean
+      notes: Array<{ step: string; ok: boolean; detail?: string }>
+    }>,
+  spikeBuilderScreenshot: () =>
+    ipcRenderer.invoke('spike:builderScreenshot') as Promise<{
+      ok: boolean
+      savedPath?: string
+      base64Length?: number
+      notes: Array<{ step: string; ok: boolean; detail?: string }>
+    }>,
+  spikeBuilderUnmount: () =>
+    ipcRenderer.invoke('spike:builderUnmount') as Promise<{
+      ok: boolean
+      notes: Array<{ step: string; ok: boolean; detail?: string }>
+    }>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
