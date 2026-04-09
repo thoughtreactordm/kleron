@@ -335,13 +335,59 @@ const api = {
     >,
 
   // Builder Mode (Phase X — WS-A) — preview session lifecycle.
-  // Only `detectSupport` is wired today; the rest of `builder:preview:*`
-  // lands with the mount/CDP/sleep cards.
+  // detectSupport, create/start/stop/list, mount surface (setBounds/setVisible),
+  // and the raw CDP escape hatch are wired here. Sleep/wake + HMR push land
+  // with their owning cards.
   builderPreviewDetectSupport: (projectRoot: string) =>
     ipcRenderer.invoke(
       'builder:preview:detectSupport',
       projectRoot
     ) as Promise<import('@shared/builder/preview').ProjectSupport>,
+  builderPreviewCreate: (opts: import('@shared/builder/preview').CreatePreviewSessionOptions) =>
+    ipcRenderer.invoke('builder:preview:create', opts) as Promise<
+      import('@shared/builder/preview').PreviewSession
+    >,
+  builderPreviewStart: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:start', sessionId) as Promise<
+      import('@shared/builder/preview').PreviewSession
+    >,
+  builderPreviewStop: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:stop', sessionId) as Promise<void>,
+  builderPreviewList: () =>
+    ipcRenderer.invoke('builder:preview:list') as Promise<
+      Array<import('@shared/builder/preview').PreviewSession>
+    >,
+  builderPreviewSetBounds: (
+    sessionId: string,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => ipcRenderer.send('builder:preview:setBounds', { sessionId, bounds }),
+  builderPreviewSetVisible: (sessionId: string, visible: boolean) =>
+    ipcRenderer.send('builder:preview:setVisible', { sessionId, visible }),
+  builderPreviewSendCommand: <T = unknown>(
+    sessionId: string,
+    method: string,
+    params?: object
+  ) =>
+    ipcRenderer.invoke('builder:preview:sendCommand', {
+      sessionId,
+      method,
+      params
+    }) as Promise<T>,
+  /**
+   * Subscribe to lifecycle events pushed from the manager. Discriminate on
+   * `payload.type` — see PreviewSessionEvents in @shared/builder/preview for
+   * the per-event payload shape.
+   */
+  onBuilderPreviewEvent: (
+    callback: (event: { type: string; payload: unknown }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, event: { type: string; payload: unknown }): void =>
+      callback(event)
+    ipcRenderer.on('builder:preview:event', handler)
+    return () => {
+      ipcRenderer.removeListener('builder:preview:event', handler)
+    }
+  },
 
   // Builder Mode Spike 1 — throwaway. Drive from renderer DevTools console:
   //   await window.api.spikeBuilderMount('https://example.com')

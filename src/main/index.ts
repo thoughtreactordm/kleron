@@ -10,6 +10,7 @@ import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
+import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
@@ -276,7 +277,7 @@ app.whenReady().then(() => {
   registerSettingsHandlers(() => mainWindow)
   registerOllamaHandlers()
   registerSlashCommandHandlers()
-  registerBuilderPreviewHandlers()
+  registerBuilderPreviewHandlers(() => mainWindow)
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
@@ -718,6 +719,9 @@ app.whenReady().then(() => {
   // Wire stream parser to the main window for IPC pushes
   if (mainWindow) {
     streamParserService.setWindow(mainWindow)
+    // Inject the parent window into PreviewSessionManager — embedded
+    // WebContentsViews mount into this window's contentView tree.
+    getPreviewSessionManager().attachWindow(mainWindow)
   }
 
   if (process.platform !== 'darwin') {

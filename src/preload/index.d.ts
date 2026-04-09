@@ -181,6 +181,29 @@ declare global {
       builderPreviewDetectSupport: (
         projectRoot: string
       ) => Promise<import('../shared/builder/preview').ProjectSupport>
+      builderPreviewCreate: (
+        opts: import('../shared/builder/preview').CreatePreviewSessionOptions
+      ) => Promise<import('../shared/builder/preview').PreviewSession>
+      builderPreviewStart: (
+        sessionId: string
+      ) => Promise<import('../shared/builder/preview').PreviewSession>
+      builderPreviewStop: (sessionId: string) => Promise<void>
+      builderPreviewList: () => Promise<
+        Array<import('../shared/builder/preview').PreviewSession>
+      >
+      builderPreviewSetBounds: (
+        sessionId: string,
+        bounds: { x: number; y: number; width: number; height: number }
+      ) => void
+      builderPreviewSetVisible: (sessionId: string, visible: boolean) => void
+      builderPreviewSendCommand: <T = unknown>(
+        sessionId: string,
+        method: string,
+        params?: object
+      ) => Promise<T>
+      onBuilderPreviewEvent: (
+        callback: (event: { type: string; payload: unknown }) => void
+      ) => () => void
       // Builder Mode Spike 1 — throwaway, see src/main/spike/builderSpike.ts
       spikeBuilderMount: (url: string) => Promise<{
         ok: boolean
