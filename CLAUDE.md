@@ -57,13 +57,24 @@ src/
 - **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements *(complete)*
 - **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, runtime Nuxt UI theming; WS-A (settings infrastructure) and WS-B (appearance/theme system) complete; WS-C–F (settings panels, shortcuts, JSON editing) deferred
 - **Phase 2.9**: QoL Polish Pass #2 — Command palette, Ollama integration, terminal splits, terminal UX polish, Insights Mode *(active)*
+- **Phase X**: Builder Mode — per-worktree dev-server preview sessions, CDP-attached `WebContentsView`, element picker, live edit, insights, Playwright verification, CHAT handoff *(active, runs in parallel with 2.9)*
 - **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
+
+> **Alphabetical phases** (Phase X, Y, …) are parallel tracks that run alongside numbered phases. They don't displace the active numbered phase — both are worked on concurrently.
 
 ## Active Task Context
 
-- **Phase**: Phase 2.9 — QoL Polish Pass #2
+Two phases are active in parallel:
+
+**Phase 2.9 — QoL Polish Pass #2**
 - **Orchestration doc**: https://www.notion.so/327735a359b2819aa375ffc45b2e770d
 - **Kanban**: https://www.notion.so/2a7f15705c414d2a8b04219f9b83c7e2
+
+**Phase X — Builder Mode**
+- **Orchestration doc**: https://www.notion.so/33c735a359b2814cb701d64e6e3abdc6
+- **Kanban**: https://www.notion.so/e044fbed0c294ef09f00080342e6f1db
+- **Branch convention**: `phasex/<workstream>-<short-slug>` (e.g. `phasex/wsa-preview-pty-url-detection`, `phasex/wsc-element-picker`)
+- **Main-process root**: `src/main/builder/` (not `src/main/services/`) — resolved OQ#1 in WS-A spec
 
 ### Phase 3 Structure
 
