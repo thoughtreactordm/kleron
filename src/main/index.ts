@@ -12,6 +12,7 @@ import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
+import { ptyRegistry } from './services/ptyRegistry'
 import { initGit, clearGit } from './git/gitService'
 import { execFileSync } from 'child_process'
 import pty, { type IPty } from 'node-pty'
@@ -64,10 +65,9 @@ function setupGitWatchers(projectPath: string): void {
   }
 }
 
-// ---------------------------------------------------------------------------
-// PTY Registry — keyed by UUID supplied from the renderer
-// ---------------------------------------------------------------------------
-const ptyRegistry = new Map<string, IPty>()
+// PTY registry now lives in src/main/services/ptyRegistry.ts so other
+// main-process services (e.g. PreviewSessionManager) can register their own
+// PTYs in the same map and inherit the global cleanup loops.
 
 /**
  * Resolve the default shell for the current platform.
