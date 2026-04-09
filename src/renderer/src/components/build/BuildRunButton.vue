@@ -1,14 +1,11 @@
 <template>
   <!--
-    The Run / Stop / Restart control for the BUILD view. Until the
-    PreviewSessionManager.create + start IPC channels are exposed (next WS-A
-    card), Run is a no-op that surfaces a toast. The button still renders so
-    the BUILD shell is feature-complete per the card AC.
-
-    Disabled rationale per WS-A OQ#2 (resolved 2026-04-09): Run is NEVER
-    blocked by mode. Run is only disabled when there's no devCommand to spawn
-    AND `builder.allowManualUrlEntry` is false (manual URL entry isn't wired
-    in this card, so for now we disable when devCommand is null).
+    The Run / Stop control for the BUILD view. Calls into
+    PreviewSessionManager via the builder:preview:create + start IPC channels.
+    Disabled when no devCommand could be detected — the manual URL entry path
+    is reserved for a follow-up card. Run is NEVER blocked by mode (resolved
+    OQ#2): full / beta / preview-only all light up Run as long as a dev
+    command exists.
   -->
   <UButton
     :label="label"
@@ -22,37 +19,85 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { useAppStore } from '@renderer/stores/app'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 
+const appStore = useAppStore()
 const previewStore = usePreviewSessionsStore()
 const toast = useToast()
 
 const support = computed(() => previewStore.currentProjectSupport)
-const loading = computed(() => previewStore.isDetecting)
+const isStarting = ref(false)
+
+/** Session for the currently-open project, if one exists. */
+const activeSession = computed(() => {
+  const projectPath = appStore.currentProject?.path
+  if (!projectPath) return null
+  return previewStore.sessions.find((s) => s.projectRoot === projectPath) ?? null
+})
+
+const isRunning = computed(() => {
+  const status = activeSession.value?.status
+  return status === 'starting' || status === 'ready'
+})
+
+const loading = computed(() => previewStore.isDetecting || isStarting.value)
 
 const disabled = computed(() => {
   if (loading.value) return true
+  if (!appStore.currentProject) return true
+  if (isRunning.value) return false // Stop is always allowed when running
   if (!support.value) return true
-  // No dev command means we have nothing to spawn from the shell card.
-  // The mount card will add manual URL entry as the alternative path.
   return support.value.devCommand === null
 })
 
-const label = computed(() => 'Run')
-const icon = computed(() => 'i-lucide-play')
-const color = computed<'primary' | 'neutral'>(() =>
-  support.value?.mode === 'full' ? 'primary' : 'neutral'
-)
+const label = computed(() => (isRunning.value ? 'Stop' : 'Run'))
+const icon = computed(() => (isRunning.value ? 'i-lucide-square' : 'i-lucide-play'))
+const color = computed<'primary' | 'neutral'>(() => {
+  if (isRunning.value) return 'neutral'
+  return support.value?.mode === 'full' ? 'primary' : 'neutral'
+})
 
-function onClick(): void {
-  // Stub — full lifecycle wiring lands with the mount/CDP card.
-  toast.add({
-    title: 'Preview lifecycle not yet wired',
-    description:
-      'The next WS-A card (mount WebContentsView + wire CDP) will hook this button up to PreviewSessionManager.start().',
-    icon: 'i-lucide-construction',
-    color: 'warning'
-  })
+async function onClick(): Promise<void> {
+  const projectPath = appStore.currentProject?.path
+  if (!projectPath) return
+
+  if (isRunning.value && activeSession.value) {
+    try {
+      await previewStore.stop(activeSession.value.id)
+    } catch (err) {
+      toast.add({
+        title: 'Failed to stop preview',
+        description: (err as Error).message,
+        icon: 'i-lucide-x-circle',
+        color: 'error'
+      })
+    }
+    return
+  }
+
+  if (!support.value?.devCommand) return
+  isStarting.value = true
+  try {
+    await previewStore.createAndStart({
+      // No worktree manager wiring in this card — use projectPath as the
+      // worktree key so single-project flows work end-to-end. The worktree
+      // integration card will replace this with a real worktreeId lookup.
+      worktreeId: projectPath,
+      projectRoot: projectPath,
+      devCommand: support.value.devCommand,
+      projectSupport: support.value
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Failed to start preview',
+      description: (err as Error).message,
+      icon: 'i-lucide-x-circle',
+      color: 'error'
+    })
+  } finally {
+    isStarting.value = false
+  }
 }
 </script>

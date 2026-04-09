@@ -88,6 +88,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useCodeStore } from '@renderer/stores/code'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
+import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useReviewBridge } from '@renderer/composables/useReviewBridge'
 import {
@@ -113,6 +114,7 @@ const gitStore = useGitStore()
 const codeStore = useCodeStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
+const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
 const router = useRouter()
 const route = useRoute()
@@ -325,6 +327,8 @@ onMounted(async () => {
   store.timelinePanelWidth = settingsStore.get('timeline.panelWidth') as number
   initSettingsListener()
   useThemeSync()
+  // Subscribe to Builder Mode preview lifecycle events from main. Idempotent.
+  previewSessionsStore.subscribeEvents()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/'))

@@ -45,12 +45,14 @@
       <BuildUnsupportedState v-if="isPreviewOnly" />
       <BuildEmptyState v-else-if="!hasActiveSession" />
       <!--
-        When the mount card lands, replace this placeholder with the
-        WebContentsView mount target. For now we just show a hint so the
-        canvas region is visibly distinct from the empty / unsupported states.
+        When a session is active, the WebContentsView in main mounts as a
+        native overlay positioned over this slot via builder:preview:setBounds.
+        The fallback text below is hidden by the overlay once the embed paints
+        and exists only for the brief 'starting' window between create() and
+        the first URL detection.
       -->
       <div v-else class="flex flex-1 items-center justify-center text-xs text-muted">
-        Preview canvas — WebContentsView mounts here once the next WS-A card lands.
+        Starting preview…
       </div>
     </BuildCanvasRegion>
   </div>
