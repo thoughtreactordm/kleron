@@ -42,6 +42,9 @@ const isRunning = computed(() => {
   return status === 'starting' || status === 'ready'
 })
 
+/** True when the existing session is in the crashed state — Run becomes Restart. */
+const isCrashed = computed(() => activeSession.value?.status === 'crashed')
+
 const loading = computed(() => previewStore.isDetecting || isStarting.value)
 
 const disabled = computed(() => {
@@ -52,10 +55,19 @@ const disabled = computed(() => {
   return support.value.devCommand === null
 })
 
-const label = computed(() => (isRunning.value ? 'Stop' : 'Run'))
-const icon = computed(() => (isRunning.value ? 'i-lucide-square' : 'i-lucide-play'))
+const label = computed(() => {
+  if (isRunning.value) return 'Stop'
+  if (isCrashed.value) return 'Restart'
+  return 'Run'
+})
+const icon = computed(() => {
+  if (isRunning.value) return 'i-lucide-square'
+  if (isCrashed.value) return 'i-lucide-refresh-cw'
+  return 'i-lucide-play'
+})
 const color = computed<'primary' | 'neutral'>(() => {
   if (isRunning.value) return 'neutral'
+  if (isCrashed.value) return 'primary'
   return support.value?.mode === 'full' ? 'primary' : 'neutral'
 })
 
@@ -73,6 +85,26 @@ async function onClick(): Promise<void> {
         icon: 'i-lucide-x-circle',
         color: 'error'
       })
+    }
+    return
+  }
+
+  // Crashed session: restart in place rather than spawning a duplicate. This
+  // preserves the session id so the BUILD tab strip and any downstream UI
+  // keyed on it stay put through the crash → recovery cycle.
+  if (isCrashed.value && activeSession.value) {
+    isStarting.value = true
+    try {
+      await previewStore.restart(activeSession.value.id)
+    } catch (err) {
+      toast.add({
+        title: 'Failed to restart preview',
+        description: (err as Error).message,
+        icon: 'i-lucide-x-circle',
+        color: 'error'
+      })
+    } finally {
+      isStarting.value = false
     }
     return
   }

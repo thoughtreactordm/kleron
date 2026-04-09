@@ -42,7 +42,20 @@
     </div>
 
     <BuildCanvasRegion>
-      <BuildUnsupportedState v-if="isPreviewOnly" />
+      <!--
+        Crashed state takes precedence over every other fallback: once the dev
+        server has died, the embedded WebContentsView has been disposed and
+        the slot is the only thing rendering in the canvas. BuildCrashedState
+        shows the last-known-good screenshot, log tail, and a Restart button.
+      -->
+      <BuildCrashedState v-if="crashedSession" :session="crashedSession" />
+      <!--
+        Missing-source-map graceful degradation (charter §5.4): preview-only
+        projects still get to Run, so once a session exists the canvas behaves
+        normally and the WebContentsView paints over this slot. Only show the
+        blocking explanation when there is no active session to render.
+      -->
+      <BuildUnsupportedState v-else-if="isPreviewOnly && !hasActiveSession" />
       <BuildEmptyState v-else-if="!hasActiveSession" />
       <!--
         When a session is active, the WebContentsView in main mounts as a
@@ -65,6 +78,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import BuildTabStrip from '@renderer/components/build/BuildTabStrip.vue'
 import BuildEmptyState from '@renderer/components/build/BuildEmptyState.vue'
 import BuildUnsupportedState from '@renderer/components/build/BuildUnsupportedState.vue'
+import BuildCrashedState from '@renderer/components/build/BuildCrashedState.vue'
 import BuildCanvasRegion from '@renderer/components/build/BuildCanvasRegion.vue'
 import BuildRunButton from '@renderer/components/build/BuildRunButton.vue'
 
@@ -84,6 +98,23 @@ const hasActiveSession = computed(() => {
   // Until the mount card lands, sessions is always empty. Keyed by worktreeId
   // here so the lookup remains correct once sessions start populating.
   return previewStore.sessions.some((s) => s.projectRoot === projectPath)
+})
+
+/**
+ * The crashed session for the active project, if any. Surfacing this as its
+ * own ref lets the template pick the crashed-state renderer before any of
+ * the other fallbacks (empty / preview-only) get a chance to match, and also
+ * gives BuildCrashedState the session object it needs to render screenshot
+ * + log tail.
+ */
+const crashedSession = computed(() => {
+  const projectPath = appStore.currentProject?.path
+  if (!projectPath) return null
+  return (
+    previewStore.sessions.find(
+      (s) => s.projectRoot === projectPath && s.status === 'crashed'
+    ) ?? null
+  )
 })
 
 const frameworkLabel = computed(() => {
