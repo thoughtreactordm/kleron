@@ -188,6 +188,9 @@ declare global {
         sessionId: string
       ) => Promise<import('../shared/builder/preview').PreviewSession>
       builderPreviewStop: (sessionId: string) => Promise<void>
+      builderPreviewRestart: (
+        sessionId: string
+      ) => Promise<import('../shared/builder/preview').PreviewSession>
       builderPreviewList: () => Promise<
         Array<import('../shared/builder/preview').PreviewSession>
       >

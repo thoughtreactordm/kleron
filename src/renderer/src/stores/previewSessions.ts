@@ -129,6 +129,17 @@ export const usePreviewSessionsStore = defineStore('previewSessions', {
       await window.api.builderPreviewStop(sessionId)
     },
     /**
+     * Restart an existing session in place — preserves the session id so the
+     * BUILD tab strip and any UI keyed on the id stay put. Used by the
+     * crashed-state Restart button to recover from a dev-server crash without
+     * tearing down and re-creating the session record.
+     */
+    async restart(sessionId: string): Promise<void> {
+      this.lastFailure = null
+      const session = await window.api.builderPreviewRestart(sessionId)
+      this.upsertSession(session)
+    },
+    /**
      * Run support detection for a project root and cache the result. Idempotent
      * — subsequent calls overwrite the cache. Safe to call when projectRoot is
      * empty (clears the cache).

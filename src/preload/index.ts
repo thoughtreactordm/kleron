@@ -353,6 +353,10 @@ const api = {
     >,
   builderPreviewStop: (sessionId: string) =>
     ipcRenderer.invoke('builder:preview:stop', sessionId) as Promise<void>,
+  builderPreviewRestart: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:restart', sessionId) as Promise<
+      import('@shared/builder/preview').PreviewSession
+    >,
   builderPreviewList: () =>
     ipcRenderer.invoke('builder:preview:list') as Promise<
       Array<import('@shared/builder/preview').PreviewSession>
