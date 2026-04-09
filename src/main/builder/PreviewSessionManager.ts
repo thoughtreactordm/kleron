@@ -37,6 +37,7 @@ import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
 import { execFileSync } from 'child_process'
 import pty from 'node-pty'
+import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
@@ -79,6 +80,20 @@ interface InternalPreviewSessionRecord {
   session: PreviewSession
   /** Cleanup hook installed in start() — clears the URL detection watchdog and detaches PTY listeners. */
   cleanupRunning: (() => void) | null
+  /**
+   * The WebContentsView hosting the user's dev server. Lazily created the
+   * first time the session reaches `ready` (URL detected). Null until then,
+   * and after the view has been torn down.
+   */
+  view: WebContentsView | null
+  /**
+   * Last bounds requested by the renderer. Cached so that a session created
+   * before the canvas region has measured itself can still mount at the
+   * correct size as soon as bounds arrive.
+   */
+  lastBounds: { x: number; y: number; width: number; height: number } | null
+  /** Last visibility requested by the renderer. Defaults to true. */
+  lastVisible: boolean
 }
 
 /**
@@ -91,6 +106,23 @@ interface InternalPreviewSessionRecord {
  */
 export class PreviewSessionManager extends EventEmitter {
   private records = new Map<string, InternalPreviewSessionRecord>()
+  /**
+   * Parent window the embedded `WebContentsView`s attach into. Injected from
+   * src/main/index.ts after the main `BrowserWindow` is created. Null until
+   * then, in which case mount calls fail loudly so we never silently lose a
+   * preview into the void.
+   */
+  private parentWindow: BrowserWindow | null = null
+
+  /**
+   * Inject the BrowserWindow whose `contentView` will host the preview's
+   * `WebContentsView`. Per WS-A §Architecture, this is passed in (not grabbed
+   * globally) so the manager has no implicit dependency on app singletons.
+   * Called once at startup, before any session is started.
+   */
+  attachWindow(window: BrowserWindow): void {
+    this.parentWindow = window
+  }
 
   // ---------------------------------------------------------------------------
   // Detection — owned by "Implement supported-project detection" card
@@ -129,7 +161,13 @@ export class PreviewSessionManager extends EventEmitter {
       lastActiveAt: now,
       createdAt: now
     }
-    this.records.set(session.id, { session, cleanupRunning: null })
+    this.records.set(session.id, {
+      session,
+      cleanupRunning: null,
+      view: null,
+      lastBounds: null,
+      lastVisible: true
+    })
     this.emitChanged(session)
     return session
   }
@@ -205,10 +243,29 @@ export class PreviewSessionManager extends EventEmitter {
       onUrl: (url) => {
         if (session.status !== 'starting') return
         session.url = url
-        session.status = 'ready'
         session.lastActiveAt = Date.now()
         this.emit('session:url-detected', { session, url })
-        this.emitChanged(session)
+        // Mount the WebContentsView and attach the CDP debugger before
+        // flipping the session into `ready`. mountSessionView is async; if it
+        // throws (no parent window, loadURL failure, debugger.attach failure)
+        // the session is failed instead of being marked ready, so downstream
+        // consumers never see a `ready` session whose view doesn't exist.
+        this.mountSessionView(record, url).then(
+          () => {
+            if (session.status === 'starting') {
+              session.status = 'ready'
+              session.lastActiveAt = Date.now()
+              this.emitChanged(session)
+            }
+          },
+          (err: Error) => {
+            this.failSession(record, {
+              reason: 'mount-error',
+              message: `Failed to mount preview view: ${err.message}`,
+              ptyTail: detector.getLogTail()
+            })
+          }
+        )
       }
     })
 
@@ -294,6 +351,13 @@ export class PreviewSessionManager extends EventEmitter {
       record.cleanupRunning = null
     }
 
+    // Tear the embedded view down BEFORE killing the dev-server PTY. The
+    // ordering inside disposeView (detach debugger → removeChildView → close)
+    // is the load-bearing invariant from WS-A §Lifecycle invariants — the
+    // next card hardens it with idempotency, force-detach timeout, and
+    // close/before-quit hook wiring.
+    this.disposeView(record)
+
     if (session.devServerPtyId) {
       const term = ptyRegistry.get(session.devServerPtyId)
       if (term) {
@@ -369,42 +433,226 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   // ---------------------------------------------------------------------------
-  // CDP escape hatch — owned by "Mount WebContentsView + wire CDP" card
+  // CDP escape hatch
   // ---------------------------------------------------------------------------
 
-  sendCommand<T = unknown>(sessionId: string, method: string, params?: object): Promise<T> {
-    void sessionId
-    void method
-    void params
-    notImplemented(
-      'sendCommand',
-      'Mount WebContentsView + wire CDP debugger attach with lifecycle invariants'
-    )
+  /**
+   * Raw passthrough to `webContents.debugger.sendCommand`. WS-C will build
+   * typed wrappers (`builder:inspect:*`) on top; WS-A only owns the primitive.
+   *
+   * Throws if the session has no view, the view has been destroyed, or the
+   * debugger isn't attached. The renderer is expected to wait for
+   * `session:changed` → status === 'ready' before calling this.
+   */
+  async sendCommand<T = unknown>(
+    sessionId: string,
+    method: string,
+    params?: object
+  ): Promise<T> {
+    const record = this.records.get(sessionId)
+    if (!record) {
+      throw new Error(`[PreviewSessionManager.sendCommand] no session id="${sessionId}"`)
+    }
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) {
+      throw new Error(
+        `[PreviewSessionManager.sendCommand] session id="${sessionId}" has no live view`
+      )
+    }
+    if (!view.webContents.debugger.isAttached()) {
+      throw new Error(
+        `[PreviewSessionManager.sendCommand] session id="${sessionId}" debugger is not attached`
+      )
+    }
+    return view.webContents.debugger.sendCommand(method, params) as Promise<T>
   }
 
   // ---------------------------------------------------------------------------
-  // Mount surface — owned by "Mount WebContentsView + wire CDP" card
+  // Mount surface — bounds + visibility for the embedded view
   // ---------------------------------------------------------------------------
 
+  /**
+   * Reposition / resize the embedded view. Called from the renderer's
+   * BuildCanvasRegion any time its layout changes (resize, sidebar toggle,
+   * tab switch, terminal panel drag, etc.).
+   *
+   * Bounds are cached on the record so that a session whose URL has not yet
+   * been detected can still receive bounds-update calls; the cached value is
+   * applied at mount time.
+   */
   setBounds(
     sessionId: string,
     bounds: { x: number; y: number; width: number; height: number }
   ): void {
-    void sessionId
-    void bounds
-    notImplemented(
-      'setBounds',
-      'Mount WebContentsView + wire CDP debugger attach with lifecycle invariants'
-    )
+    const record = this.records.get(sessionId)
+    if (!record) return
+    record.lastBounds = { ...bounds }
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) return
+    try {
+      // Round to integer pixels — Electron's setBounds requires integers.
+      view.setBounds({
+        x: Math.round(bounds.x),
+        y: Math.round(bounds.y),
+        width: Math.round(bounds.width),
+        height: Math.round(bounds.height)
+      })
+    } catch {
+      // setBounds throws if the view has been removed mid-call. Safe to swallow —
+      // the next setBounds (or session teardown) will reconcile state.
+    }
   }
 
+  /**
+   * Show / hide the embedded view without unmounting it. Used when switching
+   * top tabs (CHAT/CODE) so the user's preview disappears without losing the
+   * dev-server PTY or the CDP attach.
+   */
   setVisible(sessionId: string, visible: boolean): void {
-    void sessionId
-    void visible
-    notImplemented(
-      'setVisible',
-      'Mount WebContentsView + wire CDP debugger attach with lifecycle invariants'
-    )
+    const record = this.records.get(sessionId)
+    if (!record) return
+    record.lastVisible = visible
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) return
+    try {
+      view.setVisible(visible)
+    } catch {
+      // Same rationale as setBounds — never throw past the IPC boundary.
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internal: WebContentsView creation + CDP attach
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Create a `WebContentsView`, mount it into the parent window's contentView
+   * tree, load the dev-server URL, and attach the Chrome DevTools Protocol
+   * debugger at version 1.3. Called from the URL-detected callback in
+   * start(); never called directly from the IPC layer.
+   *
+   * Security boundary (charter §5.3, WS-A §Risks): the preview hosts the
+   * user's untrusted dev server. `sandbox: true`, `contextIsolation: true`,
+   * and **no preload** so the page cannot reach into AllUrBase's preload
+   * bridge. CDP commands originate from main, never from the preview's
+   * page context.
+   *
+   * The detach / removeChildView / close ordering for teardown lives in the
+   * "Wire cleanup ordering with lifecycle invariants" card. This method only
+   * owns the construction half; stop() handles the basic teardown.
+   */
+  private async mountSessionView(
+    record: InternalPreviewSessionRecord,
+    url: string
+  ): Promise<void> {
+    if (!this.parentWindow || this.parentWindow.isDestroyed()) {
+      throw new Error('parent BrowserWindow is not attached or has been destroyed')
+    }
+    if (record.view) {
+      // Defensive: a previous mount somehow survived. Tear it down before
+      // creating a new one so we never leak a debugger session.
+      this.disposeView(record)
+    }
+
+    const view = new WebContentsView({
+      webPreferences: {
+        // The preview is the user's untrusted dev server. Sandbox + isolation on.
+        // No preload — see security note above.
+        sandbox: true,
+        contextIsolation: true
+      }
+    })
+    record.view = view
+
+    try {
+      this.parentWindow.contentView.addChildView(view)
+    } catch (err) {
+      // If addChildView fails the view is orphaned. Drop the reference so
+      // failSession doesn't try to detach a debugger that was never attached.
+      record.view = null
+      throw new Error(`addChildView failed: ${(err as Error).message}`)
+    }
+
+    // Apply bounds + visibility from whatever the renderer has already told us.
+    // Falls back to a 0x0 hidden view so the embed never flashes onto the chrome
+    // before the canvas region has measured itself.
+    const initialBounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
+    try {
+      view.setBounds({
+        x: Math.round(initialBounds.x),
+        y: Math.round(initialBounds.y),
+        width: Math.round(initialBounds.width),
+        height: Math.round(initialBounds.height)
+      })
+      view.setVisible(record.lastVisible)
+    } catch {
+      // Non-fatal — bounds may not yet be valid; renderer will push an update.
+    }
+
+    try {
+      await view.webContents.loadURL(url)
+    } catch (err) {
+      throw new Error(`loadURL failed: ${(err as Error).message}`)
+    }
+
+    // Attach the CDP debugger after the page has loaded. Re-check isDestroyed
+    // because loadURL is awaited and the parent window may have been closed
+    // between URL detection and now.
+    if (view.webContents.isDestroyed()) {
+      throw new Error('webContents was destroyed before debugger.attach')
+    }
+    try {
+      if (!view.webContents.debugger.isAttached()) {
+        view.webContents.debugger.attach('1.3')
+      }
+      record.session.debuggerAttached = true
+    } catch (err) {
+      throw new Error(`debugger.attach failed: ${(err as Error).message}`)
+    }
+  }
+
+  /**
+   * Best-effort teardown of a session's `WebContentsView`. Follows the
+   * detach → removeChildView → close ordering from the WS-A lifecycle
+   * invariants — every step is `isDestroyed`-guarded so partial teardown
+   * states never throw past this method.
+   *
+   * The full hardening pass (idempotent stop hooks, force-detach timeout,
+   * window-close + before-quit wiring) lives in the next WS-A card. This
+   * method exists so stop() can do the right basic ordering today without
+   * blocking on that card.
+   */
+  private disposeView(record: InternalPreviewSessionRecord): void {
+    const view = record.view
+    if (!view) return
+    record.view = null
+
+    try {
+      if (!view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
+        view.webContents.debugger.detach()
+      }
+    } catch {
+      // Detach failures are logged by Electron; do not let them halt teardown.
+    }
+
+    try {
+      if (this.parentWindow && !this.parentWindow.isDestroyed()) {
+        this.parentWindow.contentView.removeChildView(view)
+      }
+    } catch {
+      // removeChildView throws if the view was never attached or the parent
+      // is mid-destruction — safe to ignore.
+    }
+
+    try {
+      if (!view.webContents.isDestroyed()) {
+        view.webContents.close()
+      }
+    } catch {
+      // close() throws on already-closed contents.
+    }
+
+    record.session.debuggerAttached = false
   }
 
   // ---------------------------------------------------------------------------

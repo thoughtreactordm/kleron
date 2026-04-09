@@ -105,6 +105,7 @@ export type PreviewFailureReason =
   | 'dev-server-exited' // PTY exited before URL detection
   | 'no-dev-command' // No devCommand resolved for the project
   | 'spawn-error' // pty.spawn threw
+  | 'mount-error' // WebContentsView mount, loadURL, or debugger.attach failed
 
 export interface PreviewFailure {
   reason: PreviewFailureReason
