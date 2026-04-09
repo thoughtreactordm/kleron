@@ -114,7 +114,11 @@ export const usePreviewSessionsStore = defineStore('previewSessions', {
     /** Create + start a new preview session for the given project root. */
     async createAndStart(opts: CreatePreviewSessionOptions): Promise<PreviewSession> {
       this.lastFailure = null
-      const session = await window.api.builderPreviewCreate(opts)
+      // Deep-clone before sending across the contextBridge — Pinia / Vue
+      // reactive proxies do not survive Electron's structured clone, which
+      // surfaces as "An object could not be cloned" at the IPC boundary.
+      const plainOpts = JSON.parse(JSON.stringify(opts)) as CreatePreviewSessionOptions
+      const session = await window.api.builderPreviewCreate(plainOpts)
       this.upsertSession(session)
       const started = await window.api.builderPreviewStart(session.id)
       this.upsertSession(started)
