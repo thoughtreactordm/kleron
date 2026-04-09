@@ -60,7 +60,13 @@
       "Bash(tasklist /FI \"PID eq 11184\")",
       "Bash(tasklist //FI \"PID eq 32492\")",
       "Bash(tasklist //FI \"PID eq 11184\")",
-      "Bash(taskkill:*)"
+      "Bash(taskkill:*)",
+      "Bash(npx playwright:*)",
+      "Bash(npx electron:*)",
+      "Bash(cat eslint.config.*)",
+      "Bash(cat .eslintrc*)",
+      "Bash(awk '/^C:\\\\\\\\.*\\\\.\\(ts|vue\\)$/ {file=$0} /error/ {print file\": \"$0}')",
+      "Bash(awk '/^C:\\\\\\\\.*\\\\.\\(ts|vue\\)$/ {file=$0; next} /error/ && !/warning/ {print file\": \"$0}')"
     ]
   },
   "enableAllProjectMcpServers": true,
