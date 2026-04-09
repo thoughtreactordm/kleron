@@ -68,7 +68,8 @@
       "Bash(awk '/^C:\\\\\\\\.*\\\\.\\(ts|vue\\)$/ {file=$0} /error/ {print file\": \"$0}')",
       "Bash(awk '/^C:\\\\\\\\.*\\\\.\\(ts|vue\\)$/ {file=$0; next} /error/ && !/warning/ {print file\": \"$0}')",
       "Bash(git pull:*)",
-      "Bash(git check-ignore:*)"
+      "Bash(git check-ignore:*)",
+      "Bash(git stash:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
