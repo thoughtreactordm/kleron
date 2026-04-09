@@ -39,6 +39,7 @@ import { execFileSync } from 'child_process'
 import pty from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { createPreviewUrlDetector } from './previewUrlDetector'
+import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import type {
   PreviewSession,
   ProjectSupport,
@@ -96,8 +97,7 @@ export class PreviewSessionManager extends EventEmitter {
   // ---------------------------------------------------------------------------
 
   detectSupport(projectRoot: string): Promise<ProjectSupport> {
-    void projectRoot
-    notImplemented('detectSupport', 'Implement supported-project detection + BUILD view shell')
+    return detectSupportFn(projectRoot)
   }
 
   // ---------------------------------------------------------------------------

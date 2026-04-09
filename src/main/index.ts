@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
+import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
 import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
@@ -275,6 +276,7 @@ app.whenReady().then(() => {
   registerSettingsHandlers(() => mainWindow)
   registerOllamaHandlers()
   registerSlashCommandHandlers()
+  registerBuilderPreviewHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull

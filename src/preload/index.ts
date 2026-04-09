@@ -334,6 +334,15 @@ const api = {
       | { ok: false; error: { type: string; message: string } }
     >,
 
+  // Builder Mode (Phase X — WS-A) — preview session lifecycle.
+  // Only `detectSupport` is wired today; the rest of `builder:preview:*`
+  // lands with the mount/CDP/sleep cards.
+  builderPreviewDetectSupport: (projectRoot: string) =>
+    ipcRenderer.invoke(
+      'builder:preview:detectSupport',
+      projectRoot
+    ) as Promise<import('@shared/builder/preview').ProjectSupport>,
+
   // Builder Mode Spike 1 — throwaway. Drive from renderer DevTools console:
   //   await window.api.spikeBuilderMount('https://example.com')
   //   await window.api.spikeBuilderScreenshot()  // returns { ok, savedPath, notes }

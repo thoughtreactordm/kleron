@@ -177,6 +177,10 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      // Builder Mode (Phase X — WS-A)
+      builderPreviewDetectSupport: (
+        projectRoot: string
+      ) => Promise<import('../shared/builder/preview').ProjectSupport>
       // Builder Mode Spike 1 — throwaway, see src/main/spike/builderSpike.ts
       spikeBuilderMount: (url: string) => Promise<{
         ok: boolean

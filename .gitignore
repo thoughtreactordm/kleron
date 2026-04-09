@@ -1,6 +1,8 @@
 node_modules
 dist
 build
+# Allow the BUILD view component subtree (Phase X — Builder Mode shell)
+!src/renderer/src/components/build/
 out
 out-*
 src/renderer/out
