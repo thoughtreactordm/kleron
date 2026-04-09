@@ -51,6 +51,16 @@ import type {
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
 const URL_DETECTION_TIMEOUT_MS = 30_000
 
+/**
+ * Interval between automatic `Page.captureScreenshot` calls while a session is
+ * in the `ready` state. The most-recent screenshot is retained as
+ * `lastScreenshotDataUri` so that the BUILD crashed state can render the last
+ * known good view of the user's app after the dev server dies. Tuned
+ * conservatively — the CDP screenshot round-trip is ~50ms and we don't need
+ * high fidelity here; this is a retention buffer, not a live feed.
+ */
+const SCREENSHOT_CAPTURE_INTERVAL_MS = 5_000
+
 /** Default permissive support descriptor used when caller doesn't supply one. */
 const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
   mode: 'preview-only',
@@ -94,6 +104,12 @@ interface InternalPreviewSessionRecord {
   lastBounds: { x: number; y: number; width: number; height: number } | null
   /** Last visibility requested by the renderer. Defaults to true. */
   lastVisible: boolean
+  /**
+   * Interval handle for the automatic last-screenshot capture loop, set while
+   * the session is in `ready` state and cleared on any transition out of it.
+   * Null when no capture is active.
+   */
+  screenshotInterval: NodeJS.Timeout | null
 }
 
 /**
@@ -166,7 +182,8 @@ export class PreviewSessionManager extends EventEmitter {
       cleanupRunning: null,
       view: null,
       lastBounds: null,
-      lastVisible: true
+      lastVisible: true,
+      screenshotInterval: null
     })
     this.emitChanged(session)
     return session
@@ -256,6 +273,10 @@ export class PreviewSessionManager extends EventEmitter {
               session.status = 'ready'
               session.lastActiveAt = Date.now()
               this.emitChanged(session)
+              // Kick off the retention screenshot loop so that if the dev
+              // server later dies we have a recent frame to render in the
+              // crashed state. Fires immediately + every interval while ready.
+              this.startScreenshotCapture(record)
             }
           },
           (err: Error) => {
@@ -286,8 +307,19 @@ export class PreviewSessionManager extends EventEmitter {
           ptyTail: detector.getLogTail()
         })
       } else if (session.status === 'ready' || session.status === 'sleeping') {
-        session.status = 'crashed'
+        // Dev server died out from under us. Stop the screenshot loop BEFORE
+        // disposing the view so we don't race a capture against a destroyed
+        // webContents; the last frame written is retained on the session and
+        // rendered by BuildCrashedState in the renderer.
+        this.stopScreenshotCapture(record)
         session.lastErrorLog = detector.getLogTail()
+        // Tear down the WebContentsView + CDP debugger per the lifecycle
+        // invariants — holding a detached-renderer CDP session across a crash
+        // is exactly the "hangs on quit" failure mode WS-A §Lifecycle
+        // invariants warns about. disposeView is idempotent and guarded.
+        this.disposeView(record)
+        session.status = 'crashed'
+        session.lastActiveAt = Date.now()
         this.emit('session:crashed', {
           session,
           reason: `Dev server exited unexpectedly (code ${exitCode})`
@@ -341,6 +373,11 @@ export class PreviewSessionManager extends EventEmitter {
     const { session } = record
 
     if (session.status === 'stopped') return // idempotent
+
+    // Stop the retention screenshot loop before any teardown — capture calls
+    // against a mid-destruction webContents throw and would drop us out of
+    // the rest of cleanup on the way past.
+    this.stopScreenshotCapture(record)
 
     if (record.cleanupRunning) {
       try {
@@ -658,6 +695,68 @@ export class PreviewSessionManager extends EventEmitter {
   // ---------------------------------------------------------------------------
   // Internal helpers
   // ---------------------------------------------------------------------------
+
+  /**
+   * Begin the retention screenshot loop for a session. Captures one frame
+   * immediately (so even a session that crashes within the first interval
+   * still has something to render) and then on a fixed interval for as long
+   * as the session stays `ready`. Idempotent — calling twice is a no-op so
+   * sleep/wake transitions don't stack intervals.
+   *
+   * The capture itself uses `Page.captureScreenshot` as JPEG at quality 60:
+   * this is a last-known-good snapshot for a crashed-state placeholder, not
+   * a live feed, and a small payload keeps the IPC + store footprint sane.
+   */
+  private startScreenshotCapture(record: InternalPreviewSessionRecord): void {
+    if (record.screenshotInterval) return
+    // Fire the first capture immediately and then on interval. Both share the
+    // same helper so any error handling stays in one place.
+    void this.captureRetentionScreenshot(record)
+    record.screenshotInterval = setInterval(() => {
+      void this.captureRetentionScreenshot(record)
+    }, SCREENSHOT_CAPTURE_INTERVAL_MS)
+  }
+
+  /** Clear the screenshot capture interval. Idempotent. */
+  private stopScreenshotCapture(record: InternalPreviewSessionRecord): void {
+    if (record.screenshotInterval) {
+      clearInterval(record.screenshotInterval)
+      record.screenshotInterval = null
+    }
+  }
+
+  /**
+   * One-shot CDP screenshot. Writes the result into `session.lastScreenshotDataUri`
+   * and emits `session:changed` so the renderer mirrors the latest frame. All
+   * failures are swallowed — the capture loop is best-effort and must never
+   * crash the session it's supposed to be safeguarding.
+   */
+  private async captureRetentionScreenshot(
+    record: InternalPreviewSessionRecord
+  ): Promise<void> {
+    const view = record.view
+    const { session } = record
+    if (!view || view.webContents.isDestroyed()) return
+    if (!view.webContents.debugger.isAttached()) return
+    if (session.status !== 'ready') return
+    try {
+      const result = (await view.webContents.debugger.sendCommand('Page.captureScreenshot', {
+        format: 'jpeg',
+        quality: 60
+      })) as { data: string }
+      if (!result?.data) return
+      // Re-check status before committing — the loop may have fired during a
+      // stop() that's mid-teardown, in which case we drop the frame.
+      if (session.status !== 'ready') return
+      session.lastScreenshotDataUri = `data:image/jpeg;base64,${result.data}`
+      this.emitChanged(session)
+    } catch {
+      // Capture can fail for benign reasons (page navigating, debugger
+      // disconnecting mid-call). Keep the previous frame and try again next
+      // tick — if the session truly died, the PTY exit handler will stop the
+      // interval and flip us to `crashed` shortly.
+    }
+  }
 
   private emitChanged(session: PreviewSession): void {
     // Emit a fresh shallow clone so subscribers can't mutate internal state

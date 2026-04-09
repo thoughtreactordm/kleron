@@ -48,6 +48,10 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
     await manager.stop(sessionId)
   })
 
+  ipcMain.handle('builder:preview:restart', async (_event, sessionId: string) => {
+    return manager.restart(sessionId)
+  })
+
   ipcMain.handle('builder:preview:list', () => manager.list())
 
   ipcMain.on(
