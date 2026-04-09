@@ -250,6 +250,11 @@ const modes = computed<NavigationMenuItem[]>(() => [
     icon: 'i-lucide-message-square'
   },
   {
+    label: 'BUILD',
+    to: '/build',
+    icon: 'i-lucide-blocks'
+  },
+  {
     label: 'CODE',
     to: '/code',
     icon: 'i-lucide-code-2'

@@ -9,13 +9,14 @@ const router = createRouter({
     { path: '/version-control', component: () => import('@renderer/views/VersionControl.vue') },
     { path: '/', component: () => import('@renderer/views/Spec.vue') },
     { path: '/chat', component: () => import('@renderer/views/Chat.vue') },
+    { path: '/build', component: () => import('@renderer/views/Build.vue') },
     { path: '/code', component: () => import('@renderer/views/CodeView.vue') },
     { path: '/review', component: () => import('@renderer/views/ReviewView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/welcome' }
   ]
 })
 
-const PROJECT_ROUTES = ['/', '/chat', '/code', '/review', '/version-control']
+const PROJECT_ROUTES = ['/', '/chat', '/build', '/code', '/review', '/version-control']
 
 router.beforeEach((to) => {
   const store = useAppStore()
