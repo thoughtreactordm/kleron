@@ -666,6 +666,10 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record) return
     record.lastBounds = { ...bounds }
     const view = record.view
+    // eslint-disable-next-line no-console
+    console.log(
+      `[PreviewSession ${sessionId}] setBounds: ${JSON.stringify(bounds)}, viewExists=${!!view}`
+    )
     if (!view || view.webContents.isDestroyed()) return
     try {
       // Round to integer pixels — Electron's setBounds requires integers.
@@ -691,6 +695,10 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record) return
     record.lastVisible = visible
     const view = record.view
+    // eslint-disable-next-line no-console
+    console.log(
+      `[PreviewSession ${sessionId}] setVisible: ${visible}, viewExists=${!!view}`
+    )
     if (!view || view.webContents.isDestroyed()) return
     try {
       view.setVisible(visible)
@@ -755,6 +763,11 @@ export class PreviewSessionManager extends EventEmitter {
     // Falls back to a 0x0 hidden view so the embed never flashes onto the chrome
     // before the canvas region has measured itself.
     const initialBounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
+    // eslint-disable-next-line no-console
+    console.log(
+      `[PreviewSession ${record.session.id}] mountSessionView: ` +
+        `bounds=${JSON.stringify(initialBounds)}, visible=${record.lastVisible}`
+    )
     try {
       view.setBounds({
         x: Math.round(initialBounds.x),
