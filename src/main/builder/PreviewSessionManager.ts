@@ -824,6 +824,22 @@ export class PreviewSessionManager extends EventEmitter {
     // Vite HMR may trigger a full page reload (location.reload()) when it
     // can't hot-swap a module. Track these events for diagnostics and to
     // re-attach the CDP debugger if navigation detaches it.
+    // Forward page console output to the main process so we can see Vite
+    // HMR client messages, errors, and WebSocket connection status.
+    view.webContents.on('console-message', (_event, level, message, line, sourceId) => {
+      const prefix = `[PreviewPage ${record.session.id}]`
+      if (level === 2) {
+        // eslint-disable-next-line no-console
+        console.warn(`${prefix} ${message} (${sourceId}:${line})`)
+      } else if (level === 3) {
+        // eslint-disable-next-line no-console
+        console.error(`${prefix} ${message} (${sourceId}:${line})`)
+      } else {
+        // eslint-disable-next-line no-console
+        console.log(`${prefix} ${message}`)
+      }
+    })
+
     view.webContents.on('did-start-loading', () => {
       // eslint-disable-next-line no-console
       console.log(`[PreviewSession ${record.session.id}] did-start-loading`)
