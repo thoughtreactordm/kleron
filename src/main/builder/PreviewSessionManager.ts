@@ -243,7 +243,8 @@ export class PreviewSessionManager extends EventEmitter {
     if (!devCommand || devCommand.trim().length === 0) {
       this.failSession(record, {
         reason: 'no-dev-command',
-        message: 'No dev command resolved for this project. Configure builder.devCommand or rely on supported-project detection (not yet implemented).'
+        message:
+          'No dev command resolved for this project. Configure builder.devCommand or rely on supported-project detection (not yet implemented).'
       })
       return session
     }
@@ -548,11 +549,7 @@ export class PreviewSessionManager extends EventEmitter {
    * debugger isn't attached. The renderer is expected to wait for
    * `session:changed` → status === 'ready' before calling this.
    */
-  async sendCommand<T = unknown>(
-    sessionId: string,
-    method: string,
-    params?: object
-  ): Promise<T> {
+  async sendCommand<T = unknown>(sessionId: string, method: string, params?: object): Promise<T> {
     const record = this.records.get(sessionId)
     if (!record) {
       throw new Error(`[PreviewSessionManager.sendCommand] no session id="${sessionId}"`)
@@ -645,10 +642,7 @@ export class PreviewSessionManager extends EventEmitter {
    * "Wire cleanup ordering with lifecycle invariants" card. This method only
    * owns the construction half; stop() handles the basic teardown.
    */
-  private async mountSessionView(
-    record: InternalPreviewSessionRecord,
-    url: string
-  ): Promise<void> {
+  private async mountSessionView(record: InternalPreviewSessionRecord, url: string): Promise<void> {
     if (!this.parentWindow || this.parentWindow.isDestroyed()) {
       throw new Error('parent BrowserWindow is not attached or has been destroyed')
     }
@@ -835,9 +829,7 @@ export class PreviewSessionManager extends EventEmitter {
    * failures are swallowed — the capture loop is best-effort and must never
    * crash the session it's supposed to be safeguarding.
    */
-  private async captureRetentionScreenshot(
-    record: InternalPreviewSessionRecord
-  ): Promise<void> {
+  private async captureRetentionScreenshot(record: InternalPreviewSessionRecord): Promise<void> {
     const view = record.view
     const { session } = record
     if (!view || view.webContents.isDestroyed()) return

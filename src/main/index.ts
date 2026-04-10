@@ -193,7 +193,9 @@ function createWindow(): void {
     // session's debugger is detached and its WebContentsView is closed.
     // stopAll() is async but all its operations are synchronous in practice,
     // so the cleanup completes inline before the handler returns.
-    getPreviewSessionManager().stopAll().catch(() => {})
+    getPreviewSessionManager()
+      .stopAll()
+      .catch(() => {})
 
     // Unmount any active Builder Mode spike preview. Safe to call alongside
     // stopAll() — the spike manages its own view independently.
@@ -390,7 +392,9 @@ app.whenReady().then(() => {
       // duplication on Windows. Use child_process.spawn for clean stdout.
       if (opts.headless && opts.agentId) {
         const { spawn: cpSpawn } = require('child_process') as typeof import('child_process')
-        console.log(`[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`)
+        console.log(
+          `[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`
+        )
         streamParserService.attach(opts.id, opts.agentId)
 
         const proc = cpSpawn(shell, spawnArgs, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
@@ -398,7 +402,9 @@ app.whenReady().then(() => {
         // Store a minimal interface compatible with ptyRegistry for kill/input
         const pseudoPty = {
           pid: proc.pid,
-          kill: (): void => { proc.kill() },
+          kill: (): void => {
+            proc.kill()
+          },
           write: (): void => {},
           resize: (): void => {},
           onData: (): { dispose: () => void } => ({ dispose: () => {} }),
@@ -445,7 +451,9 @@ app.whenReady().then(() => {
 
       // Attach stream parser for confirm-mode agent terminals (best-effort)
       if (opts.agentId) {
-        console.log(`[terminal:spawn] PTY mode — attaching StreamParser for agentId="${opts.agentId}" tabId="${opts.id}"`)
+        console.log(
+          `[terminal:spawn] PTY mode — attaching StreamParser for agentId="${opts.agentId}" tabId="${opts.id}"`
+        )
         streamParserService.attach(opts.id, opts.agentId)
       }
 
@@ -677,7 +685,8 @@ app.whenReady().then(() => {
   // and the spike module) once V1/V3 production code lands.
   // -----------------------------------------------------------------------
   ipcMain.handle('spike:builderMount', async (_event, url: string) => {
-    if (!mainWindow) return { ok: false, notes: [{ step: 'mainWindow', ok: false, detail: 'no window' }] }
+    if (!mainWindow)
+      return { ok: false, notes: [{ step: 'mainWindow', ok: false, detail: 'no window' }] }
     return mountPreview(mainWindow, url)
   })
   ipcMain.handle('spike:builderScreenshot', async () => {
@@ -764,7 +773,9 @@ app.on('before-quit', () => {
   // Stop all preview sessions. Idempotent — safe to call even if
   // mainWindow.on('close') already ran stopAll(). The force-detach timeout
   // inside stopAll() ensures this never hangs past 500ms per session.
-  getPreviewSessionManager().stopAll().catch(() => {})
+  getPreviewSessionManager()
+    .stopAll()
+    .catch(() => {})
 
   // Safety-net: unmount the Builder Mode spike preview again here in case
   // the window 'close' handler didn't fire (e.g. forced quit, app.quit()).
