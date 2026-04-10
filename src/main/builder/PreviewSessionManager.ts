@@ -666,10 +666,6 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record) return
     record.lastBounds = { ...bounds }
     const view = record.view
-    // eslint-disable-next-line no-console
-    console.log(
-      `[PreviewSession ${sessionId}] setBounds: ${JSON.stringify(bounds)}, viewExists=${!!view}`
-    )
     if (!view || view.webContents.isDestroyed()) return
     try {
       // Round to integer pixels — Electron's setBounds requires integers.
@@ -695,10 +691,6 @@ export class PreviewSessionManager extends EventEmitter {
     if (!record) return
     record.lastVisible = visible
     const view = record.view
-    // eslint-disable-next-line no-console
-    console.log(
-      `[PreviewSession ${sessionId}] setVisible: ${visible}, viewExists=${!!view}`
-    )
     if (!view || view.webContents.isDestroyed()) return
     try {
       view.setVisible(visible)
@@ -763,11 +755,6 @@ export class PreviewSessionManager extends EventEmitter {
     // Falls back to a 0x0 hidden view so the embed never flashes onto the chrome
     // before the canvas region has measured itself.
     const initialBounds = record.lastBounds ?? { x: 0, y: 0, width: 0, height: 0 }
-    // eslint-disable-next-line no-console
-    console.log(
-      `[PreviewSession ${record.session.id}] mountSessionView: ` +
-        `bounds=${JSON.stringify(initialBounds)}, visible=${record.lastVisible}`
-    )
     try {
       view.setBounds({
         x: Math.round(initialBounds.x),
@@ -835,32 +822,9 @@ export class PreviewSessionManager extends EventEmitter {
 
     // --- Page navigation / reload listeners ---
     // Vite HMR may trigger a full page reload (location.reload()) when it
-    // can't hot-swap a module. Track these events for diagnostics and to
-    // re-attach the CDP debugger if navigation detaches it.
-    // Forward page console output to the main process so we can see Vite
-    // HMR client messages, errors, and WebSocket connection status.
-    view.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-      const prefix = `[PreviewPage ${record.session.id}]`
-      if (level === 2) {
-        // eslint-disable-next-line no-console
-        console.warn(`${prefix} ${message} (${sourceId}:${line})`)
-      } else if (level === 3) {
-        // eslint-disable-next-line no-console
-        console.error(`${prefix} ${message} (${sourceId}:${line})`)
-      } else {
-        // eslint-disable-next-line no-console
-        console.log(`${prefix} ${message}`)
-      }
-    })
-
-    view.webContents.on('did-start-loading', () => {
-      // eslint-disable-next-line no-console
-      console.log(`[PreviewSession ${record.session.id}] did-start-loading`)
-    })
-
+    // can't hot-swap a module. Re-attach the CDP debugger if navigation
+    // detaches it, and take a fresh retention screenshot on completion.
     view.webContents.on('did-finish-load', () => {
-      // eslint-disable-next-line no-console
-      console.log(`[PreviewSession ${record.session.id}] did-finish-load`)
       if (view.webContents.isDestroyed()) return
       if (record.session.status !== 'ready') return
 
