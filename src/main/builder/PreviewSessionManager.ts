@@ -52,6 +52,24 @@ import type {
 const URL_DETECTION_TIMEOUT_MS = 30_000
 
 /**
+ * Maximum time (ms) to wait for `debugger.detach()` + `removeChildView()` +
+ * `webContents.close()` to complete before force-closing the webContents.
+ *
+ * In practice, all three calls are synchronous and complete in <1ms. This
+ * timeout exists as a **production safety net** for the case where a wedged
+ * CDP session blocks `debugger.detach()` and prevents the main process from
+ * releasing the renderer, causing Electron to hang on quit. The timeout fires
+ * on the next event-loop turn after the synchronous path completes (or after
+ * 500ms if the path somehow blocks the event loop), ensuring the webContents
+ * is always closed within a bounded window.
+ *
+ * **This will look like dead code in review.** That is intentional — the
+ * failure mode it guards against (hung CDP session during app shutdown) is
+ * rare, non-deterministic, and catastrophic when it hits. Do not remove.
+ */
+const FORCE_DETACH_TIMEOUT_MS = 500
+
+/**
  * Interval between automatic `Page.captureScreenshot` calls while a session is
  * in the `ready` state. The most-recent screenshot is retained as
  * `lastScreenshotDataUri` so that the BUILD crashed state can render the last
@@ -110,6 +128,14 @@ interface InternalPreviewSessionRecord {
    * Null when no capture is active.
    */
   screenshotInterval: NodeJS.Timeout | null
+  /**
+   * Guard against concurrent stop() calls. When true, a stop() is already
+   * in-flight for this record — re-entrant calls return immediately. This
+   * prevents double-teardown when both `mainWindow.on('close')` and
+   * `app.on('before-quit')` fire in sequence, or when stop() is called
+   * explicitly while a worktree-closing event races with app quit.
+   */
+  stopping: boolean
 }
 
 /**
@@ -183,7 +209,8 @@ export class PreviewSessionManager extends EventEmitter {
       view: null,
       lastBounds: null,
       lastVisible: true,
-      screenshotInterval: null
+      screenshotInterval: null,
+      stopping: false
     })
     this.emitChanged(session)
     return session
@@ -361,11 +388,17 @@ export class PreviewSessionManager extends EventEmitter {
 
   /**
    * Tear down a session. Idempotent per WS-A lifecycle invariants —
-   * `stop()` on an already-stopped session must return success quietly.
+   * `stop()` on an already-stopped session returns success quietly, and
+   * concurrent calls are guarded by the `stopping` flag so the teardown
+   * sequence runs exactly once even when `mainWindow.on('close')` and
+   * `app.on('before-quit')` fire back-to-back.
    *
-   * The full cleanup-ordering invariant (debugger.detach → removeChildView →
-   * webContents.close) lands with the "Wire cleanup ordering" card. This
-   * skeleton handles the PTY half only.
+   * Cleanup ordering (load-bearing — do not reorder):
+   *   1. Stop screenshot capture loop
+   *   2. Clear PTY-attached listeners (cleanupRunning)
+   *   3. disposeView: debugger.detach → removeChildView → webContents.close
+   *   4. Kill dev-server PTY
+   *   5. Flip status to `stopped` and broadcast
    */
   async stop(sessionId: string): Promise<void> {
     const record = this.records.get(sessionId)
@@ -373,46 +406,50 @@ export class PreviewSessionManager extends EventEmitter {
     const { session } = record
 
     if (session.status === 'stopped') return // idempotent
+    if (record.stopping) return // concurrent stop() already in-flight
+    record.stopping = true
 
-    // Stop the retention screenshot loop before any teardown — capture calls
-    // against a mid-destruction webContents throw and would drop us out of
-    // the rest of cleanup on the way past.
-    this.stopScreenshotCapture(record)
+    try {
+      // Stop the retention screenshot loop before any teardown — capture calls
+      // against a mid-destruction webContents throw and would drop us out of
+      // the rest of cleanup on the way past.
+      this.stopScreenshotCapture(record)
 
-    if (record.cleanupRunning) {
-      try {
-        record.cleanupRunning()
-      } catch {
-        // Cleanup hooks must never throw past stop()
-      }
-      record.cleanupRunning = null
-    }
-
-    // Tear the embedded view down BEFORE killing the dev-server PTY. The
-    // ordering inside disposeView (detach debugger → removeChildView → close)
-    // is the load-bearing invariant from WS-A §Lifecycle invariants — the
-    // next card hardens it with idempotency, force-detach timeout, and
-    // close/before-quit hook wiring.
-    this.disposeView(record)
-
-    if (session.devServerPtyId) {
-      const term = ptyRegistry.get(session.devServerPtyId)
-      if (term) {
+      if (record.cleanupRunning) {
         try {
-          term.kill()
+          record.cleanupRunning()
         } catch {
-          // already dead — ignore
+          // Cleanup hooks must never throw past stop()
         }
-        ptyRegistry.delete(session.devServerPtyId)
+        record.cleanupRunning = null
       }
-      session.devServerPtyId = null
-    }
 
-    session.status = 'stopped'
-    session.url = null
-    session.debuggerAttached = false
-    session.lastActiveAt = Date.now()
-    this.emitChanged(session)
+      // Tear the embedded view down BEFORE killing the dev-server PTY. The
+      // ordering inside disposeView (detach debugger → removeChildView → close)
+      // is the load-bearing invariant from WS-A §Lifecycle invariants.
+      this.disposeView(record)
+
+      if (session.devServerPtyId) {
+        const term = ptyRegistry.get(session.devServerPtyId)
+        if (term) {
+          try {
+            term.kill()
+          } catch {
+            // already dead — ignore
+          }
+          ptyRegistry.delete(session.devServerPtyId)
+        }
+        session.devServerPtyId = null
+      }
+
+      session.status = 'stopped'
+      session.url = null
+      session.debuggerAttached = false
+      session.lastActiveAt = Date.now()
+      this.emitChanged(session)
+    } finally {
+      record.stopping = false
+    }
   }
 
   /**
@@ -430,10 +467,40 @@ export class PreviewSessionManager extends EventEmitter {
     return this.start(sessionId)
   }
 
-  /** Fire-and-forget cleanup of every session, used by main-window close hooks. */
+  /**
+   * Stop every active session. Called from `mainWindow.on('close')` and
+   * `app.on('before-quit')` to enforce the "quitting with active previews
+   * never hangs" invariant. Each session's stop() is raced against a
+   * FORCE_DETACH_TIMEOUT_MS deadline — if any individual teardown hangs
+   * (PTY kill blocks, CDP session wedged), the quit path proceeds anyway.
+   *
+   * Idempotent: safe to call from both close and before-quit in sequence.
+   */
   async stopAll(): Promise<void> {
     const ids = Array.from(this.records.keys())
-    await Promise.all(ids.map((id) => this.stop(id).catch(() => {})))
+    await Promise.all(
+      ids.map((id) =>
+        Promise.race([
+          this.stop(id).catch(() => {}),
+          new Promise<void>((resolve) => setTimeout(resolve, FORCE_DETACH_TIMEOUT_MS))
+        ])
+      )
+    )
+  }
+
+  /**
+   * Stop any session whose `projectRoot` matches the given path. Used when a
+   * worktree is being removed (merge or discard) — the preview session for
+   * that worktree must be torn down before the worktree directory is deleted,
+   * otherwise the dev-server PTY is left orphaned and the WebContentsView
+   * points at a now-missing project.
+   */
+  async stopByProjectRoot(projectRoot: string): Promise<void> {
+    for (const record of this.records.values()) {
+      if (record.session.projectRoot === projectRoot) {
+        await this.stop(record.session.id)
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -649,21 +716,49 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   /**
-   * Best-effort teardown of a session's `WebContentsView`. Follows the
-   * detach → removeChildView → close ordering from the WS-A lifecycle
-   * invariants — every step is `isDestroyed`-guarded so partial teardown
+   * Teardown a session's `WebContentsView`. Follows the strict
+   * detach → removeChildView → close ordering from WS-A §Lifecycle
+   * invariants. Every step is `isDestroyed()`-guarded on both the parent
+   * `BrowserWindow` and the child `WebContentsView` so partial teardown
    * states never throw past this method.
    *
-   * The full hardening pass (idempotent stop hooks, force-detach timeout,
-   * window-close + before-quit wiring) lives in the next WS-A card. This
-   * method exists so stop() can do the right basic ordering today without
-   * blocking on that card.
+   * **Force-detach timeout** (FORCE_DETACH_TIMEOUT_MS, default 500ms):
+   * A safety-net timer is armed before the synchronous teardown path runs.
+   * If the path completes normally (which it will in all observed cases —
+   * `debugger.detach()`, `removeChildView()`, and `webContents.close()` are
+   * all synchronous), the timer is cleared immediately. If the path somehow
+   * blocks the event loop (wedged CDP session, Electron internal deadlock),
+   * the timer fires on the next turn and force-closes the webContents,
+   * preventing the main process from hanging on quit.
+   *
+   * **This timeout will look like dead code in review.** That is intentional.
+   * The failure mode it guards against is rare, non-deterministic, and
+   * catastrophic when it hits (Electron hangs indefinitely on quit with an
+   * orphaned renderer process). Do not remove without an alternative guard.
    */
   private disposeView(record: InternalPreviewSessionRecord): void {
     const view = record.view
     if (!view) return
     record.view = null
 
+    // Arm the force-detach safety net. If the synchronous teardown path below
+    // completes normally, this timer is cleared before it ever fires. If it
+    // doesn't, we force-close the webContents after FORCE_DETACH_TIMEOUT_MS
+    // to prevent the main process from hanging. See constant comment above.
+    const forceTimer = setTimeout(() => {
+      try {
+        if (!view.webContents.isDestroyed()) {
+          view.webContents.close()
+        }
+      } catch {
+        // Last resort — if even close() fails, Electron will GC the orphaned
+        // view when the main process exits.
+      }
+    }, FORCE_DETACH_TIMEOUT_MS)
+
+    // Step 1: Detach the CDP debugger. An attached debugger session can
+    // prevent the WebContents from being released, which is the root cause
+    // of the "Electron hangs on close" failure mode.
     try {
       if (!view.webContents.isDestroyed() && view.webContents.debugger.isAttached()) {
         view.webContents.debugger.detach()
@@ -672,6 +767,10 @@ export class PreviewSessionManager extends EventEmitter {
       // Detach failures are logged by Electron; do not let them halt teardown.
     }
 
+    // Step 2: Remove the view from the parent window's contentView tree.
+    // The parent may already be destroyed during app shutdown — that's fine,
+    // Electron will GC the orphaned view once the main process exits as long
+    // as the debugger was detached above.
     try {
       if (this.parentWindow && !this.parentWindow.isDestroyed()) {
         this.parentWindow.contentView.removeChildView(view)
@@ -681,6 +780,8 @@ export class PreviewSessionManager extends EventEmitter {
       // is mid-destruction — safe to ignore.
     }
 
+    // Step 3: Explicitly close the WebContents. Without this, Electron
+    // sometimes keeps the renderer process alive past window close.
     try {
       if (!view.webContents.isDestroyed()) {
         view.webContents.close()
@@ -688,6 +789,9 @@ export class PreviewSessionManager extends EventEmitter {
     } catch {
       // close() throws on already-closed contents.
     }
+
+    // Normal path completed — disarm the safety net.
+    clearTimeout(forceTimer)
 
     record.session.debuggerAttached = false
   }

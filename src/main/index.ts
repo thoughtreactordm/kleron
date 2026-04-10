@@ -186,10 +186,17 @@ function createWindow(): void {
   })
 
   mainWindow.on('close', () => {
-    // Unmount any active Builder Mode spike preview FIRST. A mounted
-    // WebContentsView with an attached CDP debugger can keep the main
-    // process alive past window close, causing Electron to hang. Detaching
-    // the debugger and removing the view here releases those resources.
+    // Stop all preview sessions FIRST. disposeView follows the strict
+    // detach → removeChildView → close ordering from WS-A §Lifecycle
+    // invariants. An attached CDP debugger can keep the main process alive
+    // past window close, causing Electron to hang — stopAll() ensures every
+    // session's debugger is detached and its WebContentsView is closed.
+    // stopAll() is async but all its operations are synchronous in practice,
+    // so the cleanup completes inline before the handler returns.
+    getPreviewSessionManager().stopAll().catch(() => {})
+
+    // Unmount any active Builder Mode spike preview. Safe to call alongside
+    // stopAll() — the spike manages its own view independently.
     try {
       unmountPreview()
     } catch {
@@ -754,6 +761,11 @@ app.whenReady().then(() => {
 
 // Kill all live PTY processes and file watcher before quitting
 app.on('before-quit', () => {
+  // Stop all preview sessions. Idempotent — safe to call even if
+  // mainWindow.on('close') already ran stopAll(). The force-detach timeout
+  // inside stopAll() ensures this never hangs past 500ms per session.
+  getPreviewSessionManager().stopAll().catch(() => {})
+
   // Safety-net: unmount the Builder Mode spike preview again here in case
   // the window 'close' handler didn't fire (e.g. forced quit, app.quit()).
   // unmountPreview() is a no-op if nothing is mounted, so this is safe.
