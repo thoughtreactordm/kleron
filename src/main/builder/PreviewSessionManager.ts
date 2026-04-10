@@ -20,9 +20,8 @@
 //        `url-not-detected` when the watchdog expires, instead of spinning
 //        forever.
 //
-// Methods that belong to OTHER workstream cards intentionally throw
-// `notImplemented(...)` with a pointer to their owning card. They are present
-// here only so the interface compiles end-to-end and downstream PRs can land.
+// Methods that belong to OTHER workstream cards are present here as stubs
+// so the interface compiles end-to-end and downstream PRs can land.
 //
 // **The spike at src/main/spike/builderSpike.ts is left in place for now.**
 // Its replacement is gated on the "Mount WebContentsView + wire CDP" and
@@ -39,6 +38,7 @@ import { execFileSync } from 'child_process'
 import pty from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
+import { settingsService } from '../services/SettingsService'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import type {
@@ -95,13 +95,6 @@ const DEFAULT_PROJECT_SUPPORT: ProjectSupport = {
     detachedDevtools: true
   },
   tailwindPresent: false
-}
-
-function notImplemented(method: string, owningCard: string): never {
-  throw new Error(
-    `[PreviewSessionManager.${method}] not implemented in this card. ` +
-      `Owning card: "${owningCard}". Skeleton stub will be replaced when that card lands.`
-  )
 }
 
 interface InternalPreviewSessionRecord {
@@ -296,7 +289,7 @@ export class PreviewSessionManager extends EventEmitter {
         // the session is failed instead of being marked ready, so downstream
         // consumers never see a `ready` session whose view doesn't exist.
         this.mountSessionView(record, url).then(
-          () => {
+          async () => {
             if (session.status === 'starting') {
               session.status = 'ready'
               session.lastActiveAt = Date.now()
@@ -305,6 +298,9 @@ export class PreviewSessionManager extends EventEmitter {
               // server later dies we have a recent frame to render in the
               // crashed state. Fires immediately + every interval while ready.
               this.startScreenshotCapture(record)
+              // Enforce the concurrent-session cap: if this new session pushes
+              // us over the limit, sleep the least-recently-active session.
+              await this.enforceSessionCap(session.id).catch(() => {})
             }
           },
           (err: Error) => {
@@ -505,17 +501,97 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   // ---------------------------------------------------------------------------
-  // Sleep / Wake — owned by "Implement sleep/wake + concurrent-session cap" card
+  // Sleep / Wake + concurrent-session cap enforcement
   // ---------------------------------------------------------------------------
 
-  sleep(sessionId: string): Promise<void> {
-    void sessionId
-    notImplemented('sleep', 'Implement sleep/wake + concurrent-session cap enforcement')
+  /**
+   * Put a `ready` session to sleep. Detaches the CDP debugger, unmounts the
+   * `WebContentsView`, and stops the screenshot capture loop — but keeps the
+   * dev-server PTY alive so `wake()` can remount without a server restart.
+   *
+   * Idempotent: sleeping an already-sleeping session is a no-op.
+   */
+  async sleep(sessionId: string): Promise<void> {
+    const record = this.records.get(sessionId)
+    if (!record) {
+      throw new Error(`[PreviewSessionManager.sleep] no session with id="${sessionId}"`)
+    }
+    const { session } = record
+    if (session.status === 'sleeping') return
+
+    if (session.status !== 'ready') {
+      throw new Error(
+        `[PreviewSessionManager.sleep] session "${sessionId}" is "${session.status}", expected "ready"`
+      )
+    }
+
+    this.stopScreenshotCapture(record)
+    this.disposeView(record)
+
+    session.status = 'sleeping'
+    session.lastActiveAt = Date.now()
+    this.emitChanged(session)
   }
 
-  wake(sessionId: string): Promise<PreviewSession> {
-    void sessionId
-    notImplemented('wake', 'Implement sleep/wake + concurrent-session cap enforcement')
+  /**
+   * Wake a sleeping session. Remounts the `WebContentsView` at the session's
+   * existing URL, reattaches the CDP debugger, and restarts the screenshot
+   * capture loop — all without restarting the dev server.
+   *
+   * If the concurrent-session cap would be exceeded by waking this session,
+   * the least-recently-active ready session is slept first.
+   */
+  async wake(sessionId: string): Promise<PreviewSession> {
+    const record = this.records.get(sessionId)
+    if (!record) {
+      throw new Error(`[PreviewSessionManager.wake] no session with id="${sessionId}"`)
+    }
+    const { session } = record
+
+    if (session.status !== 'sleeping') {
+      throw new Error(
+        `[PreviewSessionManager.wake] session "${sessionId}" is "${session.status}", expected "sleeping"`
+      )
+    }
+
+    if (!session.url) {
+      throw new Error(
+        `[PreviewSessionManager.wake] session "${sessionId}" has no URL — cannot remount`
+      )
+    }
+
+    // Enforce the cap before waking so we never exceed maxConcurrentPreviews.
+    await this.enforceSessionCap(sessionId)
+
+    await this.mountSessionView(record, session.url)
+
+    session.status = 'ready'
+    session.lastActiveAt = Date.now()
+    this.emitChanged(session)
+    this.startScreenshotCapture(record)
+
+    return session
+  }
+
+  /**
+   * Enforce the concurrent-session cap. If the number of `ready` sessions
+   * (excluding `excludeSessionId`) is at or above the cap, sleep the
+   * least-recently-active `ready` session to make room.
+   */
+  private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
+    const cap = (settingsService.get('builder.maxConcurrentPreviews') as number) ?? 3
+    const readySessions = Array.from(this.records.values())
+      .filter(
+        (r) => r.session.status === 'ready' && r.session.id !== excludeSessionId
+      )
+      .sort((a, b) => a.session.lastActiveAt - b.session.lastActiveAt)
+
+    // Sleep enough sessions to stay within the cap (cap - 1 because the
+    // incoming session will occupy one slot).
+    const excess = readySessions.length - (cap - 1)
+    for (let i = 0; i < excess; i++) {
+      await this.sleep(readySessions[i].session.id)
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -565,6 +641,7 @@ export class PreviewSessionManager extends EventEmitter {
         `[PreviewSessionManager.sendCommand] session id="${sessionId}" debugger is not attached`
       )
     }
+    record.session.lastActiveAt = Date.now()
     return view.webContents.debugger.sendCommand(method, params) as Promise<T>
   }
 
