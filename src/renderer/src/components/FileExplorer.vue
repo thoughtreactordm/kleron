@@ -5,13 +5,14 @@
       <span class="text-xs font-medium uppercase tracking-widest text-muted">Explorer</span>
       <div class="flex items-center gap-1">
         <InsightsPopover v-model="isInsightsOpen">
-          <UButton
-            icon="i-lucide-sparkles"
-            size="xs"
-            variant="ghost"
-            :color="insightsStore.activeView ? 'primary' : 'neutral'"
-            title="Insights mode"
-          />
+          <UTooltip text="Search with language using Insights">
+            <UButton
+              icon="i-lucide-search-code"
+              size="xs"
+              variant="ghost"
+              :color="insightsStore.activeView ? 'primary' : 'neutral'"
+            />
+          </UTooltip>
         </InsightsPopover>
       </div>
     </div>
