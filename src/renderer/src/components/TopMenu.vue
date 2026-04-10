@@ -78,6 +78,32 @@
     </template>
   </UHeader>
 
+  <UModal
+    v-model:open="showOpenSource"
+    title="Open Source"
+    description="allUrBase is built on these open source packages."
+    :ui="{ footer: 'justify-center' }"
+  >
+    <template #body>
+      <ul class="divide-y divide-default">
+        <li
+          v-for="pkg in openSourcePackages"
+          :key="pkg.name"
+          class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+        >
+          <div>
+            <p class="text-sm font-medium">{{ pkg.name }}</p>
+            <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
+          </div>
+          <UBadge :label="pkg.license" color="neutral" variant="soft" size="sm" class="shrink-0" />
+        </li>
+      </ul>
+    </template>
+    <template #footer>
+      <UButton label="Close" color="neutral" variant="soft" @click="showOpenSource = false" />
+    </template>
+  </UModal>
+
   <UModal v-model:open="showAbout" title="About allUrBase" :ui="{ footer: 'justify-center' }">
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
@@ -116,7 +142,21 @@ const router = useRouter()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
 const showAbout = ref(false)
+const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
+
+const openSourcePackages = [
+  { name: 'Electron', description: 'Cross-platform desktop app framework using Chromium and Node.js', license: 'MIT' },
+  { name: 'Vue 3', description: 'Progressive JavaScript framework for building user interfaces', license: 'MIT' },
+  { name: '@nuxt/ui', description: 'Headless UI component library powered by Tailwind CSS', license: 'MIT' },
+  { name: 'Tailwind CSS', description: 'Utility-first CSS framework for rapid UI development', license: 'MIT' },
+  { name: 'Vite / electron-vite', description: 'Next-generation frontend tooling and Electron build integration', license: 'MIT' },
+  { name: 'Monaco Editor', description: 'The code editor that powers VS Code, embedded in the browser', license: 'MIT' },
+  { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' },
+  { name: 'Pinia', description: 'Type-safe, extensible state management for Vue', license: 'MIT' },
+  { name: 'Vue Router', description: 'Official client-side router for Vue.js single-page applications', license: 'MIT' },
+  { name: 'TypeScript', description: 'Typed superset of JavaScript that compiles to plain JavaScript', license: 'Apache-2.0' }
+]
 
 async function refreshRecentProjects(): Promise<void> {
   const raw = await window.api.storeGet('recentProjects')
@@ -184,6 +224,9 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'go:file': () => {},
   'help:about': () => {
     showAbout.value = true
+  },
+  'help:openSource': () => {
+    showOpenSource.value = true
   }
 }
 
