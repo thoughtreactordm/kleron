@@ -85,13 +85,22 @@ onUnmounted(() => {
 // When the active session changes (Run pressed, session crashed, project
 // switched) re-show the embedded view and re-measure. Hide the previous
 // session if there was one.
-watch(activeSessionId, (next, prev) => {
-  if (prev) window.api.builderPreviewSetVisible(prev, false)
-  if (next) {
-    window.api.builderPreviewSetVisible(next, true)
-    nextTick(pushBounds)
-  }
-})
+//
+// `immediate: true` is load-bearing: when the user navigates back to BUILD
+// with an existing session, activeSessionId is non-null from the first
+// evaluation. Without immediate, the watch never fires and setVisible(true)
+// is never called — the view stays hidden from the onUnmounted hide.
+watch(
+  activeSessionId,
+  (next, prev) => {
+    if (prev) window.api.builderPreviewSetVisible(prev, false)
+    if (next) {
+      window.api.builderPreviewSetVisible(next, true)
+      nextTick(pushBounds)
+    }
+  },
+  { immediate: true }
+)
 
 defineExpose({ canvasEl })
 </script>
