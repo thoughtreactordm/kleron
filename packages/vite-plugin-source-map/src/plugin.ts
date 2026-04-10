@@ -27,7 +27,10 @@ function escapeAttr(value: string): string {
     .replace(/>/g, '&gt;')
 }
 
-function isExcluded(cleanId: string, includePackagesMatcher: picomatch.Matcher | null): boolean {
+export function isExcluded(
+  cleanId: string,
+  includePackagesMatcher: picomatch.Matcher | null
+): boolean {
   // Normalize to forward slashes for consistent matching
   const normalized = cleanId.replace(/\\/g, '/')
   if (!normalized.includes('node_modules')) return false
