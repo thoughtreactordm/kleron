@@ -52,7 +52,8 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'go:back': 'Navigation',
   'go:forward': 'Navigation',
   'go:file': 'Navigation',
-  'help:about': 'Settings'
+  'help:about': 'Settings',
+  'help:openSource': 'Settings'
 }
 
 const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
