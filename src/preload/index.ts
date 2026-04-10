@@ -335,9 +335,8 @@ const api = {
     >,
 
   // Builder Mode (Phase X — WS-A) — preview session lifecycle.
-  // detectSupport, create/start/stop/list, mount surface (setBounds/setVisible),
-  // and the raw CDP escape hatch are wired here. Sleep/wake + HMR push land
-  // with their owning cards.
+  // detectSupport, create/start/stop/sleep/wake/list, mount surface
+  // (setBounds/setVisible), and the raw CDP escape hatch are wired here.
   builderPreviewDetectSupport: (projectRoot: string) =>
     ipcRenderer.invoke(
       'builder:preview:detectSupport',
@@ -353,6 +352,12 @@ const api = {
     >,
   builderPreviewStop: (sessionId: string) =>
     ipcRenderer.invoke('builder:preview:stop', sessionId) as Promise<void>,
+  builderPreviewSleep: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:sleep', sessionId) as Promise<void>,
+  builderPreviewWake: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:wake', sessionId) as Promise<
+      import('@shared/builder/preview').PreviewSession
+    >,
   builderPreviewRestart: (sessionId: string) =>
     ipcRenderer.invoke('builder:preview:restart', sessionId) as Promise<
       import('@shared/builder/preview').PreviewSession

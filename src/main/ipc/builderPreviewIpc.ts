@@ -2,8 +2,7 @@
 // Phase X — Builder Mode — Preview IPC handlers (WS-A slice)
 // =============================================================================
 // Registers `builder:preview:*` channels that delegate to the
-// PreviewSessionManager singleton. The remaining lifecycle channels
-// (sleep / wake / hmr) land with their owning cards.
+// PreviewSessionManager singleton. HMR push lands with its owning card.
 //
 // Reference: WS-A — Preview Session Layer §IPC channels.
 // =============================================================================
@@ -50,6 +49,14 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
 
   ipcMain.handle('builder:preview:restart', async (_event, sessionId: string) => {
     return manager.restart(sessionId)
+  })
+
+  ipcMain.handle('builder:preview:sleep', async (_event, sessionId: string) => {
+    await manager.sleep(sessionId)
+  })
+
+  ipcMain.handle('builder:preview:wake', async (_event, sessionId: string) => {
+    return manager.wake(sessionId)
   })
 
   ipcMain.handle('builder:preview:list', () => manager.list())
