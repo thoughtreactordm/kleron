@@ -25,6 +25,7 @@ export type MenuActionId =
   | 'go:forward'
   | 'go:file'
   | 'help:about'
+  | 'help:openSource'
 
 export interface MenuSchemaLeaf {
   label: string
@@ -99,6 +100,11 @@ export const menuSchema: MenuSchemaGroup[] = [
   },
   {
     label: 'Help',
-    sections: [[{ label: 'About…', action: 'help:about' }]]
+    sections: [
+      [
+        { label: 'About…', action: 'help:about' },
+        { label: 'Open Source', action: 'help:openSource' }
+      ]
+    ]
   }
 ]
