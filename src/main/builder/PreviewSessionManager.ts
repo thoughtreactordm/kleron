@@ -737,6 +737,9 @@ export class PreviewSessionManager extends EventEmitter {
         contextIsolation: true
       }
     })
+    // Set a dark background so page reloads (HMR full-reload) don't flash
+    // white through to the "Starting preview…" fallback behind the overlay.
+    view.setBackgroundColor('#0c0a09')
     record.view = view
 
     try {
@@ -769,6 +772,61 @@ export class PreviewSessionManager extends EventEmitter {
     } catch (err) {
       throw new Error(`loadURL failed: ${(err as Error).message}`)
     }
+
+    // --- HMR / page-reload lifecycle listeners ---
+    // Vite HMR may trigger a full page reload (location.reload()) when it can't
+    // hot-swap a module. Without these listeners the WebContentsView goes blank
+    // and the session manager has no idea the page is reloading, so the user
+    // sees the fallback "Starting preview…" text with no recovery path.
+    //
+    // did-start-loading: page is navigating/reloading — keep the view visible
+    //   so the last painted frame stays on screen during the brief reload.
+    // did-finish-load: reload completed — re-attach the CDP debugger if it was
+    //   detached during navigation, and take a fresh retention screenshot.
+    // did-fail-load: reload failed — log it but keep the session ready so the
+    //   user can retry or the dev server can recover on the next HMR cycle.
+    view.webContents.on('did-start-loading', () => {
+      // Nothing to do — keep the view visible. The important thing is that we
+      // do NOT hide the view or change the session status, so the WebContentsView
+      // stays painted with the last frame while the page reloads behind it.
+    })
+
+    view.webContents.on('did-finish-load', () => {
+      if (view.webContents.isDestroyed()) return
+      if (record.session.status !== 'ready') return
+
+      // Re-attach the CDP debugger if it was dropped during navigation.
+      // Navigation can detach the debugger in some Electron versions.
+      try {
+        if (!view.webContents.debugger.isAttached()) {
+          view.webContents.debugger.attach('1.3')
+          record.session.debuggerAttached = true
+        }
+      } catch {
+        // Non-fatal — the screenshot loop will fail gracefully until the
+        // debugger is re-attached on the next successful load.
+        record.session.debuggerAttached = false
+      }
+      this.emitChanged(record.session)
+
+      // Take an immediate retention screenshot so the crashed state has a
+      // fresh frame if the dev server dies after the reload.
+      void this.captureRetentionScreenshot(record)
+    })
+
+    view.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
+      if (view.webContents.isDestroyed()) return
+      if (record.session.status !== 'ready') return
+      // Log but don't crash the session — HMR retries or the user can
+      // manually reload. Common benign cases: ERR_ABORTED (-3) when one
+      // reload supersedes another mid-flight.
+      if (errorCode !== -3) {
+        // eslint-disable-next-line no-console
+        console.warn(
+          `[PreviewSession ${record.session.id}] page load failed: ${errorCode} ${errorDescription}`
+        )
+      }
+    })
 
     // Attach the CDP debugger after the page has loaded. Re-check isDestroyed
     // because loadURL is awaited and the parent window may have been closed
