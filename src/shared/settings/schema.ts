@@ -174,6 +174,10 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by action ID */
   shortcuts: Record<string, string>
 
+  // Builder
+  /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
+  'builder.maxConcurrentPreviews': number
+
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
@@ -264,6 +268,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'commandPalette.maxResults': 10,
   'commandPalette.showIcons': true,
 
+  // Builder
+  'builder.maxConcurrentPreviews': 3,
+
   // Shortcuts
   shortcuts: {},
 
@@ -286,6 +293,7 @@ export type SettingsGroup =
   | 'appearance'
   | 'explorer'
   | 'git'
+  | 'builder'
   | 'shortcuts'
   | 'ai'
   | 'chat'
@@ -830,6 +838,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show command icons in the palette list',
     group: 'general'
+  },
+
+  // ── Builder ──────────────────────────────────────────────────────────────
+  {
+    key: 'builder.maxConcurrentPreviews',
+    valueType: 'number',
+    default: 3,
+    description:
+      'Maximum number of concurrent preview sessions. Exceeding this limit transparently sleeps the least-recently-active session.',
+    group: 'builder',
+    min: 1,
+    max: 10
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────

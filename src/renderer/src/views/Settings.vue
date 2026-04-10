@@ -526,6 +526,22 @@
           <KeyboardShortcutsSettings />
         </div>
 
+        <!-- Builder section -->
+        <div v-else-if="activeSection === 'builder'" class="space-y-6">
+          <UFormField
+            label="Max Concurrent Previews"
+            description="Maximum number of live preview sessions. Opening more will transparently sleep the least-recently-active session."
+          >
+            <UInput
+              v-model.number="maxConcurrentPreviews"
+              type="number"
+              :min="1"
+              :max="10"
+              class="w-32"
+            />
+          </UFormField>
+        </div>
+
         <!-- Chat section -->
         <div v-else-if="activeSection === 'chat'" class="space-y-6">
           <UFormField
@@ -795,6 +811,12 @@ const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()
 
 const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+
+// ── Builder ─────────────────────────────────────────────────────────────────
+const maxConcurrentPreviews = computed({
+  get: () => settingsStore.get('builder.maxConcurrentPreviews') as number,
+  set: (v: number) => settingsStore.set('builder.maxConcurrentPreviews', v)
+})
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 const chatDefaultModel = computed({
@@ -1075,6 +1097,12 @@ const sections = [
     label: 'Appearance',
     icon: 'i-lucide-palette',
     description: 'Theme colors, font size, and UI density.'
+  },
+  {
+    id: 'builder',
+    label: 'Builder',
+    icon: 'i-lucide-construction',
+    description: 'Preview session limits and Builder Mode behavior.'
   },
   {
     id: 'chat',
