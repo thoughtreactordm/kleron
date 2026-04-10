@@ -3,6 +3,9 @@
   "version": "0.3.9",
   "description": "Bespoke AI-centric spec-driven IDE-lite",
   "main": "./out/main/index.js",
+  "workspaces": [
+    "packages/*"
+  ],
   "author": "Michael DeLally",
   "homepage": "https://michaeldelally.com",
   "scripts": {
