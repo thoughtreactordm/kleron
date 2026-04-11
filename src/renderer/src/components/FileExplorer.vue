@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden">
     <!-- Panel header -->
-    <div class="flex items-center justify-between px-3 py-2 border-b border-default shrink-0">
+    <div class="flex items-center justify-between px-3 py-1 border-b border-default shrink-0">
       <span class="text-xs font-medium uppercase tracking-widest text-muted">Explorer</span>
       <div class="flex items-center gap-1">
         <InsightsPopover v-model="isInsightsOpen">
