@@ -57,6 +57,7 @@ import { PickerController, type PickerEventSink } from '../builder/picker'
  * value either way.
  */
 async function runEnvelope<TReq, TRes>(
+  channel: string,
   envelope: BuilderIpcEnvelope<TReq>,
   handler: (sessionId: string, payload: TReq) => Promise<TRes>
 ): Promise<BuilderIpcResult<TRes>> {
@@ -64,6 +65,14 @@ async function runEnvelope<TReq, TRes>(
     const value = await handler(envelope.sessionId, envelope.payload)
     return { correlationId: envelope.correlationId, ok: true, value }
   } catch (e) {
+    // Log the full error (stack + nested detail) in the main-process console
+    // so failures don't vanish into the IPC ok:false envelope. The renderer
+    // store only receives the short `.message` via BuilderError.
+    // eslint-disable-next-line no-console
+    console.error(
+      `[builderInspectorIpc] ${channel} failed (session=${envelope.sessionId}, correlationId=${envelope.correlationId}):`,
+      e
+    )
     const tagged = toBuilderError(e, 'internal')
     return {
       correlationId: envelope.correlationId,
@@ -147,31 +156,43 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
   ipcMain.handle(
     BUILDER_CHANNELS.PICKER_ENTER,
     (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, void>(envelope, async (sessionId) => {
-        await picker.enterPicker(sessionId)
-      })
+      runEnvelope<EmptyPayload, void>(
+        BUILDER_CHANNELS.PICKER_ENTER,
+        envelope,
+        async (sessionId) => {
+          await picker.enterPicker(sessionId)
+        }
+      )
   )
 
   // ---- builder:picker:exit -------------------------------------------------
   ipcMain.handle(
     BUILDER_CHANNELS.PICKER_EXIT,
     (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, void>(envelope, async (sessionId) => {
-        await picker.exitPicker(sessionId)
-      })
+      runEnvelope<EmptyPayload, void>(
+        BUILDER_CHANNELS.PICKER_EXIT,
+        envelope,
+        async (sessionId) => {
+          await picker.exitPicker(sessionId)
+        }
+      )
   )
 
   // ---- builder:inspect:node ------------------------------------------------
   ipcMain.handle(
     BUILDER_CHANNELS.INSPECT_NODE,
     (_event, envelope: BuilderIpcEnvelope<InspectNodeRequest>) =>
-      runEnvelope<InspectNodeRequest, InspectNodeResponse>(envelope, async (sessionId, req) => {
-        const session = buildCdpSession(sessionId)
-        return cdpInspect(session, req.backendNodeId, {
-          withScreenshot: req.withScreenshot,
-          withA11y: req.withA11y
-        })
-      })
+      runEnvelope<InspectNodeRequest, InspectNodeResponse>(
+        BUILDER_CHANNELS.INSPECT_NODE,
+        envelope,
+        async (sessionId, req) => {
+          const session = buildCdpSession(sessionId)
+          return cdpInspect(session, req.backendNodeId, {
+            withScreenshot: req.withScreenshot,
+            withA11y: req.withA11y
+          })
+        }
+      )
   )
 
   // ---- builder:inspect:resolveEditable ------------------------------------
@@ -179,6 +200,7 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
     BUILDER_CHANNELS.INSPECT_RESOLVE_EDITABLE,
     (_event, envelope: BuilderIpcEnvelope<ResolveEditableRequest>) =>
       runEnvelope<ResolveEditableRequest, ResolveEditableResponse>(
+        BUILDER_CHANNELS.INSPECT_RESOLVE_EDITABLE,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)

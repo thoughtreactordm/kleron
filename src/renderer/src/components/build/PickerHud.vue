@@ -31,6 +31,13 @@
       </template>
     </UButton>
 
+    <!-- Error (visible regardless of picker / selection state so a failed
+         inspect never silently hides behind the picker readout). -->
+    <div v-if="lastPickerError" class="flex min-w-0 items-center gap-1 truncate text-error">
+      <UIcon name="i-lucide-alert-triangle" class="size-3.5 shrink-0" />
+      <span class="truncate">{{ lastPickerError.message }}</span>
+    </div>
+
     <!-- 1. Picker active: hover readout -->
     <div v-if="pickerActive" class="truncate text-muted">
       {{ hoverReadout }}
@@ -92,11 +99,6 @@
         This element has no editable source in your project. You can inspect it, but edits are
         blocked until you pick something your source renders.
       </span>
-    </div>
-
-    <!-- 5. Error -->
-    <div v-else-if="lastPickerError" class="truncate text-error">
-      {{ lastPickerError.message }}
     </div>
   </div>
 </template>

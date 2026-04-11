@@ -154,12 +154,15 @@ export const useBuilderStore = defineStore('builder', {
         }
         return
       }
-      const b = this._requireBridge()
+      // Clear any stale error from a previous pick attempt so the UI reflects
+      // the fresh activation cleanly.
+      this.lastPickerError = null
       try {
+        const b = this._requireBridge()
         await b.enterPickerMode(this.activeSessionId)
         this.pickerActive = true
-        this.lastPickerError = null
       } catch (err) {
+        console.error('[useBuilderStore] enterPickerMode failed:', err)
         this.pickerActive = false
         this.lastPickerError = {
           code: 'picker_enter_failed',
@@ -173,10 +176,11 @@ export const useBuilderStore = defineStore('builder', {
       this.pickerActive = false
       this.pickerHoverNodeId = null
       if (!sessionId) return
-      const b = this._requireBridge()
       try {
+        const b = this._requireBridge()
         await b.exitPickerMode(sessionId)
       } catch (err) {
+        console.error('[useBuilderStore] exitPickerMode failed:', err)
         this.lastPickerError = {
           code: 'picker_exit_failed',
           message: (err as Error).message
@@ -193,11 +197,19 @@ export const useBuilderStore = defineStore('builder', {
         }
         return
       }
-      const b = this._requireBridge()
+      // Main-side picker auto-exits on every pick (resolved OQ-2). Mirror
+      // that here IMMEDIATELY so the command-strip button flips out of its
+      // "Picking…" state before we even dispatch the inspect IPC — otherwise
+      // a slow (or failing) inspect leaves the UI stuck in the picking state
+      // and hides the error readout behind the hover branch.
+      this.pickerActive = false
+      this.pickerHoverNodeId = null
+
       // Capture the epoch BEFORE the async call so a stale response against a
       // bumped epoch (nav/HMR/crash mid-flight) can be discarded.
       const epochAtDispatch = this.sessionEpoch
       try {
+        const b = this._requireBridge()
         const { pointed, editable } = await b.inspectNode(sessionId, backendNodeId)
         if (this.sessionEpoch !== epochAtDispatch || this.activeSessionId !== sessionId) {
           return
@@ -211,6 +223,10 @@ export const useBuilderStore = defineStore('builder', {
         }
         this.lastPickerError = null
       } catch (err) {
+        // Log the full error (not just .message) so stack + nested
+        // builderError fields land in the DevTools console. The PickerHud
+        // surfaces the short .message to the user.
+        console.error('[useBuilderStore] selectNode failed:', err)
         this.lastPickerError = {
           code: 'inspect_failed',
           message: (err as Error).message
@@ -247,9 +263,9 @@ export const useBuilderStore = defineStore('builder', {
         return
       }
 
-      const b = this._requireBridge()
       const epochAtDispatch = this.sessionEpoch
       try {
+        const b = this._requireBridge()
         const result = await b.resolveBySource(sessionId, source)
         if (this.sessionEpoch !== epochAtDispatch || this.activeSessionId !== sessionId) {
           return
@@ -277,6 +293,7 @@ export const useBuilderStore = defineStore('builder', {
         }
         this.lastPickerError = null
       } catch (err) {
+        console.error('[useBuilderStore] refreshSelection failed:', err)
         this.clearSelection()
         this.lastPickerError = {
           code: 'rebind_failed',
