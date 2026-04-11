@@ -21,7 +21,14 @@
 //   - src/preload/builder.ts (BuilderApi, exposed at window.allurbase.builder)
 // =============================================================================
 
-import { computed, onScopeDispose, type ComputedRef } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  toValue
+} from 'vue'
 import { storeToRefs } from 'pinia'
 
 import {
@@ -155,7 +162,18 @@ export interface UseBuilderReturn {
  *
  * Epoch mismatches are dropped silently — that is the documented WS-C rule.
  */
-export function useBuilder(): UseBuilderReturn {
+/**
+ * Options for `useBuilder()`. The `activeSessionId` getter lets callers bind
+ * the builder store's active session to whatever the BUILD view is currently
+ * rendering (usually the current project's preview session). When the value
+ * changes, the store re-binds via `setActiveSession` — clearing selection,
+ * resetting epoch, exiting picker mode — per the WS-C lifecycle rules.
+ */
+export interface UseBuilderOptions {
+  activeSessionId?: MaybeRefOrGetter<string | null>
+}
+
+export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
   const store = useBuilderStore()
   const { openFile } = useFileOpen()
 
@@ -220,6 +238,20 @@ export function useBuilder(): UseBuilderReturn {
     store.handleSessionSwap(event.toSessionId)
   })
 
+  // Sync the store's activeSessionId with whatever the caller passed in.
+  // `setActiveSession` clears selection + exits picker mode on every change,
+  // which matches the WS-C lifecycle rule for worktree/session swaps.
+  let stopSessionWatch: (() => void) | null = null
+  if (options.activeSessionId !== undefined) {
+    store.setActiveSession(toValue(options.activeSessionId))
+    stopSessionWatch = watch(
+      () => toValue(options.activeSessionId!),
+      (next) => {
+        store.setActiveSession(next ?? null)
+      }
+    )
+  }
+
   function dispose(): void {
     unsubHover()
     unsubPick()
@@ -227,6 +259,7 @@ export function useBuilder(): UseBuilderReturn {
     unsubHmr()
     unsubCrashed()
     unsubSwapped()
+    stopSessionWatch?.()
     setJumpToSourceHandler(null)
     store.setBridge(null)
   }

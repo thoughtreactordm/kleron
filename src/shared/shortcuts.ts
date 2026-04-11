@@ -14,6 +14,7 @@ export type ShortcutAction =
   | 'versionControl.close'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
+  | 'builder.picker.toggle'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -30,5 +31,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'settings.toggle': 'ctrl_,',
   'versionControl.close': 'escape',
   'commandPalette.toggle': 'ctrl_shift_p',
-  'commandPalette.fileSearch': 'ctrl_p'
+  'commandPalette.fileSearch': 'ctrl_p',
+  // Builder-mode element picker. WS-C OQ-1 resolved to Ctrl+I (mnemonic:
+  // Inspect). Scoped to the BUILD view — registered by Build.vue / PickerHud.
+  'builder.picker.toggle': 'ctrl_i'
 }
