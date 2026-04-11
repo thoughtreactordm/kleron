@@ -181,15 +181,14 @@ export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
   const raw = getBuilderBridge()
   store.setBridge(buildStoreBridge(raw))
 
-  // Route jumpToSource into the existing CODE-view file-open path. The
-  // current `useFileOpen` signature doesn't accept line/column yet — see
-  // TODO below — so we open the file and let the user land at top-of-file.
-  // When `useFileOpen` grows a `position?: { line; column }` option, plumb it
-  // here; the store already carries the coordinates.
+  // Source jump lands on the exact (line, column) from
+  // data-allurbase-source. useFileOpen forces the CODE view open per the
+  // WS-C disclosure card acceptance; the code store stashes the reveal on
+  // the tab if Monaco isn't mounted yet and applies it on mount.
   setJumpToSourceHandler((source) => {
-    // TODO(phase-x): extend useFileOpen to accept { line, column } so jumps
-    // land at the exact source position from data-allurbase-source.
-    void openFile(source.file)
+    void openFile(source.file, {
+      reveal: { line: source.line, column: source.column }
+    })
   })
 
   // -------------------------------------------------------------------------

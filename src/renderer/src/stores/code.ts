@@ -34,14 +34,16 @@ export const useCodeStore = defineStore('code', {
       filepath: string,
       content: string,
       language: string,
-      options?: { preview?: boolean }
+      options?: { preview?: boolean; reveal?: { line: number; column: number } }
     ): string {
       const preview = options?.preview ?? false
+      const reveal = options?.reveal ?? null
 
       // Already open as a pinned tab → just activate
       const pinnedTab = this.tabs.find((t) => t.filepath === filepath && !t.preview)
       if (pinnedTab) {
         this.activeTabId = pinnedTab.id
+        if (reveal) this.revealIn(pinnedTab.id, reveal.line, reveal.column)
         return pinnedTab.id
       }
 
@@ -50,6 +52,7 @@ export const useCodeStore = defineStore('code', {
       if (existingPreview) {
         if (!preview) existingPreview.preview = false
         this.activeTabId = existingPreview.id
+        if (reveal) this.revealIn(existingPreview.id, reveal.line, reveal.column)
         return existingPreview.id
       }
 
@@ -66,7 +69,8 @@ export const useCodeStore = defineStore('code', {
             content,
             savedContent: content,
             isDirty: false,
-            preview: true
+            preview: true,
+            pendingReveal: reveal
           }
           this.tabs.splice(idx, 1, tab)
           this.activeTabId = id
@@ -85,12 +89,52 @@ export const useCodeStore = defineStore('code', {
         content,
         savedContent: content,
         isDirty: false,
-        preview
+        preview,
+        pendingReveal: reveal
       }
 
       this.tabs.push(tab)
       this.activeTabId = id
       return id
+    },
+
+    /**
+     * Reveal a 1-based (line, column) position in a tab. If Monaco is already
+     * registered for the tab, the reveal is applied immediately; otherwise
+     * the position is stashed on `pendingReveal` and consumed by
+     * `onEditorMount` when the editor mounts.
+     *
+     * Used by the source-jump path from Builder Mode (WS-C) so clicking an
+     * editable target in the picker lands the cursor on the right line.
+     */
+    revealIn(tabId: string, line: number, column: number): void {
+      const tab = this.tabs.find((t) => t.id === tabId)
+      if (!tab) return
+      const editor = editorRefs.get(tabId)
+      if (editor) {
+        editor.revealPositionInCenter({ lineNumber: line, column })
+        editor.setPosition({ lineNumber: line, column })
+        editor.focus()
+        tab.pendingReveal = null
+      } else {
+        tab.pendingReveal = { line, column }
+      }
+    },
+
+    /**
+     * Apply and clear a tab's `pendingReveal`, if any. Called from
+     * `onEditorMount` once Monaco is ready for the tab.
+     */
+    consumePendingReveal(tabId: string): void {
+      const tab = this.tabs.find((t) => t.id === tabId)
+      if (!tab || !tab.pendingReveal) return
+      const editor = editorRefs.get(tabId)
+      if (!editor) return
+      const { line, column } = tab.pendingReveal
+      editor.revealPositionInCenter({ lineNumber: line, column })
+      editor.setPosition({ lineNumber: line, column })
+      editor.focus()
+      tab.pendingReveal = null
     },
 
     pinTab(tabId: string): void {
