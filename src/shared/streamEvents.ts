@@ -15,6 +15,7 @@ export type StreamEventType =
   | 'agent:shell-cmd'
   | 'agent:thinking'
   | 'agent:handoff'
+  | 'agent:usage'
 
 export interface StreamEvent {
   type: StreamEventType
@@ -47,6 +48,14 @@ export interface StreamEvent {
   line?: string
   /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
   sessionId?: string
+  /** Tokens occupying the model's context window on the latest turn (input + cache_read + cache_creation). */
+  contextUsedTokens?: number
+  /** Model context window limit (e.g. 200_000 or 1_000_000). */
+  contextLimit?: number
+  /** Unix epoch (seconds) when the 5h rate-limit window resets. */
+  fiveHourResetsAt?: number
+  /** True when the account is currently consuming overage capacity. */
+  isUsingOverage?: boolean
 }
 
 export interface AgentCostData {

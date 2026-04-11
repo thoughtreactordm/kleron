@@ -20,6 +20,14 @@ const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
 // AgentParser — per-terminal parser instance
 // ---------------------------------------------------------------------------
 
+// Fallback context-window limits per model family. Used until the CLI's
+// `result` event reports an authoritative `modelUsage.<model>.contextWindow`.
+function fallbackContextLimit(model: string | undefined): number {
+  if (!model) return 200_000
+  if (/\[1m\]/.test(model)) return 1_000_000
+  return 200_000
+}
+
 class AgentParser {
   private jsonBuffer = ''
   private braceDepth = 0
@@ -29,6 +37,15 @@ class AgentParser {
   private cost: AgentCostData
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
+  /** Most recent model name (from system/init or assistant messages). */
+  private model: string | undefined
+  /** Authoritative model context window — overridden by `result.modelUsage`. */
+  private contextLimit: number | undefined
+  /** Tokens occupying context on the most recent assistant turn. */
+  private contextUsedTokens: number | undefined
+  /** 5h rate-limit reset (unix seconds) — from `rate_limit_event`. */
+  private fiveHourResetsAt: number | undefined
+  private isUsingOverage = false
 
   constructor(
     private tabId: string,
@@ -190,6 +207,8 @@ class AgentParser {
         if (obj.subtype === 'init') {
           const model = (obj.model as string) ?? 'unknown'
           const sessionId = obj.session_id as string | undefined
+          this.model = model
+          if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(model)
           return [
             this.makeEvent('agent:started', `Agent started (${model})`, {
               model,
@@ -202,21 +221,44 @@ class AgentParser {
 
       case 'assistant': {
         const msg = obj.message as {
+          model?: string
           content?: unknown[]
-          usage?: { input_tokens?: number; output_tokens?: number }
+          usage?: {
+            input_tokens?: number
+            output_tokens?: number
+            cache_creation_input_tokens?: number
+            cache_read_input_tokens?: number
+          }
         } | undefined
         if (!msg) return []
+
+        if (msg.model) {
+          this.model = msg.model
+          if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(msg.model)
+        }
+
+        const results: StreamEvent[] = []
 
         // Accumulate per-turn usage from assistant messages (works for both Claude and Cursor)
         if (msg.usage) {
           if (msg.usage.input_tokens != null) this.cost.inputTokens += msg.usage.input_tokens
           if (msg.usage.output_tokens != null) this.cost.outputTokens += msg.usage.output_tokens
           this.emitCostFn({ ...this.cost })
+
+          // Context window snapshot — represents what's currently *in* the model's
+          // context for this turn (not cumulative across turns).
+          const used =
+            (msg.usage.input_tokens ?? 0) +
+            (msg.usage.cache_creation_input_tokens ?? 0) +
+            (msg.usage.cache_read_input_tokens ?? 0)
+          if (used > 0) {
+            this.contextUsedTokens = used
+            results.push(this.makeUsageEvent())
+          }
         }
 
-        if (!msg.content) return []
+        if (!msg.content) return results
 
-        const results: StreamEvent[] = []
         for (const block of msg.content) {
           const b = block as {
             type: string
@@ -310,6 +352,9 @@ class AgentParser {
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
         const usage = obj.usage as { input_tokens?: number; output_tokens?: number } | undefined
+        const modelUsage = obj.modelUsage as
+          | Record<string, { contextWindow?: number }>
+          | undefined
 
         // Result event has authoritative totals — override accumulated values
         if (cost != null) this.cost.costUsd = cost
@@ -317,7 +362,21 @@ class AgentParser {
         if (usage?.output_tokens != null) this.cost.outputTokens = usage.output_tokens
         this.gotResultEvent = true
 
+        // Authoritative context window from modelUsage — keyed by full model id
+        // (e.g. "claude-opus-4-6[1m]"). Take the largest if multiple models were used.
+        if (modelUsage) {
+          let maxLimit = 0
+          for (const entry of Object.values(modelUsage)) {
+            if (entry?.contextWindow && entry.contextWindow > maxLimit) {
+              maxLimit = entry.contextWindow
+            }
+          }
+          if (maxLimit > 0) this.contextLimit = maxLimit
+        }
+
         const events: StreamEvent[] = []
+        // Emit a fresh usage snapshot now that contextLimit may have been upgraded.
+        if (this.contextUsedTokens != null) events.push(this.makeUsageEvent())
 
         // Emit cost update
         events.push(
@@ -354,10 +413,28 @@ class AgentParser {
         return events
       }
 
+      case 'rate_limit_event': {
+        const info = obj.rate_limit_info as
+          | {
+              status?: string
+              resetsAt?: number
+              rateLimitType?: string
+              isUsingOverage?: boolean
+            }
+          | undefined
+        if (!info) return []
+        if (info.rateLimitType === 'five_hour' && typeof info.resetsAt === 'number') {
+          this.fiveHourResetsAt = info.resetsAt
+        }
+        if (typeof info.isUsingOverage === 'boolean') {
+          this.isUsingOverage = info.isUsingOverage
+        }
+        return [this.makeUsageEvent()]
+      }
+
       // Known event types we intentionally ignore (no timeline value)
       case 'direct':        // CLI direct output (non-agent text)
       case 'text':          // Raw text content block
-      case 'rate_limit_event':
       case 'message':       // Anthropic API message wrapper
         return []
 
@@ -394,6 +471,17 @@ class AgentParser {
       timestamp: Date.now(),
       ...extra
     }
+  }
+
+  /** Snapshot the current context window + 5h rate-limit state for the chat HUD. */
+  private makeUsageEvent(): StreamEvent {
+    return this.makeEvent('agent:usage', 'usage snapshot', {
+      ...(this.contextUsedTokens != null && { contextUsedTokens: this.contextUsedTokens }),
+      ...(this.contextLimit != null && { contextLimit: this.contextLimit }),
+      ...(this.fiveHourResetsAt != null && { fiveHourResetsAt: this.fiveHourResetsAt }),
+      isUsingOverage: this.isUsingOverage,
+      ...(this.model && { model: this.model })
+    })
   }
 
   /** Extract structured handoff data from the ring buffer on agent completion. */

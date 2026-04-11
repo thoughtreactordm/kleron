@@ -3,6 +3,7 @@ import type { StreamEvent, AgentCostData, HandoffData } from '@shared/streamEven
 import { useTimelineStore } from '../stores/timeline'
 import { useTerminalStore } from '../stores/terminal'
 import { useChatStore } from '../stores/chat'
+import { useUsageStore } from '../stores/usage'
 
 // ---------------------------------------------------------------------------
 // Confirm-mode: regex heuristics for interactive TUI banners
@@ -32,8 +33,9 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
   'agent:handoff': 'agent:handoff'
 }
 
-/** Event types too noisy for the timeline — raw unparseable PTY output. */
-const TIMELINE_SUPPRESSED = new Set(['agent:raw'])
+/** Event types too noisy for the timeline — raw unparseable PTY output, plus
+ * usage snapshots which are routed to the usage store instead. */
+const TIMELINE_SUPPRESSED = new Set(['agent:raw', 'agent:usage'])
 
 // ---------------------------------------------------------------------------
 // Chat store event routing
@@ -101,6 +103,7 @@ export function initStdoutParser(): void {
   const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
   const chatStore = useChatStore()
+  const usageStore = useUsageStore()
 
   // Single listener for raw terminal data — buffers output and checks confirm-mode heuristics
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
@@ -123,6 +126,12 @@ export function initStdoutParser(): void {
 
   // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
+    // Usage snapshots feed the chat HUD, not the timeline.
+    if (event.type === 'agent:usage') {
+      usageStore.ingest(event)
+      return
+    }
+
     // Skip noisy event types that would spam the timeline
     if (TIMELINE_SUPPRESSED.has(event.type)) return
 
