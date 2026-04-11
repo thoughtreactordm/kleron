@@ -27,8 +27,11 @@
 //         backendNodeId — we can't mix object handles and POJOs in one
 //         Runtime return).
 // 3. A second `Runtime.evaluate` picks up the metadata by value.
-// 4. If a hit was found, `DOM.requestNode` + `DOM.describeNode` convert the
-//    in-page element handle back to a backendNodeId callers can use.
+// 4. If a hit was found, `DOM.describeNode({objectId})` returns the node
+//    with its `backendNodeId` in one call — we deliberately do NOT use
+//    `DOM.requestNode` because that requires the frontend node map to
+//    have been populated via `DOM.getDocument` first and fails with
+//    "Could not find node with given id" on a fresh session.
 //
 // # Edge cases
 //
@@ -146,10 +149,6 @@ interface RuntimeEvaluateResult {
   exceptionDetails?: { text?: string; exception?: { description?: string } }
 }
 
-interface DomRequestNodeResult {
-  nodeId: number
-}
-
 interface DomDescribeNodeResult {
   node: { backendNodeId: number }
 }
@@ -249,7 +248,10 @@ export async function resolveEditableAncestor(
     }
 
     // 4b. Walk found a source-bound element. Convert its JS handle back to a
-    //     backendNodeId the renderer can pass into `builder:inspect:node`.
+    //     backendNodeId via `DOM.describeNode({objectId})` — one round-trip,
+    //     no `DOM.requestNode` / `DOM.getDocument` prerequisite. The frontend
+    //     node map is not populated on a fresh session, so the requestNode
+    //     path fails with "Could not find node with given id".
     const foundObjectId = call.result?.objectId
     if (!foundObjectId) {
       throw toBuilderError(
@@ -257,11 +259,8 @@ export async function resolveEditableAncestor(
         'cdp_error'
       )
     }
-    const requested = await session.sendCommand<DomRequestNodeResult>('DOM.requestNode', {
-      objectId: foundObjectId
-    })
     const described = await session.sendCommand<DomDescribeNodeResult>('DOM.describeNode', {
-      nodeId: requested.nodeId,
+      objectId: foundObjectId,
       depth: 0,
       pierce: false
     })
