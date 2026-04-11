@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import os from 'os'
+import { builderApi } from './builder'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -424,10 +425,18 @@ const api = {
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise
 // just add to the DOM global.
+// Phase X — Builder Mode (WS-C). Exposed as a separate world key per the
+// spec; modern Electron contextBridge supports nested objects with functions,
+// so the picker/inspect/CDP-wrapper surface lives under `window.allurbase.builder`.
+const allurbase = {
+  builder: builderApi
+}
+
 if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
     contextBridge.exposeInMainWorld('api', api)
+    contextBridge.exposeInMainWorld('allurbase', allurbase)
   } catch (error) {
     console.error(error)
   }
@@ -436,4 +445,6 @@ if (process.contextIsolated) {
   window.electron = electronAPI
   // @ts-ignore (define in dts)
   window.api = api
+  // @ts-ignore (define in dts)
+  window.allurbase = allurbase
 }
