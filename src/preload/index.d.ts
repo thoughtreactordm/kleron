@@ -136,7 +136,13 @@ declare global {
       listSlashCommands: (
         projectPath?: string
       ) => Promise<
-        Array<{ name: string; description: string; argumentHint?: string; source: string }>
+        Array<{
+          name: string
+          description: string
+          argumentHint?: string
+          displayText?: string
+          source: string
+        }>
       >
       // Stream parser IPC (WS-A — Phase 3)
       onParserEvent: (

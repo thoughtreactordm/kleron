@@ -17,6 +17,13 @@ export interface ChatMessage {
   id: string
   role: ChatMessageRole
   content: string
+  /**
+   * Optional display text rendered in place of `content` in the chat transcript.
+   * Populated when a user submits a `/command` whose skill defines `display-text`
+   * in its frontmatter — the raw command still goes to the agent via `content`,
+   * but the UI shows this friendlier label instead.
+   */
+  displayContent?: string
   timestamp: string
   terminalId?: string
   agentLabel?: string

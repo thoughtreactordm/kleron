@@ -6,15 +6,25 @@ export interface SlashCommandEntry {
   name: string
   description: string
   argumentHint?: string
+  /**
+   * Optional display text rendered in the chat transcript in place of the raw
+   * `/command [args]` the user typed. Set via `display-text:` frontmatter in
+   * the command/skill markdown file. Falls back to the raw text when absent.
+   */
+  displayText?: string
   source: 'global-command' | 'global-skill' | 'project-command' | 'project-skill'
 }
 
 /**
- * Parse YAML frontmatter from a markdown file to extract name, description, and argument-hint.
+ * Parse YAML frontmatter from a markdown file to extract name, description,
+ * argument-hint, and display-text.
  */
-function parseFrontmatter(
-  content: string
-): { name?: string; description?: string; argumentHint?: string } {
+function parseFrontmatter(content: string): {
+  name?: string
+  description?: string
+  argumentHint?: string
+  displayText?: string
+} {
   const match = content.match(/^---\s*\n([\s\S]*?)\n---/)
   if (!match) return {}
 
@@ -22,7 +32,8 @@ function parseFrontmatter(
   const name = yaml.match(/^name:\s*(.+)$/m)?.[1]?.trim()
   const description = yaml.match(/^description:\s*(.+)$/m)?.[1]?.trim()
   const argumentHint = yaml.match(/^argument-hint:\s*(.+)$/m)?.[1]?.trim()
-  return { name, description, argumentHint }
+  const displayText = yaml.match(/^display-text:\s*(.+)$/m)?.[1]?.trim()
+  return { name, description, argumentHint, displayText }
 }
 
 /**
@@ -61,7 +72,13 @@ function scanDirectory(
         const name = fm.name || (prefix ? `${prefix}${baseName}` : baseName)
         const description = fm.description || ''
 
-        entries.push({ name, description, source, argumentHint: fm.argumentHint })
+        entries.push({
+          name,
+          description,
+          source,
+          argumentHint: fm.argumentHint,
+          displayText: fm.displayText
+        })
       } catch {
         // Skip unreadable files
       }
