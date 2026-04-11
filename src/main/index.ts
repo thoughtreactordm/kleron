@@ -11,6 +11,7 @@ import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
 import { registerBuilderInspectorHandlers } from './ipc/builderInspectorIpc'
+import { registerBuilderProposeEditHandlers } from './ipc/builderProposeEditIpc'
 import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
 import { settingsService } from './services/SettingsService'
@@ -289,6 +290,7 @@ app.whenReady().then(() => {
   registerSlashCommandHandlers()
   registerBuilderPreviewHandlers(() => mainWindow)
   registerBuilderInspectorHandlers(() => mainWindow)
+  registerBuilderProposeEditHandlers()
 
   ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
     currentProjectPath = pathOrNull
