@@ -38,6 +38,7 @@ import {
   type BuilderStorePickerError
 } from '@renderer/stores/builder'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { enrichSelectedElement, initBuilderAdapters } from '@renderer/services/builder-adapters'
 import type {
   BuilderSelection,
   PickerHoverEvent,
@@ -107,7 +108,7 @@ function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
 
     async inspectNode(sessionId, backendNodeId) {
       // Pointed element first — this is what the user clicked.
-      const pointed = await raw.inspectNode(sessionId, {
+      const pointedRaw = await raw.inspectNode(sessionId, {
         backendNodeId,
         withScreenshot: true,
         withA11y: true
@@ -115,13 +116,18 @@ function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
       // Walk to the nearest source-bound ancestor.
       const resolved = await raw.resolveEditableAncestor(sessionId, { backendNodeId })
       if (resolved.converged || resolved.editableBackendNodeId === backendNodeId) {
-        return { pointed, editable: pointed }
+        const enriched = await enrichSelectedElement(pointedRaw)
+        return { pointed: enriched, editable: enriched }
       }
-      const editable = await raw.inspectNode(sessionId, {
+      const editableRaw = await raw.inspectNode(sessionId, {
         backendNodeId: resolved.editableBackendNodeId,
         withScreenshot: false,
         withA11y: true
       })
+      const [pointed, editable] = await Promise.all([
+        enrichSelectedElement(pointedRaw),
+        enrichSelectedElement(editableRaw)
+      ])
       return { pointed, editable }
     },
 
@@ -176,6 +182,10 @@ export interface UseBuilderOptions {
 export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
   const store = useBuilderStore()
   const { openFile } = useFileOpen()
+
+  // Register the v1.0 framework adapters (Vue only). Safe to call on every
+  // mount — registration dedupes by reference inside the seam.
+  initBuilderAdapters()
 
   // Wire the store bridge from the real preload surface.
   const raw = getBuilderBridge()
