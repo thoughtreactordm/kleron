@@ -1,0 +1,97 @@
+// =============================================================================
+// Phase X — Builder Mode — Source Binding Helpers (WS-C)
+// =============================================================================
+// Tiny shared helpers used by the CDP wrappers. Scoped deliberately small:
+//
+//   1. `Rect` — the content-quad bounding box shape shared between the
+//      screenshot and inspect wrappers.
+//   2. `parseSourceBinding` — parse the `data-allurbase-source` attribute
+//      emitted by `@allurbase/vite-plugin-source-map` into the shape the
+//      charter §3.4 `SelectedElement.source` field expects.
+//
+// The resolver (editable-ancestor walk) and the picker are separate cards and
+// do NOT live here. This file exists only so the wrappers don't have to carry
+// the parse inline.
+//
+// Reference: WS-C — CDP Bridge & Selection Store §CDP wrapper functions.
+// =============================================================================
+
+import { BUILDER_SOURCE_BINDING_VERSION, type SelectedElement } from '@shared/builder/types'
+
+/**
+ * Axis-aligned bounding box in CSS pixels, (x, y) = top-left. Matches the
+ * charter §3.4 `SelectedElement.boundingBox` shape so it can be passed
+ * through without a rewrap.
+ */
+export interface Rect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/**
+ * Source-binding attribute format emitted by `@allurbase/vite-plugin-source-map`:
+ *
+ *   data-allurbase-source="<version>:<absPath>:<line>:<column>[:<componentName>]"
+ *
+ * The leading version is bumped in lockstep with
+ * `BUILDER_SOURCE_BINDING_VERSION` (resolved OQ#6 — one format version at a
+ * time, no per-attribute tag). Unknown versions are treated as "no binding"
+ * so a half-upgraded project surfaces as unbindable rather than crashing.
+ *
+ * Returns `null` on any parse failure — the charter contract is
+ * `SelectedElement.source: … | null`, and callers must NOT raise
+ * `no_source_binding` from the inspect path (per WS-C §Error handling, the
+ * resolver owns that code).
+ */
+export function parseSourceBinding(
+  raw: string | null | undefined
+): NonNullable<SelectedElement['source']> | null {
+  if (!raw) return null
+  // Windows absolute paths (e.g. `C:\foo\bar.vue`) contain a colon in the
+  // drive segment, so we can't blindly split on ':'. Peel the leading
+  // version, then the trailing `:line:column[:componentName]` suffix, and
+  // treat whatever's left as the file path.
+  const firstColon = raw.indexOf(':')
+  if (firstColon < 0) return null
+  const versionRaw = raw.slice(0, firstColon)
+  const rest = raw.slice(firstColon + 1)
+  const version = Number(versionRaw)
+  if (!Number.isFinite(version) || version !== BUILDER_SOURCE_BINDING_VERSION) {
+    return null
+  }
+
+  // Split the remainder on ':' and peel from the right. The minimum trailing
+  // shape is `:<line>:<column>`; an optional `:<componentName>` may follow.
+  const segments = rest.split(':')
+  if (segments.length < 3) return null
+
+  // Detect whether the last segment is a component name (non-numeric) or a
+  // column (numeric). If it's a name, the shape is [...file, line, col, name];
+  // otherwise it's [...file, line, col].
+  const last = segments[segments.length - 1]
+  const lastIsNumeric = /^\d+$/.test(last)
+  let componentName: string | undefined
+  let lineStr: string
+  let columnStr: string
+  let fileSegments: string[]
+  if (lastIsNumeric) {
+    columnStr = last
+    lineStr = segments[segments.length - 2]
+    fileSegments = segments.slice(0, -2)
+  } else {
+    componentName = last
+    columnStr = segments[segments.length - 2]
+    lineStr = segments[segments.length - 3]
+    fileSegments = segments.slice(0, -3)
+  }
+
+  const line = Number(lineStr)
+  const column = Number(columnStr)
+  if (!Number.isFinite(line) || !Number.isFinite(column)) return null
+  const file = fileSegments.join(':')
+  if (!file) return null
+
+  return componentName ? { file, line, column, componentName } : { file, line, column }
+}
