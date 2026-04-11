@@ -15,166 +15,12 @@
           </div>
         </template>
         <template v-else #default>
-          <template v-for="msg in chatStore.messages" :key="msg.id">
-            <!-- System: centered muted -->
-            <div v-if="msg.role === 'system'" class="flex justify-center py-2">
-              <p class="text-sm text-muted">{{ msg.content }}</p>
-            </div>
-
-            <!-- User message -->
-            <UChatMessage
-              v-else-if="msg.role === 'user'"
-              :id="msg.id"
-              role="user"
-              :content="msg.content"
-              :parts="[{ type: 'text', text: msg.content }]"
-              side="right"
-              variant="soft"
-            />
-
-            <!-- Agent message -->
-            <UChatMessage
-              v-else
-              :id="msg.id"
-              role="assistant"
-              :parts="[]"
-              side="left"
-              variant="naked"
-            >
-              <template #content>
-                <div class="space-y-2">
-                  <UBadge
-                    v-if="msg.agentLabel"
-                    :label="msg.agentLabel"
-                    :icon="msg.agentIcon"
-                    size="sm"
-                    variant="soft"
-                    color="neutral"
-                  />
-
-                  <!-- Structured parts (consecutive same-tool entries condensed) -->
-                  <template v-if="msg.parts && msg.parts.length > 0">
-                    <template v-for="(dp, idx) in condenseParts(msg.parts)" :key="idx">
-                      <!-- Text (markdown) -->
-                      <div
-                        v-if="dp.type === 'text'"
-                        class="chat-markdown text-base leading-relaxed"
-                        v-html="renderMarkdown(dp.text)"
-                      />
-
-                      <!-- Thinking (collapsible) -->
-                      <UCollapsible v-else-if="dp.type === 'thinking'" class="group">
-                        <UButton
-                          variant="ghost"
-                          color="neutral"
-                          size="xs"
-                          icon="i-lucide-brain"
-                          trailing-icon="i-lucide-chevron-right"
-                          label="Thinking"
-                          :ui="{
-                            trailingIcon:
-                              'transition-transform group-data-[state=open]:rotate-90'
-                          }"
-                        />
-                        <template #content>
-                          <div class="ml-6 mt-1 text-xs text-muted italic border-l-2 border-muted/30 pl-3">
-                            {{ dp.text }}
-                          </div>
-                        </template>
-                      </UCollapsible>
-
-                      <!-- Multiple choice -->
-                      <div
-                        v-else-if="dp.type === 'multiple-choice'"
-                        class="flex flex-col gap-1.5 pt-1"
-                      >
-                        <button
-                          v-for="choice in dp.choices"
-                          :key="choice.key"
-                          class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-all duration-200"
-                          :class="[
-                            dp.selectedKey === choice.key
-                              ? 'border-primary bg-primary/10'
-                              : dp.selectedKey
-                                ? 'border-default bg-default opacity-40'
-                                : 'border-default bg-default hover:bg-elevated'
-                          ]"
-                          :disabled="chatStore.isStreaming || !!dp.selectedKey"
-                          @click="submitChoice(dp, choice.key)"
-                        >
-                          <UBadge
-                            :label="choice.key"
-                            size="sm"
-                            :variant="dp.selectedKey === choice.key ? 'solid' : 'soft'"
-                            color="primary"
-                            class="mt-px shrink-0 font-mono"
-                          />
-                          <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
-                          <UIcon
-                            v-if="dp.selectedKey === choice.key"
-                            name="i-lucide-check"
-                            class="mt-0.5 size-4 shrink-0 text-primary"
-                          />
-                        </button>
-                      </div>
-
-                      <!-- Tool use (with optional count badge) -->
-                      <div
-                        v-else-if="dp.type === 'tool-use'"
-                        class="flex items-center gap-1.5 text-xs text-muted"
-                      >
-                        <UIcon :name="toolIcon(dp.toolName)" class="size-3.5 shrink-0" />
-                        <span class="truncate">{{ dp.summary }}</span>
-                        <UBadge
-                          v-if="dp.count && dp.count > 1"
-                          :label="`×${dp.count}`"
-                          size="xs"
-                          variant="subtle"
-                          color="neutral"
-                          class="ml-0.5 shrink-0 font-mono"
-                        />
-                      </div>
-
-                      <!-- Tool result (collapsible) -->
-                      <UCollapsible
-                        v-else-if="dp.type === 'tool-result' && dp.content"
-                        class="group"
-                      >
-                        <UButton
-                          variant="ghost"
-                          :color="dp.isError ? 'error' : 'neutral'"
-                          size="xs"
-                          :icon="dp.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
-                          trailing-icon="i-lucide-chevron-right"
-                          :label="dp.isError ? 'Error' : 'Result'"
-                          :ui="{
-                            trailingIcon:
-                              'transition-transform group-data-[state=open]:rotate-90'
-                          }"
-                        />
-                        <template #content>
-                          <pre class="ml-6 mt-1 text-xs text-muted overflow-x-auto rounded bg-elevated p-2 max-h-40">{{ dp.content }}</pre>
-                        </template>
-                      </UCollapsible>
-                    </template>
-                  </template>
-
-                  <!-- Fallback: plain content -->
-                  <div
-                    v-else-if="msg.content"
-                    class="chat-markdown text-base leading-relaxed"
-                    v-html="renderMarkdown(msg.content)"
-                  />
-
-                  <!-- Streaming indicator -->
-                  <div v-if="msg.streaming" class="flex items-center gap-2 pt-1">
-                    <UIcon name="i-lucide-loader" class="size-3.5 text-muted animate-spin" />
-                    <span class="text-xs text-muted">Generating...</span>
-                  </div>
-                </div>
-              </template>
-            </UChatMessage>
-          </template>
+          <ChatMessageItem
+            v-for="msg in chatStore.messages"
+            :key="msg.id"
+            :msg="msg"
+            @select-choice="submitChoice"
+          />
         </template>
       </UChatMessages>
     </div>
@@ -183,6 +29,7 @@
     <div
       class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
     >
+      <ChatUsageHUD />
       <!-- Slash command typeahead -->
       <Transition
         enter-active-class="transition duration-100 ease-out"
@@ -284,11 +131,12 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAppStore } from '@renderer/stores/app'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
+import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
+import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import type { AgentConfig, ChatMessagePart } from '../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -384,7 +232,21 @@ interface SlashCommand {
   name: string
   description: string
   argumentHint?: string
+  displayText?: string
   source: string
+}
+
+/**
+ * If the submitted text begins with a `/command`, return the matching command's
+ * `displayText` (when defined), otherwise undefined. Used to swap the verbatim
+ * command line in the transcript for a friendlier label while still sending
+ * the raw text to the agent.
+ */
+function resolveDisplayContent(text: string): string | undefined {
+  const match = text.match(/^\/(\S+)/)
+  if (!match) return undefined
+  const cmd = slashCommands.value.find((c) => c.name === match[1])
+  return cmd?.displayText
 }
 
 const slashCommands = ref<SlashCommand[]>([])
@@ -525,46 +387,6 @@ watch(
   }
 )
 
-// ── Condense consecutive identical tool-use parts ───────────────────────
-type DisplayPart = ChatMessagePart & { count?: number }
-
-function condenseParts(parts: ChatMessagePart[]): DisplayPart[] {
-  const result: DisplayPart[] = []
-  for (const part of parts) {
-    if (part.type === 'tool-use') {
-      const prev = result[result.length - 1]
-      if (prev?.type === 'tool-use' && prev.toolName === part.toolName) {
-        prev.count = (prev.count ?? 1) + 1
-        prev.summary = part.summary // show the latest summary
-        continue
-      }
-      // Spread tool-use so we can mutate count/summary on the local copy
-      // without touching the original part in the store.
-      result.push({ ...part, count: 1 })
-      continue
-    }
-    // Pass other part types through by reference so mutations made by the
-    // template (e.g. setting `selectedKey` on a multiple-choice part when the
-    // user picks a choice) persist on the actual store object and trigger
-    // reactivity.
-    result.push(part)
-  }
-  return result
-}
-
-// ── Rendering helpers ─────────────────────────────────────────────────────
-
-
-function toolIcon(toolName: string): string {
-  if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
-    return 'i-lucide-file-pen'
-  }
-  if (toolName === 'Bash') return 'i-lucide-terminal'
-  if (toolName === 'Read') return 'i-lucide-file-text'
-  if (['Glob', 'Grep'].includes(toolName)) return 'i-lucide-search'
-  return 'i-lucide-wrench'
-}
-
 function onAgentChange(id: string): void {
   if (isOllamaSelection(id)) {
     chatStore.setSelectedAgent(null)
@@ -606,6 +428,7 @@ async function onSubmit(): Promise<void> {
     id: crypto.randomUUID(),
     role: 'user',
     content: text,
+    displayContent: resolveDisplayContent(text),
     timestamp: new Date().toISOString()
   })
   input.value = ''
@@ -667,384 +490,3 @@ async function submitOllamaChat(model: string): Promise<void> {
   }
 }
 </script>
-
-<style scoped>
-/* ─── Base ───────────────────────────────────────────────────────────────── */
-.chat-markdown {
-  font-size: 1rem;
-  line-height: 1.65;
-  color: var(--ui-text-muted);
-}
-
-.chat-markdown > :deep(:first-child) {
-  margin-top: 0;
-}
-
-.chat-markdown > :deep(:last-child) {
-  margin-bottom: 0;
-}
-
-/* ─── Paragraphs & inline ────────────────────────────────────────────────── */
-.chat-markdown :deep(p) {
-  margin: 0.85em 0;
-  color: var(--ui-text-muted);
-}
-
-.chat-markdown :deep(strong),
-.chat-markdown :deep(b) {
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-}
-
-.chat-markdown :deep(em),
-.chat-markdown :deep(i) {
-  font-style: italic;
-}
-
-.chat-markdown :deep(del),
-.chat-markdown :deep(s) {
-  text-decoration: line-through;
-  opacity: 0.7;
-}
-
-.chat-markdown :deep(mark) {
-  background: var(--ui-primary);
-  color: var(--ui-bg);
-  padding: 0 0.2em;
-  border-radius: 2px;
-}
-
-.chat-markdown :deep(sub),
-.chat-markdown :deep(sup) {
-  font-size: 0.75em;
-  line-height: 0;
-  position: relative;
-  vertical-align: baseline;
-}
-.chat-markdown :deep(sup) { top: -0.5em; }
-.chat-markdown :deep(sub) { bottom: -0.25em; }
-
-.chat-markdown :deep(abbr) {
-  text-decoration: underline dotted;
-  cursor: help;
-}
-
-.chat-markdown :deep(kbd) {
-  font-family: 'Space Mono', monospace;
-  font-size: 0.85em;
-  padding: 0.1em 0.45em;
-  border: 1px solid var(--ui-border);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  background: var(--ui-bg-elevated);
-  color: var(--ui-text-highlighted);
-}
-
-/* ─── Links & images ─────────────────────────────────────────────────────── */
-.chat-markdown :deep(a) {
-  color: var(--ui-primary);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  text-decoration-thickness: 1px;
-  word-break: break-word;
-}
-
-.chat-markdown :deep(a:hover) {
-  text-decoration-thickness: 2px;
-}
-
-.chat-markdown :deep(a:focus-visible) {
-  outline: 2px solid var(--ui-primary);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-.chat-markdown :deep(img) {
-  max-width: 100%;
-  height: auto;
-  border-radius: var(--ui-radius);
-  border: 1px solid var(--ui-border-muted);
-  margin: 0.5em 0;
-}
-
-/* ─── Horizontal rule ────────────────────────────────────────────────────── */
-.chat-markdown :deep(hr) {
-  border: 0;
-  border-top: 1px solid var(--ui-border-muted);
-  margin: 2em 0;
-}
-
-/* ─── Code (inline + block) ──────────────────────────────────────────────── */
-.chat-markdown :deep(code) {
-  background: black;
-  border-radius: var(--ui-radius);
-  padding: 0.15em 0.4em;
-  font-weight: 500;
-  font-family: 'Space Mono', monospace;
-  font-size: 0.9em;
-  word-break: break-word;
-}
-
-.chat-markdown :deep(pre) {
-  background: black;
-  border-radius: var(--ui-radius);
-  padding: 1.25em 1.5em;
-  overflow-x: auto;
-  margin: 1em 0;
-  font-size: 0.95rem;
-  line-height: 1.55;
-  font-family: 'Space Mono', monospace;
-}
-
-/* Reset inline-code styles when nested inside <pre> so they don't double up */
-.chat-markdown :deep(pre code) {
-  background: transparent;
-  padding: 0;
-  border-radius: 0;
-  font-weight: inherit;
-  font-size: inherit;
-}
-
-/* Inline code inside headings inherits heading size */
-.chat-markdown :deep(h1 code),
-.chat-markdown :deep(h2 code),
-.chat-markdown :deep(h3 code),
-.chat-markdown :deep(h4 code),
-.chat-markdown :deep(h5 code),
-.chat-markdown :deep(h6 code) {
-  font-size: 0.85em;
-}
-
-/* Inline code inside links shares the link color */
-.chat-markdown :deep(a code) {
-  color: var(--ui-primary);
-}
-
-/* ─── Headings ───────────────────────────────────────────────────────────── */
-.chat-markdown :deep(h1),
-.chat-markdown :deep(h2),
-.chat-markdown :deep(h3),
-.chat-markdown :deep(h4),
-.chat-markdown :deep(h5),
-.chat-markdown :deep(h6) {
-  margin: 1.5em 0 0.5em;
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-  line-height: 1.25;
-}
-
-.chat-markdown :deep(h1) { font-size: var(--text-3xl); }
-.chat-markdown :deep(h2) { font-size: var(--text-2xl); }
-.chat-markdown :deep(h3) { font-size: var(--text-xl); }
-.chat-markdown :deep(h4) { font-size: var(--text-lg); }
-.chat-markdown :deep(h5) { font-size: var(--text-base); text-transform: uppercase; letter-spacing: 0.04em; }
-.chat-markdown :deep(h6) { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ui-text-muted); }
-
-/* ─── Lists ──────────────────────────────────────────────────────────────── */
-.chat-markdown :deep(ul),
-.chat-markdown :deep(ol) {
-  margin: 0.85em 0;
-  padding-left: 1.75em;
-}
-
-.chat-markdown :deep(ul) { list-style: disc; }
-.chat-markdown :deep(ul ul) { list-style: circle; }
-.chat-markdown :deep(ul ul ul) { list-style: square; }
-
-.chat-markdown :deep(ol) { list-style: decimal; padding-left: 2em; }
-.chat-markdown :deep(ol ol) { list-style: lower-alpha; }
-.chat-markdown :deep(ol ol ol) { list-style: lower-roman; }
-
-.chat-markdown :deep(li) {
-  margin: 0.2em 0;
-  color: var(--ui-text-muted);
-}
-
-.chat-markdown :deep(ul > li)::marker {
-  color: var(--ui-primary);
-}
-
-.chat-markdown :deep(ol > li)::marker {
-  color: var(--ui-text-muted);
-  font-family: 'Space Mono', monospace;
-}
-
-/* Nested lists: tighten spacing inside parent <li> */
-.chat-markdown :deep(li > ul),
-.chat-markdown :deep(li > ol) {
-  margin: 0.25em 0 0.4em;
-}
-
-/* Block elements inside list items — restore sensible margins */
-.chat-markdown :deep(li > p) {
-  margin: 0.35em 0;
-}
-
-.chat-markdown :deep(li > p:first-child) { margin-top: 0; }
-.chat-markdown :deep(li > p:last-child) { margin-bottom: 0; }
-
-.chat-markdown :deep(li > pre),
-.chat-markdown :deep(li > blockquote) {
-  margin: 0.5em 0;
-}
-
-/* GFM task lists */
-.chat-markdown :deep(li.task-list-item) {
-  list-style: none;
-  margin-left: -1.5em;
-  display: flex;
-  align-items: flex-start;
-  gap: 0.5em;
-}
-
-.chat-markdown :deep(li.task-list-item > input[type='checkbox']) {
-  margin-top: 0.35em;
-  width: 0.95em;
-  height: 0.95em;
-  accent-color: var(--ui-primary);
-  flex-shrink: 0;
-}
-
-/* ─── Blockquotes ────────────────────────────────────────────────────────── */
-.chat-markdown :deep(blockquote) {
-  border-left: 3px solid var(--ui-primary);
-  padding: 0.25em 0 0.25em 1em;
-  margin: 1em 0;
-  color: var(--ui-text-muted);
-  font-style: italic;
-}
-
-.chat-markdown :deep(blockquote > :first-child) { margin-top: 0; }
-.chat-markdown :deep(blockquote > :last-child) { margin-bottom: 0; }
-
-.chat-markdown :deep(blockquote blockquote) {
-  border-left-color: var(--ui-border);
-  margin: 0.5em 0;
-}
-
-/* ─── Tables ─────────────────────────────────────────────────────────────── */
-.chat-markdown :deep(table) {
-  width: 100%;
-  max-width: 100%;
-  margin: 1.25em 0;
-  border-collapse: collapse;
-  border-spacing: 0;
-  font-size: 0.95rem;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-  table-layout: auto;
-}
-
-.chat-markdown :deep(thead) {
-  background: var(--ui-bg-elevated);
-}
-
-.chat-markdown :deep(th) {
-  padding: 0.55em 0.85em;
-  text-align: left;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  border-bottom: 1px solid var(--ui-border);
-  white-space: nowrap;
-}
-
-.chat-markdown :deep(td) {
-  padding: 0.55em 0.85em;
-  color: var(--ui-text-muted);
-  border-bottom: 1px solid var(--ui-border-muted);
-  vertical-align: top;
-  word-break: break-word;
-  overflow-wrap: anywhere;
-}
-
-.chat-markdown :deep(tbody tr:last-child td) {
-  border-bottom: none;
-}
-
-.chat-markdown :deep(tbody tr:nth-child(even)) {
-  background: color-mix(in oklab, var(--ui-bg-elevated) 35%, transparent);
-}
-
-.chat-markdown :deep(tbody tr:hover) {
-  background: var(--ui-bg-muted);
-}
-
-.chat-markdown :deep(th + th),
-.chat-markdown :deep(td + td) {
-  border-left: 1px solid var(--ui-border-muted);
-}
-
-/* GFM column alignment */
-.chat-markdown :deep(th[align='center']),
-.chat-markdown :deep(td[align='center']) { text-align: center; }
-.chat-markdown :deep(th[align='right']),
-.chat-markdown :deep(td[align='right']) { text-align: right; }
-.chat-markdown :deep(th[align='left']),
-.chat-markdown :deep(td[align='left']) { text-align: left; }
-
-.chat-markdown :deep(caption) {
-  caption-side: bottom;
-  padding-top: 0.5em;
-  font-size: 0.85em;
-  color: var(--ui-text-muted);
-  text-align: left;
-}
-
-/* ─── Definition lists ───────────────────────────────────────────────────── */
-.chat-markdown :deep(dl) {
-  margin: 1em 0;
-}
-
-.chat-markdown :deep(dt) {
-  font-weight: 700;
-  color: var(--ui-text-highlighted);
-  margin-top: 0.75em;
-}
-
-.chat-markdown :deep(dd) {
-  margin: 0.25em 0 0 1.25em;
-}
-
-/* ─── details / summary ──────────────────────────────────────────────────── */
-.chat-markdown :deep(details) {
-  margin: 1em 0;
-  padding: 0.5em 0.85em;
-  border: 1px solid var(--ui-border-muted);
-  border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
-}
-
-.chat-markdown :deep(details > summary) {
-  cursor: pointer;
-  font-weight: 600;
-  color: var(--ui-text-highlighted);
-  list-style: revert;
-}
-
-.chat-markdown :deep(details[open] > summary) {
-  margin-bottom: 0.5em;
-}
-
-/* ─── Footnotes (marked-footnote extension, when enabled) ────────────────── */
-.chat-markdown :deep(sup.footnote-ref a),
-.chat-markdown :deep(a.footnote-ref) {
-  text-decoration: none;
-  font-weight: 600;
-}
-
-.chat-markdown :deep(.footnotes) {
-  margin-top: 2em;
-  padding-top: 1em;
-  border-top: 1px solid var(--ui-border-muted);
-  font-size: 0.9rem;
-}
-
-.chat-markdown :deep(.footnotes ol) {
-  padding-left: 1.5em;
-}
-
-.chat-markdown :deep(.footnote-backref) {
-  text-decoration: none;
-  margin-left: 0.35em;
-}
-</style>
