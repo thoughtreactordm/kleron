@@ -22,7 +22,7 @@ export function classifyBlastRadius(input: ProposeEditInput): ClassificationResu
   const { file, range, newText } = input
 
   if (!file.endsWith('.vue')) {
-    return classifyNonVue(input)
+    return classifyNonVue()
   }
 
   let source: string
@@ -34,10 +34,7 @@ export function classifyBlastRadius(input: ProposeEditInput): ClassificationResu
 
   const { descriptor, errors } = parse(source, { filename: file })
   if (errors.length > 0) {
-    throw new ClassificationError(
-      `SFC parse error: ${errors[0].message}`,
-      file
-    )
+    throw new ClassificationError(`SFC parse error: ${errors[0].message}`, file)
   }
 
   const blocks = collectBlocks(descriptor)
@@ -50,7 +47,7 @@ export function classifyBlastRadius(input: ProposeEditInput): ClassificationResu
     )
   }
 
-  const tiers = touchedBlocks.map((block) => classifyBlock(block, source, range, newText))
+  const tiers = touchedBlocks.map((block) => classifyBlock(block, newText))
 
   let highest = tiers[0]
   for (let i = 1; i < tiers.length; i++) {
@@ -100,38 +97,29 @@ function blockToInfo(type: BlockInfo['type'], block: SFCBlock): BlockInfo {
   }
 }
 
-function blocksInRange(
-  blocks: BlockInfo[],
-  range: ProposeEditInput['range']
-): BlockInfo[] {
-  return blocks.filter(
-    (b) => range.startLine <= b.endLine && range.endLine >= b.startLine
-  )
+function blocksInRange(blocks: BlockInfo[], range: ProposeEditInput['range']): BlockInfo[] {
+  return blocks.filter((b) => range.startLine <= b.endLine && range.endLine >= b.startLine)
 }
 
-function classifyBlock(
-  block: BlockInfo,
-  _source: string,
-  _range: ProposeEditInput['range'],
-  newText: string
-): ClassificationResult {
+function classifyBlock(block: BlockInfo, newText: string): ClassificationResult {
   switch (block.type) {
     case 'style':
       return { tier: 'styles', reason: 'Edit is within <style> block' }
 
     case 'template':
-      return classifyTemplateEdit(block, newText)
+      return classifyTemplateEdit(newText)
 
     case 'script':
-      return classifyScriptEdit(block, newText)
+      return classifyScriptEdit(newText)
   }
 }
 
-function classifyTemplateEdit(block: BlockInfo, newText: string): ClassificationResult {
-  const content = block.content
-
-  if (looksLikeMarkupChange(newText, content)) {
-    return { tier: 'markup', reason: 'Edit adds/removes elements or changes structure in <template>' }
+function classifyTemplateEdit(newText: string): ClassificationResult {
+  if (looksLikeMarkupChange(newText)) {
+    return {
+      tier: 'markup',
+      reason: 'Edit adds/removes elements or changes structure in <template>'
+    }
   }
 
   if (looksLikeClassOrStyleEdit(newText)) {
@@ -145,24 +133,29 @@ function classifyTemplateEdit(block: BlockInfo, newText: string): Classification
   return { tier: 'markup', reason: 'Template edit assumed markup-level (structural ambiguity)' }
 }
 
-function classifyScriptEdit(_block: BlockInfo, newText: string): ClassificationResult {
+function classifyScriptEdit(newText: string): ClassificationResult {
   if (looksLikeDataEdit(newText)) {
-    return { tier: 'data', reason: 'Edit touches props, reactive state, or default values in <script>' }
+    return {
+      tier: 'data',
+      reason: 'Edit touches props, reactive state, or default values in <script>'
+    }
   }
 
   return { tier: 'logic', reason: 'Edit touches logic in <script> block' }
 }
 
-function looksLikeMarkupChange(newText: string, _blockContent: string): boolean {
+function looksLikeMarkupChange(newText: string): boolean {
   return /<\/?[a-zA-Z]/.test(newText) || /v-(?:if|for|else|show|slot)/.test(newText)
 }
 
 function looksLikeClassOrStyleEdit(newText: string): boolean {
-  return /\bclass=/.test(newText) ||
+  return (
+    /\bclass=/.test(newText) ||
     /:class=/.test(newText) ||
     /\bstyle=/.test(newText) ||
     /:style=/.test(newText) ||
     /^[\s\w-]+$/.test(newText.trim())
+  )
 }
 
 function looksLikeCopyOnlyEdit(newText: string): boolean {
@@ -173,12 +166,14 @@ function looksLikeCopyOnlyEdit(newText: string): boolean {
 }
 
 function looksLikeDataEdit(newText: string): boolean {
-  return /\bdefineProps\b/.test(newText) ||
+  return (
+    /\bdefineProps\b/.test(newText) ||
     /\bdefault\s*:/.test(newText) ||
     /\bwithDefaults\b/.test(newText) ||
     /\bprops\b/.test(newText)
+  )
 }
 
-function classifyNonVue(_input: ProposeEditInput): ClassificationResult {
+function classifyNonVue(): ClassificationResult {
   return { tier: 'logic', reason: 'Non-Vue file; defaulting to logic tier' }
 }

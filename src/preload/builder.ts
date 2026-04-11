@@ -177,35 +177,26 @@ export const builderApi: BuilderApi = {
 
   // Proposal lifecycle (WS-D)
   proposeEdit: (sessionId, input, selectionId, activeTier) =>
-    request<{ input: ProposeEditInput; selectionId: string; activeTier: CapabilityTier }, ProposeEditResult>(
-      BUILDER_CHANNELS.PROPOSE_EDIT,
-      sessionId,
-      { input, selectionId, activeTier }
-    ),
+    request<
+      { input: ProposeEditInput; selectionId: string; activeTier: CapabilityTier },
+      ProposeEditResult
+    >(BUILDER_CHANNELS.PROPOSE_EDIT, sessionId, { input, selectionId, activeTier }),
   applyProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, ApplyResult>(
-      BUILDER_CHANNELS.APPLY_PROPOSAL,
-      sessionId,
-      { proposalId }
-    ),
+    request<{ proposalId: string }, ApplyResult>(BUILDER_CHANNELS.APPLY_PROPOSAL, sessionId, {
+      proposalId
+    }),
   discardProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, void>(
-      BUILDER_CHANNELS.DISCARD_PROPOSAL,
-      sessionId,
-      { proposalId }
-    ),
+    request<{ proposalId: string }, void>(BUILDER_CHANNELS.DISCARD_PROPOSAL, sessionId, {
+      proposalId
+    }),
   refineProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, void>(
-      BUILDER_CHANNELS.REFINE_PROPOSAL,
-      sessionId,
-      { proposalId }
-    ),
+    request<{ proposalId: string }, void>(BUILDER_CHANNELS.REFINE_PROPOSAL, sessionId, {
+      proposalId
+    }),
   undoLastProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, UndoResult>(
-      BUILDER_CHANNELS.UNDO_LAST_PROPOSAL,
-      sessionId,
-      { proposalId }
-    ),
+    request<{ proposalId: string }, UndoResult>(BUILDER_CHANNELS.UNDO_LAST_PROPOSAL, sessionId, {
+      proposalId
+    }),
   upgradeTier: (sessionId, proposalId, newTier, selectionId) =>
     request<{ proposalId: string; newTier: CapabilityTier; selectionId: string }, void>(
       BUILDER_CHANNELS.UPGRADE_TIER,

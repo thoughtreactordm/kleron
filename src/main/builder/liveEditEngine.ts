@@ -8,10 +8,7 @@ import type {
   UndoResult
 } from '@shared/builder/types/proposeEdit'
 import { tierRank } from '@shared/builder/capability/ladder'
-import {
-  classifyBlastRadius,
-  type ClassificationResult
-} from './blastRadiusClassifier'
+import { classifyBlastRadius, type ClassificationResult } from './blastRadiusClassifier'
 import type { SelectedElement } from '@shared/builder/types'
 
 export interface TierUpgradeLogEntry {

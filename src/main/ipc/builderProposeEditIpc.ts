@@ -59,7 +59,6 @@ async function runHandler<TReq, TRes>(
     const value = await handler(envelope.payload, envelope.sessionId)
     return { correlationId: envelope.correlationId, ok: true, value }
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error(
       `[builderProposeEditIpc] ${channel} failed (session=${envelope.sessionId}, correlationId=${envelope.correlationId}):`,
       e
@@ -159,12 +158,8 @@ export function registerBuilderProposeEditHandlers(): void {
   ipcMain.handle(
     BUILDER_CHANNELS.UPGRADE_TIER,
     (_event, envelope: BuilderIpcEnvelope<UpgradeTierPayload>) =>
-      runHandler<UpgradeTierPayload, void>(
-        BUILDER_CHANNELS.UPGRADE_TIER,
-        envelope,
-        (payload) => {
-          engine.upgradeTier(payload.proposalId, payload.newTier, payload.selectionId)
-        }
-      )
+      runHandler<UpgradeTierPayload, void>(BUILDER_CHANNELS.UPGRADE_TIER, envelope, (payload) => {
+        engine.upgradeTier(payload.proposalId, payload.newTier, payload.selectionId)
+      })
   )
 }
