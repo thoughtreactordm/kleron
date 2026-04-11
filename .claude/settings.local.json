@@ -77,7 +77,8 @@
       "Bash(git branch:*)",
       "Bash(npx prettier:*)",
       "Bash(git reset:*)",
-      "Bash(git restore:*)"
+      "Bash(git restore:*)",
+      "Bash(git merge:*)"
     ]
   },
   "enableAllProjectMcpServers": true,
