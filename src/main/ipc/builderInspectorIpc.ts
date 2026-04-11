@@ -1,0 +1,189 @@
+// =============================================================================
+// Phase X — Builder Mode — Inspector IPC handlers (WS-C)
+// =============================================================================
+// Registers the envelope-based `builder:*` channels that make the element
+// picker and selection resolution work end-to-end:
+//
+//   builder:picker:enter           — request → void
+//   builder:picker:exit            — request → void
+//   builder:inspect:node           — request → SelectedElement
+//   builder:inspect:resolveEditable — request → ResolveEditableResponse
+//
+// And these push events (main → renderer):
+//
+//   builder:picker:hover           — { backendNodeId, boundingBox }
+//   builder:picker:pick            — { backendNodeId }
+//
+// Every request is wrapped in a BuilderIpcEnvelope and unwrapped into a
+// BuilderIpcResult<T> with a correlationId echo. Errors never throw across
+// the IPC boundary — they are classified into a `BuilderError` code by the
+// `toBuilderError` helper from the CDP wrappers and returned as `ok: false`.
+//
+// The raw CDP wrappers (screenshot, evaluate, highlight, raw) are owned by
+// a follow-up card and land in a sibling file when the consumers for them
+// start mattering. Keeping them out of here means this file is exactly the
+// "what the picker needs to work" slice of the WS-C IPC surface.
+//
+// Reference: WS-C — CDP Bridge & Selection Store §builder:* IPC channel taxonomy.
+// =============================================================================
+
+import { BrowserWindow, ipcMain } from 'electron'
+import {
+  BUILDER_CHANNELS,
+  type BuilderIpcEnvelope,
+  type BuilderIpcResult,
+  type EmptyPayload,
+  type InspectNodeRequest,
+  type InspectNodeResponse,
+  type PickerHoverEvent,
+  type PickerPickEvent,
+  type ResolveEditableRequest,
+  type ResolveEditableResponse
+} from '@shared/builder/types'
+import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+import { inspect as cdpInspect, toBuilderError, type CdpSession } from '../builder/cdp-wrappers'
+import { resolveEditableAncestor } from '../builder/resolve-editable-ancestor'
+import { PickerController, type PickerEventSink } from '../builder/picker'
+
+// -----------------------------------------------------------------------------
+// Envelope helpers
+// -----------------------------------------------------------------------------
+
+/**
+ * Run a typed envelope handler and pack the result (or a classified error)
+ * into a `BuilderIpcResult<T>`. The outer IPC boundary MUST always resolve
+ * with a result object — never reject — so the preload bridge can unwrap
+ * `ok: false` into a thrown tagged Error and the store sees a discriminated
+ * value either way.
+ */
+async function runEnvelope<TReq, TRes>(
+  envelope: BuilderIpcEnvelope<TReq>,
+  handler: (sessionId: string, payload: TReq) => Promise<TRes>
+): Promise<BuilderIpcResult<TRes>> {
+  try {
+    const value = await handler(envelope.sessionId, envelope.payload)
+    return { correlationId: envelope.correlationId, ok: true, value }
+  } catch (e) {
+    const tagged = toBuilderError(e, 'internal')
+    return {
+      correlationId: envelope.correlationId,
+      ok: false,
+      error: tagged.builderError
+    }
+  }
+}
+
+/**
+ * Build a `CdpSession` by fusing the shared `PreviewSession` data bag with a
+ * closure over `manager.sendCommand(sessionId, …)`. Lets the cdp-wrappers +
+ * resolver call into the debugger without holding a reference to the manager
+ * or the underlying WebContentsView — same rationale as the CDP wrappers'
+ * "PreviewSession shape gap" note.
+ *
+ * Throws if the session isn't known to the manager — callers surface that
+ * as a `no_session` BuilderError via toBuilderError's string heuristics.
+ */
+function buildCdpSession(sessionId: string): CdpSession {
+  const manager = getPreviewSessionManager()
+  const session = manager.get(sessionId)
+  if (!session) {
+    throw new Error(`no_session: PreviewSessionManager has no session id="${sessionId}"`)
+  }
+  return {
+    ...session,
+    sendCommand: <T = unknown>(method: string, params?: object) =>
+      manager.sendCommand<T>(sessionId, method, params)
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Registration
+// -----------------------------------------------------------------------------
+
+let registered = false
+
+export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWindow | null): void {
+  if (registered) return
+  registered = true
+
+  const manager = getPreviewSessionManager()
+
+  // Push-event sink: the picker controller calls these when Overlay events
+  // fire; we forward them to the renderer as `builder:picker:hover` /
+  // `builder:picker:pick`. Guarded against a closed main window.
+  const sink: PickerEventSink = {
+    onHover(payload) {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      // The picker controller only carries a backendNodeId today; the
+      // charter's PickerHoverEvent also has a boundingBox. We fill a zero
+      // rect here — the disclosure UI doesn't render it and a hot-path
+      // DOM.getBoxModel per hover would double the CDP round-trip cost for
+      // no user-visible win. When the insights strip needs it, upgrade to
+      // a batched box-model fetch.
+      const event: PickerHoverEvent = {
+        backendNodeId: payload.backendNodeId,
+        boundingBox: { x: 0, y: 0, width: 0, height: 0 }
+      }
+      window.webContents.send(BUILDER_CHANNELS.PICKER_HOVER, event)
+    },
+    onPick(payload) {
+      const window = getMainWindow()
+      if (!window || window.isDestroyed()) return
+      const event: PickerPickEvent = { backendNodeId: payload.backendNodeId }
+      window.webContents.send(BUILDER_CHANNELS.PICKER_PICK, event)
+    }
+  }
+
+  const picker = new PickerController(manager, sink)
+
+  // Clean up picker state on session crash so a re-entered session doesn't
+  // try to unsubscribe from a dead debugger.
+  manager.on('session:crashed', (data: { session: { id: string } }) => {
+    picker.forget(data.session.id)
+  })
+
+  // ---- builder:picker:enter ------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.PICKER_ENTER,
+    (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
+      runEnvelope<EmptyPayload, void>(envelope, async (sessionId) => {
+        await picker.enterPicker(sessionId)
+      })
+  )
+
+  // ---- builder:picker:exit -------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.PICKER_EXIT,
+    (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
+      runEnvelope<EmptyPayload, void>(envelope, async (sessionId) => {
+        await picker.exitPicker(sessionId)
+      })
+  )
+
+  // ---- builder:inspect:node ------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.INSPECT_NODE,
+    (_event, envelope: BuilderIpcEnvelope<InspectNodeRequest>) =>
+      runEnvelope<InspectNodeRequest, InspectNodeResponse>(envelope, async (sessionId, req) => {
+        const session = buildCdpSession(sessionId)
+        return cdpInspect(session, req.backendNodeId, {
+          withScreenshot: req.withScreenshot,
+          withA11y: req.withA11y
+        })
+      })
+  )
+
+  // ---- builder:inspect:resolveEditable ------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.INSPECT_RESOLVE_EDITABLE,
+    (_event, envelope: BuilderIpcEnvelope<ResolveEditableRequest>) =>
+      runEnvelope<ResolveEditableRequest, ResolveEditableResponse>(
+        envelope,
+        async (sessionId, req) => {
+          const session = buildCdpSession(sessionId)
+          return resolveEditableAncestor(session, req.backendNodeId)
+        }
+      )
+  )
+}

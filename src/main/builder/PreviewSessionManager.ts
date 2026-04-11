@@ -581,9 +581,7 @@ export class PreviewSessionManager extends EventEmitter {
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
     const cap = (settingsService.get('builder.maxConcurrentPreviews') as number) ?? 3
     const readySessions = Array.from(this.records.values())
-      .filter(
-        (r) => r.session.status === 'ready' && r.session.id !== excludeSessionId
-      )
+      .filter((r) => r.session.status === 'ready' && r.session.id !== excludeSessionId)
       .sort((a, b) => a.session.lastActiveAt - b.session.lastActiveAt)
 
     // Sleep enough sessions to stay within the cap (cap - 1 because the
@@ -643,6 +641,55 @@ export class PreviewSessionManager extends EventEmitter {
     }
     record.session.lastActiveAt = Date.now()
     return view.webContents.debugger.sendCommand(method, params) as Promise<T>
+  }
+
+  /**
+   * Subscribe to CDP protocol events emitted by the session's attached
+   * debugger. Fills the WS-C contract gap ("a `navigated` / `hmr` / picker
+   * event source") with the narrowest possible surface: a single listener
+   * that receives every `(method, params)` the debugger forwards, plus an
+   * unsubscribe function.
+   *
+   * WS-C's element picker uses this to listen for
+   * `Overlay.inspectNodeRequested` / `Overlay.nodeHighlightRequested`; WS-E's
+   * insights strip can layer its own consumer on top later.
+   *
+   * Throws if the session has no view or the debugger isn't attached — the
+   * IPC layer surfaces this to the renderer as a `no_session` / `detached`
+   * BuilderError, and the user is expected to wait for `status === 'ready'`.
+   */
+  onCdpEvent(sessionId: string, listener: (method: string, params: unknown) => void): () => void {
+    const record = this.records.get(sessionId)
+    if (!record) {
+      throw new Error(`[PreviewSessionManager.onCdpEvent] no session id="${sessionId}"`)
+    }
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) {
+      throw new Error(
+        `[PreviewSessionManager.onCdpEvent] session id="${sessionId}" has no live view`
+      )
+    }
+    if (!view.webContents.debugger.isAttached()) {
+      throw new Error(
+        `[PreviewSessionManager.onCdpEvent] session id="${sessionId}" debugger is not attached`
+      )
+    }
+    // Electron forwards CDP events as `(event, method, params)` where the
+    // first arg is the Electron Event wrapper we don't care about.
+    const handler = (_event: unknown, method: string, params: unknown): void => {
+      listener(method, params)
+    }
+    view.webContents.debugger.on('message', handler)
+    return () => {
+      try {
+        if (!view.webContents.isDestroyed()) {
+          view.webContents.debugger.removeListener('message', handler)
+        }
+      } catch {
+        // The view may have been destroyed between subscription and
+        // unsubscribe — safe to swallow, the listener is already gone.
+      }
+    }
   }
 
   // ---------------------------------------------------------------------------

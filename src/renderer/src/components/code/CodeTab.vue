@@ -111,6 +111,8 @@ function onEditorMount(
 ): void {
   editorRef.value = editor
   codeStore.registerEditor(props.tab.id, editor)
+  // Apply any pending source-jump reveal (set by WS-C picker source-jump).
+  codeStore.consumePendingReveal(props.tab.id)
 
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 

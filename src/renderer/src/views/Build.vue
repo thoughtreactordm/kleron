@@ -34,9 +34,10 @@
       />
     </div>
 
-    <div class="flex items-center justify-between border-b border-default px-3 py-1.5">
-      <div class="text-xs text-muted">
-        {{ statusLine }}
+    <div class="flex items-center justify-between gap-3 border-b border-default px-3 py-1.5">
+      <div class="flex items-center gap-3 text-xs text-muted">
+        <span>{{ statusLine }}</span>
+        <PickerHud v-if="hasActiveSession" />
       </div>
       <BuildRunButton />
     </div>
@@ -81,6 +82,10 @@ import BuildUnsupportedState from '@renderer/components/build/BuildUnsupportedSt
 import BuildCrashedState from '@renderer/components/build/BuildCrashedState.vue'
 import BuildCanvasRegion from '@renderer/components/build/BuildCanvasRegion.vue'
 import BuildRunButton from '@renderer/components/build/BuildRunButton.vue'
+import PickerHud from '@renderer/components/build/PickerHud.vue'
+import { useBuilder } from '@renderer/composables/useBuilder'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { useBuilderStore } from '@renderer/stores/builder'
 
 const appStore = useAppStore()
 const previewStore = usePreviewSessionsStore()
@@ -111,9 +116,8 @@ const crashedSession = computed(() => {
   const projectPath = appStore.currentProject?.path
   if (!projectPath) return null
   return (
-    previewStore.sessions.find(
-      (s) => s.projectRoot === projectPath && s.status === 'crashed'
-    ) ?? null
+    previewStore.sessions.find((s) => s.projectRoot === projectPath && s.status === 'crashed') ??
+    null
   )
 })
 
@@ -136,6 +140,54 @@ const statusLine = computed(() => {
   if (!support.value) return 'Project capabilities unknown'
   return support.value.reason
 })
+
+// -- Builder Mode wiring (WS-C) --------------------------------------------
+// Bind the builder store's active session to whatever preview session is
+// currently rendering for this project. `useBuilder()` installs the preload
+// bridge, subscribes to lifecycle push events, and auto-disposes on scope
+// teardown — this is the ONE call site in the renderer that should mount
+// the composable; children (PickerHud) read from the store directly.
+const activeSessionId = computed(() => {
+  const projectPath = appStore.currentProject?.path
+  if (!projectPath) return null
+  const session = previewStore.sessions.find(
+    (s) => s.projectRoot === projectPath && s.status === 'ready'
+  )
+  return session?.id ?? null
+})
+
+const builder = useBuilder({ activeSessionId })
+const builderStore = useBuilderStore()
+const { resolve } = useShortcuts()
+
+// Register the Ctrl+I (resolved OQ-1) picker shortcut scoped to the BUILD
+// view. The handler is reactive via the computed map so unbinding the
+// shortcut in settings takes effect without a reload.
+defineShortcuts(
+  computed(() => {
+    const map: Record<string, () => void> = {}
+    const toggleKey = resolve('builder.picker.toggle')
+    if (toggleKey && activeSessionId.value) {
+      map[toggleKey] = () => {
+        if (builderStore.pickerActive) {
+          void builder.exitPicker()
+        } else {
+          void builder.enterPicker()
+        }
+      }
+    }
+    // ESC exits picker mode when active. The global ESC binding in the
+    // Version Control view doesn't fire here because BUILD is a separate
+    // top tab; scoping via `pickerActive` keeps us from stealing ESC from
+    // unrelated surfaces.
+    if (builderStore.pickerActive) {
+      map.escape = () => {
+        void builder.exitPicker()
+      }
+    }
+    return map
+  })
+)
 
 // Trigger detection on mount and whenever the active project changes. The
 // store caches the result so view re-mounts don't re-run detection unless the

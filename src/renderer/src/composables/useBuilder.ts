@@ -21,7 +21,14 @@
 //   - src/preload/builder.ts (BuilderApi, exposed at window.allurbase.builder)
 // =============================================================================
 
-import { computed, onScopeDispose, type ComputedRef } from 'vue'
+import {
+  computed,
+  onScopeDispose,
+  watch,
+  type ComputedRef,
+  type MaybeRefOrGetter,
+  toValue
+} from 'vue'
 import { storeToRefs } from 'pinia'
 
 import {
@@ -155,7 +162,18 @@ export interface UseBuilderReturn {
  *
  * Epoch mismatches are dropped silently — that is the documented WS-C rule.
  */
-export function useBuilder(): UseBuilderReturn {
+/**
+ * Options for `useBuilder()`. The `activeSessionId` getter lets callers bind
+ * the builder store's active session to whatever the BUILD view is currently
+ * rendering (usually the current project's preview session). When the value
+ * changes, the store re-binds via `setActiveSession` — clearing selection,
+ * resetting epoch, exiting picker mode — per the WS-C lifecycle rules.
+ */
+export interface UseBuilderOptions {
+  activeSessionId?: MaybeRefOrGetter<string | null>
+}
+
+export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
   const store = useBuilderStore()
   const { openFile } = useFileOpen()
 
@@ -163,15 +181,14 @@ export function useBuilder(): UseBuilderReturn {
   const raw = getBuilderBridge()
   store.setBridge(buildStoreBridge(raw))
 
-  // Route jumpToSource into the existing CODE-view file-open path. The
-  // current `useFileOpen` signature doesn't accept line/column yet — see
-  // TODO below — so we open the file and let the user land at top-of-file.
-  // When `useFileOpen` grows a `position?: { line; column }` option, plumb it
-  // here; the store already carries the coordinates.
+  // Source jump lands on the exact (line, column) from
+  // data-allurbase-source. useFileOpen forces the CODE view open per the
+  // WS-C disclosure card acceptance; the code store stashes the reveal on
+  // the tab if Monaco isn't mounted yet and applies it on mount.
   setJumpToSourceHandler((source) => {
-    // TODO(phase-x): extend useFileOpen to accept { line, column } so jumps
-    // land at the exact source position from data-allurbase-source.
-    void openFile(source.file)
+    void openFile(source.file, {
+      reveal: { line: source.line, column: source.column }
+    })
   })
 
   // -------------------------------------------------------------------------
@@ -220,6 +237,20 @@ export function useBuilder(): UseBuilderReturn {
     store.handleSessionSwap(event.toSessionId)
   })
 
+  // Sync the store's activeSessionId with whatever the caller passed in.
+  // `setActiveSession` clears selection + exits picker mode on every change,
+  // which matches the WS-C lifecycle rule for worktree/session swaps.
+  let stopSessionWatch: (() => void) | null = null
+  if (options.activeSessionId !== undefined) {
+    store.setActiveSession(toValue(options.activeSessionId))
+    stopSessionWatch = watch(
+      () => toValue(options.activeSessionId!),
+      (next) => {
+        store.setActiveSession(next ?? null)
+      }
+    )
+  }
+
   function dispose(): void {
     unsubHover()
     unsubPick()
@@ -227,6 +258,7 @@ export function useBuilder(): UseBuilderReturn {
     unsubHmr()
     unsubCrashed()
     unsubSwapped()
+    stopSessionWatch?.()
     setJumpToSourceHandler(null)
     store.setBridge(null)
   }
