@@ -1,8 +1,12 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
+import type { BuilderApi } from './builder'
 
 declare global {
   interface Window {
     electron: ElectronAPI
+    allurbase: {
+      builder: BuilderApi
+    }
     api: {
       platform: NodeJS.Platform
       windowsBuild: number
