@@ -124,6 +124,15 @@ export const useCodeStore = defineStore('code', {
     /**
      * Apply and clear a tab's `pendingReveal`, if any. Called from
      * `onEditorMount` once Monaco is ready for the tab.
+     *
+     * The reveal is deferred to the next animation frame because Monaco
+     * has not finished its initial layout pass when `onEditorMount` fires
+     * — calling `revealPositionInCenter` synchronously against a zero-
+     * height viewport lands the target line at the top of the editor
+     * instead of the vertical center. One RAF is enough to let Monaco
+     * measure; we also call `editor.layout()` first as a belt-and-
+     * suspenders guarantee for cases where the container measurement
+     * hasn't propagated yet.
      */
     consumePendingReveal(tabId: string): void {
       const tab = this.tabs.find((t) => t.id === tabId)
@@ -131,10 +140,17 @@ export const useCodeStore = defineStore('code', {
       const editor = editorRefs.get(tabId)
       if (!editor) return
       const { line, column } = tab.pendingReveal
-      editor.revealPositionInCenter({ lineNumber: line, column })
-      editor.setPosition({ lineNumber: line, column })
-      editor.focus()
       tab.pendingReveal = null
+      requestAnimationFrame(() => {
+        // Re-check: the editor may have been torn down between RAF schedule
+        // and dispatch (tab closed, view unmounted).
+        const e = editorRefs.get(tabId)
+        if (!e) return
+        e.layout()
+        e.revealPositionInCenter({ lineNumber: line, column })
+        e.setPosition({ lineNumber: line, column })
+        e.focus()
+      })
     },
 
     pinTab(tabId: string): void {
