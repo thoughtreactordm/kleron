@@ -1,8 +1,20 @@
 import type { Plugin } from 'vite'
 import MagicString from 'magic-string'
-import { relative } from 'path'
 import picomatch from 'picomatch'
 import type { SourceMapAdapter, InjectionSite } from './adapter'
+
+/**
+ * Source-binding format version. Bumped in lockstep with the renderer-side
+ * parser in `src/main/builder/source-binding.ts` — see
+ * `BUILDER_SOURCE_BINDING_VERSION` in `src/shared/builder/types.ts`. The two
+ * MUST stay equal; mismatched versions cause the parser to treat every
+ * attribute as unbindable.
+ *
+ * Hand-inlined here rather than imported so the plugin package stays
+ * standalone (it's a vendored `@allurbase/*` package with no imports from
+ * the Electron app tree).
+ */
+const BUILDER_SOURCE_BINDING_VERSION = 1
 
 export interface SourceMapPluginOptions {
   /** One or more framework adapters. Consulted in order; all matching run (composable). */
@@ -66,17 +78,25 @@ export function allurbaseSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
         if (!adapter.test(cleanId)) continue
         const adapterSites = adapter.collectInjectionSites(code, {
           absId: cleanId,
-          relPath: relative(rootDir, cleanId).replace(/\\/g, '/'),
+          relPath: cleanId,
           rootDir
         })
         if (adapterSites) sites.push(...adapterSites)
       }
       if (sites.length === 0) return null
 
-      const relPath = relative(rootDir, cleanId).replace(/\\/g, '/')
+      // Normalise the absolute id to forward slashes so the renderer parser
+      // (which splits on the LAST two `:`s for line/col) behaves the same
+      // on Windows and POSIX. Windows drive letters (`C:\foo\bar.vue`) still
+      // carry a colon in the drive segment; the parser peels version first
+      // and segments right-to-left, so `C:` survives intact.
+      const absPath = cleanId.replace(/\\/g, '/')
       const s = new MagicString(code)
       for (const site of sites) {
-        const value = `${relPath}:${site.line}:${site.column}`
+        // Format: `<version>:<absPath>:<line>:<column>` — MUST match the
+        // renderer parser in src/main/builder/source-binding.ts. Mismatched
+        // versions surface every element as unbindable.
+        const value = `${BUILDER_SOURCE_BINDING_VERSION}:${absPath}:${site.line}:${site.column}`
         s.appendLeft(site.offset, ` ${attrName}="${escapeAttr(value)}"`)
       }
       return {
