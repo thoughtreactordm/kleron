@@ -6,13 +6,7 @@
 // Capability ladder (charter §3.5 — VERBATIM)
 // ---------------------------------------------------------------------------
 
-export type CapabilityTier =
-  | 'copy'
-  | 'styles'
-  | 'markup'
-  | 'data'
-  | 'logic'
-  | 'architecture'
+export type CapabilityTier = 'copy' | 'styles' | 'markup' | 'data' | 'logic' | 'architecture'
 
 export interface TierGate {
   activeTier: CapabilityTier
