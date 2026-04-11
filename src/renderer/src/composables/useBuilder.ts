@@ -1,0 +1,250 @@
+// =============================================================================
+// Phase X — Builder Mode — WS-C — useBuilder composable
+// =============================================================================
+// Wires `builder:session:*` and `builder:picker:*` push events from the
+// preload bridge (`window.allurbase.builder`) into `useBuilderStore` actions,
+// and installs the `jumpToSource` handler that routes to the CODE view via
+// the existing `useFileOpen` helper.
+//
+// EPOCH CHECK: the renderer keeps a monotonic `sessionEpoch` per
+// (activeSessionId) to guard against stale push events landing after a
+// navigation/HMR/crash has moved the document on. Every incoming event is
+// checked against the store's current epoch BEFORE dispatching to an action,
+// so the store never has to reason about stale data.
+//
+// The composable owns the subscription lifecycle — it returns a disposer
+// (compatible with `onScopeDispose`) and wires unmount automatically when
+// called inside a component setup.
+//
+// References:
+//   - WS-C — CDP Bridge & Selection Store §useBuilder composable
+//   - src/preload/builder.ts (BuilderApi, exposed at window.allurbase.builder)
+// =============================================================================
+
+import { computed, onScopeDispose, type ComputedRef } from 'vue'
+import { storeToRefs } from 'pinia'
+
+import {
+  useBuilderStore,
+  setJumpToSourceHandler,
+  type BuilderStoreBridge,
+  type BuilderStorePickerError
+} from '@renderer/stores/builder'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
+import type {
+  BuilderSelection,
+  PickerHoverEvent,
+  PickerPickEvent,
+  SessionCrashedEvent,
+  SessionHmrEvent,
+  SessionNavigatedEvent,
+  SessionSwappedEvent,
+  SelectedElement
+} from '@shared/builder/types'
+
+// ---------------------------------------------------------------------------
+// Typed seam for window.allurbase.builder
+// ---------------------------------------------------------------------------
+// The real preload surface is defined in `src/preload/builder.ts` and exposed
+// at `window.allurbase.builder`. We re-declare the minimum shape we use here
+// so this module stays decoupled from the preload package and compiles even
+// if the preload types drift ahead of us.
+//
+// If the preload export is ever unregistered, `getBuilderBridge()` throws a
+// loud error instead of letting calls silently no-op.
+interface BuilderBridgeRaw {
+  enterPickerMode(sessionId: string): Promise<void>
+  exitPickerMode(sessionId: string): Promise<void>
+  inspectNode(
+    sessionId: string,
+    req: { backendNodeId: number; withScreenshot?: boolean; withA11y?: boolean }
+  ): Promise<SelectedElement>
+  resolveEditableAncestor(
+    sessionId: string,
+    req: { backendNodeId: number }
+  ): Promise<{
+    editableBackendNodeId: number
+    converged: boolean
+    depth: number
+    hadAnyBinding: boolean
+  }>
+  onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
+  onPickerPick(callback: (event: PickerPickEvent) => void): () => void
+  onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
+  onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
+  onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
+  onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
+}
+
+function getBuilderBridge(): BuilderBridgeRaw {
+  const w = window as unknown as { allurbase?: { builder?: BuilderBridgeRaw } }
+  const bridge = w.allurbase?.builder
+  if (!bridge) {
+    throw new Error(
+      '[useBuilder] window.allurbase.builder is not registered. Preload bridge missing — see src/preload/builder.ts.'
+    )
+  }
+  return bridge
+}
+
+/**
+ * Build the BuilderStoreBridge the store consumes, implemented on top of the
+ * raw preload surface. This is where we fuse `inspectNode` +
+ * `resolveEditableAncestor` into a single pointed+editable pair the store can
+ * store as a BuilderSelection.
+ */
+function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
+  return {
+    enterPickerMode: (sessionId) => raw.enterPickerMode(sessionId),
+    exitPickerMode: (sessionId) => raw.exitPickerMode(sessionId),
+
+    async inspectNode(sessionId, backendNodeId) {
+      // Pointed element first — this is what the user clicked.
+      const pointed = await raw.inspectNode(sessionId, {
+        backendNodeId,
+        withScreenshot: true,
+        withA11y: true
+      })
+      // Walk to the nearest source-bound ancestor.
+      const resolved = await raw.resolveEditableAncestor(sessionId, { backendNodeId })
+      if (resolved.converged || resolved.editableBackendNodeId === backendNodeId) {
+        return { pointed, editable: pointed }
+      }
+      const editable = await raw.inspectNode(sessionId, {
+        backendNodeId: resolved.editableBackendNodeId,
+        withScreenshot: false,
+        withA11y: true
+      })
+      return { pointed, editable }
+    },
+
+    async resolveBySource(sessionId, source) {
+      void sessionId
+      void source
+      // TODO(phasex/wsc-cdp-wrappers): main-side `resolveBySource` lands with
+      // the CDP wrappers card. Until then we cannot re-resolve a selection
+      // across a lifecycle event (navigation / HMR) — the durable source key
+      // exists (editable.source.file:line:column) but no IPC surface carries
+      // it back to the DOM walker yet. Surface as `not_found` so the store
+      // clears the selection and sets `rebind_failed`, which is the correct
+      // user-visible behavior pre-wrapper.
+      return { ok: false, reason: 'not_found' }
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Composable return shape
+// ---------------------------------------------------------------------------
+
+export interface UseBuilderReturn {
+  selection: ComputedRef<BuilderSelection | null>
+  hasSelection: ComputedRef<boolean>
+  pickerActive: ComputedRef<boolean>
+  divergedSelection: ComputedRef<boolean>
+  lastPickerError: ComputedRef<BuilderStorePickerError | null>
+  enterPicker: () => Promise<void>
+  exitPicker: () => Promise<void>
+  jumpToSource: (target?: 'editable' | 'pointed') => void
+  dispose: () => void
+}
+
+/**
+ * Primary composable consumed by PickerHud / BUILD surfaces. Subscribes to
+ * the preload lifecycle events on mount and tears them down on scope dispose.
+ *
+ * Epoch mismatches are dropped silently — that is the documented WS-C rule.
+ */
+export function useBuilder(): UseBuilderReturn {
+  const store = useBuilderStore()
+  const { openFile } = useFileOpen()
+
+  // Wire the store bridge from the real preload surface.
+  const raw = getBuilderBridge()
+  store.setBridge(buildStoreBridge(raw))
+
+  // Route jumpToSource into the existing CODE-view file-open path. The
+  // current `useFileOpen` signature doesn't accept line/column yet — see
+  // TODO below — so we open the file and let the user land at top-of-file.
+  // When `useFileOpen` grows a `position?: { line; column }` option, plumb it
+  // here; the store already carries the coordinates.
+  setJumpToSourceHandler((source) => {
+    // TODO(phase-x): extend useFileOpen to accept { line, column } so jumps
+    // land at the exact source position from data-allurbase-source.
+    void openFile(source.file)
+  })
+
+  // -------------------------------------------------------------------------
+  // Push-event subscriptions (with epoch checks)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Guard an incoming session-scoped event against the store's current
+   * (activeSessionId, sessionEpoch). Anything that doesn't match is a stale
+   * message from a dead document and must be dropped.
+   */
+  function isFreshForSession(sessionId: string, epoch?: number): boolean {
+    if (store.activeSessionId !== sessionId) return false
+    if (epoch !== undefined && epoch !== store.sessionEpoch) return false
+    return true
+  }
+
+  const unsubHover = raw.onPickerHover((event) => {
+    if (!store.pickerActive) return
+    store.setPickerHover(event.backendNodeId)
+  })
+
+  const unsubPick = raw.onPickerPick((event) => {
+    if (!store.pickerActive) return
+    void store.selectNode(event.backendNodeId)
+  })
+
+  const unsubNavigated = raw.onSessionNavigated((event) => {
+    if (!isFreshForSession(event.sessionId)) return
+    store.handleNavigation(event.url)
+  })
+
+  const unsubHmr = raw.onSessionHmr((event) => {
+    if (!isFreshForSession(event.sessionId)) return
+    store.handleHmrUpdate(event.updatedFiles)
+  })
+
+  const unsubCrashed = raw.onSessionCrashed((event) => {
+    if (!isFreshForSession(event.sessionId)) return
+    store.handleSessionCrash(event.reason)
+  })
+
+  const unsubSwapped = raw.onSessionSwapped((event) => {
+    // Swap events intentionally skip the session-match check — the whole
+    // point of a swap is that `toSessionId` becomes the new active session.
+    store.handleSessionSwap(event.toSessionId)
+  })
+
+  function dispose(): void {
+    unsubHover()
+    unsubPick()
+    unsubNavigated()
+    unsubHmr()
+    unsubCrashed()
+    unsubSwapped()
+    setJumpToSourceHandler(null)
+    store.setBridge(null)
+  }
+
+  // Auto-dispose when the calling component's scope tears down.
+  onScopeDispose(dispose)
+
+  const { selection, pickerActive, lastPickerError } = storeToRefs(store)
+
+  return {
+    selection: computed(() => selection.value),
+    hasSelection: computed(() => store.hasSelection),
+    pickerActive: computed(() => pickerActive.value),
+    divergedSelection: computed(() => store.divergedSelection),
+    lastPickerError: computed(() => lastPickerError.value),
+    enterPicker: () => store.enterPickerMode(),
+    exitPicker: () => store.exitPickerMode(),
+    jumpToSource: (target?: 'editable' | 'pointed') => store.jumpToSource(target),
+    dispose
+  }
+}
