@@ -127,7 +127,8 @@ export interface BuilderApi {
   proposeEdit(
     sessionId: string,
     input: ProposeEditInput,
-    selectionId: string
+    selectionId: string,
+    activeTier: CapabilityTier
   ): Promise<ProposeEditResult>
   applyProposal(sessionId: string, proposalId: string): Promise<ApplyResult>
   discardProposal(sessionId: string, proposalId: string): Promise<void>
@@ -175,11 +176,11 @@ export const builderApi: BuilderApi = {
     request<RawRequest, RawResponse<T>>(BUILDER_CHANNELS.RAW, sessionId, req),
 
   // Proposal lifecycle (WS-D)
-  proposeEdit: (sessionId, input, selectionId) =>
-    request<{ input: ProposeEditInput; selectionId: string }, ProposeEditResult>(
+  proposeEdit: (sessionId, input, selectionId, activeTier) =>
+    request<{ input: ProposeEditInput; selectionId: string; activeTier: CapabilityTier }, ProposeEditResult>(
       BUILDER_CHANNELS.PROPOSE_EDIT,
       sessionId,
-      { input, selectionId }
+      { input, selectionId, activeTier }
     ),
   applyProposal: (sessionId, proposalId) =>
     request<{ proposalId: string }, ApplyResult>(

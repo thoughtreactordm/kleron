@@ -19,6 +19,7 @@ import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
 interface ProposeEditPayload {
   input: ProposeEditInput
   selectionId: string
+  activeTier: CapabilityTier
 }
 
 interface ProposalIdPayload {
@@ -93,20 +94,14 @@ export function registerBuilderProposeEditHandlers(): void {
             throw new Error(`no_session: PreviewSessionManager has no session id="${sessionId}"`)
           }
 
-          // Build a minimal SelectedElement for the engine from the payload's tier context.
-          // The full SelectedElement lives in the renderer store; here we only need permissionTier.
           const selectionStub = {
             backendNodeId: 0,
             domPath: '',
             source: null,
             boundingBox: { x: 0, y: 0, width: 0, height: 0 },
-            permissionTier: payload.input.capabilityScope
+            permissionTier: payload.activeTier
           } as import('@shared/builder/types').SelectedElement
 
-          // The renderer passes the actual active tier via the envelope —
-          // but we need to derive it from the session's active selection.
-          // For now, use the model's declared tier as the floor (spec says
-          // engine takes higher of model hint vs static analysis).
           return engine.propose(payload.input, selectionStub, payload.selectionId)
         }
       )
