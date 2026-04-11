@@ -518,12 +518,11 @@ onUnmounted(() => {
 })
 
 watch(
-  () => chatStore.messages,
+  () => chatStore.scrollGeneration,
   () => {
     if (!stickToBottom) return
     nextTick(scrollToBottom)
-  },
-  { deep: true }
+  }
 )
 
 // ── Condense consecutive identical tool-use parts ───────────────────────

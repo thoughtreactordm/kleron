@@ -17,6 +17,17 @@ export const useChatStore = defineStore('chat', () => {
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
 
   /**
+   * Monotonic counter bumped whenever message content changes in a way that
+   * affects scroll height. The Chat view watches this instead of deep-watching
+   * the entire messages array, avoiding expensive recursive diffs on every
+   * render cycle.
+   */
+  const scrollGeneration = ref(0)
+  function notifyScroll(): void {
+    scrollGeneration.value++
+  }
+
+  /**
    * Per-thread CLI session state. A chat thread binds to a single worktree the
    * first time an agent runs in it, so subsequent turns share the same filesystem
    * (the agent can `ls`, run tests, and edit files the prior turn produced).
@@ -42,6 +53,7 @@ export const useChatStore = defineStore('chat', () => {
 
   function addMessage(message: ChatMessage): void {
     messages.value.push(message)
+    notifyScroll()
   }
 
   /**
@@ -63,6 +75,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     messages.value.push(message)
     activeTerminalId.value = terminalId
+    notifyScroll()
     return id
   }
 
@@ -80,12 +93,14 @@ export const useChatStore = defineStore('chat', () => {
         last.text += part.text
         // Also update flat content for compatibility
         msg.content = buildFlatContent(msg.parts)
+        notifyScroll()
         return
       }
     }
 
     msg.parts.push(part)
     msg.content = buildFlatContent(msg.parts)
+    notifyScroll()
   }
 
   /** Mark the streaming message for the given terminal as complete. */
@@ -109,6 +124,7 @@ export const useChatStore = defineStore('chat', () => {
     if (activeTerminalId.value === terminalId) {
       activeTerminalId.value = null
     }
+    notifyScroll()
   }
 
   function setSelectedAgent(agent: AgentConfig | null): void {
@@ -135,6 +151,7 @@ export const useChatStore = defineStore('chat', () => {
 
   return {
     messages,
+    scrollGeneration,
     selectedAgent,
     activeTerminalId,
     isStreaming,
