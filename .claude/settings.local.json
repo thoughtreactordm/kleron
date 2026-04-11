@@ -83,7 +83,8 @@
       "Bash(git -C C:/Users/Michael/Projects/allurbase branch --show-current)",
       "Bash(git -C C:/Users/Michael/Projects/allurbase fetch origin)",
       "Bash(git -C C:/Users/Michael/Projects/allurbase worktree add ../allurbase-wsc-cdp-wrappers -b phasex/wsc-cdp-wrappers main)",
-      "Bash(git -C C:/Users/Michael/Projects/allurbase worktree add ../allurbase-wsc-builder-store -b phasex/wsc-builder-store main)"
+      "Bash(git -C C:/Users/Michael/Projects/allurbase worktree add ../allurbase-wsc-builder-store -b phasex/wsc-builder-store main)",
+      "Bash(cat src/renderer/tsconfig*.json)"
     ]
   },
   "enableAllProjectMcpServers": true,
