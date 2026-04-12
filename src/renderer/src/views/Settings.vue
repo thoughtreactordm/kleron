@@ -566,6 +566,39 @@
               Reset to center
             </UButton>
           </UFormField>
+
+          <UFormField
+            label="Default Capability Tier"
+            description="Default blast-radius tier for new element selections. Higher tiers allow wider-reaching edits."
+          >
+            <USelect
+              v-model="defaultCapabilityTier"
+              :items="capabilityTierItems"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
+
+          <UFormField
+            label="HMR Wait Timeout (ms)"
+            description="Milliseconds to wait for HMR confirmation after applying an edit before treating it as timed-out."
+          >
+            <UInput
+              v-model.number="hmrWaitTimeoutMs"
+              type="number"
+              :min="500"
+              :max="30000"
+              :step="500"
+              class="w-32"
+            />
+          </UFormField>
+
+          <UFormField
+            label="Auto-Revert on HMR Failure"
+            description="Automatically revert the applied file change when HMR reports a compile failure."
+          >
+            <USwitch v-model="autoRevertOnHmrFailure" />
+          </UFormField>
         </div>
 
         <!-- Chat section -->
@@ -865,6 +898,29 @@ const diffModalHasPosition = computed(
 function resetDiffModalPosition(): void {
   void settingsStore.set('builder.diffModal.position', { x: -1, y: -1 })
 }
+
+const autoRevertOnHmrFailure = computed({
+  get: () => settingsStore.get('builder.liveEdit.autoRevertOnHmrFailure') as boolean,
+  set: (v: boolean) => settingsStore.set('builder.liveEdit.autoRevertOnHmrFailure', v)
+})
+
+const hmrWaitTimeoutMs = computed({
+  get: () => settingsStore.get('builder.liveEdit.hmrWaitTimeoutMs') as number,
+  set: (v: number) => settingsStore.set('builder.liveEdit.hmrWaitTimeoutMs', v)
+})
+
+const defaultCapabilityTier = computed({
+  get: () => settingsStore.get('builder.liveEdit.defaultCapabilityTier') as string,
+  set: (v: string) => settingsStore.set('builder.liveEdit.defaultCapabilityTier', v)
+})
+
+const capabilityTierItems = [
+  { label: 'Copy', value: 'copy' },
+  { label: 'Styles', value: 'styles' },
+  { label: 'Markup', value: 'markup' },
+  { label: 'Data', value: 'data' },
+  { label: 'Logic', value: 'logic' }
+]
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 const chatDefaultModel = computed({
