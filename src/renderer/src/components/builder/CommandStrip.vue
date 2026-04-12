@@ -14,41 +14,18 @@
     is a native OS-level overlay — no DOM element can render above it.
   -->
   <div class="flex items-center gap-2 border-t border-default px-3 py-2">
-    <!-- Tier chip — click to expand inline selector -->
-    <div class="flex shrink-0 items-center gap-1">
-      <UButton
-        v-if="!tierExpanded"
-        size="xs"
-        :color="tierColor"
-        variant="subtle"
-        :disabled="!hasSelection || busy"
-        @click="tierExpanded = true"
-      >
-        <UIcon name="i-lucide-shield" class="size-3" />
-        {{ activeTier }}
-      </UButton>
-
-      <!-- Expanded inline tier selector -->
-      <template v-if="tierExpanded">
-        <UButton
-          v-for="tier in availableTiers"
-          :key="tier"
-          size="2xs"
-          :color="tier === activeTier ? tierColorFor(tier) : 'neutral'"
-          :variant="tier === activeTier ? 'solid' : 'ghost'"
-          @click="selectTier(tier)"
-        >
-          {{ tier }}
-        </UButton>
-        <UButton
-          size="2xs"
-          color="neutral"
-          variant="ghost"
-          icon="i-lucide-x"
-          @click="tierExpanded = false"
-        />
-      </template>
-    </div>
+    <!-- Tier chip — click to cycle through tiers -->
+    <UButton
+      size="xs"
+      :color="tierColor"
+      variant="subtle"
+      :disabled="!hasSelection || busy"
+      class="shrink-0"
+      @click="cycleTier"
+    >
+      <UIcon name="i-lucide-shield" class="size-3" />
+      {{ activeTier }}
+    </UButton>
 
     <!-- Intent input -->
     <div class="relative min-w-0 flex-1">
@@ -126,10 +103,8 @@ const placeholder = computed(() => {
 // Capability tier
 // ---------------------------------------------------------------------------
 
-const tierExpanded = ref(false)
-
 /** Tiers available in v1 — `architecture` is deferred to Phase X+1. */
-const availableTiers = CAPABILITY_TIERS.filter((t) => t !== 'architecture')
+const availableTiers = CAPABILITY_TIERS.filter((t): t is CapabilityTier => t !== 'architecture')
 
 const activeTier = computed<CapabilityTier>(() => {
   return (
@@ -138,9 +113,7 @@ const activeTier = computed<CapabilityTier>(() => {
   )
 })
 
-const tierColor = computed(() => tierColorFor(activeTier.value))
-
-function tierColorFor(tier: CapabilityTier): 'neutral' | 'primary' | 'info' | 'warning' | 'error' {
+const tierColor = computed(() => {
   const map: Record<CapabilityTier, 'neutral' | 'primary' | 'info' | 'warning' | 'error'> = {
     copy: 'neutral',
     styles: 'primary',
@@ -149,22 +122,15 @@ function tierColorFor(tier: CapabilityTier): 'neutral' | 'primary' | 'info' | 'w
     logic: 'error',
     architecture: 'error'
   }
-  return map[tier] ?? 'neutral'
-}
+  return map[activeTier.value] ?? 'neutral'
+})
 
-function selectTier(tier: CapabilityTier): void {
+function cycleTier(): void {
   if (!selection.value) return
-  selection.value.editable.permissionTier = tier
-  tierExpanded.value = false
+  const idx = availableTiers.indexOf(activeTier.value)
+  const next = availableTiers[(idx + 1) % availableTiers.length]
+  selection.value.editable.permissionTier = next
 }
-
-// Collapse tier selector when selection changes or clears
-watch(
-  () => selection.value?.selectionId,
-  () => {
-    tierExpanded.value = false
-  }
-)
 
 // ---------------------------------------------------------------------------
 // Refine support (OQ-6)
