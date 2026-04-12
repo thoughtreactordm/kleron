@@ -135,6 +135,8 @@ export interface SettingsSchema {
   'appearance.editorMatchUI': boolean
   /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
+  /** Override the default UI font (Nunito Sans) with a custom system font */
+  'appearance.uiFont': string
   /** UI zoom level */
   'appearance.uiScale': number
   /** Base border radius in rem (maps to --ui-radius) */
@@ -242,6 +244,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.primaryColor': 'amber',
   'appearance.secondaryColor': 'sky',
   'appearance.neutralColor': 'stone',
+  'appearance.uiFont': '',
   'appearance.oledMode': false,
   'appearance.dimMode': false,
   'appearance.editorMatchUI': false,
@@ -701,6 +704,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'taupe',
       'olive'
     ]
+  },
+  {
+    key: 'appearance.uiFont',
+    valueType: 'string',
+    default: '',
+    description: 'Override the default UI font (Nunito Sans) with a custom system font',
+    group: 'appearance'
   },
   {
     key: 'appearance.oledMode',

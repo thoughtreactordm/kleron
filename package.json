@@ -49,7 +49,7 @@
     "@electron-toolkit/eslint-config-ts": "^3.1.0",
     "@electron-toolkit/tsconfig": "^2.0.0",
     "@electron/rebuild": "^4.0.3",
-    "@fontsource-variable/noto-sans": "^5.2.10",
+    "@fontsource-variable/nunito-sans": "^5.2.7",
     "@fontsource/space-mono": "^5.2.9",
     "@guolao/vue-monaco-editor": "^1.6.0",
     "@iconify-json/lucide": "^1.2.96",

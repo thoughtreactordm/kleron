@@ -384,6 +384,13 @@
 
         <!-- Appearance section -->
         <div v-else-if="activeSection === 'appearance'" class="space-y-6">
+          <UFormField
+            label="UI Font"
+            description="Override the default UI font (Nunito Sans) with a system font. Leave blank for the default."
+          >
+            <UInput v-model="uiFont" placeholder="e.g. Inter, Segoe UI" class="w-full" />
+          </UFormField>
+
           <div>
             <p class="text-sm font-medium text-default mb-2">Primary Color</p>
             <p class="text-xs text-muted mb-2">
@@ -598,16 +605,23 @@
                 <p v-if="ollamaModelsError" class="text-xs text-red-400 mt-1">
                   Could not reach Ollama — check the base URL above.
                 </p>
-                <p v-else-if="!ollamaModelsLoading && ollamaModels.length === 0" class="text-xs text-muted mt-1">
+                <p
+                  v-else-if="!ollamaModelsLoading && ollamaModels.length === 0"
+                  class="text-xs text-muted mt-1"
+                >
                   No models found. Make sure Ollama is running.
                 </p>
               </div>
               <USeparator />
-              <p class="text-xs font-medium uppercase tracking-widest text-muted">Per-Feature Model Overrides</p>
+              <p class="text-xs font-medium uppercase tracking-widest text-muted">
+                Per-Feature Model Overrides
+              </p>
               <div>
                 <label class="block text-sm font-medium mb-1">Insights Model</label>
                 <USelectMenu
-                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''"
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
+                  "
                   :items="ollamaOverrideItems"
                   value-key="value"
                   size="sm"
@@ -621,7 +635,9 @@
               <div>
                 <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
                 <USelectMenu
-                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''"
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''
+                  "
                   :items="ollamaOverrideItems"
                   value-key="value"
                   size="sm"
@@ -635,7 +651,10 @@
               <div>
                 <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
                 <USelectMenu
-                  :model-value="(settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ?? ''"
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ??
+                    ''
+                  "
                   :items="ollamaOverrideItems"
                   value-key="value"
                   size="sm"
@@ -1032,6 +1051,11 @@ const neutralColor = computed({
 const primaryMatchesNeutral = computed(() => primaryColor.value === neutralColor.value)
 const secondaryMatchesNeutral = computed(() => secondaryColor.value === neutralColor.value)
 
+const uiFont = computed({
+  get: () => settingsStore.get('appearance.uiFont'),
+  set: (v: string) => settingsStore.set('appearance.uiFont', v)
+})
+
 const oledMode = computed({
   get: () => settingsStore.get('appearance.oledMode'),
   set: (v: boolean) => settingsStore.set('appearance.oledMode', v)
@@ -1059,7 +1083,8 @@ const uiScale = computed({
 
 const uiRadius = computed({
   get: () => settingsStore.get('appearance.uiRadius'),
-  set: (v: number | number[]) => settingsStore.set('appearance.uiRadius', Array.isArray(v) ? v[0] : v)
+  set: (v: number | number[]) =>
+    settingsStore.set('appearance.uiRadius', Array.isArray(v) ? v[0] : v)
 })
 
 const reopenDescription =
@@ -1151,9 +1176,7 @@ const ollamaModels = ref<string[]>([])
 const ollamaModelsLoading = ref(false)
 const ollamaModelsError = ref(false)
 
-const ollamaModelItems = computed(() =>
-  ollamaModels.value.map((m) => ({ label: m, value: m }))
-)
+const ollamaModelItems = computed(() => ollamaModels.value.map((m) => ({ label: m, value: m })))
 
 const ollamaOverrideItems = computed(() => [
   { label: 'Uses default model', value: '' },

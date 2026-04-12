@@ -85,7 +85,8 @@
       "Bash(git -C C:/Users/Michael/Projects/allurbase worktree add ../allurbase-wsc-cdp-wrappers -b phasex/wsc-cdp-wrappers main)",
       "Bash(git -C C:/Users/Michael/Projects/allurbase worktree add ../allurbase-wsc-builder-store -b phasex/wsc-builder-store main)",
       "Bash(cat src/renderer/tsconfig*.json)",
-      "Bash(claude -p --output-format=stream-json --include-hook-events --verbose \"say hi in 3 words\")"
+      "Bash(claude -p --output-format=stream-json --include-hook-events --verbose \"say hi in 3 words\")",
+      "Bash(npm uninstall:*)"
     ]
   },
   "enableAllProjectMcpServers": true,

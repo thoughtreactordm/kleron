@@ -169,10 +169,7 @@ export function useThemeSync(): void {
 
       // Re-sync titlebar
       const neutral = settings.get('appearance.neutralColor')
-      window.api.setTitleBarOverlay(
-        titlebarBgHex(neutral, effectiveOled, dim),
-        twHex(neutral, 400)
-      )
+      window.api.setTitleBarOverlay(titlebarBgHex(neutral, effectiveOled, dim), twHex(neutral, 400))
 
       await nextTick()
       await syncMonacoTheme()
@@ -192,10 +189,7 @@ export function useThemeSync(): void {
       document.documentElement.classList.toggle('oled', effectiveOled)
 
       const neutral = settings.get('appearance.neutralColor')
-      window.api.setTitleBarOverlay(
-        titlebarBgHex(neutral, effectiveOled, dim),
-        twHex(neutral, 400)
-      )
+      window.api.setTitleBarOverlay(titlebarBgHex(neutral, effectiveOled, dim), twHex(neutral, 400))
 
       await nextTick()
       await syncMonacoTheme()
@@ -206,10 +200,7 @@ export function useThemeSync(): void {
 
   // ── Monaco theme (Match UI toggle + editor.theme + OLED changes) ─────────
   watch(
-    [
-      () => settings.get('appearance.editorMatchUI'),
-      () => settings.get('editor.theme')
-    ],
+    [() => settings.get('appearance.editorMatchUI'), () => settings.get('editor.theme')],
     async () => {
       await syncMonacoTheme()
     },
@@ -222,6 +213,17 @@ export function useThemeSync(): void {
     () => {
       syncXtermTheme()
     }
+  )
+
+  // ── UI font override ─────────────────────────────────────────────────────
+  watch(
+    () => settings.get('appearance.uiFont'),
+    (font) => {
+      document.documentElement.style.fontFamily = font
+        ? `${font}, 'Nunito Sans Variable', sans-serif`
+        : "'Nunito Sans Variable', sans-serif"
+    },
+    { immediate: true }
   )
 
   // ── Border radius ───────────────────────────────────────────────────────
