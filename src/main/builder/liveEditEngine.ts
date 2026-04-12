@@ -2,7 +2,6 @@ import { randomUUID } from 'crypto'
 import type {
   ApplyResult,
   CapabilityTier,
-  HmrOutcome,
   ProposeEditInput,
   ProposeEditResult,
   UndoResult
@@ -10,6 +9,9 @@ import type {
 import { tierRank } from '@shared/builder/capability/ladder'
 import { classifyBlastRadius, type ClassificationResult } from './blastRadiusClassifier'
 import type { SelectedElement } from '@shared/builder/types'
+import { settingsService } from '../services/SettingsService'
+import { getPreviewSessionManager } from './PreviewSessionManager'
+import { runApplyStateMachine, runUndoStateMachine } from './applyStateMachine'
 
 export interface TierUpgradeLogEntry {
   selectionId: string
@@ -25,17 +27,31 @@ interface StagedProposal {
   classification: ClassificationResult
   selectionId: string
   activeTier: CapabilityTier
+  /** Absolute path to the git worktree root, captured at propose time. */
+  projectRoot: string
   createdAt: number
+}
+
+/** Record of the most-recently applied proposal, retained for the `u` undo handler. */
+interface AppliedRecord {
+  proposalId: string
+  stashRef: string
+  editedFile: string
+  projectRoot: string
+  sessionId: string
 }
 
 export class LiveEditEngine {
   private staged: Map<string, StagedProposal> = new Map()
   private tierUpgradeLog: TierUpgradeLogEntry[] = []
+  /** Single-level undo stack (depth 1 in v1). */
+  private lastApplied: AppliedRecord | null = null
 
   propose(
     input: ProposeEditInput,
     selection: SelectedElement,
-    selectionId: string
+    selectionId: string,
+    projectRoot: string
   ): ProposeEditResult {
     if (input.range.startLine < 1 || input.range.endLine < input.range.startLine) {
       throw new Error('Invalid edit range')
@@ -62,6 +78,7 @@ export class LiveEditEngine {
       classification,
       selectionId,
       activeTier,
+      projectRoot,
       createdAt: Date.now()
     }
     this.staged.set(proposalId, staged)
@@ -78,23 +95,50 @@ export class LiveEditEngine {
     return { proposalId, resolvedTier, tierGate }
   }
 
-  apply(_proposalId: string): Promise<ApplyResult> {
-    // Apply path (stash → write → HMR) lands in the applyStateMachine card.
-    // Stub: validates proposal exists and is staged.
-    const proposal = this.staged.get(_proposalId)
+  async apply(proposalId: string, sessionId: string): Promise<ApplyResult> {
+    const proposal = this.staged.get(proposalId)
     if (!proposal) {
-      throw new Error(`No staged proposal with id="${_proposalId}"`)
+      throw new Error(`No staged proposal with id="${proposalId}"`)
     }
-    this.staged.delete(_proposalId)
 
-    const result: ApplyResult = {
-      proposalId: _proposalId,
-      stashRef: 'stash@{0}',
-      writtenBytes: Buffer.byteLength(proposal.input.newText, 'utf-8'),
-      hmrOutcome: { kind: 'success', durationMs: 0 } as HmrOutcome,
-      finalState: 'applied'
+    const manager = getPreviewSessionManager()
+    const session = manager.get(sessionId)
+    if (!session) {
+      throw new Error(`no_session: PreviewSessionManager has no session id="${sessionId}"`)
     }
-    return Promise.resolve(result)
+
+    const hmrWaitTimeoutMs =
+      (settingsService.get('builder.liveEdit.hmrWaitTimeoutMs') as number | undefined) ?? 2000
+    const autoRevert =
+      (settingsService.get('builder.liveEdit.autoRevertOnHmrFailure') as boolean | undefined) ??
+      false
+
+    const result = await runApplyStateMachine({
+      proposalId,
+      input: proposal.input,
+      projectRoot: proposal.projectRoot,
+      sessionId,
+      projectMode: session.projectSupport.mode,
+      hmrWaitTimeoutMs,
+      autoRevert,
+      manager
+    })
+
+    // Remove from staged regardless of final state — the proposal is resolved.
+    this.staged.delete(proposalId)
+
+    // Retain for single-level undo (only if the edit actually reached disk).
+    if (result.finalState === 'applied') {
+      this.lastApplied = {
+        proposalId,
+        stashRef: result.stashRef,
+        editedFile: proposal.input.file,
+        projectRoot: proposal.projectRoot,
+        sessionId
+      }
+    }
+
+    return result
   }
 
   discard(proposalId: string): void {
@@ -104,15 +148,37 @@ export class LiveEditEngine {
     this.staged.delete(proposalId)
   }
 
-  undo(_proposalId: string): Promise<UndoResult> {
-    // Full undo (git stash pop) lands in the applyStateMachine card.
-    const result: UndoResult = {
-      proposalId: _proposalId,
-      stashRef: 'stash@{0}',
-      success: true,
-      hmrOutcome: { kind: 'success', durationMs: 0 }
+  async undo(proposalId: string): Promise<UndoResult> {
+    if (!this.lastApplied || this.lastApplied.proposalId !== proposalId) {
+      throw new Error(
+        `No undoable apply for proposal id="${proposalId}". Only the most recently applied proposal can be undone.`
+      )
     }
-    return Promise.resolve(result)
+
+    const { stashRef, editedFile, projectRoot, sessionId } = this.lastApplied
+
+    const manager = getPreviewSessionManager()
+    const session = manager.get(sessionId)
+
+    const hmrWaitTimeoutMs =
+      (settingsService.get('builder.liveEdit.hmrWaitTimeoutMs') as number | undefined) ?? 2000
+    const projectMode = session?.projectSupport.mode ?? 'preview-only'
+
+    const result = await runUndoStateMachine(
+      proposalId,
+      stashRef,
+      editedFile,
+      projectRoot,
+      sessionId,
+      projectMode,
+      hmrWaitTimeoutMs,
+      manager
+    )
+
+    // Clear last-applied regardless of HMR outcome — the stash has been popped.
+    this.lastApplied = null
+
+    return result
   }
 
   upgradeTier(proposalId: string, newTier: CapabilityTier, selectionId: string): void {

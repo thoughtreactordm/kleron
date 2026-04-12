@@ -177,6 +177,10 @@ export interface SettingsSchema {
   // Builder
   /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
   'builder.maxConcurrentPreviews': number
+  /** Automatically revert edits when HMR reports an error or compile failure */
+  'builder.liveEdit.autoRevertOnHmrFailure': boolean
+  /** Milliseconds to wait for an HMR acknowledgement after applying an edit */
+  'builder.liveEdit.hmrWaitTimeoutMs': number
 
   // Chat
   /** Default agent ID used when opening a new chat session */
@@ -270,6 +274,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Builder
   'builder.maxConcurrentPreviews': 3,
+  'builder.liveEdit.autoRevertOnHmrFailure': false,
+  'builder.liveEdit.hmrWaitTimeoutMs': 2000,
 
   // Shortcuts
   shortcuts: {},
@@ -850,6 +856,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'builder',
     min: 1,
     max: 10
+  },
+  {
+    key: 'builder.liveEdit.autoRevertOnHmrFailure',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Automatically revert edits when HMR reports a compile error or hot-reload failure. Off by default — leave off to read HMR errors and decide whether to fix forward or undo manually.',
+    group: 'builder'
+  },
+  {
+    key: 'builder.liveEdit.hmrWaitTimeoutMs',
+    valueType: 'number',
+    default: 2000,
+    description:
+      'Maximum milliseconds to wait for an HMR acknowledgement after writing an edit. Treated as a soft failure when exceeded; the edit stays applied unless auto-revert is enabled.',
+    group: 'builder',
+    min: 500,
+    max: 30000
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────

@@ -129,6 +129,19 @@ export interface CreatePreviewSessionOptions {
 }
 
 /**
+ * HMR signal emitted by WS-A's Vite websocket tap, normalized into this
+ * contract and forwarded to WS-D via PreviewSessionManager.onHmrSignal().
+ *
+ * Source: OQ-3 resolved 2026-04-09 — Vite HMR websocket tap, no log scraping.
+ * Lives in preview.ts because it is the WS-A ↔ WS-D cross-workstream contract.
+ */
+export type HmrSignal =
+  | { kind: 'hmr-start'; updatedFiles: string[] }
+  | { kind: 'hmr-success'; durationMs: number; updatedFiles: string[] }
+  | { kind: 'hmr-error'; message: string }
+  | { kind: 'compile-error'; message: string; file: string; line?: number; column?: number }
+
+/**
  * Event payloads emitted by PreviewSessionManager. Intentionally serializable
  * so they can ride the IPC bus to the renderer without transformation.
  */
@@ -137,4 +150,6 @@ export interface PreviewSessionEvents {
   'session:url-detected': { session: PreviewSession; url: string }
   'session:crashed': { session: PreviewSession; reason: string }
   'session:failed': { session: PreviewSession; failure: PreviewFailure }
+  /** Emitted by WS-A's Vite HMR websocket tap; consumed by WS-D's hmrWatcher. */
+  'session:hmr-signal': { sessionId: string; signal: HmrSignal }
 }
