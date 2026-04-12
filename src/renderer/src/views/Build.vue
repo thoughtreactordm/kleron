@@ -69,6 +69,25 @@
         Starting preview…
       </div>
     </BuildCanvasRegion>
+
+    <!-- WS-D: Command strip — intent input at the bottom of the BUILD view -->
+    <CommandStrip v-if="hasActiveSession" ref="commandStripRef" />
+
+    <!-- WS-D: Diff modal — floating review surface, portaled to body -->
+    <DiffModal
+      :visible="proposalStore.diffModalVisible"
+      :proposal-id="stagedProposalId"
+      :file="stagedFile"
+      :rationale="stagedRationale"
+      :unified-diff="stagedUnifiedDiff"
+      :resolved-tier="stagedResolvedTier"
+      :tier-gate="stagedTierGate"
+      @apply="onDiffApply"
+      @discard="onDiffDiscard"
+      @refine="onDiffRefine"
+      @open-in-code="onDiffOpenInCode"
+      @upgrade-tier="onDiffUpgradeTier"
+    />
   </div>
 </template>
 
@@ -83,9 +102,14 @@ import BuildCrashedState from '@renderer/components/build/BuildCrashedState.vue'
 import BuildCanvasRegion from '@renderer/components/build/BuildCanvasRegion.vue'
 import BuildRunButton from '@renderer/components/build/BuildRunButton.vue'
 import PickerHud from '@renderer/components/build/PickerHud.vue'
+import CommandStrip from '@renderer/components/builder/CommandStrip.vue'
+import DiffModal from '@renderer/components/builder/DiffModal.vue'
 import { useBuilder } from '@renderer/composables/useBuilder'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { useBuilderStore } from '@renderer/stores/builder'
+import { useProposalStore } from '@renderer/stores/builder/proposalStore'
+import { useUndoShortcut } from '@renderer/composables/builder/useUndoShortcut'
+import type { CapabilityTier } from '@shared/builder/types/proposeEdit'
 
 const appStore = useAppStore()
 const previewStore = usePreviewSessionsStore()
@@ -158,7 +182,76 @@ const activeSessionId = computed(() => {
 
 const builder = useBuilder({ activeSessionId })
 const builderStore = useBuilderStore()
+const proposalStore = useProposalStore()
 const { resolve } = useShortcuts()
+
+// -- WS-D: Proposal lifecycle wiring -----------------------------------------
+
+const commandStripRef = ref<InstanceType<typeof CommandStrip> | null>(null)
+
+// Wire the proposal bridge from the preload surface. This follows the same
+// bridge-injection pattern as useBuilderStore (WS-C).
+const builderApi = window.allurbase?.builder
+if (builderApi) {
+  proposalStore.setBridge({
+    proposeEdit: (sessionId, input, selectionId, activeTier) =>
+      builderApi.proposeEdit(sessionId, input, selectionId, activeTier),
+    applyProposal: (sessionId, proposalId) => builderApi.applyProposal(sessionId, proposalId),
+    discardProposal: (sessionId, proposalId) => builderApi.discardProposal(sessionId, proposalId),
+    refineProposal: (sessionId, proposalId) => builderApi.refineProposal(sessionId, proposalId),
+    undoLastProposal: (sessionId, proposalId) => builderApi.undoLastProposal(sessionId, proposalId),
+    upgradeTier: (sessionId, proposalId, newTier, selectionId) =>
+      builderApi.upgradeTier(sessionId, proposalId, newTier, selectionId)
+  })
+}
+
+// Install the 'u' undo shortcut scoped to this view's lifecycle
+useUndoShortcut()
+
+// Staged proposal → DiffModal prop passthrough
+const stagedProposalId = computed(() => proposalStore.staged?.proposalId ?? '')
+const stagedFile = computed(() => proposalStore.staged?.file ?? '')
+const stagedRationale = computed(() => proposalStore.staged?.rationale ?? '')
+const stagedUnifiedDiff = computed(() => proposalStore.staged?.unifiedDiff ?? '')
+const stagedResolvedTier = computed(
+  () => (proposalStore.staged?.resolvedTier as CapabilityTier) ?? 'styles'
+)
+const stagedTierGate = computed(() => proposalStore.staged?.tierGate ?? null)
+
+// DiffModal event handlers
+function onDiffApply(): void {
+  void proposalStore.apply()
+}
+function onDiffDiscard(): void {
+  void proposalStore.discard()
+}
+function onDiffRefine(): void {
+  void proposalStore.refine()
+  // Focus the command strip after refine closes the modal
+  commandStripRef.value?.focus()
+}
+function onDiffOpenInCode(): void {
+  builderStore.jumpToSource('editable')
+}
+function onDiffUpgradeTier(_proposalId: string, newTier: CapabilityTier): void {
+  void proposalStore.upgradeTier(newTier)
+}
+
+// Reset proposal state when selection clears or session changes
+watch(
+  () => builderStore.selection,
+  (sel, oldSel) => {
+    if (!sel && oldSel) {
+      proposalStore.reset()
+    }
+  }
+)
+watch(
+  () => builderStore.activeSessionId,
+  () => {
+    proposalStore.reset()
+  }
+)
 
 // Register the Ctrl+I (resolved OQ-1) picker shortcut scoped to the BUILD
 // view. The handler is reactive via the computed map so unbinding the
