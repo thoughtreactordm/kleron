@@ -76,6 +76,7 @@ interface BuilderBridgeRaw {
     depth: number
     hadAnyBinding: boolean
   }>
+  highlight(sessionId: string, req: { backendNodeId: number | null }): Promise<void>
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
   onSessionNavigated(callback: (event: SessionNavigatedEvent) => void): () => void
@@ -247,6 +248,27 @@ export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
     store.handleSessionSwap(event.toSessionId)
   })
 
+  // -------------------------------------------------------------------------
+  // Selection highlight — persistent CDP overlay on the selected element
+  // -------------------------------------------------------------------------
+  // Show a highlight on the editable element when a selection is active, and
+  // clear it when the selection clears. This gives the user a visual anchor
+  // for what the command strip is operating on. The highlight is cleared
+  // automatically by the picker (it replaces the overlay), so we only need
+  // to manage the post-pick persistent state here.
+
+  const stopHighlightWatch = watch(
+    () => store.selection,
+    (sel) => {
+      const sessionId = store.activeSessionId
+      if (!sessionId) return
+      const nodeId = sel?.editable.backendNodeId ?? null
+      raw.highlight(sessionId, { backendNodeId: nodeId }).catch(() => {
+        // Best-effort — highlight failures are non-fatal
+      })
+    }
+  )
+
   // Sync the store's activeSessionId with whatever the caller passed in.
   // `setActiveSession` clears selection + exits picker mode on every change,
   // which matches the WS-C lifecycle rule for worktree/session swaps.
@@ -268,6 +290,7 @@ export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
     unsubHmr()
     unsubCrashed()
     unsubSwapped()
+    stopHighlightWatch()
     stopSessionWatch?.()
     setJumpToSourceHandler(null)
     store.setBridge(null)
