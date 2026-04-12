@@ -538,32 +538,55 @@ export async function evaluate<T = unknown>(
 }
 
 /**
- * Show or clear the DevTools overlay highlight for a node. Passing `null`
- * clears any active highlight via `Overlay.hideHighlight`.
+ * Show or clear a persistent selection outline on a node. Passing `null`
+ * clears any active selection highlight.
  *
- * The highlight config mirrors the Chrome DevTools defaults (soft blue
- * content fill, lighter padding/margin bands, no tooltip). Callers that
- * want a fancier overlay should use `raw()`.
+ * Uses CSS injection (outline via a data attribute + injected stylesheet)
+ * rather than `Overlay.highlightNode`, which paints a DevTools box-model
+ * overlay that obscures the page and breaks interaction.
  */
 export async function highlight(session: CdpSession, backendNodeId: number | null): Promise<void> {
   assertLive(session)
   try {
-    if (backendNodeId === null) {
-      await send<void>(session, 'Overlay.hideHighlight')
-      return
-    }
-    await send<void>(session, 'Overlay.highlightNode', {
-      backendNodeId,
-      highlightConfig: {
-        showInfo: false,
-        showRulers: false,
-        showExtensionLines: false,
-        contentColor: { r: 111, g: 168, b: 220, a: 0.3 },
-        paddingColor: { r: 147, g: 196, b: 125, a: 0.3 },
-        borderColor: { r: 255, g: 229, b: 153, a: 0.4 },
-        marginColor: { r: 246, g: 178, b: 107, a: 0.25 }
-      }
+    // Always clear previous selection first
+    await send<void>(session, 'Runtime.evaluate', {
+      expression: `(() => {
+        const prev = document.querySelector('[data-allurbase-selected]');
+        if (prev) prev.removeAttribute('data-allurbase-selected');
+      })()`,
+      returnByValue: true
     })
+
+    if (backendNodeId === null) return
+
+    // Ensure our selection stylesheet exists (idempotent)
+    await send<void>(session, 'Runtime.evaluate', {
+      expression: `(() => {
+        if (!document.getElementById('__allurbase-selection-style')) {
+          const s = document.createElement('style');
+          s.id = '__allurbase-selection-style';
+          s.textContent = '[data-allurbase-selected] { outline: 2px solid #60a5fa !important; outline-offset: 1px; }';
+          document.head.appendChild(s);
+        }
+      })()`,
+      returnByValue: true
+    })
+
+    // Resolve the backendNodeId to a remote object so we can call into it
+    const { object } = await send<{ object: { objectId?: string } }>(session, 'DOM.resolveNode', {
+      backendNodeId
+    })
+    if (!object.objectId) return
+
+    // Set the selection attribute on the target element
+    await send<void>(session, 'Runtime.callFunctionOn', {
+      objectId: object.objectId,
+      functionDeclaration: `function() { this.setAttribute('data-allurbase-selected', ''); }`,
+      returnByValue: true
+    })
+
+    // Release the remote object reference
+    await send<void>(session, 'Runtime.releaseObject', { objectId: object.objectId })
   } catch (e) {
     throw toBuilderError(e, 'cdp_error')
   }
