@@ -66,7 +66,15 @@
 
     <!-- Diff body -->
     <div class="min-h-0 flex-1 overflow-auto">
+      <div v-if="!hasDiff" class="flex items-center gap-2 p-4 text-xs text-muted">
+        <UIcon name="i-lucide-info" class="size-4 shrink-0" />
+        <span>
+          Proposal staged — the edit engine accepted the intent but no diff content was generated.
+          The LLM orchestrator integration is required to produce actual edits.
+        </span>
+      </div>
       <pre
+        v-else
         class="p-3 font-mono text-xs leading-relaxed"
       ><code><template v-for="(line, i) in diffLines" :key="i"><span :class="lineClass(line)">{{ line }}
 </span></template></code></pre>
@@ -77,7 +85,7 @@
       class="flex items-center justify-between border-t border-default px-3 py-1.5 text-xs text-muted"
     >
       <div class="flex items-center gap-3">
-        <span v-if="!tierGate" class="flex items-center gap-1">
+        <span v-if="!tierGate && hasDiff" class="flex items-center gap-1">
           <UKbd value="y" size="sm" /> Apply
         </span>
         <span class="flex items-center gap-1"> <UKbd value="n" size="sm" /> Discard </span>
@@ -160,7 +168,7 @@ function onKeydown(e: KeyboardEvent): void {
 
   switch (e.key) {
     case 'y':
-      if (!props.tierGate) {
+      if (!props.tierGate && hasDiff.value) {
         e.preventDefault()
         onApply()
       }
@@ -219,6 +227,7 @@ function onUpgradeTier(): void {
 // Diff display
 // ---------------------------------------------------------------------------
 
+const hasDiff = computed(() => props.unifiedDiff.trim().length > 0)
 const diffLines = computed(() => props.unifiedDiff.split('\n'))
 
 function lineClass(line: string): string {
