@@ -48,8 +48,18 @@
       </p>
     </div>
 
+    <!-- Error readout -->
+    <div
+      v-if="lastError"
+      class="flex shrink-0 items-center gap-1 text-xs text-error"
+      :title="lastError"
+    >
+      <UIcon name="i-lucide-alert-triangle" class="size-3.5 shrink-0" />
+      <span class="max-w-48 truncate">{{ lastError }}</span>
+    </div>
+
     <!-- Undo indicator -->
-    <div v-if="canUndo" class="flex shrink-0 items-center gap-1 text-xs text-muted">
+    <div v-else-if="canUndo" class="flex shrink-0 items-center gap-1 text-xs text-muted">
       <UKbd value="u" size="sm" />
       <span>Undo</span>
     </div>
@@ -74,7 +84,7 @@ const proposalStore = useProposalStore()
 const settingsStore = useSettingsStore()
 
 const { selection } = storeToRefs(builderStore)
-const { busy, canUndo, hasStaged } = storeToRefs(proposalStore)
+const { busy, lastError, canUndo, hasStaged } = storeToRefs(proposalStore)
 
 // ---------------------------------------------------------------------------
 // Input state
@@ -154,6 +164,10 @@ function onInput(): void {
   // Clear the refine hint on first keystroke after refine (OQ-6)
   if (refineHintText.value) {
     refineHintText.value = null
+  }
+  // Clear any stale error on new input
+  if (proposalStore.lastError) {
+    proposalStore.lastError = null
   }
 }
 
