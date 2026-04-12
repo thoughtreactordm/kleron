@@ -179,6 +179,8 @@ export interface SettingsSchema {
   // Builder
   /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
   'builder.maxConcurrentPreviews': number
+  /** Persisted position of the diff modal (single global, not per-file) */
+  'builder.diffModal.position': { x: number; y: number }
 
   // Chat
   /** Default agent ID used when opening a new chat session */
@@ -273,6 +275,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Builder
   'builder.maxConcurrentPreviews': 3,
+  'builder.diffModal.position': { x: -1, y: -1 },
 
   // Shortcuts
   shortcuts: {},
@@ -860,6 +863,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'builder',
     min: 1,
     max: 10
+  },
+  {
+    key: 'builder.diffModal.position',
+    valueType: 'record',
+    default: { x: -1, y: -1 },
+    description:
+      'Persisted screen position of the diff modal. Reset to center the modal on next open.',
+    group: 'builder'
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────

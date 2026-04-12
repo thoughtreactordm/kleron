@@ -547,6 +547,25 @@
               class="w-32"
             />
           </UFormField>
+
+          <UFormField
+            label="Diff Modal Position"
+            :description="
+              diffModalHasPosition
+                ? `Saved at (${diffModalPosition.x}, ${diffModalPosition.y}). Reset to re-center on next open.`
+                : 'Not set — the modal will center itself on first open.'
+            "
+          >
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="soft"
+              :disabled="!diffModalHasPosition"
+              @click="resetDiffModalPosition"
+            >
+              Reset to center
+            </UButton>
+          </UFormField>
         </div>
 
         <!-- Chat section -->
@@ -831,11 +850,21 @@ const { agents } = useAgentConfig()
 
 const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
 
-// ── Builder ─────────────────────────────────────────────────────────────────
+// ── Builder ──────────────────────────────────────────────────────────────��──
 const maxConcurrentPreviews = computed({
   get: () => settingsStore.get('builder.maxConcurrentPreviews') as number,
   set: (v: number) => settingsStore.set('builder.maxConcurrentPreviews', v)
 })
+
+const diffModalPosition = computed(
+  () => settingsStore.get('builder.diffModal.position') as { x: number; y: number }
+)
+const diffModalHasPosition = computed(
+  () => diffModalPosition.value.x >= 0 && diffModalPosition.value.y >= 0
+)
+function resetDiffModalPosition(): void {
+  void settingsStore.set('builder.diffModal.position', { x: -1, y: -1 })
+}
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
 const chatDefaultModel = computed({
