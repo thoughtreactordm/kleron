@@ -8,7 +8,7 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        external: ['node-pty']
+        external: ['node-pty', '@vue/compiler-sfc']
       }
     },
     resolve: {
