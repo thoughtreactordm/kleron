@@ -70,10 +70,10 @@
       </div>
     </BuildCanvasRegion>
 
-    <!-- WS-D: Command strip — intent input at the bottom of the BUILD view -->
-    <CommandStrip v-if="hasActiveSession" ref="commandStripRef" />
-
-    <!-- WS-D: Diff modal — floating review surface, portaled to body -->
+    <!-- WS-D: Diff panel — inline between canvas and command strip.
+         Rendered here (not teleported) because the preview WebContentsView is a
+         native OS overlay that sits above the entire renderer DOM. The canvas
+         flex-shrinks to make room when the panel opens. -->
     <DiffModal
       :visible="proposalStore.diffModalVisible"
       :proposal-id="stagedProposalId"
@@ -88,6 +88,9 @@
       @open-in-code="onDiffOpenInCode"
       @upgrade-tier="onDiffUpgradeTier"
     />
+
+    <!-- WS-D: Command strip — intent input at the bottom of the BUILD view -->
+    <CommandStrip v-if="hasActiveSession" ref="commandStripRef" />
   </div>
 </template>
 
