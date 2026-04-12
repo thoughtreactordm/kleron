@@ -842,6 +842,41 @@ export class PreviewSessionManager extends EventEmitter {
       // Non-fatal — bounds may not yet be valid; renderer will push an update.
     }
 
+    // --- Keyboard shortcut forwarding ---
+    // The WebContentsView is a separate web contents that captures all keyboard
+    // events when focused. Builder-relevant shortcuts (Ctrl+I for picker, Escape)
+    // must be forwarded to the main renderer so `defineShortcuts` in Build.vue
+    // can fire. We intercept the key on the preview side, focus the parent
+    // renderer, and re-inject the keystroke via `sendInputEvent` so it arrives
+    // as a real KeyboardEvent that `defineShortcuts` can match.
+    view.webContents.on('before-input-event', (event, input) => {
+      if (input.type !== 'keyDown') return
+      const pw = this.parentWindow
+      if (!pw || pw.isDestroyed()) return
+      const key = input.key.toLowerCase()
+
+      const shouldForward =
+        // Ctrl+I — picker toggle
+        (key === 'i' && input.control && !input.alt && !input.meta && !input.shift) ||
+        // Escape — exit picker / dismiss diff modal
+        (key === 'escape' && !input.control && !input.alt && !input.meta)
+
+      if (shouldForward) {
+        event.preventDefault()
+        pw.webContents.focus()
+        pw.webContents.sendInputEvent({
+          type: 'keyDown',
+          keyCode: input.key,
+          modifiers: [
+            ...(input.control ? (['control'] as const) : []),
+            ...(input.shift ? (['shift'] as const) : []),
+            ...(input.alt ? (['alt'] as const) : []),
+            ...(input.meta ? (['meta'] as const) : [])
+          ]
+        })
+      }
+    })
+
     try {
       await view.webContents.loadURL(url)
     } catch (err) {

@@ -33,6 +33,7 @@ import {
   type BuilderIpcEnvelope,
   type BuilderIpcResult,
   type EmptyPayload,
+  type HighlightRequest,
   type InspectNodeRequest,
   type InspectNodeResponse,
   type PickerHoverEvent,
@@ -41,7 +42,12 @@ import {
   type ResolveEditableResponse
 } from '@shared/builder/types'
 import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
-import { inspect as cdpInspect, toBuilderError, type CdpSession } from '../builder/cdp-wrappers'
+import {
+  highlight as cdpHighlight,
+  inspect as cdpInspect,
+  toBuilderError,
+  type CdpSession
+} from '../builder/cdp-wrappers'
 import { resolveEditableAncestor } from '../builder/resolve-editable-ancestor'
 import { PickerController, type PickerEventSink } from '../builder/picker'
 
@@ -169,13 +175,9 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
   ipcMain.handle(
     BUILDER_CHANNELS.PICKER_EXIT,
     (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, void>(
-        BUILDER_CHANNELS.PICKER_EXIT,
-        envelope,
-        async (sessionId) => {
-          await picker.exitPicker(sessionId)
-        }
-      )
+      runEnvelope<EmptyPayload, void>(BUILDER_CHANNELS.PICKER_EXIT, envelope, async (sessionId) => {
+        await picker.exitPicker(sessionId)
+      })
   )
 
   // ---- builder:inspect:node ------------------------------------------------
@@ -205,6 +207,20 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
           return resolveEditableAncestor(session, req.backendNodeId)
+        }
+      )
+  )
+
+  // ---- builder:highlight ---------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.HIGHLIGHT,
+    (_event, envelope: BuilderIpcEnvelope<HighlightRequest>) =>
+      runEnvelope<HighlightRequest, void>(
+        BUILDER_CHANNELS.HIGHLIGHT,
+        envelope,
+        async (sessionId, req) => {
+          const session = buildCdpSession(sessionId)
+          await cdpHighlight(session, req.backendNodeId)
         }
       )
   )
