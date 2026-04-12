@@ -181,9 +181,9 @@ export interface SettingsSchema {
   'builder.maxConcurrentPreviews': number
   /** Persisted position of the diff modal (single global, not per-file) */
   'builder.diffModal.position': { x: number; y: number }
-  /** Auto-revert file on HMR compile failure after applying an edit */
+  /** Automatically revert edits when HMR reports an error or compile failure */
   'builder.liveEdit.autoRevertOnHmrFailure': boolean
-  /** Milliseconds to wait for HMR confirmation before treating the edit as timed-out */
+  /** Milliseconds to wait for an HMR acknowledgement after applying an edit */
   'builder.liveEdit.hmrWaitTimeoutMs': number
   /** Default capability tier for new selections (user can upgrade per-selection) */
   'builder.liveEdit.defaultCapabilityTier': string
@@ -886,7 +886,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Automatically revert the applied file change when HMR reports a compile failure.',
+      'Automatically revert edits when HMR reports a compile error or hot-reload failure. Off by default — leave off to read HMR errors and decide whether to fix forward or undo manually.',
     group: 'builder'
   },
   {
@@ -894,7 +894,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'number',
     default: 2000,
     description:
-      'Milliseconds to wait for HMR confirmation after applying an edit before treating it as timed-out.',
+      'Maximum milliseconds to wait for an HMR acknowledgement after writing an edit. Treated as a soft failure when exceeded; the edit stays applied unless auto-revert is enabled.',
     group: 'builder',
     min: 500,
     max: 30000

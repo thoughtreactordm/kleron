@@ -45,7 +45,8 @@ import type {
   PreviewSession,
   ProjectSupport,
   CreatePreviewSessionOptions,
-  PreviewFailure
+  PreviewFailure,
+  HmrSignal
 } from '@shared/builder/preview'
 
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
@@ -689,6 +690,33 @@ export class PreviewSessionManager extends EventEmitter {
         // The view may have been destroyed between subscription and
         // unsubscribe — safe to swallow, the listener is already gone.
       }
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // HMR signal bus (WS-A writes, WS-D reads)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Called by WS-A's Vite HMR websocket tap when it receives and normalizes a
+   * Vite HMR event for `sessionId`. WS-D's HmrWatcher subscribes via
+   * `onHmrSignal` to receive these.
+   */
+  emitHmrSignal(sessionId: string, signal: HmrSignal): void {
+    this.emit('session:hmr-signal', { sessionId, signal })
+  }
+
+  /**
+   * Subscribe to HMR signals for a specific session. Returns an unsubscribe
+   * function. Called by WS-D's `hmrWatcher` during the `awaiting-hmr` state.
+   */
+  onHmrSignal(sessionId: string, handler: (signal: HmrSignal) => void): () => void {
+    const listener = (payload: { sessionId: string; signal: HmrSignal }): void => {
+      if (payload.sessionId === sessionId) handler(payload.signal)
+    }
+    this.on('session:hmr-signal', listener)
+    return () => {
+      this.removeListener('session:hmr-signal', listener)
     }
   }
 

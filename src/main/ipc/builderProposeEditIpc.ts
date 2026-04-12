@@ -101,7 +101,7 @@ export function registerBuilderProposeEditHandlers(): void {
             permissionTier: payload.activeTier
           } as import('@shared/builder/types').SelectedElement
 
-          return engine.propose(payload.input, selectionStub, payload.selectionId)
+          return engine.propose(payload.input, selectionStub, payload.selectionId, session.projectRoot)
         }
       )
   )
@@ -113,7 +113,7 @@ export function registerBuilderProposeEditHandlers(): void {
       runHandler<ProposalIdPayload, ApplyResult>(
         BUILDER_CHANNELS.APPLY_PROPOSAL,
         envelope,
-        (payload) => engine.apply(payload.proposalId)
+        (payload, sessionId) => engine.apply(payload.proposalId, sessionId)
       )
   )
 
