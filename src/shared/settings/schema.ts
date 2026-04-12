@@ -181,6 +181,12 @@ export interface SettingsSchema {
   'builder.maxConcurrentPreviews': number
   /** Persisted position of the diff modal (single global, not per-file) */
   'builder.diffModal.position': { x: number; y: number }
+  /** Auto-revert file on HMR compile failure after applying an edit */
+  'builder.liveEdit.autoRevertOnHmrFailure': boolean
+  /** Milliseconds to wait for HMR confirmation before treating the edit as timed-out */
+  'builder.liveEdit.hmrWaitTimeoutMs': number
+  /** Default capability tier for new selections (user can upgrade per-selection) */
+  'builder.liveEdit.defaultCapabilityTier': string
 
   // Chat
   /** Default agent ID used when opening a new chat session */
@@ -276,6 +282,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Builder
   'builder.maxConcurrentPreviews': 3,
   'builder.diffModal.position': { x: -1, y: -1 },
+  'builder.liveEdit.autoRevertOnHmrFailure': false,
+  'builder.liveEdit.hmrWaitTimeoutMs': 2000,
+  'builder.liveEdit.defaultCapabilityTier': 'styles',
 
   // Shortcuts
   shortcuts: {},
@@ -871,6 +880,33 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description:
       'Persisted screen position of the diff modal. Reset to center the modal on next open.',
     group: 'builder'
+  },
+  {
+    key: 'builder.liveEdit.autoRevertOnHmrFailure',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Automatically revert the applied file change when HMR reports a compile failure.',
+    group: 'builder'
+  },
+  {
+    key: 'builder.liveEdit.hmrWaitTimeoutMs',
+    valueType: 'number',
+    default: 2000,
+    description:
+      'Milliseconds to wait for HMR confirmation after applying an edit before treating it as timed-out.',
+    group: 'builder',
+    min: 500,
+    max: 30000
+  },
+  {
+    key: 'builder.liveEdit.defaultCapabilityTier',
+    valueType: 'string',
+    default: 'styles',
+    description:
+      'Default capability tier for new element selections. Higher tiers widen the blast radius of allowed edits.',
+    group: 'builder',
+    enum: ['copy', 'styles', 'markup', 'data', 'logic']
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
