@@ -88,7 +88,8 @@
       "Bash(claude -p --output-format=stream-json --include-hook-events --verbose \"say hi in 3 words\")",
       "Bash(npm uninstall:*)",
       "Bash(rm -rf out node_modules/.vite)",
-      "Bash(npx electron-vite:*)"
+      "Bash(npx electron-vite:*)",
+      "Bash(echo \"exit: $?\")"
     ]
   },
   "enableAllProjectMcpServers": true,
