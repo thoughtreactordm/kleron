@@ -27,8 +27,8 @@
       {{ activeTier }}
     </UButton>
 
-    <!-- Intent input -->
-    <div class="relative min-w-0 flex-1">
+    <!-- Intent input — wrapped in <form> so Enter reliably submits -->
+    <form class="relative min-w-0 flex-1" @submit.prevent="onSubmit">
       <UInput
         ref="inputRef"
         v-model="intentText"
@@ -38,15 +38,12 @@
         size="sm"
         class="w-full"
         icon="i-lucide-sparkles"
-        @keydown.enter.prevent="onSubmit"
-        @keydown.escape="onCancel"
-        @input="onInput"
       />
       <!-- Refine hint — model's rationale from last proposal, shown below input -->
       <p v-if="refineHintText" class="absolute -bottom-4 left-0 truncate text-[10px] text-dimmed">
         {{ refineHintText }}
       </p>
-    </div>
+    </form>
 
     <!-- Error readout -->
     <div
@@ -90,7 +87,8 @@ const { busy, lastError, canUndo, hasStaged } = storeToRefs(proposalStore)
 // Input state
 // ---------------------------------------------------------------------------
 
-const inputRef = ref<{ inputRef: { value: HTMLInputElement | null } } | null>(null)
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const inputRef = ref<any>(null)
 const intentText = ref('')
 const refineHintText = ref<string | null>(null)
 
@@ -196,8 +194,15 @@ function onCancel(): void {
 // Focus management
 // ---------------------------------------------------------------------------
 
+function getInputEl(): HTMLInputElement | null {
+  const el = inputRef.value?.inputRef
+  // UInput exposes inputRef as Ref<HTMLInputElement | null> — unwrap if needed
+  const raw = el?.value ?? el
+  return raw instanceof HTMLInputElement ? raw : null
+}
+
 function focusInput(): void {
-  const el = inputRef.value?.inputRef?.value
+  const el = getInputEl()
   if (el) {
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
@@ -205,17 +210,30 @@ function focusInput(): void {
 }
 
 function blurInput(): void {
-  const el = inputRef.value?.inputRef?.value
-  el?.blur()
+  getInputEl()?.blur()
 }
 
 function focus(): void {
   focusInput()
 }
 
+// Native event listeners on the actual <input> element since UInput
+// does not propagate @keydown to its root element.
 onMounted(() => {
   if (hasSelection.value && canSubmit.value) {
     focusInput()
+  }
+
+  const el = getInputEl()
+  if (el) {
+    el.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onCancel()
+      }
+    })
+    el.addEventListener('input', () => {
+      onInput()
+    })
   }
 })
 
