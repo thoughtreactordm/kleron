@@ -48,6 +48,12 @@ import type {
   ProposeEditResult,
   UndoResult
 } from '../shared/builder/types/proposeEdit'
+import {
+  INSIGHTS_CHANNELS,
+  type InsightsChannel,
+  type InsightEvent,
+  type InsightEventUpdate
+} from '../shared/builder/insights'
 
 /**
  * Wraps a typed Error around a BuilderError so consumers can either catch by
@@ -57,14 +63,17 @@ export interface BuilderRequestError extends Error {
   builderError: BuilderError
 }
 
-function makeError(channel: BuilderChannel, error: BuilderError): BuilderRequestError {
+function makeError(
+  channel: BuilderChannel | InsightsChannel,
+  error: BuilderError
+): BuilderRequestError {
   const err = new Error(`[${channel}] ${error.code}: ${error.message}`) as BuilderRequestError
   err.builderError = error
   return err
 }
 
 async function request<TRequest, TResponse>(
-  channel: BuilderChannel,
+  channel: BuilderChannel | InsightsChannel,
   sessionId: string,
   payload: TRequest
 ): Promise<TResponse> {
@@ -89,7 +98,10 @@ async function request<TRequest, TResponse>(
   return result.value
 }
 
-function subscribe<P>(channel: BuilderChannel, callback: (payload: P) => void): () => void {
+function subscribe<P>(
+  channel: BuilderChannel | InsightsChannel,
+  callback: (payload: P) => void
+): () => void {
   const handler = (_: unknown, payload: P): void => callback(payload)
   ipcRenderer.on(channel, handler)
   return () => {
@@ -141,6 +153,10 @@ export interface BuilderApi {
     selectionId: string
   ): Promise<void>
 
+  // Insights (WS-E)
+  insightsEnable(sessionId: string): Promise<void>
+  insightsDisable(sessionId: string): Promise<void>
+
   // Push-event subscriptions — return unsubscribe
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
@@ -148,6 +164,8 @@ export interface BuilderApi {
   onSessionHmr(callback: (event: SessionHmrEvent) => void): () => void
   onSessionCrashed(callback: (event: SessionCrashedEvent) => void): () => void
   onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
+  onInsightEvent(callback: (event: InsightEvent) => void): () => void
+  onInsightEventUpdate(callback: (update: InsightEventUpdate) => void): () => void
 }
 
 export const builderApi: BuilderApi = {
@@ -204,10 +222,18 @@ export const builderApi: BuilderApi = {
       { proposalId, newTier, selectionId }
     ),
 
+  // Insights (WS-E)
+  insightsEnable: (sessionId) =>
+    request<Record<string, never>, void>(INSIGHTS_CHANNELS.ENABLE, sessionId, {}),
+  insightsDisable: (sessionId) =>
+    request<Record<string, never>, void>(INSIGHTS_CHANNELS.DISABLE, sessionId, {}),
+
   onPickerHover: (cb) => subscribe(BUILDER_CHANNELS.PICKER_HOVER, cb),
   onPickerPick: (cb) => subscribe(BUILDER_CHANNELS.PICKER_PICK, cb),
   onSessionNavigated: (cb) => subscribe(BUILDER_CHANNELS.SESSION_NAVIGATED, cb),
   onSessionHmr: (cb) => subscribe(BUILDER_CHANNELS.SESSION_HMR, cb),
   onSessionCrashed: (cb) => subscribe(BUILDER_CHANNELS.SESSION_CRASHED, cb),
-  onSessionSwapped: (cb) => subscribe(BUILDER_CHANNELS.SESSION_SWAPPED, cb)
+  onSessionSwapped: (cb) => subscribe(BUILDER_CHANNELS.SESSION_SWAPPED, cb),
+  onInsightEvent: (cb) => subscribe(INSIGHTS_CHANNELS.EVENT, cb),
+  onInsightEventUpdate: (cb) => subscribe(INSIGHTS_CHANNELS.EVENT_UPDATE, cb)
 }
