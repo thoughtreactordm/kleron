@@ -188,6 +188,14 @@ export interface SettingsSchema {
   /** Default capability tier for new selections (user can upgrade per-selection) */
   'builder.liveEdit.defaultCapabilityTier': string
 
+  // Builder — Insights Strip
+  /** Maximum events retained in the insights feed before FIFO eviction */
+  'builder.insights.retentionCap': number
+  /** Automatically run axe-core a11y scan after HMR settles */
+  'builder.insights.a11yAutoRescanOnHmr': boolean
+  /** Default severity floor for the insights feed */
+  'builder.insights.defaultSeverityFloor': string
+
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
@@ -285,6 +293,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'builder.liveEdit.autoRevertOnHmrFailure': false,
   'builder.liveEdit.hmrWaitTimeoutMs': 2000,
   'builder.liveEdit.defaultCapabilityTier': 'styles',
+
+  // Builder — Insights Strip
+  'builder.insights.retentionCap': 1000,
+  'builder.insights.a11yAutoRescanOnHmr': true,
+  'builder.insights.defaultSeverityFloor': 'info',
 
   // Shortcuts
   shortcuts: {},
@@ -907,6 +920,35 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Default capability tier for new element selections. Higher tiers widen the blast radius of allowed edits.',
     group: 'builder',
     enum: ['copy', 'styles', 'markup', 'data', 'logic']
+  },
+
+  // ── Builder — Insights Strip ─────────────────────────────────────────────
+  {
+    key: 'builder.insights.retentionCap',
+    valueType: 'number',
+    default: 1000,
+    description:
+      'Maximum number of events kept in the insights feed. Older events are evicted first (FIFO).',
+    group: 'builder',
+    min: 100,
+    max: 10000
+  },
+  {
+    key: 'builder.insights.a11yAutoRescanOnHmr',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Automatically re-run the axe-core accessibility scan after HMR settles.',
+    group: 'builder'
+  },
+  {
+    key: 'builder.insights.defaultSeverityFloor',
+    valueType: 'string',
+    default: 'info',
+    description:
+      'Default minimum severity shown in the insights feed. Events below this level are hidden.',
+    group: 'builder',
+    enum: ['info', 'warn', 'error']
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────

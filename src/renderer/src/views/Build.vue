@@ -70,6 +70,10 @@
       </div>
     </BuildCanvasRegion>
 
+    <!-- WS-E: Insights strip — unified CDP-sourced feed below the canvas.
+         Sits between the canvas and the command strip per the WS-E UX layout. -->
+    <InsightsStrip v-if="hasActiveSession" :strip-height="insightsStripHeight" />
+
     <!-- WS-D: Diff panel — inline between canvas and command strip.
          Rendered here (not teleported) because the preview WebContentsView is a
          native OS overlay that sits above the entire renderer DOM. The canvas
@@ -107,7 +111,9 @@ import BuildRunButton from '@renderer/components/build/BuildRunButton.vue'
 import PickerHud from '@renderer/components/build/PickerHud.vue'
 import CommandStrip from '@renderer/components/builder/CommandStrip.vue'
 import DiffModal from '@renderer/components/builder/DiffModal.vue'
+import InsightsStrip from '@renderer/components/build/insights/InsightsStrip.vue'
 import { useBuilder } from '@renderer/composables/useBuilder'
+import { useInsightsFeed } from '@renderer/composables/useInsightsFeed'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { useBuilderStore } from '@renderer/stores/builder'
 import { useProposalStore } from '@renderer/stores/builder/proposalStore'
@@ -118,6 +124,7 @@ const appStore = useAppStore()
 const previewStore = usePreviewSessionsStore()
 
 const betaBannerDismissed = ref(false)
+const insightsStripHeight = ref(200)
 
 const support = computed(() => previewStore.currentProjectSupport)
 const isPreviewOnly = computed(() => support.value?.mode === 'preview-only')
@@ -184,6 +191,7 @@ const activeSessionId = computed(() => {
 })
 
 const builder = useBuilder({ activeSessionId })
+useInsightsFeed(activeSessionId)
 const builderStore = useBuilderStore()
 const proposalStore = useProposalStore()
 const { resolve } = useShortcuts()

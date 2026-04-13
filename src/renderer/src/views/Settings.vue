@@ -599,6 +599,41 @@
           >
             <USwitch v-model="autoRevertOnHmrFailure" />
           </UFormField>
+
+          <USeparator class="my-4" />
+
+          <UFormField
+            label="Insights Retention Cap"
+            description="Maximum events kept in the insights feed. Older events are evicted first (FIFO)."
+          >
+            <UInput
+              v-model.number="insightsRetentionCap"
+              type="number"
+              :min="100"
+              :max="10000"
+              :step="100"
+              class="w-32"
+            />
+          </UFormField>
+
+          <UFormField
+            label="Default Severity Floor"
+            description="Default minimum severity shown in the insights feed."
+          >
+            <USelect
+              v-model="insightsDefaultSeverityFloor"
+              :items="severityFloorItems"
+              value-key="value"
+              class="w-40"
+            />
+          </UFormField>
+
+          <UFormField
+            label="A11y Auto-Rescan on HMR"
+            description="Automatically re-run the axe-core accessibility scan after HMR settles."
+          >
+            <USwitch v-model="insightsA11yAutoRescanOnHmr" />
+          </UFormField>
         </div>
 
         <!-- Chat section -->
@@ -920,6 +955,28 @@ const capabilityTierItems = [
   { label: 'Markup', value: 'markup' },
   { label: 'Data', value: 'data' },
   { label: 'Logic', value: 'logic' }
+]
+
+// ── Builder — Insights Strip ─────────────────────────────────────────────────
+const insightsRetentionCap = computed({
+  get: () => settingsStore.get('builder.insights.retentionCap') as number,
+  set: (v: number) => settingsStore.set('builder.insights.retentionCap', v)
+})
+
+const insightsA11yAutoRescanOnHmr = computed({
+  get: () => settingsStore.get('builder.insights.a11yAutoRescanOnHmr') as boolean,
+  set: (v: boolean) => settingsStore.set('builder.insights.a11yAutoRescanOnHmr', v)
+})
+
+const insightsDefaultSeverityFloor = computed({
+  get: () => settingsStore.get('builder.insights.defaultSeverityFloor') as string,
+  set: (v: string) => settingsStore.set('builder.insights.defaultSeverityFloor', v)
+})
+
+const severityFloorItems = [
+  { label: 'Info (show all)', value: 'info' },
+  { label: 'Warnings & Errors', value: 'warn' },
+  { label: 'Errors only', value: 'error' }
 ]
 
 // ── Chat ─────────────────────────────────────────────────────────────────────
