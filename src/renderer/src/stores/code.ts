@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type * as Monaco from 'monaco-editor'
 import type { CodeTab } from '../types/code'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 // Editor instance registry — lives outside Pinia state to avoid Vue reactivity on DOM objects
 const editorRefs = new Map<string, Monaco.editor.IStandaloneCodeEditor>()
@@ -203,6 +204,19 @@ export const useCodeStore = defineStore('code', {
       editorRefs.forEach((editor) => {
         editor.updateOptions({ fontFamily, fontSize })
       })
+    },
+
+    clearAll(): void {
+      this.tabs = []
+      this.activeTabId = null
+      editorRefs.clear()
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useCodeStore()
+  store.clearAll()
 })

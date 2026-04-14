@@ -19,6 +19,7 @@ import type {
   PreviewSession,
   ProjectSupport
 } from '@shared/builder/preview'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 interface State {
   /** Active preview sessions, keyed by sessionId. */
@@ -178,6 +179,14 @@ export const usePreviewSessionsStore = defineStore('previewSessions', {
     clear(): void {
       this.sessions = []
       this.currentProjectSupport = null
+      this.lastFailure = null
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = usePreviewSessionsStore()
+  store.clear()
 })

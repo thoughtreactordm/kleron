@@ -30,6 +30,7 @@
 
 import { defineStore } from 'pinia'
 import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /**
  * Minimal error shape the store surfaces for picker / selection failures.
@@ -372,3 +373,15 @@ let jumpToSourceHandler: JumpToSourceHandler = () => {
 export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): void {
   jumpToSourceHandler = handler ?? (() => {})
 }
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useBuilderStore()
+  store.clearSelection()
+  store.pickerActive = false
+  store.pickerHoverNodeId = null
+  store.activeSessionId = null
+  store.sessionEpoch = 0
+  store.lastPickerError = null
+})

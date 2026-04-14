@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import type { Project, RecentProject } from '../types'
-import { useTerminalStore } from './terminal'
-import { useTimelineStore } from './timeline'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export const useAppStore = defineStore('app', {
   state: () => ({
@@ -16,6 +15,14 @@ export const useAppStore = defineStore('app', {
   }),
   actions: {
     async openProject(project: Project): Promise<void> {
+      const lifecycle = useProjectLifecycle()
+
+      // If switching projects, close the old one first
+      if (this.currentProject) {
+        await lifecycle.emitClose()
+        await window.api.projectSetPath(null)
+      }
+
       await window.api.projectSetPath(project.path)
       await window.api.storeSet('activeProject', project.path)
       const recent = (await window.api.storeGet('recentProjects')) as RecentProject[] | undefined
@@ -31,14 +38,13 @@ export const useAppStore = defineStore('app', {
       await window.api.storeSet('recentProjects', updated)
       this.currentProject = project
       this.isFileExplorerOpen = true
+
+      await lifecycle.emitOpen(project)
     },
     async closeProject(): Promise<void> {
-      const timelineStore = useTimelineStore()
-      timelineStore.flushPersist()
-      timelineStore.clearPersistedHistory()
-      timelineStore.currentProjectPath = null
+      const lifecycle = useProjectLifecycle()
+      await lifecycle.emitClose()
 
-      useTerminalStore().killAll()
       await window.api.projectSetPath(null)
       await window.api.storeSet('activeProject', null)
       this.currentProject = null

@@ -1,6 +1,7 @@
 import { ref, computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { ReviewTab } from '@renderer/types/review'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export const useReviewStore = defineStore('review', () => {
   const tabs = ref<ReviewTab[]>([])
@@ -67,6 +68,17 @@ export const useReviewStore = defineStore('review', () => {
     }
   }
 
+  function clearAll(): void {
+    tabs.value = []
+    activeTabId.value = null
+  }
+
+  // Register project lifecycle cleanup
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    clearAll()
+  })
+
   return {
     tabs,
     activeTabId,
@@ -78,6 +90,7 @@ export const useReviewStore = defineStore('review', () => {
     closeTab,
     setActive,
     markAllReviewed,
-    pruneExcept
+    pruneExcept,
+    clearAll
   }
 })

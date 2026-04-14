@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { SpecDoc } from '../types'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export const useSpecStore = defineStore('spec', () => {
   const tabs = ref<SpecDoc[]>([])
@@ -76,5 +77,16 @@ export const useSpecStore = defineStore('spec', () => {
     }
   }
 
-  return { tabs, activeTabId, activeTab, getTab, newDoc, openTab, setActive, updateContent, markSaved, closeTab }
+  function clearAll(): void {
+    tabs.value = []
+    activeTabId.value = null
+  }
+
+  // Register project lifecycle cleanup
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    clearAll()
+  })
+
+  return { tabs, activeTabId, activeTab, getTab, newDoc, openTab, setActive, updateContent, markSaved, closeTab, clearAll }
 })

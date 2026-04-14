@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart } from '../types'
 
 export const useChatStore = defineStore('chat', () => {
@@ -148,6 +149,12 @@ export const useChatStore = defineStore('chat', () => {
     activeTerminalId.value = null
     chatSession.value = {}
   }
+
+  // Register project lifecycle cleanup
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    clearChat()
+  })
 
   return {
     messages,

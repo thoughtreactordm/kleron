@@ -5,6 +5,7 @@ import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
 
@@ -398,4 +399,11 @@ export const useTerminalStore = defineStore('terminal', {
       return url
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useTerminalStore()
+  store.killAll()
 })

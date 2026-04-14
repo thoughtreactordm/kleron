@@ -226,8 +226,6 @@ watch(
     const title = project ? getProjectFolderName(project.path) : 'allUrBase'
     window.api.setWindowTitle(title)
     if (project) {
-      // Load persisted timeline history when project opens
-      timelineStore.loadPersistedHistory(project.path)
       // Auto-open timeline panel if the startup setting is enabled
       if (settingsStore.get('startup.openTimeline')) {
         store.isTimelinePanelOpen = true

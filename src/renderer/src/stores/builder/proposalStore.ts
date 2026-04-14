@@ -28,6 +28,7 @@ import type {
 } from '@shared/builder/types/proposeEdit'
 import { useBuilderStore } from '@renderer/stores/builder'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useProjectLifecycle } from '../../composables/useProjectLifecycle'
 
 // ---------------------------------------------------------------------------
 // State shape
@@ -359,4 +360,11 @@ export const useProposalStore = defineStore('proposal', {
       return result
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useProposalStore()
+  store.reset()
 })

@@ -18,6 +18,7 @@ import type {
   InsightEventUpdate,
   InsightSeverity
 } from '@shared/builder/insights'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = {
   info: 0,
@@ -174,6 +175,18 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
       while (this.events.length > this.retentionCap) {
         this.events.shift()
       }
+    },
+
+    clearAll(): void {
+      this.events = []
+      this.selectedEventId = null
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useInsightsFeedStore()
+  store.clearAll()
 })

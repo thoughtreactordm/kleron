@@ -296,7 +296,13 @@ app.whenReady().then(() => {
   initInsightsBridge(() => mainWindow)
   registerBuilderInsightsHandlers()
 
-  ipcMain.handle('project:setPath', (_event, pathOrNull: string | null) => {
+  ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
+    // Stop preview sessions for the old project before switching
+    if (currentProjectPath && currentProjectPath !== pathOrNull) {
+      await getPreviewSessionManager()
+        .stopByProjectRoot(currentProjectPath)
+        .catch(() => {})
+    }
     currentProjectPath = pathOrNull
     if (pathOrNull) {
       initGit(pathOrNull)

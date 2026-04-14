@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { StreamEvent } from '@shared/streamEvents'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export interface AgentUsageSnapshot {
   contextUsedTokens?: number
@@ -36,6 +37,12 @@ export const useUsageStore = defineStore('usage', () => {
     if (!terminalId) return null
     return byTerminalId.value[terminalId] ?? null
   }
+
+  // Register project lifecycle cleanup
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    byTerminalId.value = {}
+  })
 
   return { byTerminalId, ingest, get }
 })

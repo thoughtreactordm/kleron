@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export const useWorktreesStore = defineStore('worktrees', {
   state: () => ({
@@ -45,4 +46,11 @@ export const useWorktreesStore = defineStore('worktrees', {
       this.worktrees = []
     }
   }
+})
+
+// Register project lifecycle cleanup
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useWorktreesStore()
+  store.clearAll()
 })

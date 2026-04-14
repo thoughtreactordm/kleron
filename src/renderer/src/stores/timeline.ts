@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentCostData, HandoffData } from '@shared/streamEvents'
 import type {
   TimelineEvent,
@@ -323,4 +324,17 @@ export const useTimelineStore = defineStore('timeline', {
       }
     }
   }
+})
+
+// Register project lifecycle hooks
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  const store = useTimelineStore()
+  store.flushPersist()
+  store.clearPersistedHistory()
+  store.currentProjectPath = null
+})
+lifecycle.onProjectOpen((project) => {
+  const store = useTimelineStore()
+  store.loadPersistedHistory(project.path)
 })

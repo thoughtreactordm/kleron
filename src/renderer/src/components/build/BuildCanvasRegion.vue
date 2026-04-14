@@ -21,12 +21,14 @@ import { ref, onMounted, onUnmounted, watch, computed, nextTick } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useAppStore } from '@renderer/stores/app'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useOverlayObserver } from '@renderer/composables/useOverlayObserver'
 
 const canvasEl = ref<HTMLDivElement | null>(null)
 
 const appStore = useAppStore()
 const previewStore = usePreviewSessionsStore()
 const { sessions } = storeToRefs(previewStore)
+const { overlayActive } = useOverlayObserver()
 
 /**
  * The session whose view should be visible in this canvas — the one whose
@@ -101,6 +103,15 @@ watch(
   },
   { immediate: true }
 )
+
+// Hide the native WebContentsView while any Reka UI overlay (modal, dropdown,
+// context menu, popover) is open. The view is an OS-level surface that always
+// paints above the renderer DOM, so HTML overlays are invisible beneath it.
+watch(overlayActive, (isActive) => {
+  const sessionId = activeSessionId.value
+  if (!sessionId) return
+  window.api.builderPreviewSetVisible(sessionId, !isActive)
+})
 
 defineExpose({ canvasEl })
 </script>
