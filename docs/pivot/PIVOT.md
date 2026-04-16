@@ -244,6 +244,40 @@ The app becomes smart about context flow between panels.
 - Picker selections → context cards (DOM snapshot + styles + a11y)
 - Context cards can be dismissed, reordered, or elevated to kanban cards (M3)
 
+### Milestone 2.5: "QoL Polish"
+A focused quality-of-life pass that brings the command palette, keyboard shortcuts, and settings UI up to parity with the new panel-based UX established in M1 and the context card system added in M2. No new features — this milestone refines the existing surface area so it feels cohesive before M3 adds wiki/kanban.
+
+**Depends on:** M2 (context cards and all panel extractions complete)
+
+**WS-A — Command Palette:**
+- Audit existing command registry — remove commands for deleted features (code view, review view, build mode, Monaco)
+- Add commands for panel system (toggle/focus each panel, switch preset)
+- Add commands for context cards (clear all, pin selection, toggle preview)
+- Add commands for preview panel (start/stop, config switch, picker, URL navigation)
+- Add commands for external editor and markdown panel
+- Review command categories and grouping for new UX
+
+**WS-B — Keyboard Shortcuts:**
+- Remove shortcuts for deleted features
+- Add panel toggle shortcuts, preset switching shortcuts (Cmd+1/2/3/4)
+- Add context card and preview shortcuts
+- Establish modifier key conventions (Cmd+Shift for panels, Cmd+Alt for presets)
+- Update shortcuts panel in Settings.vue; verify command palette shows bindings
+
+**WS-C — Settings Cleanup & Expansion:**
+- Audit `schema.ts` vs `Settings.vue` — find orphaned keys and missing UI
+- Remove dead settings (Monaco, code view, review view, build mode)
+- Verify all M1/M2 settings are wired in UI
+- Add new settings (per-panel defaults, context card behavior, preview auto-start)
+- Reorganize Settings.vue sections: General, Appearance, Layout & Panels, Editor, Terminal, Preview, Context Cards, Keyboard Shortcuts
+
+#### Cross-Cutting Policy (Standing Requirement for M3+)
+M2.5 sets the baseline. From M3 onward, every milestone must:
+1. **Command palette** — Ship command palette entries for all new user-facing actions
+2. **Keyboard shortcuts** — Ship default bindings for frequent actions; less frequent actions must be bindable
+3. **Settings** — Add configurable behavior to `schema.ts` AND `Settings.vue` in the same card
+4. **Removal hygiene** — If removing/replacing a feature, remove associated commands, shortcuts, and settings keys
+
 ### Milestone 3: "Self-Contained"
 The app stops depending on external tools for project management.
 
