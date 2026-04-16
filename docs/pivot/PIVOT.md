@@ -198,50 +198,72 @@ Today the entire app is single-project: `projectPath` in the app store drives gi
 
 ---
 
-## Implementation Phases (Rough)
+## Implementation Milestones
 
-### Phase A: Panel System Foundation
-- Implement dockable panel layout engine (evaluate libraries: `vue-golden-layout`, `splitpanes`, or custom)
+### Milestone 1: "The Pivot"
+The app sheds its editor-lite identity and becomes a panel-based agentic workspace. When this ships, it looks and feels like a different product.
+
+**Panel System (includes tech spike):**
+- Evaluate docking libraries (`vue-golden-layout`, `splitpanes`, custom) via spike
+- Implement dockable panel layout engine
 - Define panel component interface (`PanelDef`: id, title, icon, component, defaultSlot)
 - Migrate existing features to panel components (terminal, timeline, explorer, git, chat)
-- Implement layout presets and persistence
-- Remove router-based view navigation (replace with panel arrangement)
+- Layout presets (Planning, Building, Debugging) + persistence per project
+- Remove router-based view navigation → panel arrangement
 
-### Phase B: Chat Promotion + Context Cards + Explorer Evolution
-- Chat becomes always-visible center panel
-- Implement context card system (data model, pinning UI, serialization for agent context)
-- Wire drag-to-chat from explorer, terminal selection, timeline events
-- Implement Shiki-based file preview (replaces Monaco)
-- Add external editor opening (system default + configurable override setting)
-- Explorer: multi-root workspace support (multiple project trees)
+**Chat Promotion:**
+- Chat becomes omnipresent center panel
+- Always visible regardless of layout preset
+
+**MarkdownPanel (Spec Editor Evolution):**
+- Spec editor preserved and generalized into a MarkdownPanel
+- WYSIWYG markdown editing (existing Nuxt UI Editor) for specs, wiki pages, any `.md` content
+- Opens markdown files from explorer or wiki navigation
+- Same component serves as wiki page editor in M3
+
+**Removals:**
+- Monaco editor entirely (env, themes, store, workers)
+- Code view + CodeTab
+- Review view + ReviewTab
+- Builder WYSIWYG pipeline (liveEditEngine, applyStateMachine, blastRadiusClassifier, stashSnapshot, proposalStore)
+- Builder spike (`src/main/spike/`)
+- Orphaned stores, composables, types, settings keys
+
+**External Editor Integration:**
+- System default via `shell.openPath`, configurable override via `settings.editor.command`
+- Line number support where possible (`code -g file:line`)
+- Shiki-based inline code/diff preview in chat and explorer hovers
+
+### Milestone 2: "Context-Aware"
+The app becomes smart about context flow between panels.
+
+- Context card system (data model, pinning UI above chat input, serialization for agent context)
+- Drag-to-chat from explorer (files/folders), terminal (output selection), timeline (events)
+- Extract PreviewPanel from Build view (WebContentsView + picker as context scoping tool for chat)
+- Extract InsightsPanel (decouple from Build view)
+- Picker selections → context cards (DOM snapshot + styles + a11y)
+- Context cards can be dismissed, reordered, or elevated to kanban cards (M3)
+
+### Milestone 3: "Self-Contained"
+The app stops depending on external tools for project management.
+
+- **WikiPanel:** MarkdownPanel (from M1) pointed at `.allurbase/wiki/` with `[[wikilinks]]` navigation, Obsidian-compatible format, YAML frontmatter
+- **KanbanPanel:** Structured markdown cards in `.allurbase/kanban/`, board UI, status workflow (todo → in-progress → in-review → done), acceptance criteria fields
+- `/task` chat commands for card lifecycle (create, start, review, done)
+- Conversation persistence to `.allurbase/conversations/`
 - Explorer: saved conversations section with model icons, click-to-load, search/filter
-- Chat session persistence to `.allurbase/conversations/`
+- Git-tracked storage — portable, versioned, auditable
 
-### Phase C: Preview + Insights Panel Extraction
-- Extract PreviewPanel from Build view (WebContentsView + picker as context scoping)
-- Extract InsightsPanel (already mostly standalone)
-- Wire picker selections → context cards (DOM snapshot + styles + a11y)
-- Remove proposal/apply/undo pipeline
+### Milestone 4: "Universal Agent"
+The app becomes model-agnostic and handles its own orchestration.
 
-### Phase D: Wiki/Kanban
-- Wiki page storage, rendering, internal links
-- Kanban card schema, board UI, status workflow
-- `/task` chat commands for card lifecycle
-- Git-tracked storage in `.allurbase/`
+- Agent profiles (per-project configs: model, CLI, system prompt, cost limits)
+- Orchestrator model (single chat → delegates to specialists in background terminals)
+- Multi-root workspace support (per-root git/file services, active project concept, terminal affinity)
+- Enhanced Explorer with multi-root project trees
+- Tool harness for local models (see below)
 
-### Phase E: Agent Profiles + Orchestrator
-- Agent profile configuration (settings + per-project)
-- Orchestrator agent selection in chat
-- Cost tracking per-profile and per-task
-- Multi-terminal agent observation
-
-### Phase F: Monaco Removal + Cleanup
-- Remove Monaco, Code view, Review view, Spec view routes
-- Remove builder WYSIWYG pipeline code
-- Clean up unused stores, composables, types
-- Update settings to remove editor-specific options that no longer apply
-
-### Phase G: Local Model Tool Harness (Universal Agent Runtime)
+### Milestone 4 — Local Model Tool Harness (Universal Agent Runtime)
 
 AllUrBase currently treats Ollama as a utility-only API (tab naming, insights, commit drafts). CLI agents (Claude Code, Cursor) bring their own tool harness. This phase builds AllUrBase's own lightweight tool execution runtime so **any model with function-calling support** becomes a full coding agent — no external CLI required.
 
@@ -322,12 +344,14 @@ The compatibility layer normalizes tool call/result formats so the agentic loop 
 #### Stretch: MCP Server Support
 AllUrBase could also act as an MCP client — connecting to external MCP servers and exposing their tools to any model. This would let local models use tools like web search, database access, or any MCP-compatible service. Deferred but architecturally enabled by the tool registry design.
 
-### Future: Phase H — RAG Knowledge Base (unchanged from earlier)
+### Milestone 5: "Intelligence" (future)
 - Index wiki pages, specs, kanban cards, and source files into local vector store
 - Local embeddings via `@xenova/transformers` (no external API dependency)
 - Orchestrator agent gets ambient context retrieval alongside pinned context cards
 - Incremental indexing on file change (wiki watcher already in place)
 - Query interface in chat: agent can search knowledge base during reasoning
+- Timeline replay (click past agent runs to inspect, optionally re-run with different instructions)
+- MCP client support for local models (expose external MCP server tools to any model)
 
 ---
 
