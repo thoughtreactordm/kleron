@@ -20,6 +20,23 @@ export default {
 
 <template>
   <div class="spike-host dockview-theme-allurbase">
+    <div class="spike-toolbar">
+      <span class="spike-toolbar-label">Serialization Spike</span>
+      <div class="spike-toolbar-actions">
+        <button class="spike-btn" :disabled="!dockApi" @click="saveLayout">Save</button>
+        <button class="spike-btn" :disabled="!dockApi || !savedLayout" @click="restoreLayout">Restore</button>
+        <button class="spike-btn" :disabled="!dockApi" @click="resetLayout">Reset</button>
+        <button class="spike-btn spike-btn--ghost" :disabled="!savedLayout" @click="showJson = !showJson">
+          {{ showJson ? 'Hide JSON' : 'Show JSON' }}
+        </button>
+      </div>
+      <span v-if="status" class="spike-status">{{ status }}</span>
+    </div>
+
+    <div v-if="showJson && savedLayout" class="spike-json-pane">
+      <pre class="spike-json">{{ JSON.stringify(savedLayout, null, 2) }}</pre>
+    </div>
+
     <DockviewVue
       class="spike-dock"
       :theme="allurbaseTheme"
@@ -30,8 +47,28 @@ export default {
 </template>
 
 <script setup lang="ts">
+import { ref, shallowRef } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+
+const STORAGE_KEY = 'spike-layout-v1'
+
+// shallowRef prevents Vue from wrapping DockviewApi in a deep reactive Proxy,
+// which would break the class's type signature and cause TS errors.
+const dockApi = shallowRef<DockviewApi | null>(null)
+const savedLayout = ref<ReturnType<DockviewApi['toJSON']> | null>(null)
+const showJson = ref(false)
+const status = ref('')
+
+// Auto-restore persisted layout on mount (simulates per-project persistence)
+const persisted = localStorage.getItem(STORAGE_KEY)
+if (persisted) {
+  try {
+    savedLayout.value = JSON.parse(persisted)
+  } catch {
+    localStorage.removeItem(STORAGE_KEY)
+  }
+}
 
 // Override dockview-vue's default internal theme (abyss) with our own,
 // so dockview doesn't inject dockview-theme-abyss on its inner wrapper —
@@ -42,29 +79,20 @@ const allurbaseTheme: DockviewTheme = {
   className: 'dockview-theme-allurbase'
 }
 
-function onReady(event: DockviewReadyEvent): void {
-  const { api } = event
-
-  api.addPanel({
-    id: 'explorer',
-    component: 'explorerPanel',
-    title: 'Explorer'
-  })
-
+function addDefaultPanels(api: DockviewApi): void {
+  api.addPanel({ id: 'explorer', component: 'explorerPanel', title: 'Explorer' })
   api.addPanel({
     id: 'chat',
     component: 'chatPanel',
     title: 'Chat',
     position: { direction: 'right', referencePanel: 'explorer' }
   })
-
   api.addPanel({
     id: 'terminal',
     component: 'terminalPanel',
     title: 'Terminal',
     position: { direction: 'right', referencePanel: 'chat' }
   })
-
   api.addPanel({
     id: 'timeline',
     component: 'timelinePanel',
@@ -72,6 +100,42 @@ function onReady(event: DockviewReadyEvent): void {
     position: { referencePanel: 'terminal' },
     inactive: true
   })
+}
+
+function onReady(event: DockviewReadyEvent): void {
+  dockApi.value = event.api
+
+  if (savedLayout.value) {
+    event.api.fromJSON(savedLayout.value)
+    status.value = 'Auto-restored from localStorage'
+  } else {
+    addDefaultPanels(event.api)
+  }
+}
+
+function saveLayout(): void {
+  if (!dockApi.value) return
+  const layout = dockApi.value.toJSON()
+  savedLayout.value = layout
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(layout))
+  status.value = `Saved — ${Object.keys(layout.panels).length} panels at ${new Date().toLocaleTimeString()}`
+  showJson.value = true
+}
+
+function restoreLayout(): void {
+  if (!dockApi.value || !savedLayout.value) return
+  dockApi.value.fromJSON(savedLayout.value)
+  status.value = 'Restored ✓'
+}
+
+function resetLayout(): void {
+  if (!dockApi.value) return
+  dockApi.value.clear()
+  addDefaultPanels(dockApi.value)
+  savedLayout.value = null
+  showJson.value = false
+  localStorage.removeItem(STORAGE_KEY)
+  status.value = 'Reset to default'
 }
 </script>
 
@@ -257,6 +321,7 @@ function onReady(event: DockviewReadyEvent): void {
   width: 100%;
   height: 100%;
   display: flex;
+  flex-direction: column;
   flex: 1;
   min-height: 0;
   background: var(--ui-bg);
@@ -266,5 +331,94 @@ function onReady(event: DockviewReadyEvent): void {
   flex: 1;
   min-height: 0;
   width: 100%;
+}
+
+/* ── Serialization toolbar ──────────────────────────────────────────────── */
+.spike-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.75rem;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg-elevated);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.spike-toolbar-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--ui-text-muted);
+  margin-right: 0.25rem;
+}
+
+.spike-toolbar-actions {
+  display: flex;
+  gap: 0.375rem;
+}
+
+.spike-btn {
+  padding: 0.25rem 0.625rem;
+  font-size: 0.8rem;
+  font-family: inherit;
+  border-radius: 4px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+  color: var(--ui-text);
+  cursor: pointer;
+  transition:
+    background 120ms ease-out,
+    border-color 120ms ease-out;
+}
+
+.spike-btn:hover:not(:disabled) {
+  background: var(--ui-bg-accented);
+  border-color: var(--ui-border-accented);
+  color: var(--ui-text-highlighted);
+}
+
+.spike-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.spike-btn--ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ui-text-muted);
+}
+
+.spike-btn--ghost:hover:not(:disabled) {
+  background: var(--ui-bg-muted);
+  border-color: var(--ui-border);
+  color: var(--ui-text);
+}
+
+.spike-status {
+  margin-left: auto;
+  font-size: 0.75rem;
+  color: var(--ui-text-muted);
+  font-style: italic;
+}
+
+/* ── JSON inspector ─────────────────────────────────────────────────────── */
+.spike-json-pane {
+  flex-shrink: 0;
+  max-height: 240px;
+  overflow-y: auto;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
+}
+
+.spike-json {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  font-size: 0.75rem;
+  line-height: 1.5;
+  color: var(--ui-text);
+  font-family: ui-monospace, 'Cascadia Code', monospace;
+  white-space: pre;
 }
 </style>
