@@ -2,7 +2,9 @@
 
 ## Project Overview
 
-AllUrBase is an Electron desktop IDE designed around a hybrid human+AI agentic workflow (Spec → Code → Review). It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
+AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
+
+> **Strategic pivot (Apr 2026):** AllUrBase pivoted from "editor-lite + agent harness" to the panel-based agentic command center described above. Monaco and in-app code editing views are being removed; files open in the user's preferred external editor. See `docs/pivot/PIVOT.md` and the [Pivot — Strategic Direction](https://www.notion.so/344735a359b28130bce0d531fae28e0a) Notion page.
 
 ## Stack
 
@@ -42,52 +44,44 @@ src/
 - **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
 - **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
 
-## App Layout
+## App Layout (target — M1)
 
-- **Top Header**: Logo | File/Edit/View/Go menus | Centered view tabs (SPEC / CHAT / CODE) | Right: Terminal toggle + tabs
-- **View Container**: Startup screen (fresh project) or active view content
-- **File Explorer sidebar**: Toggled via shortcut or View menu; full height; resizable; Insights mode PoC
-- **Terminal panel**: Multi-tab; PowerShell and Bash support
+- **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
+- **Panel layout**: Dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
+- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), TimelinePanel (right), GitPanel (right), MarkdownPanel (right)
+- **No route-based views** — `/code`, `/review`, `/build`, `/spec` routes are removed; all features become panels. Only `/welcome` survives for the no-project state.
 
-## Development Phases (reference)
+> The pre-pivot layout (SPEC/CHAT/CODE view tabs, CSS-Grid explorer/terminal/timeline positioning) is being replaced during M1 — WS-B. Don't reinforce the old layout in new code.
 
-- **Phase 0**: Project standup + manual layout scaffold *(complete)*
-- **Phase 1**: Spec writing, chat agent, project open/close, terminals, single-agent SPEC→CODE flow *(complete)*
-- **Phase 2**: Code Viewing, Editing, and Reviewing — Monaco editor, BottomBar, Version Control panel, project/recent project persistence *(complete)*
-- **Phase 2.5**: QoL and Polish Pass #1 — File Explorer QoL, terminal UX improvements, git/VC UX improvements *(complete)*
-- **Phase 2.75**: Settings Audit and Improvement — centralized settings.json, runtime Nuxt UI theming; WS-A (settings infrastructure) and WS-B (appearance/theme system) complete; WS-C–F (settings panels, shortcuts, JSON editing) deferred
-- **Phase 2.9**: QoL Polish Pass #2 — Command palette, Ollama integration, terminal splits, terminal UX polish, Insights Mode *(active)*
-- **Phase X**: Builder Mode — per-worktree dev-server preview sessions, CDP-attached `WebContentsView`, element picker, live edit, insights, Playwright verification, CHAT handoff *(active, runs in parallel with 2.9)*
-- **Phase 3**: Interagent and Terminal communication and hand-off — orchestrator agent, Timeline as first-class panel
+## Milestones (pivot roadmap)
 
-> **Alphabetical phases** (Phase X, Y, …) are parallel tracks that run alongside numbered phases. They don't displace the active numbered phase — both are worked on concurrently.
+- **M1 — The Pivot** *(active)* — Panel system, chat promotion, MarkdownPanel, Monaco removal, external editor integration
+- **M2 — Context-Aware** *(planned)* — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
+- **M2.5 — QoL Polish** *(planned)* — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
+- **M3 — Self-Contained** *(planned)* — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, conversation persistence
+- **M4 — Universal Agent** *(planned)* — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
+- **M5 — Intelligence** *(future)* — RAG over wiki + codebase, timeline replay, MCP client for local models
+
+**Standing policy (from M2.5 onward):** every milestone must ship its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
+
+### Pre-pivot phases (historical reference)
+
+Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Polish #2) and Phase X (Builder Mode) were the last pre-pivot tracks; their completed work (command palette, Ollama, terminal splits, CDP/picker/insights infrastructure) is preserved. The in-flight Builder WYSIWYG pipeline (liveEditEngine, proposalStore, etc.) and Monaco-based code/review views are being removed in M1 — WS-F.
 
 ## Active Task Context
 
-Two phases are active in parallel:
-
-**Phase 2.9 — QoL Polish Pass #2**
-- **Orchestration doc**: https://www.notion.so/327735a359b2819aa375ffc45b2e770d
-- **Kanban**: https://www.notion.so/2a7f15705c414d2a8b04219f9b83c7e2
-
-**Phase X — Builder Mode**
-- **Orchestration doc**: https://www.notion.so/33c735a359b2814cb701d64e6e3abdc6
-- **Kanban**: https://www.notion.so/e044fbed0c294ef09f00080342e6f1db
-- **Branch convention**: `phasex/<workstream>-<short-slug>` (e.g. `phasex/wsa-preview-pty-url-detection`, `phasex/wsc-element-picker`)
-- **Main-process root**: `src/main/builder/` (not `src/main/services/`) — resolved OQ#1 in WS-A spec
-
-### Phase 3 Structure
-
-Phase 3 uses a **three-tier** Notion structure: Orchestration Doc → Workstream Specs → Kanban Cards. Each kanban card references its parent workstream spec for architectural context. The orchestration doc contains cross-cutting decisions that apply to all workstreams.
-
-**Workstreams** (in dependency order):
-- **WS-A**: Stream Parser & Timeline Upgrade (Layer 0) — no deps
-- **WS-B**: Git Worktree Service (Infra) — no deps
-- **WS-C**: Orchestration Protocol (Layer 1) — depends on WS-A
-- **WS-D**: Agent Registry & Spawn Overhaul (Infra) — depends on WS-B
-- **WS-E**: App MCP Server (Layer 2) — depends on WS-C, WS-D
-- **WS-F**: SDK Orchestrator & Chat (Layer 3) — depends on WS-A, WS-E
-- **WS-G**: Cost Tracking & Guardrails (Cross-cutting) — depends on WS-A, WS-D
+**M1 — The Pivot** *(active milestone)*
+- **Strategic direction**: https://www.notion.so/344735a359b28130bce0d531fae28e0a
+- **Orchestration doc**: https://www.notion.so/344735a359b281a2bbcec49881143094
+- **Kanban**: https://www.notion.so/78cf00535f274ead83c5eeb726d5ca57
+- **Branch convention**: `m1/<workstream>-<short-slug>` (e.g. `m1/wsa-spike-research`, `m1/wsb-panel-host`)
+- **Workstreams** (in dependency order):
+  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC *(current)*
+  - **WS-B**: Panel System Foundation — depends on WS-A
+  - **WS-C**: Chat Promotion — depends on WS-B
+  - **WS-D**: MarkdownPanel — depends on WS-B
+  - **WS-E**: External Editor + Shiki — no deps (parallel)
+  - **WS-F**: Removal and Cleanup — depends on WS-B/C/D/E
 
 
 ## Workflow
@@ -104,4 +98,4 @@ Task work follows the **Global Task Protocol** defined in `~/.claude/CLAUDE.md`:
 
 - Frontload UI and TypeScript data shapes before dispatching agents on implementation tasks
 - Prefer incremental, reviewable changes — do not make sweeping refactors outside of scope
-- Each phase should be self-contained and functional before moving to the next
+- Each milestone should be self-contained and functional before moving to the next
