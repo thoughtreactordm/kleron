@@ -196,6 +196,14 @@ export interface SettingsSchema {
   /** Default severity floor for the insights feed */
   'builder.insights.defaultSeverityFloor': string
 
+  // Layout
+  /** Active layout preset name */
+  'layout.activePreset': string
+  /** User-saved custom layout snapshots keyed by name */
+  'layout.customLayouts': Record<string, Record<string, { panels: string[]; activePanel: string | null; collapsed: boolean }>>
+  /** Persist the active layout per project rather than globally */
+  'layout.rememberPerProject': boolean
+
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
@@ -302,6 +310,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Shortcuts
   shortcuts: {},
 
+  // Layout
+  'layout.activePreset': 'Building',
+  'layout.customLayouts': {} as Record<string, Record<string, { panels: string[]; activePanel: string | null; collapsed: boolean }>>,
+  'layout.rememberPerProject': true,
+
   // Chat
   'chat.defaultModel': 'claude-sonnet',
 
@@ -321,6 +334,7 @@ export type SettingsGroup =
   | 'appearance'
   | 'explorer'
   | 'git'
+  | 'layout'
   | 'builder'
   | 'shortcuts'
   | 'ai'
@@ -958,6 +972,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User shortcut overrides keyed by action ID',
     group: 'shortcuts'
+  },
+
+  // ── Layout ───────────────────────────────────────────────────────────────────
+  {
+    key: 'layout.activePreset',
+    valueType: 'string',
+    default: 'Building',
+    description: 'Active layout preset (Planning, Building, Debugging, Review)',
+    group: 'layout',
+    enum: ['Planning', 'Building', 'Debugging', 'Review']
+  },
+  {
+    key: 'layout.customLayouts',
+    valueType: 'record',
+    default: {},
+    description: 'User-saved custom layout snapshots keyed by name',
+    group: 'layout'
+  },
+  {
+    key: 'layout.rememberPerProject',
+    valueType: 'boolean',
+    default: true,
+    description: 'Remember the active layout preset separately for each project',
+    group: 'layout'
   },
 
   // ── Chat ─────────────────────────────────────────────────────────────────────
