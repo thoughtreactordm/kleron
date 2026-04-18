@@ -21,8 +21,8 @@ defineProps<{
 .spike-panel {
   height: 100%;
   padding: 1.25rem 1.5rem;
-  color: #e6e6e8;
-  background: #141417;
+  color: var(--ui-text);
+  background: var(--ui-bg);
   overflow: auto;
 }
 
@@ -32,14 +32,14 @@ defineProps<{
   font-weight: 600;
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  color: #a3a3ac;
+  color: var(--ui-text-muted);
 }
 
 .spike-panel__hint {
   margin: 0 0 0.75rem;
   font-size: 0.9rem;
   line-height: 1.45;
-  color: #d1d1d6;
+  color: var(--ui-text);
 }
 
 .spike-panel__checklist {
@@ -47,6 +47,6 @@ defineProps<{
   padding-left: 1.1rem;
   font-size: 0.85rem;
   line-height: 1.5;
-  color: #9d9da5;
+  color: var(--ui-text-muted);
 }
 </style>

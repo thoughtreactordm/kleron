@@ -8,6 +8,7 @@
 
 @import 'tailwindcss';
 @import '@nuxt/ui';
+@import 'dockview-vue/dist/styles/dockview.css';
 
 :root {
   --ui-header-height: 2.2rem;
