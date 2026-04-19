@@ -4,14 +4,18 @@
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
 import PanelPlaceholder from './PanelPlaceholder.vue'
+import TerminalPanel from '../panels/TerminalPanel.vue'
+import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
+import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
+import GitPanel from '../panels/GitPanel.vue'
 
 export default {
   components: {
-    explorerPanel: PanelPlaceholder,
+    explorerPanel: FileExplorerPanel,
     chatPanel: PanelPlaceholder,
-    terminalPanel: PanelPlaceholder,
-    timelinePanel: PanelPlaceholder,
-    gitPanel: PanelPlaceholder,
+    terminalPanel: TerminalPanel,
+    timelinePanel: TimelinePanelWrapper,
+    gitPanel: GitPanel,
     markdownPanel: PanelPlaceholder
   }
 }
