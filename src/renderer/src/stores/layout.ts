@@ -15,6 +15,15 @@ export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
 const STORAGE_KEY = 'layout-state-v1'
 const PRESET_SETTINGS_KEY = 'layout.activePreset'
 
+// ── Helpers ───────────────────────────────────────────────────────────────
+
+function lockChatGroup(api: DockviewApi): void {
+  const chat = api.getPanel('chat')
+  if (!chat) return
+  chat.group.locked = 'no-drop-target'
+  chat.group.header.hidden = true
+}
+
 // ── Preset builders ───────────────────────────────────────────────────────
 
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
@@ -104,6 +113,8 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
       })
       break
   }
+
+  lockChatGroup(api)
 }
 
 // ── Store ─────────────────────────────────────────────────────────────────

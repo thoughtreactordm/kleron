@@ -64,6 +64,10 @@ function onReady(event: DockviewReadyEvent): void {
     layout.buildDefaultLayout(event.api)
   }
 
+  event.api.onWillDragPanel((e) => {
+    if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+  })
+
   event.api.onDidLayoutChange(debouncedPersist)
 }
 
