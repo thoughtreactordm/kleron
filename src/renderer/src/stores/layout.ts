@@ -20,7 +20,6 @@ const PRESET_SETTINGS_KEY = 'layout.activePreset'
 function lockChatGroup(api: DockviewApi): void {
   const chat = api.getPanel('chat')
   if (!chat) return
-  chat.group.locked = 'no-drop-target'
   chat.group.header.hidden = true
 }
 

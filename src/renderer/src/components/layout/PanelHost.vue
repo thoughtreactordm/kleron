@@ -36,7 +36,7 @@ export default {
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 
 const layout = useLayoutStore()
@@ -56,12 +56,19 @@ function debouncedPersist(): void {
   }, 500)
 }
 
+function lockChatGroup(api: DockviewApi): void {
+  const chat = api.getPanel('chat')
+  if (!chat) return
+  chat.group.header.hidden = true
+}
+
 function onReady(event: DockviewReadyEvent): void {
   dockviewApi.value = event.api
 
   if (layout.savedState) {
     try {
       event.api.fromJSON(layout.savedState)
+      lockChatGroup(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
     }
@@ -71,6 +78,23 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+  })
+
+  // Allow splits above/below chat but block tab-stacking into its group
+  event.api.onWillShowOverlay((e) => {
+    const chatPanel = event.api.getPanel('chat')
+    if (!chatPanel) return
+    if (e.group === chatPanel.group && e.kind !== 'edge') {
+      e.preventDefault()
+    }
+  })
+
+  // Safety net: re-add chat if it was somehow removed programmatically
+  event.api.onDidRemovePanel((removed) => {
+    if (removed.id === 'chat') {
+      event.api.addPanel({ id: 'chat', component: 'chatPanel', title: 'Chat' })
+      lockChatGroup(event.api)
+    }
   })
 
   event.api.onDidLayoutChange(debouncedPersist)
