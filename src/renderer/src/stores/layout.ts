@@ -105,6 +105,14 @@ export const useLayoutStore = defineStore('layout', {
     /** Collapse or expand a slot (used for bottom slot in Planning/Review presets). */
     setSlotCollapsed(slot: PanelSlot, collapsed: boolean): void {
       this.slots[slot].collapsed = collapsed
+    },
+
+    /** Move a panel from one slot to another. Center slot is immutable. */
+    movePanel(fromSlot: PanelSlot, toSlot: PanelSlot, panelId: string): void {
+      if (fromSlot === 'center' || toSlot === 'center') return
+      if (fromSlot === toSlot) return
+      this.setPanelOpen(fromSlot, panelId, false)
+      this.setPanelOpen(toSlot, panelId, true)
     }
   }
 })
