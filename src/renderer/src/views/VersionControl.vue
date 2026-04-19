@@ -528,7 +528,6 @@ async function handleFileClick(relativePath: string): Promise<void> {
     originalContent,
     modifiedContent
   })
-  router.push('/review')
 }
 
 async function commit(): Promise<void> {

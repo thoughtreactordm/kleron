@@ -2,7 +2,6 @@
  * Review bridge logic — invoked when an agent terminal exits.
  * Extracted so the terminal store can call it directly, ensuring reliable triggering.
  */
-import { useRouter } from 'vue-router'
 import { useAppStore } from './stores/app'
 import { useReviewStore } from './stores/reviewStore'
 import { useTimelineStore } from './stores/timeline'
@@ -74,7 +73,5 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
     firstTabId
   })
 
-  const router = useRouter()
-  router.push('/review')
   if (firstTabId) reviewStore.setActive(firstTabId)
 }

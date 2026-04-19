@@ -242,7 +242,6 @@ import { useGitStore } from '@renderer/stores/git'
 import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
 import type { WorktreeInfo } from '@renderer/types/worktree'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
-import { useRouter } from 'vue-router'
 import WorktreeSection from './WorktreeSection.vue'
 import WorktreeDiscardDialog from './WorktreeDiscardDialog.vue'
 
@@ -253,7 +252,6 @@ const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
 const worktreesStore = useWorktreesStore()
 const gitStore = useGitStore()
-const router = useRouter()
 const toast = useToast()
 
 // Discard dialog state
@@ -375,7 +373,6 @@ function eventIconClass(type: TimelineEventType): string {
 
 function openReview(event: TimelineEvent): void {
   if (event.type !== 'review:ready') return
-  router.push('/review')
   const tabId = event.firstTabId
   if (tabId && reviewStore.tabs.some((t) => t.id === tabId)) {
     reviewStore.setActive(tabId)
@@ -394,7 +391,6 @@ async function openReviewForTerminal(terminalId: string): Promise<void> {
       (e) => e.type === 'review:ready' && e.terminalId === terminalId
     )
   }
-  router.push('/review')
   if (reviewReady?.firstTabId) {
     reviewStore.setActive(reviewReady.firstTabId)
   } else if (reviewStore.tabs.length > 0) {
@@ -512,7 +508,6 @@ async function handleWorktreeReview(wt: WorktreeInfo): Promise<void> {
     if (reviewStore.tabs.length > 0) {
       reviewStore.setActive(reviewStore.tabs[0].id)
     }
-    router.push('/review')
   } catch (err) {
     toast.add({
       title: 'Review failed',

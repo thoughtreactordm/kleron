@@ -127,7 +127,6 @@
 import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
-import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
@@ -140,7 +139,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
-const router = useRouter()
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
@@ -472,7 +470,6 @@ async function commitCreate(): Promise<void> {
       const content = await window.api.fsReadFile(newPath)
       const language = languageFromExt(newPath)
       codeStore.openFile(newPath, content, language)
-      router.push('/code')
     } else {
       await window.api.fsCreateDir(props.node.path, name)
       refreshDir.value = props.node.path
@@ -513,14 +510,12 @@ async function openInCodeEditor(): Promise<void> {
   const content = await window.api.fsReadFile(props.node.path)
   const language = languageFromExt(props.node.path)
   codeStore.openFile(props.node.path, content, language)
-  router.push('/code')
 }
 
 function openInReview(): void {
   const tab = reviewStore.findTabByPath(props.node.path)
   if (!tab) return
   reviewStore.setActive(tab.id)
-  router.push('/review')
 }
 
 const hasReviewDiff = computed(() => reviewStore.hasDiff(props.node.path))

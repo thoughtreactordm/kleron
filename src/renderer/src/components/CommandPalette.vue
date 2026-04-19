@@ -21,7 +21,6 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useCodeStore } from '../stores/code'
 import { useSpecStore } from '../stores/spec'
@@ -38,7 +37,6 @@ const emit = defineEmits<{
   'update:modelValue': [value: boolean]
 }>()
 
-const router = useRouter()
 const { commands } = useCommandRegistry()
 const codeStore = useCodeStore()
 const specStore = useSpecStore()
@@ -177,20 +175,16 @@ async function openFileResult(relPath: string): Promise<void> {
         isDirty: false,
         content
       })
-      router.push('/')
     } catch {
-      // If file unreadable, just navigate
-      router.push('/')
+      // file unreadable — ignore
     }
   } else {
-    // Open in Code view
     try {
       const content = await window.api.fsReadFile(absolutePath)
       const language = languageFromExt(absolutePath)
       codeStore.openFile(absolutePath, content, language)
-      router.push('/code')
     } catch {
-      router.push('/code')
+      // file unreadable — ignore
     }
   }
 }

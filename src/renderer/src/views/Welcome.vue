@@ -76,7 +76,7 @@ async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
   await store.openProject(project)
-  router.push('/')
+  router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
@@ -84,7 +84,7 @@ async function handleOpenRecent(path: string): Promise<void> {
   try {
     const name = basename(path)
     await store.openProject({ path, name })
-    router.push('/')
+    router.push('/welcome')
   } catch (e) {
     openError.value = e instanceof Error ? e.message : 'Failed to open project'
     // Remove stale path from recent list

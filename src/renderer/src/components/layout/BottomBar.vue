@@ -103,16 +103,26 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { useGitStore } from '@renderer/stores/git'
+import { dockviewApi } from '@renderer/stores/layout'
+import { PANEL_METADATA } from '@shared/panels'
 
 const gitStore = useGitStore()
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
-const router = useRouter()
 
 function goToVersionControl(): void {
-  router.push('/version-control')
+  const api = dockviewApi.value
+  if (!api) return
+  const existing = api.getPanel('git')
+  if (existing) {
+    existing.api.setActive()
+  } else {
+    const meta = PANEL_METADATA['git']
+    if (meta) {
+      api.addPanel({ id: 'git', component: 'gitPanel', title: meta.title })
+    }
+  }
 }
 
 // --- Create Branch ---

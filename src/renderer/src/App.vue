@@ -72,7 +72,7 @@ async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
   await store.openProject(project)
-  router.push('/')
+  router.push('/welcome')
 }
 
 function getProjectFolderName(path: string): string {
@@ -123,7 +123,7 @@ onMounted(async () => {
   previewSessionsStore.subscribeEvents()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
-    store.openProject({ path, name }).then(() => router.push('/'))
+    store.openProject({ path, name }).then(() => router.push('/welcome'))
   })
   unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
   unsubscribeFsChanged = window.api.onFsChanged(() => {

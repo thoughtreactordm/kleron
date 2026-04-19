@@ -64,10 +64,10 @@
         />
         <UButton
           icon="i-lucide-git-branch"
-          :variant="route.path === '/version-control' ? 'soft' : 'ghost'"
+          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
           size="sm"
           title="Version Control"
-          @click="router.push('/version-control')"
+          @click="toggleDockviewPanel('git')"
         />
         <UButton
           icon="i-lucide-terminal"
@@ -214,13 +214,13 @@ async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
   await appStore.openProject(project)
-  router.push('/')
+  router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
   await appStore.openProject({ path, name })
-  router.push('/')
+  router.push('/welcome')
 }
 
 function toggleDockviewPanel(panelId: string): void {
