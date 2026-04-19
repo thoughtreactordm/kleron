@@ -35,7 +35,22 @@
     </template>
 
     <template v-if="hasProject" #default>
-      <UNavigationMenu :items="modes" size="sm" variant="link" />
+      <UDropdownMenu
+        :items="presetItems"
+        size="sm"
+        :modal="false"
+        :content="{ align: 'center' }"
+        :ui="{ content: 'w-48' }"
+      >
+        <UButton
+          :label="layoutStore.activePreset"
+          :icon="presetIcons[layoutStore.activePreset]"
+          variant="soft"
+          color="neutral"
+          size="sm"
+          trailing-icon="i-lucide-chevron-down"
+        />
+      </UDropdownMenu>
     </template>
     <template #right>
       <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
@@ -59,7 +74,7 @@
           variant="ghost"
           size="sm"
           title="Toggle terminal (Ctrl+`)"
-          @click="appStore.toggleTerminalPanel()"
+          @click="toggleDockviewPanel('terminal')"
         >
           <template v-if="terminalStore.runningAgentCount > 0" #trailing>
             <UBadge
@@ -74,7 +89,19 @@
     </template>
 
     <template v-if="hasProject" #body>
-      <UNavigationMenu :items="modes" size="sm" variant="link" orientation="vertical" />
+      <div class="flex flex-col gap-1 p-2">
+        <UButton
+          v-for="name in (['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[])"
+          :key="name"
+          :label="name"
+          :icon="presetIcons[name]"
+          :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
+          color="neutral"
+          size="sm"
+          block
+          @click="layoutStore.applyPreset(name)"
+        />
+      </div>
     </template>
   </UHeader>
 
@@ -120,13 +147,14 @@
 </template>
 
 <script setup lang="ts">
-import type { DropdownMenuItem, NavigationMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { PANEL_METADATA } from '@shared/panels'
 import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
@@ -134,8 +162,7 @@ import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menu
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const appStore = useAppStore()
-const settingsStore = useSettingsStore()
-const reviewStore = useReviewStore()
+const layoutStore = useLayoutStore()
 const terminalStore = useTerminalStore()
 const route = useRoute()
 const router = useRouter()
@@ -196,6 +223,24 @@ async function handleOpenRecent(path: string): Promise<void> {
   router.push('/')
 }
 
+function toggleDockviewPanel(panelId: string): void {
+  const api = dockviewApi.value
+  if (!api) return
+  const existing = api.getPanel(panelId)
+  if (existing) {
+    api.removePanel(existing)
+  } else {
+    const meta = PANEL_METADATA[panelId]
+    if (meta) {
+      api.addPanel({ id: panelId, component: panelId + 'Panel', title: meta.title })
+    }
+  }
+}
+
+function isPanelOpen(panelId: string): boolean {
+  return !!dockviewApi.value?.getPanel(panelId)
+}
+
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuActionId, () => void> = {
   'file:new': () => handleOpenFolder(),
@@ -212,12 +257,9 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'edit:cut': () => {},
   'edit:copy': () => {},
   'edit:paste': () => {},
-  'view:explorer': () => appStore.toggleFileExplorer(),
-  'view:timeline': () => {
-    appStore.toggleTimelinePanel()
-    settingsStore.set('timeline.panelOpen', appStore.isTimelinePanelOpen)
-  },
-  'view:terminal': () => appStore.toggleTerminalPanel(),
+  'view:explorer': () => toggleDockviewPanel('explorer'),
+  'view:timeline': () => toggleDockviewPanel('timeline'),
+  'view:terminal': () => toggleDockviewPanel('terminal'),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:back': () => {},
   'go:forward': () => {},
@@ -248,14 +290,14 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
       : { label: item.label, icon: 'i-lucide-history', disabled: true }
   }
 
-  // Checked-icon state for toggle actions (in-app only)
+  // Checked-icon state for toggle actions (in-app only, backed by dockview)
   let icon: string | undefined
   if (item.action === 'view:explorer')
-    icon = appStore.isFileExplorerOpen ? 'i-lucide-check' : undefined
+    icon = isPanelOpen('explorer') ? 'i-lucide-check' : undefined
   if (item.action === 'view:timeline')
-    icon = appStore.isTimelinePanelOpen ? 'i-lucide-check' : undefined
+    icon = isPanelOpen('timeline') ? 'i-lucide-check' : undefined
   if (item.action === 'view:terminal')
-    icon = appStore.isTerminalPanelOpen ? 'i-lucide-check' : undefined
+    icon = isPanelOpen('terminal') ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
@@ -281,41 +323,19 @@ const menuBar = computed<MenuBarItem[]>(() =>
 
 const hasProject = computed(() => !!appStore.currentProject)
 
-const modes = computed<NavigationMenuItem[]>(() => [
-  {
-    label: 'SPEC',
-    to: '/',
-    icon: 'i-lucide-file-text'
-  },
-  {
-    label: 'CHAT',
-    to: '/chat',
-    icon: 'i-lucide-message-square'
-  },
-  {
-    label: 'BUILD',
-    to: '/build',
-    icon: 'i-lucide-blocks'
-  },
-  {
-    label: 'CODE',
-    to: '/code',
-    icon: 'i-lucide-code-2'
-  },
-  {
-    label: 'REVIEW',
-    to: '/review',
-    icon: 'i-lucide-view',
-    badge:
-      reviewStore.unreviewedCount > 0
-        ? {
-            label: String(reviewStore.unreviewedCount),
-            color: 'primary' as const,
-            variant: 'solid' as const,
-            size: 'sm' as const
-          }
-        : undefined
-  }
+const presetIcons: Record<LayoutPresetName, string> = {
+  Planning: 'i-lucide-clipboard-list',
+  Building: 'i-lucide-hammer',
+  Debugging: 'i-lucide-bug',
+  Review: 'i-lucide-eye'
+}
+
+const presetItems = computed<DropdownMenuItem[][]>(() => [
+  (['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]).map((name) => ({
+    label: name,
+    icon: layoutStore.activePreset === name ? 'i-lucide-check' : presetIcons[name],
+    onSelect: () => layoutStore.applyPreset(name)
+  }))
 ])
 
 const { resolve } = useShortcuts()
