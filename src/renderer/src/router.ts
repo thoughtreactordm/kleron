@@ -12,6 +12,10 @@ const router = createRouter({
     { path: '/build', component: () => import('@renderer/views/Build.vue') },
     { path: '/code', component: () => import('@renderer/views/CodeView.vue') },
     { path: '/review', component: () => import('@renderer/views/ReviewView.vue') },
+    {
+      path: '/spike/panels',
+      component: () => import('@renderer/components/layout/SpikeHost.vue')
+    },
     { path: '/:pathMatch(.*)*', redirect: '/welcome' }
   ]
 })
