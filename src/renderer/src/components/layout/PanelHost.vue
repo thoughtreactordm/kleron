@@ -4,6 +4,9 @@
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
 import PanelPlaceholder from './PanelPlaceholder.vue'
+import PanelTab from './PanelTab.vue'
+import PanelActions from './PanelActions.vue'
+import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
@@ -12,11 +15,13 @@ import GitPanel from '../panels/GitPanel.vue'
 export default {
   components: {
     explorerPanel: FileExplorerPanel,
-    chatPanel: PanelPlaceholder,
+    chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
     timelinePanel: TimelinePanelWrapper,
     gitPanel: GitPanel,
-    markdownPanel: PanelPlaceholder
+    markdownPanel: PanelPlaceholder,
+    panelTab: PanelTab,
+    panelActions: PanelActions
   }
 }
 </script>
@@ -27,6 +32,8 @@ export default {
       class="panel-host__dock"
       :theme="allurbaseTheme"
       :disable-floating-groups="true"
+      default-tab-component="panelTab"
+      right-header-actions-component="panelActions"
       @ready="onReady"
     />
   </div>
@@ -35,7 +42,7 @@ export default {
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 
 const layout = useLayoutStore()
@@ -55,12 +62,19 @@ function debouncedPersist(): void {
   }, 500)
 }
 
+function lockChatGroup(api: DockviewApi): void {
+  const chat = api.getPanel('chat')
+  if (!chat) return
+  chat.group.header.hidden = true
+}
+
 function onReady(event: DockviewReadyEvent): void {
   dockviewApi.value = event.api
 
   if (layout.savedState) {
     try {
       event.api.fromJSON(layout.savedState)
+      lockChatGroup(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
     }
@@ -70,6 +84,28 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+  })
+
+  // Allow splits above/below chat but block tab-stacking into its group
+  event.api.onWillShowOverlay((e) => {
+    const chatPanel = event.api.getPanel('chat')
+    if (!chatPanel) return
+    if (e.group === chatPanel.group && e.kind !== 'edge') {
+      e.preventDefault()
+    }
+  })
+
+  // Safety net: re-add chat if it was somehow removed programmatically
+  event.api.onDidRemovePanel((removed) => {
+    if (removed.id === 'chat') {
+      event.api.addPanel({
+        id: 'chat',
+        component: 'chatPanel',
+        title: 'Chat',
+        tabComponent: 'panelTab'
+      })
+      lockChatGroup(event.api)
+    }
   })
 
   event.api.onDidLayoutChange(debouncedPersist)

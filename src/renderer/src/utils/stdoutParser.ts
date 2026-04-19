@@ -41,10 +41,7 @@ const TIMELINE_SUPPRESSED = new Set(['agent:raw', 'agent:usage'])
 // Chat store event routing
 // ---------------------------------------------------------------------------
 
-function routeEventToChat(
-  chatStore: ReturnType<typeof useChatStore>,
-  event: StreamEvent
-): void {
+function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: StreamEvent): void {
   const terminalId = event.agentId
 
   switch (event.type) {
@@ -151,8 +148,12 @@ export function initStdoutParser(): void {
       ...(event.outputTokens != null && { outputTokens: event.outputTokens })
     })
 
-    // Route events to chat store for streaming agent messages
-    if (chatStore.activeTerminalId === event.agentId) {
+    // Route events to chat store for streaming agent messages.
+    // Completion/error events must always be routed so that
+    // completeAgentMessage (and MCQ injection) runs even if a new
+    // terminal has become active before this event arrived.
+    const isCompletion = event.type === 'agent:complete' || event.type === 'agent:error'
+    if (isCompletion || chatStore.activeTerminalId === event.agentId) {
       routeEventToChat(chatStore, event)
     }
   })

@@ -12,11 +12,7 @@
     </div>
 
     <!-- Route-based views (welcome, settings) -->
-    <div
-      v-else
-      class="fixed inset-x-0 overflow-hidden"
-      :style="contentStyle"
-    >
+    <div v-else class="fixed inset-x-0 overflow-hidden" :style="contentStyle">
       <RouterView />
     </div>
 
@@ -32,16 +28,14 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
-import {
-  useSettingsStore,
-  initSettingsListener
-} from '@renderer/stores/settings'
+import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -53,6 +47,7 @@ import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 
 const store = useAppStore()
+const chatStore = useChatStore()
 const gitStore = useGitStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
@@ -72,7 +67,7 @@ async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
   await store.openProject(project)
-  router.push('/')
+  router.push('/welcome')
 }
 
 function getProjectFolderName(path: string): string {
@@ -120,10 +115,11 @@ onMounted(async () => {
   await layoutStore.hydrate()
   initSettingsListener()
   useThemeSync()
+  chatStore.init()
   previewSessionsStore.subscribeEvents()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
-    store.openProject({ path, name }).then(() => router.push('/'))
+    store.openProject({ path, name }).then(() => router.push('/welcome'))
   })
   unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
   unsubscribeFsChanged = window.api.onFsChanged(() => {

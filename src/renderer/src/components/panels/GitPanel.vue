@@ -1,10 +1,13 @@
 <template>
-  <div class="panel-body">
-    <VersionControl />
-  </div>
+  <DockviewProviders>
+    <div class="panel-body">
+      <VersionControl />
+    </div>
+  </DockviewProviders>
 </template>
 
 <script setup lang="ts">
+import DockviewProviders from './DockviewProviders.vue'
 import VersionControl from '../../views/VersionControl.vue'
 </script>
 

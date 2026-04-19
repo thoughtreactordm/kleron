@@ -42,7 +42,6 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { VueMonacoDiffEditor } from '@guolao/vue-monaco-editor'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { useAppStore } from '@renderer/stores/app'
@@ -51,7 +50,6 @@ import type { ReviewTab } from '@renderer/types/review'
 
 const props = defineProps<{ tab: ReviewTab }>()
 
-const router = useRouter()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
@@ -73,9 +71,6 @@ async function approve(): Promise<void> {
     const relativePath = props.tab.filepath.replace(/\\/g, '/').replace(projectPath + '/', '')
     await window.api.gitStage(relativePath)
     reviewStore.closeTab(props.tab.id)
-    if (reviewStore.tabs.length === 0) {
-      router.push('/version-control')
-    }
   } finally {
     staging.value = false
   }

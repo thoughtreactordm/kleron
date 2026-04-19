@@ -20,7 +20,6 @@ const PRESET_SETTINGS_KEY = 'layout.activePreset'
 function lockChatGroup(api: DockviewApi): void {
   const chat = api.getPanel('chat')
   if (!chat) return
-  chat.group.locked = 'no-drop-target'
   chat.group.header.hidden = true
 }
 
@@ -29,11 +28,17 @@ function lockChatGroup(api: DockviewApi): void {
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
   api.clear()
 
-  api.addPanel({ id: 'explorer', component: 'explorerPanel', title: 'Explorer' })
+  api.addPanel({
+    id: 'explorer',
+    component: 'explorerPanel',
+    title: 'Explorer',
+    tabComponent: 'panelTab'
+  })
   api.addPanel({
     id: 'chat',
     component: 'chatPanel',
     title: 'Chat',
+    tabComponent: 'panelTab',
     position: { direction: 'right', referencePanel: 'explorer' }
   })
 
@@ -43,12 +48,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'markdown',
         component: 'markdownPanel',
         title: 'Markdown',
+        tabComponent: 'panelTab',
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
         id: 'timeline',
         component: 'timelinePanel',
         title: 'Timeline',
+        tabComponent: 'panelTab',
         position: { referencePanel: 'markdown' },
         inactive: true
       })
@@ -56,6 +63,7 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'terminal',
         component: 'terminalPanel',
         title: 'Terminal',
+        tabComponent: 'panelTab',
         position: { direction: 'below', referencePanel: 'chat' }
       })
       break
@@ -65,12 +73,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'terminal',
         component: 'terminalPanel',
         title: 'Terminal',
+        tabComponent: 'panelTab',
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
         id: 'timeline',
         component: 'timelinePanel',
         title: 'Timeline',
+        tabComponent: 'panelTab',
         position: { referencePanel: 'terminal' },
         inactive: true
       })
@@ -81,12 +91,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'terminal',
         component: 'terminalPanel',
         title: 'Terminal',
+        tabComponent: 'panelTab',
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
         id: 'timeline',
         component: 'timelinePanel',
         title: 'Timeline',
+        tabComponent: 'panelTab',
         position: { direction: 'below', referencePanel: 'chat' }
       })
       break
@@ -96,12 +108,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'git',
         component: 'gitPanel',
         title: 'Git',
+        tabComponent: 'panelTab',
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
         id: 'timeline',
         component: 'timelinePanel',
         title: 'Timeline',
+        tabComponent: 'panelTab',
         position: { referencePanel: 'git' },
         inactive: true
       })
@@ -109,6 +123,7 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'terminal',
         component: 'terminalPanel',
         title: 'Terminal',
+        tabComponent: 'panelTab',
         position: { direction: 'below', referencePanel: 'chat' }
       })
       break

@@ -11,10 +11,7 @@
         @contextmenu.stop
       >
         <span class="size-3 shrink-0" aria-hidden="true" />
-        <div
-          v-if="isHighlighted"
-          class="w-1 h-4 rounded-full bg-primary shrink-0"
-        />
+        <div v-if="isHighlighted" class="w-1 h-4 rounded-full bg-primary shrink-0" />
         <UIcon :name="nodeIcon" class="size-4 shrink-0 text-secondary" />
         <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
       </button>
@@ -104,7 +101,10 @@
   </div>
 
   <!-- Delete confirm modal -->
-  <UModal v-model:open="deleteModalOpen" :title="node.type === 'directory' ? 'Delete folder' : 'Delete file'">
+  <UModal
+    v-model:open="deleteModalOpen"
+    :title="node.type === 'directory' ? 'Delete folder' : 'Delete file'"
+  >
     <template #body>
       <p class="text-sm text-muted">
         Are you sure you want to delete <strong>{{ node.name }}</strong
@@ -127,7 +127,6 @@
 import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
-import { useRouter } from 'vue-router'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
@@ -140,7 +139,6 @@ import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
-const router = useRouter()
 const codeStore = useCodeStore()
 const reviewStore = useReviewStore()
 const appStore = useAppStore()
@@ -185,7 +183,10 @@ const gitColorClass = computed<string>(() => {
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
 const onFileClick = inject<(node: FileNode, preview: boolean) => void>('onFileClick', () => {})
-const insightsView = inject<ComputedRef<InsightView | null>>('insightsView', computed(() => null))
+const insightsView = inject<ComputedRef<InsightView | null>>(
+  'insightsView',
+  computed(() => null)
+)
 
 const isActive = computed(
   () => props.node.type === 'file' && props.node.path === activeFilePath.value
@@ -196,13 +197,16 @@ const isVisibleInInsights = computed(() => {
   if (!view) return true // No active view — show everything
   const normalized = props.node.path.replace(/\\/g, '/')
   if (props.node.type === 'file') {
-    return view.showOnly.some(p => normalized.endsWith('/' + p) || normalized === p)
+    return view.showOnly.some((p) => normalized.endsWith('/' + p) || normalized === p)
   }
   // Directory: visible if any showOnly entry has this dir as an ancestor path segment
-  return view.showOnly.some(p => {
+  return view.showOnly.some((p) => {
     const parts = normalized.split('/')
     const dirName = parts[parts.length - 1]
-    return p.split('/').includes(dirName) || p.startsWith(normalized.split('/').slice(-2).join('/') + '/')
+    return (
+      p.split('/').includes(dirName) ||
+      p.startsWith(normalized.split('/').slice(-2).join('/') + '/')
+    )
   })
 })
 
@@ -210,20 +214,24 @@ const isHighlighted = computed(() => {
   const view = insightsView.value
   if (!view || props.node.type !== 'file') return false
   const normalized = props.node.path.replace(/\\/g, '/')
-  return view.highlight.some(p => normalized.endsWith('/' + p) || normalized === p)
+  return view.highlight.some((p) => normalized.endsWith('/' + p) || normalized === p)
 })
 
-watch(insightsView, async (view) => {
-  if (props.node.type !== 'directory') return
-  if (view && isVisibleInInsights.value) {
-    if (localChildren.value === undefined) {
-      localChildren.value = await readDirectory(props.node.path)
+watch(
+  insightsView,
+  async (view) => {
+    if (props.node.type !== 'directory') return
+    if (view && isVisibleInInsights.value) {
+      if (localChildren.value === undefined) {
+        localChildren.value = await readDirectory(props.node.path)
+      }
+      isOpen.value = true
+    } else if (!view) {
+      isOpen.value = false
     }
-    isOpen.value = true
-  } else if (!view) {
-    isOpen.value = false
-  }
-}, { immediate: true })
+  },
+  { immediate: true }
+)
 
 watch(refreshDir, (dir) => {
   if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
@@ -279,12 +287,12 @@ const extIconMap: Record<string, string> = {
   mdx: 'i-lucide-file-text',
 
   // Tooling
-  astro: 'devicon-plain:astro',
+  astro: 'devicon-plain:astro'
 }
 
 // -- Filename → icon mapping (config files without meaningful extensions) ----
 const nameIconMap: Record<string, string> = {
-  'dockerfile': 'devicon-plain:docker',
+  dockerfile: 'devicon-plain:docker',
   'docker-compose.yml': 'devicon-plain:docker',
   'docker-compose.yaml': 'devicon-plain:docker',
   '.gitignore': 'devicon-plain:git',
@@ -301,14 +309,14 @@ const nameIconMap: Record<string, string> = {
   '.npmrc': 'devicon-plain:npm',
   'pnpm-lock.yaml': 'devicon-plain:pnpm',
   'vitest.config.ts': 'devicon-plain:vitest',
-  'vitest.config.js': 'devicon-plain:vitest',
+  'vitest.config.js': 'devicon-plain:vitest'
 }
 
 // -- Directory name → icon mapping ---
 const dirIconMap: Record<string, string> = {
-  'node_modules': 'devicon-plain:nodejs',
+  node_modules: 'devicon-plain:nodejs',
   '.git': 'devicon-plain:git',
-  '.gitlab': 'devicon-plain:gitlab',
+  '.gitlab': 'devicon-plain:gitlab'
 }
 
 const nodeIcon = computed(() => {
@@ -472,7 +480,6 @@ async function commitCreate(): Promise<void> {
       const content = await window.api.fsReadFile(newPath)
       const language = languageFromExt(newPath)
       codeStore.openFile(newPath, content, language)
-      router.push('/code')
     } else {
       await window.api.fsCreateDir(props.node.path, name)
       refreshDir.value = props.node.path
@@ -513,14 +520,12 @@ async function openInCodeEditor(): Promise<void> {
   const content = await window.api.fsReadFile(props.node.path)
   const language = languageFromExt(props.node.path)
   codeStore.openFile(props.node.path, content, language)
-  router.push('/code')
 }
 
 function openInReview(): void {
   const tab = reviewStore.findTabByPath(props.node.path)
   if (!tab) return
   reviewStore.setActive(tab.id)
-  router.push('/review')
 }
 
 const hasReviewDiff = computed(() => reviewStore.hasDiff(props.node.path))

@@ -54,7 +54,12 @@
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="isCreating" @click="showCreateModal = false">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="isCreating"
+          @click="showCreateModal = false"
+        >
           Cancel
         </UButton>
         <UButton :loading="isCreating" @click="confirmCreate">Create & Checkout</UButton>
@@ -75,7 +80,12 @@
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="isCheckingOut" @click="showCheckoutModal = false">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="isCheckingOut"
+          @click="showCheckoutModal = false"
+        >
           Cancel
         </UButton>
         <UButton :loading="isCheckingOut" :disabled="!selectedBranch" @click="handleCheckout">
@@ -89,13 +99,16 @@
   <UModal v-model:open="showDirtyModal" title="Uncommitted Changes">
     <template #body>
       <p class="text-sm text-muted">
-        You have uncommitted changes. Continuing with checkout may cause conflicts. Do you want to proceed?
+        You have uncommitted changes. Continuing with checkout may cause conflicts. Do you want to
+        proceed?
       </p>
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="ghost" @click="abortCheckout">Abort</UButton>
-        <UButton color="warning" :loading="isCheckingOut" @click="proceedCheckout">Continue</UButton>
+        <UButton color="warning" :loading="isCheckingOut" @click="proceedCheckout"
+          >Continue</UButton
+        >
       </div>
     </template>
   </UModal>
@@ -103,16 +116,31 @@
 
 <script setup lang="ts">
 import { ref, computed } from 'vue'
-import { useRouter } from 'vue-router'
 import { useGitStore } from '@renderer/stores/git'
+import { dockviewApi } from '@renderer/stores/layout'
+import { PANEL_METADATA } from '@shared/panels'
 
 const gitStore = useGitStore()
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
-const router = useRouter()
 
 function goToVersionControl(): void {
-  router.push('/version-control')
+  const api = dockviewApi.value
+  if (!api) return
+  const existing = api.getPanel('git')
+  if (existing) {
+    existing.api.setActive()
+  } else {
+    const meta = PANEL_METADATA['git']
+    if (meta) {
+      api.addPanel({
+        id: 'git',
+        component: 'gitPanel',
+        title: meta.title,
+        tabComponent: 'panelTab'
+      })
+    }
+  }
 }
 
 // --- Create Branch ---

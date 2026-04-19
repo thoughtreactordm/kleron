@@ -1,13 +1,16 @@
 <template>
-  <div class="panel-placeholder">
-    <UIcon :name="meta.icon" class="panel-placeholder__icon" />
-    <span class="panel-placeholder__title">{{ meta.title }}</span>
-  </div>
+  <DockviewProviders>
+    <div class="panel-placeholder">
+      <UIcon :name="meta.icon" class="panel-placeholder__icon" />
+      <span class="panel-placeholder__title">{{ meta.title }}</span>
+    </div>
+  </DockviewProviders>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import { PANEL_METADATA } from '@shared/panels'
+import DockviewProviders from '../panels/DockviewProviders.vue'
 
 const props = defineProps<{
   params: {
