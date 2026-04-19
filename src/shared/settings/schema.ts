@@ -199,8 +199,8 @@ export interface SettingsSchema {
   // Layout
   /** Active layout preset name */
   'layout.activePreset': string
-  /** User-saved custom layout snapshots keyed by name */
-  'layout.customLayouts': Record<string, Record<string, { panels: string[]; activePanel: string | null; collapsed: boolean }>>
+  /** User-saved custom layout snapshots keyed by name (dockview serialization JSON) */
+  'layout.customLayouts': Record<string, any>
   /** Persist the active layout per project rather than globally */
   'layout.rememberPerProject': boolean
 
@@ -312,7 +312,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Layout
   'layout.activePreset': 'Building',
-  'layout.customLayouts': {} as Record<string, Record<string, { panels: string[]; activePanel: string | null; collapsed: boolean }>>,
+  'layout.customLayouts': {} as Record<string, any>,
   'layout.rememberPerProject': true,
 
   // Chat

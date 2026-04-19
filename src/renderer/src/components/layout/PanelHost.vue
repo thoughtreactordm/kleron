@@ -1,80 +1,233 @@
+<script lang="ts">
+// Dockview resolves panel components by the string ID passed to
+// api.addPanel({ component: '…' }) at runtime, so the linter can't see
+// that these entries are actually used by the <DockviewVue> below.
+/* eslint-disable vue/no-unused-components */
+import PanelPlaceholder from './PanelPlaceholder.vue'
+
+export default {
+  components: {
+    explorerPanel: PanelPlaceholder,
+    chatPanel: PanelPlaceholder,
+    terminalPanel: PanelPlaceholder,
+    timelinePanel: PanelPlaceholder,
+    gitPanel: PanelPlaceholder,
+    markdownPanel: PanelPlaceholder
+  }
+}
+</script>
+
 <template>
-  <div class="panel-host">
-    <div class="panel-host__main">
-      <div v-if="hasLeft" class="panel-host__left">
-        <PanelSlot slot-id="left" />
-      </div>
-      <div class="panel-host__center">
-        <PanelSlot slot-id="center" />
-      </div>
-      <div v-if="hasRight" class="panel-host__right">
-        <PanelSlot slot-id="right" />
-      </div>
-    </div>
-    <div
-      v-if="hasBottom"
-      class="panel-host__bottom"
-      :class="{ 'panel-host__bottom--collapsed': isBottomCollapsed }"
-    >
-      <PanelSlot slot-id="bottom" />
-    </div>
+  <div class="panel-host dockview-theme-allurbase">
+    <DockviewVue
+      class="panel-host__dock"
+      :theme="allurbaseTheme"
+      :disable-floating-groups="true"
+      @ready="onReady"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
-import { useLayoutStore } from '@renderer/stores/layout'
-import PanelSlot from './PanelSlot.vue'
+import { onBeforeUnmount } from 'vue'
+import { DockviewVue } from 'dockview-vue'
+import type { DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 
 const layout = useLayoutStore()
 
-const hasLeft = computed(() => layout.slots.left.panels.length > 0)
-const hasRight = computed(() => layout.slots.right.panels.length > 0)
-const hasBottom = computed(() => layout.slots.bottom.panels.length > 0)
-const isBottomCollapsed = computed(() => layout.slots.bottom.collapsed)
+const allurbaseTheme: DockviewTheme = {
+  name: 'allurbase',
+  className: 'dockview-theme-allurbase'
+}
+
+let persistTimer: ReturnType<typeof setTimeout> | null = null
+
+function debouncedPersist(): void {
+  if (persistTimer !== null) clearTimeout(persistTimer)
+  persistTimer = setTimeout(() => {
+    persistTimer = null
+    layout.persistLayout()
+  }, 500)
+}
+
+function onReady(event: DockviewReadyEvent): void {
+  dockviewApi.value = event.api
+
+  if (layout.savedState) {
+    try {
+      event.api.fromJSON(layout.savedState)
+    } catch {
+      layout.buildDefaultLayout(event.api)
+    }
+  } else {
+    layout.buildDefaultLayout(event.api)
+  }
+
+  event.api.onWillDragPanel((e) => {
+    if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+  })
+
+  event.api.onDidLayoutChange(debouncedPersist)
+}
+
+onBeforeUnmount(() => {
+  if (persistTimer !== null) {
+    clearTimeout(persistTimer)
+    layout.persistLayout()
+  }
+  dockviewApi.value = null
+})
 </script>
+
+<style>
+/* ── Lock out browser/OS color leakage inside the dockview subtree ─────── */
+.panel-host {
+  color-scheme: dark;
+  accent-color: var(--ui-text-muted);
+}
+.panel-host ::selection {
+  background: color-mix(in oklab, var(--ui-text) 25%, transparent);
+  color: var(--ui-text-highlighted);
+}
+.panel-host :focus-visible {
+  outline-color: var(--ui-border-accented);
+}
+
+/* ── Dockview → Nuxt UI semantic-token bridge ─────────────────────────── */
+/* Maps every --dv-* variable dockview's stylesheet consumes onto Nuxt UI */
+/* semantic tokens. Intentionally exhaustive: no pre-built dockview theme */
+/* is layered underneath, so any --dv-* that is NOT set here falls to     */
+/* browser UA defaults — regressions become loud and obvious.             */
+
+.dockview-theme-allurbase {
+  /* Layout metrics */
+  --dv-tabs-and-actions-container-font-size: 12px;
+  --dv-tabs-and-actions-container-height: 32px;
+  --dv-tab-font-size: 12px;
+  --dv-tab-margin: 0;
+  --dv-border-radius: 0px;
+  --dv-overlay-z-index: 40;
+  --dv-active-sash-transition-duration: 0.1s;
+  --dv-active-sash-transition-delay: 0.2s;
+  --dv-transition-duration: 150ms;
+
+  /* Surfaces */
+  --dv-group-view-background-color: var(--ui-bg);
+  --dv-tabs-and-actions-container-background-color: var(--ui-bg);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg-muted);
+  --dv-activegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg-muted);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
+
+  /* Tab text */
+  --dv-activegroup-visiblepanel-tab-color: var(--ui-text-highlighted);
+  --dv-activegroup-hiddenpanel-tab-color: var(--ui-text-muted);
+  --dv-inactivegroup-visiblepanel-tab-color: var(--ui-text);
+  --dv-inactivegroup-hiddenpanel-tab-color: var(--ui-text-dimmed);
+
+  /* Borders and sashes */
+  --dv-tab-divider-color: transparent;
+  --dv-separator-border: var(--ui-border);
+  --dv-paneview-header-border-color: var(--ui-border);
+  --dv-sash-color: transparent;
+  --dv-active-sash-color: var(--ui-border-accented);
+
+  /* Feedback */
+  --dv-paneview-active-outline-color: var(--ui-border-accented);
+  --dv-drag-over-background-color: color-mix(in oklab, var(--ui-text) 10%, transparent);
+  --dv-drag-over-border: 1px solid var(--ui-border-accented);
+  --dv-drag-over-border-color: var(--ui-border-accented);
+  --dv-icon-hover-background-color: var(--ui-bg-elevated);
+  --dv-tabs-container-scrollbar-color: var(--ui-border-accented);
+  --dv-scrollbar-background-color: color-mix(in oklab, var(--ui-text) 20%, transparent);
+  --dv-floating-box-shadow: 0 8px 24px color-mix(in oklab, black 50%, transparent);
+}
+
+/* Content + void containers */
+.dockview-theme-allurbase .dv-content-container,
+.dockview-theme-allurbase .dv-void-container {
+  background-color: var(--ui-bg);
+}
+
+/* Flat tab strip with bottom hairline */
+.dockview-theme-allurbase .dv-tabs-and-actions-container {
+  border-bottom: 1px solid var(--ui-border);
+}
+
+/* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
+
+/* Smooth transitions on all tabs */
+.dockview-theme-allurbase .dv-tab {
+  transition:
+    background-color 120ms ease-out,
+    color 120ms ease-out,
+    box-shadow 120ms ease-out;
+}
+
+/* Active-tab underline */
+.dockview-theme-allurbase
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  box-shadow: inset 0 -2px 0 0 var(--ui-text-highlighted);
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  box-shadow: inset 0 -2px 0 0 var(--ui-border-accented);
+}
+
+/* Hover on inactive tabs */
+.dockview-theme-allurbase
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab:hover {
+  background-color: var(--ui-bg-accented);
+  color: var(--ui-text-highlighted);
+}
+
+/* Keyboard focus */
+.dockview-theme-allurbase .dv-tab:focus-visible {
+  outline: 1px solid var(--ui-border-accented);
+  outline-offset: -1px;
+}
+
+/* Dragging */
+.dockview-theme-allurbase .dv-tab.dv-tab-dragging {
+  background-color: var(--ui-bg-muted);
+  color: var(--ui-text-highlighted);
+  opacity: 0.85;
+}
+
+/* Sash styling */
+.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash {
+  background-color: var(--ui-border);
+}
+
+.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover {
+  background-color: var(--ui-secondary);
+}
+</style>
 
 <style scoped>
 .panel-host {
-  display: flex;
-  flex-direction: column;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
   background: var(--ui-bg);
 }
 
-.panel-host__main {
-  display: flex;
+.panel-host__dock {
   flex: 1;
   min-height: 0;
-}
-
-.panel-host__left {
-  width: 240px;
-  flex-shrink: 0;
-  min-height: 0;
-}
-
-.panel-host__center {
-  flex: 1;
-  min-width: 0;
-  min-height: 0;
-}
-
-.panel-host__right {
-  width: 280px;
-  flex-shrink: 0;
-  min-height: 0;
-}
-
-.panel-host__bottom {
-  height: 240px;
-  flex-shrink: 0;
-  transition: height 150ms ease-out;
-}
-
-.panel-host__bottom--collapsed {
-  height: 2rem; /* tab strip only */
+  width: 100%;
 }
 </style>
