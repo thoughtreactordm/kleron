@@ -4,6 +4,7 @@
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
 import PanelPlaceholder from './PanelPlaceholder.vue'
+import PanelTab from './PanelTab.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
@@ -17,7 +18,8 @@ export default {
     terminalPanel: TerminalPanel,
     timelinePanel: TimelinePanelWrapper,
     gitPanel: GitPanel,
-    markdownPanel: PanelPlaceholder
+    markdownPanel: PanelPlaceholder,
+    panelTab: PanelTab
   }
 }
 </script>
@@ -28,6 +30,7 @@ export default {
       class="panel-host__dock"
       :theme="allurbaseTheme"
       :disable-floating-groups="true"
+      default-tab-component="panelTab"
       @ready="onReady"
     />
   </div>
@@ -92,7 +95,12 @@ function onReady(event: DockviewReadyEvent): void {
   // Safety net: re-add chat if it was somehow removed programmatically
   event.api.onDidRemovePanel((removed) => {
     if (removed.id === 'chat') {
-      event.api.addPanel({ id: 'chat', component: 'chatPanel', title: 'Chat' })
+      event.api.addPanel({
+        id: 'chat',
+        component: 'chatPanel',
+        title: 'Chat',
+        tabComponent: 'panelTab'
+      })
       lockChatGroup(event.api)
     }
   })

@@ -133,7 +133,12 @@ function goToVersionControl(): void {
   } else {
     const meta = PANEL_METADATA['git']
     if (meta) {
-      api.addPanel({ id: 'git', component: 'gitPanel', title: meta.title })
+      api.addPanel({
+        id: 'git',
+        component: 'gitPanel',
+        title: meta.title,
+        tabComponent: 'panelTab'
+      })
     }
   }
 }

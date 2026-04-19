@@ -264,7 +264,12 @@ function toggleDockviewPanel(panelId: string): void {
   } else {
     const meta = PANEL_METADATA[panelId]
     if (meta) {
-      api.addPanel({ id: panelId, component: panelId + 'Panel', title: meta.title })
+      api.addPanel({
+        id: panelId,
+        component: panelId + 'Panel',
+        title: meta.title,
+        tabComponent: 'panelTab'
+      })
     }
   }
 }
