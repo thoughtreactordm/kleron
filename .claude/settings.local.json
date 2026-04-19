@@ -90,7 +90,14 @@
       "Bash(rm -rf out node_modules/.vite)",
       "Bash(npx electron-vite:*)",
       "Bash(echo \"exit: $?\")",
-      "Bash(xargs cat:*)"
+      "Bash(xargs cat:*)",
+      "WebFetch(domain:dockview.dev)",
+      "WebFetch(domain:bundlephobia.com)",
+      "WebFetch(domain:pkg-size.dev)",
+      "Bash(git -C \"C:\\\\Users\\\\Michael\\\\Projects\\\\allurbase\" branch -a)",
+      "Bash(git *)",
+      "Bash(awk '/^C:\\\\\\\\/{file=$0} / error /{print file\": \"$0}')",
+      "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d.get\\('scripts',{}\\), indent=2\\)\\)\")"
     ]
   },
   "enableAllProjectMcpServers": true,
