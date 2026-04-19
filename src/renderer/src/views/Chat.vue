@@ -11,7 +11,9 @@
         <template v-if="chatStore.messages.length === 0" #default>
           <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
             <UIcon name="i-lucide-message-square" class="mx-auto mb-3 size-10 text-muted" />
-            <p class="text-sm text-muted">Begin a conversation to explore the codebase or start new work.</p>
+            <p class="text-sm text-muted">
+              Begin a conversation to explore the codebase or start new work.
+            </p>
           </div>
         </template>
         <template v-else #default>
@@ -47,9 +49,17 @@
             <button
               v-for="(cmd, idx) in filteredCommands"
               :key="cmd.name"
-              :ref="(el) => { if (idx === selectedIndex) scrollItemIntoView(el as HTMLElement) }"
+              :ref="
+                (el) => {
+                  if (idx === selectedIndex) scrollItemIntoView(el as HTMLElement)
+                }
+              "
               class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-              :class="idx === selectedIndex ? 'bg-elevated text-highlighted' : 'text-default hover:bg-elevated/50'"
+              :class="
+                idx === selectedIndex
+                  ? 'bg-elevated text-highlighted'
+                  : 'text-default hover:bg-elevated/50'
+              "
               @mousedown.prevent="selectCommand(cmd)"
               @mouseenter="selectedIndex = idx"
             >
@@ -57,12 +67,17 @@
               <div class="min-w-0 flex-1">
                 <div class="flex items-baseline gap-2">
                   <span class="font-medium">/{{ cmd.name }}</span>
-                  <span v-if="cmd.argumentHint" class="text-xs text-muted/60">{{ cmd.argumentHint }}</span>
+                  <span v-if="cmd.argumentHint" class="text-xs text-muted/60">{{
+                    cmd.argumentHint
+                  }}</span>
                 </div>
                 <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
               </div>
             </button>
-            <div v-if="filteredCommands.length === 0" class="px-3 py-4 text-center text-sm text-muted">
+            <div
+              v-if="filteredCommands.length === 0"
+              class="px-3 py-4 text-center text-sm text-muted"
+            >
               No matching commands
             </div>
           </div>
@@ -84,13 +99,13 @@
       >
         <template #trailing>
           <UButton
-            v-if="ollamaSessionId"
+            v-if="chatStore.ollamaSessionId"
             icon="i-lucide-square"
             color="error"
             variant="ghost"
             size="xs"
             aria-label="Stop generation"
-            @click="abortOllama"
+            @click="chatStore.abortOllama()"
           />
           <UChatPromptSubmit v-else :disabled="chatStore.isStreaming" />
         </template>
@@ -132,7 +147,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
-import { useAppStore } from '@renderer/stores/app'
+import type { SlashCommand } from '@renderer/stores/chat'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
@@ -142,7 +157,6 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
-const appStore = useAppStore()
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
 const toast = useToast()
@@ -150,30 +164,7 @@ const toast = useToast()
 const input = ref('')
 const selectedIndex = ref(0)
 
-// ── Ollama model integration ─────────────────────────────────────────────
-const ollamaModels = ref<Array<{ name: string }>>([])
-const ollamaSessionId = ref<string | null>(null)
-
-const OLLAMA_PREFIX = 'ollama:'
-
-async function fetchOllamaModels(): Promise<void> {
-  try {
-    const res = await window.api.ollamaListModels()
-    if (res.ok) {
-      ollamaModels.value = res.result.map((m) => ({ name: m.name }))
-    }
-  } catch {
-    ollamaModels.value = []
-  }
-}
-
-function isOllamaSelection(id: string): boolean {
-  return id.startsWith(OLLAMA_PREFIX)
-}
-
-function ollamaModelName(id: string): string {
-  return id.slice(OLLAMA_PREFIX.length)
-}
+// ── Ollama agent menu ────────────────────────────────────────────────────
 
 const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   claude: 'Claude',
@@ -182,7 +173,6 @@ const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
 }
 
 const agentMenuItems = computed(() => {
-  // Group CLI agents by brand, preserving order from useAgentConfig.
   const groups = new Map<string, AgentConfig[]>()
   for (const agent of agents.value) {
     const key = agent.brand ?? 'other'
@@ -202,13 +192,13 @@ const agentMenuItems = computed(() => {
     })
   )
 
-  if (ollamaModels.value.length > 0) {
+  if (chatStore.ollamaModels.length > 0) {
     brandItems.push({
       label: BRAND_LABELS.ollama,
       icon: 'simple-icons:ollama',
-      children: ollamaModels.value.map((m) => ({
+      children: chatStore.ollamaModels.map((m) => ({
         label: m.name,
-        onSelect: () => onAgentChange(`${OLLAMA_PREFIX}${m.name}`)
+        onSelect: () => onAgentChange(`ollama:${m.name}`)
       }))
     })
   }
@@ -217,84 +207,26 @@ const agentMenuItems = computed(() => {
 })
 
 const selectedAgentIcon = computed(() => {
-  if (selectedOllamaId.value) return 'simple-icons:ollama'
+  if (chatStore.selectedOllamaId) return 'simple-icons:ollama'
   return chatStore.selectedAgent?.icon ?? 'i-lucide-bot'
 })
 
 const selectedAgentLabel = computed(() => {
-  if (selectedOllamaId.value) return ollamaModelName(selectedOllamaId.value)
+  if (chatStore.selectedOllamaId) return chatStore.ollamaModelName(chatStore.selectedOllamaId)
   return chatStore.selectedAgent?.label ?? 'Select agent'
 })
 
-// ── Slash commands (loaded dynamically from ~/.claude/ and project .claude/) ──
+// ── Slash command typeahead ──────────────────────────────────────────────
 
-interface SlashCommand {
-  name: string
-  description: string
-  argumentHint?: string
-  displayText?: string
-  source: string
-}
-
-/**
- * If the submitted text begins with a `/command`, return the matching command's
- * `displayText` (when defined), otherwise undefined. Used to swap the verbatim
- * command line in the transcript for a friendlier label while still sending
- * the raw text to the agent.
- */
 function resolveDisplayContent(text: string): string | undefined {
   const match = text.match(/^\/(\S+)/)
   if (!match) return undefined
-  const cmd = slashCommands.value.find((c) => c.name === match[1])
+  const cmd = chatStore.slashCommands.find((c: SlashCommand) => c.name === match[1])
   return cmd?.displayText
 }
 
-const slashCommands = ref<SlashCommand[]>([])
-
-async function loadSlashCommands(): Promise<void> {
-  try {
-    slashCommands.value = await window.api.listSlashCommands(
-      appStore.currentProject?.path
-    )
-  } catch {
-    slashCommands.value = []
-  }
-}
-
-onMounted(() => {
-  loadSlashCommands()
-  fetchOllamaModels()
-})
-
-// Listen for streaming Ollama tokens
-const cleanupTokenListener = ref<(() => void) | null>(null)
-
-onMounted(() => {
-  cleanupTokenListener.value = window.api.onOllamaChatToken((payload) => {
-    if (!ollamaSessionId.value || payload.sessionId !== ollamaSessionId.value) return
-
-    if (payload.done) {
-      chatStore.completeAgentMessage(ollamaSessionId.value)
-      ollamaSessionId.value = null
-      return
-    }
-
-    if (payload.token) {
-      chatStore.appendPart(payload.sessionId, { type: 'text', text: payload.token })
-    }
-  })
-})
-
-onUnmounted(() => {
-  cleanupTokenListener.value?.()
-})
-
-// Reload when project changes
-watch(() => appStore.currentProject?.path, () => loadSlashCommands())
-
 const slashQuery = computed(() => {
   if (!input.value.startsWith('/')) return null
-  // Only match if "/" is at the very start and no space yet (still typing command name)
   const match = input.value.match(/^\/(\S*)$/)
   return match ? match[1].toLowerCase() : null
 })
@@ -304,13 +236,12 @@ const showSlashMenu = computed(() => slashQuery.value !== null)
 const filteredCommands = computed(() => {
   const q = slashQuery.value
   if (q === null) return []
-  if (q === '') return slashCommands.value
-  return slashCommands.value.filter(
-    (cmd) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q)
+  if (q === '') return chatStore.slashCommands
+  return chatStore.slashCommands.filter(
+    (cmd: SlashCommand) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q)
   )
 })
 
-// Reset selection when filter changes
 watch(filteredCommands, () => {
   selectedIndex.value = 0
 })
@@ -344,16 +275,11 @@ function onPromptKeydown(e: KeyboardEvent): void {
     e.stopPropagation()
     selectCommand(filteredCommands.value[selectedIndex.value])
   } else if (e.key === 'Escape') {
-    // Clear the slash to dismiss the menu
     input.value = ''
   }
 }
 
-// ── Auto-scroll on any message content change ───────────────────────────
-// UChatMessages watches its own `messages` prop, but we use slots so it
-// can't detect when parts (thinking / tool-use / mcq) are added.  Manage
-// scroll ourselves: watch messages deeply and stick to the bottom unless
-// the user has scrolled away.
+// ── Auto-scroll ─────────────────────────────────────────────────────────
 const STICKY_THRESHOLD = 200
 let stickToBottom = true
 
@@ -387,27 +313,24 @@ watch(
   }
 )
 
+// ── Agent selection and submission ──────────────────────────────────────
+
 function onAgentChange(id: string): void {
-  if (isOllamaSelection(id)) {
+  if (chatStore.isOllamaSelection(id)) {
     chatStore.setSelectedAgent(null)
-    // Store the Ollama model selection via a lightweight ref on the dropdown
-    selectedOllamaId.value = id
+    chatStore.selectedOllamaId = id
     return
   }
-  selectedOllamaId.value = null
+  chatStore.selectedOllamaId = null
   const agent = agents.value.find((a) => a.id === id)
   if (agent) chatStore.setSelectedAgent(agent)
 }
-
-/** Tracks the currently selected Ollama model dropdown value (e.g. 'ollama:llama3.2') */
-const selectedOllamaId = ref<string | null>(null)
 
 async function submitChoice(
   part: Extract<ChatMessagePart, { type: 'multiple-choice' }>,
   key: string
 ): Promise<void> {
   if (chatStore.isStreaming) return
-  // Mark which choice was picked so the template can flag it and fade the rest.
   part.selectedKey = key
   input.value = key
   await onSubmit()
@@ -417,7 +340,6 @@ async function onSubmit(): Promise<void> {
   const text = input.value.trim()
   if (!text || chatStore.isStreaming) return
 
-  // Handle /clear locally
   if (text === '/clear') {
     chatStore.clearChat()
     input.value = ''
@@ -433,60 +355,24 @@ async function onSubmit(): Promise<void> {
   })
   input.value = ''
 
-  // Ollama path — direct streaming chat, no terminal
-  if (selectedOllamaId.value && isOllamaSelection(selectedOllamaId.value)) {
-    const model = ollamaModelName(selectedOllamaId.value)
-    await submitOllamaChat(model)
+  if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
+    const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
+    await chatStore.submitOllamaChat(model)
+    const err = chatStore.consumeOllamaError()
+    if (err) {
+      toast.add({
+        title: 'Ollama error',
+        description: err,
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+    }
     return
   }
 
-  // CLI agent path — existing kickoff flow
   const agent = chatStore.selectedAgent
   if (agent) {
     await kickoff({ agent, source: 'chat', prompt: text })
-  }
-}
-
-function abortOllama(): void {
-  if (ollamaSessionId.value) {
-    window.api.ollamaChatAbort(ollamaSessionId.value)
-    chatStore.completeAgentMessage(ollamaSessionId.value)
-    ollamaSessionId.value = null
-  }
-}
-
-async function submitOllamaChat(model: string): Promise<void> {
-  const sessionId = crypto.randomUUID()
-  ollamaSessionId.value = sessionId
-
-  // Build conversation history for Ollama from prior messages
-  const history: Array<{ role: string; content: string }> = chatStore.messages
-    .filter((m) => (m.role === 'user' || m.role === 'agent') && m.content.trim())
-    .map((m) => ({
-      role: m.role === 'user' ? 'user' : 'assistant',
-      content: m.content
-    }))
-
-  // Create the streaming agent message placeholder
-  chatStore.startAgentMessage(sessionId, model, 'simple-icons:ollama')
-
-  const res = await window.api.ollamaChatStream(sessionId, history, model)
-
-  if (!res.ok) {
-    chatStore.completeAgentMessage(sessionId)
-    ollamaSessionId.value = null
-    const errorMsg =
-      res.error.type === 'MODEL_NOT_FOUND'
-        ? `Model '${res.error.model}' not found. Run \`ollama pull ${res.error.model}\` first.`
-        : res.error.type === 'NOT_INSTALLED'
-          ? 'Ollama is not installed. Install it from ollama.com.'
-          : res.error.message
-    toast.add({
-      title: 'Ollama error',
-      description: errorMsg,
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
   }
 }
 </script>

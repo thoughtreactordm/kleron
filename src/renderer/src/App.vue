@@ -28,6 +28,7 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
@@ -46,6 +47,7 @@ import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 
 const store = useAppStore()
+const chatStore = useChatStore()
 const gitStore = useGitStore()
 const terminalStore = useTerminalStore()
 const timelineStore = useTimelineStore()
@@ -113,6 +115,7 @@ onMounted(async () => {
   await layoutStore.hydrate()
   initSettingsListener()
   useThemeSync()
+  chatStore.init()
   previewSessionsStore.subscribeEvents()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)

@@ -1,18 +1,28 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart } from '../types'
+
+export interface SlashCommand {
+  name: string
+  description: string
+  argumentHint?: string
+  displayText?: string
+  source: string
+}
+
+const OLLAMA_PREFIX = 'ollama:'
 
 export const useChatStore = defineStore('chat', () => {
   const { agents, defaultAgent } = useAgentConfig()
   const settingsStore = useSettingsStore()
 
   const savedModelId = settingsStore.get('chat.defaultModel') as string
-  const initialAgent =
-    agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
+  const initialAgent = agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
 
   const messages = ref<ChatMessage[]>([])
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
@@ -148,6 +158,117 @@ export const useChatStore = defineStore('chat', () => {
     messages.value = []
     activeTerminalId.value = null
     chatSession.value = {}
+    ollamaSessionId.value = null
+  }
+
+  // ── Ollama state (persists across ChatPanel remounts) ───────────────────
+  const ollamaModels = ref<Array<{ name: string }>>([])
+  const ollamaSessionId = ref<string | null>(null)
+  const selectedOllamaId = ref<string | null>(null)
+
+  function isOllamaSelection(id: string): boolean {
+    return id.startsWith(OLLAMA_PREFIX)
+  }
+
+  function ollamaModelName(id: string): string {
+    return id.slice(OLLAMA_PREFIX.length)
+  }
+
+  async function fetchOllamaModels(): Promise<void> {
+    try {
+      const res = await window.api.ollamaListModels()
+      if (res.ok) {
+        ollamaModels.value = res.result.map((m) => ({ name: m.name }))
+      }
+    } catch {
+      ollamaModels.value = []
+    }
+  }
+
+  function abortOllama(): void {
+    if (ollamaSessionId.value) {
+      window.api.ollamaChatAbort(ollamaSessionId.value)
+      completeAgentMessage(ollamaSessionId.value)
+      ollamaSessionId.value = null
+    }
+  }
+
+  async function submitOllamaChat(model: string): Promise<void> {
+    const sessionId = crypto.randomUUID()
+    ollamaSessionId.value = sessionId
+
+    const history: Array<{ role: string; content: string }> = messages.value
+      .filter((m) => (m.role === 'user' || m.role === 'agent') && m.content.trim())
+      .map((m) => ({
+        role: m.role === 'user' ? 'user' : 'assistant',
+        content: m.content
+      }))
+
+    startAgentMessage(sessionId, model, 'simple-icons:ollama')
+
+    const res = await window.api.ollamaChatStream(sessionId, history, model)
+
+    if (!res.ok) {
+      completeAgentMessage(sessionId)
+      ollamaSessionId.value = null
+      _lastOllamaError.value =
+        res.error.type === 'MODEL_NOT_FOUND'
+          ? `Model '${res.error.model}' not found. Run \`ollama pull ${res.error.model}\` first.`
+          : res.error.type === 'NOT_INSTALLED'
+            ? 'Ollama is not installed. Install it from ollama.com.'
+            : res.error.message
+    }
+  }
+
+  const _lastOllamaError = ref<string | null>(null)
+
+  function consumeOllamaError(): string | null {
+    const err = _lastOllamaError.value
+    _lastOllamaError.value = null
+    return err
+  }
+
+  // ── Slash commands (persists across ChatPanel remounts) ─────────────────
+  const slashCommands = ref<SlashCommand[]>([])
+
+  async function loadSlashCommands(): Promise<void> {
+    const appStore = useAppStore()
+    try {
+      slashCommands.value = await window.api.listSlashCommands(appStore.currentProject?.path)
+    } catch {
+      slashCommands.value = []
+    }
+  }
+
+  // ── App-level initialization (called once from App.vue) ────────────────
+  let _initialized = false
+
+  function init(): void {
+    if (_initialized) return
+    _initialized = true
+
+    fetchOllamaModels()
+    loadSlashCommands()
+
+    window.api.onOllamaChatToken((payload) => {
+      if (!ollamaSessionId.value || payload.sessionId !== ollamaSessionId.value) return
+
+      if (payload.done) {
+        completeAgentMessage(ollamaSessionId.value)
+        ollamaSessionId.value = null
+        return
+      }
+
+      if (payload.token) {
+        appendPart(payload.sessionId, { type: 'text', text: payload.token })
+      }
+    })
+
+    const appStore = useAppStore()
+    watch(
+      () => appStore.currentProject?.path,
+      () => loadSlashCommands()
+    )
   }
 
   // Register project lifecycle cleanup
@@ -163,6 +284,10 @@ export const useChatStore = defineStore('chat', () => {
     activeTerminalId,
     isStreaming,
     chatSession,
+    ollamaModels,
+    ollamaSessionId,
+    selectedOllamaId,
+    slashCommands,
     addMessage,
     startAgentMessage,
     appendPart,
@@ -170,7 +295,15 @@ export const useChatStore = defineStore('chat', () => {
     setSelectedAgent,
     bindChatWorktree,
     setClaudeSessionId,
-    clearChat
+    clearChat,
+    isOllamaSelection,
+    ollamaModelName,
+    fetchOllamaModels,
+    abortOllama,
+    submitOllamaChat,
+    consumeOllamaError,
+    loadSlashCommands,
+    init
   }
 })
 
@@ -203,7 +336,11 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
 function preambleLooksLikePrompt(preamble: string): boolean {
   const trimmed = preamble.trim()
   if (!trimmed) return false
-  const lastLine = trimmed.split('\n').reverse().find((l) => l.trim()) ?? ''
+  const lastLine =
+    trimmed
+      .split('\n')
+      .reverse()
+      .find((l) => l.trim()) ?? ''
   return /[?:]\s*$/.test(lastLine.trim())
 }
 
