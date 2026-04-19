@@ -1,6 +1,15 @@
 <template>
   <DockviewProviders>
-    <div v-if="!isChatGroup" class="flex items-center pr-1">
+    <div v-if="!isChatGroup" class="flex items-center h-full gap-0.5 px-1">
+      <UButton
+        :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
+        :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+        size="xs"
+        variant="ghost"
+        color="secondary"
+        square
+        @click="toggleMaximize"
+      />
       <UDropdownMenu
         v-if="closedPanels.length > 0"
         :items="menuItems"
@@ -9,19 +18,21 @@
         :content="{ align: 'end' }"
         :ui="{ content: 'min-w-36' }"
       >
-        <button
-          class="flex items-center justify-center size-6 rounded hover:bg-[var(--dv-icon-hover-background-color)] text-[var(--dv-activegroup-hiddenpanel-tab-color)] hover:text-[var(--dv-activegroup-visiblepanel-tab-color)] transition-colors"
+        <UButton
           title="Add panel"
-        >
-          <UIcon name="i-lucide-plus" class="size-3.5" />
-        </button>
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="secondary"
+          square
+        />
       </UDropdownMenu>
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { PANEL_METADATA } from '@shared/panels'
 import DockviewProviders from '../panels/DockviewProviders.vue'
@@ -33,6 +44,23 @@ const props = defineProps<{
     activePanel?: { id: string; group: { id: string } }
   }
 }>()
+
+const isMaximized = ref(false)
+let disposable: { dispose(): void } | null = null
+
+onMounted(() => {
+  const api = props.params?.containerApi as any
+  if (api?.onDidMaximizedGroupChange) {
+    isMaximized.value = api.hasMaximizedGroup?.() ?? false
+    disposable = api.onDidMaximizedGroupChange(() => {
+      isMaximized.value = api.hasMaximizedGroup?.() ?? false
+    })
+  }
+})
+
+onBeforeUnmount(() => {
+  disposable?.dispose()
+})
 
 const isChatGroup = computed(() => {
   const api = props.params?.containerApi
@@ -55,6 +83,17 @@ const menuItems = computed<DropdownMenuItem[][]>(() => [
     onSelect: () => addPanelSplit(meta.id)
   }))
 ])
+
+function toggleMaximize(): void {
+  const api = props.params?.containerApi as any
+  if (!api) return
+  if (api.hasMaximizedGroup?.()) {
+    api.exitMaximizedGroup()
+  } else {
+    const panel = props.params.activePanel
+    if (panel) api.maximizeGroup(panel)
+  }
+}
 
 function addPanelSplit(panelId: string): void {
   const api = props.params?.containerApi as any
