@@ -1,3 +1,19 @@
 <template>
-  <div class="flex items-center justify-center h-full text-sm text-dimmed">FileExplorerPanel</div>
+  <div class="panel-body">
+    <FileExplorer />
+  </div>
 </template>
+
+<script setup lang="ts">
+import FileExplorer from '../FileExplorer.vue'
+</script>
+
+<style scoped>
+.panel-body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+</style>
