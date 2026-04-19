@@ -151,10 +151,7 @@
 
                 <!-- Action buttons: icon-only with tooltips -->
                 <div class="flex items-center gap-1 mt-1">
-                  <UTooltip
-                    v-if="event.type === 'review:ready'"
-                    text="Open Review"
-                  >
+                  <UTooltip v-if="event.type === 'review:ready'" text="Open Review">
                     <UButton
                       size="xs"
                       variant="ghost"

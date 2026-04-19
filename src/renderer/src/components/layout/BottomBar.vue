@@ -54,7 +54,12 @@
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="isCreating" @click="showCreateModal = false">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="isCreating"
+          @click="showCreateModal = false"
+        >
           Cancel
         </UButton>
         <UButton :loading="isCreating" @click="confirmCreate">Create & Checkout</UButton>
@@ -75,7 +80,12 @@
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="ghost" :disabled="isCheckingOut" @click="showCheckoutModal = false">
+        <UButton
+          color="neutral"
+          variant="ghost"
+          :disabled="isCheckingOut"
+          @click="showCheckoutModal = false"
+        >
           Cancel
         </UButton>
         <UButton :loading="isCheckingOut" :disabled="!selectedBranch" @click="handleCheckout">
@@ -89,13 +99,16 @@
   <UModal v-model:open="showDirtyModal" title="Uncommitted Changes">
     <template #body>
       <p class="text-sm text-muted">
-        You have uncommitted changes. Continuing with checkout may cause conflicts. Do you want to proceed?
+        You have uncommitted changes. Continuing with checkout may cause conflicts. Do you want to
+        proceed?
       </p>
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
         <UButton color="neutral" variant="ghost" @click="abortCheckout">Abort</UButton>
-        <UButton color="warning" :loading="isCheckingOut" @click="proceedCheckout">Continue</UButton>
+        <UButton color="warning" :loading="isCheckingOut" @click="proceedCheckout"
+          >Continue</UButton
+        >
       </div>
     </template>
   </UModal>

@@ -12,11 +12,7 @@
     </div>
 
     <!-- Route-based views (welcome, settings) -->
-    <div
-      v-else
-      class="fixed inset-x-0 overflow-hidden"
-      :style="contentStyle"
-    >
+    <div v-else class="fixed inset-x-0 overflow-hidden" :style="contentStyle">
       <RouterView />
     </div>
 
@@ -38,10 +34,7 @@ import { useTimelineStore } from '@renderer/stores/timeline'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
-import {
-  useSettingsStore,
-  initSettingsListener
-} from '@renderer/stores/settings'
+import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'

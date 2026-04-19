@@ -136,7 +136,11 @@
                 :loading="draftLoading"
                 loading-icon="i-lucide-loader-circle"
                 :disabled="stagedFiles.length === 0 || draftLoading"
-                :title="stagedFiles.length === 0 ? 'Stage files to enable' : 'Draft commit message with Ollama'"
+                :title="
+                  stagedFiles.length === 0
+                    ? 'Stage files to enable'
+                    : 'Draft commit message with Ollama'
+                "
                 @click="draftCommitMessage"
               />
             </template>
@@ -234,9 +238,7 @@
 
         <!-- Commit log -->
         <div class="space-y-0.5 pb-2">
-          <div v-if="commitLog.length === 0" class="text-xs text-muted italic">
-            No commits yet
-          </div>
+          <div v-if="commitLog.length === 0" class="text-xs text-muted italic">No commits yet</div>
           <div
             v-for="entry in commitLog"
             :key="entry.hash"
@@ -248,15 +250,19 @@
               target="_blank"
               class="text-primary shrink-0 font-mono text-xs hover:underline"
               @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
-            >{{ entry.hash }}</a>
+              >{{ entry.hash }}</a
+            >
             <span v-else class="text-primary shrink-0 font-mono text-xs">{{ entry.hash }}</span>
             <span class="flex-1 text-xs truncate" :title="entry.message">{{ entry.message }}</span>
             <span
               v-if="entry.refs"
               class="text-xs text-warning truncate max-w-24 shrink-0"
               :title="entry.refs"
-            >{{ entry.refs }}</span>
-            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{ relativeTime(entry.date) }}</span>
+              >{{ entry.refs }}</span
+            >
+            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
+              relativeTime(entry.date)
+            }}</span>
           </div>
         </div>
       </div>

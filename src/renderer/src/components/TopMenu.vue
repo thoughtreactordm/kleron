@@ -91,7 +91,7 @@
     <template v-if="hasProject" #body>
       <div class="flex flex-col gap-1 p-2">
         <UButton
-          v-for="name in (['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[])"
+          v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]"
           :key="name"
           :label="name"
           :icon="presetIcons[name]"
@@ -173,16 +173,48 @@ const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 
 const openSourcePackages = [
-  { name: 'Electron', description: 'Cross-platform desktop app framework using Chromium and Node.js', license: 'MIT' },
-  { name: 'Vue 3', description: 'Progressive JavaScript framework for building user interfaces', license: 'MIT' },
-  { name: '@nuxt/ui', description: 'Headless UI component library powered by Tailwind CSS', license: 'MIT' },
-  { name: 'Tailwind CSS', description: 'Utility-first CSS framework for rapid UI development', license: 'MIT' },
-  { name: 'Vite / electron-vite', description: 'Next-generation frontend tooling and Electron build integration', license: 'MIT' },
-  { name: 'Monaco Editor', description: 'The code editor that powers VS Code, embedded in the browser', license: 'MIT' },
+  {
+    name: 'Electron',
+    description: 'Cross-platform desktop app framework using Chromium and Node.js',
+    license: 'MIT'
+  },
+  {
+    name: 'Vue 3',
+    description: 'Progressive JavaScript framework for building user interfaces',
+    license: 'MIT'
+  },
+  {
+    name: '@nuxt/ui',
+    description: 'Headless UI component library powered by Tailwind CSS',
+    license: 'MIT'
+  },
+  {
+    name: 'Tailwind CSS',
+    description: 'Utility-first CSS framework for rapid UI development',
+    license: 'MIT'
+  },
+  {
+    name: 'Vite / electron-vite',
+    description: 'Next-generation frontend tooling and Electron build integration',
+    license: 'MIT'
+  },
+  {
+    name: 'Monaco Editor',
+    description: 'The code editor that powers VS Code, embedded in the browser',
+    license: 'MIT'
+  },
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' },
   { name: 'Pinia', description: 'Type-safe, extensible state management for Vue', license: 'MIT' },
-  { name: 'Vue Router', description: 'Official client-side router for Vue.js single-page applications', license: 'MIT' },
-  { name: 'TypeScript', description: 'Typed superset of JavaScript that compiles to plain JavaScript', license: 'Apache-2.0' }
+  {
+    name: 'Vue Router',
+    description: 'Official client-side router for Vue.js single-page applications',
+    license: 'MIT'
+  },
+  {
+    name: 'TypeScript',
+    description: 'Typed superset of JavaScript that compiles to plain JavaScript',
+    license: 'Apache-2.0'
+  }
 ]
 
 async function refreshRecentProjects(): Promise<void> {
@@ -292,12 +324,9 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
   let icon: string | undefined
-  if (item.action === 'view:explorer')
-    icon = isPanelOpen('explorer') ? 'i-lucide-check' : undefined
-  if (item.action === 'view:timeline')
-    icon = isPanelOpen('timeline') ? 'i-lucide-check' : undefined
-  if (item.action === 'view:terminal')
-    icon = isPanelOpen('terminal') ? 'i-lucide-check' : undefined
+  if (item.action === 'view:explorer') icon = isPanelOpen('explorer') ? 'i-lucide-check' : undefined
+  if (item.action === 'view:timeline') icon = isPanelOpen('timeline') ? 'i-lucide-check' : undefined
+  if (item.action === 'view:terminal') icon = isPanelOpen('terminal') ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
