@@ -1,118 +1,156 @@
+import { shallowRef } from 'vue'
 import { defineStore } from 'pinia'
-import type { PanelSlot } from '@shared/panels'
+import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { useSettingsStore } from './settings'
 
-// ── Types ──────────────────────────────────────────────────────────────────
+// ── Dockview API ref ──────────────────────────────────────────────────────
+// Stored outside Pinia state (class instance, not serializable).
+// PanelHost sets this on dockview ready; consumers read it for direct API calls.
+export const dockviewApi = shallowRef<DockviewApi | null>(null)
+
+// ── Types ─────────────────────────────────────────────────────────────────
 
 export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
 
-export interface SlotState {
-  panels: string[]
-  activePanel: string | null
-  collapsed: boolean
-}
+const STORAGE_KEY = 'layout-state-v1'
+const PRESET_SETTINGS_KEY = 'layout.activePreset'
 
-export type SlotMap = Record<PanelSlot, SlotState>
+// ── Preset builders ───────────────────────────────────────────────────────
 
-// ── Preset definitions ─────────────────────────────────────────────────────
+function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
+  api.clear()
 
-function makeSlot(panels: string[], collapsed = false): SlotState {
-  return { panels, activePanel: panels[0] ?? null, collapsed }
-}
+  api.addPanel({ id: 'explorer', component: 'explorerPanel', title: 'Explorer' })
+  api.addPanel({
+    id: 'chat',
+    component: 'chatPanel',
+    title: 'Chat',
+    position: { direction: 'right', referencePanel: 'explorer' }
+  })
 
-function makePreset(left: string[], right: string[], bottom: string[], bottomCollapsed = false): SlotMap {
-  return {
-    center: { panels: ['chat'], activePanel: 'chat', collapsed: false },
-    left: makeSlot(left),
-    right: makeSlot(right),
-    bottom: makeSlot(bottom, bottomCollapsed)
+  switch (preset) {
+    case 'Planning':
+      api.addPanel({
+        id: 'markdown',
+        component: 'markdownPanel',
+        title: 'Markdown',
+        position: { direction: 'right', referencePanel: 'chat' }
+      })
+      api.addPanel({
+        id: 'timeline',
+        component: 'timelinePanel',
+        title: 'Timeline',
+        position: { referencePanel: 'markdown' },
+        inactive: true
+      })
+      api.addPanel({
+        id: 'terminal',
+        component: 'terminalPanel',
+        title: 'Terminal',
+        position: { direction: 'below', referencePanel: 'chat' }
+      })
+      break
+
+    case 'Building':
+      api.addPanel({
+        id: 'terminal',
+        component: 'terminalPanel',
+        title: 'Terminal',
+        position: { direction: 'right', referencePanel: 'chat' }
+      })
+      api.addPanel({
+        id: 'timeline',
+        component: 'timelinePanel',
+        title: 'Timeline',
+        position: { referencePanel: 'terminal' },
+        inactive: true
+      })
+      break
+
+    case 'Debugging':
+      api.addPanel({
+        id: 'terminal',
+        component: 'terminalPanel',
+        title: 'Terminal',
+        position: { direction: 'right', referencePanel: 'chat' }
+      })
+      api.addPanel({
+        id: 'timeline',
+        component: 'timelinePanel',
+        title: 'Timeline',
+        position: { direction: 'below', referencePanel: 'chat' }
+      })
+      break
+
+    case 'Review':
+      api.addPanel({
+        id: 'git',
+        component: 'gitPanel',
+        title: 'Git',
+        position: { direction: 'right', referencePanel: 'chat' }
+      })
+      api.addPanel({
+        id: 'timeline',
+        component: 'timelinePanel',
+        title: 'Timeline',
+        position: { referencePanel: 'git' },
+        inactive: true
+      })
+      api.addPanel({
+        id: 'terminal',
+        component: 'terminalPanel',
+        title: 'Terminal',
+        position: { direction: 'below', referencePanel: 'chat' }
+      })
+      break
   }
 }
 
-export const LAYOUT_PRESETS: Record<LayoutPresetName, SlotMap> = {
-  Planning: makePreset(['explorer'], ['markdown', 'timeline'], ['terminal'], true),
-  Building: makePreset(['explorer'], ['terminal', 'timeline'], []),
-  Debugging: makePreset(['explorer'], ['terminal'], ['timeline']),
-  Review: makePreset(['explorer'], ['git', 'timeline'], ['terminal'], true)
-}
-
-// ── Store ──────────────────────────────────────────────────────────────────
-
-type LayoutStoreState = {
-  activePreset: LayoutPresetName
-  slots: SlotMap
-}
+// ── Store ─────────────────────────────────────────────────────────────────
 
 export const useLayoutStore = defineStore('layout', {
-  state: (): LayoutStoreState => ({
-    activePreset: 'Building',
-    slots: structuredClone(LAYOUT_PRESETS['Building'])
+  state: () => ({
+    activePreset: 'Building' as LayoutPresetName,
+    savedState: null as SerializedDockview | null
   }),
 
-  getters: {
-    panelsInSlot: (state) => (slot: PanelSlot) => state.slots[slot].panels,
-    activeTabInSlot: (state) => (slot: PanelSlot) => state.slots[slot].activePanel,
-    isSlotCollapsed: (state) => (slot: PanelSlot) => state.slots[slot].collapsed,
-    isPanelOpen: (state) => (panelId: string) =>
-      Object.values(state.slots).some((s) => s.panels.includes(panelId))
-  },
-
   actions: {
-    /** Hydrate active preset from persisted settings on app init. */
     async hydrate(): Promise<void> {
       const settings = useSettingsStore()
-      const saved = settings.get('layout.activePreset') as string
-      const name = saved as LayoutPresetName
-      if (name in LAYOUT_PRESETS) {
-        this.activePreset = name
-        this.slots = structuredClone(LAYOUT_PRESETS[name])
+      const preset = settings.get(PRESET_SETTINGS_KEY) as string
+      if (preset && ['Planning', 'Building', 'Debugging', 'Review'].includes(preset)) {
+        this.activePreset = preset as LayoutPresetName
       }
-    },
-
-    /** Switch to a named preset, resetting slot state to match. */
-    async applyPreset(name: LayoutPresetName): Promise<void> {
-      this.activePreset = name
-      this.slots = structuredClone(LAYOUT_PRESETS[name])
-      const settings = useSettingsStore()
-      await settings.set('layout.activePreset', name)
-    },
-
-    /** Switch the active tab within a slot. */
-    setActiveTab(slot: PanelSlot, panelId: string): void {
-      if (this.slots[slot].panels.includes(panelId)) {
-        this.slots[slot].activePanel = panelId
-      }
-    },
-
-    /**
-     * Open or close a panel in a given slot.
-     * Chat (center) cannot be closed.
-     */
-    setPanelOpen(slot: PanelSlot, panelId: string, open: boolean): void {
-      if (slot === 'center') return
-      const s = this.slots[slot]
-      if (open && !s.panels.includes(panelId)) {
-        s.panels.push(panelId)
-        s.activePanel = panelId
-      } else if (!open) {
-        s.panels = s.panels.filter((id) => id !== panelId)
-        if (s.activePanel === panelId) {
-          s.activePanel = s.panels[0] ?? null
+      const raw = localStorage.getItem(STORAGE_KEY)
+      if (raw) {
+        try {
+          this.savedState = JSON.parse(raw) as SerializedDockview
+        } catch {
+          localStorage.removeItem(STORAGE_KEY)
         }
       }
     },
 
-    /** Collapse or expand a slot (used for bottom slot in Planning/Review presets). */
-    setSlotCollapsed(slot: PanelSlot, collapsed: boolean): void {
-      this.slots[slot].collapsed = collapsed
+    buildDefaultLayout(api: DockviewApi): void {
+      buildPreset(api, this.activePreset)
     },
 
-    /** Move a panel from one slot to another. Center slot is immutable. */
-    movePanel(fromSlot: PanelSlot, toSlot: PanelSlot, panelId: string): void {
-      if (fromSlot === 'center' || toSlot === 'center') return
-      if (fromSlot === toSlot) return
-      this.setPanelOpen(fromSlot, panelId, false)
-      this.setPanelOpen(toSlot, panelId, true)
+    async applyPreset(name: LayoutPresetName): Promise<void> {
+      const api = dockviewApi.value
+      if (!api) return
+      this.activePreset = name
+      buildPreset(api, name)
+      this.persistLayout()
+      const settings = useSettingsStore()
+      await settings.set(PRESET_SETTINGS_KEY, name)
+    },
+
+    persistLayout(): void {
+      const api = dockviewApi.value
+      if (!api) return
+      const state = api.toJSON()
+      this.savedState = state
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     }
   }
 })
