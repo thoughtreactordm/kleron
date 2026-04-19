@@ -5,6 +5,7 @@
 /* eslint-disable vue/no-unused-components */
 import PanelPlaceholder from './PanelPlaceholder.vue'
 import PanelTab from './PanelTab.vue'
+import PanelActions from './PanelActions.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
@@ -19,7 +20,8 @@ export default {
     timelinePanel: TimelinePanelWrapper,
     gitPanel: GitPanel,
     markdownPanel: PanelPlaceholder,
-    panelTab: PanelTab
+    panelTab: PanelTab,
+    panelActions: PanelActions
   }
 }
 </script>
@@ -31,6 +33,7 @@ export default {
       :theme="allurbaseTheme"
       :disable-floating-groups="true"
       default-tab-component="panelTab"
+      right-header-actions-component="panelActions"
       @ready="onReady"
     />
   </div>
