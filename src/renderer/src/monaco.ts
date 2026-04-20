@@ -33,9 +33,14 @@ import { json as monacoJson } from 'monaco-editor'
 import themeList from '../../../node_modules/monaco-themes/themes/themelist.json'
 import { twHex, twHexAlpha } from '@renderer/utils/cssColor'
 import { SETTINGS_METADATA } from '@shared/settings'
+import { configureTypeScriptDefaults } from './monaco/tsConfig'
 
 // Use local node_modules — not CDN
 loader.config({ monaco })
+
+// Configure the TypeScript language service (autocomplete, inlay hints,
+// semantic tokenization, diagnostics) before any editor is created.
+configureTypeScriptDefaults()
 
 // Lazy-load community theme JSON files (relative to this file → project root node_modules)
 // In dev mode Vite exposes JSON directly; in production it wraps in { default: ... }

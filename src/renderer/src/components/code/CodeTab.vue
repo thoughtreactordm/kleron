@@ -17,6 +17,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
+import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
 
 const props = defineProps<{
   tab: CodeTab
@@ -101,8 +102,11 @@ function scheduleAutoSave(): void {
 }
 
 function onContentChange(value: string | undefined): void {
-  codeStore.markDirty(props.tab.id, value ?? '')
+  const content = value ?? ''
+  codeStore.markDirty(props.tab.id, content)
   scheduleAutoSave()
+  // Keep the TS worker in sync so cross-file type resolution reflects edits
+  syncExtraLib(props.tab.filepath, content)
 }
 
 function onEditorMount(
@@ -113,6 +117,8 @@ function onEditorMount(
   codeStore.registerEditor(props.tab.id, editor)
   // Apply any pending source-jump reveal (set by WS-C picker source-jump).
   codeStore.consumePendingReveal(props.tab.id)
+  // Register initial file content with the TS worker for cross-file resolution
+  syncExtraLib(props.tab.filepath, props.tab.content)
 
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 
@@ -132,5 +138,6 @@ function onEditorMount(
 onUnmounted(() => {
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   codeStore.unregisterEditor(props.tab.id)
+  removeExtraLib(props.tab.filepath)
 })
 </script>
