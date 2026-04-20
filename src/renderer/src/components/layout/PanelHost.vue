@@ -11,6 +11,7 @@ import TerminalPanel from '../panels/TerminalPanel.vue'
 import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
+import EditorPanel from '../panels/EditorPanel.vue'
 
 export default {
   components: {
@@ -20,6 +21,7 @@ export default {
     timelinePanel: TimelinePanelWrapper,
     gitPanel: GitPanel,
     markdownPanel: PanelPlaceholder,
+    editorPanel: EditorPanel,
     panelTab: PanelTab,
     panelActions: PanelActions
   }
