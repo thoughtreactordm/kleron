@@ -72,7 +72,6 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import FileTreeNode from './FileTreeNode.vue'
@@ -196,9 +195,7 @@ async function commitRootCreate(): Promise<void> {
     if (type === 'file') {
       const newPath = await window.api.fsCreateFile(rootPath, name)
       await loadProject()
-      const content = await window.api.fsReadFile(newPath)
-      const language = languageFromExt(newPath)
-      codeStore.openFile(newPath, content, language)
+      await openFile(newPath)
     } else {
       await window.api.fsCreateDir(rootPath, name)
       await loadProject()
