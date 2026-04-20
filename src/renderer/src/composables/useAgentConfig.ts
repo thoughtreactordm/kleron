@@ -84,7 +84,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     shell: 'powershell' as const,
     headlessFlags: 'exec --json --full-auto',
     supportsRemoteControl: false,
-    supportsResume: true
+    supportsResume: true,
+    supportsEffort: true
   })),
   // -- Cursor (via `agent` CLI) — Composer models --
   {

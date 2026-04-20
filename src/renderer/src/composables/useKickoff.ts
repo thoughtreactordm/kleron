@@ -87,7 +87,12 @@ function buildCommandParts(
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model '${agent.model}'` : ''
-  const effortFlag = effort && agent.supportsEffort ? ` --effort ${effort}` : ''
+  const effortFlag =
+    effort && agent.supportsEffort
+      ? agent.brand === 'openai'
+        ? ` -c 'model_reasoning_effort="${effort}"'`
+        : ` --effort ${effort}`
+      : ''
   // Codex uses positional `resume <id>` after exec; Claude uses `--resume <id>` flag
   const resumePart = resumeSessionId
     ? agent.brand === 'openai'

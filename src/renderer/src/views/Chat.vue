@@ -283,18 +283,24 @@ const effortLabel = computed(
   () => EFFORT_OPTIONS.find((o) => o.value === chatStore.selectedEffort)?.label ?? 'Default'
 )
 
-const effortMenuItems = computed<DropdownMenuItem[][]>(() => [
-  EFFORT_OPTIONS.map((opt) => ({
-    label: opt.label,
-    icon:
-      chatStore.selectedEffort === opt.value
-        ? 'i-lucide-check'
-        : 'i-lucide-circle',
-    onSelect: () => {
-      chatStore.selectedEffort = opt.value
-    }
-  }))
-])
+const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const brand = chatStore.selectedAgent?.brand
+  const options = brand === 'openai'
+    ? EFFORT_OPTIONS.filter((o) => o.value !== 'max')
+    : EFFORT_OPTIONS
+  return [
+    options.map((opt) => ({
+      label: opt.label,
+      icon:
+        chatStore.selectedEffort === opt.value
+          ? 'i-lucide-check'
+          : 'i-lucide-circle',
+      onSelect: () => {
+        chatStore.selectedEffort = opt.value
+      }
+    }))
+  ]
+})
 
 // ── Ollama context size slider ───────────────────────────────────────────
 
