@@ -1,0 +1,33 @@
+import { useSpecFiles } from './useSpecFiles'
+import { dockviewApi } from '@renderer/stores/layout'
+
+export function useMarkdownPanel(): {
+  openFile: (filePath: string) => Promise<void>
+  ensureVisible: () => void
+} {
+  const { openDoc } = useSpecFiles()
+
+  function ensureVisible(): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const panel = api.getPanel('markdown')
+    if (panel) {
+      panel.api.setActive()
+    } else {
+      api.addPanel({
+        id: 'markdown',
+        component: 'markdownPanel',
+        title: 'Markdown',
+        tabComponent: 'panelTab',
+        position: { direction: 'right', referencePanel: 'chat' }
+      })
+    }
+  }
+
+  async function openFile(filePath: string): Promise<void> {
+    await openDoc(filePath)
+    ensureVisible()
+  }
+
+  return { openFile, ensureVisible }
+}

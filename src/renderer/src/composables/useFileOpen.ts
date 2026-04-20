@@ -1,6 +1,6 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
-import { useSpecFiles } from '@renderer/composables/useSpecFiles'
+import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 
 export interface OpenFileOptions {
@@ -13,13 +13,13 @@ export function useFileOpen(): {
 } {
   const codeStore = useCodeStore()
   const reviewStore = useReviewStore()
-  const { openDoc } = useSpecFiles()
+  const { openFile: openMarkdown } = useMarkdownPanel()
 
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
 
     if (ext === 'md') {
-      await openDoc(filepath)
+      await openMarkdown(filepath)
       return
     }
 
