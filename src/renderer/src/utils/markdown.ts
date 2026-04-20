@@ -1,6 +1,7 @@
 import MarkdownIt from 'markdown-it'
 import highlightjs from 'markdown-it-highlightjs'
 import taskLists from 'markdown-it-task-lists'
+import { fileRefPlugin } from './markdownFileRef'
 
 /**
  * Markdown renderer for chat output.
@@ -15,6 +16,7 @@ import taskLists from 'markdown-it-task-lists'
  *  - highlight.js syntax highlighting (matches the existing github-dark theme
  *    imported in main.css)
  *  - GFM task list checkboxes
+ *  - fileRefPlugin: marks file-path patterns as interactive references
  */
 const md = new MarkdownIt({
   html: false, // do NOT trust HTML in LLM output — XSS vector
@@ -24,6 +26,7 @@ const md = new MarkdownIt({
 })
   .use(highlightjs, { inline: true, auto: true })
   .use(taskLists, { enabled: false, label: false })
+  .use(fileRefPlugin)
 
 /**
  * Some LLMs wrap their entire markdown response in a ```markdown fence

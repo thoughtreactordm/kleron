@@ -14,7 +14,8 @@
     variant="soft"
   >
     <template #content>
-      <div class="chat-markdown text-base leading-relaxed" v-html="userHtml" />
+      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+      <div class="chat-markdown text-base leading-relaxed" v-html="userHtml" @click="onMarkdownClick" />
     </template>
   </UChatMessage>
 
@@ -36,10 +37,12 @@
         <template v-if="segments.length > 0">
           <template v-for="(seg, idx) in segments" :key="idx">
             <!-- Text (markdown) -->
+            <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
             <div
               v-if="seg.kind === 'text'"
               class="chat-markdown text-base leading-relaxed"
               v-html="renderedTextHtml.get(seg.part)"
+              @click="onMarkdownClick"
             />
 
             <!-- Multiple choice -->
@@ -114,10 +117,12 @@
         </template>
 
         <!-- Fallback: plain content -->
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
         <div
           v-else-if="msg.content"
           class="chat-markdown text-base leading-relaxed"
           v-html="fallbackContentHtml"
+          @click="onMarkdownClick"
         />
 
         <!-- Streaming indicator — playful animated phrase -->
@@ -125,15 +130,38 @@
       </div>
     </template>
   </UChatMessage>
+
+  <!-- File reference preview overlay (shared across all message roles).
+       Rendered via Teleport so it escapes any overflow:hidden ancestors.
+       Uses position:fixed relative to viewport. -->
+  <Teleport to="body">
+    <div
+      v-if="activeFileRef"
+      class="file-ref-overlay"
+      :style="{
+        top: `${activeFileRef.rect.bottom + 6}px`,
+        left: `${Math.max(8, activeFileRef.rect.left)}px`,
+        maxWidth: `min(640px, calc(100vw - ${Math.max(8, activeFileRef.rect.left)}px - 16px))`
+      }"
+    >
+      <ChatFileReference
+        :file-path="activeFileRef.filePath"
+        :line="activeFileRef.line"
+        @close="closePreview"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useChatStore } from '@renderer/stores/chat'
+import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import RoundPart from './RoundPart.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
+import ChatFileReference from './ChatFileReference.vue'
 
 type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
@@ -289,6 +317,88 @@ function roundSummary(parts: RoundInnerPart[]): string {
 function onChoice(part: ChoicePart, key: string): void {
   emit('selectChoice', part, key)
 }
+
+// ── File reference interactivity ──────────────────────────────────────────────
+
+/**
+ * Active file reference state — set when the user clicks an expand toggle
+ * on a `.chat-file-ref` element rendered inside `v-html` markdown.
+ *
+ * We cannot embed Vue components inside `v-html`, so the markdown plugin emits
+ * plain `<code class="chat-file-ref" data-path="..." data-line="...">` spans.
+ * Click events on these are handled via delegation on the wrapper div, and the
+ * expand overlay is rendered as a proper Vue component below.
+ */
+interface ActiveFileRef {
+  filePath: string
+  line?: number
+  /** Bounding rect of the clicked element, used for overlay positioning */
+  rect: DOMRect
+}
+
+const activeFileRef = ref<ActiveFileRef | null>(null)
+const editorPanel = useEditorPanel()
+
+/**
+ * Handle clicks inside a `.chat-markdown` wrapper.
+ * - Clicks on `.chat-file-ref` with a toggle intent (right half of the badge
+ *   or a dedicated toggle) → toggle the preview overlay.
+ * - Clicks on `.chat-file-ref` → open the file in EditorPanel.
+ */
+function onMarkdownClick(event: MouseEvent): void {
+  const target = event.target as HTMLElement
+  const ref = target.closest('.chat-file-ref') as HTMLElement | null
+  if (!ref) return
+
+  event.preventDefault()
+  event.stopPropagation()
+
+  const filePath = ref.dataset.path
+  const lineStr = ref.dataset.line
+  if (!filePath) return
+
+  const line = lineStr ? parseInt(lineStr, 10) : undefined
+
+  // If clicking the currently-active ref's expand toggle area (right 20% of element)
+  // or if a preview is already shown for this path — toggle
+  const rect = ref.getBoundingClientRect()
+  const clickX = event.clientX - rect.left
+  const isToggle = clickX > rect.width * 0.75 // right quarter → toggle preview
+
+  if (isToggle) {
+    if (activeFileRef.value?.filePath === filePath && activeFileRef.value?.line === line) {
+      activeFileRef.value = null
+    } else {
+      activeFileRef.value = { filePath, line, rect }
+    }
+  } else {
+    // Left part → open in editor
+    editorPanel.openFile(filePath, { line })
+    // Close any open preview
+    activeFileRef.value = null
+  }
+}
+
+/** Close the active preview overlay */
+function closePreview(): void {
+  activeFileRef.value = null
+}
+
+/** Close overlay when clicking anywhere outside `.file-ref-overlay` or `.chat-file-ref` */
+function onDocumentClick(event: MouseEvent): void {
+  if (!activeFileRef.value) return
+  const target = event.target as HTMLElement
+  if (target.closest('.file-ref-overlay') || target.closest('.chat-file-ref')) return
+  activeFileRef.value = null
+}
+
+onMounted(() => {
+  document.addEventListener('click', onDocumentClick, { capture: true })
+})
+
+onUnmounted(() => {
+  document.removeEventListener('click', onDocumentClick, { capture: true })
+})
 </script>
 
 <style scoped>
@@ -669,5 +779,58 @@ function onChoice(part: ChoicePart, key: string): void {
 .chat-markdown :deep(.footnote-backref) {
   text-decoration: none;
   margin-left: 0.35em;
+}
+
+/* ─── File references ────────────────────────────────────────────────────── */
+
+/**
+ * Styles for `.chat-file-ref` elements emitted by the markdownFileRef plugin.
+ * These are plain <code> or <span> tags that receive interactive styling and
+ * a distinct visual treatment to signal "this is a clickable file path".
+ *
+ * Left ~75% of the element opens the file in the editor.
+ * Right ~25% (cursor: pointer cue) triggers the preview overlay.
+ */
+.chat-markdown :deep(.chat-file-ref) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.1em 0.5em;
+  border-radius: 4px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  background: color-mix(in oklab, var(--ui-primary) 10%, var(--ui-bg));
+  color: var(--ui-primary);
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 22%, transparent);
+  text-decoration: none;
+  transition: background 0.12s, border-color 0.12s;
+  vertical-align: middle;
+  /* Override the generic code background */
+  background-image: none;
+}
+
+.chat-markdown :deep(.chat-file-ref:hover) {
+  background: color-mix(in oklab, var(--ui-primary) 18%, var(--ui-bg));
+  border-color: color-mix(in oklab, var(--ui-primary) 40%, transparent);
+}
+
+.chat-markdown :deep(.chat-file-ref:focus-visible) {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}
+
+</style>
+
+<!-- Non-scoped: applies to Teleport'd overlay rendered outside this component's DOM subtree -->
+<style>
+.file-ref-overlay {
+  position: fixed;
+  z-index: 9999;
+  width: 600px;
+  max-width: 100%;
+  pointer-events: auto;
 }
 </style>

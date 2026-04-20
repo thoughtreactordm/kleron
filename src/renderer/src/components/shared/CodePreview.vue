@@ -14,7 +14,7 @@
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue'
 import { getSingletonHighlighter } from 'shiki'
-import type { HighlighterGeneric, BundledLanguage, BundledTheme } from 'shiki'
+import type { BundledLanguage, BundledTheme, Highlighter } from 'shiki'
 
 // ── Props ─────────────────────────────────────────────────────────────────────
 
@@ -73,11 +73,11 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
 // ── Highlighter singleton ─────────────────────────────────────────────────────
 
 // Typed loosely so we don't have to drag in the full generic signature.
-let highlighterPromise: Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> | null = null
+let highlighterPromise: Promise<Highlighter> | null = null
 
-function getHighlighter(): Promise<HighlighterGeneric<BundledLanguage, BundledTheme>> {
+function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
-    highlighterPromise = getSingletonHighlighter<BundledLanguage, BundledTheme>({
+    highlighterPromise = getSingletonHighlighter({
       themes: [THEME],
       langs: SUPPORTED_LANGUAGES
     })

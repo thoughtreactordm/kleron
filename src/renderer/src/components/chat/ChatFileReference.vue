@@ -1,0 +1,209 @@
+<template>
+  <!-- Overlay card shown when a file reference is expanded from chat -->
+  <div class="file-ref-card">
+    <!-- Header row -->
+    <div class="file-ref-header">
+      <div class="file-ref-header-left">
+        <UIcon name="i-lucide-file-code" class="size-4 shrink-0 text-primary opacity-80" />
+        <span class="file-ref-path" :title="filePath">{{ displayPath }}</span>
+        <span v-if="line" class="file-ref-line">:{{ line }}</span>
+      </div>
+      <div class="file-ref-header-actions">
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-external-link"
+          title="Open in editor"
+          @click="handleOpen"
+        />
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-x"
+          title="Close preview"
+          @click="emit('close')"
+        />
+      </div>
+    </div>
+
+    <!-- Body: loading / error / code -->
+    <div class="file-ref-body">
+      <div v-if="loading" class="file-ref-status">
+        <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin opacity-60" />
+        <span>Loading…</span>
+      </div>
+      <div v-else-if="loadError" class="file-ref-status file-ref-error">
+        <UIcon name="i-lucide-alert-triangle" class="size-3.5 opacity-80" />
+        <span>{{ loadError }}</span>
+      </div>
+      <CodePreview
+        v-else-if="fileContent"
+        :code="fileContent"
+        :language="language"
+        :start-line="previewStartLine"
+        :end-line="previewEndLine"
+        :show-line-numbers="true"
+        class="file-ref-code"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, onMounted } from 'vue'
+import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { languageFromExt } from '@renderer/utils/languageFromExt'
+import CodePreview from '@renderer/components/shared/CodePreview.vue'
+
+// ── Props & emits ─────────────────────────────────────────────────────────────
+
+const props = defineProps<{
+  /** Absolute or project-relative file path */
+  filePath: string
+  /** Optional line number to jump to / center preview on */
+  line?: number
+}>()
+
+const emit = defineEmits<{
+  (e: 'close'): void
+}>()
+
+// ── State ─────────────────────────────────────────────────────────────────────
+
+const loading = ref(false)
+const loadError = ref<string>('')
+const fileContent = ref<string>('')
+
+// ── Derived ───────────────────────────────────────────────────────────────────
+
+/** Show only the last two path segments to keep the header compact */
+const displayPath = computed(() => {
+  const parts = props.filePath.replace(/\\/g, '/').split('/')
+  return parts.length > 2 ? `…/${parts.slice(-2).join('/')}` : props.filePath
+})
+
+const language = computed(() => languageFromExt(props.filePath))
+
+/** Show ±15 lines of context around the referenced line */
+const CONTEXT_RADIUS = 15
+
+const previewStartLine = computed(() => {
+  if (!props.line) return undefined
+  return Math.max(1, props.line - CONTEXT_RADIUS)
+})
+
+const previewEndLine = computed(() => {
+  if (!props.line) return undefined
+  return props.line + CONTEXT_RADIUS
+})
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+
+const editorPanel = useEditorPanel()
+
+function handleOpen(): void {
+  editorPanel.openFile(props.filePath, { line: props.line })
+  emit('close')
+}
+
+async function loadFile(): Promise<void> {
+  loading.value = true
+  loadError.value = ''
+  try {
+    fileContent.value = await window.api.fsReadFile(props.filePath)
+  } catch (err) {
+    loadError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    loading.value = false
+  }
+}
+
+// Load immediately when mounted
+onMounted(() => {
+  loadFile()
+})
+</script>
+
+<style scoped>
+/* ── Card shell ──────────────────────────────────────────────────────────────── */
+.file-ref-card {
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow:
+    0 8px 24px rgba(0, 0, 0, 0.45),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  width: 100%;
+}
+
+/* ── Header ──────────────────────────────────────────────────────────────────── */
+.file-ref-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--ui-bg);
+  border-bottom: 1px solid var(--ui-border-muted);
+}
+
+.file-ref-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.file-ref-path {
+  font-family: 'Space Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--ui-text-highlighted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.file-ref-line {
+  font-family: 'Space Mono', monospace;
+  font-size: 0.8rem;
+  color: var(--ui-primary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.file-ref-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  flex-shrink: 0;
+}
+
+/* ── Body ────────────────────────────────────────────────────────────────────── */
+.file-ref-body {
+  max-height: 380px;
+  overflow-y: auto;
+}
+
+.file-ref-status {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.75rem 1rem;
+  font-size: 0.82rem;
+  color: var(--ui-text-muted);
+}
+
+.file-ref-error {
+  color: var(--ui-color-error-500, #f87171);
+}
+
+.file-ref-code {
+  border-radius: 0;
+  max-height: 380px;
+  overflow-y: auto;
+}
+</style>
