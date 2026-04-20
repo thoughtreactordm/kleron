@@ -2,6 +2,7 @@ import './assets/main.css'
 import './monaco-env'
 import './monaco'
 import { registerSettingsJsonSchema } from './monaco'
+import { registerPrettierFormatter } from './monaco/prettierFormatter'
 
 import { createApp } from 'vue'
 import App from './App.vue'
@@ -17,6 +18,7 @@ addCollection(lucide)
 addCollection(deviconPlain)
 addCollection(simpleIcons)
 registerSettingsJsonSchema()
+registerPrettierFormatter()
 
 const app = createApp(App)
 

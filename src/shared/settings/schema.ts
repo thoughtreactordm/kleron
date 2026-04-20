@@ -91,6 +91,8 @@ export interface SettingsSchema {
   'editor.linkedEditing': boolean
   /** Auto-format files on save (requires language formatter) */
   'editor.formatOnSave': boolean
+  /** Auto-format content when pasting into the editor */
+  'editor.formatOnPaste': boolean
   /** When to auto-save dirty files */
   'editor.autoSave': 'off' | 'afterDelay' | 'onFocusChange'
   /** Delay in ms before auto-save triggers (when afterDelay) */
@@ -252,6 +254,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.folding': true,
   'editor.linkedEditing': false,
   'editor.formatOnSave': false,
+  'editor.formatOnPaste': false,
   'editor.autoSave': 'off',
   'editor.autoSaveDelay': 1000,
   'editor.externalCommand': '',
@@ -535,6 +538,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Auto-format files on save (requires language formatter)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatOnPaste',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-format content when pasting into the editor',
     group: 'editor'
   },
   {

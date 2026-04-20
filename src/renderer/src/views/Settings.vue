@@ -231,6 +231,13 @@
                 <USwitch v-model="formatOnSave" />
               </UFormField>
 
+              <UFormField
+                label="Format on Paste"
+                description="Auto-format content when pasting into the editor."
+              >
+                <USwitch v-model="formatOnPaste" />
+              </UFormField>
+
               <UFormField label="Auto Save" description="When to automatically save dirty files.">
                 <USelect
                   v-model="autoSave"
@@ -1176,6 +1183,11 @@ const linkedEditing = computed({
 const formatOnSave = computed({
   get: () => settingsStore.get('editor.formatOnSave'),
   set: (v: boolean) => settingsStore.set('editor.formatOnSave', v)
+})
+
+const formatOnPaste = computed({
+  get: () => settingsStore.get('editor.formatOnPaste'),
+  set: (v: boolean) => settingsStore.set('editor.formatOnPaste', v)
 })
 
 const autoSave = computed({
