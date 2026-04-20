@@ -78,7 +78,7 @@ import FileTreeNode from './FileTreeNode.vue'
 import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
-const specStore = useMarkdownStore()
+const markdownStore = useMarkdownStore()
 const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
 const { readDirectory, loading, error } = useFileSystem()
@@ -91,9 +91,9 @@ const isInsightsOpen = ref(false)
 const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
-// Active file path provided so FileTreeNode can highlight the open doc or code tab
+// Active file path provided so FileTreeNode can highlight the open markdown file
 const activeFilePath: ComputedRef<string | null> = computed(
-  () => specStore.activeTab?.filepath ?? codeStore.activeTab?.filepath ?? null
+  () => codeStore.activeTab?.filepath ?? markdownStore.activeTab?.filepath ?? null
 )
 provide('activeFilePath', activeFilePath)
 

@@ -2,7 +2,7 @@ import { useMarkdownFiles } from './useMarkdownFiles'
 import { dockviewApi } from '@renderer/stores/layout'
 
 export function useMarkdownPanel(): {
-  openFile: (filePath: string) => Promise<void>
+  openMarkdown: (filePath: string) => Promise<void>
   ensureVisible: () => void
 } {
   const { openDoc } = useMarkdownFiles()
@@ -24,10 +24,10 @@ export function useMarkdownPanel(): {
     }
   }
 
-  async function openFile(filePath: string): Promise<void> {
+  async function openMarkdown(filePath: string): Promise<void> {
     await openDoc(filePath)
     ensureVisible()
   }
 
-  return { openFile, ensureVisible }
+  return { openMarkdown, ensureVisible }
 }

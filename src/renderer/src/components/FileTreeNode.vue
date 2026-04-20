@@ -128,19 +128,16 @@ import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
-import { useCodeStore } from '@renderer/stores/code'
-import { useReviewStore } from '@renderer/stores/reviewStore'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
-const codeStore = useCodeStore()
-const reviewStore = useReviewStore()
+const { openFile } = useFileOpen()
 const appStore = useAppStore()
 const gitStore = useGitStore()
 const toast = useToast()
@@ -477,7 +474,7 @@ async function commitCreate(): Promise<void> {
     if (type === 'file') {
       const newPath = await window.api.fsCreateFile(props.node.path, name)
       refreshDir.value = props.node.path
-      onFileClick({ name, path: newPath, type: 'file' }, false)
+      await openFile(newPath)
     } else {
       await window.api.fsCreateDir(props.node.path, name)
       refreshDir.value = props.node.path
@@ -514,19 +511,10 @@ async function duplicateFile(): Promise<void> {
 // Open actions (context menu)
 // -------------------------------------------------------------------------
 
-async function openInCodeEditor(): Promise<void> {
-  const content = await window.api.fsReadFile(props.node.path)
-  const language = languageFromExt(props.node.path)
-  codeStore.openFile(props.node.path, content, language)
+async function openInExternalEditor(): Promise<void> {
+  await window.api.editorOpenExternal(props.node.path)
 }
 
-function openInReview(): void {
-  const tab = reviewStore.findTabByPath(props.node.path)
-  if (!tab) return
-  reviewStore.setActive(tab.id)
-}
-
-const hasReviewDiff = computed(() => reviewStore.hasDiff(props.node.path))
 
 // -------------------------------------------------------------------------
 // Context menu items
@@ -535,15 +523,9 @@ const hasReviewDiff = computed(() => reviewStore.hasDiff(props.node.path))
 const fileContextItems = computed<ContextMenuItem[][]>(() => [
   [
     {
-      label: 'Open in Code Editor',
-      icon: 'i-lucide-code',
-      onSelect: openInCodeEditor
-    },
-    {
-      label: 'Open in Review Mode',
-      icon: 'i-lucide-git-compare',
-      disabled: !hasReviewDiff.value,
-      onSelect: openInReview
+      label: 'Open in External Editor',
+      icon: 'i-lucide-external-link',
+      onSelect: openInExternalEditor
     }
   ],
   [
