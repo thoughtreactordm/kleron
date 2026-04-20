@@ -9,7 +9,11 @@ export class OllamaService {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
   }
 
-  async generate(prompt: string, model: string, options?: { format?: 'json'; timeoutMs?: number }): Promise<string> {
+  async generate(
+    prompt: string,
+    model: string,
+    options?: { format?: 'json'; timeoutMs?: number }
+  ): Promise<string> {
     return this.callWithAutoStart(async () => {
       const url = `${this.getBaseUrl()}/api/generate`
       const body = {

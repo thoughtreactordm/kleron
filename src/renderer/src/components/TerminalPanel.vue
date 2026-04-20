@@ -1,5 +1,8 @@
 <template>
-  <section id="terminal-panel" class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm">
+  <section
+    id="terminal-panel"
+    class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm"
+  >
     <UTabs
       v-if="pane && pane.tabs.length > 0"
       :items="tabItems"
@@ -33,7 +36,8 @@
             v-else
             class="cursor-text select-none"
             @dblclick.stop="startRename(String(item.value))"
-          >{{ getTab(item.value)?.title ?? item.label }}</span>
+            >{{ getTab(item.value)?.title ?? item.label }}</span
+          >
         </template>
       </template>
 
@@ -68,12 +72,19 @@
         />
       </template>
 
-      <template v-for="tab in pane.tabs" #[tab.id] :key="tab.id">
+      <template
+        v-for="tab in pane.tabs"
+        #[tab.id]
+        :key="tab.id"
+      >
         <div
           class="absolute inset-0 w-full h-full"
           :class="{ 'opacity-60': tab.status === 'exited' }"
         >
-          <TerminalTab :tab-id="tab.id" :ref="(el) => setTabRef(tab.id, el)" />
+          <TerminalTab
+            :ref="(el) => setTabRef(tab.id, el)"
+            :tab-id="tab.id"
+          />
         </div>
       </template>
 
@@ -90,7 +101,10 @@
       </template>
     </UTabs>
 
-    <div v-else class="flex flex-col h-full">
+    <div
+      v-else
+      class="flex flex-col h-full"
+    >
       <div class="flex items-center justify-end border-b border-default px-2 py-1 shrink-0">
         <div class="flex items-center gap-1">
           <UButton
@@ -104,7 +118,10 @@
       </div>
       <div class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
-          <UIcon name="i-lucide-terminal" class="size-8 mx-auto mb-2 text-neutral-600" />
+          <UIcon
+            name="i-lucide-terminal"
+            class="size-8 mx-auto mb-2 text-neutral-600"
+          />
           <p class="text-xs">Click + to open a new terminal</p>
         </div>
       </div>

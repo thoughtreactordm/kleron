@@ -9,10 +9,7 @@ import {
 export function registerOllamaHandlers(): void {
   ipcMain.handle(
     'ollama:generate',
-    async (
-      _e,
-      { prompt, model, format }: { prompt: string; model: string; format?: 'json' }
-    ) => {
+    async (_e, { prompt, model, format }: { prompt: string; model: string; format?: 'json' }) => {
       try {
         return {
           ok: true,
@@ -91,9 +88,7 @@ export function registerOllamaHandlers(): void {
   })
 }
 
-function errorToPayload(
-  err: unknown
-): { type: string; message: string; model?: string } {
+function errorToPayload(err: unknown): { type: string; message: string; model?: string } {
   if (err instanceof OllamaModelNotFoundError) {
     return { type: 'MODEL_NOT_FOUND', message: err.message, model: err.model }
   }

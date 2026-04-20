@@ -4,7 +4,10 @@
     :data-terminal-tab="tabId"
     :style="{ padding: termPadding + 'px' }"
   >
-    <div ref="containerRef" class="h-full w-full min-h-0" />
+    <div
+      ref="containerRef"
+      class="h-full w-full min-h-0"
+    />
   </div>
 </template>
 

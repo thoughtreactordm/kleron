@@ -15,7 +15,10 @@ affects: [insights-mode, file-explorer]
 # Tech tracking
 tech-stack:
   added: []
-  patterns: [Use savedViews.some() membership check rather than name sentinel for distinguishing saved vs unsaved views]
+  patterns:
+    [
+      Use savedViews.some() membership check rather than name sentinel for distinguishing saved vs unsaved views
+    ]
 
 key-files:
   created: []
@@ -23,11 +26,11 @@ key-files:
     - src/renderer/src/components/InsightsPopover.vue
 
 key-decisions:
-  - "Replace __unsaved prefix sentinel with savedViews.some(v => v.name === activeView.name) for isSaved computed — more reliable regardless of what Ollama returns"
+  - 'Replace __unsaved prefix sentinel with savedViews.some(v => v.name === activeView.name) for isSaved computed — more reliable regardless of what Ollama returns'
   - "Remove emit('update:modelValue', false) from runQuery so popover stays open after a query, allowing the user to reach the save-as UI"
 
 patterns-established:
-  - "isSaved computed pattern: derive saved state from store membership check, not from name format sentinel"
+  - 'isSaved computed pattern: derive saved state from store membership check, not from name format sentinel'
 
 requirements-completed: [INSG-01, INSG-02]
 
@@ -38,7 +41,7 @@ completed: 2026-03-19
 
 # Phase 01 Plan 09: Insights Save UI Fix Summary
 
-**Removed popover auto-close from runQuery and replaced __unsaved sentinel with savedViews.some() membership check so save-as UI is reliably reachable after any Ollama query.**
+**Removed popover auto-close from runQuery and replaced \_\_unsaved sentinel with savedViews.some() membership check so save-as UI is reliably reachable after any Ollama query.**
 
 ## Performance
 
@@ -89,5 +92,6 @@ None - no external service configuration required.
 - Phase 2.9 gap closures are done; project is ready to advance to Phase 2 (Stream Parser & Worktree Foundation)
 
 ---
-*Phase: 01-complete-phase-29*
-*Completed: 2026-03-19*
+
+_Phase: 01-complete-phase-29_
+_Completed: 2026-03-19_

@@ -101,9 +101,7 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
     window.webContents.send('builder:preview:event', { type, payload })
   }
 
-  manager.on('session:changed', (session: PreviewSession) =>
-    push('changed', session)
-  )
+  manager.on('session:changed', (session: PreviewSession) => push('changed', session))
   manager.on('session:url-detected', (data: { session: PreviewSession; url: string }) =>
     push('url-detected', data)
   )

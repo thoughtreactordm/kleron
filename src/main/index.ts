@@ -764,7 +764,6 @@ app.on('before-quit', () => {
     .stopAll()
     .catch(() => {})
 
-
   fsWatcher?.close()
   fsWatcher = null
   teardownGitWatchers()

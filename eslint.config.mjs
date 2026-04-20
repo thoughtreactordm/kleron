@@ -34,6 +34,12 @@ export default defineConfig(
             lang: 'ts'
           }
         }
+      ],
+      'vue/block-order': [
+        'error',
+        {
+          order: ['template', 'script', 'style']
+        }
       ]
     }
   },

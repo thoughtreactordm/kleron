@@ -68,8 +68,7 @@ export function spikeSourceMapPlugin(opts: SpikeOptions): Plugin {
       // as plain elements, so the AST root contains <template>, <script>, <style>
       // as siblings.
       const templateNode = ast.children.find(
-        (c): c is ElementNode =>
-          c.type === NodeTypes.ELEMENT && c.tag === 'template'
+        (c): c is ElementNode => c.type === NodeTypes.ELEMENT && c.tag === 'template'
       )
       if (!templateNode) return null
 
@@ -130,13 +129,12 @@ export function spikeSourceMapPlugin(opts: SpikeOptions): Plugin {
       edits.sort((a, b) => b.offset - a.offset)
       let result = code
       for (const edit of edits) {
-        result =
-          result.slice(0, edit.offset) + edit.insert + result.slice(edit.offset)
+        result = result.slice(0, edit.offset) + edit.insert + result.slice(edit.offset)
       }
 
       totalFiles++
       totalElements += edits.length
-      // eslint-disable-next-line no-console
+
       console.log(
         `[spike-source-map] ${relativePath}: tagged ${edits.length} elements (running total: ${totalFiles} files, ${totalElements} elements)`
       )

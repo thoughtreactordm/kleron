@@ -10,15 +10,15 @@
 
 ## Changed files
 
-| File | Change |
-|---|---|
-| `src/renderer/src/composables/useEditorSettings.ts` | New composable — module-level shared refs for `fontFamily`, `fontSize`, `theme`; loads from and persists to `settings.editor` store key; debounces font-family writes |
-| `src/renderer/src/monaco.ts` | `applyMonacoTheme(id)` — lazy-loads + defines community themes before calling `setTheme`; exports `MONACO_THEMES` list (built-ins first, then community themes alpha-sorted) |
-| `src/renderer/src/stores/code.ts` | `registerEditor` / `unregisterEditor` — maintain a `Map` of live editor instances outside Pinia state; `applyFontOptions` — pushes font updates to all open editors |
-| `src/renderer/src/components/code/CodeTab.vue` | Bind `:theme` and font options from `useEditorSettings`; call `registerEditor` on mount, `unregisterEditor` on unmount |
-| `src/renderer/src/views/Settings.vue` | Editor section with `UInput` for font family/size and `USelect` for color theme |
-| `src/renderer/src/App.vue` | Load editor settings and watch `theme` to call `applyMonacoTheme` globally |
-| `package.json` / `package-lock.json` | Add `monaco-themes` dependency |
+| File                                                | Change                                                                                                                                                                       |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/renderer/src/composables/useEditorSettings.ts` | New composable — module-level shared refs for `fontFamily`, `fontSize`, `theme`; loads from and persists to `settings.editor` store key; debounces font-family writes        |
+| `src/renderer/src/monaco.ts`                        | `applyMonacoTheme(id)` — lazy-loads + defines community themes before calling `setTheme`; exports `MONACO_THEMES` list (built-ins first, then community themes alpha-sorted) |
+| `src/renderer/src/stores/code.ts`                   | `registerEditor` / `unregisterEditor` — maintain a `Map` of live editor instances outside Pinia state; `applyFontOptions` — pushes font updates to all open editors          |
+| `src/renderer/src/components/code/CodeTab.vue`      | Bind `:theme` and font options from `useEditorSettings`; call `registerEditor` on mount, `unregisterEditor` on unmount                                                       |
+| `src/renderer/src/views/Settings.vue`               | Editor section with `UInput` for font family/size and `USelect` for color theme                                                                                              |
+| `src/renderer/src/App.vue`                          | Load editor settings and watch `theme` to call `applyMonacoTheme` globally                                                                                                   |
+| `package.json` / `package-lock.json`                | Add `monaco-themes` dependency                                                                                                                                               |
 
 ## Test plan
 

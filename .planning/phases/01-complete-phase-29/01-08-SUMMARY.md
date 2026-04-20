@@ -1,6 +1,6 @@
 ---
 phase: 01-complete-phase-29
-plan: "08"
+plan: '08'
 subsystem: terminal
 tags: [bug-fix, terminal-tabs, pty, carriage-return, ui]
 dependency_graph:
@@ -18,8 +18,8 @@ decisions:
   - "Collapse \\r overwrites by splitting each line on \\r and taking the last segment — simulates PTY cursor-rewind without regex look-ahead"
   - "Set label: '' on regular tabItems so UTabs renders no built-in label span; #leading slot owns title rendering exclusively"
 metrics:
-  duration: "90s"
-  completed_date: "2026-03-19"
+  duration: '90s'
+  completed_date: '2026-03-19'
   tasks_completed: 2
   tasks_total: 2
   files_modified: 2
@@ -33,10 +33,10 @@ metrics:
 
 ## Tasks Completed
 
-| Task | Description | Commit |
-|------|-------------|--------|
-| 1 | Collapse bare \\r overwrites in parseTabTitle | 82b21e5 |
-| 2 | Remove duplicate label from tabItems in TerminalPanel.vue | 8263d15 |
+| Task | Description                                               | Commit  |
+| ---- | --------------------------------------------------------- | ------- |
+| 1    | Collapse bare \\r overwrites in parseTabTitle             | 82b21e5 |
+| 2    | Remove duplicate label from tabItems in TerminalPanel.vue | 8263d15 |
 
 ---
 

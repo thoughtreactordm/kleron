@@ -1,6 +1,6 @@
 ---
-phase: "01"
-plan: "04"
+phase: '01'
+plan: '04'
 subsystem: terminal
 tags: [terminal, tab-naming, ollama, heuristic, rename]
 requires: [terminal-pane-store]
@@ -21,8 +21,8 @@ key-decisions:
   - UTabs #leading slot used for inline rename input (no per-item label slot available)
   - Ollama timer resets on each appendOutput call while on default title
 requirements-completed: [TERM-04]
-duration: "7 min"
-completed: "2026-03-19T20:48:00Z"
+duration: '7 min'
+completed: '2026-03-19T20:48:00Z'
 ---
 
 # Phase 01 Plan 04: Terminal Tab Naming Summary

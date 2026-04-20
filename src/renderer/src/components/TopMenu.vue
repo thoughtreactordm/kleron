@@ -1,10 +1,16 @@
 <template>
-  <UHeader :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }" toggle-side="left">
+  <UHeader
+    :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }"
+    toggle-side="left"
+  >
     <template #left>
       <div class="flex items-center gap-2">
         <span class="font-mono text-lg font-medium">aUB</span>
         <div class="flex items-center">
-          <template v-for="menu in menuBar" :key="menu.label">
+          <template
+            v-for="menu in menuBar"
+            :key="menu.label"
+          >
             <UDropdownMenu
               v-if="menu.items"
               :items="menu.items"
@@ -34,7 +40,10 @@
       </div>
     </template>
 
-    <template v-if="hasProject" #default>
+    <template
+      v-if="hasProject"
+      #default
+    >
       <UDropdownMenu
         :items="presetItems"
         size="sm"
@@ -44,7 +53,9 @@
       >
         <UButton
           :label="layoutStore.activePreset"
-          :icon="presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'"
+          :icon="
+            presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'
+          "
           variant="soft"
           color="neutral"
           size="sm"
@@ -76,7 +87,10 @@
           title="Toggle terminal (Ctrl+`)"
           @click="toggleDockviewPanel('terminal')"
         >
-          <template v-if="terminalStore.runningAgentCount > 0" #trailing>
+          <template
+            v-if="terminalStore.runningAgentCount > 0"
+            #trailing
+          >
             <UBadge
               :label="String(terminalStore.runningAgentCount)"
               color="primary"
@@ -88,7 +102,10 @@
       </section>
     </template>
 
-    <template v-if="hasProject" #body>
+    <template
+      v-if="hasProject"
+      #body
+    >
       <div class="flex flex-col gap-1 p-2">
         <UButton
           v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]"
@@ -122,16 +139,31 @@
             <p class="text-sm font-medium">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
           </div>
-          <UBadge :label="pkg.license" color="neutral" variant="soft" size="sm" class="shrink-0" />
+          <UBadge
+            :label="pkg.license"
+            color="neutral"
+            variant="soft"
+            size="sm"
+            class="shrink-0"
+          />
         </li>
       </ul>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showOpenSource = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showOpenSource = false"
+      />
     </template>
   </UModal>
 
-  <UModal v-model:open="showSavePresetModal" title="Save Layout Preset" :ui="{ footer: 'justify-end' }">
+  <UModal
+    v-model:open="showSavePresetModal"
+    title="Save Layout Preset"
+    :ui="{ footer: 'justify-end' }"
+  >
     <template #body>
       <UFormField label="Preset name">
         <UInput
@@ -144,22 +176,46 @@
       </UFormField>
     </template>
     <template #footer>
-      <UButton label="Cancel" color="neutral" variant="ghost" @click="showSavePresetModal = false" />
-      <UButton label="Save" color="primary" :disabled="!savePresetName.trim()" @click="confirmSavePreset" />
+      <UButton
+        label="Cancel"
+        color="neutral"
+        variant="ghost"
+        @click="showSavePresetModal = false"
+      />
+      <UButton
+        label="Save"
+        color="primary"
+        :disabled="!savePresetName.trim()"
+        @click="confirmSavePreset"
+      />
     </template>
   </UModal>
 
-  <UModal v-model:open="showAbout" title="About allUrBase" :ui="{ footer: 'justify-center' }">
+  <UModal
+    v-model:open="showAbout"
+    title="About allUrBase"
+    :ui="{ footer: 'justify-center' }"
+  >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
         <span class="font-mono text-3xl font-bold">aUB</span>
         <p class="text-sm text-muted">allUrBase</p>
-        <UBadge :label="`v${appVersion}`" color="primary" variant="soft" size="md" />
+        <UBadge
+          :label="`v${appVersion}`"
+          color="primary"
+          variant="soft"
+          size="md"
+        />
         <p class="text-xs text-muted mt-2">Built with love by Michael DeLally</p>
       </div>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showAbout = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showAbout = false"
+      />
     </template>
   </UModal>
 </template>

@@ -12,7 +12,8 @@ provides:
   - Safe electron-store keys for project paths (no dot/slash corruption)
   - Eager debounced (3s) timeline persistence triggered on every addEvent
   - flushPersist() for best-effort graceful shutdown flush via beforeunload
-affects: [phase-03-agent-registry-orchestration, any code reading/writing timeline keys in electron-store]
+affects:
+  [phase-03-agent-registry-orchestration, any code reading/writing timeline keys in electron-store]
 
 # Tech tracking
 tech-stack:
@@ -29,13 +30,13 @@ key-files:
     - src/renderer/src/App.vue
 
 key-decisions:
-  - "Use path-sanitization helper (timelineKey) instead of disabling accessPropertiesByDotNotation globally to avoid breaking other store usages"
-  - "Eager persistAll on addEvent (3s debounce) instead of only persisting on terminal exit — decouples persistence from process lifecycle"
+  - 'Use path-sanitization helper (timelineKey) instead of disabling accessPropertiesByDotNotation globally to avoid breaking other store usages'
+  - 'Eager persistAll on addEvent (3s debounce) instead of only persisting on terminal exit — decouples persistence from process lifecycle'
   - "flushPersist is fire-and-forget in beforeunload handler — can't await but debounce window makes data loss rare"
-  - "persistCurrentRun deprecated but retained for backward compatibility — persistAll supersedes it"
+  - 'persistCurrentRun deprecated but retained for backward compatibility — persistAll supersedes it'
 
 patterns-established:
-  - "timelineKey(path): string — canonical safe-key conversion for any project-path-scoped electron-store writes"
+  - 'timelineKey(path): string — canonical safe-key conversion for any project-path-scoped electron-store writes'
 
 requirements-completed: [TMLN-03, TMLN-04]
 
@@ -99,5 +100,6 @@ None — no external service configuration required.
 - Phase 3 (Agent Registry & Orchestration) can rely on timeline history persisting reliably across sessions
 
 ---
-*Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b*
-*Completed: 2026-03-21*
+
+_Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b_
+_Completed: 2026-03-21_

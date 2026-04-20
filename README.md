@@ -54,15 +54,15 @@ resources/    app assets such as icons
 
 ## Panel Inventory
 
-| Panel | Default slot | Description |
-|---|---|---|
-| ChatPanel | Center (always visible) | Primary agent chat interface |
-| FileExplorerPanel | Left | Project file tree |
-| EditorPanel | Right | Shiki preview + Monaco editing + diff mode |
-| TerminalPanel | Bottom | PTY-backed terminal |
-| TimelinePanel | Right | Agent timeline and observability |
-| GitPanel | Right | Git state and worktree actions |
-| MarkdownPanel | Right | Rendered markdown viewer |
+| Panel             | Default slot            | Description                                |
+| ----------------- | ----------------------- | ------------------------------------------ |
+| ChatPanel         | Center (always visible) | Primary agent chat interface               |
+| FileExplorerPanel | Left                    | Project file tree                          |
+| EditorPanel       | Right                   | Shiki preview + Monaco editing + diff mode |
+| TerminalPanel     | Bottom                  | PTY-backed terminal                        |
+| TimelinePanel     | Right                   | Agent timeline and observability           |
+| GitPanel          | Right                   | Git state and worktree actions             |
+| MarkdownPanel     | Right                   | Rendered markdown viewer                   |
 
 ## Getting Started
 

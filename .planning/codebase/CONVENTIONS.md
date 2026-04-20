@@ -22,6 +22,7 @@
 ## Patterns
 
 ### Pinia Stores (Options API style)
+
 ```ts
 export const useAppStore = defineStore('app', {
   state: () => ({ ... }),
@@ -32,6 +33,7 @@ export const useAppStore = defineStore('app', {
 ```
 
 ### Vue 3 Composables
+
 ```ts
 export function useMyComposable(): { ... } {
   const data = ref(...)
@@ -41,12 +43,15 @@ export function useMyComposable(): { ... } {
 ```
 
 ### IPC Bridge Pattern
+
 Renderer calls `window.api.{method}()` (typed via `src/preload/index.d.ts`), never imports from main directly.
 
 ### `<script setup lang="ts">` in Vue SFCs
+
 All components use `<script setup lang="ts">`. Props/emits defined with `defineProps<{...}>()` / `defineEmits<{...}>()`.
 
 ### Shared Types
+
 Cross-process types (settings schema, command definitions, shortcuts, menu schema) live in `src/shared/` and are imported via `@shared/` alias.
 
 ## Error Handling

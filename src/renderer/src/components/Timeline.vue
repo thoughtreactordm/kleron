@@ -61,7 +61,10 @@
     </div>
 
     <!-- Event list -->
-    <UScrollArea orientation="vertical" class="flex-1 min-h-0">
+    <UScrollArea
+      orientation="vertical"
+      class="flex-1 min-h-0"
+    >
       <div class="p-2 space-y-1">
         <template v-if="timelineStore.filteredEvents.length > 0">
           <div
@@ -151,7 +154,10 @@
 
                 <!-- Action buttons: icon-only with tooltips -->
                 <div class="flex items-center gap-1 mt-1">
-                  <UTooltip v-if="event.type === 'review:ready'" text="Open Review">
+                  <UTooltip
+                    v-if="event.type === 'review:ready'"
+                    text="Open Review"
+                  >
                     <UButton
                       size="xs"
                       variant="ghost"

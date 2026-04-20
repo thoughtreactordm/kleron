@@ -1,6 +1,6 @@
 ---
 status: diagnosed
-trigger: "clicking Review Changes on a done worktree shows no changes to review toast instead of loading diffs"
+trigger: 'clicking Review Changes on a done worktree shows no changes to review toast instead of loading diffs'
 created: 2026-03-20T00:00:00Z
 updated: 2026-03-20T00:00:00Z
 ---
@@ -59,20 +59,20 @@ started: since worktree diff review was wired in plan 02-05
 ## Resolution
 
 root_cause: |
-  getWorktreeDiff in WorktreeService.ts (line 179-182) uses `git diff --name-only currentBranch...branchName` which compares committed branch tips. The agent runs in the worktree directory and modifies files, but those changes remain as uncommitted working-tree modifications — they are NOT committed to the worktree branch. Since the worktree branch tip equals the fork point (both point to the same commit where the worktree was created), the three-dot diff returns zero files.
+getWorktreeDiff in WorktreeService.ts (line 179-182) uses `git diff --name-only currentBranch...branchName` which compares committed branch tips. The agent runs in the worktree directory and modifies files, but those changes remain as uncommitted working-tree modifications — they are NOT committed to the worktree branch. Since the worktree branch tip equals the fork point (both point to the same commit where the worktree was created), the three-dot diff returns zero files.
 
-  Secondary issue: handleWorktreeReview (Timeline.vue line 343) fetches original content from 'HEAD' instead of the merge base, which would show wrong original content if the main branch has advanced since the worktree was created.
+Secondary issue: handleWorktreeReview (Timeline.vue line 343) fetches original content from 'HEAD' instead of the merge base, which would show wrong original content if the main branch has advanced since the worktree was created.
 
 fix: |
-  Primary fix (WorktreeService.ts getWorktreeDiff): Instead of (or in addition to) comparing branch tips, detect uncommitted changes in the worktree working directory. Options:
+Primary fix (WorktreeService.ts getWorktreeDiff): Instead of (or in addition to) comparing branch tips, detect uncommitted changes in the worktree working directory. Options:
 
-  Option A: Run `git diff --name-only HEAD` from within the worktree directory (using a separate SimpleGit instance pointed at the worktree path) to capture uncommitted changes. Combine with the branch-tip diff for committed changes.
+Option A: Run `git diff --name-only HEAD` from within the worktree directory (using a separate SimpleGit instance pointed at the worktree path) to capture uncommitted changes. Combine with the branch-tip diff for committed changes.
 
-  Option B: Before running the branch-tip diff, auto-commit all working-tree changes in the worktree directory (a "snapshot commit") so that the three-dot diff captures them. This is the cleanest approach since it also makes gitGetFileAtRef work correctly for the modified content.
+Option B: Before running the branch-tip diff, auto-commit all working-tree changes in the worktree directory (a "snapshot commit") so that the three-dot diff captures them. This is the cleanest approach since it also makes gitGetFileAtRef work correctly for the modified content.
 
-  Option C: Use `git diff --name-only HEAD` in the worktree directory to get changed file list, then use `git diff HEAD -- <file>` to get patches. Skip the three-dot range entirely for the uncommitted case.
+Option C: Use `git diff --name-only HEAD` in the worktree directory to get changed file list, then use `git diff HEAD -- <file>` to get patches. Skip the three-dot range entirely for the uncommitted case.
 
-  Secondary fix (Timeline.vue handleWorktreeReview line 343): Change `gitGetFileAtRef('HEAD', filepath)` to use the merge base commit (e.g., `git merge-base currentBranch worktreeBranch`) as the ref for original content.
+Secondary fix (Timeline.vue handleWorktreeReview line 343): Change `gitGetFileAtRef('HEAD', filepath)` to use the merge base commit (e.g., `git merge-base currentBranch worktreeBranch`) as the ref for original content.
 
 verification:
 files_changed: []

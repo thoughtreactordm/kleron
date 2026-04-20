@@ -119,7 +119,10 @@ export function registerGitHandlers(): void {
         if (line.length < 3) continue
         const x = line[0]
         const y = line[1]
-        const filepath = line.slice(3).replace(/^"(.*)"$/, '$1').trim()
+        const filepath = line
+          .slice(3)
+          .replace(/^"(.*)"$/, '$1')
+          .trim()
         if (!filepath) continue
         let status: string
         if (x === '?' && y === '?') {
@@ -190,9 +193,7 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:fileStatus', async () => {
     const status = await getGit().status()
-    const staged = status.files
-      .filter((f) => f.index !== ' ' && f.index !== '?')
-      .map((f) => f.path)
+    const staged = status.files.filter((f) => f.index !== ' ' && f.index !== '?').map((f) => f.path)
     const unstaged = status.files
       .filter((f) => f.working_dir !== ' ' && f.working_dir !== '?')
       .map((f) => f.path)

@@ -63,6 +63,7 @@ Orchestration protocol, agent registry, MCP server, and SDK orchestrator are all
 </decisions>
 
 <canonical_refs>
+
 ## Canonical References
 
 **Downstream agents MUST read these before planning or implementing.**
@@ -94,6 +95,7 @@ Orchestration protocol, agent registry, MCP server, and SDK orchestrator are all
 </canonical_refs>
 
 <code_context>
+
 ## Existing Code Insights
 
 ### Reusable Assets
@@ -139,5 +141,5 @@ None — discussion stayed within Phase 2 scope. Agent registry (Phase 3), fine-
 
 ---
 
-*Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b*
-*Context gathered: 2026-03-19*
+_Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b_
+_Context gathered: 2026-03-19_

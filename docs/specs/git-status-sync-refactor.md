@@ -100,30 +100,30 @@ Once the unified store exists and `App.vue` subscribes to `git:changed`:
 
 ## Files to Change
 
-| File | Change |
-|---|---|
-| `src/main/index.ts` | Add `.git/HEAD` + `.git/index` watchers; emit `git:changed`; remove git refresh from `fs:changed` handler |
-| `src/preload/index.ts` | Expose `onGitChanged` via contextBridge |
-| `src/renderer/src/stores/git.ts` | New unified store (replaces `gitStatus.ts` + `useGitStatus.ts`) |
-| `src/renderer/src/composables/useGitStatus.ts` | Delete |
-| `src/renderer/src/stores/gitStatus.ts` | Delete |
-| `src/renderer/src/App.vue` | Subscribe to `onGitChanged` → `gitStore.refresh()` |
-| `src/renderer/src/components/layout/BottomBar.vue` | Read from unified store; remove manual refresh calls |
-| `src/renderer/src/components/FileExplorer.vue` | Remove git refresh from `onFsChanged`; read from unified store |
-| `src/renderer/src/views/VersionControl.vue` | Remove per-operation refresh calls; read from unified store |
+| File                                               | Change                                                                                                    |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `src/main/index.ts`                                | Add `.git/HEAD` + `.git/index` watchers; emit `git:changed`; remove git refresh from `fs:changed` handler |
+| `src/preload/index.ts`                             | Expose `onGitChanged` via contextBridge                                                                   |
+| `src/renderer/src/stores/git.ts`                   | New unified store (replaces `gitStatus.ts` + `useGitStatus.ts`)                                           |
+| `src/renderer/src/composables/useGitStatus.ts`     | Delete                                                                                                    |
+| `src/renderer/src/stores/gitStatus.ts`             | Delete                                                                                                    |
+| `src/renderer/src/App.vue`                         | Subscribe to `onGitChanged` → `gitStore.refresh()`                                                        |
+| `src/renderer/src/components/layout/BottomBar.vue` | Read from unified store; remove manual refresh calls                                                      |
+| `src/renderer/src/components/FileExplorer.vue`     | Remove git refresh from `onFsChanged`; read from unified store                                            |
+| `src/renderer/src/views/VersionControl.vue`        | Remove per-operation refresh calls; read from unified store                                               |
 
 ---
 
 ## What This Fixes
 
-| Scenario | Before | After |
-|---|---|---|
-| User edits a file | BottomBar stays clean | BottomBar goes dirty within ~150ms |
-| User runs `git add .` in terminal | No refresh | `.git/index` watcher fires → refresh |
-| Agent runs `git commit` | No refresh | `.git/HEAD` + `.git/index` fire → refresh |
-| User checks out branch | Refreshes (manual call only) | `.git/HEAD` watcher fires → refresh |
-| User pulls from remote | No refresh | `.git/HEAD` watcher fires → refresh |
-| Project switch | Concurrent IPC race | Single store, single refresh on project change |
+| Scenario                          | Before                       | After                                          |
+| --------------------------------- | ---------------------------- | ---------------------------------------------- |
+| User edits a file                 | BottomBar stays clean        | BottomBar goes dirty within ~150ms             |
+| User runs `git add .` in terminal | No refresh                   | `.git/index` watcher fires → refresh           |
+| Agent runs `git commit`           | No refresh                   | `.git/HEAD` + `.git/index` fire → refresh      |
+| User checks out branch            | Refreshes (manual call only) | `.git/HEAD` watcher fires → refresh            |
+| User pulls from remote            | No refresh                   | `.git/HEAD` watcher fires → refresh            |
+| Project switch                    | Concurrent IPC race          | Single store, single refresh on project change |
 
 ---
 

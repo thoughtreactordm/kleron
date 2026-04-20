@@ -18,11 +18,11 @@ A standalone, Dockerized Node.js/TypeScript HTTP service that executes queued de
 
 Decouple execution from visualization by splitting into two pieces:
 
-| Concern | Component | Where it runs |
-|---|---|---|
+| Concern                                                                                  | Component        | Where it runs               |
+| ---------------------------------------------------------------------------------------- | ---------------- | --------------------------- |
 | **Execution** (spawn agents, manage worktrees, push branches, create PRs, update Notion) | Queue Runner API | Docker container on homelab |
-| **Control & Visualization** (schedule management, live logs, run history, queue preview) | AllUrBase UI | Electron desktop app |
-| **Shared contracts** (stream event types, run/card types, parser logic) | Shared package | Consumed by both |
+| **Control & Visualization** (schedule management, live logs, run history, queue preview) | AllUrBase UI     | Electron desktop app        |
+| **Shared contracts** (stream event types, run/card types, parser logic)                  | Shared package   | Consumed by both            |
 
 The Queue Runner API is a lightweight Node.js service with REST + WebSocket endpoints. AllUrBase connects to it as a client, sending commands and receiving live updates. The API can also run fully standalone (triggered by its own scheduler or external cron) with no UI dependency.
 
@@ -65,6 +65,7 @@ allurbase/
 ```
 
 **Why this layout:**
+
 - **Zero migration cost** — the app stays at root, electron-vite config and all existing paths are untouched
 - **Shared types are atomic** — changing a WebSocket event schema in `@allurbase/shared` updates both the runner and the app in the same commit
 - **Independent builds** — electron-vite builds the app, `tsup` (or `tsc`) builds the runner, each has its own `tsconfig.json` extending a shared base
@@ -77,9 +78,7 @@ allurbase/
 {
   "name": "allurbase",
   "private": true,
-  "workspaces": [
-    "packages/*"
-  ],
+  "workspaces": ["packages/*"]
   // ... existing app dependencies and scripts remain here
 }
 ```
@@ -154,19 +153,19 @@ All runner code lives in `packages/runner/`. Shared types and the extracted stre
 
 ### Technology Stack
 
-| Layer | Choice | Rationale |
-|---|---|---|
-| Runtime | Node.js 22+ (LTS) | Matches AllUrBase's stack, TypeScript throughout |
-| HTTP framework | Fastify | Lightweight, schema validation built-in, WebSocket plugin |
-| WebSocket | `@fastify/websocket` | Native integration, per-route upgrade |
-| Notion SDK | `@notionhq/client` | Direct API access, no MCP dependency |
-| Git | `simple-git` | Same library as AllUrBase's gitService |
-| GitHub CLI | `gh` (shelled out) | PR creation, already battle-tested in AllUrBase workflows |
-| Scheduling | `node-cron` | In-process, no OS cron dependency, dynamic reconfiguration |
-| Persistence | SQLite via `better-sqlite3` | Single-file, survives container restarts, zero config |
-| Notifications | Outbound HTTP (Discord webhooks, ntfy, generic webhook) | Pluggable, no external dependencies |
-| Agent CLI | `claude` (Claude Code CLI) | Spawned via `child_process.spawn`, stream-json output |
-| Build | `tsup` | Fast, zero-config TS bundler — produces single `dist/index.js` for Docker |
+| Layer          | Choice                                                  | Rationale                                                                 |
+| -------------- | ------------------------------------------------------- | ------------------------------------------------------------------------- |
+| Runtime        | Node.js 22+ (LTS)                                       | Matches AllUrBase's stack, TypeScript throughout                          |
+| HTTP framework | Fastify                                                 | Lightweight, schema validation built-in, WebSocket plugin                 |
+| WebSocket      | `@fastify/websocket`                                    | Native integration, per-route upgrade                                     |
+| Notion SDK     | `@notionhq/client`                                      | Direct API access, no MCP dependency                                      |
+| Git            | `simple-git`                                            | Same library as AllUrBase's gitService                                    |
+| GitHub CLI     | `gh` (shelled out)                                      | PR creation, already battle-tested in AllUrBase workflows                 |
+| Scheduling     | `node-cron`                                             | In-process, no OS cron dependency, dynamic reconfiguration                |
+| Persistence    | SQLite via `better-sqlite3`                             | Single-file, survives container restarts, zero config                     |
+| Notifications  | Outbound HTTP (Discord webhooks, ntfy, generic webhook) | Pluggable, no external dependencies                                       |
+| Agent CLI      | `claude` (Claude Code CLI)                              | Spawned via `child_process.spawn`, stream-json output                     |
+| Build          | `tsup`                                                  | Fast, zero-config TS bundler — produces single `dist/index.js` for Docker |
 
 ### Configuration
 
@@ -176,41 +175,41 @@ Configuration is loaded from a volume-mounted `config.json` with env var overrid
 interface RunnerConfig {
   // Notion
   notion: {
-    integrationToken: string       // env: NOTION_TOKEN
-    databaseId: string             // which Kanban to poll
-    queueStatus: string            // default: "Queued for Auto"
-    inProgressStatus: string       // default: "In Progress"
-    reviewStatus: string           // default: "In Review"
-    failedReturnStatus: string     // default: "Not Started"
+    integrationToken: string // env: NOTION_TOKEN
+    databaseId: string // which Kanban to poll
+    queueStatus: string // default: "Queued for Auto"
+    inProgressStatus: string // default: "In Progress"
+    reviewStatus: string // default: "In Review"
+    failedReturnStatus: string // default: "Not Started"
   }
 
   // Execution
   execution: {
-    maxCardsPerRun: number         // default: 5, safety limit
-    failureMode: 'stop' | 'skip'  // stop on first failure or continue
-    inactivityTimeoutMs: number    // default: 300_000 (5 min), kill stalled agents
-    agentCommand: string           // default: 'claude'
-    agentFlags: string             // default: '-p --verbose --output-format stream-json'
-    promptTemplate: string         // Mustache-style template with {{card_title}}, {{card_url}}, etc.
-    allowedTools: string[]         // Claude --allowedTools whitelist (optional)
-    branchPrefix: string           // default: 'claude/'
-    shell: string                  // default: 'bash'
+    maxCardsPerRun: number // default: 5, safety limit
+    failureMode: 'stop' | 'skip' // stop on first failure or continue
+    inactivityTimeoutMs: number // default: 300_000 (5 min), kill stalled agents
+    agentCommand: string // default: 'claude'
+    agentFlags: string // default: '-p --verbose --output-format stream-json'
+    promptTemplate: string // Mustache-style template with {{card_title}}, {{card_url}}, etc.
+    allowedTools: string[] // Claude --allowedTools whitelist (optional)
+    branchPrefix: string // default: 'claude/'
+    shell: string // default: 'bash'
   }
 
   // Projects (multi-project support from V1)
   projects: Array<{
-    id: string                     // unique identifier
-    name: string                   // human label
-    path: string                   // absolute path to repo root (mounted in container)
-    defaultBranch: string          // default: 'main'
-    notionDatabaseId?: string      // override per-project (optional)
+    id: string // unique identifier
+    name: string // human label
+    path: string // absolute path to repo root (mounted in container)
+    defaultBranch: string // default: 'main'
+    notionDatabaseId?: string // override per-project (optional)
   }>
 
   // Scheduling
   schedule: {
-    enabled: boolean               // default: false
-    cron: string                   // default: '0 2 * * *' (2 AM daily)
-    timezone: string               // default: 'America/New_York'
+    enabled: boolean // default: false
+    cron: string // default: '0 2 * * *' (2 AM daily)
+    timezone: string // default: 'America/New_York'
   }
 
   // Notifications
@@ -218,16 +217,16 @@ interface RunnerConfig {
     enabled: boolean
     channels: Array<{
       type: 'discord' | 'ntfy' | 'webhook'
-      url: string                  // webhook URL or ntfy topic URL
+      url: string // webhook URL or ntfy topic URL
       events: ('run:complete' | 'run:failed' | 'card:complete' | 'card:failed')[]
     }>
   }
 
   // API Security
   api: {
-    port: number                   // default: 7600
-    host: string                   // default: '0.0.0.0'
-    bearerToken: string            // env: RUNNER_API_TOKEN
+    port: number // default: 7600
+    host: string // default: '0.0.0.0'
+    bearerToken: string // env: RUNNER_API_TOKEN
   }
 }
 ```
@@ -246,6 +245,7 @@ State machine:
 ```
 
 **Responsibilities:**
+
 - Fetch queued cards from Notion (filtered by `queueStatus`, limited by `maxCardsPerRun`)
 - Iterate cards, delegating each to `CardExecutor`
 - Track per-card results (success/failure/skipped)
@@ -329,6 +329,7 @@ class StreamParser extends EventEmitter {
 ```
 
 **Extraction strategy:** The JSON extraction state machine (brace-depth tracking, string boundary detection, ANSI stripping) in the existing `StreamParserService` is pure logic with zero Electron coupling. The extraction is:
+
 1. Move the parsing core and types into `packages/shared/`
 2. Update AllUrBase's `StreamParserService` (in `src/main/`) to import from `@allurbase/shared` and wrap the EventEmitter with IPC dispatch — a thin adapter, not a rewrite
 3. The runner's `CardExecutor` consumes the same `StreamParser` directly via EventEmitter
@@ -360,11 +361,11 @@ interface NotionCard {
   url: string
   title: string
   status: string
-  spec: string           // extracted from page body (markdown)
-  todos: string[]        // checkbox items
+  spec: string // extracted from page body (markdown)
+  todos: string[] // checkbox items
   acceptanceCriteria: string[]
-  properties: Record<string, unknown>  // raw properties for template rendering
-  projectId?: string     // mapped to config.projects[].id if card has a project property
+  properties: Record<string, unknown> // raw properties for template rendering
+  projectId?: string // mapped to config.projects[].id if card has a project property
 }
 ```
 
@@ -409,11 +410,11 @@ In-process cron scheduling via `node-cron`.
 ```typescript
 class Scheduler {
   configure(cron: string, timezone: string, enabled: boolean): void
-  start(): void                    // Register cron job
-  stop(): void                     // Unregister cron job
-  getNextRun(): Date | null        // Next scheduled execution time
+  start(): void // Register cron job
+  stop(): void // Unregister cron job
+  getNextRun(): Date | null // Next scheduled execution time
   isEnabled(): boolean
-  trigger(): void                  // Manual trigger (same as POST /runs)
+  trigger(): void // Manual trigger (same as POST /runs)
 }
 ```
 
@@ -508,10 +509,10 @@ class AuthProbe {
 }
 
 interface AuthStatus {
-  claude: { ok: boolean; error?: string }    // `claude --version` or auth check
-  gh: { ok: boolean; error?: string }        // `gh auth status`
-  git: { ok: boolean; error?: string }       // `git config user.name` etc.
-  notion: { ok: boolean; error?: string }    // API test call
+  claude: { ok: boolean; error?: string } // `claude --version` or auth check
+  gh: { ok: boolean; error?: string } // `gh auth status`
+  git: { ok: boolean; error?: string } // `git config user.name` etc.
+  notion: { ok: boolean; error?: string } // API test call
 }
 ```
 
@@ -577,7 +578,7 @@ Full run detail including per-card results.
     id: string
     notionCardId: string
     title: string
-    status: string           // success | failed | skipped | running | pending
+    status: string // success | failed | skipped | running | pending
     branch: string | null
     prUrl: string | null
     errorSummary: string | null
@@ -656,7 +657,7 @@ Preview what would be executed without starting a run.
     cron: string
     nextRun: string | null
   }
-  activeRun: string | null    // run ID if one is in progress
+  activeRun: string | null // run ID if one is in progress
 }
 ```
 
@@ -728,7 +729,7 @@ services:
       context: .
       dockerfile: packages/runner/Dockerfile
     ports:
-      - "7600:7600"
+      - '7600:7600'
     volumes:
       # Repos (read-write)
       - /mnt/user/repos/project-a:/repos/project-a
@@ -736,9 +737,9 @@ services:
       # Auth (read-only)
       - ~/.ssh:/root/.ssh:ro
       - ~/.gitconfig:/root/.gitconfig:ro
-      - ~/.claude:/root/.claude                # Claude CLI auth (read-write for refresh)
+      - ~/.claude:/root/.claude # Claude CLI auth (read-write for refresh)
       # Persistence
-      - runner-data:/app/data                  # SQLite DB, logs
+      - runner-data:/app/data # SQLite DB, logs
       # Config
       - ./config.json:/app/config.json:ro
     environment:
@@ -749,7 +750,7 @@ services:
     deploy:
       resources:
         limits:
-          memory: 4G                           # Claude CLI can be memory-hungry
+          memory: 4G # Claude CLI can be memory-hungry
 
 volumes:
   runner-data:
@@ -839,42 +840,42 @@ Users can customize this template in `config.json`. The template engine is Musta
 
 ## Safety & Guardrails
 
-| Guardrail | Implementation |
-|---|---|
-| **Max cards per run** | Configurable limit (default 5), hard cap of 25 |
-| **Worktree isolation** | Every card runs in its own git worktree — no cross-contamination |
-| **PR-only output** | Cards produce PRs, never direct merges. Human review is always in the loop |
-| **Inactivity timeout** | Configurable (default 5 min). Kill stalled agents, mark card failed |
-| **Run timeout** | Optional total run duration limit (default: none) |
-| **Auth pre-flight** | AuthProbe validates all credentials before first card execution |
-| **Concurrency lock** | Only one run at a time (409 on concurrent trigger) |
-| **Kill switch** | Graceful stop (finish current) and abort (immediate kill) via API |
-| **Worktree cleanup** | Always runs in finally block. Startup sweep removes stale worktrees |
-| **Container resource limits** | Docker memory cap (recommended 4G) prevents OOM from agent processes |
-| **API authentication** | Bearer token required on all endpoints. Not exposed publicly |
-| **Config snapshots** | Each run stores a snapshot of its config for auditability |
+| Guardrail                     | Implementation                                                             |
+| ----------------------------- | -------------------------------------------------------------------------- |
+| **Max cards per run**         | Configurable limit (default 5), hard cap of 25                             |
+| **Worktree isolation**        | Every card runs in its own git worktree — no cross-contamination           |
+| **PR-only output**            | Cards produce PRs, never direct merges. Human review is always in the loop |
+| **Inactivity timeout**        | Configurable (default 5 min). Kill stalled agents, mark card failed        |
+| **Run timeout**               | Optional total run duration limit (default: none)                          |
+| **Auth pre-flight**           | AuthProbe validates all credentials before first card execution            |
+| **Concurrency lock**          | Only one run at a time (409 on concurrent trigger)                         |
+| **Kill switch**               | Graceful stop (finish current) and abort (immediate kill) via API          |
+| **Worktree cleanup**          | Always runs in finally block. Startup sweep removes stale worktrees        |
+| **Container resource limits** | Docker memory cap (recommended 4G) prevents OOM from agent processes       |
+| **API authentication**        | Bearer token required on all endpoints. Not exposed publicly               |
+| **Config snapshots**          | Each run stores a snapshot of its config for auditability                  |
 
 ## Failure Handling
 
 ### Per-Card Failures
 
-| Failure type | Detection | Response |
-|---|---|---|
-| Agent exits non-zero | Process exit code | Mark card failed, add error log excerpt to Notion comment |
-| Agent stalls | No stdout for `inactivityTimeoutMs` | Kill process (SIGTERM → SIGKILL after 10s), mark failed |
-| Worktree creation fails | Git error | Mark card failed, log error, continue to next card |
-| Push fails | Git error (auth, remote, conflicts) | Mark card failed with specific error context |
-| PR creation fails | `gh` CLI error | Branch is still pushed; mark card failed, note branch name in Notion comment |
-| Notion API error | HTTP error | Log and retry once. If persistent, skip card (status unchanged) |
+| Failure type            | Detection                           | Response                                                                     |
+| ----------------------- | ----------------------------------- | ---------------------------------------------------------------------------- |
+| Agent exits non-zero    | Process exit code                   | Mark card failed, add error log excerpt to Notion comment                    |
+| Agent stalls            | No stdout for `inactivityTimeoutMs` | Kill process (SIGTERM → SIGKILL after 10s), mark failed                      |
+| Worktree creation fails | Git error                           | Mark card failed, log error, continue to next card                           |
+| Push fails              | Git error (auth, remote, conflicts) | Mark card failed with specific error context                                 |
+| PR creation fails       | `gh` CLI error                      | Branch is still pushed; mark card failed, note branch name in Notion comment |
+| Notion API error        | HTTP error                          | Log and retry once. If persistent, skip card (status unchanged)              |
 
 ### Run-Level Failures
 
-| Failure type | Detection | Response |
-|---|---|---|
-| Auth expired mid-run | CLI/API error codes | Halt run, notify with "re-auth needed" message |
-| Network failure | Connection errors to Notion/GitHub | Halt run, notify with specific error |
-| Container OOM | Process killed by Docker | Run terminates; next startup cleans up stale worktrees |
-| All cards fail | Result tally | Run completes normally (all marked failed), notification includes failure summary |
+| Failure type         | Detection                          | Response                                                                          |
+| -------------------- | ---------------------------------- | --------------------------------------------------------------------------------- |
+| Auth expired mid-run | CLI/API error codes                | Halt run, notify with "re-auth needed" message                                    |
+| Network failure      | Connection errors to Notion/GitHub | Halt run, notify with specific error                                              |
+| Container OOM        | Process killed by Docker           | Run terminates; next startup cleans up stale worktrees                            |
+| All cards fail       | Result tally                       | Run completes normally (all marked failed), notification includes failure summary |
 
 ### Failure Mode Toggle
 

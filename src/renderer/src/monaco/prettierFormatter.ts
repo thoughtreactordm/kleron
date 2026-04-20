@@ -56,14 +56,7 @@ const SUPPORTED_LANGUAGES = Object.keys(LANGUAGE_TO_PARSER) as SupportedLanguage
 type PrettierPlugin = NonNullable<PrettierOptions['plugins']>[number]
 
 /** Stable module-path keys used for the plugin cache. */
-type PluginKey =
-  | 'estree'
-  | 'babel'
-  | 'typescript'
-  | 'postcss'
-  | 'html'
-  | 'markdown'
-  | 'yaml'
+type PluginKey = 'estree' | 'babel' | 'typescript' | 'postcss' | 'html' | 'markdown' | 'yaml'
 
 /** Cached plugin instances keyed by stable plugin name. */
 const pluginCache = new Map<PluginKey, PrettierPlugin>()
@@ -154,10 +147,7 @@ const DEFAULT_OPTIONS: PrettierOptions = {
  * Returns the formatted string, or undefined if formatting fails or the
  * language is unsupported.
  */
-async function formatWithPrettier(
-  source: string,
-  languageId: string
-): Promise<string | undefined> {
+async function formatWithPrettier(source: string, languageId: string): Promise<string | undefined> {
   if (!SUPPORTED_LANGUAGES.includes(languageId as SupportedLanguage)) return undefined
 
   const parser = LANGUAGE_TO_PARSER[languageId as SupportedLanguage]

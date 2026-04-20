@@ -13,7 +13,7 @@ Audit IPC contract consistency across the three Electron process boundaries: mai
 1. **Scan main process handlers** — Read all IPC handler registrations across:
    - `src/main/index.ts` — look for `ipcMain.handle()` and `ipcMain.on()` calls
    - `src/main/ipc/*.ts` — all handler modules (gitHandlers, settingsHandlers, storeHandlers, worktreeHandlers, ollamaHandlers)
-   
+
    For each channel, extract:
    - Channel name (e.g. `'git:status'`)
    - Pattern: `handle` (request/response) vs `on` (fire-and-forget)
@@ -33,14 +33,14 @@ Audit IPC contract consistency across the three Electron process boundaries: mai
 
 4. **Cross-reference all three layers** — For each IPC channel found in step 1, verify:
 
-   | Check | What to verify |
-   |-------|---------------|
-   | **Bridge exists** | A corresponding method exists in `src/preload/index.ts` |
-   | **Type declaration exists** | A corresponding property exists in `src/preload/index.d.ts` |
-   | **Channel name matches** | The preload method invokes the exact same channel string as the main handler |
-   | **Parameters forwarded** | All parameters from the main handler are accepted and forwarded by the preload method |
-   | **Return type consistent** | The `index.d.ts` return type matches what the main handler actually returns |
-   | **Push events wired** | For `mainWindow.webContents.send()` calls, verify a matching `onXxx` listener method exists in preload |
+   | Check                       | What to verify                                                                                         |
+   | --------------------------- | ------------------------------------------------------------------------------------------------------ |
+   | **Bridge exists**           | A corresponding method exists in `src/preload/index.ts`                                                |
+   | **Type declaration exists** | A corresponding property exists in `src/preload/index.d.ts`                                            |
+   | **Channel name matches**    | The preload method invokes the exact same channel string as the main handler                           |
+   | **Parameters forwarded**    | All parameters from the main handler are accepted and forwarded by the preload method                  |
+   | **Return type consistent**  | The `index.d.ts` return type matches what the main handler actually returns                            |
+   | **Push events wired**       | For `mainWindow.webContents.send()` calls, verify a matching `onXxx` listener method exists in preload |
 
    Also check the reverse direction:
    - Methods in preload that reference channels with no main handler (dead code)

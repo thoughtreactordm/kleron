@@ -11,7 +11,7 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ### Command Palette (WS-A)
 
-- [x] **CMND-01**: Command registry infrastructure and `useCommandRegistry` composable *(Done — T29-1)*
+- [x] **CMND-01**: Command registry infrastructure and `useCommandRegistry` composable _(Done — T29-1)_
 - [x] **CMND-02**: `CommandPalette.vue` — modal overlay with file search (Ctrl+P) and command search (Ctrl+Shift+P) modes, `>` prefix switching, registered in `App.vue`
 
 ### Terminal Polish (WS-B)
@@ -98,60 +98,61 @@ Transforming AllUrBase from a capable launcher into an active orchestrator.
 
 ## Out of Scope
 
-| Feature | Reason |
-|---------|--------|
-| Light mode | Dark mode only — explicit decision |
-| Docker / separate server processes | Everything runs inside Electron shell |
-| Replacing Claude Code CLI | SDK orchestration is additive; CLI execution is foundational |
-| Mobile / web | Electron desktop only |
-| Auto-merge across worktrees | Human review at merge boundary preserved |
-| Cloud LLM via Ollama integration | Ollama only in Phase 2.9; cloud LLMs handled via existing CLI agents |
+| Feature                            | Reason                                                               |
+| ---------------------------------- | -------------------------------------------------------------------- |
+| Light mode                         | Dark mode only — explicit decision                                   |
+| Docker / separate server processes | Everything runs inside Electron shell                                |
+| Replacing Claude Code CLI          | SDK orchestration is additive; CLI execution is foundational         |
+| Mobile / web                       | Electron desktop only                                                |
+| Auto-merge across worktrees        | Human review at merge boundary preserved                             |
+| Cloud LLM via Ollama integration   | Ollama only in Phase 2.9; cloud LLMs handled via existing CLI agents |
 
 ---
 
 ## Traceability
 
-| Requirement | Roadmap Phase | Phase Name | Status |
-|-------------|---------------|------------|--------|
-| CMND-01 | — | (pre-roadmap) | Complete |
-| CMND-02 | Phase 1 | Complete Phase 2.9 | Pending |
-| TERM-01 | Phase 1 | Complete Phase 2.9 | Pending |
-| TERM-02 | Phase 1 | Complete Phase 2.9 | Pending |
-| TERM-03 | Phase 1 | Complete Phase 2.9 | Pending |
-| INSG-01 | Phase 1 | Complete Phase 2.9 | Pending |
-| INSG-02 | Phase 1 | Complete Phase 2.9 | Pending |
-| OLLA-01 | Phase 1 | Complete Phase 2.9 | Pending |
-| OLLA-02 | Phase 1 | Complete Phase 2.9 | Pending |
-| TERM-04 | Phase 1 | Complete Phase 2.9 | Pending |
-| CMMT-01 | Phase 1 | Complete Phase 2.9 | Pending |
-| TMLN-01 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| TMLN-02 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| TMLN-03 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| TMLN-04 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| WTREE-01 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| WTREE-02 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| WTREE-03 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| WTREE-04 | Phase 2 | Stream Parser & Worktree Foundation | Pending |
-| AGNT-01 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| AGNT-02 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| AGNT-03 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| AGNT-04 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| ORCH-01 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| ORCH-02 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| ORCH-03 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| ORCH-04 | Phase 3 | Agent Registry & Orchestration Protocol | Pending |
-| MCP-01 | Phase 4 | App MCP Server | Pending |
-| MCP-02 | Phase 4 | App MCP Server | Pending |
-| MCP-03 | Phase 4 | App MCP Server | Pending |
-| MCP-04 | Phase 4 | App MCP Server | Pending |
-| CHAT-01 | Phase 5 | SDK Orchestrator & Chat Dispatch | Pending |
-| CHAT-02 | Phase 5 | SDK Orchestrator & Chat Dispatch | Pending |
-| CHAT-03 | Phase 5 | SDK Orchestrator & Chat Dispatch | Pending |
-| COST-01 | Phase 6 | Cost Tracking & Guardrails | Pending |
-| COST-02 | Phase 6 | Cost Tracking & Guardrails | Pending |
-| COST-03 | Phase 6 | Cost Tracking & Guardrails | Pending |
+| Requirement | Roadmap Phase | Phase Name                              | Status   |
+| ----------- | ------------- | --------------------------------------- | -------- |
+| CMND-01     | —             | (pre-roadmap)                           | Complete |
+| CMND-02     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| TERM-01     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| TERM-02     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| TERM-03     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| INSG-01     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| INSG-02     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| OLLA-01     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| OLLA-02     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| TERM-04     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| CMMT-01     | Phase 1       | Complete Phase 2.9                      | Pending  |
+| TMLN-01     | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| TMLN-02     | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| TMLN-03     | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| TMLN-04     | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| WTREE-01    | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| WTREE-02    | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| WTREE-03    | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| WTREE-04    | Phase 2       | Stream Parser & Worktree Foundation     | Pending  |
+| AGNT-01     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| AGNT-02     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| AGNT-03     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| AGNT-04     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| ORCH-01     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| ORCH-02     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| ORCH-03     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| ORCH-04     | Phase 3       | Agent Registry & Orchestration Protocol | Pending  |
+| MCP-01      | Phase 4       | App MCP Server                          | Pending  |
+| MCP-02      | Phase 4       | App MCP Server                          | Pending  |
+| MCP-03      | Phase 4       | App MCP Server                          | Pending  |
+| MCP-04      | Phase 4       | App MCP Server                          | Pending  |
+| CHAT-01     | Phase 5       | SDK Orchestrator & Chat Dispatch        | Pending  |
+| CHAT-02     | Phase 5       | SDK Orchestrator & Chat Dispatch        | Pending  |
+| CHAT-03     | Phase 5       | SDK Orchestrator & Chat Dispatch        | Pending  |
+| COST-01     | Phase 6       | Cost Tracking & Guardrails              | Pending  |
+| COST-02     | Phase 6       | Cost Tracking & Guardrails              | Pending  |
+| COST-03     | Phase 6       | Cost Tracking & Guardrails              | Pending  |
 
 **Coverage:**
+
 - Phase 1 (Complete Phase 2.9): 10 pending + 1 pre-complete = 11 requirements
 - Phase 2 (Stream Parser & Worktrees): 8 requirements
 - Phase 3 (Agent Registry & Orchestration Protocol): 8 requirements
@@ -161,5 +162,6 @@ Transforming AllUrBase from a capable launcher into an active orchestrator.
 - **Total mapped:** 32 requirements (1 complete, 31 pending)
 
 ---
-*Requirements defined: 2026-03-19*
-*Last updated: 2026-03-19 after initialization*
+
+_Requirements defined: 2026-03-19_
+_Last updated: 2026-03-19 after initialization_

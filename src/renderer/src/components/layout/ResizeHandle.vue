@@ -9,10 +9,7 @@
     @mousedown="onMouseDown"
   >
     <div
-      :class="[
-        'rounded-full bg-muted',
-        direction === 'horizontal' ? 'h-8 w-0.5' : 'w-8 h-0.5'
-      ]"
+      :class="['rounded-full bg-muted', direction === 'horizontal' ? 'h-8 w-0.5' : 'w-8 h-0.5']"
     />
   </div>
 </template>

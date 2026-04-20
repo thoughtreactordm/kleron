@@ -1,7 +1,7 @@
-# Phase X WS-C — Define shared builder types + builder:* IPC envelope scaffolding
+# Phase X WS-C — Define shared builder types + builder:\* IPC envelope scaffolding
 
 **Branch:** `phasex/wsc-shared-types-ipc` → `main`
-**Card:** [Define shared builder types + builder:* IPC envelope scaffolding](https://www.notion.so/33c735a359b281d9aee5c49b07085976)
+**Card:** [Define shared builder types + builder:\* IPC envelope scaffolding](https://www.notion.so/33c735a359b281d9aee5c49b07085976)
 **Phase:** Phase X — Builder Mode (sub-phase X.1, WS-C: CDP Bridge & Selection Store)
 
 ## Summary
@@ -21,8 +21,8 @@ Scaffolds the type contract and preload bridge that every downstream WS-C/D/E/G/
 
 ## Commits
 
-1. **feat(builder): add shared SelectedElement + builder:* IPC types** — Creates `src/shared/builder/types.ts` and `src/shared/builder/types.test-d.ts` with the charter §3.4 shape, companion types, channel registry, and drift guard.
-2. **feat(builder): add typed builder:* preload bridge at window.allurbase.builder** — Creates `src/preload/builder.ts` with the `BuilderApi` interface and implementation, wires the new world key into `src/preload/index.ts`, and declares the `window.allurbase.builder` type on `src/preload/index.d.ts`.
+1. **feat(builder): add shared SelectedElement + builder:\* IPC types** — Creates `src/shared/builder/types.ts` and `src/shared/builder/types.test-d.ts` with the charter §3.4 shape, companion types, channel registry, and drift guard.
+2. **feat(builder): add typed builder:\* preload bridge at window.allurbase.builder** — Creates `src/preload/builder.ts` with the `BuilderApi` interface and implementation, wires the new world key into `src/preload/index.ts`, and declares the `window.allurbase.builder` type on `src/preload/index.d.ts`.
 
 ## Files Changed
 

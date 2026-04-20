@@ -1,6 +1,6 @@
 ---
-phase: "01"
-plan: "03"
+phase: '01'
+plan: '03'
 subsystem: terminal
 tags: [terminal, pane, split, settings, ui]
 requires: []
@@ -29,8 +29,8 @@ key-decisions:
   - TerminalPane flatMap allTabs getter as compat shim for all existing consumers
   - TerminalPanel emits close-pane; TerminalPaneGroup owns panel close
 requirements-completed: [TERM-01, TERM-02, TERM-03]
-duration: "9 min"
-completed: "2026-03-19T20:39:37Z"
+duration: '9 min'
+completed: '2026-03-19T20:39:37Z'
 ---
 
 # Phase 01 Plan 03: Terminal Padding, Pane Store Refactor, and Split UI Summary
@@ -64,5 +64,6 @@ None
 Ready for Plan 04: Terminal Tab Naming
 
 ## Self-Check: PASSED
+
 - src/renderer/src/components/TerminalPaneGroup.vue exists ✓
 - git log --grep="01-03" returns 8 commits ✓

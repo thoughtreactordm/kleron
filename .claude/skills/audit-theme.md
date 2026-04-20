@@ -37,13 +37,13 @@ Audit theme token consistency across the three rendering targets: Nuxt UI (Tailw
 
 3. **Cross-reference token coverage** — Build a matrix of semantic color roles:
 
-   | Semantic Role | Nuxt UI Source | Monaco Key | xterm Key | Consistent? |
-   |--------------|---------------|------------|-----------|-------------|
-   | Background | neutral-950 / oled black | `editor.background` | `background` | Check shades match |
-   | Foreground | neutral-100 | `editor.foreground` | `foreground` | Check shades match |
-   | Cursor | primary-400 | `editorCursor.foreground` | `cursor` | Check color + shade |
-   | Selection | primary with alpha | `editor.selectionBackground` | `selectionBackground` | Check alpha values |
-   | Scrollbar | neutral shades | `scrollbarSlider.*` | (CSS) | Check match |
+   | Semantic Role | Nuxt UI Source           | Monaco Key                   | xterm Key             | Consistent?         |
+   | ------------- | ------------------------ | ---------------------------- | --------------------- | ------------------- |
+   | Background    | neutral-950 / oled black | `editor.background`          | `background`          | Check shades match  |
+   | Foreground    | neutral-100              | `editor.foreground`          | `foreground`          | Check shades match  |
+   | Cursor        | primary-400              | `editorCursor.foreground`    | `cursor`              | Check color + shade |
+   | Selection     | primary with alpha       | `editor.selectionBackground` | `selectionBackground` | Check alpha values  |
+   | Scrollbar     | neutral shades           | `scrollbarSlider.*`          | (CSS)                 | Check match         |
 
    Flag any semantic role where:
    - The same shade is used in one system but a different shade in another (e.g. neutral-800 vs neutral-900)
@@ -63,18 +63,19 @@ Audit theme token consistency across the three rendering targets: Nuxt UI (Tailw
    - The canvas-based sRGB conversion in `cssColor.ts` is invoked consistently
 
 6. **Report** — Present a summary:
+
    ```
    Theme Audit Results
    ═══════════════════
-   
+
    Tokens audited: 23
    Consistent: 21
    Gaps: 2
-   
+
    ISSUE: Monaco `editor.lineHighlightBackground` uses neutral-800
           but xterm has no equivalent line-highlight token
           → Acceptable (terminal doesn't have line highlighting)
-   
+
    ISSUE: OLED override missing for `editorWidget.background` in Monaco
           → Uses neutral-850 instead of pure black when oled=true
           → Suggest fix in buildMatchUIColors()

@@ -1,19 +1,19 @@
 ---
 phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-plan: "05"
+plan: '05'
 subsystem: ui
 tags: [worktree, kickoff, review, timeline-persistence, terminal, vue-composable]
 
 # Dependency graph
 requires:
   - phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-    plan: "02"
+    plan: '02'
     provides: WorktreeService IPC (worktreeCreate, worktreeGetDiff)
   - phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-    plan: "03"
+    plan: '03'
     provides: useWorktreesStore, useTimelineStore with persistence
   - phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-    plan: "04"
+    plan: '04'
     provides: WorktreeSection/Row UI with review/merge/discard CTAs
 
 provides:
@@ -31,9 +31,9 @@ affects:
 tech-stack:
   added: []
   patterns:
-    - "Worktree creation as pre-spawn step in kickoff with graceful fallback to project root on failure"
-    - "Terminal exit handler as integration point for cross-store side effects (worktree status + timeline persistence)"
-    - "Timeline history loaded eagerly on project open via loadPersistedHistory"
+    - 'Worktree creation as pre-spawn step in kickoff with graceful fallback to project root on failure'
+    - 'Terminal exit handler as integration point for cross-store side effects (worktree status + timeline persistence)'
+    - 'Timeline history loaded eagerly on project open via loadPersistedHistory'
 
 key-files:
   created: []
@@ -44,13 +44,13 @@ key-files:
     - src/renderer/src/App.vue
 
 key-decisions:
-  - "Worktree creation uses temp UUID then updates terminalId after openTab returns actual tab ID"
-  - "Worktree failure is non-fatal — agent falls back to running in project root with warning toast"
-  - "handleWorktreeReview fetches diff via worktreeGetDiff and populates review store tabs inline"
+  - 'Worktree creation uses temp UUID then updates terminalId after openTab returns actual tab ID'
+  - 'Worktree failure is non-fatal — agent falls back to running in project root with warning toast'
+  - 'handleWorktreeReview fetches diff via worktreeGetDiff and populates review store tabs inline'
 
 patterns-established:
-  - "Pre-spawn infrastructure pattern: create resources before terminal spawn, attach IDs to tab"
-  - "Exit handler side-effect pattern: terminal store exit triggers worktree + timeline stores"
+  - 'Pre-spawn infrastructure pattern: create resources before terminal spawn, attach IDs to tab'
+  - 'Exit handler side-effect pattern: terminal store exit triggers worktree + timeline stores'
 
 requirements-completed: [WTREE-01, WTREE-03, TMLN-04]
 
@@ -106,6 +106,7 @@ Each task was committed atomically:
 ### Auto-fixed Issues
 
 **1. [Rule 1 - Bug] Fixed type errors in Timeline toast action and unused import**
+
 - **Found during:** After Task 2
 - **Issue:** Timeline.vue toast.add() call used incorrect `actions` format; unused `useReviewStore` import in useKickoff.ts
 - **Fix:** Corrected toast action format, removed unused import
@@ -137,5 +138,6 @@ None - no external service configuration required.
 All files verified present. All commit hashes verified in git log.
 
 ---
-*Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b*
-*Completed: 2026-03-20*
+
+_Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b_
+_Completed: 2026-03-20_

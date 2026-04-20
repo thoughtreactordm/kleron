@@ -20,17 +20,17 @@ Completes **WS-1 Terminal Integration** and **WS-2 File IPC** from the Phase 1 O
 
 ## Kanban Cards Completed
 
-| ID | Task | Workstream |
-|---|---|---|
-| P1-1 | node-pty — native module setup | WS-0: Setup |
-| P1-2 | Install xterm + @xterm/addon-fit | WS-1: Terminal |
-| P1-3 | Main process — PTY registry + IPC handlers | WS-1: Terminal |
-| P1-4 | Preload — terminal IPC channels + types | WS-1: Terminal |
-| P1-5 | useTerminalStore — Pinia tab state | WS-1: Terminal |
-| P1-6 | TerminalTab.vue — xterm mount + event wiring | WS-1: Terminal |
+| ID   | Task                                              | Workstream     |
+| ---- | ------------------------------------------------- | -------------- |
+| P1-1 | node-pty — native module setup                    | WS-0: Setup    |
+| P1-2 | Install xterm + @xterm/addon-fit                  | WS-1: Terminal |
+| P1-3 | Main process — PTY registry + IPC handlers        | WS-1: Terminal |
+| P1-4 | Preload — terminal IPC channels + types           | WS-1: Terminal |
+| P1-5 | useTerminalStore — Pinia tab state                | WS-1: Terminal |
+| P1-6 | TerminalTab.vue — xterm mount + event wiring      | WS-1: Terminal |
 | P1-7 | TerminalPanel.vue — real tab strip implementation | WS-1: Terminal |
-| P1-8 | Main process — file IPC handlers | WS-2: File IPC |
-| P1-9 | Preload — file IPC channels + types | WS-2: File IPC |
+| P1-8 | Main process — file IPC handlers                  | WS-2: File IPC |
+| P1-9 | Preload — file IPC channels + types               | WS-2: File IPC |
 
 ## Test Plan
 
@@ -47,16 +47,16 @@ Completes **WS-1 Terminal Integration** and **WS-2 File IPC** from the Phase 1 O
 
 ## Changes
 
-| File | Change |
-|---|---|
-| `src/main/index.ts` | PTY registry, shell resolution, terminal IPC handlers, `before-quit` cleanup, file IPC handlers with `assertWithinProject` guard, `currentProjectPath` tracking |
-| `src/preload/index.ts` | Flat terminal API (`terminalSpawn`, `onTerminalData`, etc.) + file API (`fsReadFile`, `fsWriteFile`, etc.) |
-| `src/preload/index.d.ts` | Type definitions for terminal and file APIs |
-| `src/renderer/src/types/terminal.ts` | `TerminalTab`, `TerminalShell`, `TerminalTabStatus` types |
-| `src/renderer/src/types/index.ts` | Re-export terminal types |
-| `src/renderer/src/stores/terminal.ts` | Pinia store: tabs, activeTabId, openTab, closeTab, setActive |
-| `src/renderer/src/components/TerminalTab.vue` | xterm.js + FitAddon; wires data/input/resize IPC |
-| `src/renderer/src/components/TerminalPanel.vue` | Tab strip, + button, per-tab close, active `TerminalTab` |
+| File                                            | Change                                                                                                                                                          |
+| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/main/index.ts`                             | PTY registry, shell resolution, terminal IPC handlers, `before-quit` cleanup, file IPC handlers with `assertWithinProject` guard, `currentProjectPath` tracking |
+| `src/preload/index.ts`                          | Flat terminal API (`terminalSpawn`, `onTerminalData`, etc.) + file API (`fsReadFile`, `fsWriteFile`, etc.)                                                      |
+| `src/preload/index.d.ts`                        | Type definitions for terminal and file APIs                                                                                                                     |
+| `src/renderer/src/types/terminal.ts`            | `TerminalTab`, `TerminalShell`, `TerminalTabStatus` types                                                                                                       |
+| `src/renderer/src/types/index.ts`               | Re-export terminal types                                                                                                                                        |
+| `src/renderer/src/stores/terminal.ts`           | Pinia store: tabs, activeTabId, openTab, closeTab, setActive                                                                                                    |
+| `src/renderer/src/components/TerminalTab.vue`   | xterm.js + FitAddon; wires data/input/resize IPC                                                                                                                |
+| `src/renderer/src/components/TerminalPanel.vue` | Tab strip, + button, per-tab close, active `TerminalTab`                                                                                                        |
 
 ## Dependencies
 

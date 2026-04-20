@@ -10,6 +10,7 @@ Generate a new Vue component following AllUrBase project conventions, with Nuxt 
 ```
 
 Examples:
+
 ```
 /scaffold-component StatusBadge
 /scaffold-component timeline/RunSummary
@@ -29,7 +30,7 @@ Examples:
    - Available props, their types, and defaults (`get-component-metadata`)
    - Slot names and their scoped data (`get-component`)
    - Relevant examples (`get-example`)
-   
+
    Flag any prop or slot the user assumed that doesn't exist. Suggest alternatives.
 
 3. **Determine file path** — Resolve the target path:

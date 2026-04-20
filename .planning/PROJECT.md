@@ -27,7 +27,7 @@ The full loop closes in-app: write a spec, fan it out to parallel agents in isol
 - ✓ Terminal tab naming — auto-name tabs from shell prompt (Phase 2.9)
 - ✓ Draft with Ollama — Ollama-powered commit message drafting in VC panel (Phase 2.9)
 - ✓ Insights Mode — natural language file tree filtering via Ollama, saved views, highlight indicators (Phase 2.9)
-- ✓ Notion MCP + /task-* skill workflow for orchestration and task management — existing
+- ✓ Notion MCP + /task-\* skill workflow for orchestration and task management — existing
 
 ### Active
 
@@ -55,24 +55,25 @@ Phase 2.9 (QoL Polish Pass #2) is complete — command palette, Ollama integrati
 
 The existing agent dispatch flow: SPEC view → user triggers kick-off → app opens terminal pane → sends CLI command with spec content → Claude Code executes. Auto mode runs without human interaction; Confirm mode requires terminal interaction. Phase 3 extends this: multiple terminal panes / worktrees, coordinated through an App MCP Server, with the timeline as the visibility layer.
 
-The Notion MCP + /task-* skill workflow is the established task management approach and must be preserved across Phase 3 workstreams.
+The Notion MCP + /task-\* skill workflow is the established task management approach and must be preserved across Phase 3 workstreams.
 
 ## Constraints
 
 - **Architecture**: Electron IPC boundary enforced — worktree/agent management lives in main process; renderer surfaces state only
 - **Runtime**: No Docker, no separate servers — everything runs inside the Electron shell
 - **Executor**: CLI-first — Claude Code CLI remains the primary executor; SDK orchestration is additive
-- **Workflow**: Notion MCP + /task-* skills must continue working as-is throughout Phase 3
+- **Workflow**: Notion MCP + /task-\* skills must continue working as-is throughout Phase 3
 - **Stack**: Electron via electron-vite, Vue 3, @nuxt/ui v4, Tailwind CSS v4, TypeScript throughout
 
 ## Key Decisions
 
-| Decision | Rationale | Outcome |
-|----------|-----------|---------|
-| App MCP Server as coordination backbone | Agents need a channel to hand off state to the orchestrator and timeline without tight coupling to app internals | — Pending |
-| App creates worktrees, user merges | Preserves human review and control at the merge boundary; avoids auto-merge complexity in v1 | — Pending |
-| CLI stays primary executor | SDK orchestration is additive; existing terminal-based flow is battle-tested and must not regress | — Pending |
-| Chat as soft orchestration layer | Conversational/iterative workflows need a different entry point than formal spec kick-off; same infrastructure, different UX | — Pending |
+| Decision                                | Rationale                                                                                                                    | Outcome   |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | --------- |
+| App MCP Server as coordination backbone | Agents need a channel to hand off state to the orchestrator and timeline without tight coupling to app internals             | — Pending |
+| App creates worktrees, user merges      | Preserves human review and control at the merge boundary; avoids auto-merge complexity in v1                                 | — Pending |
+| CLI stays primary executor              | SDK orchestration is additive; existing terminal-based flow is battle-tested and must not regress                            | — Pending |
+| Chat as soft orchestration layer        | Conversational/iterative workflows need a different entry point than formal spec kick-off; same infrastructure, different UX | — Pending |
 
 ---
-*Last updated: 2026-03-19 after Phase 2.9 (complete-phase-29) completion*
+
+_Last updated: 2026-03-19 after Phase 2.9 (complete-phase-29) completion_

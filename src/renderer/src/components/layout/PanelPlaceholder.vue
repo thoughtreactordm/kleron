@@ -1,7 +1,10 @@
 <template>
   <DockviewProviders>
     <div class="panel-placeholder">
-      <UIcon :name="meta.icon" class="panel-placeholder__icon" />
+      <UIcon
+        :name="meta.icon"
+        class="panel-placeholder__icon"
+      />
       <span class="panel-placeholder__title">{{ meta.title }}</span>
     </div>
   </DockviewProviders>

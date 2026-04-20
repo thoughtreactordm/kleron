@@ -13,6 +13,7 @@ The design decouples concerns: main process handles system resources, preload en
 ## Process Layers
 
 ### Main Process (`src/main/`)
+
 - **Entry**: `src/main/index.ts`
 - **Responsibilities**:
   - Window lifecycle (BrowserWindow creation, teardown)
@@ -30,6 +31,7 @@ The design decouples concerns: main process handles system resources, preload en
   - `src/main/store/`: Electron-store integration for app state (activeProject, recentProjects, legacy settings)
 
 ### Preload Script (`src/preload/`)
+
 - **Entry**: `src/preload/index.ts`
 - **Responsibilities**:
   - Expose safe IPC method signatures to renderer via `contextBridge.exposeInMainWorld('api', ...)`
@@ -46,6 +48,7 @@ The design decouples concerns: main process handles system resources, preload en
   - Listeners: `onFsChanged`, `onGitChanged`, `onTerminalData`, `onTerminalExit`, `onSettingsChanged`, `onMenuAction`
 
 ### Renderer (`src/renderer/src/`)
+
 - **Entry**: `src/renderer/src/main.ts`, mounts Vue app to `#app`
 - **Responsibilities**:
   - User interface via Vue 3 SPA
@@ -59,6 +62,7 @@ The design decouples concerns: main process handles system resources, preload en
 ## Data Flow
 
 ### Initialization Flow
+
 1. Main process starts, creates BrowserWindow
 2. Preload script loads; exposes `window.api` via contextBridge
 3. Renderer Vue app initializes:
@@ -70,6 +74,7 @@ The design decouples concerns: main process handles system resources, preload en
 5. User opens a project → main sets `currentProjectPath`, initializes Git, starts fs watcher
 
 ### Project Operations Flow
+
 1. User selects project folder via dialog
 2. Renderer calls `window.api.openFolder()` → main shows file picker dialog
 3. Main sets `currentProjectPath`, calls `initGit(path)`, starts fs watchers
@@ -78,6 +83,7 @@ The design decouples concerns: main process handles system resources, preload en
 6. Git store auto-subscribes to `git:changed` IPC event and refetches status
 
 ### File Editing & Saving Flow
+
 1. User edits file in Monaco editor (CodeView.vue)
 2. On save, renderer calls `window.api.fsWriteFile(path, content)`
 3. Main validates path is within project, writes to disk
@@ -86,6 +92,7 @@ The design decouples concerns: main process handles system resources, preload en
 6. File explorer refreshes if that directory is expanded
 
 ### Terminal Spawn & Interaction Flow
+
 1. User opens terminal tab
 2. Renderer calls `window.api.terminalSpawn({ id, shell, cwd })`
 3. Main spawns PTY via node-pty, registers in `ptyRegistry`
@@ -95,6 +102,7 @@ The design decouples concerns: main process handles system resources, preload en
 7. PTY exits → main sends `terminal:exit` IPC, cleans up registry
 
 ### Settings Persistence Flow
+
 1. User changes setting in Settings view
 2. Renderer calls `window.api.settingsSet(key, value)`
 3. Main SettingsService validates, writes to settings.json
@@ -103,6 +111,7 @@ The design decouples concerns: main process handles system resources, preload en
 6. `useThemeSync` watcher fires (if appearance settings changed), pushes updates to Nuxt UI/Monaco/xterm
 
 ### Git Status & Version Control Flow
+
 1. Main fs.watch detects `.git/HEAD` or `.git/index` change
 2. Main sends `git:changed` IPC event to renderer
 3. Renderer git store's listener refetches status (`window.api.gitStatus()`)
@@ -112,6 +121,7 @@ The design decouples concerns: main process handles system resources, preload en
 ## Key Abstractions
 
 ### Pinia Stores (Renderer State Management)
+
 - **`useAppStore`**: Current project, file explorer/terminal panel visibility, terminal panel height
 - **`useGitStore`**: Branch, isDirty, file statuses (staged, unstaged, untracked), log
 - **`useCodeStore`**: Open tabs, active tab, file cursor positions, unsaved state
@@ -122,8 +132,9 @@ The design decouples concerns: main process handles system resources, preload en
 - **`useTimelineStore`**: Timeline events, stream state
 
 ### Composables (Renderer Logic & Lifecycle)
+
 - **`useThemeSync`**: Central theme orchestrator; watches appearance settings, applies to Nuxt UI colors, Monaco editor, xterm
-- **`useFileSystem`**: File I/O wrappers; wraps window.api.fs* calls
+- **`useFileSystem`**: File I/O wrappers; wraps window.api.fs\* calls
 - **`useShortcuts`**: Keyboard binding registration and dispatch
 - **`useCommandRegistry`**: Command palette and menu action routing
 - **`useEditorMenuItems`**: Generate context menus for Monaco editor
@@ -133,15 +144,18 @@ The design decouples concerns: main process handles system resources, preload en
 - **`useAgentConfig`**: Agent shell/cwd configuration
 
 ### Main Process Services
+
 - **`SettingsService`**: Settings.json lifecycle (load, validate, watch, write), EventEmitter for change notifications
 - **`gitService`**: Singleton simple-git wrapper, project-scoped lifecycle
 
 ### IPC Handlers
-- **`gitHandlers`**: Register git:* IPC channels (status, diff, commit, log, etc.)
-- **`settingsHandlers`**: Register settings:* IPC channels (get, set, reset, file operations)
-- **`storeHandlers`**: Register store:* IPC channels (legacy electron-store get/set)
+
+- **`gitHandlers`**: Register git:\* IPC channels (status, diff, commit, log, etc.)
+- **`settingsHandlers`**: Register settings:\* IPC channels (get, set, reset, file operations)
+- **`storeHandlers`**: Register store:\* IPC channels (legacy electron-store get/set)
 
 ### Shared Type & Config
+
 - **`src/shared/settings/schema.ts`**: Single source of truth for all settings keys, types, defaults, and metadata (validation rules)
 - **`src/shared/settings/ansiPalettes.ts`**: ANSI color palette presets for terminal theming
 - **`src/shared/menuSchema.ts`**: Menu structure and keyboard shortcuts (text source)
@@ -151,6 +165,7 @@ The design decouples concerns: main process handles system resources, preload en
 ## Entry Points
 
 ### Main Process
+
 - **`src/main/index.ts`** (compiled to `out/main/index.js`)
   - Electron app lifecycle
   - Window creation and teardown
@@ -158,11 +173,13 @@ The design decouples concerns: main process handles system resources, preload en
   - File watcher and PTY registry setup
 
 ### Preload
+
 - **`src/preload/index.ts`** (compiled to `out/preload/index.js`)
   - contextBridge API exposure
   - Typed function wrappers for renderer consumption
 
 ### Renderer
+
 - **`src/renderer/src/main.ts`** (entry point for vite dev server)
   - Creates Vue app instance
   - Mounts Pinia, Nuxt UI plugin, Vue Router
@@ -170,6 +187,7 @@ The design decouples concerns: main process handles system resources, preload en
   - Mounts to `#app` DOM element
 
 ### Build Entry
+
 - **`package.json`**: `"main": "./out/main/index.js"` — Electron entry point
 - **`electron.vite.config.ts`**: Build configuration for all three targets (main, preload, renderer)
   - Main: Node/Electron target, external dependencies (node-pty)

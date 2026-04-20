@@ -4,9 +4,20 @@
     <!-- Header row -->
     <div class="file-ref-header">
       <div class="file-ref-header-left">
-        <UIcon name="i-lucide-file-code" class="size-4 shrink-0 text-primary opacity-80" />
-        <span class="file-ref-path" :title="filePath">{{ displayPath }}</span>
-        <span v-if="line" class="file-ref-line">:{{ line }}</span>
+        <UIcon
+          name="i-lucide-file-code"
+          class="size-4 shrink-0 text-primary opacity-80"
+        />
+        <span
+          class="file-ref-path"
+          :title="filePath"
+          >{{ displayPath }}</span
+        >
+        <span
+          v-if="line"
+          class="file-ref-line"
+          >:{{ line }}</span
+        >
       </div>
       <div class="file-ref-header-actions">
         <UButton
@@ -30,12 +41,24 @@
 
     <!-- Body: loading / error / code -->
     <div class="file-ref-body">
-      <div v-if="loading" class="file-ref-status">
-        <UIcon name="i-lucide-loader-circle" class="size-3.5 animate-spin opacity-60" />
+      <div
+        v-if="loading"
+        class="file-ref-status"
+      >
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-3.5 animate-spin opacity-60"
+        />
         <span>Loading…</span>
       </div>
-      <div v-else-if="loadError" class="file-ref-status file-ref-error">
-        <UIcon name="i-lucide-alert-triangle" class="size-3.5 opacity-80" />
+      <div
+        v-else-if="loadError"
+        class="file-ref-status file-ref-error"
+      >
+        <UIcon
+          name="i-lucide-alert-triangle"
+          class="size-3.5 opacity-80"
+        />
         <span>{{ loadError }}</span>
       </div>
       <CodePreview

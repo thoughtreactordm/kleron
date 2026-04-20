@@ -24,12 +24,15 @@ If no argument is provided, ask the user which type of bump to perform before pr
 4. **Update `package.json`** — set the `version` field to the new version string.
 
 5. **Commit** — stage `package.json` and commit with:
+
    ```
    chore(release): bump version to X.Y.Z
    ```
+
    Follow the project's Conventional Commits format. Do not bundle any other changes in this commit.
 
 6. **Tag** — create an annotated git tag:
+
    ```
    git tag -a vX.Y.Z -m "Release vX.Y.Z"
    ```

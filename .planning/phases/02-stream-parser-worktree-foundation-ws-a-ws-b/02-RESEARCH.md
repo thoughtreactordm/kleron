@@ -7,39 +7,46 @@
 ---
 
 <user_constraints>
+
 ## User Constraints (from CONTEXT.md)
 
 ### Locked Decisions
 
 **Stream Parser — New Event Types**
+
 - Add `agent:thinking` as a distinct `TimelineEventType`. Thinking blocks surface in the timeline with a truncated preview (~150 chars). Visually distinct icon/color from `agent:output`.
 - Split tool uses into three types: `agent:tool-use` (general tools, read operations, etc.), `agent:file-edit` (Write, Edit, MultiEdit tools), and `agent:shell-cmd` (Bash/shell execution tools). Each gets its own icon and color in `Timeline.vue`.
 - Cost and token data from the stream-json `result` event (`total_cost_usd`, input/output token counts) are captured on the `agent:complete` event in Phase 2. No new cost-display UI in Phase 2.
 - The existing filter chips (All / Running / Complete / Error) are NOT expanded in Phase 2. New event types get distinct icons/colors but no new filter chips.
 
 **Stream Parser — Event Schema**
+
 - `TimelineEvent` gains an optional `worktreeId` field alongside the existing `terminalId`.
 - `agent:complete` gains optional `costUsd?: number`, `inputTokens?: number`, `outputTokens?: number` fields from the `result` stream event.
 
 **Timeline Persistence**
+
 - Persists across app restarts, scoped per project.
 - Storage: `electron-store` keyed by project path. Same `store:get/set` IPC pattern as Insights.
 - Capped at the last N complete agent run sessions per project (default ~50 runs).
 - On project open, stored event history for that project is loaded into the timeline store.
 
 **Worktree Visibility — Active Worktrees Section**
+
 - A collapsible "Active Worktrees" section lives at the TOP of the Timeline panel, above the filter chips. Expanded by default.
 - Each row shows: worktree branch name, agent label, and status (running / done / error).
 - Clicking a worktree row filters the timeline event list to events with a matching `worktreeId`. Clicking again clears the filter.
 - Worktrees disappear from this section immediately when cleaned up.
 
 **Merge / Discard Flow**
+
 - "Review" action on a done worktree reuses existing `ReviewView` (diff tabs), sourced from the worktree branch diff vs. current branch.
 - "Merge": `git merge <worktree-branch>` into current branch (standard merge).
 - Cleanup: Automatic after successful merge — `git worktree remove` and delete the worktree branch. Discard requires a confirmation dialog.
 - Merge conflicts: Toast notification, merge aborted, worktree stays in place. User resolves via terminal.
 
 ### Claude's Discretion
+
 - Default run cap for timeline persistence (suggest ~50 runs)
 - Exact `worktreeId` naming scheme (e.g. `wt-<timestamp>-<short-hash>`)
 - Icon and color choices for `agent:thinking`, `agent:file-edit`, `agent:shell-cmd`
@@ -47,24 +54,27 @@
 - Exact prompt/token field names to extract from stream-json `result` event
 
 ### Deferred Ideas (OUT OF SCOPE)
+
 None — discussion stayed within Phase 2 scope. Agent registry (Phase 3), fine-grained timeline filters per agent (Phase 3), and guided conflict resolution UI (Phase 3+) were noted as natural next-phase extensions.
 </user_constraints>
 
 ---
 
 <phase_requirements>
+
 ## Phase Requirements
 
-| ID | Description | Research Support |
-|----|-------------|------------------|
-| TMLN-01 | App parses structured output from agent streams (tool calls, file edits, shell commands, thinking blocks) into discrete timeline events | Claude stream-json `assistant` event structure documented; thinking blocks are `{ type: "thinking", thinking: string, signature: string }` in `message.content`; tool_use blocks are `{ type: "tool_use", name: string, input: object }` |
-| TMLN-02 | Timeline panel displays events from all running agents in a unified chronological stream | Existing `useTimelineStore` / `Timeline.vue` architecture is already unified; worktreeId field enables multi-agent scoping |
-| TMLN-03 | Timeline distinguishes event types visually (agent activity, git events, orchestrator decisions, cost/token usage) | UI-SPEC.md already specifies exact icons/colors per type; new types extend existing `eventIcon()` / `eventIconClass()` switch pattern |
-| TMLN-04 | Timeline persists session history so past runs can be reviewed after agents complete | `electron-store` + `store:get/set` IPC pattern is established; key strategy and cap logic are straightforward |
-| WTREE-01 | App creates an isolated git worktree per agent run from the main process | simple-git 3.33 has no dedicated worktree API; use `git.raw(['worktree', 'add', ...])` — confirmed pattern |
-| WTREE-02 | User can see active worktrees and their associated agent in the UI | WorktreeSection.vue + WorktreeRow.vue new components; driven by new `worktreeStore` or timeline store extension |
-| WTREE-03 | User can initiate a merge or diff review from a completed worktree | ReviewView.vue extends to accept `worktreeId` context; merge via `git.merge([branchName])` |
-| WTREE-04 | App cleans up worktrees after user merges or explicitly discards | `git worktree remove` + branch delete via `git.raw()` + `git.branch(['-d', branchName])` |
+| ID       | Description                                                                                                                             | Research Support                                                                                                                                                                                                                         |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| TMLN-01  | App parses structured output from agent streams (tool calls, file edits, shell commands, thinking blocks) into discrete timeline events | Claude stream-json `assistant` event structure documented; thinking blocks are `{ type: "thinking", thinking: string, signature: string }` in `message.content`; tool_use blocks are `{ type: "tool_use", name: string, input: object }` |
+| TMLN-02  | Timeline panel displays events from all running agents in a unified chronological stream                                                | Existing `useTimelineStore` / `Timeline.vue` architecture is already unified; worktreeId field enables multi-agent scoping                                                                                                               |
+| TMLN-03  | Timeline distinguishes event types visually (agent activity, git events, orchestrator decisions, cost/token usage)                      | UI-SPEC.md already specifies exact icons/colors per type; new types extend existing `eventIcon()` / `eventIconClass()` switch pattern                                                                                                    |
+| TMLN-04  | Timeline persists session history so past runs can be reviewed after agents complete                                                    | `electron-store` + `store:get/set` IPC pattern is established; key strategy and cap logic are straightforward                                                                                                                            |
+| WTREE-01 | App creates an isolated git worktree per agent run from the main process                                                                | simple-git 3.33 has no dedicated worktree API; use `git.raw(['worktree', 'add', ...])` — confirmed pattern                                                                                                                               |
+| WTREE-02 | User can see active worktrees and their associated agent in the UI                                                                      | WorktreeSection.vue + WorktreeRow.vue new components; driven by new `worktreeStore` or timeline store extension                                                                                                                          |
+| WTREE-03 | User can initiate a merge or diff review from a completed worktree                                                                      | ReviewView.vue extends to accept `worktreeId` context; merge via `git.merge([branchName])`                                                                                                                                               |
+| WTREE-04 | App cleans up worktrees after user merges or explicitly discards                                                                        | `git worktree remove` + branch delete via `git.raw()` + `git.branch(['-d', branchName])`                                                                                                                                                 |
+
 </phase_requirements>
 
 ---
@@ -84,22 +94,25 @@ Timeline persistence follows the established `electron-store` / `store:get/set` 
 ## Standard Stack
 
 ### Core
-| Library | Version | Purpose | Why Standard |
-|---------|---------|---------|--------------|
-| simple-git | 3.33.0 | Git operations in main process | Already installed; `getGit()` in `gitService.ts` is the project-wide entry point |
-| electron-store | 11.0.2 | Persistent JSON storage for timeline history | Already installed; `store:get/set` IPC pattern is established in `storeHandlers.ts` |
-| Pinia | (bundled w/ Vue 3) | Timeline and worktree state | Already used for all stores in the project |
+
+| Library        | Version            | Purpose                                      | Why Standard                                                                        |
+| -------------- | ------------------ | -------------------------------------------- | ----------------------------------------------------------------------------------- |
+| simple-git     | 3.33.0             | Git operations in main process               | Already installed; `getGit()` in `gitService.ts` is the project-wide entry point    |
+| electron-store | 11.0.2             | Persistent JSON storage for timeline history | Already installed; `store:get/set` IPC pattern is established in `storeHandlers.ts` |
+| Pinia          | (bundled w/ Vue 3) | Timeline and worktree state                  | Already used for all stores in the project                                          |
 
 ### Supporting
-| Library | Version | Purpose | When to Use |
-|---------|---------|---------|-------------|
-| `@nuxt/ui` v4.5 | 4.5.x | `UCollapsible`, `UBadge`, `UModal` for new UI components | WorktreeSection, WorktreeRow, WorktreeDiscardDialog |
+
+| Library         | Version | Purpose                                                  | When to Use                                         |
+| --------------- | ------- | -------------------------------------------------------- | --------------------------------------------------- |
+| `@nuxt/ui` v4.5 | 4.5.x   | `UCollapsible`, `UBadge`, `UModal` for new UI components | WorktreeSection, WorktreeRow, WorktreeDiscardDialog |
 
 ### Alternatives Considered
-| Instead of | Could Use | Tradeoff |
-|------------|-----------|----------|
-| `simple-git.raw()` for worktrees | `child_process.exec('git worktree ...')` | `raw()` is already the project abstraction for git operations; keeps everything in `getGit()` scope |
-| `electron-store` for timeline persistence | SQLite/file per project | electron-store is already wired; SQLite adds complexity without benefit at Phase 2 scale |
+
+| Instead of                                | Could Use                                | Tradeoff                                                                                            |
+| ----------------------------------------- | ---------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `simple-git.raw()` for worktrees          | `child_process.exec('git worktree ...')` | `raw()` is already the project abstraction for git operations; keeps everything in `getGit()` scope |
+| `electron-store` for timeline persistence | SQLite/file per project                  | electron-store is already wired; SQLite adds complexity without benefit at Phase 2 scale            |
 
 **Installation:** No new packages required for this phase.
 
@@ -126,6 +139,7 @@ The `--output-format stream-json` format (without `--include-partial-messages`) 
 ```
 
 The `result` event carries:
+
 ```typescript
 {
   type: 'result',
@@ -197,13 +211,13 @@ import { getGit } from './gitService'
 import path from 'path'
 
 export interface WorktreeInfo {
-  id: string           // e.g. 'wt-1711234567890-a1b2c3'
-  branch: string       // e.g. 'wt/1711234567890-a1b2c3'
-  path: string         // absolute filesystem path
+  id: string // e.g. 'wt-1711234567890-a1b2c3'
+  branch: string // e.g. 'wt/1711234567890-a1b2c3'
+  path: string // absolute filesystem path
   status: 'running' | 'done' | 'error'
   agentLabel: string
   terminalId: string
-  createdAt: string    // ISO 8601
+  createdAt: string // ISO 8601
 }
 
 export async function createWorktree(opts: {
@@ -219,7 +233,15 @@ export async function createWorktree(opts: {
   const wtPath = path.join(opts.projectPath, '.claude', 'worktrees', id)
 
   await git.raw(['worktree', 'add', '-b', branch, wtPath])
-  return { id, branch, path: wtPath, status: 'running', agentLabel: opts.agentLabel, terminalId: opts.terminalId, createdAt: new Date().toISOString() }
+  return {
+    id,
+    branch,
+    path: wtPath,
+    status: 'running',
+    agentLabel: opts.agentLabel,
+    terminalId: opts.terminalId,
+    createdAt: new Date().toISOString()
+  }
 }
 
 export async function listWorktrees(): Promise<string> {
@@ -252,7 +274,7 @@ ipcMain.handle('worktree:discard', async (_e, { id }) => { ... })
 // Value: array of TimelineRunSession objects, capped at 50
 
 interface TimelineRunSession {
-  runId: string          // UUID for the agent run
+  runId: string // UUID for the agent run
   terminalId: string
   worktreeId?: string
   agentLabel: string
@@ -270,7 +292,7 @@ interface TimelineRunSession {
 // Extend TerminalTab in src/renderer/src/types/terminal.ts
 interface TerminalTab {
   // ... existing fields ...
-  worktreeId?: string   // Set when the tab was opened for a worktree agent run
+  worktreeId?: string // Set when the tab was opened for a worktree agent run
 }
 ```
 
@@ -311,48 +333,54 @@ export const useWorktreesStore = defineStore('worktrees', {
 
 ## Don't Hand-Roll
 
-| Problem | Don't Build | Use Instead | Why |
-|---------|-------------|-------------|-----|
-| Worktree path management | Custom path resolver | `path.join(projectPath, '.claude', 'worktrees', id)` — matches Claude CLI convention | Consistent with where `claude -w` would create worktrees |
-| JSON line buffering | Custom stream splitter | Existing `lineBuffers` Map in `stdoutParser.ts` already does this per-terminal | Already handles PTY chunking edge cases |
-| Merge conflict detection | Parse git output | Catch the thrown `simple-git` error on `git.merge()` — it throws on conflict with error message containing "Automatic merge failed" | simple-git propagates git exit codes as errors |
-| Worktree branch naming | Custom UUID scheme | `wt/<timestamp>-<shortHash>` — timestamp ensures ordering, short hash ties to creation point | Short, sortable, debuggable |
+| Problem                  | Don't Build            | Use Instead                                                                                                                         | Why                                                      |
+| ------------------------ | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Worktree path management | Custom path resolver   | `path.join(projectPath, '.claude', 'worktrees', id)` — matches Claude CLI convention                                                | Consistent with where `claude -w` would create worktrees |
+| JSON line buffering      | Custom stream splitter | Existing `lineBuffers` Map in `stdoutParser.ts` already does this per-terminal                                                      | Already handles PTY chunking edge cases                  |
+| Merge conflict detection | Parse git output       | Catch the thrown `simple-git` error on `git.merge()` — it throws on conflict with error message containing "Automatic merge failed" | simple-git propagates git exit codes as errors           |
+| Worktree branch naming   | Custom UUID scheme     | `wt/<timestamp>-<shortHash>` — timestamp ensures ordering, short hash ties to creation point                                        | Short, sortable, debuggable                              |
 
 ---
 
 ## Common Pitfalls
 
 ### Pitfall 1: `processStreamEvent` return type mismatch
+
 **What goes wrong:** The function currently returns a single `{ type, message }` object or null. Each `assistant` event can contain multiple content blocks (e.g., a thinking block followed by a text block followed by a tool_use block). Returning only the first match silently drops events.
 **Why it happens:** The original parser was written when only `agent:output` and `agent:tool-use` were needed; one event per assistant turn was sufficient.
 **How to avoid:** Change return type to `ParsedEvent | ParsedEvent[] | null`. Update the call site in `initStdoutParser` to handle arrays: `const results = processStreamEvent(parsed); if (results) { for (const r of [results].flat()) { ... } }`.
 **Warning signs:** Thinking blocks appear in the output but no `agent:thinking` timeline events fire.
 
 ### Pitfall 2: Missing token fields in `result` event
+
 **What goes wrong:** Token counts are under `event.usage.input_tokens` / `event.usage.output_tokens`, not top-level. Accessing `event.input_tokens` returns `undefined`.
 **Why it happens:** The Anthropic API nests usage under a `usage` object; the existing parser correctly reads `total_cost_usd` which IS top-level on the Claude CLI `result` event but token counts follow the API convention.
 **How to avoid:** Access as `(event.usage as { input_tokens?: number; output_tokens?: number } | undefined)?.input_tokens`.
 **Warning signs:** `inputTokens` is always `undefined` on `agent:complete` events even when cost is captured.
 
 ### Pitfall 3: `git worktree remove` failing on Windows
+
 **What goes wrong:** On Windows, git may refuse to remove a worktree if any files are open in another process (even the PTY). Without `--force`, it also fails if the worktree has modifications.
 **Why it happens:** Windows file locking + git's safety checks.
 **How to avoid:** Always pass `--force`. If removal still fails, catch the error and toast "Worktree could not be removed automatically — remove manually via terminal." Do not block the UI.
 **Warning signs:** Discard or post-merge cleanup throws and the worktree row persists after the user clicks Discard.
 
 ### Pitfall 4: Timeline persistence growing unbounded across projects
+
 **What goes wrong:** If the cap is applied per `electron-store` key but keys accumulate across many projects, total store size grows.
 **Why it happens:** `electron-store` stores everything in a single JSON file. 50 runs × 200 events × ~500 bytes ≈ 5 MB per project; 20 projects ≈ 100 MB.
 **How to avoid:** 50 runs is a reasonable default. Consider pruning runs older than 30 days in addition to the count cap.
 **Warning signs:** App startup slows noticeably after many projects have been opened over time.
 
 ### Pitfall 5: ReviewView worktree diff loading wrong branch
+
 **What goes wrong:** `ReviewView.vue` currently sources diffs from the review bridge (`reviewBridgeHandler.ts`) which uses `git diff HEAD` against the baseline SHA. Worktree diffs need `git diff <current-branch>...<worktree-branch>` in the worktree's git context.
 **Why it happens:** The review bridge was designed for single-agent, single-branch review.
 **How to avoid:** When opening review from a worktree, pass `worktreeId` to a new IPC channel (`worktree:getDiff`) that runs the diff in the main process against the worktree branch. Populate `reviewStore` directly from this result. Do NOT reuse `handleAgentTerminalExit` for worktree review.
 **Warning signs:** Review tabs open but show an empty diff or diffs from the wrong branch.
 
 ### Pitfall 6: `.claude/worktrees/` directory showing as untracked in git status
+
 **What goes wrong:** The VC panel and `git:status` calls show `.claude/worktrees/` as a new untracked directory.
 **Why it happens:** The `worktrees/` directory is created by WorktreeService but not gitignored.
 **How to avoid:** WorktreeService.createWorktree should ensure `.claude/worktrees/` is listed in `.gitignore` (append if not present) before creating the first worktree.
@@ -380,7 +408,9 @@ function formatToolMessage(name: string, input: Record<string, unknown> | undefi
   return name
 }
 
-function processStreamEvent(event: Record<string, unknown>): ParsedEventResult | ParsedEventResult[] | null {
+function processStreamEvent(
+  event: Record<string, unknown>
+): ParsedEventResult | ParsedEventResult[] | null {
   const eventType = event.type as string | undefined
   switch (eventType) {
     case 'assistant': {
@@ -388,10 +418,19 @@ function processStreamEvent(event: Record<string, unknown>): ParsedEventResult |
       if (!msg?.content) return null
       const results: ParsedEventResult[] = []
       for (const block of msg.content) {
-        const b = block as { type: string; text?: string; thinking?: string; name?: string; input?: Record<string, unknown> }
+        const b = block as {
+          type: string
+          text?: string
+          thinking?: string
+          name?: string
+          input?: Record<string, unknown>
+        }
         if (b.type === 'thinking' && b.thinking) {
           const preview = b.thinking.slice(0, 150)
-          results.push({ type: 'agent:thinking', message: `Thinking: ${preview}${b.thinking.length > 150 ? '…' : ''}` })
+          results.push({
+            type: 'agent:thinking',
+            message: `Thinking: ${preview}${b.thinking.length > 150 ? '…' : ''}`
+          })
         } else if (b.type === 'tool_use' && b.name) {
           const evType: TimelineEventType = FILE_EDIT_TOOLS.has(b.name)
             ? 'agent:file-edit'
@@ -414,7 +453,13 @@ function processStreamEvent(event: Record<string, unknown>): ParsedEventResult |
       const parts: string[] = ['Agent finished']
       if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
       if (cost != null) parts.push(`$${cost.toFixed(4)}`)
-      return { type: 'agent:complete' as TimelineEventType, message: parts.join(' — '), _cost: cost, _inputTokens: usage?.input_tokens, _outputTokens: usage?.output_tokens } as unknown as ParsedEventResult
+      return {
+        type: 'agent:complete' as TimelineEventType,
+        message: parts.join(' — '),
+        _cost: cost,
+        _inputTokens: usage?.input_tokens,
+        _outputTokens: usage?.output_tokens
+      } as unknown as ParsedEventResult
     }
     // ... existing tool_call, tool_use cases for Cursor compat
   }
@@ -463,11 +508,11 @@ async loadPersistedHistory(projectPath: string): Promise<void> {
 
 ## State of the Art
 
-| Old Approach | Current Approach | When Changed | Impact |
-|--------------|------------------|--------------|--------|
-| Treating `assistant` event as single text output | `message.content` is an array of typed blocks (text, thinking, tool_use) | Claude 3+ API design | Must iterate content array, not extract text only |
-| `tool_use` as single event type | Split into `agent:tool-use`, `agent:file-edit`, `agent:shell-cmd` | Phase 2 design decision | Planner must add all three to `TimelineEventType` union |
-| No worktree integration in Electron | `WorktreeService` in main process via `simple-git.raw()` | Phase 2 | No third-party worktree library needed |
+| Old Approach                                     | Current Approach                                                         | When Changed            | Impact                                                  |
+| ------------------------------------------------ | ------------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------- |
+| Treating `assistant` event as single text output | `message.content` is an array of typed blocks (text, thinking, tool_use) | Claude 3+ API design    | Must iterate content array, not extract text only       |
+| `tool_use` as single event type                  | Split into `agent:tool-use`, `agent:file-edit`, `agent:shell-cmd`        | Phase 2 design decision | Planner must add all three to `TimelineEventType` union |
+| No worktree integration in Electron              | `WorktreeService` in main process via `simple-git.raw()`                 | Phase 2                 | No third-party worktree library needed                  |
 
 **Important note on `--include-partial-messages`:** The current codebase uses `claude -p --output-format stream-json` WITHOUT `--include-partial-messages`. In this mode, `assistant` events contain COMPLETE `message.content` arrays. The streaming delta events (`content_block_delta`, `thinking_delta`, etc.) only appear when `--include-partial-messages` is added. Phase 2 does not change the invocation flags — the parser extends within the existing non-partial mode.
 
@@ -479,41 +524,44 @@ async loadPersistedHistory(projectPath: string): Promise<void> {
 
 No test framework is installed in the project. `package.json` scripts contain only `lint`, `typecheck`, `build`, `dev`, and platform build targets. There are no test files outside of `node_modules`.
 
-| Property | Value |
-|----------|-------|
-| Framework | None installed |
-| Config file | None — Wave 0 must install |
-| Quick run command | `npm run typecheck` (proxy until framework installed) |
-| Full suite command | `npm run typecheck && npm run lint` |
+| Property           | Value                                                 |
+| ------------------ | ----------------------------------------------------- |
+| Framework          | None installed                                        |
+| Config file        | None — Wave 0 must install                            |
+| Quick run command  | `npm run typecheck` (proxy until framework installed) |
+| Full suite command | `npm run typecheck && npm run lint`                   |
 
 **Recommendation:** Given the absence of a test framework and the complexity of testing PTY parsing and IPC interactions, the most practical validation for this phase is:
+
 1. TypeScript compilation (`npm run typecheck`) as the primary automated gate
 2. Manual smoke tests for worktree create/merge/discard flows
 3. ESLint (`npm run lint`) as a secondary gate
 
 ### Phase Requirements → Test Map
 
-| Req ID | Behavior | Test Type | Automated Command | Notes |
-|--------|----------|-----------|-------------------|-------|
-| TMLN-01 | `processStreamEvent` routes thinking/file-edit/shell-cmd/text blocks correctly | unit | `npm run typecheck` — type safety only | Full behavior needs vitest; Wave 0 gap |
-| TMLN-02 | Timeline displays all event types without runtime errors | manual smoke | — | Vue component rendering; needs app launch |
-| TMLN-03 | Icon/color correct per event type | manual smoke | — | Visual; needs app launch |
-| TMLN-04 | History survives app restart, scoped by project | manual smoke | — | Requires actual electron-store read/write cycle |
-| WTREE-01 | Worktree created with correct branch/path on kickoff | manual smoke | — | Requires git repo + PTY spawn |
-| WTREE-02 | Active Worktrees section renders with correct data | manual smoke | — | Requires running worktree |
-| WTREE-03 | Review and Merge actions work on done worktrees | manual smoke | — | Requires completed agent run |
-| WTREE-04 | Worktree directory and branch removed after merge/discard | manual smoke | — | Verify via `git worktree list` in terminal |
+| Req ID   | Behavior                                                                       | Test Type    | Automated Command                      | Notes                                           |
+| -------- | ------------------------------------------------------------------------------ | ------------ | -------------------------------------- | ----------------------------------------------- |
+| TMLN-01  | `processStreamEvent` routes thinking/file-edit/shell-cmd/text blocks correctly | unit         | `npm run typecheck` — type safety only | Full behavior needs vitest; Wave 0 gap          |
+| TMLN-02  | Timeline displays all event types without runtime errors                       | manual smoke | —                                      | Vue component rendering; needs app launch       |
+| TMLN-03  | Icon/color correct per event type                                              | manual smoke | —                                      | Visual; needs app launch                        |
+| TMLN-04  | History survives app restart, scoped by project                                | manual smoke | —                                      | Requires actual electron-store read/write cycle |
+| WTREE-01 | Worktree created with correct branch/path on kickoff                           | manual smoke | —                                      | Requires git repo + PTY spawn                   |
+| WTREE-02 | Active Worktrees section renders with correct data                             | manual smoke | —                                      | Requires running worktree                       |
+| WTREE-03 | Review and Merge actions work on done worktrees                                | manual smoke | —                                      | Requires completed agent run                    |
+| WTREE-04 | Worktree directory and branch removed after merge/discard                      | manual smoke | —                                      | Verify via `git worktree list` in terminal      |
 
 ### Sampling Rate
+
 - **Per task commit:** `npm run typecheck && npm run lint`
 - **Per wave merge:** `npm run build` (full electron-vite build catches import/module errors)
 - **Phase gate:** Full build green + manual smoke test of worktree lifecycle before `/gsd:verify-work`
 
 ### Wave 0 Gaps
+
 - [ ] No unit test framework installed — if unit tests for `processStreamEvent` are desired, install vitest: `npm install -D vitest`
 - [ ] No test fixtures for Claude stream-json output — would need to be created from real agent output
 
-*(If adding vitest, config lives at `vitest.config.ts` alongside `electron.vite.config.ts`. Renderer-only utils like `stdoutParser.ts` can be tested without Electron context.)*
+_(If adding vitest, config lives at `vitest.config.ts` alongside `electron.vite.config.ts`. Renderer-only utils like `stdoutParser.ts` can be tested without Electron context.)_
 
 ---
 
@@ -539,6 +587,7 @@ No test framework is installed in the project. `package.json` scripts contain on
 ## Sources
 
 ### Primary (HIGH confidence)
+
 - `code.claude.com/docs/en/cli-reference` — confirmed `--output-format stream-json`, `--include-partial-messages` flag semantics
 - `code.claude.com/docs/en/headless` — confirmed stream-json event type structure, `stream_event` wrapper with `.event` field
 - `platform.claude.com/docs/en/build-with-claude/extended-thinking` — confirmed thinking block structure: `{ type: "thinking", thinking: string, signature: string }`, thinking blocks appear before text blocks in content array
@@ -546,10 +595,12 @@ No test framework is installed in the project. `package.json` scripts contain on
 - Existing codebase — `stdoutParser.ts`, `timeline.ts`, `gitHandlers.ts`, `storeHandlers.ts`, `store/schema.ts`, `preload/index.ts` all read directly
 
 ### Secondary (MEDIUM confidence)
+
 - `git-scm.com/docs/git-worktree` — `git worktree add`, `list --porcelain`, `remove --force` syntax confirmed
 - `simple-git` node_modules type definitions inspected — confirmed no `worktreeAdd/List/Remove` methods exist in 3.33.0; `raw()` is the correct path
 
 ### Tertiary (LOW confidence)
+
 - WebSearch result re: `result.usage.input_tokens` field name — consistent with Anthropic API convention but field names in Claude CLI `result` event not officially documented in a single reference. The existing code confirms `total_cost_usd` at top level; token sub-object should be validated empirically when implementing.
 
 ---
@@ -557,6 +608,7 @@ No test framework is installed in the project. `package.json` scripts contain on
 ## Metadata
 
 **Confidence breakdown:**
+
 - Standard stack: HIGH — all libraries already installed; no new dependencies
 - Stream-json event structure (text/tool_use): HIGH — confirmed via official docs
 - Thinking block structure: HIGH — confirmed via official extended thinking docs

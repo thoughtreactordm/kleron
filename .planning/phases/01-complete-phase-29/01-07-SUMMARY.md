@@ -15,7 +15,10 @@ affects: []
 # Tech tracking
 tech-stack:
   added: []
-  patterns: [ignoreFilter group option in UCommandPalette to bypass Fuse.js re-filtering of pre-filtered items]
+  patterns:
+    [
+      ignoreFilter group option in UCommandPalette to bypass Fuse.js re-filtering of pre-filtered items
+    ]
 
 key-files:
   created: []
@@ -26,7 +29,7 @@ key-decisions:
   - "Use ignoreFilter: true on the commands group so UCommandPalette skips Fuse.js re-filter against raw '> foo' searchTerm"
 
 patterns-established:
-  - "When pre-filtering group items in a computed before passing to UCommandPalette, add ignoreFilter: true to prevent double-filtering"
+  - 'When pre-filtering group items in a computed before passing to UCommandPalette, add ignoreFilter: true to prevent double-filtering'
 
 requirements-completed: [CMND-02]
 
@@ -48,6 +51,7 @@ completed: 2026-03-19
 - **Files modified:** 1
 
 ## Accomplishments
+
 - Commands are now visible immediately when the palette opens in command mode (Ctrl+Shift+P)
 - Typing in command mode filters correctly because `effectiveQuery` (which strips `>`) was already correct
 - Build passes cleanly — no TypeScript or lint errors introduced
@@ -61,9 +65,11 @@ Each task was committed atomically:
 **Plan metadata:** (docs commit follows)
 
 ## Files Created/Modified
+
 - `src/renderer/src/components/CommandPalette.vue` - Added `ignoreFilter: true` to the commands group object
 
 ## Decisions Made
+
 - Added `ignoreFilter: true` to the commands group so UCommandPalette bypasses its internal Fuse.js filter. The component's own `filtered` computed already uses `effectiveQuery` (with the `>` prefix stripped), making double-filtering unnecessary and harmful.
 
 ## Deviations from Plan
@@ -79,10 +85,12 @@ None.
 None - no external service configuration required.
 
 ## Next Phase Readiness
+
 - Command mode is now fully functional: commands show on open, keyboard shortcuts are visible, typing filters correctly
 - CMND-02 requirement is closed
 - Plans 01-08 and 01-09 can proceed independently
 
 ---
-*Phase: 01-complete-phase-29*
-*Completed: 2026-03-19*
+
+_Phase: 01-complete-phase-29_
+_Completed: 2026-03-19_

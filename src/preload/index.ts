@@ -5,8 +5,7 @@ import { builderApi } from './builder'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
-const windowsBuild =
-  process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
+const windowsBuild = process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
 
 // Custom APIs for renderer
 //
@@ -82,9 +81,7 @@ const api = {
   },
 
   // Remote-control session URL detected in terminal output
-  onRemoteControlUrl: (
-    callback: (payload: { id: string; url: string }) => void
-  ): (() => void) => {
+  onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void): (() => void) => {
     const handler = (_: unknown, payload: { id: string; url: string }): void => callback(payload)
     ipcRenderer.on('terminal:remote-control-url', handler)
     return () => {
@@ -315,8 +312,7 @@ const api = {
       | { ok: true; aborted?: boolean }
       | { ok: false; error: { type: string; message: string; model?: string } }
     >,
-  ollamaChatAbort: (sessionId: string) =>
-    ipcRenderer.send('ollama:chatAbort', { sessionId }),
+  ollamaChatAbort: (sessionId: string) => ipcRenderer.send('ollama:chatAbort', { sessionId }),
   onOllamaChatToken: (
     callback: (payload: { sessionId: string; token: string; done?: boolean }) => void
   ): (() => void) => {
@@ -346,10 +342,9 @@ const api = {
   // detectSupport, create/start/stop/sleep/wake/list, mount surface
   // (setBounds/setVisible), and the raw CDP escape hatch are wired here.
   builderPreviewDetectSupport: (projectRoot: string) =>
-    ipcRenderer.invoke(
-      'builder:preview:detectSupport',
-      projectRoot
-    ) as Promise<import('@shared/builder/preview').ProjectSupport>,
+    ipcRenderer.invoke('builder:preview:detectSupport', projectRoot) as Promise<
+      import('@shared/builder/preview').ProjectSupport
+    >,
   builderPreviewCreate: (opts: import('@shared/builder/preview').CreatePreviewSessionOptions) =>
     ipcRenderer.invoke('builder:preview:create', opts) as Promise<
       import('@shared/builder/preview').PreviewSession
@@ -380,11 +375,7 @@ const api = {
   ) => ipcRenderer.send('builder:preview:setBounds', { sessionId, bounds }),
   builderPreviewSetVisible: (sessionId: string, visible: boolean) =>
     ipcRenderer.send('builder:preview:setVisible', { sessionId, visible }),
-  builderPreviewSendCommand: <T = unknown>(
-    sessionId: string,
-    method: string,
-    params?: object
-  ) =>
+  builderPreviewSendCommand: <T = unknown>(sessionId: string, method: string, params?: object) =>
     ipcRenderer.invoke('builder:preview:sendCommand', {
       sessionId,
       method,
@@ -398,14 +389,12 @@ const api = {
   onBuilderPreviewEvent: (
     callback: (event: { type: string; payload: unknown }) => void
   ): (() => void) => {
-    const handler = (_: unknown, event: { type: string; payload: unknown }): void =>
-      callback(event)
+    const handler = (_: unknown, event: { type: string; payload: unknown }): void => callback(event)
     ipcRenderer.on('builder:preview:event', handler)
     return () => {
       ipcRenderer.removeListener('builder:preview:event', handler)
     }
-  },
-
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

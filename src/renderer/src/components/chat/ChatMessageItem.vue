@@ -1,6 +1,9 @@
 <template>
   <!-- System: centered muted -->
-  <div v-if="msg.role === 'system'" class="flex justify-center py-2">
+  <div
+    v-if="msg.role === 'system'"
+    class="flex justify-center py-2"
+  >
     <p class="text-sm text-muted">{{ msg.content }}</p>
   </div>
 
@@ -15,12 +18,23 @@
   >
     <template #content>
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
-      <div class="chat-markdown text-base leading-relaxed" v-html="userHtml" @click="onMarkdownClick" />
+      <div
+        class="chat-markdown text-base leading-relaxed"
+        @click="onMarkdownClick"
+        v-html="userHtml"
+      />
     </template>
   </UChatMessage>
 
   <!-- Agent message -->
-  <UChatMessage v-else :id="msg.id" role="assistant" :parts="[]" side="left" variant="naked">
+  <UChatMessage
+    v-else
+    :id="msg.id"
+    role="assistant"
+    :parts="[]"
+    side="left"
+    variant="naked"
+  >
     <template #content>
       <div class="space-y-2">
         <UBadge
@@ -35,18 +49,24 @@
 
         <!-- Structured parts grouped into segments (text | choice | round) -->
         <template v-if="segments.length > 0">
-          <template v-for="(seg, idx) in segments" :key="idx">
+          <template
+            v-for="(seg, idx) in segments"
+            :key="idx"
+          >
             <!-- Text (markdown) -->
             <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
             <div
               v-if="seg.kind === 'text'"
               class="chat-markdown text-base leading-relaxed"
-              v-html="renderedTextHtml.get(seg.part)"
               @click="onMarkdownClick"
+              v-html="renderedTextHtml.get(seg.part)"
             />
 
             <!-- Multiple choice -->
-            <div v-else-if="seg.kind === 'choice'" class="flex flex-col gap-1.5 pt-1">
+            <div
+              v-else-if="seg.kind === 'choice'"
+              class="flex flex-col gap-1.5 pt-1"
+            >
               <button
                 v-for="choice in seg.part.choices"
                 :key="choice.key"
@@ -81,7 +101,10 @@
                  Renders flat while streaming, collapses behind a single
                  disclosure once the message has finished streaming. -->
             <template v-else-if="seg.kind === 'round'">
-              <UCollapsible v-if="isRoundCollapsed" class="group">
+              <UCollapsible
+                v-if="isRoundCollapsed"
+                class="group"
+              >
                 <UButton
                   variant="ghost"
                   color="neutral"
@@ -121,12 +144,16 @@
         <div
           v-else-if="msg.content"
           class="chat-markdown text-base leading-relaxed"
-          v-html="fallbackContentHtml"
           @click="onMarkdownClick"
+          v-html="fallbackContentHtml"
         />
 
         <!-- Streaming indicator — playful animated phrase -->
-        <GeneratingIndicator v-if="msg.streaming" :rotation="rotationTick" class="pt-1" />
+        <GeneratingIndicator
+          v-if="msg.streaming"
+          :rotation="rotationTick"
+          class="pt-1"
+        />
       </div>
     </template>
   </UChatMessage>
@@ -188,9 +215,7 @@ const chatStore = useChatStore()
  * otherwise renders the raw `content` through markdown so inline code, bold,
  * lists etc. show up in the transcript just like agent replies.
  */
-const userHtml = computed(() =>
-  renderMarkdown(props.msg.displayContent ?? props.msg.content)
-)
+const userHtml = computed(() => renderMarkdown(props.msg.displayContent ?? props.msg.content))
 
 /**
  * Group the message parts into segments suitable for rendering.
@@ -454,8 +479,12 @@ onUnmounted(() => {
   position: relative;
   vertical-align: baseline;
 }
-.chat-markdown :deep(sup) { top: -0.5em; }
-.chat-markdown :deep(sub) { bottom: -0.25em; }
+.chat-markdown :deep(sup) {
+  top: -0.5em;
+}
+.chat-markdown :deep(sub) {
+  bottom: -0.25em;
+}
 
 .chat-markdown :deep(abbr) {
   text-decoration: underline dotted;
@@ -566,12 +595,29 @@ onUnmounted(() => {
   line-height: 1.25;
 }
 
-.chat-markdown :deep(h1) { font-size: var(--text-3xl); }
-.chat-markdown :deep(h2) { font-size: var(--text-2xl); }
-.chat-markdown :deep(h3) { font-size: var(--text-xl); }
-.chat-markdown :deep(h4) { font-size: var(--text-lg); }
-.chat-markdown :deep(h5) { font-size: var(--text-base); text-transform: uppercase; letter-spacing: 0.04em; }
-.chat-markdown :deep(h6) { font-size: var(--text-sm); text-transform: uppercase; letter-spacing: 0.04em; color: var(--ui-text-muted); }
+.chat-markdown :deep(h1) {
+  font-size: var(--text-3xl);
+}
+.chat-markdown :deep(h2) {
+  font-size: var(--text-2xl);
+}
+.chat-markdown :deep(h3) {
+  font-size: var(--text-xl);
+}
+.chat-markdown :deep(h4) {
+  font-size: var(--text-lg);
+}
+.chat-markdown :deep(h5) {
+  font-size: var(--text-base);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.chat-markdown :deep(h6) {
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-text-muted);
+}
 
 /* ─── Lists ──────────────────────────────────────────────────────────────── */
 .chat-markdown :deep(ul),
@@ -580,13 +626,26 @@ onUnmounted(() => {
   padding-left: 1.75em;
 }
 
-.chat-markdown :deep(ul) { list-style: disc; }
-.chat-markdown :deep(ul ul) { list-style: circle; }
-.chat-markdown :deep(ul ul ul) { list-style: square; }
+.chat-markdown :deep(ul) {
+  list-style: disc;
+}
+.chat-markdown :deep(ul ul) {
+  list-style: circle;
+}
+.chat-markdown :deep(ul ul ul) {
+  list-style: square;
+}
 
-.chat-markdown :deep(ol) { list-style: decimal; padding-left: 2em; }
-.chat-markdown :deep(ol ol) { list-style: lower-alpha; }
-.chat-markdown :deep(ol ol ol) { list-style: lower-roman; }
+.chat-markdown :deep(ol) {
+  list-style: decimal;
+  padding-left: 2em;
+}
+.chat-markdown :deep(ol ol) {
+  list-style: lower-alpha;
+}
+.chat-markdown :deep(ol ol ol) {
+  list-style: lower-roman;
+}
 
 .chat-markdown :deep(li) {
   margin: 0.2em 0;
@@ -613,8 +672,12 @@ onUnmounted(() => {
   margin: 0.35em 0;
 }
 
-.chat-markdown :deep(li > p:first-child) { margin-top: 0; }
-.chat-markdown :deep(li > p:last-child) { margin-bottom: 0; }
+.chat-markdown :deep(li > p:first-child) {
+  margin-top: 0;
+}
+.chat-markdown :deep(li > p:last-child) {
+  margin-bottom: 0;
+}
 
 .chat-markdown :deep(li > pre),
 .chat-markdown :deep(li > blockquote) {
@@ -647,8 +710,12 @@ onUnmounted(() => {
   font-style: italic;
 }
 
-.chat-markdown :deep(blockquote > :first-child) { margin-top: 0; }
-.chat-markdown :deep(blockquote > :last-child) { margin-bottom: 0; }
+.chat-markdown :deep(blockquote > :first-child) {
+  margin-top: 0;
+}
+.chat-markdown :deep(blockquote > :last-child) {
+  margin-bottom: 0;
+}
 
 .chat-markdown :deep(blockquote blockquote) {
   border-left-color: var(--ui-border);
@@ -709,11 +776,17 @@ onUnmounted(() => {
 
 /* GFM column alignment */
 .chat-markdown :deep(th[align='center']),
-.chat-markdown :deep(td[align='center']) { text-align: center; }
+.chat-markdown :deep(td[align='center']) {
+  text-align: center;
+}
 .chat-markdown :deep(th[align='right']),
-.chat-markdown :deep(td[align='right']) { text-align: right; }
+.chat-markdown :deep(td[align='right']) {
+  text-align: right;
+}
 .chat-markdown :deep(th[align='left']),
-.chat-markdown :deep(td[align='left']) { text-align: left; }
+.chat-markdown :deep(td[align='left']) {
+  text-align: left;
+}
 
 .chat-markdown :deep(caption) {
   caption-side: bottom;
@@ -806,7 +879,9 @@ onUnmounted(() => {
   color: var(--ui-primary);
   border: 1px solid color-mix(in oklab, var(--ui-primary) 22%, transparent);
   text-decoration: none;
-  transition: background 0.12s, border-color 0.12s;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
   vertical-align: middle;
   /* Override the generic code background */
   background-image: none;
@@ -821,7 +896,6 @@ onUnmounted(() => {
   outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
 }
-
 </style>
 
 <!-- Non-scoped: applies to Teleport'd overlay rendered outside this component's DOM subtree -->

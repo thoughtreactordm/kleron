@@ -79,11 +79,11 @@ Scan for deprecated or breaking API usage after dependency upgrades. Reads chang
 
 4. **Classify findings** — For each affected code location:
 
-   | Severity | Description | Action |
-   |----------|------------|--------|
-   | **Breaking** | Code will fail at runtime or compile time | Must fix before upgrade |
-   | **Deprecation** | Code works but uses deprecated API | Should fix soon |
-   | **Style** | New preferred pattern available | Nice to have |
+   | Severity        | Description                               | Action                  |
+   | --------------- | ----------------------------------------- | ----------------------- |
+   | **Breaking**    | Code will fail at runtime or compile time | Must fix before upgrade |
+   | **Deprecation** | Code works but uses deprecated API        | Should fix soon         |
+   | **Style**       | New preferred pattern available           | Nice to have            |
 
 5. **Generate fixes** — For each finding, produce:
    - File path and line number
@@ -96,22 +96,22 @@ Scan for deprecated or breaking API usage after dependency upgrades. Reads chang
    ```
    Dependency Audit Results
    ════════════════════════
-   
+
    @nuxt/ui 4.4.0 → 4.5.1
    ────────────────────────
    BREAKING: USelect `value-key` prop renamed to `value-attribute`
      src/renderer/src/views/Settings.vue:234  value-key="value"
      src/renderer/src/components/SpecToolbar.vue:87  value-key="value"
      → Replace with value-attribute="value"
-   
+
    DEPRECATION: useToast() `timeout` option renamed to `duration`
      src/renderer/src/composables/useKickoff.ts:45  timeout: 3000
      → Replace with duration: 3000
-   
+
    electron 38.0.0 → 39.2.6
    ─────────────────────────
    No breaking changes affecting this codebase. ✓
-   
+
    Summary: 2 breaking, 1 deprecation, 0 style
    ```
 

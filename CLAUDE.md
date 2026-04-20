@@ -38,6 +38,7 @@ src/
 - Do not over-engineer. Only build what the current phase requires.
 
 ### Settings & Theming (established Phase 2.75)
+
 - **Settings consumer**: Use `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted
 - **Settings source of truth**: `src/shared/settings/schema.ts` — all new settings keys must be added here first
 - **Settings UI**: Every new setting must also be wired into `src/renderer/src/views/Settings.vue` (computed getter/setter, template control, description) — the schema alone does not surface in the UI
@@ -55,12 +56,12 @@ src/
 
 ## Milestones (pivot roadmap)
 
-- **M1 — The Pivot** *(active)* — Panel system, chat promotion, MarkdownPanel, Monaco removal, external editor integration
-- **M2 — Context-Aware** *(planned)* — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
-- **M2.5 — QoL Polish** *(planned)* — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
-- **M3 — Self-Contained** *(planned)* — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, conversation persistence
-- **M4 — Universal Agent** *(planned)* — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
-- **M5 — Intelligence** *(future)* — RAG over wiki + codebase, timeline replay, MCP client for local models
+- **M1 — The Pivot** _(active)_ — Panel system, chat promotion, MarkdownPanel, Monaco removal, external editor integration
+- **M2 — Context-Aware** _(planned)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
+- **M2.5 — QoL Polish** _(planned)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
+- **M3 — Self-Contained** _(planned)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, conversation persistence
+- **M4 — Universal Agent** _(planned)_ — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
+- **M5 — Intelligence** _(future)_ — RAG over wiki + codebase, timeline replay, MCP client for local models
 
 **Standing policy (from M2.5 onward):** every milestone must ship its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
@@ -70,19 +71,19 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 
 ## Active Task Context
 
-**M1 — The Pivot** *(active milestone)*
+**M1 — The Pivot** _(active milestone)_
+
 - **Strategic direction**: https://www.notion.so/344735a359b28130bce0d531fae28e0a
 - **Orchestration doc**: https://www.notion.so/344735a359b281a2bbcec49881143094
 - **Kanban**: https://www.notion.so/78cf00535f274ead83c5eeb726d5ca57
 - **Branch convention**: `m1/<workstream>-<short-slug>` (e.g. `m1/wsa-spike-research`, `m1/wsb-panel-host`)
 - **Workstreams** (in dependency order):
-  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC *(current)*
+  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC _(current)_
   - **WS-B**: Panel System Foundation — depends on WS-A
   - **WS-C**: Chat Promotion — depends on WS-B
   - **WS-D**: MarkdownPanel — depends on WS-B
   - **WS-E**: External Editor + Shiki — no deps (parallel)
   - **WS-F**: Removal and Cleanup — depends on WS-B/C/D/E
-
 
 ## Workflow
 

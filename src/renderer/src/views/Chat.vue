@@ -1,33 +1,62 @@
 <template>
   <div class="flex h-full min-h-0 flex-col overflow-hidden">
     <!-- Message thread -->
-    <div ref="scrollContainerRef" class="flex-1 min-h-0 overflow-y-auto">
-      <UChatMessages :should-scroll-to-bottom="true" :should-auto-scroll="true" :spacing-offset="16"
-        :ui="{ root: 'px-8 pt-8' }">
-        <template v-if="chatStore.messages.length === 0" #default>
+    <div
+      ref="scrollContainerRef"
+      class="flex-1 min-h-0 overflow-y-auto"
+    >
+      <UChatMessages
+        :should-scroll-to-bottom="true"
+        :should-auto-scroll="true"
+        :spacing-offset="16"
+        :ui="{ root: 'px-8 pt-8' }"
+      >
+        <template
+          v-if="chatStore.messages.length === 0"
+          #default
+        >
           <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
-            <UIcon name="i-lucide-message-square" class="mx-auto mb-3 size-10 text-muted" />
+            <UIcon
+              name="i-lucide-message-square"
+              class="mx-auto mb-3 size-10 text-muted"
+            />
             <p class="text-sm text-muted">
               Begin a conversation to explore the codebase or start new work.
             </p>
           </div>
         </template>
-        <template v-else #default>
-          <ChatMessageItem v-for="msg in chatStore.messages" :key="msg.id" :msg="msg" @select-choice="submitChoice" />
+        <template
+          v-else
+          #default
+        >
+          <ChatMessageItem
+            v-for="msg in chatStore.messages"
+            :key="msg.id"
+            :msg="msg"
+            @select-choice="submitChoice"
+          />
         </template>
       </UChatMessages>
     </div>
 
     <!-- Sticky prompt area -->
     <div
-      class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative">
+      class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+    >
       <ChatUsageHUD />
       <!-- Slash command typeahead -->
-      <Transition enter-active-class="transition duration-100 ease-out" enter-from-class="opacity-0 translate-y-1"
-        enter-to-class="opacity-100 translate-y-0" leave-active-class="transition duration-75 ease-in"
-        leave-from-class="opacity-100 translate-y-0" leave-to-class="opacity-0 translate-y-1">
-        <div v-if="showSlashMenu"
-          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10">
+      <Transition
+        enter-active-class="transition duration-100 ease-out"
+        enter-from-class="opacity-0 translate-y-1"
+        enter-to-class="opacity-100 translate-y-0"
+        leave-active-class="transition duration-75 ease-in"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 translate-y-1"
+      >
+        <div
+          v-if="showSlashMenu"
+          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+        >
           <div class="py-1">
             <button
               v-for="(cmd, idx) in filteredCommands"
@@ -46,44 +75,88 @@
               @mousedown.prevent="selectCommand(cmd)"
               @mouseenter="selectedIndex = idx"
             >
-              <UIcon :name="commandIcon(cmd)" class="size-4 shrink-0 text-muted" />
+              <UIcon
+                :name="commandIcon(cmd)"
+                class="size-4 shrink-0 text-muted"
+              />
               <div class="min-w-0 flex-1">
                 <div class="flex items-baseline gap-2">
                   <span class="font-medium">/{{ cmd.name }}</span>
-                  <span v-if="cmd.argumentHint" class="text-xs text-muted/60">{{
-                    cmd.argumentHint
-                  }}</span>
+                  <span
+                    v-if="cmd.argumentHint"
+                    class="text-xs text-muted/60"
+                    >{{ cmd.argumentHint }}</span
+                  >
                 </div>
                 <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
               </div>
             </button>
-            <div v-if="filteredCommands.length === 0" class="px-3 py-4 text-center text-sm text-muted">
+            <div
+              v-if="filteredCommands.length === 0"
+              class="px-3 py-4 text-center text-sm text-muted"
+            >
               No matching commands
             </div>
           </div>
         </div>
       </Transition>
 
-      <UChatPrompt v-model="input" :placeholder="
+      <UChatPrompt
+        v-model="input"
+        :placeholder="
           chatStore.isStreaming
             ? 'Waiting for agent response...'
             : 'Type a message or / for commands...'
-        " variant="subtle" class="w-full" :disabled="chatStore.isStreaming" @submit="onSubmit"
-        @keydown="onPromptKeydown">
+        "
+        variant="subtle"
+        class="w-full"
+        :disabled="chatStore.isStreaming"
+        @submit="onSubmit"
+        @keydown="onPromptKeydown"
+      >
         <template #trailing>
-          <UButton v-if="chatStore.ollamaSessionId" icon="i-lucide-square" color="error" variant="ghost" size="xs"
-            aria-label="Stop generation" @click="chatStore.abortOllama()" />
-          <UChatPromptSubmit v-else :disabled="chatStore.isStreaming" />
+          <UButton
+            v-if="chatStore.ollamaSessionId"
+            icon="i-lucide-square"
+            color="error"
+            variant="ghost"
+            size="xs"
+            aria-label="Stop generation"
+            @click="chatStore.abortOllama()"
+          />
+          <UChatPromptSubmit
+            v-else
+            :disabled="chatStore.isStreaming"
+          />
         </template>
         <template #footer>
           <div class="flex w-full items-center justify-between">
-            <UDropdownMenu :items="agentMenuItems" :modal="false" :content="{ align: 'start' }"
-              :ui="{ content: 'min-w-44' }">
-              <UButton :icon="selectedAgentIcon" :label="selectedAgentLabel" trailing-icon="i-lucide-chevron-down"
-                variant="ghost" color="neutral" size="sm" :disabled="chatStore.isStreaming" />
+            <UDropdownMenu
+              :items="agentMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+              :ui="{ content: 'min-w-44' }"
+            >
+              <UButton
+                :icon="selectedAgentIcon"
+                :label="selectedAgentLabel"
+                trailing-icon="i-lucide-chevron-down"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :disabled="chatStore.isStreaming"
+              />
             </UDropdownMenu>
-            <UButton v-if="chatStore.messages.length > 0" variant="ghost" color="neutral" size="xs"
-              icon="i-lucide-trash-2" label="Clear" :disabled="chatStore.isStreaming" @click="chatStore.clearChat()" />
+            <UButton
+              v-if="chatStore.messages.length > 0"
+              variant="ghost"
+              color="neutral"
+              size="xs"
+              icon="i-lucide-trash-2"
+              label="Clear"
+              :disabled="chatStore.isStreaming"
+              @click="chatStore.clearChat()"
+            />
           </div>
         </template>
       </UChatPrompt>
@@ -92,7 +165,7 @@
 </template>
 
 <script setup lang="ts">
-  import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'

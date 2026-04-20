@@ -23,7 +23,7 @@ decisions:
   - Directory visibility uses suffix/segment matching since showOnly contains relative paths but nodes have absolute paths
 metrics:
   duration_minutes: 10
-  completed_date: "2026-03-19T21:31:19Z"
+  completed_date: '2026-03-19T21:31:19Z'
   tasks_completed: 4
   tasks_total: 4
   files_changed: 4
@@ -35,11 +35,11 @@ metrics:
 
 ## Tasks Completed
 
-| Task | Description | Commit |
-|------|-------------|--------|
-| 05.1 | Create Insights Pinia store | 400fe00 |
-| 05.2 | Create InsightsPopover.vue component | e03fa91 |
-| 05.3 | Wire InsightsPopover into FileExplorer.vue | 5e9df04 |
+| Task | Description                                          | Commit  |
+| ---- | ---------------------------------------------------- | ------- |
+| 05.1 | Create Insights Pinia store                          | 400fe00 |
+| 05.2 | Create InsightsPopover.vue component                 | e03fa91 |
+| 05.3 | Wire InsightsPopover into FileExplorer.vue           | 5e9df04 |
 | 05.4 | Add showOnly/highlight filtering to FileTreeNode.vue | 14466d5 |
 
 ## What Was Built

@@ -1,7 +1,11 @@
 <template>
   <div v-if="isVisibleInInsights">
     <!-- File node -->
-    <UContextMenu v-if="node.type === 'file'" :items="fileContextItems" class="w-full">
+    <UContextMenu
+      v-if="node.type === 'file'"
+      :items="fileContextItems"
+      class="w-full"
+    >
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
@@ -10,10 +14,23 @@
         @click="handleClick"
         @contextmenu.stop
       >
-        <span class="size-3 shrink-0" aria-hidden="true" />
-        <div v-if="isHighlighted" class="w-1 h-4 rounded-full bg-primary shrink-0" />
-        <UIcon :name="nodeIcon" class="size-4 shrink-0 text-secondary" />
-        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
+        <span
+          class="size-3 shrink-0"
+          aria-hidden="true"
+        />
+        <div
+          v-if="isHighlighted"
+          class="w-1 h-4 rounded-full bg-primary shrink-0"
+        />
+        <UIcon
+          :name="nodeIcon"
+          class="size-4 shrink-0 text-secondary"
+        />
+        <span
+          class="truncate"
+          :class="gitColorClass"
+          >{{ node.name }}</span
+        >
       </button>
       <div
         v-else
@@ -21,8 +38,14 @@
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @contextmenu.stop
       >
-        <span class="size-3 shrink-0" aria-hidden="true" />
-        <UIcon :name="nodeIcon" class="size-4 shrink-0 text-secondary" />
+        <span
+          class="size-3 shrink-0"
+          aria-hidden="true"
+        />
+        <UIcon
+          :name="nodeIcon"
+          class="size-4 shrink-0 text-secondary"
+        />
         <input
           ref="renameInputRef"
           v-model="renameValue"
@@ -34,7 +57,11 @@
     </UContextMenu>
 
     <!-- Directory node -->
-    <UContextMenu v-else :items="dirContextItems" class="w-full">
+    <UContextMenu
+      v-else
+      :items="dirContextItems"
+      class="w-full"
+    >
       <button
         v-if="!isRenaming"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
@@ -46,8 +73,15 @@
           :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
           class="size-3 text-muted shrink-0"
         />
-        <UIcon :name="nodeIcon" class="size-4 shrink-0 text-primary" />
-        <span class="truncate" :class="gitColorClass">{{ node.name }}</span>
+        <UIcon
+          :name="nodeIcon"
+          class="size-4 shrink-0 text-primary"
+        />
+        <span
+          class="truncate"
+          :class="gitColorClass"
+          >{{ node.name }}</span
+        >
       </button>
       <div
         v-else
@@ -59,7 +93,10 @@
           :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
           class="size-3 text-muted shrink-0"
         />
-        <UIcon :name="nodeIcon" class="size-4 shrink-0 text-primary" />
+        <UIcon
+          :name="nodeIcon"
+          class="size-4 shrink-0 text-primary"
+        />
         <input
           ref="renameInputRef"
           v-model="renameValue"
@@ -111,13 +148,26 @@
         >? This action cannot be undone.
       </p>
       <div class="mt-4">
-        <UCheckbox v-model="dontAskAgain" label="Don't ask again" />
+        <UCheckbox
+          v-model="dontAskAgain"
+          label="Don't ask again"
+        />
       </div>
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton label="Cancel" variant="ghost" color="neutral" @click="deleteModalOpen = false" />
-        <UButton label="Delete" variant="solid" color="error" @click="confirmDelete" />
+        <UButton
+          label="Cancel"
+          variant="ghost"
+          color="neutral"
+          @click="deleteModalOpen = false"
+        />
+        <UButton
+          label="Delete"
+          variant="solid"
+          color="error"
+          @click="confirmDelete"
+        />
       </div>
     </template>
   </UModal>
@@ -514,7 +564,6 @@ async function duplicateFile(): Promise<void> {
 async function openInExternalEditor(): Promise<void> {
   await window.api.editorOpenExternal(props.node.path)
 }
-
 
 // -------------------------------------------------------------------------
 // Context menu items

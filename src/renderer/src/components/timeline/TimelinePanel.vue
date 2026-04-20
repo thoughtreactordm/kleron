@@ -3,7 +3,10 @@
     <!-- Header -->
     <div class="flex items-center justify-between px-3 py-2 border-b border-default shrink-0">
       <div class="flex items-center gap-2">
-        <UIcon name="i-lucide-activity" class="size-4 text-muted" />
+        <UIcon
+          name="i-lucide-activity"
+          class="size-4 text-muted"
+        />
         <span class="text-sm font-medium text-default">Timeline</span>
       </div>
       <UButton
