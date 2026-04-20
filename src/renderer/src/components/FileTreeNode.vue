@@ -477,9 +477,7 @@ async function commitCreate(): Promise<void> {
     if (type === 'file') {
       const newPath = await window.api.fsCreateFile(props.node.path, name)
       refreshDir.value = props.node.path
-      const content = await window.api.fsReadFile(newPath)
-      const language = languageFromExt(newPath)
-      codeStore.openFile(newPath, content, language)
+      onFileClick({ name, path: newPath, type: 'file' }, false)
     } else {
       await window.api.fsCreateDir(props.node.path, name)
       refreshDir.value = props.node.path
