@@ -212,12 +212,6 @@ export interface SettingsSchema {
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
 
-  // External Editor
-  /** Shell command for opening files in an external editor (e.g. "code", "cursor"). Empty = OS default */
-  'editor.externalCommand': string
-  /** Argument template for the external editor command. Use {file} and {line} tokens */
-  'editor.externalArgs': string
-
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string
@@ -329,10 +323,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
-
-  // External Editor
-  'editor.externalCommand': '',
-  'editor.externalArgs': '-g {file}:{line}',
 
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
@@ -1037,24 +1027,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'claude-sonnet',
     description: 'Default agent used when opening a new chat session',
     group: 'chat'
-  },
-
-  // ── External Editor ──────────────────────────────────────────────────────
-  {
-    key: 'editor.externalCommand',
-    valueType: 'string',
-    default: '',
-    description:
-      'Shell command used to open files in an external editor (e.g. "code", "cursor"). Leave empty to use the OS default application.',
-    group: 'editor'
-  },
-  {
-    key: 'editor.externalArgs',
-    valueType: 'string',
-    default: '-g {file}:{line}',
-    description:
-      'Argument template for the external editor command. Use {file} for the file path and {line} for the line number.',
-    group: 'editor'
   },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
