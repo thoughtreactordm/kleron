@@ -695,16 +695,6 @@ app.whenReady().then(() => {
   })
 
   // -----------------------------------------------------------------------
-  // External editor IPC (WS-E)
-  // Opens a file in the OS default application for that file type.
-  // Falls back to shell.openPath if openExternal is not applicable.
-  // -----------------------------------------------------------------------
-  ipcMain.handle('editor:openExternal', async (_event, filePath: string) => {
-    const resolved = assertWithinProject(filePath)
-    await shell.openPath(resolved)
-  })
-
-  // -----------------------------------------------------------------------
   // Builder Mode — Spike 1 IPC handlers
   // Throwaway. Drives src/main/spike/builderSpike.ts. See that file's
   // header for the spike's purpose. Remove these handlers (and the import
