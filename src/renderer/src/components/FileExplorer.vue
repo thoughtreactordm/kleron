@@ -67,20 +67,16 @@
 import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
 import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
-import { useSpecStore } from '@renderer/stores/spec'
-import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { markdownFilePath } from '@renderer/composables/useMarkdownPanel'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import FileTreeNode from './FileTreeNode.vue'
 import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
-const specStore = useSpecStore()
-const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
 const { readDirectory, loading, error } = useFileSystem()
 const { openFile } = useFileOpen()
@@ -92,10 +88,8 @@ const isInsightsOpen = ref(false)
 const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
-// Active file path provided so FileTreeNode can highlight the open doc or code tab
-const activeFilePath: ComputedRef<string | null> = computed(
-  () => specStore.activeTab?.filepath ?? codeStore.activeTab?.filepath ?? null
-)
+// Active file path provided so FileTreeNode can highlight the open markdown file
+const activeFilePath: ComputedRef<string | null> = computed(() => markdownFilePath.value)
 provide('activeFilePath', activeFilePath)
 
 // Insights view provided to FileTreeNode for filtering/highlighting
@@ -196,9 +190,7 @@ async function commitRootCreate(): Promise<void> {
     if (type === 'file') {
       const newPath = await window.api.fsCreateFile(rootPath, name)
       await loadProject()
-      const content = await window.api.fsReadFile(newPath)
-      const language = languageFromExt(newPath)
-      codeStore.openFile(newPath, content, language)
+      await openFile(newPath)
     } else {
       await window.api.fsCreateDir(rootPath, name)
       await loadProject()

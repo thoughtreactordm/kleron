@@ -1,21 +1,19 @@
-import { useRouter } from 'vue-router'
-import { useCodeStore } from '@renderer/stores/code'
-import { useReviewStore } from '@renderer/stores/reviewStore'
-import { useSpecFiles } from '@renderer/composables/useSpecFiles'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 
 /**
- * Central file open routing per Phase 2 orchestration:
- * - .md → Spec view
- * - file with pending diff → Review view (WS-4)
- * - otherwise → Code view (new CodeTab)
+ * Central file open routing (M1 — WS-E):
+ * - .md  → MarkdownPanel (via useMarkdownPanel)
+ * - any other file → open in the OS default / external editor via editor:openExternal IPC
+ *
+ * Single-click vs double-click distinction is preserved in the options
+ * signature for forward-compatibility, but the external editor does not
+ * distinguish between transient and pinned opens.
  */
 export interface OpenFileOptions {
   preview?: boolean
   /**
-   * Optional 1-based (line, column) to reveal in the editor after opening.
-   * When Monaco is already mounted for the tab, the reveal is applied
-   * immediately; otherwise it is stashed on the tab and consumed on mount.
+   * Optional 1-based (line, column) hint for editors that support deep links.
+   * Not used by the current external-editor path but kept for API stability.
    */
   reveal?: { line: number; column: number }
 }
@@ -23,34 +21,18 @@ export interface OpenFileOptions {
 export function useFileOpen(): {
   openFile: (filepath: string, options?: OpenFileOptions) => Promise<void>
 } {
-  const router = useRouter()
-  const codeStore = useCodeStore()
-  const reviewStore = useReviewStore()
-  const { openDoc } = useSpecFiles()
+  const { openMarkdown } = useMarkdownPanel()
 
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
+    void options // single-click (preview) vs double-click (pin) reserved for future EditorPanel integration
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
 
     if (ext === 'md') {
-      await openDoc(filepath)
-      router.push('/')
+      openMarkdown(filepath)
       return
     }
 
-    const reviewTab = reviewStore.findTabByPath(filepath)
-    if (reviewTab) {
-      reviewStore.setActive(reviewTab.id)
-      router.push('/review')
-      return
-    }
-
-    const content = await window.api.fsReadFile(filepath)
-    const language = languageFromExt(filepath)
-    codeStore.openFile(filepath, content, language, options)
-    // Force CODE view open (WS-C disclosure card acceptance: "forces CODE
-    // view open"). Source jump is explicit user intent; consistent with
-    // Phase 2.x navigation behaviors.
-    router.push('/code')
+    await window.api.editorOpenExternal(filepath)
   }
 
   return { openFile }
