@@ -13,6 +13,7 @@ import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
 import { registerBuilderInspectorHandlers } from './ipc/builderInspectorIpc'
 import { registerBuilderProposeEditHandlers } from './ipc/builderProposeEditIpc'
 import { registerBuilderInsightsHandlers } from './ipc/builderInsightsIpc'
+import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { initInsightsBridge } from './builder/InsightsBridge'
 import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { mountPreview, captureScreenshot, unmountPreview } from './spike/builderSpike'
@@ -295,6 +296,7 @@ app.whenReady().then(() => {
   registerBuilderProposeEditHandlers()
   initInsightsBridge(() => mainWindow)
   registerBuilderInsightsHandlers()
+  registerEditorOpenExternalHandlers()
 
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
     // Stop preview sessions for the old project before switching

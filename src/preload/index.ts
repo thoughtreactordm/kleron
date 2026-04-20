@@ -335,6 +335,13 @@ const api = {
       | { ok: false; error: { type: string; message: string } }
     >,
 
+  // External editor IPC (M1 — WS-E)
+  editorOpenExternal: (filePath: string, line?: number) =>
+    ipcRenderer.invoke('editor:openExternal', filePath, line) as Promise<{
+      ok: boolean
+      error?: string
+    }>,
+
   // Builder Mode (Phase X — WS-A) — preview session lifecycle.
   // detectSupport, create/start/stop/sleep/wake/list, mount surface
   // (setBounds/setVisible), and the raw CDP escape hatch are wired here.

@@ -187,6 +187,8 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      // External editor IPC (M1 — WS-E)
+      editorOpenExternal: (filePath: string, line?: number) => Promise<{ ok: boolean; error?: string }>
       // Builder Mode (Phase X — WS-A)
       builderPreviewDetectSupport: (
         projectRoot: string
