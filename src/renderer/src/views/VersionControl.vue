@@ -1,17 +1,5 @@
 <template>
   <div class="flex h-full min-h-0 flex-col">
-    <!-- Header -->
-    <div class="flex items-center justify-between border-b border-default px-4 py-2 shrink-0">
-      <p class="text-sm font-medium">Version Control</p>
-      <UButton
-        icon="i-lucide-x"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        title="Close"
-        @click="close"
-      />
-    </div>
 
     <!-- Empty state: no git repo or git error -->
     <div v-if="gitError" class="flex flex-1 items-center justify-center">
@@ -272,7 +260,6 @@
 
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
-import { useRouter } from 'vue-router'
 import { useOllama, OllamaCallError } from '@renderer/composables/useOllama'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
@@ -280,13 +267,8 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 
-const router = useRouter()
 const store = useAppStore()
 const reviewStore = useReviewStore()
-
-function close(): void {
-  router.back()
-}
 
 interface CommitEntry {
   hash: string
