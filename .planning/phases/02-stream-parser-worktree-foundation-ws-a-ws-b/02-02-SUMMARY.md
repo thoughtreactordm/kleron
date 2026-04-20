@@ -19,13 +19,13 @@ key_files:
     - src/preload/index.ts
     - src/preload/index.d.ts
 decisions:
-  - "Used fs/promises readFile + appendFile (not node: prefix) to match project import conventions"
-  - "listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId — renderer store owns live status"
-  - "mergeWorktree auto-aborts on conflict detection to leave repo in clean state"
-  - "removeWorktree swallows worktree remove errors on Windows file locking but still attempts branch delete"
+  - 'Used fs/promises readFile + appendFile (not node: prefix) to match project import conventions'
+  - 'listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId — renderer store owns live status'
+  - 'mergeWorktree auto-aborts on conflict detection to leave repo in clean state'
+  - 'removeWorktree swallows worktree remove errors on Windows file locking but still attempts branch delete'
 metrics:
   duration: ~15min
-  completed: "2026-03-20"
+  completed: '2026-03-20'
   tasks_completed: 2
   files_changed: 5
 requirements_met: [WTREE-01, WTREE-04]
@@ -52,6 +52,7 @@ requirements_met: [WTREE-01, WTREE-04]
 ### Task 2: IPC Wiring (5e08f69)
 
 **`src/main/ipc/worktreeHandlers.ts`** — `registerWorktreeHandlers()` registers 5 channels:
+
 - `worktree:create` — delegates to `createWorktree`
 - `worktree:list` — delegates to `listWorktrees`
 - `worktree:merge` — delegates to `mergeWorktree`
@@ -67,16 +68,17 @@ requirements_met: [WTREE-01, WTREE-04]
 
 ## Commits
 
-| Task | Commit | Description |
-|------|--------|-------------|
-| 1 | 9b6d5b1 | feat(02-02): create WorktreeService with create, list, merge, remove, getDiff operations |
-| 2 | 5e08f69 | feat(02-02): wire WorktreeService through IPC handlers and preload bridge |
+| Task | Commit  | Description                                                                              |
+| ---- | ------- | ---------------------------------------------------------------------------------------- |
+| 1    | 9b6d5b1 | feat(02-02): create WorktreeService with create, list, merge, remove, getDiff operations |
+| 2    | 5e08f69 | feat(02-02): wire WorktreeService through IPC handlers and preload bridge                |
 
 ## Deviations from Plan
 
 ### Auto-fixed Issues
 
 **1. [Rule 3 - Convention] Changed `node:path`/`node:fs/promises` imports to `path`/`fs/promises`**
+
 - **Found during:** Task 1 implementation
 - **Issue:** Plan spec used `node:` protocol imports, but project convention (as used in `src/main/index.ts`) uses bare module names
 - **Fix:** Changed to `import path from 'path'` and `import { readFile, appendFile } from 'fs/promises'`
@@ -99,6 +101,7 @@ None. WorktreeService returns real data from git commands. Preload bridge uses c
 ## Self-Check: PASSED
 
 Files verified to exist:
+
 - src/main/git/WorktreeService.ts — FOUND
 - src/main/ipc/worktreeHandlers.ts — FOUND
 - src/preload/index.ts (modified) — FOUND
@@ -106,5 +109,6 @@ Files verified to exist:
 - src/main/index.ts (modified) — FOUND
 
 Commits verified:
+
 - 9b6d5b1 — FOUND
 - 5e08f69 — FOUND

@@ -31,6 +31,7 @@ Given the stack (Electron + Vue 3 + Pinia + TypeScript), the natural choice woul
 ## If Tests Are Added
 
 Suggested structure:
+
 ```
 src/
   renderer/src/

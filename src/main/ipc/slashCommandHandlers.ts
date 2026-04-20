@@ -89,33 +89,30 @@ function scanDirectory(
 }
 
 export function registerSlashCommandHandlers(): void {
-  ipcMain.handle(
-    'slashCommands:list',
-    (_event, projectPath?: string): SlashCommandEntry[] => {
-      const homedir = app.getPath('home')
-      const claudeDir = path.join(homedir, '.claude')
-      const entries: SlashCommandEntry[] = []
+  ipcMain.handle('slashCommands:list', (_event, projectPath?: string): SlashCommandEntry[] => {
+    const homedir = app.getPath('home')
+    const claudeDir = path.join(homedir, '.claude')
+    const entries: SlashCommandEntry[] = []
 
-      // Global commands: ~/.claude/commands/
-      entries.push(...scanDirectory(path.join(claudeDir, 'commands'), 'global-command'))
+    // Global commands: ~/.claude/commands/
+    entries.push(...scanDirectory(path.join(claudeDir, 'commands'), 'global-command'))
 
-      // Global skills: ~/.claude/skills/
-      entries.push(...scanDirectory(path.join(claudeDir, 'skills'), 'global-skill'))
+    // Global skills: ~/.claude/skills/
+    entries.push(...scanDirectory(path.join(claudeDir, 'skills'), 'global-skill'))
 
-      // Project-level commands and skills
-      if (projectPath) {
-        const projectClaude = path.join(projectPath, '.claude')
-        entries.push(...scanDirectory(path.join(projectClaude, 'commands'), 'project-command'))
-        entries.push(...scanDirectory(path.join(projectClaude, 'skills'), 'project-skill'))
-      }
-
-      // Deduplicate by name (project-level overrides global)
-      const seen = new Map<string, SlashCommandEntry>()
-      for (const entry of entries) {
-        seen.set(entry.name, entry)
-      }
-
-      return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+    // Project-level commands and skills
+    if (projectPath) {
+      const projectClaude = path.join(projectPath, '.claude')
+      entries.push(...scanDirectory(path.join(projectClaude, 'commands'), 'project-command'))
+      entries.push(...scanDirectory(path.join(projectClaude, 'skills'), 'project-skill'))
     }
-  )
+
+    // Deduplicate by name (project-level overrides global)
+    const seen = new Map<string, SlashCommandEntry>()
+    for (const entry of entries) {
+      seen.set(entry.name, entry)
+    }
+
+    return [...seen.values()].sort((a, b) => a.name.localeCompare(b.name))
+  })
 }

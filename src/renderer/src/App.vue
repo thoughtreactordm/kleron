@@ -12,15 +12,25 @@
     </div>
 
     <!-- Route-based views (welcome, settings) -->
-    <div v-else class="fixed inset-x-0 overflow-hidden" :style="contentStyle">
+    <div
+      v-else
+      class="fixed inset-x-0 overflow-hidden"
+      :style="contentStyle"
+    >
       <RouterView />
     </div>
 
     <BottomBar v-if="store.currentProject" />
 
-    <CommandPalette v-model="isCommandPaletteOpen" :mode="commandPaletteMode" />
+    <CommandPalette
+      v-model="isCommandPaletteOpen"
+      :mode="commandPaletteMode"
+    />
 
-    <RemoteControlModal v-model:open="rcModalOpen" :url="rcModalUrl" />
+    <RemoteControlModal
+      v-model:open="rcModalOpen"
+      :url="rcModalUrl"
+    />
   </UApp>
 </template>
 

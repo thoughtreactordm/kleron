@@ -15,19 +15,19 @@ Closes out WS-5: the full agent-exit → diff → review loop is now reliable an
 
 ## Changed files
 
-| Area | Files |
-|---|---|
-| Types | `types/agent.ts`, `types/terminal.ts`, `types/timeline.ts` |
-| IPC / Preload | `main/index.ts`, `preload/index.ts`, `preload/index.d.ts` |
-| Review bridge | `reviewBridgeHandler.ts` *(new)*, `composables/useReviewBridge.ts`, `stores/reviewStore.ts`, `composables/useFileOpen.ts` |
-| Kickoff | `composables/useKickoff.ts`, `composables/useAgentConfig.ts`, `components/SpecToolbar.vue` |
-| Terminal | `stores/terminal.ts`, `components/TerminalTab.vue` |
-| Stdout parser | `utils/stdoutParser.ts` |
-| Timeline | `components/Timeline.vue`, `stores/timeline.ts` |
-| Top menu | `components/TopMenu.vue` |
-| File tree | `components/FileTreeNode.vue` |
-| Settings | `composables/useSettings.ts` *(new)*, `views/Settings.vue` |
-| App bootstrap | `App.vue` |
+| Area          | Files                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Types         | `types/agent.ts`, `types/terminal.ts`, `types/timeline.ts`                                                                |
+| IPC / Preload | `main/index.ts`, `preload/index.ts`, `preload/index.d.ts`                                                                 |
+| Review bridge | `reviewBridgeHandler.ts` _(new)_, `composables/useReviewBridge.ts`, `stores/reviewStore.ts`, `composables/useFileOpen.ts` |
+| Kickoff       | `composables/useKickoff.ts`, `composables/useAgentConfig.ts`, `components/SpecToolbar.vue`                                |
+| Terminal      | `stores/terminal.ts`, `components/TerminalTab.vue`                                                                        |
+| Stdout parser | `utils/stdoutParser.ts`                                                                                                   |
+| Timeline      | `components/Timeline.vue`, `stores/timeline.ts`                                                                           |
+| Top menu      | `components/TopMenu.vue`                                                                                                  |
+| File tree     | `components/FileTreeNode.vue`                                                                                             |
+| Settings      | `composables/useSettings.ts` _(new)_, `views/Settings.vue`                                                                |
+| App bootstrap | `App.vue`                                                                                                                 |
 
 ## Test plan
 

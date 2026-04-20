@@ -203,17 +203,20 @@ Human defines workstream
 1. User defines a workstream (e.g., "implement these 5 Notion cards")
 2. Orchestrator agent reads the cards, creates a dependency graph, and plans execution order
 3. For each task, the orchestrator:
-  - Writes a focused spec/prompt to a temp file
-  - Spawns a specialist agent via the app's terminal system
-  - Monitors output for completion/failure
-  - Reviews results (git diff) before proceeding
-  - Decides whether to proceed, retry, or escalate to human
+
+- Writes a focused spec/prompt to a temp file
+- Spawns a specialist agent via the app's terminal system
+- Monitors output for completion/failure
+- Reviews results (git diff) before proceeding
+- Decides whether to proceed, retry, or escalate to human
+
 4. The app provides the orchestrator with tools (via MCP or CLI flags) to:
-  - Spawn agents
-  - Check git status
-  - Read review feedback
-  - Update task status
-  - Signal the UI
+
+- Spawn agents
+- Check git status
+- Read review feedback
+- Update task status
+- Signal the UI
 
 ### Two Sub-Variants
 
@@ -697,7 +700,7 @@ The Notion doc explicitly calls for Timeline to become a **first-class panel on 
 
 - Visual DAG editor for defining task sequences
 - Template library for common patterns
-- Variable injection (e.g., "for each file matching *.vue, run lint and fix")
+- Variable injection (e.g., "for each file matching \*.vue, run lint and fix")
 - Schedule triggers (on commit, on PR, on cron)
 
 ### Integrations Panel (Advanced)
@@ -909,6 +912,7 @@ This structured handoff is what gets passed to the next agent — not the 50K to
 Here are the concrete guardrails for preventing runaway automation:
 
 **Tier 1 — Hard limits (non-overridable)**
+
 - **Max concurrent agents**: 4–12 range, configurable via slider (from decision #2)
 - **Max agent spawn depth**: 2 levels (orchestrator → specialist, specialist cannot spawn further agents). Prevents recursive agent spawning loops.
 - **Max total cost per workstream**: Configurable dollar cap (default: $10). Workstream pauses at threshold.

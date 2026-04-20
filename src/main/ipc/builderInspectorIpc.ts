@@ -74,7 +74,7 @@ async function runEnvelope<TReq, TRes>(
     // Log the full error (stack + nested detail) in the main-process console
     // so failures don't vanish into the IPC ok:false envelope. The renderer
     // store only receives the short `.message` via BuilderError.
-    // eslint-disable-next-line no-console
+
     console.error(
       `[builderInspectorIpc] ${channel} failed (session=${envelope.sessionId}, correlationId=${envelope.correlationId}):`,
       e

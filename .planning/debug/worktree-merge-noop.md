@@ -1,6 +1,6 @@
 ---
 status: diagnosed
-trigger: "Merge Branch on a worktree reports success (toast appears) but nothing is actually merged"
+trigger: 'Merge Branch on a worktree reports success (toast appears) but nothing is actually merged'
 created: 2026-03-20T00:00:00Z
 updated: 2026-03-20T00:00:00Z
 ---
@@ -76,15 +76,16 @@ started: since feature was implemented
 ## Resolution
 
 root_cause: |
-  **Primary bug (WorktreeService.ts line 120-146):** `mergeWorktree()` does not distinguish between a successful merge that incorporated changes and an "Already up to date" no-op merge. Both return `{success: true}`.
+**Primary bug (WorktreeService.ts line 120-146):** `mergeWorktree()` does not distinguish between a successful merge that incorporated changes and an "Already up to date" no-op merge. Both return `{success: true}`.
 
-  When `git merge wt/xxx` runs and the worktree branch has NO new commits relative to the current branch, git outputs "Already up to date." and exits 0. simple-git does not throw. `mergeWorktree` returns `{success: true}`. The renderer shows the success toast and cleans up the worktree — but no changes were actually merged because there were none to merge.
+When `git merge wt/xxx` runs and the worktree branch has NO new commits relative to the current branch, git outputs "Already up to date." and exits 0. simple-git does not throw. `mergeWorktree` returns `{success: true}`. The renderer shows the success toast and cleans up the worktree — but no changes were actually merged because there were none to merge.
 
-  **Why the worktree branch would have no commits:** The agent (Claude Code, Cursor, etc.) runs in the worktree directory and edits files, but those edits remain as uncommitted working tree changes. The worktree branch pointer never advances past the commit where it was created (same commit as the main branch HEAD). When `git merge wt/xxx` runs, it's merging a branch that's at the exact same commit — "Already up to date."
+**Why the worktree branch would have no commits:** The agent (Claude Code, Cursor, etc.) runs in the worktree directory and edits files, but those edits remain as uncommitted working tree changes. The worktree branch pointer never advances past the commit where it was created (same commit as the main branch HEAD). When `git merge wt/xxx` runs, it's merging a branch that's at the exact same commit — "Already up to date."
 
-  **The fix should address two things:**
-  1. `mergeWorktree` should inspect the merge result (or pre-check with `git log`) to detect "Already up to date" and return a distinct status so the UI can inform the user
-  2. Consider whether uncommitted worktree changes should be auto-committed before merge, or whether the UI should warn that there are uncommitted changes in the worktree
+**The fix should address two things:**
+
+1. `mergeWorktree` should inspect the merge result (or pre-check with `git log`) to detect "Already up to date" and return a distinct status so the UI can inform the user
+2. Consider whether uncommitted worktree changes should be auto-committed before merge, or whether the UI should warn that there are uncommitted changes in the worktree
 
 fix: (not applied — research only)
 verification: (not verified — research only)

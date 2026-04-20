@@ -3,7 +3,7 @@ gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
 status: completed
-last_updated: "2026-03-21T00:28:57.753Z"
+last_updated: '2026-03-21T00:28:57.753Z'
 progress:
   total_phases: 6
   completed_phases: 2
@@ -24,14 +24,14 @@ See: .planning/PROJECT.md (updated 2026-03-19)
 
 ## Phase Status
 
-| Phase | Name | Status | Plans |
-|-------|------|--------|-------|
-| 1 | Complete Phase 2.9 | ● Complete | 9/9 |
-| 2 | Stream Parser & Worktree Foundation | ● Complete | 5/5 |
-| 3 | Agent Registry & Orchestration Protocol | ○ Pending | 0/8 |
-| 4 | App MCP Server | ○ Pending | 0/4 |
-| 5 | SDK Orchestrator & Chat Dispatch | ○ Pending | 0/3 |
-| 6 | Cost Tracking & Guardrails | ○ Pending | 0/3 |
+| Phase | Name                                    | Status     | Plans |
+| ----- | --------------------------------------- | ---------- | ----- |
+| 1     | Complete Phase 2.9                      | ● Complete | 9/9   |
+| 2     | Stream Parser & Worktree Foundation     | ● Complete | 5/5   |
+| 3     | Agent Registry & Orchestration Protocol | ○ Pending  | 0/8   |
+| 4     | App MCP Server                          | ○ Pending  | 0/4   |
+| 5     | SDK Orchestrator & Chat Dispatch        | ○ Pending  | 0/3   |
+| 6     | Cost Tracking & Guardrails              | ○ Pending  | 0/3   |
 
 ---
 
@@ -59,39 +59,39 @@ None identified.
 
 ## Decisions Log
 
-| Date | Decision | Rationale |
-|------|----------|-----------|
-| 2026-03-19 | Phase 2 groups WS-A (Stream Parser) and WS-B (Worktrees) together | Both have no upstream dependencies; combining them delivers a complete observable infrastructure layer before adding orchestration logic |
-| 2026-03-19 | Phase 3 groups WS-D (Agent Registry) and WS-C (Orchestration Protocol) together | Registry is a prerequisite for orchestration; both depend on WS-A+WS-B and are logically coupled as the coordination layer |
-| 2026-03-19 | WS-E (App MCP Server) is its own phase | It depends on both WS-C and WS-D completing first; isolating it makes the integration surface reviewable before SDK/Chat builds on top |
-| 2026-03-19 | WS-F (SDK/Chat) and WS-G (Cost/Guardrails) are separate final phases | Both depend on MCP server; WS-G is cross-cutting and can ship independently after WS-F |
-| 2026-03-19 | Use provide/inject to pass insightsView down to FileTreeNode | Avoids prop-drilling through the recursive file tree component |
-| 2026-03-19 | Highlight dot placed before file icon using a narrow bg-primary bar | Visually distinct accent without overloading the icon or text color |
-| 2026-03-19 | Use ignoreFilter: true on commands group in UCommandPalette | Prevents double-filtering against raw '>' prefix; effectiveQuery already strips it |
-| 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment | Simulates cursor-rewind so multi-char command names survive pattern matching |
-| 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span | #leading slot is sole rendering path for tab title text; prevents duplication |
-| 2026-03-19 | Replace __unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover | More reliable than name format sentinel regardless of what Ollama returns as view name |
-| 2026-03-20 | Used fs/promises (not node: prefix) imports in WorktreeService | Matches project import convention established in src/main/index.ts |
-| 2026-03-20 | listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId | Git only has branch/path data; renderer store owns live status and agent metadata |
-| 2026-03-20 | mergeWorktree auto-aborts on conflict detection | Leaves repo in clean state; user resolves conflicts manually via terminal then retries |
-| 2026-03-20 | FILE_EDIT_TOOLS/SHELL_CMD_TOOLS Set constants route tool names to agent:file-edit/agent:shell-cmd | Deterministic O(1) routing; all other tools fall through to agent:tool-use |
-| 2026-03-20 | processStreamEvent returns ParsedEventResult[] for multi-block assistant messages | A single assistant event can contain thinking + text + tool_use blocks; array return emits all as discrete timeline events |
-| 2026-03-20 | Token counts accessed from event.usage.input_tokens not top-level fields | Anthropic API nests usage counts; event.total_cost_usd is top-level but token counts are nested |
-| 2026-03-20 | Worktree filter overrides type filter entirely in filteredEvents getter | activeWorktreeFilter bypasses type chips for clear single-worktree event scoping |
-| 2026-03-20 | TimelineRunSession[] persistence format with flatMap on load | Preserves run session structure for future querying while keeping store shape unchanged |
-| 2026-03-20 | Persistence failures are non-fatal (try/catch swallows errors) | Timeline is visibility only; storage errors must never break the UI |
-| 2026-03-20 | Worktree creation uses temp UUID then updates terminalId after openTab | Avoids coupling worktree creation to terminal store internals |
-| 2026-03-20 | Worktree creation failure is non-fatal with warning toast | Ensures agents can still run even if worktree setup fails |
-| 2026-03-20 | handleWorktreeReview wires directly into review store inline | Keeps integration simple and co-located with the UI trigger |
-| 2026-03-21 | getWorktreeDiff uses two-strategy approach: committed branch diffs first, then uncommitted worktree changes via git -C | Agents rarely commit; working-tree detection is the primary path |
-| 2026-03-21 | mergeWorktree auto-commits uncommitted changes before merging; returns merged:false for truly empty worktrees | Callers need to distinguish real merges from no-ops to show correct toast |
-| 2026-03-21 | fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback | Already exists in preload bridge; avoids adding new IPC for a simple file read |
-| 2026-03-21 | Use timelineKey() path sanitization instead of disabling accessPropertiesByDotNotation globally | Avoids breaking existing store.get dot-path calls throughout main-process code |
-| 2026-03-21 | Eager persistAll on addEvent (3s debounce) decouples timeline persistence from terminal exit handler lifecycle | persistCurrentRun depended on exit handler which races with before-quit; debounced eager writes are independent of process lifecycle |
-| 2026-03-21 | UCollapsible auto-toggles on default slot click in Nuxt UI v4 — manual @click handler caused double-toggle; removal fixed WorktreeSection collapsible | CollapsibleRoot wraps default slot in CollapsibleTrigger(as-child); explicit @click was redundant and canceled each click |
-| 2026-03-21 | Icon-only variant=soft size=2xs buttons replace text link CTAs in WorktreeRow | Pipe-separated text links were visually inconsistent with the row; icon-only with UTooltip is compact and accessible |
+| Date       | Decision                                                                                                                                              | Rationale                                                                                                                                |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-03-19 | Phase 2 groups WS-A (Stream Parser) and WS-B (Worktrees) together                                                                                     | Both have no upstream dependencies; combining them delivers a complete observable infrastructure layer before adding orchestration logic |
+| 2026-03-19 | Phase 3 groups WS-D (Agent Registry) and WS-C (Orchestration Protocol) together                                                                       | Registry is a prerequisite for orchestration; both depend on WS-A+WS-B and are logically coupled as the coordination layer               |
+| 2026-03-19 | WS-E (App MCP Server) is its own phase                                                                                                                | It depends on both WS-C and WS-D completing first; isolating it makes the integration surface reviewable before SDK/Chat builds on top   |
+| 2026-03-19 | WS-F (SDK/Chat) and WS-G (Cost/Guardrails) are separate final phases                                                                                  | Both depend on MCP server; WS-G is cross-cutting and can ship independently after WS-F                                                   |
+| 2026-03-19 | Use provide/inject to pass insightsView down to FileTreeNode                                                                                          | Avoids prop-drilling through the recursive file tree component                                                                           |
+| 2026-03-19 | Highlight dot placed before file icon using a narrow bg-primary bar                                                                                   | Visually distinct accent without overloading the icon or text color                                                                      |
+| 2026-03-19 | Use ignoreFilter: true on commands group in UCommandPalette                                                                                           | Prevents double-filtering against raw '>' prefix; effectiveQuery already strips it                                                       |
+| 2026-03-19 | Collapse PTY \\r overwrites by splitting lines on \\r and taking last segment                                                                         | Simulates cursor-rewind so multi-char command names survive pattern matching                                                             |
+| 2026-03-19 | Set label:'' on regular tabItems so UTabs renders no built-in label span                                                                              | #leading slot is sole rendering path for tab title text; prevents duplication                                                            |
+| 2026-03-19 | Replace \_\_unsaved sentinel with savedViews.some() membership check for isSaved computed in InsightsPopover                                          | More reliable than name format sentinel regardless of what Ollama returns as view name                                                   |
+| 2026-03-20 | Used fs/promises (not node: prefix) imports in WorktreeService                                                                                        | Matches project import convention established in src/main/index.ts                                                                       |
+| 2026-03-20 | listWorktrees returns partial WorktreeInfo with empty agentLabel/terminalId                                                                           | Git only has branch/path data; renderer store owns live status and agent metadata                                                        |
+| 2026-03-20 | mergeWorktree auto-aborts on conflict detection                                                                                                       | Leaves repo in clean state; user resolves conflicts manually via terminal then retries                                                   |
+| 2026-03-20 | FILE_EDIT_TOOLS/SHELL_CMD_TOOLS Set constants route tool names to agent:file-edit/agent:shell-cmd                                                     | Deterministic O(1) routing; all other tools fall through to agent:tool-use                                                               |
+| 2026-03-20 | processStreamEvent returns ParsedEventResult[] for multi-block assistant messages                                                                     | A single assistant event can contain thinking + text + tool_use blocks; array return emits all as discrete timeline events               |
+| 2026-03-20 | Token counts accessed from event.usage.input_tokens not top-level fields                                                                              | Anthropic API nests usage counts; event.total_cost_usd is top-level but token counts are nested                                          |
+| 2026-03-20 | Worktree filter overrides type filter entirely in filteredEvents getter                                                                               | activeWorktreeFilter bypasses type chips for clear single-worktree event scoping                                                         |
+| 2026-03-20 | TimelineRunSession[] persistence format with flatMap on load                                                                                          | Preserves run session structure for future querying while keeping store shape unchanged                                                  |
+| 2026-03-20 | Persistence failures are non-fatal (try/catch swallows errors)                                                                                        | Timeline is visibility only; storage errors must never break the UI                                                                      |
+| 2026-03-20 | Worktree creation uses temp UUID then updates terminalId after openTab                                                                                | Avoids coupling worktree creation to terminal store internals                                                                            |
+| 2026-03-20 | Worktree creation failure is non-fatal with warning toast                                                                                             | Ensures agents can still run even if worktree setup fails                                                                                |
+| 2026-03-20 | handleWorktreeReview wires directly into review store inline                                                                                          | Keeps integration simple and co-located with the UI trigger                                                                              |
+| 2026-03-21 | getWorktreeDiff uses two-strategy approach: committed branch diffs first, then uncommitted worktree changes via git -C                                | Agents rarely commit; working-tree detection is the primary path                                                                         |
+| 2026-03-21 | mergeWorktree auto-commits uncommitted changes before merging; returns merged:false for truly empty worktrees                                         | Callers need to distinguish real merges from no-ops to show correct toast                                                                |
+| 2026-03-21 | fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback                                                     | Already exists in preload bridge; avoids adding new IPC for a simple file read                                                           |
+| 2026-03-21 | Use timelineKey() path sanitization instead of disabling accessPropertiesByDotNotation globally                                                       | Avoids breaking existing store.get dot-path calls throughout main-process code                                                           |
+| 2026-03-21 | Eager persistAll on addEvent (3s debounce) decouples timeline persistence from terminal exit handler lifecycle                                        | persistCurrentRun depended on exit handler which races with before-quit; debounced eager writes are independent of process lifecycle     |
+| 2026-03-21 | UCollapsible auto-toggles on default slot click in Nuxt UI v4 — manual @click handler caused double-toggle; removal fixed WorktreeSection collapsible | CollapsibleRoot wraps default slot in CollapsibleTrigger(as-child); explicit @click was redundant and canceled each click                |
+| 2026-03-21 | Icon-only variant=soft size=2xs buttons replace text link CTAs in WorktreeRow                                                                         | Pipe-separated text links were visually inconsistent with the row; icon-only with UTooltip is compact and accessible                     |
 
 ---
 
-*State initialized: 2026-03-19*
-*Last updated: 2026-03-21 — Completed 02-06-PLAN.md (gap closure: stream parser fixes + worktree UI: CTA buttons + collapsible)*
+_State initialized: 2026-03-19_
+_Last updated: 2026-03-21 — Completed 02-06-PLAN.md (gap closure: stream parser fixes + worktree UI: CTA buttons + collapsible)_

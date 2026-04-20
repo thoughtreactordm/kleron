@@ -1,6 +1,6 @@
 ---
 phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-plan: "03"
+plan: '03'
 subsystem: ui
 tags: [pinia, vue3, electron-store, timeline, worktrees, persistence]
 
@@ -23,9 +23,9 @@ affects:
 tech-stack:
   added: []
   patterns:
-    - "Timeline persistence keyed by project path using window.api.storeGet/storeSet — same pattern as Insights saved views"
-    - "worktreeId filter as override dimension — active worktree filter replaces type filter entirely when set"
-    - "Persistence capped at MAX_PERSISTED_RUNS (50) using shift() to remove oldest sessions"
+    - 'Timeline persistence keyed by project path using window.api.storeGet/storeSet — same pattern as Insights saved views'
+    - 'worktreeId filter as override dimension — active worktree filter replaces type filter entirely when set'
+    - 'Persistence capped at MAX_PERSISTED_RUNS (50) using shift() to remove oldest sessions'
 
 key-files:
   created:
@@ -34,13 +34,13 @@ key-files:
     - src/renderer/src/stores/timeline.ts
 
 key-decisions:
-  - "Worktree filter overrides type filter entirely — when activeWorktreeFilter is set, type chips are ignored; this keeps the logic simple and the UX clear for single-worktree scoping"
-  - "Timeline persistence stored as TimelineRunSession[] (array of run sessions), each carrying its events; flatMap on load gives a flat event list matching existing store shape"
-  - "clearPersistedHistory() resets both events and activeWorktreeFilter — project close should leave the timeline in a clean state"
+  - 'Worktree filter overrides type filter entirely — when activeWorktreeFilter is set, type chips are ignored; this keeps the logic simple and the UX clear for single-worktree scoping'
+  - 'Timeline persistence stored as TimelineRunSession[] (array of run sessions), each carrying its events; flatMap on load gives a flat event list matching existing store shape'
+  - 'clearPersistedHistory() resets both events and activeWorktreeFilter — project close should leave the timeline in a clean state'
 
 patterns-established:
-  - "Options API Pinia store pattern (defineStore with state/getters/actions object) — matches existing stores in project"
-  - "Non-fatal persistence: loadPersistedHistory and persistCurrentRun wrap window.api calls in try/catch, errors silently start fresh — persistence failure must never break the timeline"
+  - 'Options API Pinia store pattern (defineStore with state/getters/actions object) — matches existing stores in project'
+  - 'Non-fatal persistence: loadPersistedHistory and persistCurrentRun wrap window.api calls in try/catch, errors silently start fresh — persistence failure must never break the timeline'
 
 requirements-completed: [TMLN-04, WTREE-02]
 
@@ -106,5 +106,5 @@ None - no external service configuration required.
 
 ---
 
-*Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b*
-*Completed: 2026-03-20*
+_Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b_
+_Completed: 2026-03-20_

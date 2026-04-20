@@ -1,11 +1,24 @@
 <template>
-  <div class="code-preview" :class="{ 'with-line-numbers': showLineNumbers }">
-    <div v-if="error" class="code-preview__error">
+  <div
+    class="code-preview"
+    :class="{ 'with-line-numbers': showLineNumbers }"
+  >
+    <div
+      v-if="error"
+      class="code-preview__error"
+    >
       <span class="text-xs text-muted font-mono">{{ error }}</span>
     </div>
     <!-- eslint-disable-next-line vue/no-v-html -->
-    <div v-else-if="html" class="code-preview__body" v-html="html" />
-    <div v-else class="code-preview__loading">
+    <div
+      v-else-if="html"
+      class="code-preview__body"
+      v-html="html"
+    />
+    <div
+      v-else
+      class="code-preview__loading"
+    >
       <span class="text-xs text-muted">Loading...</span>
     </div>
   </div>

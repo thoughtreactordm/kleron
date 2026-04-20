@@ -37,12 +37,12 @@ The charter committed WS-F to verify this against the actual Electron version (`
 
 ## The four assertions
 
-| # | Assertion | Result | Detail |
-|---|-----------|--------|--------|
-| 1 | **Connect** — `chromium.connectOverCDP` succeeds against a `webContents` whose in-process debugger is already attached. | ✅ PASS | Sidecar got a Browser handle, enumerated targets, picked the right page. |
-| 2 | **Coexist** — both consumers can `sendCommand` simultaneously without errors. Main runs `Page.captureScreenshot` while Playwright runs `expect(locator).toBeVisible()` against the same page. | ✅ PASS | `sidecar=PASS(visible, text="Hello Spike")`, `main=PASS(10908ch screenshot)`. Both promises resolved cleanly under `Promise.all`. No conflicts, no dropped events, no race. |
-| 3 | **Clean detach** — when Playwright calls `browser.close()`, the V1 `webContents.debugger` session is still alive and main can still `sendCommand`. | ✅ PASS | After `browser.close()`, `webContents.debugger.sendCommand('Page.captureScreenshot')` returned a 10908-char base64 PNG. The in-process debugger session was completely unaffected by the external client tearing down. |
-| 4 | **Triple-attach** — with detached Chrome DevTools window also open on the same `webContents`, all three CDP consumers active, both `Page.captureScreenshot` and `expect(locator).toBeVisible()` still succeed. | ✅ PASS | `webContents.openDevTools({ mode: 'detach' })` opened the DevTools window successfully. Sidecar reconnected via `connectOverCDP`. Both subsequent operations (main screenshot, sidecar visibility assertion) returned cleanly. |
+| #   | Assertion                                                                                                                                                                                                      | Result  | Detail                                                                                                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | **Connect** — `chromium.connectOverCDP` succeeds against a `webContents` whose in-process debugger is already attached.                                                                                        | ✅ PASS | Sidecar got a Browser handle, enumerated targets, picked the right page.                                                                                                                                                       |
+| 2   | **Coexist** — both consumers can `sendCommand` simultaneously without errors. Main runs `Page.captureScreenshot` while Playwright runs `expect(locator).toBeVisible()` against the same page.                  | ✅ PASS | `sidecar=PASS(visible, text="Hello Spike")`, `main=PASS(10908ch screenshot)`. Both promises resolved cleanly under `Promise.all`. No conflicts, no dropped events, no race.                                                    |
+| 3   | **Clean detach** — when Playwright calls `browser.close()`, the V1 `webContents.debugger` session is still alive and main can still `sendCommand`.                                                             | ✅ PASS | After `browser.close()`, `webContents.debugger.sendCommand('Page.captureScreenshot')` returned a 10908-char base64 PNG. The in-process debugger session was completely unaffected by the external client tearing down.         |
+| 4   | **Triple-attach** — with detached Chrome DevTools window also open on the same `webContents`, all three CDP consumers active, both `Page.captureScreenshot` and `expect(locator).toBeVisible()` still succeed. | ✅ PASS | `webContents.openDevTools({ mode: 'detach' })` opened the DevTools window successfully. Sidecar reconnected via `connectOverCDP`. Both subsequent operations (main screenshot, sidecar visibility assertion) returned cleanly. |
 
 Raw results JSON is written to `<temp>/allurbase-spike/playwright-cdp-coexistence.json` on each run.
 
@@ -59,6 +59,7 @@ npx electron src/main/spike/playwrightCdpSpike.mjs
 Requires `@playwright/test` (added as a devDependency for this spike) and the Chromium browser binary (`npx playwright install chromium`).
 
 The spike:
+
 - Spawns a small `BrowserWindow` host
 - Mounts a `WebContentsView` pointing at a `data:` URL with a unique title and a `#spike-heading` element
 - Attaches the in-process debugger via the Spike 1 pattern
@@ -75,32 +76,41 @@ The spike obeys all §V1 lifecycle invariants (idempotent cleanup, `isDestroyed(
 ## Surprises and notes
 
 ### `/json/list` exposes every page in the Electron app, not just the WebContentsView
+
 When you flip on `--remote-debugging-port`, Chromium exposes **all** of the Electron process's targets at `/json/list` — the `BrowserWindow`'s host page, every `WebContentsView`, any other windows, plus DevTools targets. The spike's host `BrowserWindow` showed up alongside the spike's `WebContentsView` page. Playwright's `connectOverCDP` returns a Browser handle that sees them all under `browser.contexts()`.
 
 **Implication for WS-F**: when WS-F's `attachLive(previewSessionId)` calls `connectOverCDP`, it must select the right page deterministically. The cleanest hook is the spike's approach: enumerate `browser.contexts()[*].pages()` and match by a stable identifier the host gave the page. WS-A already issues per-preview session IDs; WS-F can use the WebContents `targetId` (read via the in-process debugger's `Target.getTargets`) or just match by the preview's known URL — but URL alone is not enough if multiple previews share the same dev-server URL across worktrees, so an explicit identifier is safer.
 
 ### `DevToolsActivePort` is the canonical port-discovery mechanism
+
 There is no Node API for reading the assigned remote-debugging port. Chromium writes the file synchronously after the remote debugging server starts up; in this spike it was present within the first poll iteration (~100ms after `app.whenReady()`). Polling with a 5s deadline and a 100ms tick proved reliable.
 
 The file format is two lines:
+
 ```
 63688
 /devtools/browser/52aef90d-5876-410c-a57e-e4e658c190f6
 ```
+
 Line 1 is the port; line 2 is the browser-level WS path. The spike only needed line 1 — Playwright auto-discovers the WS URL from `/json/version`.
 
 ### The detached DevTools window logs harmless `Autofill.enable` errors
+
 With DevTools attached as the third CDP consumer, the console emitted:
+
 ```
 Request Autofill.enable failed. {"code":-32601,"message":"'Autofill.enable' wasn't found"}
 Request Autofill.setAddresses failed. {"code":-32601,"message":"'Autofill.setAddresses' wasn't found"}
 ```
+
 These come from DevTools itself probing for CDP domains that Electron's bundled Chromium does not expose. They are noisy but harmless — DevTools renders normally, all other CDP commands continue to work. WS-E should probably filter these out of the Insights strip if they leak through.
 
 ### The in-process `webContents.debugger` and the remote port appear to be fully independent CDP sessions
+
 The third assertion is the strongest evidence: Playwright tearing down its connection (`browser.close()`) had **zero effect** on the in-process debugger session. They are not aliases of the same connection — they are separate CDP clients sharing the same underlying Chromium target, and Chromium's CDP server multiplexes them cleanly. The pre-spike concern (cited by [electron/electron#14540](https://github.com/electron/electron/issues/14540)) about Electron not supporting "multi-client remote debugging" appears to be either out of date or only applicable to older versions or to a different access path. On Electron 39.2.6 with Chromium 142, all three consumers coexist.
 
 ### Sidecar process model
+
 The spike spawns the sidecar with the system `node` binary, not Electron's bundled Node. This matches the WS-F deployment shape (`PlaywrightSidecar` is a Node child_process, not an Electron renderer) and avoids any chance of the sidecar pulling in Electron-only globals. WS-F should follow the same model.
 
 ---
@@ -125,7 +135,7 @@ A few small affirmations / notes for the WS-F implementation:
 
 ## Verdict
 
-✅ **Charter §V8 `[!warning]` block is removed.** The "same browser for preview *and* live verification via `connectOverCDP`" architecture is verified against the production Electron version. WS-F can begin implementation against the spec as written.
+✅ **Charter §V8 `[!warning]` block is removed.** The "same browser for preview _and_ live verification via `connectOverCDP`" architecture is verified against the production Electron version. WS-F can begin implementation against the spec as written.
 
 The charter has been updated via Notion in the same session as this spike.
 

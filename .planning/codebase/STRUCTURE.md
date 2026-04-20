@@ -119,19 +119,19 @@ allurbase/
 
 ## Key Locations
 
-| What | Where |
-|------|-------|
-| App entry (main) | `src/main/index.ts` |
-| App entry (renderer) | `src/renderer/src/main.ts` |
-| Root Vue component | `src/renderer/src/App.vue` |
-| Vue routes | `src/renderer/src/router.ts` |
+| What                  | Where                                             |
+| --------------------- | ------------------------------------------------- |
+| App entry (main)      | `src/main/index.ts`                               |
+| App entry (renderer)  | `src/renderer/src/main.ts`                        |
+| Root Vue component    | `src/renderer/src/App.vue`                        |
+| Vue routes            | `src/renderer/src/router.ts`                      |
 | IPC surface (preload) | `src/preload/index.ts` + `src/preload/index.d.ts` |
-| Settings schema | `src/shared/settings/schema.ts` |
-| Command definitions | `src/shared/commands.ts` |
-| Pinia stores | `src/renderer/src/stores/` |
-| Vue composables | `src/renderer/src/composables/` |
-| Domain types | `src/renderer/src/types/` |
-| Build config | `electron.vite.config.ts` |
+| Settings schema       | `src/shared/settings/schema.ts`                   |
+| Command definitions   | `src/shared/commands.ts`                          |
+| Pinia stores          | `src/renderer/src/stores/`                        |
+| Vue composables       | `src/renderer/src/composables/`                   |
+| Domain types          | `src/renderer/src/types/`                         |
+| Build config          | `electron.vite.config.ts`                         |
 
 ## Naming Conventions
 

@@ -935,8 +935,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'builder.insights.a11yAutoRescanOnHmr',
     valueType: 'boolean',
     default: true,
-    description:
-      'Automatically re-run the axe-core accessibility scan after HMR settles.',
+    description: 'Automatically re-run the axe-core accessibility scan after HMR settles.',
     group: 'builder'
   },
   {

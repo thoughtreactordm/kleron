@@ -31,7 +31,10 @@
             >
               Default
             </th>
-            <th class="px-4 py-2.5" style="width: 40px"></th>
+            <th
+              class="px-4 py-2.5"
+              style="width: 40px"
+            ></th>
           </tr>
         </thead>
         <tbody>
@@ -85,7 +88,10 @@
           </tr>
 
           <tr v-if="filteredRows.length === 0">
-            <td colspan="4" class="px-4 py-8 text-center text-muted">
+            <td
+              colspan="4"
+              class="px-4 py-8 text-center text-muted"
+            >
               No shortcuts match "{{ search }}"
             </td>
           </tr>
@@ -102,12 +108,16 @@
     >
       <template #body>
         <div class="flex items-start gap-3">
-          <UIcon name="i-lucide-alert-triangle" class="size-5 text-warning shrink-0 mt-0.5" />
+          <UIcon
+            name="i-lucide-alert-triangle"
+            class="size-5 text-warning shrink-0 mt-0.5"
+          />
           <div class="space-y-2 text-sm">
             <p class="text-default">
-              <span class="font-mono text-xs bg-elevated border border-default px-1.5 py-0.5 rounded">{{
-                formatBinding(pendingBinding?.binding ?? '')
-              }}</span>
+              <span
+                class="font-mono text-xs bg-elevated border border-default px-1.5 py-0.5 rounded"
+                >{{ formatBinding(pendingBinding?.binding ?? '') }}</span
+              >
               is already assigned to
               <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
               >.
@@ -115,7 +125,8 @@
             <p class="text-muted">
               Assign it to
               <strong>{{ pendingBinding ? actionLabel(pendingBinding.action) : '' }}</strong> and
-              unbind <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
+              unbind
+              <strong>{{ pendingBinding ? actionLabel(pendingBinding.conflictAction) : '' }}</strong
               >?
             </p>
           </div>
@@ -124,8 +135,17 @@
 
       <template #footer>
         <div class="flex justify-end gap-2">
-          <UButton variant="ghost" color="neutral" @click="cancelConflict">Cancel</UButton>
-          <UButton color="primary" @click="confirmConflict">Override</UButton>
+          <UButton
+            variant="ghost"
+            color="neutral"
+            @click="cancelConflict"
+            >Cancel</UButton
+          >
+          <UButton
+            color="primary"
+            @click="confirmConflict"
+            >Override</UButton
+          >
         </div>
       </template>
     </UModal>
@@ -192,8 +212,7 @@ const filteredRows = computed(() => {
   const q = search.value.trim().toLowerCase()
   if (!q) return rows.value
   return rows.value.filter(
-    (r) =>
-      r.label.toLowerCase().includes(q) || formatBinding(r.current).toLowerCase().includes(q)
+    (r) => r.label.toLowerCase().includes(q) || formatBinding(r.current).toLowerCase().includes(q)
   )
 })
 

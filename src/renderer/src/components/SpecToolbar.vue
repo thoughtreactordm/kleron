@@ -1,7 +1,16 @@
 <template>
   <div class="flex items-center gap-2 px-3 py-2 border-b border-default bg-default shrink-0">
-    <UEditorToolbar v-if="editor" :editor="editor!" :items="formattingItems" layout="fixed" />
-    <USeparator orientation="vertical" decorative class="h-6" />
+    <UEditorToolbar
+      v-if="editor"
+      :editor="editor!"
+      :items="formattingItems"
+      layout="fixed"
+    />
+    <USeparator
+      orientation="vertical"
+      decorative
+      class="h-6"
+    />
     <span
       v-if="specStore.activeTab?.isDirty"
       class="size-2 rounded-full bg-warning shrink-0"
@@ -113,9 +122,7 @@ const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
 
 const kickOffItems = computed<DropdownMenuItem[][]>(() => {
   const rc = remoteControl.value && executionMode.value === 'confirm'
-  const eligible = rc
-    ? agents.value.filter((a) => a.supportsRemoteControl)
-    : agents.value
+  const eligible = rc ? agents.value.filter((a) => a.supportsRemoteControl) : agents.value
 
   // Group by brand, preserving the first-seen order from useAgentConfig.
   const groups = new Map<string, AgentConfig[]>()

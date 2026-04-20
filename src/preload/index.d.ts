@@ -133,9 +133,7 @@ declare global {
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
       // Slash command discovery for chat typeahead
-      listSlashCommands: (
-        projectPath?: string
-      ) => Promise<
+      listSlashCommands: (projectPath?: string) => Promise<
         Array<{
           name: string
           description: string
@@ -188,7 +186,10 @@ declare global {
         | { ok: false; error: { type: string; message: string } }
       >
       // External editor IPC (M1 — WS-E)
-      editorOpenExternal: (filePath: string, line?: number) => Promise<{ ok: boolean; error?: string }>
+      editorOpenExternal: (
+        filePath: string,
+        line?: number
+      ) => Promise<{ ok: boolean; error?: string }>
       // Builder Mode (Phase X — WS-A)
       builderPreviewDetectSupport: (
         projectRoot: string
@@ -207,9 +208,7 @@ declare global {
       builderPreviewRestart: (
         sessionId: string
       ) => Promise<import('../shared/builder/preview').PreviewSession>
-      builderPreviewList: () => Promise<
-        Array<import('../shared/builder/preview').PreviewSession>
-      >
+      builderPreviewList: () => Promise<Array<import('../shared/builder/preview').PreviewSession>>
       builderPreviewSetBounds: (
         sessionId: string,
         bounds: { x: number; y: number; width: number; height: number }

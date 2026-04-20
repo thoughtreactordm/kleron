@@ -1,6 +1,6 @@
 ---
-phase: "01"
-plan: "01-02"
+phase: '01'
+plan: '01-02'
 subsystem: command-palette
 tags: [command-palette, file-search, ipc, nuxt-ui]
 requires: []
@@ -18,11 +18,11 @@ key-files:
     - src/preload/index.d.ts
     - src/renderer/src/App.vue
 key-decisions:
-  - decision: "Cast groups computed as any[] to handle dual item shapes"
-    rationale: "UCommandPalette expects a single item type; file/command items have different shapes — runtime behavior is correct"
+  - decision: 'Cast groups computed as any[] to handle dual item shapes'
+    rationale: 'UCommandPalette expects a single item type; file/command items have different shapes — runtime behavior is correct'
 requirements-completed: [CMND-02]
-duration: "4 min"
-completed: "2026-03-19"
+duration: '4 min'
+completed: '2026-03-19'
 ---
 
 # Phase 01 Plan 02: Command Palette Summary
@@ -33,11 +33,11 @@ CommandPalette.vue modal with file/command search modes, `>` prefix switching, k
 
 ## Tasks Completed
 
-| # | Task | Commit | Status |
-|---|------|--------|--------|
-| 02.1 | Add fs:listAllFiles IPC handler and preload bridge | d2e4c9d | ✓ |
-| 02.2 | Create CommandPalette.vue component | 2ee98a1 | ✓ |
-| 02.3 | Register CommandPalette in App.vue with keyboard shortcuts | 00462de | ✓ |
+| #    | Task                                                       | Commit  | Status |
+| ---- | ---------------------------------------------------------- | ------- | ------ |
+| 02.1 | Add fs:listAllFiles IPC handler and preload bridge         | d2e4c9d | ✓      |
+| 02.2 | Create CommandPalette.vue component                        | 2ee98a1 | ✓      |
+| 02.3 | Register CommandPalette in App.vue with keyboard shortcuts | 00462de | ✓      |
 
 ## What Was Built
 

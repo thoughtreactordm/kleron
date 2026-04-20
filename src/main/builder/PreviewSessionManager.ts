@@ -903,7 +903,7 @@ export class PreviewSessionManager extends EventEmitter {
     view.webContents.on('render-process-gone', (_event, details) => {
       if (view.webContents.isDestroyed()) return
       if (record.session.status !== 'ready') return
-      // eslint-disable-next-line no-console
+
       console.warn(
         `[PreviewSession ${record.session.id}] renderer process gone: ${details.reason} (exit ${details.exitCode})`
       )
@@ -922,11 +922,9 @@ export class PreviewSessionManager extends EventEmitter {
     // graph update, infinite loop in user code). Log it so we have
     // diagnostic breadcrumbs.
     view.webContents.on('unresponsive', () => {
-      // eslint-disable-next-line no-console
       console.warn(`[PreviewSession ${record.session.id}] page became unresponsive`)
     })
     view.webContents.on('responsive', () => {
-      // eslint-disable-next-line no-console
       console.log(`[PreviewSession ${record.session.id}] page responsive again`)
     })
 
@@ -955,7 +953,6 @@ export class PreviewSessionManager extends EventEmitter {
       if (view.webContents.isDestroyed()) return
       if (record.session.status !== 'ready') return
       if (errorCode !== -3) {
-        // eslint-disable-next-line no-console
         console.warn(
           `[PreviewSession ${record.session.id}] did-fail-load: ${errorCode} ${errorDescription}`
         )

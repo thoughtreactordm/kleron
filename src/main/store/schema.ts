@@ -1,13 +1,13 @@
 export interface RecentProject {
-  path: string       // absolute path
-  name: string       // directory basename
+  path: string // absolute path
+  name: string // directory basename
   lastOpened: string // ISO-8601
 }
 
 export interface EditorSettings {
-  fontFamily: string                      // default: 'Menlo, Monaco, Courier New, monospace'
-  fontSize: number                        // default: 14
-  theme: 'vs' | 'vs-dark' | 'hc-black'  // default: 'vs-dark'
+  fontFamily: string // default: 'Menlo, Monaco, Courier New, monospace'
+  fontSize: number // default: 14
+  theme: 'vs' | 'vs-dark' | 'hc-black' // default: 'vs-dark'
 }
 
 export interface AppSettings {
@@ -17,7 +17,7 @@ export interface AppSettings {
 
 export interface AppStore {
   recentProjects: RecentProject[] // max 10, most recent first
-  activeProject: string | null    // absolute path of last open project
+  activeProject: string | null // absolute path of last open project
   settings: AppSettings
 }
 

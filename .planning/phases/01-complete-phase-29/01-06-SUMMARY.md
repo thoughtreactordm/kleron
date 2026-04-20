@@ -1,6 +1,6 @@
 ---
-phase: "01"
-plan: "06"
+phase: '01'
+plan: '06'
 subsystem: git
 tags: [git, ollama, commit, version-control]
 requires: [ollama-infrastructure]
@@ -20,8 +20,8 @@ key-decisions:
   - UTextarea #trailing slot confirmed available in Nuxt UI v4
   - OllamaCallError used for typed error handling
 requirements-completed: [CMMT-01]
-duration: "5 min"
-completed: "2026-03-19T20:55:00Z"
+duration: '5 min'
+completed: '2026-03-19T20:55:00Z'
 ---
 
 # Phase 01 Plan 06: Commit Draft with Ollama Summary

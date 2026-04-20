@@ -21,8 +21,6 @@ I have set the branch to a phase 2.9. I'd like to introduce some QoL wins before
   - Clicking it should open a Nuxt UI popover with a prompt input and submission button; additionally a dropdown with saved Views to open instead
   - the prompt will hit local llm and attempt to provide insights or filter the explorer view on the prompts request if possible - doing so will create a View which the llm will name curtly and save for later access; the insight button should become a trash icon to delete the view or an X to close it and return to normal file explorer
 
-Before we get Notion ready, please provide your analysis of the current codebase against these ideas and be sure to provide plenty of additional ideas for Ollama integrations. Give me a full analysis and your approach to tackling these.  
-  
-
+Before we get Notion ready, please provide your analysis of the current codebase against these ideas and be sure to provide plenty of additional ideas for Ollama integrations. Give me a full analysis and your approach to tackling these.
 
 &nbsp;

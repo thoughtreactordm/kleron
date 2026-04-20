@@ -1,3 +1,16 @@
+<template>
+  <div class="panel-host dockview-theme-allurbase">
+    <DockviewVue
+      class="panel-host__dock"
+      :theme="allurbaseTheme"
+      :disable-floating-groups="true"
+      default-tab-component="panelTab"
+      right-header-actions-component="panelActions"
+      @ready="onReady"
+    />
+  </div>
+</template>
+
 <script lang="ts">
 // Dockview resolves panel components by the string ID passed to
 // api.addPanel({ component: '…' }) at runtime, so the linter can't see
@@ -27,19 +40,6 @@ export default {
   }
 }
 </script>
-
-<template>
-  <div class="panel-host dockview-theme-allurbase">
-    <DockviewVue
-      class="panel-host__dock"
-      :theme="allurbaseTheme"
-      :disable-floating-groups="true"
-      default-tab-component="panelTab"
-      right-header-actions-component="panelActions"
-      @ready="onReady"
-    />
-  </div>
-</template>
 
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'

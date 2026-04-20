@@ -15,11 +15,13 @@ Generate tests for AllUrBase code, automatically selecting the correct test harn
 If the project has no test framework configured yet, bootstrap it:
 
 1. **Install Vitest** (ESM/TypeScript-native, compatible with electron-vite):
+
    ```bash
    npm install -D vitest @vitest/coverage-v8
    ```
 
 2. **Install process-specific test utilities**:
+
    ```bash
    # For renderer (Vue 3) tests
    npm install -D @vue/test-utils happy-dom
@@ -29,6 +31,7 @@ If the project has no test framework configured yet, bootstrap it:
    ```
 
 3. **Create Vitest config** — Write `vitest.config.ts` at project root:
+
    ```typescript
    import { defineConfig } from 'vitest/config'
    import { resolve } from 'path'
@@ -36,18 +39,19 @@ If the project has no test framework configured yet, bootstrap it:
    export default defineConfig({
      test: {
        include: ['src/**/*.test.ts'],
-       environment: 'node', // default; overridden per-file for renderer tests
+       environment: 'node' // default; overridden per-file for renderer tests
      },
      resolve: {
        alias: {
          '@shared': resolve(__dirname, 'src/shared'),
-         '@renderer': resolve(__dirname, 'src/renderer/src'),
-       },
-     },
+         '@renderer': resolve(__dirname, 'src/renderer/src')
+       }
+     }
    })
    ```
 
 4. **Add npm script** — Edit `package.json`:
+
    ```json
    "test": "vitest run",
    "test:watch": "vitest"
@@ -61,15 +65,15 @@ If the project has no test framework configured yet, bootstrap it:
 
 1. **Classify the target** — Determine which process boundary the file belongs to:
 
-   | Path prefix | Process | Test Environment | Mocking Strategy |
-   |-------------|---------|-----------------|------------------|
-   | `src/main/` | Main (Node/Electron) | `environment: 'node'` | Mock `electron`, `ipcMain`, `BrowserWindow`, `node-pty`; real Node APIs |
-   | `src/preload/` | Preload (Bridge) | `environment: 'node'` | Mock `ipcRenderer`, `contextBridge`; verify method signatures |
-   | `src/renderer/src/components/` | Renderer (Vue) | `environment: 'happy-dom'` | `@vue/test-utils` mount/shallowMount; mock `window.api`; stub Nuxt UI components |
-   | `src/renderer/src/stores/` | Renderer (Pinia) | `environment: 'happy-dom'` | `createTestingPinia()`; mock `window.api` |
-   | `src/renderer/src/composables/` | Renderer (Composable) | `environment: 'happy-dom'` | Wrap in component or test directly; mock `window.api` |
-   | `src/renderer/src/utils/` | Renderer (Pure) | `environment: 'node'` | Minimal mocks — mostly pure functions |
-   | `src/shared/` | Shared (Pure) | `environment: 'node'` | No mocks needed — pure types and data |
+   | Path prefix                     | Process               | Test Environment           | Mocking Strategy                                                                 |
+   | ------------------------------- | --------------------- | -------------------------- | -------------------------------------------------------------------------------- |
+   | `src/main/`                     | Main (Node/Electron)  | `environment: 'node'`      | Mock `electron`, `ipcMain`, `BrowserWindow`, `node-pty`; real Node APIs          |
+   | `src/preload/`                  | Preload (Bridge)      | `environment: 'node'`      | Mock `ipcRenderer`, `contextBridge`; verify method signatures                    |
+   | `src/renderer/src/components/`  | Renderer (Vue)        | `environment: 'happy-dom'` | `@vue/test-utils` mount/shallowMount; mock `window.api`; stub Nuxt UI components |
+   | `src/renderer/src/stores/`      | Renderer (Pinia)      | `environment: 'happy-dom'` | `createTestingPinia()`; mock `window.api`                                        |
+   | `src/renderer/src/composables/` | Renderer (Composable) | `environment: 'happy-dom'` | Wrap in component or test directly; mock `window.api`                            |
+   | `src/renderer/src/utils/`       | Renderer (Pure)       | `environment: 'node'`      | Minimal mocks — mostly pure functions                                            |
+   | `src/shared/`                   | Shared (Pure)         | `environment: 'node'`      | No mocks needed — pure types and data                                            |
 
 2. **Read the source file** — Understand:
    - Exported functions/classes/components
@@ -82,6 +86,7 @@ If the project has no test framework configured yet, bootstrap it:
    - `src/renderer/src/components/FileExplorer.vue` → `src/renderer/src/components/FileExplorer.test.ts`
 
    ### Main Process Test Template
+
    ```typescript
    // @vitest-environment node
    import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -90,19 +95,22 @@ If the project has no test framework configured yet, bootstrap it:
    vi.mock('electron', () => ({
      ipcMain: { handle: vi.fn(), on: vi.fn() },
      BrowserWindow: vi.fn(),
-     app: { getPath: vi.fn(() => '/mock/userData') },
+     app: { getPath: vi.fn(() => '/mock/userData') }
    }))
 
    // Import after mocks are set up
    import { TestedModule } from './TestedModule'
 
    describe('TestedModule', () => {
-     beforeEach(() => { vi.clearAllMocks() })
+     beforeEach(() => {
+       vi.clearAllMocks()
+     })
      // ... test cases
    })
    ```
 
    ### Vue Component Test Template
+
    ```typescript
    // @vitest-environment happy-dom
    import { describe, it, expect, vi } from 'vitest'
@@ -112,7 +120,7 @@ If the project has no test framework configured yet, bootstrap it:
 
    // Mock window.api
    const mockApi = {
-     gitStatus: vi.fn().mockResolvedValue({ branch: 'main', isDirty: false }),
+     gitStatus: vi.fn().mockResolvedValue({ branch: 'main', isDirty: false })
      // ... other needed methods
    }
    Object.defineProperty(window, 'api', { value: mockApi, writable: true })
@@ -125,10 +133,12 @@ If the project has no test framework configured yet, bootstrap it:
            stubs: {
              // Stub Nuxt UI components that aren't relevant to the test
              UButton: true,
-             UCard: true,
-           },
+             UCard: true
+           }
          },
-         props: { /* ... */ },
+         props: {
+           /* ... */
+         }
        })
        expect(wrapper.exists()).toBe(true)
      })
@@ -136,13 +146,16 @@ If the project has no test framework configured yet, bootstrap it:
    ```
 
    ### Pinia Store Test Template
+
    ```typescript
    // @vitest-environment happy-dom
    import { describe, it, expect, vi, beforeEach } from 'vitest'
    import { setActivePinia, createPinia } from 'pinia'
    import { useTestedStore } from './testedStore'
 
-   const mockApi = { /* ... */ }
+   const mockApi = {
+     /* ... */
+   }
    Object.defineProperty(window, 'api', { value: mockApi, writable: true })
 
    describe('useTestedStore', () => {
@@ -155,6 +168,7 @@ If the project has no test framework configured yet, bootstrap it:
    ```
 
    ### Shared/Pure Function Test Template
+
    ```typescript
    // @vitest-environment node
    import { describe, it, expect } from 'vitest'

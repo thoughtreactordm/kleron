@@ -32,8 +32,8 @@ Completes Phase 1 WS-7. The app now handles project lifecycle cleanly end-to-end
 
 ## Changes
 
-| File | Change |
-| ---- | ------ |
+| File                                      | Change                                                                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `src/renderer/src/components/TopMenu.vue` | Close Project in File menu; `modes` as computed with disabled state; center slot shown on all non-settings routes |
-| `src/renderer/src/stores/terminal.ts` | Add `killAll()` action |
-| `src/renderer/src/stores/app.ts` | `closeProject()` calls `killAll()` before clearing state |
+| `src/renderer/src/stores/terminal.ts`     | Add `killAll()` action                                                                                            |
+| `src/renderer/src/stores/app.ts`          | `closeProject()` calls `killAll()` before clearing state                                                          |

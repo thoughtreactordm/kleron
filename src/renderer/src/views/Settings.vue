@@ -42,17 +42,29 @@
         <p class="text-sm text-muted mb-6">{{ currentSection?.description }}</p>
 
         <!-- Startup section -->
-        <div v-if="activeSection === 'startup'" class="space-y-6">
-          <UFormField label="Reopen last project on startup" :description="reopenDescription">
+        <div
+          v-if="activeSection === 'startup'"
+          class="space-y-6"
+        >
+          <UFormField
+            label="Reopen last project on startup"
+            :description="reopenDescription"
+          >
             <USwitch v-model="reopenLastProject" />
           </UFormField>
-          <UFormField label="Open Timeline on project open" :description="openTimelineDescription">
+          <UFormField
+            label="Open Timeline on project open"
+            :description="openTimelineDescription"
+          >
             <USwitch v-model="openTimeline" />
           </UFormField>
         </div>
 
         <!-- General section -->
-        <div v-else-if="activeSection === 'general'" class="space-y-6">
+        <div
+          v-else-if="activeSection === 'general'"
+          class="space-y-6"
+        >
           <UFormField
             label="Skip delete confirmation"
             description="When enabled, files are deleted immediately without a confirmation dialog."
@@ -69,16 +81,28 @@
         </div>
 
         <!-- Editor section -->
-        <div v-else-if="activeSection === 'editor'" class="space-y-8">
+        <div
+          v-else-if="activeSection === 'editor'"
+          class="space-y-8"
+        >
           <!-- Font -->
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
             <div class="space-y-4">
-              <UFormField label="Font Family" description="Font stack used in the code editor.">
-                <UInput v-model="fontFamily" class="w-full font-mono" />
+              <UFormField
+                label="Font Family"
+                description="Font stack used in the code editor."
+              >
+                <UInput
+                  v-model="fontFamily"
+                  class="w-full font-mono"
+                />
               </UFormField>
 
-              <UFormField label="Font Size" description="Editor font size in pixels (8–32).">
+              <UFormField
+                label="Font Size"
+                description="Editor font size in pixels (8–32)."
+              >
                 <UInput
                   v-model.number="fontSize"
                   type="number"
@@ -89,8 +113,16 @@
                 />
               </UFormField>
 
-              <UFormField label="Color Theme" description="Monaco editor color theme.">
-                <USelect v-model="theme" :items="MONACO_THEMES" value-key="value" class="w-48" />
+              <UFormField
+                label="Color Theme"
+                description="Monaco editor color theme."
+              >
+                <USelect
+                  v-model="theme"
+                  :items="MONACO_THEMES"
+                  value-key="value"
+                  class="w-48"
+                />
               </UFormField>
             </div>
           </div>
@@ -99,11 +131,17 @@
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Display</p>
             <div class="space-y-4">
-              <UFormField label="Minimap" description="Show the code minimap on the right side.">
+              <UFormField
+                label="Minimap"
+                description="Show the code minimap on the right side."
+              >
                 <USwitch v-model="minimap" />
               </UFormField>
 
-              <UFormField label="Word Wrap" description="How long lines wrap in the editor.">
+              <UFormField
+                label="Word Wrap"
+                description="How long lines wrap in the editor."
+              >
                 <USelect
                   v-model="wordWrap"
                   :items="WORD_WRAP_ITEMS"
@@ -112,7 +150,10 @@
                 />
               </UFormField>
 
-              <UFormField label="Line Numbers" description="Line number display mode.">
+              <UFormField
+                label="Line Numbers"
+                description="Line number display mode."
+              >
                 <USelect
                   v-model="lineNumbers"
                   :items="LINE_NUMBERS_ITEMS"
@@ -133,7 +174,10 @@
                 />
               </UFormField>
 
-              <UFormField label="Smooth Scrolling" description="Animate scrolling in the editor.">
+              <UFormField
+                label="Smooth Scrolling"
+                description="Animate scrolling in the editor."
+              >
                 <USwitch v-model="smoothScrolling" />
               </UFormField>
 
@@ -150,7 +194,10 @@
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
             <div class="space-y-4">
-              <UFormField label="Cursor Blinking" description="Cursor animation style.">
+              <UFormField
+                label="Cursor Blinking"
+                description="Cursor animation style."
+              >
                 <USelect
                   v-model="cursorBlinking"
                   :items="CURSOR_BLINKING_ITEMS"
@@ -159,7 +206,10 @@
                 />
               </UFormField>
 
-              <UFormField label="Cursor Style" description="Cursor shape.">
+              <UFormField
+                label="Cursor Style"
+                description="Cursor shape."
+              >
                 <USelect
                   v-model="cursorStyle"
                   :items="CURSOR_STYLE_ITEMS"
@@ -174,7 +224,10 @@
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
             <div class="space-y-4">
-              <UFormField label="Tab Size" description="Number of spaces per tab stop (1–8).">
+              <UFormField
+                label="Tab Size"
+                description="Number of spaces per tab stop (1–8)."
+              >
                 <UInput
                   v-model.number="tabSize"
                   type="number"
@@ -199,15 +252,24 @@
                 <USwitch v-model="bracketPairColorization" />
               </UFormField>
 
-              <UFormField label="Indentation Guides" description="Show indentation guide lines.">
+              <UFormField
+                label="Indentation Guides"
+                description="Show indentation guide lines."
+              >
                 <USwitch v-model="guidesIndentation" />
               </UFormField>
 
-              <UFormField label="Bracket Pair Guides" description="Show bracket pair guide lines.">
+              <UFormField
+                label="Bracket Pair Guides"
+                description="Show bracket pair guide lines."
+              >
                 <USwitch v-model="guidesBracketPairs" />
               </UFormField>
 
-              <UFormField label="Code Folding" description="Enable code folding in the gutter.">
+              <UFormField
+                label="Code Folding"
+                description="Enable code folding in the gutter."
+              >
                 <USwitch v-model="folding" />
               </UFormField>
 
@@ -238,7 +300,10 @@
                 <USwitch v-model="formatOnPaste" />
               </UFormField>
 
-              <UFormField label="Auto Save" description="When to automatically save dirty files.">
+              <UFormField
+                label="Auto Save"
+                description="When to automatically save dirty files."
+              >
                 <USelect
                   v-model="autoSave"
                   :items="AUTO_SAVE_ITEMS"
@@ -266,7 +331,9 @@
 
           <!-- External Editor -->
           <div>
-            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">External Editor</p>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
+              External Editor
+            </p>
             <div class="space-y-4">
               <UFormField
                 label="Editor Command"
@@ -294,7 +361,10 @@
         </div>
 
         <!-- Terminal section -->
-        <div v-else-if="activeSection === 'terminal'" class="space-y-8">
+        <div
+          v-else-if="activeSection === 'terminal'"
+          class="space-y-8"
+        >
           <!-- Layout -->
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Layout</p>
@@ -321,10 +391,16 @@
                 label="Font Family"
                 description="Font stack used in the terminal (separate from the editor)."
               >
-                <UInput v-model="termFontFamily" class="w-full font-mono" />
+                <UInput
+                  v-model="termFontFamily"
+                  class="w-full font-mono"
+                />
               </UFormField>
 
-              <UFormField label="Font Size" description="Terminal font size in pixels (8–24).">
+              <UFormField
+                label="Font Size"
+                description="Terminal font size in pixels (8–24)."
+              >
                 <UInput
                   v-model.number="termFontSize"
                   type="number"
@@ -341,11 +417,17 @@
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
             <div class="space-y-4">
-              <UFormField label="Cursor Blink" description="Blink the terminal cursor.">
+              <UFormField
+                label="Cursor Blink"
+                description="Blink the terminal cursor."
+              >
                 <USwitch v-model="termCursorBlink" />
               </UFormField>
 
-              <UFormField label="Cursor Style" description="Terminal cursor shape.">
+              <UFormField
+                label="Cursor Style"
+                description="Terminal cursor shape."
+              >
                 <USelect
                   v-model="termCursorStyle"
                   :items="TERMINAL_CURSOR_STYLE_ITEMS"
@@ -418,12 +500,19 @@
         </div>
 
         <!-- Appearance section -->
-        <div v-else-if="activeSection === 'appearance'" class="space-y-6">
+        <div
+          v-else-if="activeSection === 'appearance'"
+          class="space-y-6"
+        >
           <UFormField
             label="UI Font"
             description="Override the default UI font (Nunito Sans) with a system font. Leave blank for the default."
           >
-            <UInput v-model="uiFont" placeholder="e.g. Inter, Segoe UI" class="w-full" />
+            <UInput
+              v-model="uiFont"
+              placeholder="e.g. Inter, Segoe UI"
+              class="w-full"
+            />
           </UFormField>
 
           <div>
@@ -453,7 +542,10 @@
                 />
               </button>
             </div>
-            <p v-if="primaryMatchesNeutral" class="text-xs text-warning mt-2">
+            <p
+              v-if="primaryMatchesNeutral"
+              class="text-xs text-warning mt-2"
+            >
               Primary color matches your neutral color — accents may be hard to distinguish.
             </p>
           </div>
@@ -485,7 +577,10 @@
                 />
               </button>
             </div>
-            <p v-if="secondaryMatchesNeutral" class="text-xs text-warning mt-2">
+            <p
+              v-if="secondaryMatchesNeutral"
+              class="text-xs text-warning mt-2"
+            >
               Secondary color matches your neutral color — accents may be hard to distinguish.
             </p>
           </div>
@@ -525,7 +620,10 @@
                 : 'Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors.'
             "
           >
-            <USwitch v-model="oledMode" :disabled="dimMode" />
+            <USwitch
+              v-model="oledMode"
+              :disabled="dimMode"
+            />
           </UFormField>
 
           <UFormField
@@ -554,12 +652,29 @@
             />
           </UFormField>
 
-          <UFormField label="UI Scale" description="Zoom level for the interface.">
-            <USelect v-model="uiScale" :items="UI_SCALE_ITEMS" value-key="value" class="w-48" />
+          <UFormField
+            label="UI Scale"
+            description="Zoom level for the interface."
+          >
+            <USelect
+              v-model="uiScale"
+              :items="UI_SCALE_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
           </UFormField>
 
-          <UFormField label="UI Radius" :description="`Base border radius: ${uiRadius} rem`">
-            <USlider v-model="uiRadius" :min="0" :max="1" :step="0.125" tooltip />
+          <UFormField
+            label="UI Radius"
+            :description="`Base border radius: ${uiRadius} rem`"
+          >
+            <USlider
+              v-model="uiRadius"
+              :min="0"
+              :max="1"
+              :step="0.125"
+              tooltip
+            />
           </UFormField>
         </div>
 
@@ -569,7 +684,10 @@
         </div>
 
         <!-- Layout section -->
-        <div v-else-if="activeSection === 'layout'" class="space-y-6">
+        <div
+          v-else-if="activeSection === 'layout'"
+          class="space-y-6"
+        >
           <UFormField
             label="Default Preset"
             description="The panel layout applied when opening the app or switching projects."
@@ -591,7 +709,10 @@
         </div>
 
         <!-- Builder section -->
-        <div v-else-if="activeSection === 'builder'" class="space-y-6">
+        <div
+          v-else-if="activeSection === 'builder'"
+          class="space-y-6"
+        >
           <UFormField
             label="Max Concurrent Previews"
             description="Maximum number of live preview sessions. Opening more will transparently sleep the least-recently-active session."
@@ -642,7 +763,10 @@
         </div>
 
         <!-- Chat section -->
-        <div v-else-if="activeSection === 'chat'" class="space-y-6">
+        <div
+          v-else-if="activeSection === 'chat'"
+          class="space-y-6"
+        >
           <UFormField
             label="Default Chat Model"
             description="The agent pre-selected when opening a new chat session."
@@ -657,7 +781,10 @@
         </div>
 
         <!-- AI / Local Models section -->
-        <div v-else-if="activeSection === 'ai'" class="space-y-4">
+        <div
+          v-else-if="activeSection === 'ai'"
+          class="space-y-4"
+        >
           <UCard>
             <div class="space-y-4">
               <div>
@@ -694,7 +821,10 @@
                   class="w-full"
                   @update:model-value="settingsStore.set('ollama.model', $event)"
                 />
-                <p v-if="ollamaModelsError" class="text-xs text-red-400 mt-1">
+                <p
+                  v-if="ollamaModelsError"
+                  class="text-xs text-red-400 mt-1"
+                >
                   Could not reach Ollama — check the base URL above.
                 </p>
                 <p
@@ -762,8 +892,14 @@
         </div>
 
         <!-- Placeholder for other sections -->
-        <div v-else class="rounded-lg border border-default p-6 text-sm text-muted text-center">
-          <UIcon name="i-lucide-construction" class="size-6 mx-auto mb-2" />
+        <div
+          v-else
+          class="rounded-lg border border-default p-6 text-sm text-muted text-center"
+        >
+          <UIcon
+            name="i-lucide-construction"
+            class="size-6 mx-auto mb-2"
+          />
           {{ currentSection?.label }} settings coming in a future update.
         </div>
       </div>

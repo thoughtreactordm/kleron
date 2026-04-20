@@ -61,6 +61,6 @@ The card AC names the unsupported component `BuildUnsupportedState`. Post-OQ#2 r
 - [ ] **Top tab order**: Confirm the top NavigationMenu reads `SPEC | CHAT | BUILD | CODE | REVIEW` left-to-right.
 - [ ] **Route guard**: Navigate directly to `/build` with no project open. Confirm the renderer redirects to `/welcome` per the existing `PROJECT_ROUTES` guard.
 - [ ] **Detection re-runs on project switch**: With BUILD open, switch the active project from a Vue/Vite worktree to a React/Vite worktree. Confirm the badge flips from `Full` to `Beta` and the banner appears without needing a manual reload.
-- [ ] **No silent failure**: For each non-`full` project type above, confirm the user is told *why* Builder Mode features are unavailable (the `reason` string) and *what* would unlock them (the capability list / Vite + supported framework hint).
+- [ ] **No silent failure**: For each non-`full` project type above, confirm the user is told _why_ Builder Mode features are unavailable (the `reason` string) and _what_ would unlock them (the capability list / Vite + supported framework hint).
 - [ ] **Run button stub**: Click Run on a Vue/Vite project. Confirm a toast appears explaining the lifecycle wiring lands with the next WS-A card.
 - [ ] **IPC round-trip**: From the renderer DevTools console, run `await window.api.builderPreviewDetectSupport('C:/path/to/some/project')`. Confirm the returned object matches the `ProjectSupport` shape with all fields populated.

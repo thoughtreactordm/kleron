@@ -22,7 +22,7 @@ Provides the renderer-side terminal emulator that pairs with the `node-pty` back
 
 ## Changes
 
-| File | Change |
-|---|---|
-| `package.json` | Add `xterm@5.3.0` and `@xterm/addon-fit@0.11.0` deps |
-| `package-lock.json` | Lockfile update |
+| File                | Change                                               |
+| ------------------- | ---------------------------------------------------- |
+| `package.json`      | Add `xterm@5.3.0` and `@xterm/addon-fit@0.11.0` deps |
+| `package-lock.json` | Lockfile update                                      |

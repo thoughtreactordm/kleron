@@ -1,14 +1,31 @@
 <template>
-  <UHeader :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }" toggle-side="left">
+  <UHeader
+    :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }"
+    toggle-side="left"
+  >
     <template #left>
       <div class="flex items-center gap-2">
         <span class="font-mono text-lg font-medium">aUB</span>
         <div class="flex items-center">
-          <template v-for="menu in menuBar" :key="menu.label">
-            <UDropdownMenu v-if="menu.items" :items="menu.items" size="sm" :modal="false" :content="{ align: 'start' }"
-              :ui="{ content: 'w-56' }">
-              <UButton :label="menu.label" variant="ghost" color="neutral" size="sm"
-                :ui="{ label: 'font-light text-xs' }" />
+          <template
+            v-for="menu in menuBar"
+            :key="menu.label"
+          >
+            <UDropdownMenu
+              v-if="menu.items"
+              :items="menu.items"
+              size="sm"
+              :modal="false"
+              :content="{ align: 'start' }"
+              :ui="{ content: 'w-56' }"
+            >
+              <UButton
+                :label="menu.label"
+                variant="ghost"
+                color="neutral"
+                size="sm"
+                :ui="{ label: 'font-light text-xs' }"
+              />
             </UDropdownMenu>
             <UButton v-else :label="menu.label" variant="ghost" color="neutral" size="sm"
               :ui="{ label: 'font-light text-xs' }" />
@@ -17,31 +34,72 @@
       </div>
     </template>
 
-    <template v-if="hasProject" #default>
-      <UDropdownMenu :items="presetItems" size="sm" :modal="false" :content="{ align: 'center' }"
-        :ui="{ content: 'w-48' }">
-        <UButton :label="layoutStore.activePreset"
-          :icon="presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'" variant="ghost"
-          color="neutral" size="sm" trailing-icon="i-lucide-chevron-down" />
+    <template
+      v-if="hasProject"
+      #default
+    >
+      <UDropdownMenu
+        :items="presetItems"
+        size="sm"
+        :modal="false"
+        :content="{ align: 'center' }"
+        :ui="{ content: 'w-48' }"
+      >
+        <UButton
+          :label="layoutStore.activePreset"
+          :icon="
+            presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'
+          "
+          variant="soft"
+          color="neutral"
+          size="sm"
+          trailing-icon="i-lucide-chevron-down"
+        />
       </UDropdownMenu>
     </template>
     <template #right>
       <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
       <section class="flex items-center gap-2 justify-end w-full pr-[138px]">
-        <UButton icon="i-lucide-settings" :variant="route.path === '/settings' ? 'soft' : 'ghost'" size="sm"
-          title="Settings (Ctrl+,)" @click="route.path === '/settings' ? router.back() : router.push('/settings')" />
-        <UButton icon="i-lucide-git-branch" :variant="isPanelOpen('git') ? 'soft' : 'ghost'" size="sm"
-          title="Version Control" @click="toggleDockviewPanel('git')" />
-        <UButton icon="i-lucide-terminal" variant="ghost" size="sm" title="Toggle terminal (Ctrl+`)"
-          @click="toggleDockviewPanel('terminal')">
-          <template v-if="terminalStore.runningAgentCount > 0" #trailing>
-            <UBadge :label="String(terminalStore.runningAgentCount)" color="primary" variant="solid" size="sm" />
+        <UButton
+          icon="i-lucide-settings"
+          :variant="route.path === '/settings' ? 'soft' : 'ghost'"
+          size="sm"
+          title="Settings (Ctrl+,)"
+          @click="route.path === '/settings' ? router.back() : router.push('/settings')"
+        />
+        <UButton
+          icon="i-lucide-git-branch"
+          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
+          size="sm"
+          title="Version Control"
+          @click="toggleDockviewPanel('git')"
+        />
+        <UButton
+          icon="i-lucide-terminal"
+          variant="ghost"
+          size="sm"
+          title="Toggle terminal (Ctrl+`)"
+          @click="toggleDockviewPanel('terminal')"
+        >
+          <template
+            v-if="terminalStore.runningAgentCount > 0"
+            #trailing
+          >
+            <UBadge
+              :label="String(terminalStore.runningAgentCount)"
+              color="primary"
+              variant="solid"
+              size="sm"
+            />
           </template>
         </UButton>
       </section>
     </template>
 
-    <template v-if="hasProject" #body>
+    <template
+      v-if="hasProject"
+      #body
+    >
       <div class="flex flex-col gap-1 p-2">
         <UButton v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]" :key="name"
           :label="name" :icon="presetIcons[name]" :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
@@ -60,16 +118,31 @@
             <p class="text-sm font-medium">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
           </div>
-          <UBadge :label="pkg.license" color="neutral" variant="soft" size="sm" class="shrink-0" />
+          <UBadge
+            :label="pkg.license"
+            color="neutral"
+            variant="soft"
+            size="sm"
+            class="shrink-0"
+          />
         </li>
       </ul>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showOpenSource = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showOpenSource = false"
+      />
     </template>
   </UModal>
 
-  <UModal v-model:open="showSavePresetModal" title="Save Layout Preset" :ui="{ footer: 'justify-end' }">
+  <UModal
+    v-model:open="showSavePresetModal"
+    title="Save Layout Preset"
+    :ui="{ footer: 'justify-end' }"
+  >
     <template #body>
       <UFormField label="Preset name">
         <UInput v-model="savePresetName" placeholder="e.g. My Layout" autofocus class="w-full"
@@ -77,22 +150,46 @@
       </UFormField>
     </template>
     <template #footer>
-      <UButton label="Cancel" color="neutral" variant="ghost" @click="showSavePresetModal = false" />
-      <UButton label="Save" color="primary" :disabled="!savePresetName.trim()" @click="confirmSavePreset" />
+      <UButton
+        label="Cancel"
+        color="neutral"
+        variant="ghost"
+        @click="showSavePresetModal = false"
+      />
+      <UButton
+        label="Save"
+        color="primary"
+        :disabled="!savePresetName.trim()"
+        @click="confirmSavePreset"
+      />
     </template>
   </UModal>
 
-  <UModal v-model:open="showAbout" title="About allUrBase" :ui="{ footer: 'justify-center' }">
+  <UModal
+    v-model:open="showAbout"
+    title="About allUrBase"
+    :ui="{ footer: 'justify-center' }"
+  >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
         <span class="font-mono text-3xl font-bold">aUB</span>
         <p class="text-sm text-muted">allUrBase</p>
-        <UBadge :label="`v${appVersion}`" color="primary" variant="soft" size="md" />
+        <UBadge
+          :label="`v${appVersion}`"
+          color="primary"
+          variant="soft"
+          size="md"
+        />
         <p class="text-xs text-muted mt-2">Built with love by Michael DeLally</p>
       </div>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showAbout = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showAbout = false"
+      />
     </template>
   </UModal>
 </template>

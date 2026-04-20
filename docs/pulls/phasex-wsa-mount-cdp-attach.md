@@ -48,7 +48,9 @@ Per the card spec, all production-grade cleanup hardening (idempotency guards, f
 - ✅ **Manual UAT against a real Vue/Vite worktree**: opened a Vue project in AllUrBase, clicked Run in BUILD, the embedded preview appeared in the canvas region, then from DevTools:
   ```js
   const [s] = await window.api.builderPreviewList()
-  const r = await window.api.builderPreviewSendCommand(s.id, 'Page.captureScreenshot', { format: 'png' })
+  const r = await window.api.builderPreviewSendCommand(s.id, 'Page.captureScreenshot', {
+    format: 'png'
+  })
   console.log('base64 length:', r.data.length)
   // → base64 length: 49580
   ```
@@ -61,7 +63,9 @@ Per the card spec, all production-grade cleanup hardening (idempotency guards, f
 - [ ] **CDP screenshot round-trip**:
   ```js
   const [s] = await window.api.builderPreviewList()
-  const r = await window.api.builderPreviewSendCommand(s.id, 'Page.captureScreenshot', { format: 'png' })
+  const r = await window.api.builderPreviewSendCommand(s.id, 'Page.captureScreenshot', {
+    format: 'png'
+  })
   console.log('base64 length:', r.data.length)
   ```
   Should print a multi-thousand character length and not throw.
@@ -75,8 +79,8 @@ Per the card spec, all production-grade cleanup hardening (idempotency guards, f
 
 ## Reviewer notes
 
-- The mount path is wired *inside* the URL-detected callback in `start()` rather than as a separate IPC entry point. This keeps the state machine linear: the session never reaches `ready` until the view is mounted *and* the debugger is attached, so downstream consumers (WS-C's picker, WS-D's edit engine) can rely on `status === 'ready'` as their gate without checking `debuggerAttached` separately.
+- The mount path is wired _inside_ the URL-detected callback in `start()` rather than as a separate IPC entry point. This keeps the state machine linear: the session never reaches `ready` until the view is mounted _and_ the debugger is attached, so downstream consumers (WS-C's picker, WS-D's edit engine) can rely on `status === 'ready'` as their gate without checking `debuggerAttached` separately.
 - `setBounds` / `setVisible` use `ipcRenderer.send` (fire-and-forget) rather than `invoke` because they fire on every ResizeObserver tick. Round-tripping a Promise on each layout change would burn renderer ↔ main latency for no gain — bounds updates are intentionally eventually consistent.
 - The deep-clone in `createAndStart` is a small but load-bearing fix: Pinia state is wrapped in a Vue `Proxy`, and Electron's structured-clone serializer chokes on it (observed during manual UAT as "An object could not be cloned"). `JSON.parse(JSON.stringify(...))` is sufficient since `CreatePreviewSessionOptions` is a plain data shape with no `Date` / `Map` / function fields.
-- `disposeView` lives next to `mountSessionView` inside the manager so the *construction* and *destruction* of the view are visually adjacent. The next card will likely lift this into a small private helper class once the force-detach timeout and idempotency state make it more than ten lines.
+- `disposeView` lives next to `mountSessionView` inside the manager so the _construction_ and _destruction_ of the view are visually adjacent. The next card will likely lift this into a small private helper class once the force-detach timeout and idempotency state make it more than ten lines.
 - The `builder:preview:event` forwarder is installed exactly once via the `forwardingInstalled` module-level flag so HMR / re-registration during dev does not stack listeners on the manager. The same idempotency pattern is mirrored in the renderer's `subscribeEvents` action.

@@ -53,50 +53,56 @@ Generate a pull request description by combining Notion task card context, git d
 
    ```markdown
    ## Summary
-   
+
    <1-3 sentence overview of what this PR accomplishes, tied to the task card>
-   
+
    **Task**: [Card Title](card-url)
    **Workstream**: <workstream name if applicable>
-   
+
    ## Changes
-   
+
    ### <Category 1> (e.g. "IPC Layer", "UI Components", "Settings")
+
    - Bullet describing specific change and why
    - ...
-   
+
    ### <Category 2>
+
    - ...
-   
+
    ## Spec Compliance
-   
-   | Acceptance Criterion | Status |
-   |---------------------|--------|
+
+   | Acceptance Criterion  | Status                        |
+   | --------------------- | ----------------------------- |
    | <criterion from card> | Met / Partial / Not addressed |
-   | ... | ... |
-   
+   | ...                   | ...                           |
+
    ## Files Changed
-   
+
    <grouped by process boundary>
-   
+
    **Main process** (`src/main/`):
+
    - `file.ts` — what changed
-   
+
    **Renderer** (`src/renderer/`):
+
    - `Component.vue` — what changed
-   
+
    **Shared** (`src/shared/`):
+
    - `types.ts` — what changed
-   
+
    ## Test Plan
-   
+
    - [ ] <specific manual test step based on what changed>
    - [ ] <another test step>
    - [ ] Typecheck passes (`npm run typecheck`)
    - [ ] Lint passes (`npm run lint`)
    - [ ] App starts and basic navigation works
-   
+
    ---
+
    Generated with [Claude Code](https://claude.com/claude-code)
    ```
 

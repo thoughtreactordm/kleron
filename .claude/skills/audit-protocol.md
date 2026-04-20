@@ -20,14 +20,14 @@ Validate agent protocol contracts: stream event schemas, handoff data structures
 
 2. **Validate StreamParserService emission** — Read `src/main/services/StreamParserService.ts` and verify:
 
-   | Check | What to verify |
-   |-------|---------------|
-   | **Event type coverage** | Every `StreamEventType` value is emitted somewhere in the parser |
-   | **Event shape compliance** | Every emitted event object includes all required `StreamEvent` fields (`type`, `agentId`, `timestamp`, `message`) |
-   | **Optional fields** | Optional fields (`model`, `toolName`, `costUsd`, etc.) are only populated for the event types where they're semantically relevant |
-   | **Cost data accuracy** | `AgentCostData` is emitted with correct field mapping from the parsed JSON (inputTokens, outputTokens, costUsd) |
-   | **Handoff completeness** | `HandoffData` includes all required fields; `filesChanged` array entries have valid `action` values |
-   | **No phantom events** | The parser doesn't emit event types that aren't in the `StreamEventType` union |
+   | Check                      | What to verify                                                                                                                    |
+   | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+   | **Event type coverage**    | Every `StreamEventType` value is emitted somewhere in the parser                                                                  |
+   | **Event shape compliance** | Every emitted event object includes all required `StreamEvent` fields (`type`, `agentId`, `timestamp`, `message`)                 |
+   | **Optional fields**        | Optional fields (`model`, `toolName`, `costUsd`, etc.) are only populated for the event types where they're semantically relevant |
+   | **Cost data accuracy**     | `AgentCostData` is emitted with correct field mapping from the parsed JSON (inputTokens, outputTokens, costUsd)                   |
+   | **Handoff completeness**   | `HandoffData` includes all required fields; `filesChanged` array entries have valid `action` values                               |
+   | **No phantom events**      | The parser doesn't emit event types that aren't in the `StreamEventType` union                                                    |
 
 3. **Validate renderer consumption** — Search `src/renderer/src/` for parser event consumers:
    - Grep for `onParserEvent`, `onParserCost`, `onParserHandoff` usage
@@ -36,10 +36,11 @@ Validate agent protocol contracts: stream event schemas, handoff data structures
    - Flag any event type that is emitted but never consumed (dead events)
 
 4. **Validate agent lifecycle state machine** — Trace the agent lifecycle:
+
    ```
    spawn → running → [tool-use → tool-result]* → complete/error → handoff
    ```
-   
+
    Verify:
    - `TerminalTabStatus` transitions are valid (no impossible states)
    - Terminal store updates status correctly on each lifecycle event
@@ -59,24 +60,25 @@ Validate agent protocol contracts: stream event schemas, handoff data structures
    - Verify WS-G (cost tracking) reads from the same `AgentCostData` that WS-A emits
 
 7. **Report** — Present a protocol health summary:
+
    ```
    Protocol Audit Results
    ═════════════════════
-   
+
    Stream Events
      Types defined: 12    Emitted: 11    Consumed: 10
      Missing emission: agent:thinking (defined but never emitted)
      Unconsumed: agent:raw (emitted but no renderer handler)
-   
+
    Handoff Contract
      Required fields: 7/7 populated ✓
      filesChanged actions: all valid ✓
-   
+
    Agent Lifecycle
      States: spawn → running → complete ✓
      Cost accumulation: incremental ✓
      Worktree cleanup: on complete + error ✓
-   
+
    IPC Alignment
      onParserEvent type: matches ✓
      onParserCost type: matches ✓

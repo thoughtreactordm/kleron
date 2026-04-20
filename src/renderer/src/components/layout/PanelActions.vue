@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div v-if="!isChatGroup" class="flex items-center h-full gap-0.5 px-1">
+    <div
+      v-if="!isChatGroup"
+      class="flex items-center h-full gap-0.5 px-1"
+    >
       <UButton
         :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
         :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"

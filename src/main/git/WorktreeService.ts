@@ -175,8 +175,7 @@ export async function mergeWorktree(
       return {
         success: false,
         merged: false,
-        error:
-          'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
+        error: 'Merge conflicts detected \u2014 resolve manually in the terminal, then merge again.'
       }
     }
 
@@ -244,7 +243,13 @@ export async function getWorktreeDiff(
   // Staged changes
   const staged = await git.raw(['-C', worktreePath, 'diff', '--name-only', '--cached', 'HEAD'])
   // Untracked files
-  const untracked = await git.raw(['-C', worktreePath, 'ls-files', '--others', '--exclude-standard'])
+  const untracked = await git.raw([
+    '-C',
+    worktreePath,
+    'ls-files',
+    '--others',
+    '--exclude-standard'
+  ])
 
   const allFiles = new Set<string>()
   for (const f of [

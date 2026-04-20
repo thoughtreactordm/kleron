@@ -1,3 +1,60 @@
+<template>
+  <div class="spike-host dockview-theme-allurbase">
+    <div class="spike-toolbar">
+      <span class="spike-toolbar-label">Serialization Spike</span>
+      <div class="spike-toolbar-actions">
+        <button
+          class="spike-btn"
+          :disabled="!dockApi"
+          @click="saveLayout"
+        >
+          Save
+        </button>
+        <button
+          class="spike-btn"
+          :disabled="!dockApi || !savedLayout"
+          @click="restoreLayout"
+        >
+          Restore
+        </button>
+        <button
+          class="spike-btn"
+          :disabled="!dockApi"
+          @click="resetLayout"
+        >
+          Reset
+        </button>
+        <button
+          class="spike-btn spike-btn--ghost"
+          :disabled="!savedLayout"
+          @click="showJson = !showJson"
+        >
+          {{ showJson ? 'Hide JSON' : 'Show JSON' }}
+        </button>
+      </div>
+      <span
+        v-if="status"
+        class="spike-status"
+        >{{ status }}</span
+      >
+    </div>
+
+    <div
+      v-if="showJson && savedLayout"
+      class="spike-json-pane"
+    >
+      <pre class="spike-json">{{ JSON.stringify(savedLayout, null, 2) }}</pre>
+    </div>
+
+    <DockviewVue
+      class="spike-dock"
+      :theme="allurbaseTheme"
+      :disable-floating-groups="false"
+      @ready="onReady"
+    />
+  </div>
+</template>
+
 <script lang="ts">
 // Dockview-vue resolves panel components by the string ID passed to
 // api.addPanel({ component: '…' }) at runtime, so the linter can't see
@@ -17,34 +74,6 @@ export default {
   }
 }
 </script>
-
-<template>
-  <div class="spike-host dockview-theme-allurbase">
-    <div class="spike-toolbar">
-      <span class="spike-toolbar-label">Serialization Spike</span>
-      <div class="spike-toolbar-actions">
-        <button class="spike-btn" :disabled="!dockApi" @click="saveLayout">Save</button>
-        <button class="spike-btn" :disabled="!dockApi || !savedLayout" @click="restoreLayout">Restore</button>
-        <button class="spike-btn" :disabled="!dockApi" @click="resetLayout">Reset</button>
-        <button class="spike-btn spike-btn--ghost" :disabled="!savedLayout" @click="showJson = !showJson">
-          {{ showJson ? 'Hide JSON' : 'Show JSON' }}
-        </button>
-      </div>
-      <span v-if="status" class="spike-status">{{ status }}</span>
-    </div>
-
-    <div v-if="showJson && savedLayout" class="spike-json-pane">
-      <pre class="spike-json">{{ JSON.stringify(savedLayout, null, 2) }}</pre>
-    </div>
-
-    <DockviewVue
-      class="spike-dock"
-      :theme="allurbaseTheme"
-      :disable-floating-groups="false"
-      @ready="onReady"
-    />
-  </div>
-</template>
 
 <script setup lang="ts">
 import { ref, shallowRef } from 'vue'

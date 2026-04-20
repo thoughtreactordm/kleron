@@ -9,9 +9,16 @@
         <p class="text-sm text-muted">
           Scan with your phone or open the URL to control this session from the Claude app.
         </p>
-        <canvas ref="qrCanvas" class="rounded-lg" />
+        <canvas
+          ref="qrCanvas"
+          class="rounded-lg"
+        />
         <div class="flex items-center gap-2 w-full">
-          <UInput :model-value="url" readonly class="flex-1 font-mono text-xs" />
+          <UInput
+            :model-value="url"
+            readonly
+            class="flex-1 font-mono text-xs"
+          />
           <UButton
             icon="i-lucide-copy"
             size="sm"
@@ -33,7 +40,10 @@
     </template>
     <template #footer>
       <div class="flex justify-end">
-        <UButton label="Done" @click="$emit('update:open', false)" />
+        <UButton
+          label="Done"
+          @click="$emit('update:open', false)"
+        />
       </div>
     </template>
   </UModal>

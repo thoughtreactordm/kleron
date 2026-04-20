@@ -1,5 +1,8 @@
 <template>
-  <UPopover :open="modelValue" @update:open="$emit('update:modelValue', $event)">
+  <UPopover
+    :open="modelValue"
+    @update:open="$emit('update:modelValue', $event)"
+  >
     <template #default>
       <slot />
     </template>
@@ -8,8 +11,15 @@
         <p class="text-base font-semibold">Insights</p>
 
         <!-- Active view badge -->
-        <div v-if="insightsStore.activeView" class="flex items-center gap-2">
-          <UBadge variant="soft" color="primary" :label="insightsStore.activeView.name" />
+        <div
+          v-if="insightsStore.activeView"
+          class="flex items-center gap-2"
+        >
+          <UBadge
+            variant="soft"
+            color="primary"
+            :label="insightsStore.activeView.name"
+          />
           <UButton
             size="2xs"
             variant="ghost"
@@ -40,7 +50,12 @@
         </div>
 
         <!-- Error state -->
-        <p v-if="errorMessage" class="text-xs text-red-500">{{ errorMessage }}</p>
+        <p
+          v-if="errorMessage"
+          class="text-xs text-red-500"
+        >
+          {{ errorMessage }}
+        </p>
 
         <!-- Save current view -->
         <div
@@ -49,8 +64,16 @@
         >
           <!-- Already saved — no action needed -->
         </div>
-        <div v-else-if="insightsStore.activeView" class="flex items-center gap-2">
-          <UInput v-model="saveName" size="sm" placeholder="Save as…" class="flex-1" />
+        <div
+          v-else-if="insightsStore.activeView"
+          class="flex items-center gap-2"
+        >
+          <UInput
+            v-model="saveName"
+            size="sm"
+            placeholder="Save as…"
+            class="flex-1"
+          />
           <UButton
             size="xs"
             variant="ghost"

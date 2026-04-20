@@ -15,16 +15,17 @@ created: 2026-03-19
 
 ## Design System
 
-| Property | Value |
-|----------|-------|
-| Tool | none (shadcn not applicable — Vue 3 + Nuxt UI) |
-| Preset | not applicable |
-| Component library | @nuxt/ui v4.5 (standalone in Vue 3) |
-| Icon library | Lucide via `i-lucide-*` (Iconify, bundled with Nuxt UI) |
-| Font (UI) | Noto Sans Variable (`@fontsource-variable/noto-sans`) |
-| Font (mono) | Space Mono (`@fontsource/space-mono`) |
+| Property          | Value                                                   |
+| ----------------- | ------------------------------------------------------- |
+| Tool              | none (shadcn not applicable — Vue 3 + Nuxt UI)          |
+| Preset            | not applicable                                          |
+| Component library | @nuxt/ui v4.5 (standalone in Vue 3)                     |
+| Icon library      | Lucide via `i-lucide-*` (Iconify, bundled with Nuxt UI) |
+| Font (UI)         | Noto Sans Variable (`@fontsource-variable/noto-sans`)   |
+| Font (mono)       | Space Mono (`@fontsource/space-mono`)                   |
 
 **Nuxt UI color config** (from `electron.vite.config.ts`):
+
 - `primary`: amber
 - `neutral`: stone
 
@@ -36,23 +37,25 @@ created: 2026-03-19
 
 Standard 8-point scale, already in use across the codebase via Tailwind utility classes.
 
-| Token | Value | Usage |
-|-------|-------|-------|
-| xs | 4px (`p-1`, `gap-1`) | Icon gaps, badge padding, tight inline elements |
-| sm | 8px (`p-2`, `gap-2`) | Compact control spacing, tab bar padding |
-| md | 16px (`p-4`, `gap-4`) | Default panel padding, form field spacing |
-| lg | 24px (`p-6`, `gap-6`) | Section padding (settings panels, popovers) |
-| xl | 32px (`p-8`) | Modal content padding |
-| 2xl | 48px | Major section breaks (not commonly needed in this phase) |
-| 3xl | 64px | Page-level spacing (not used in IDE panels) |
+| Token | Value                 | Usage                                                    |
+| ----- | --------------------- | -------------------------------------------------------- |
+| xs    | 4px (`p-1`, `gap-1`)  | Icon gaps, badge padding, tight inline elements          |
+| sm    | 8px (`p-2`, `gap-2`)  | Compact control spacing, tab bar padding                 |
+| md    | 16px (`p-4`, `gap-4`) | Default panel padding, form field spacing                |
+| lg    | 24px (`p-6`, `gap-6`) | Section padding (settings panels, popovers)              |
+| xl    | 32px (`p-8`)          | Modal content padding                                    |
+| 2xl   | 48px                  | Major section breaks (not commonly needed in this phase) |
+| 3xl   | 64px                  | Page-level spacing (not used in IDE panels)              |
 
 **Established patterns in use** (do not deviate):
+
 - Panel headers: `px-3 py-2` (12px / 8px)
 - Tab bars: `px-2 py-1` (8px / 4px)
 - Button group gaps: `gap-1` (4px)
 - Drag resize handles: `4px` wide strip
 
 **Exceptions:**
+
 - Terminal drag handle between panes: 4px wide (not 8px) — follows existing vertical resize handle pattern in `App.vue`
 - Touch/click targets for pane close (×) and split (+) controls: minimum 24px × 24px (`size="xs"` UButton)
 
@@ -62,14 +65,15 @@ Standard 8-point scale, already in use across the codebase via Tailwind utility 
 
 All sizes use the established project type scale. No new font sizes introduced in this phase.
 
-| Role | Size | Weight | Line Height | Usage |
-|------|------|--------|-------------|-------|
-| Body | 14px (`text-sm`) | 400 (regular) | 1.5 | Popover content, settings labels, palette results |
-| Label | 12px (`text-xs`) | 400 (regular) | 1.4 | Panel section headers, tab labels, badge text, status indicators |
-| Micro | 10px (`text-[10px]`) | 400 (regular) | 1.3 | Subpath / secondary info lines (file explorer path display pattern) |
-| Heading | 16px (`text-base`) | 600 (semibold) | 1.2 | Modal titles, popover titles |
+| Role    | Size                 | Weight         | Line Height | Usage                                                               |
+| ------- | -------------------- | -------------- | ----------- | ------------------------------------------------------------------- |
+| Body    | 14px (`text-sm`)     | 400 (regular)  | 1.5         | Popover content, settings labels, palette results                   |
+| Label   | 12px (`text-xs`)     | 400 (regular)  | 1.4         | Panel section headers, tab labels, badge text, status indicators    |
+| Micro   | 10px (`text-[10px]`) | 400 (regular)  | 1.3         | Subpath / secondary info lines (file explorer path display pattern) |
+| Heading | 16px (`text-base`)   | 600 (semibold) | 1.2         | Modal titles, popover titles                                        |
 
 **Mono font** (`font-mono` → Space Mono):
+
 - Terminal tab labels: `text-sm font-mono`
 - File paths in command palette results: `text-xs font-mono`
 - Commit message textarea: `text-sm font-mono`
@@ -83,16 +87,17 @@ All sizes use the established project type scale. No new font sizes introduced i
 
 Source: Nuxt UI semantic color tokens (amber primary / stone neutral, dark mode only per project constraint).
 
-| Role | Token | Usage |
-|------|-------|-------|
-| Dominant (60%) | `bg-default` / `bg-elevated` | Panel backgrounds, modal backdrop, command palette background |
-| Secondary (30%) | `bg-muted` / `border-default` | Sidebar sections, dividers, inactive tab backgrounds, popover container |
-| Accent (10%) | `text-primary` / `bg-primary` / `border-primary` | Accent reserved-for list (see below) |
-| Destructive | `color="error"` (Nuxt UI) | Destructive actions only: pane close when confirmation needed, discard file changes |
-| Muted text | `text-muted` | Secondary labels, empty state body text, placeholder text |
-| Error inline | `text-red-500` | Inline error states (file explorer error, Ollama error in popover) |
+| Role            | Token                                            | Usage                                                                               |
+| --------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------- |
+| Dominant (60%)  | `bg-default` / `bg-elevated`                     | Panel backgrounds, modal backdrop, command palette background                       |
+| Secondary (30%) | `bg-muted` / `border-default`                    | Sidebar sections, dividers, inactive tab backgrounds, popover container             |
+| Accent (10%)    | `text-primary` / `bg-primary` / `border-primary` | Accent reserved-for list (see below)                                                |
+| Destructive     | `color="error"` (Nuxt UI)                        | Destructive actions only: pane close when confirmation needed, discard file changes |
+| Muted text      | `text-muted`                                     | Secondary labels, empty state body text, placeholder text                           |
+| Error inline    | `text-red-500`                                   | Inline error states (file explorer error, Ollama error in popover)                  |
 
 **Accent (`primary` / amber) reserved for:**
+
 1. Highlighted files in Insights Mode file tree (color accent indicator on file nodes in `showOnly`/`highlight` list)
 2. Active/selected state on Insights saved view items
 3. "Draft with Ollama" button when enabled and ready (`variant="solid" color="primary"`)
@@ -101,11 +106,13 @@ Source: Nuxt UI semantic color tokens (amber primary / stone neutral, dark mode 
 6. Focus ring on the command palette search input
 
 **Never use accent for:**
+
 - Neutral actions (close, cancel, split pane)
 - Status indicators that are not user-actionable
 - Tab labels or general text
 
 **Ollama status states:**
+
 - Loading/polling: primary spinner (`i-lucide-loader-circle` animate-spin)
 - Success: no special indicator — result replaces content directly
 - Error: `text-red-500` inline or `color: 'error'` toast
@@ -182,47 +189,47 @@ Each new component's key Nuxt UI composition, sizes, and variants are declared h
 
 ## Copywriting Contract
 
-| Element | Copy |
-|---------|------|
-| Command palette — file mode placeholder | "Search files…" |
-| Command palette — command mode placeholder | "Search commands…" |
-| Command palette — empty state | "No files found" / "No commands match" |
-| Terminal split button tooltip | "Split terminal" |
-| Max panes tooltip | "Maximum 3 panes" |
-| Pane close button tooltip | "Close pane" |
-| Insights popover — query placeholder | "Describe files to focus on…" |
-| Insights popover — run button label | "Run" |
-| Insights popover — empty saved views | "No saved views yet" |
-| Insights popover — clear active view | "Clear" |
-| Insights popover — save view prompt label | "Save as…" |
-| Insights popover — Ollama error | "Could not reach Ollama. Check Settings > AI." |
-| Commit draft — button label (idle) | "Draft" |
-| Commit draft — button label (loading) | "Drafting…" |
-| Commit draft — disabled tooltip | "Stage files to enable" |
-| Commit draft — Ollama error toast title | "Draft failed" |
-| Commit draft — Ollama error toast description | "Could not reach Ollama. Check Settings > AI." |
-| Ollama model not found toast | "Model '{model}' not found. Update the model in Settings > AI." |
-| Ollama not installed toast | "Ollama is not installed. Visit ollama.com to install." |
-| Terminal empty state (no tabs) | "Click + to open a new terminal" (existing — do not change) |
-| AI settings section label | "AI / Local Models" |
-| Terminal padding setting label | "Terminal Padding" |
-| Terminal padding setting hint | "Padding in pixels around the terminal content" |
+| Element                                       | Copy                                                            |
+| --------------------------------------------- | --------------------------------------------------------------- |
+| Command palette — file mode placeholder       | "Search files…"                                                 |
+| Command palette — command mode placeholder    | "Search commands…"                                              |
+| Command palette — empty state                 | "No files found" / "No commands match"                          |
+| Terminal split button tooltip                 | "Split terminal"                                                |
+| Max panes tooltip                             | "Maximum 3 panes"                                               |
+| Pane close button tooltip                     | "Close pane"                                                    |
+| Insights popover — query placeholder          | "Describe files to focus on…"                                   |
+| Insights popover — run button label           | "Run"                                                           |
+| Insights popover — empty saved views          | "No saved views yet"                                            |
+| Insights popover — clear active view          | "Clear"                                                         |
+| Insights popover — save view prompt label     | "Save as…"                                                      |
+| Insights popover — Ollama error               | "Could not reach Ollama. Check Settings > AI."                  |
+| Commit draft — button label (idle)            | "Draft"                                                         |
+| Commit draft — button label (loading)         | "Drafting…"                                                     |
+| Commit draft — disabled tooltip               | "Stage files to enable"                                         |
+| Commit draft — Ollama error toast title       | "Draft failed"                                                  |
+| Commit draft — Ollama error toast description | "Could not reach Ollama. Check Settings > AI."                  |
+| Ollama model not found toast                  | "Model '{model}' not found. Update the model in Settings > AI." |
+| Ollama not installed toast                    | "Ollama is not installed. Visit ollama.com to install."         |
+| Terminal empty state (no tabs)                | "Click + to open a new terminal" (existing — do not change)     |
+| AI settings section label                     | "AI / Local Models"                                             |
+| Terminal padding setting label                | "Terminal Padding"                                              |
+| Terminal padding setting hint                 | "Padding in pixels around the terminal content"                 |
 
 **Destructive actions in this phase:**
 
-| Action | Confirmation approach |
-|--------|-----------------------|
-| Close terminal pane (× on pane header) | No confirmation if pane has ≤1 tab. If pane has 2+ tabs: `UModal` or inline confirm: "Close pane? This will close {n} terminals." with Cancel / Close buttons |
-| Discard file changes (existing pattern) | Existing `UModal` confirmation (no change) |
+| Action                                  | Confirmation approach                                                                                                                                         |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Close terminal pane (× on pane header)  | No confirmation if pane has ≤1 tab. If pane has 2+ tabs: `UModal` or inline confirm: "Close pane? This will close {n} terminals." with Cancel / Close buttons |
+| Discard file changes (existing pattern) | Existing `UModal` confirmation (no change)                                                                                                                    |
 
 ---
 
 ## Registry Safety
 
-| Registry | Blocks Used | Safety Gate |
-|----------|-------------|-------------|
-| @nuxt/ui v4.5 | UModal, UCommandPalette, UPopover, UInput, UTextarea, UButton, UBadge, UIcon, UTabs | not required — first-party, already installed |
-| No third-party registries | — | not applicable |
+| Registry                  | Blocks Used                                                                         | Safety Gate                                   |
+| ------------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------- |
+| @nuxt/ui v4.5             | UModal, UCommandPalette, UPopover, UInput, UTextarea, UButton, UBadge, UIcon, UTabs | not required — first-party, already installed |
+| No third-party registries | —                                                                                   | not applicable                                |
 
 > shadcn is not used in this project. Registry safety gate for third-party shadcn blocks does not apply.
 

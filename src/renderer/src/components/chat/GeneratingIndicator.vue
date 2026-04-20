@@ -1,5 +1,8 @@
 <template>
-  <span class="generating-indicator font-mono" aria-live="polite">
+  <span
+    class="generating-indicator font-mono"
+    aria-live="polite"
+  >
     <span
       v-for="(ch, i) in chars"
       :key="`${rotationCount}-${i}`"

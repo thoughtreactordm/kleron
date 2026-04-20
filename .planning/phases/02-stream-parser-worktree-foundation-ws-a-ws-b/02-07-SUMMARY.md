@@ -24,7 +24,7 @@ decisions:
   - fsReadFile used to read uncommitted new files from worktree disk in handleWorktreeReview fallback
 metrics:
   duration: ~4 minutes
-  completed: "2026-03-21T00:25:23Z"
+  completed: '2026-03-21T00:25:23Z'
   tasks_completed: 2
   files_modified: 5
 ---
@@ -66,10 +66,10 @@ The worktree review and merge workflow was broken end-to-end because agents writ
 
 ## Commits
 
-| Task | Commit | Description |
-|------|--------|-------------|
-| 1 | 8d0537b | fix(02-07): fix getWorktreeDiff and mergeWorktree for uncommitted worktree changes |
-| 2 | 51ed768 | fix(02-07): wire worktreePath through IPC and update Timeline.vue handlers |
+| Task | Commit  | Description                                                                        |
+| ---- | ------- | ---------------------------------------------------------------------------------- |
+| 1    | 8d0537b | fix(02-07): fix getWorktreeDiff and mergeWorktree for uncommitted worktree changes |
+| 2    | 51ed768 | fix(02-07): wire worktreePath through IPC and update Timeline.vue handlers         |
 
 ## Deviations from Plan
 

@@ -117,7 +117,7 @@ export const useChatStore = defineStore('chat', () => {
   /** Mark the streaming message for the given terminal as complete. */
   function completeAgentMessage(terminalId: string): void {
     const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
-    // eslint-disable-next-line no-console
+
     console.debug('[MCQ] completeAgentMessage', {
       terminalId,
       foundStreamingMsg: !!msg,
@@ -543,7 +543,7 @@ function injectMCQPart(msg: import('../types').ChatMessage): void {
   const joined = textParts.map((p) => p.text).join('\n')
 
   const mcq = extractMCQ(joined)
-  // eslint-disable-next-line no-console
+
   console.debug('[MCQ] check', {
     textPartCount: textParts.length,
     joinedLength: joined.length,

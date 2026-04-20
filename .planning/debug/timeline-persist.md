@@ -52,24 +52,24 @@ started: unknown
 ## Resolution
 
 root_cause: |
-  PRIMARY: persistCurrentRun is only called inside onTerminalExit handler (terminal.ts:110).
-  This works ONLY when an agent process exits naturally while the app stays running.
+PRIMARY: persistCurrentRun is only called inside onTerminalExit handler (terminal.ts:110).
+This works ONLY when an agent process exits naturally while the app stays running.
 
-  Two scenarios cause data loss:
+Two scenarios cause data loss:
 
-  1. APP QUIT RACE CONDITION (most likely cause): When user closes the app, before-quit
-     kills all PTYs (main/index.ts:638-644). The onExit callback tries to send terminal:exit
-     to the renderer, and even if it arrives, persistCurrentRun makes 2 async IPC calls
-     (storeGet then storeSet). The main process shuts down before these complete.
+1. APP QUIT RACE CONDITION (most likely cause): When user closes the app, before-quit
+   kills all PTYs (main/index.ts:638-644). The onExit callback tries to send terminal:exit
+   to the renderer, and even if it arrives, persistCurrentRun makes 2 async IPC calls
+   (storeGet then storeSet). The main process shuts down before these complete.
 
-  2. MANUAL TAB CLOSE: closeTab() (terminal.ts:202-203) calls terminalKill then immediately
-     splices the tab from the array. When the async terminal:exit event returns, allTabs.find()
-     returns undefined, so persistCurrentRun is never reached.
+2. MANUAL TAB CLOSE: closeTab() (terminal.ts:202-203) calls terminalKill then immediately
+   splices the tab from the array. When the async terminal:exit event returns, allTabs.find()
+   returns undefined, so persistCurrentRun is never reached.
 
-  SECONDARY CONCERN: The electron-store key `timeline.${projectPath}` uses dot notation.
-  electron-store defaults accessPropertiesByDotNotation to true, so dots in the project path
-  (e.g. C:\Users\Joe\.config\myproject) would split the key incorrectly. This is a latent bug
-  but not the primary cause for most users.
+SECONDARY CONCERN: The electron-store key `timeline.${projectPath}` uses dot notation.
+electron-store defaults accessPropertiesByDotNotation to true, so dots in the project path
+(e.g. C:\Users\Joe\.config\myproject) would split the key incorrectly. This is a latent bug
+but not the primary cause for most users.
 
 fix:
 verification:

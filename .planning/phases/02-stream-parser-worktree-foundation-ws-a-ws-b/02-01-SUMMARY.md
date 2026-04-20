@@ -1,6 +1,6 @@
 ---
 phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-plan: "01"
+plan: '01'
 subsystem: ui
 tags: [timeline, stream-parser, types, typescript, worktree]
 
@@ -26,9 +26,9 @@ affects:
 tech-stack:
   added: []
   patterns:
-    - "FILE_EDIT_TOOLS / SHELL_CMD_TOOLS Set constants for tool name → event type routing"
-    - "ParsedEventResult[] array return type to support multi-block assistant messages"
-    - "Spread conditional fields (...(x != null && { field: x })) for optional event fields"
+    - 'FILE_EDIT_TOOLS / SHELL_CMD_TOOLS Set constants for tool name → event type routing'
+    - 'ParsedEventResult[] array return type to support multi-block assistant messages'
+    - 'Spread conditional fields (...(x != null && { field: x })) for optional event fields'
 
 key-files:
   created:
@@ -40,14 +40,14 @@ key-files:
 
 key-decisions:
   - "FILE_EDIT_TOOLS = Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']); SHELL_CMD_TOOLS = Set(['Bash']) — all others fall through to agent:tool-use"
-  - "processStreamEvent returns ParsedEventResult | ParsedEventResult[] | null to support multiple content blocks per assistant event"
-  - "extractAssistantText removed — no longer needed as the new block-iteration handles text extraction inline"
-  - "Token counts accessed from event.usage.input_tokens / event.usage.output_tokens per Anthropic API convention (not top-level fields)"
+  - 'processStreamEvent returns ParsedEventResult | ParsedEventResult[] | null to support multiple content blocks per assistant event'
+  - 'extractAssistantText removed — no longer needed as the new block-iteration handles text extraction inline'
+  - 'Token counts accessed from event.usage.input_tokens / event.usage.output_tokens per Anthropic API convention (not top-level fields)'
 
 patterns-established:
-  - "Tool name routing via Set membership check before falling through to agent:tool-use default"
-  - "Conditional spread for optional timeline event fields (costUsd, inputTokens, outputTokens)"
-  - "worktreeId flows from TerminalTab to every timeline event emitted from that tab"
+  - 'Tool name routing via Set membership check before falling through to agent:tool-use default'
+  - 'Conditional spread for optional timeline event fields (costUsd, inputTokens, outputTokens)'
+  - 'worktreeId flows from TerminalTab to every timeline event emitted from that tab'
 
 requirements-completed: [TMLN-01, TMLN-03]
 
@@ -122,5 +122,6 @@ None - no external service configuration required.
 - Renderer `WorktreeInfo` type is ready for `useWorktreesStore` to use in plans 02-03+
 
 ---
-*Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b*
-*Completed: 2026-03-20*
+
+_Phase: 02-stream-parser-worktree-foundation-ws-a-ws-b_
+_Completed: 2026-03-20_

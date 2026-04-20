@@ -4,7 +4,10 @@
     class="flex items-center gap-3 px-2 pb-1.5 text-[11px] text-muted/80 font-mono"
   >
     <!-- Context window bar -->
-    <div v-if="contextPct !== null" class="flex items-center gap-1.5">
+    <div
+      v-if="contextPct !== null"
+      class="flex items-center gap-1.5"
+    >
       <span class="text-muted/60">session</span>
       <div class="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
         <div
@@ -17,10 +20,17 @@
     </div>
 
     <!-- 5h reset countdown -->
-    <div v-if="resetCountdown" class="flex items-center gap-1.5">
+    <div
+      v-if="resetCountdown"
+      class="flex items-center gap-1.5"
+    >
       <span class="text-muted/60">5h</span>
       <span :class="overageColor">{{ resetCountdown }}</span>
-      <span v-if="snapshot.isUsingOverage" class="text-warning">overage</span>
+      <span
+        v-if="snapshot.isUsingOverage"
+        class="text-warning"
+        >overage</span
+      >
     </div>
   </div>
 </template>

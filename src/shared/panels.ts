@@ -23,11 +23,23 @@ export interface PanelMeta {
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
-  chat:     { id: 'chat',     title: 'Chat',     icon: 'i-lucide-message-square', defaultSlot: 'center', singleton: true, closeable: false },
-  explorer: { id: 'explorer', title: 'Explorer', icon: 'i-lucide-folder-tree',    defaultSlot: 'left' },
-  terminal: { id: 'terminal', title: 'Terminal', icon: 'i-lucide-terminal',        defaultSlot: 'bottom' },
-  timeline: { id: 'timeline', title: 'Timeline', icon: 'i-lucide-activity',        defaultSlot: 'right' },
-  git:      { id: 'git',      title: 'Git',      icon: 'i-lucide-git-branch',      defaultSlot: 'right' },
-  markdown: { id: 'markdown', title: 'Markdown', icon: 'i-lucide-file-text',       defaultSlot: 'right' },
-  editor:   { id: 'editor',   title: 'Editor',   icon: 'i-lucide-code',            defaultSlot: 'right' },
+  chat: {
+    id: 'chat',
+    title: 'Chat',
+    icon: 'i-lucide-message-square',
+    defaultSlot: 'center',
+    singleton: true,
+    closeable: false
+  },
+  explorer: {
+    id: 'explorer',
+    title: 'Explorer',
+    icon: 'i-lucide-folder-tree',
+    defaultSlot: 'left'
+  },
+  terminal: { id: 'terminal', title: 'Terminal', icon: 'i-lucide-terminal', defaultSlot: 'bottom' },
+  timeline: { id: 'timeline', title: 'Timeline', icon: 'i-lucide-activity', defaultSlot: 'right' },
+  git: { id: 'git', title: 'Git', icon: 'i-lucide-git-branch', defaultSlot: 'right' },
+  markdown: { id: 'markdown', title: 'Markdown', icon: 'i-lucide-file-text', defaultSlot: 'right' },
+  editor: { id: 'editor', title: 'Editor', icon: 'i-lucide-code', defaultSlot: 'right' }
 }

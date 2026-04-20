@@ -1,16 +1,16 @@
 ---
 phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-plan: "04"
+plan: '04'
 subsystem: ui
 tags: [timeline, worktree, vue-components, nuxt-ui, pinia]
 
 # Dependency graph
 requires:
   - phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-    plan: "01"
+    plan: '01'
     provides: TimelineEventType union with agent:thinking/file-edit/shell-cmd, WorktreeInfo type
   - phase: 02-stream-parser-worktree-foundation-ws-a-ws-b
-    plan: "03"
+    plan: '03'
     provides: useTimelineStore with activeWorktreeFilter, useWorktreesStore
 
 provides:
@@ -26,9 +26,9 @@ affects:
 tech-stack:
   added: []
   patterns:
-    - "UCollapsible with v-model:open for expand/collapse state not persisted"
-    - "UModal with title prop + #body/#footer slots (not #header slot)"
-    - "useToast composable used as global (no explicit import — @nuxt/ui vue-plugin provides it)"
+    - 'UCollapsible with v-model:open for expand/collapse state not persisted'
+    - 'UModal with title prop + #body/#footer slots (not #header slot)'
+    - 'useToast composable used as global (no explicit import — @nuxt/ui vue-plugin provides it)'
 
 key-files:
   created:
@@ -39,9 +39,9 @@ key-files:
     - src/renderer/src/components/Timeline.vue
 
 key-decisions:
-  - "UModal uses title prop and #body/#footer slots — no #header slot needed (confirmed from FileExplorer.vue pattern)"
-  - "useToast not explicitly imported in Timeline.vue — relies on global provide from @nuxt/ui vue-plugin (matches FileExplorer.vue pattern)"
-  - "handleWorktreeReview navigates to /review only — full review wiring deferred to Plan 05 per plan spec"
+  - 'UModal uses title prop and #body/#footer slots — no #header slot needed (confirmed from FileExplorer.vue pattern)'
+  - 'useToast not explicitly imported in Timeline.vue — relies on global provide from @nuxt/ui vue-plugin (matches FileExplorer.vue pattern)'
+  - 'handleWorktreeReview navigates to /review only — full review wiring deferred to Plan 05 per plan spec'
 
 # Metrics
 duration: 12min

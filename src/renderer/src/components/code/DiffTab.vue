@@ -32,7 +32,10 @@
       </span>
     </div>
 
-    <div ref="containerRef" class="flex-1 min-h-0" />
+    <div
+      ref="containerRef"
+      class="flex-1 min-h-0"
+    />
   </div>
 </template>
 

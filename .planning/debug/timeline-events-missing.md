@@ -1,6 +1,6 @@
 ---
 status: diagnosed
-trigger: "Investigate why no timeline events (thinking, file-edit, shell-cmd) appear during an agent run — only started and finished events show."
+trigger: 'Investigate why no timeline events (thinking, file-edit, shell-cmd) appear during an agent run — only started and finished events show.'
 created: 2026-03-20T23:30:00Z
 updated: 2026-03-20T23:45:00Z
 ---

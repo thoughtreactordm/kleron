@@ -8,9 +8,17 @@
         title="Go to Version Control"
         @click="goToVersionControl"
       >
-        <UIcon name="i-lucide-git-branch" class="size-3.5 shrink-0" />
+        <UIcon
+          name="i-lucide-git-branch"
+          class="size-3.5 shrink-0"
+        />
         <span class="max-w-[200px] truncate">{{ branch }}</span>
-        <span v-if="isDirty" class="text-warning shrink-0" aria-label="Uncommitted changes">●</span>
+        <span
+          v-if="isDirty"
+          class="text-warning shrink-0"
+          aria-label="Uncommitted changes"
+          >●</span
+        >
       </button>
       <div class="flex items-center gap-0.5 ml-1">
         <UButton
@@ -39,7 +47,11 @@
   </div>
 
   <!-- Create Branch Modal -->
-  <UModal v-model:open="showCreateModal" title="Create Branch" :dismissible="!isCreating">
+  <UModal
+    v-model:open="showCreateModal"
+    title="Create Branch"
+    :dismissible="!isCreating"
+  >
     <template #body>
       <div class="flex flex-col gap-2">
         <label class="text-sm font-medium">Branch name</label>
@@ -49,7 +61,12 @@
           :disabled="isCreating"
           @keydown.enter="confirmCreate"
         />
-        <p v-if="createError" class="text-xs text-error">{{ createError }}</p>
+        <p
+          v-if="createError"
+          class="text-xs text-error"
+        >
+          {{ createError }}
+        </p>
       </div>
     </template>
     <template #footer>
@@ -62,13 +79,21 @@
         >
           Cancel
         </UButton>
-        <UButton :loading="isCreating" @click="confirmCreate">Create & Checkout</UButton>
+        <UButton
+          :loading="isCreating"
+          @click="confirmCreate"
+          >Create & Checkout</UButton
+        >
       </div>
     </template>
   </UModal>
 
   <!-- Checkout Branch Modal -->
-  <UModal v-model:open="showCheckoutModal" title="Checkout Branch" :dismissible="!isCheckingOut">
+  <UModal
+    v-model:open="showCheckoutModal"
+    title="Checkout Branch"
+    :dismissible="!isCheckingOut"
+  >
     <template #body>
       <USelectMenu
         v-model="selectedBranch"
@@ -76,7 +101,12 @@
         placeholder="Select branch..."
         class="w-full"
       />
-      <p v-if="checkoutError" class="mt-2 text-xs text-error">{{ checkoutError }}</p>
+      <p
+        v-if="checkoutError"
+        class="mt-2 text-xs text-error"
+      >
+        {{ checkoutError }}
+      </p>
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
@@ -88,7 +118,11 @@
         >
           Cancel
         </UButton>
-        <UButton :loading="isCheckingOut" :disabled="!selectedBranch" @click="handleCheckout">
+        <UButton
+          :loading="isCheckingOut"
+          :disabled="!selectedBranch"
+          @click="handleCheckout"
+        >
           Checkout
         </UButton>
       </div>
@@ -96,7 +130,10 @@
   </UModal>
 
   <!-- Dirty Check Modal -->
-  <UModal v-model:open="showDirtyModal" title="Uncommitted Changes">
+  <UModal
+    v-model:open="showDirtyModal"
+    title="Uncommitted Changes"
+  >
     <template #body>
       <p class="text-sm text-muted">
         You have uncommitted changes. Continuing with checkout may cause conflicts. Do you want to
@@ -105,8 +142,16 @@
     </template>
     <template #footer>
       <div class="flex justify-end gap-2">
-        <UButton color="neutral" variant="ghost" @click="abortCheckout">Abort</UButton>
-        <UButton color="warning" :loading="isCheckingOut" @click="proceedCheckout"
+        <UButton
+          color="neutral"
+          variant="ghost"
+          @click="abortCheckout"
+          >Abort</UButton
+        >
+        <UButton
+          color="warning"
+          :loading="isCheckingOut"
+          @click="proceedCheckout"
           >Continue</UButton
         >
       </div>

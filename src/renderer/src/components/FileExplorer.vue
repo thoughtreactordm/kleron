@@ -10,13 +10,28 @@
 
     <!-- Tree body — right-clicking empty area shows root-level New File / New Folder -->
     <div class="flex-1 min-h-0 overflow-y-auto pb-4">
-      <UContextMenu :items="rootContextItems" class="min-h-full">
+      <UContextMenu
+        :items="rootContextItems"
+        class="min-h-full"
+      >
         <div>
-          <div v-if="loading" class="px-3 py-2 text-xs text-muted">Loading...</div>
-          <div v-else-if="error" class="px-3 py-2 text-xs text-red-500">{{ error }}</div>
+          <div
+            v-if="loading"
+            class="px-3 py-2 text-xs text-muted"
+          >
+            Loading...
+          </div>
+          <div
+            v-else-if="error"
+            class="px-3 py-2 text-xs text-red-500"
+          >
+            {{ error }}
+          </div>
           <template v-else>
-            <div v-if="store.currentProject"
-              class="sticky top-0 z-10 px-2 py-1.5 pb-2 bg-default border-b border-default shrink-0 flex items-center justify-between">
+            <div
+              v-if="store.currentProject"
+              class="sticky top-0 z-10 px-2 py-1.5 pb-2 bg-default border-b border-default shrink-0 flex items-center justify-between"
+            >
               <div>
                 <div class="text-xs font-medium truncate">{{ projectFolderName }}</div>
                 <div class="text-[10px] font-light font-mono text-muted truncate mt-0.5">
@@ -26,38 +41,51 @@
 
               <InsightsPopover v-model="isInsightsOpen">
                 <UTooltip text="Search with language using Insights">
-                  <UButton icon="i-lucide-search-code" size="xs" variant="ghost"
-                    :color="insightsStore.activeView ? 'primary' : 'neutral'" />
+                  <UButton
+                    icon="i-lucide-search-code"
+                    size="xs"
+                    variant="ghost"
+                    :color="insightsStore.activeView ? 'primary' : 'neutral'"
+                  />
                 </UTooltip>
               </InsightsPopover>
             </div>
             <div class="pt-2">
               <!-- Root-level inline create input -->
-              <div v-if="rootInlineCreateType" class="flex items-center gap-1.5 px-2 py-0.5 text-sm pl-4"
-                @contextmenu.stop>
-                <UIcon :name="rootInlineCreateType === 'file' ? 'i-lucide-file' : 'i-lucide-folder'"
-                  class="size-4 shrink-0 text-muted" />
+              <div
+                v-if="rootInlineCreateType"
+                class="flex items-center gap-1.5 px-2 py-0.5 text-sm pl-4"
+                @contextmenu.stop
+              >
+                <UIcon
+                  :name="rootInlineCreateType === 'file' ? 'i-lucide-file' : 'i-lucide-folder'"
+                  class="size-4 shrink-0 text-muted"
+                />
                 <input
-                ref="rootCreateInputRef"
-                v-model="rootInlineCreateName"
-                class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
-                placeholder="Name…"
-                @keydown="handleRootCreateKeydown"
-                @blur="commitRootCreate"
-              />
+                  ref="rootCreateInputRef"
+                  v-model="rootInlineCreateName"
+                  class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
+                  placeholder="Name…"
+                  @keydown="handleRootCreateKeydown"
+                  @blur="commitRootCreate"
+                />
               </div>
-              <FileTreeNode v-for="node in rootNodes" :key="node.path" :node="node" :depth="0" />
+              <FileTreeNode
+                v-for="node in rootNodes"
+                :key="node.path"
+                :node="node"
+                :depth="0"
+              />
             </div>
           </template>
         </div>
       </UContextMenu>
     </div>
   </div>
-
 </template>
 
 <script setup lang="ts">
-  import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
+import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
 import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useMarkdownStore } from '@renderer/stores/markdown'
@@ -93,7 +121,6 @@ provide('activeFilePath', activeFilePath)
 // Insights view provided to FileTreeNode for filtering/highlighting
 const insightsActive = computed(() => insightsStore.activeView)
 provide('insightsView', insightsActive)
-
 
 // Root-level inline create state
 const rootInlineCreateType = ref<'file' | 'folder' | null>(null)
@@ -220,5 +247,4 @@ const rootContextItems = computed<ContextMenuItem[][]>(() => {
     ]
   ]
 })
-
 </script>

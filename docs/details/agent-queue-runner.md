@@ -27,14 +27,14 @@ AllUrBase gains a **Queue Runner** mode — a headless execution pipeline that:
 
 AllUrBase already has the core primitives:
 
-| Existing Capability | Queue Runner Usage |
-|---|---|
-| **WorktreeService** | Isolate each card's work in its own worktree |
-| **StreamParserService** | Parse agent output into structured timeline events |
-| **Terminal + PTY** | Execute `claude -p` in managed terminal sessions |
-| **Timeline Panel** | Visualize queue run history, per-card event streams |
-| **Git integration** | Branch creation, commit, push, PR via `gh` |
-| **Settings system** | Store Notion token, target status, cron expression, notification config |
+| Existing Capability     | Queue Runner Usage                                                      |
+| ----------------------- | ----------------------------------------------------------------------- |
+| **WorktreeService**     | Isolate each card's work in its own worktree                            |
+| **StreamParserService** | Parse agent output into structured timeline events                      |
+| **Terminal + PTY**      | Execute `claude -p` in managed terminal sessions                        |
+| **Timeline Panel**      | Visualize queue run history, per-card event streams                     |
+| **Git integration**     | Branch creation, commit, push, PR via `gh`                              |
+| **Settings system**     | Store Notion token, target status, cron expression, notification config |
 
 The Queue Runner is essentially an **automated orchestrator** that sequences the existing dispatch workflow without a human clicking "Run."
 
@@ -113,25 +113,30 @@ Alternatively, the GUI can be left open on the homelab and accessed via remote d
 ## Technical Considerations
 
 ### Auth Persistence
+
 - Claude Max auth token must persist across headless sessions. Need to verify token lifetime and implement refresh if needed.
 - GitHub CLI (`gh`) auth via SSH key or credential store — no interactive login prompts in headless mode.
 - Notion integration token is long-lived (internal integrations don't expire).
 
 ### Usage Window Awareness
+
 - The runner does NOT need to know about usage windows directly. If Claude hits a rate limit, it will stall. The runner should detect stalls (no output for N minutes) and either wait or pause gracefully.
 - Optional: track estimated token usage per card to predict how many cards fit in a window.
 
 ### Concurrency
+
 - V1: Sequential card execution (simple, predictable, one agent at a time)
 - V2: Parallel execution using multiple worktrees (leverages AllUrBase's existing parallel worktree support from Phase 3)
 
 ### Safety
+
 - Max cards per run prevents runaway execution
 - Each card runs in an isolated worktree — no cross-contamination
 - Cards produce PRs, not direct merges — human review is always in the loop
 - Kill switch available both in-app and via signal (SIGTERM from cron wrapper)
 
 ### Failure Handling
+
 - Agent exits non-zero → card marked failed with log excerpt in Notion comment
 - Agent stalls (no output timeout) → kill process, mark failed
 - Network failure (can't reach Notion/GitHub) → halt run, notify

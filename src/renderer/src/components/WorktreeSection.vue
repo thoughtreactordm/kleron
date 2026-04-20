@@ -1,5 +1,8 @@
 <template>
-  <UCollapsible v-model:open="isOpen" class="shrink-0">
+  <UCollapsible
+    v-model:open="isOpen"
+    class="shrink-0"
+  >
     <!-- Trigger: header row with chevron, label, count badge -->
     <button
       class="flex items-center gap-2 w-full px-2 py-1.5 text-xs font-semibold text-default hover:bg-elevated/50 transition-colors"
@@ -33,7 +36,12 @@
             @discard="$emit('discard', wt)"
           />
         </template>
-        <p v-else class="text-xs text-muted py-2">No active worktrees</p>
+        <p
+          v-else
+          class="text-xs text-muted py-2"
+        >
+          No active worktrees
+        </p>
       </div>
     </template>
   </UCollapsible>

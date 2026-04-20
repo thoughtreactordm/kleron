@@ -18,13 +18,13 @@ WS-6: Version Control view layout overhaul and feature completion. The VC screen
 
 ## Changed files
 
-| Area | Files |
-|---|---|
-| IPC | `main/ipc/gitHandlers.ts` |
-| Preload | `preload/index.ts`, `preload/index.d.ts` |
-| VC view | `renderer/src/views/VersionControl.vue` |
-| Review | `renderer/src/components/review/ReviewTab.vue` |
-| Composable | `renderer/src/composables/useGitStatus.ts` |
+| Area       | Files                                          |
+| ---------- | ---------------------------------------------- |
+| IPC        | `main/ipc/gitHandlers.ts`                      |
+| Preload    | `preload/index.ts`, `preload/index.d.ts`       |
+| VC view    | `renderer/src/views/VersionControl.vue`        |
+| Review     | `renderer/src/components/review/ReviewTab.vue` |
+| Composable | `renderer/src/composables/useGitStatus.ts`     |
 
 ## Test plan
 

@@ -7,28 +7,29 @@
 
 ### Built (Layer 0 + Infra foundations)
 
-| Component | Status | Location |
-|-----------|--------|----------|
-| **StreamParserService** | Complete | `src/main/services/StreamParserService.ts` |
-| **Timeline Panel** | Complete | `src/renderer/src/components/timeline/TimelinePanel.vue` + store |
-| **Real-time event streaming** | Complete | `src/renderer/src/utils/stdoutParser.ts` |
-| **Per-agent cost + handoff extraction** | Complete | Integrated into StreamParser + timeline store |
-| **WorktreeService** | Complete | `src/main/git/WorktreeService.ts` + IPC handlers |
-| **Worktree-aware kickoff** | Complete | `src/renderer/src/composables/useKickoff.ts` |
+| Component                               | Status   | Location                                                         |
+| --------------------------------------- | -------- | ---------------------------------------------------------------- |
+| **StreamParserService**                 | Complete | `src/main/services/StreamParserService.ts`                       |
+| **Timeline Panel**                      | Complete | `src/renderer/src/components/timeline/TimelinePanel.vue` + store |
+| **Real-time event streaming**           | Complete | `src/renderer/src/utils/stdoutParser.ts`                         |
+| **Per-agent cost + handoff extraction** | Complete | Integrated into StreamParser + timeline store                    |
+| **WorktreeService**                     | Complete | `src/main/git/WorktreeService.ts` + IPC handlers                 |
+| **Worktree-aware kickoff**              | Complete | `src/renderer/src/composables/useKickoff.ts`                     |
 
 ### Not Started (Upper layers)
 
-| Workstream | Status | What |
-|-----------|--------|------|
-| **WS-C**: Orchestration Protocol | 0% | `.allurbase/orchestration/` dir, `plan.json`, task schemas, file watcher, orchestration store |
-| **WS-D**: Agent Registry (remaining) | ~30% | Agent registry schema, MCP config injection, concurrency limiter |
-| **WS-E**: App MCP Server | 0% | `McpServerService`, tools, resources, transport |
-| **WS-F**: SDK Orchestrator & Chat | 0% | Claude SDK in main process, chat dispatch, model tiering, context compaction |
-| **WS-G**: Cost Guardrails (remaining) | ~40% | `CostTrackingService`, budget caps, dashboard, kill-all |
+| Workstream                            | Status | What                                                                                          |
+| ------------------------------------- | ------ | --------------------------------------------------------------------------------------------- |
+| **WS-C**: Orchestration Protocol      | 0%     | `.allurbase/orchestration/` dir, `plan.json`, task schemas, file watcher, orchestration store |
+| **WS-D**: Agent Registry (remaining)  | ~30%   | Agent registry schema, MCP config injection, concurrency limiter                              |
+| **WS-E**: App MCP Server              | 0%     | `McpServerService`, tools, resources, transport                                               |
+| **WS-F**: SDK Orchestrator & Chat     | 0%     | Claude SDK in main process, chat dispatch, model tiering, context compaction                  |
+| **WS-G**: Cost Guardrails (remaining) | ~40%   | `CostTrackingService`, budget caps, dashboard, kill-all                                       |
 
 ### Kanban Staleness
 
 Several cards are out of sync with reality:
+
 - WorktreeService and worktree-aware kickoff are marked "Backlog" but fully implemented
 - WS-A cards are stuck "In Review" but are complete in code
 
@@ -69,6 +70,7 @@ Instead of AllUrBase orchestrating agents (telling them what to do, managing sta
 #### A) Agent Teams integration (replaces WS-C, WS-D, WS-F)
 
 Claude Code Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`) already handles:
+
 - A team lead that decomposes work and dispatches specialists
 - Peer-to-peer messaging between agents
 - Shared task lists with claim-based coordination
@@ -77,16 +79,19 @@ Claude Code Agent Teams (`CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1`) already handl
 AllUrBase's job: spawn a Claude Code session with Agent Teams enabled, parse the stream-json output (already done), and **visualize the team coordination in the Timeline**. No custom orchestration protocol needed.
 
 **References:**
+
 - [Claude Code Agent Teams Guide](https://claudefa.st/blog/guide/agents/agent-teams)
 - [Building agents with the Claude Agent SDK](https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk)
 
 #### B) Channels integration (replaces WS-E)
 
 Claude Channels push real-time events into Claude Code sessions from external sources. Instead of building an MCP server for agents to call back into the app:
+
 - Use a custom Channel to push app context (file changes, user approvals) into the agent's session
 - Agents communicate back via their normal stream-json output, which the parser already handles
 
 **References:**
+
 - [Anthropic turns Claude Code into an always-on AI agent with Channels](https://the-decoder.com/anthropic-turns-claude-code-into-an-always-on-ai-agent-with-new-channels-feature/)
 - [Claude Channels Tutorial](https://byteiota.com/claude-channels-tutorial-real-time-ai-events-2026/)
 
@@ -95,6 +100,7 @@ Claude Channels push real-time events into Claude Code sessions from external so
 If more control is needed than Agent Teams provides, the Claude Agent SDK (`@anthropic-ai/claude-agent-sdk`) lets you build a custom orchestrator with subagents — handling context management, tool routing, and completion natively. ~200 lines of orchestration logic instead of thousands.
 
 **References:**
+
 - [Agent SDK overview](https://platform.claude.com/docs/en/agent-sdk/overview)
 - [Subagents in the SDK](https://platform.claude.com/docs/en/agent-sdk/subagents)
 - [Agent SDK streaming output](https://platform.claude.com/docs/en/agent-sdk/streaming-output)
@@ -102,6 +108,7 @@ If more control is needed than Agent Teams provides, the Claude Agent SDK (`@ant
 #### D) Timeline as the differentiator
 
 The **novel value** of AllUrBase is not orchestration — it's **visualization and human-in-the-loop review**. Double down on:
+
 - Rich timeline rendering: agent dependency graph, task status, cost burn rate as a visual dashboard
 - Review gates: when an agent completes, surface the worktree diff with one-click merge/reject
 - Cost dashboard: aggregate costs from stream-json across all agents (simplified WS-G)
@@ -109,13 +116,13 @@ The **novel value** of AllUrBase is not orchestration — it's **visualization a
 
 ### Comparison
 
-| Original Plan | Leaner Alternative |
-|---|---|
-| Build custom orchestration protocol (WS-C) | Let Agent Teams / Agent SDK handle coordination |
-| Build agent registry + concurrency limiter (WS-D) | Agent Teams manages its own pool; just cap PTY spawns |
-| Build App MCP Server (WS-E) | Use Channels for bidirectional app-agent communication |
-| Build SDK Orchestrator in main process (WS-F) | Either Agent Teams (zero code) or Agent SDK (minimal code) |
-| 7 workstreams, ~25 kanban cards | ~3 workstreams: Timeline polish, Agent Teams integration, Review UX |
+| Original Plan                                     | Leaner Alternative                                                  |
+| ------------------------------------------------- | ------------------------------------------------------------------- |
+| Build custom orchestration protocol (WS-C)        | Let Agent Teams / Agent SDK handle coordination                     |
+| Build agent registry + concurrency limiter (WS-D) | Agent Teams manages its own pool; just cap PTY spawns               |
+| Build App MCP Server (WS-E)                       | Use Channels for bidirectional app-agent communication              |
+| Build SDK Orchestrator in main process (WS-F)     | Either Agent Teams (zero code) or Agent SDK (minimal code)          |
+| 7 workstreams, ~25 kanban cards                   | ~3 workstreams: Timeline polish, Agent Teams integration, Review UX |
 
 ---
 

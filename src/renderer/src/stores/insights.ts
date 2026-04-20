@@ -31,7 +31,7 @@ export const useInsightsStore = defineStore('insights', {
 
     async saveView(view: InsightView): Promise<void> {
       // Avoid duplicates by name
-      const idx = this.savedViews.findIndex(v => v.name === view.name)
+      const idx = this.savedViews.findIndex((v) => v.name === view.name)
       if (idx >= 0) {
         this.savedViews[idx] = view
       } else {
@@ -41,7 +41,7 @@ export const useInsightsStore = defineStore('insights', {
     },
 
     async deleteView(name: string): Promise<void> {
-      this.savedViews = this.savedViews.filter(v => v.name !== name)
+      this.savedViews = this.savedViews.filter((v) => v.name !== name)
       await window.api.storeSet('insights.savedViews', this.savedViews)
       if (this.activeView?.name === name) {
         this.activeView = null

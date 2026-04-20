@@ -101,7 +101,7 @@ const results = {
 
 function note(msg) {
   const line = `[cdp-spike] ${msg}`
-  // eslint-disable-next-line no-console
+
   console.log(line)
   results.notes.push(msg)
 }
@@ -112,7 +112,6 @@ function writeResults() {
     fs.writeFileSync(RESULT_FILE, JSON.stringify(results, null, 2))
     note(`results written to ${RESULT_FILE}`)
   } catch (e) {
-    // eslint-disable-next-line no-console
     console.error('[cdp-spike] failed to write results file:', e)
   }
 }
@@ -321,7 +320,9 @@ async function runSpike() {
   let versionInfo
   try {
     versionInfo = await httpGetJson(`${httpEndpoint}/json/version`)
-    note(`/json/version: Browser=${versionInfo.Browser} webSocketDebuggerUrl=${versionInfo.webSocketDebuggerUrl}`)
+    note(
+      `/json/version: Browser=${versionInfo.Browser} webSocketDebuggerUrl=${versionInfo.webSocketDebuggerUrl}`
+    )
   } catch (e) {
     note(`/json/version probe FAILED: ${e}`)
     throw e
@@ -333,7 +334,9 @@ async function runSpike() {
     targets = await httpGetJson(`${httpEndpoint}/json/list`)
     note(`/json/list returned ${targets.length} targets`)
     for (const t of targets) {
-      note(`  target: type=${t.type} title=${(t.title || '').slice(0, 40)} url=${(t.url || '').slice(0, 60)}`)
+      note(
+        `  target: type=${t.type} title=${(t.title || '').slice(0, 40)} url=${(t.url || '').slice(0, 60)}`
+      )
     }
   } catch (e) {
     note(`/json/list probe FAILED: ${e}`)
@@ -349,8 +352,11 @@ async function runSpike() {
   }))
   results.assertions.connect.ran = true
   results.assertions.connect.ok = !!ready.ok
-  results.assertions.connect.detail = ready.msg || (ready.ok ? 'connectOverCDP returned a Browser handle' : '')
-  note(`assertion 1 (connect): ${ready.ok ? 'PASS' : 'FAIL'} — ${results.assertions.connect.detail}`)
+  results.assertions.connect.detail =
+    ready.msg || (ready.ok ? 'connectOverCDP returned a Browser handle' : '')
+  note(
+    `assertion 1 (connect): ${ready.ok ? 'PASS' : 'FAIL'} — ${results.assertions.connect.detail}`
+  )
 
   if (!ready.ok) {
     // No point continuing the rest of the assertions — bail.
@@ -373,7 +379,9 @@ async function runSpike() {
   results.assertions.coexist.ran = true
   results.assertions.coexist.ok = !!(sidecarResult.ok && mainResult.ok)
   results.assertions.coexist.detail = `sidecar=${sidecarResult.ok ? 'PASS' : 'FAIL'}(${sidecarResult.msg || ''}) main=${mainResult.ok ? `PASS(${mainResult.bytes}ch)` : `FAIL(${mainResult.error})`}`
-  note(`assertion 2 (coexist): ${results.assertions.coexist.ok ? 'PASS' : 'FAIL'} — ${results.assertions.coexist.detail}`)
+  note(
+    `assertion 2 (coexist): ${results.assertions.coexist.ok ? 'PASS' : 'FAIL'} — ${results.assertions.coexist.detail}`
+  )
 
   // ---------------------------------------------------------------------------
   // Assertion 3: Clean detach — sidecar disconnects, main debugger still alive
@@ -386,7 +394,9 @@ async function runSpike() {
   // Now try main debugger sendCommand
   let postDetach
   try {
-    const r = await view.webContents.debugger.sendCommand('Page.captureScreenshot', { format: 'png' })
+    const r = await view.webContents.debugger.sendCommand('Page.captureScreenshot', {
+      format: 'png'
+    })
     postDetach = { ok: true, bytes: r.data.length }
   } catch (e) {
     postDetach = { ok: false, error: String(e) }
@@ -394,7 +404,9 @@ async function runSpike() {
   results.assertions.cleanDetach.ran = true
   results.assertions.cleanDetach.ok = !!(disconnected.ok && postDetach.ok)
   results.assertions.cleanDetach.detail = `sidecar.disconnect=${disconnected.ok ? 'PASS' : `FAIL(${disconnected.msg})`} main.afterDetach=${postDetach.ok ? `PASS(${postDetach.bytes}ch)` : `FAIL(${postDetach.error})`}`
-  note(`assertion 3 (clean detach): ${results.assertions.cleanDetach.ok ? 'PASS' : 'FAIL'} — ${results.assertions.cleanDetach.detail}`)
+  note(
+    `assertion 3 (clean detach): ${results.assertions.cleanDetach.ok ? 'PASS' : 'FAIL'} — ${results.assertions.cleanDetach.detail}`
+  )
 
   // ---------------------------------------------------------------------------
   // Assertion 4: Triple attach — open detached DevTools, sidecar reconnects,

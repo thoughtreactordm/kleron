@@ -28,7 +28,11 @@
             />
           </template>
 
-          <template v-for="tab in specStore.tabs" #[tab.id] :key="tab.id">
+          <template
+            v-for="tab in specStore.tabs"
+            #[tab.id]
+            :key="tab.id"
+          >
             <div class="absolute inset-0 w-full h-full flex flex-col">
               <UEditor
                 v-slot="{ editor }"
@@ -45,33 +49,61 @@
                   class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
                   :title="tab.filepath"
                 >
-                  <UIcon name="i-lucide-file-text" class="size-3 shrink-0" />
+                  <UIcon
+                    name="i-lucide-file-text"
+                    class="size-3 shrink-0"
+                  />
                   <span class="truncate">{{ tab.filepath }}</span>
                 </div>
                 <UEditorDragHandle :editor="editor" />
-                <UEditorSuggestionMenu :editor="editor" :items="suggestionItems" />
-                <UEditorEmojiMenu :editor="editor" :items="emojiItems" />
+                <UEditorSuggestionMenu
+                  :editor="editor"
+                  :items="suggestionItems"
+                />
+                <UEditorEmojiMenu
+                  :editor="editor"
+                  :items="emojiItems"
+                />
               </UEditor>
             </div>
           </template>
         </UTabs>
 
-        <div v-else class="flex flex-1 items-center justify-center">
+        <div
+          v-else
+          class="flex flex-1 items-center justify-center"
+        >
           <div class="text-center text-muted">
-            <UIcon name="i-lucide-file-text" class="mx-auto mb-3 size-10 text-neutral-600" />
+            <UIcon
+              name="i-lucide-file-text"
+              class="mx-auto mb-3 size-10 text-neutral-600"
+            />
             <p class="text-sm">Open a markdown file from the file explorer</p>
           </div>
         </div>
       </div>
 
-      <UModal v-model:open="closeConfirmOpen" title="Unsaved changes">
+      <UModal
+        v-model:open="closeConfirmOpen"
+        title="Unsaved changes"
+      >
         <template #body>
           <p class="text-sm text-muted">This file has unsaved changes. Close anyway?</p>
         </template>
         <template #footer>
           <div class="flex justify-end gap-2">
-            <UButton label="Cancel" variant="ghost" color="neutral" @click="cancelClose" />
-            <UButton label="Close" variant="soft" color="error" @click="confirmClose" />
+            <UButton
+              label="Cancel"
+              variant="ghost"
+              color="neutral"
+              @click="cancelClose"
+            />
+            <UButton
+              label="Close"
+              variant="soft"
+              color="error"
+              @click="confirmClose"
+            />
           </div>
         </template>
       </UModal>

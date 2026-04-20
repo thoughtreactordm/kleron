@@ -1,5 +1,8 @@
 <template>
-  <UModal :open="modelValue" @update:open="$emit('update:modelValue', $event)">
+  <UModal
+    :open="modelValue"
+    @update:open="$emit('update:modelValue', $event)"
+  >
     <template #content>
       <UCommandPalette
         v-model:search-term="searchTerm"
@@ -10,7 +13,10 @@
       >
         <template #empty>
           <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
-            <UIcon name="i-lucide-search" class="size-6" />
+            <UIcon
+              name="i-lucide-search"
+              class="size-6"
+            />
             <span class="text-sm">{{ emptyLabel }}</span>
           </div>
         </template>

@@ -339,8 +339,7 @@ export const useTerminalStore = defineStore('terminal', {
                   const currentTab = this.allTabs.find((t) => t.id === id)
                   if (!currentTab || currentTab.manualTitle) return
                   if (
-                    currentTab.title !==
-                    (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')
+                    currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')
                   )
                     return
                   try {

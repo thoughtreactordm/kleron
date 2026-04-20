@@ -9,7 +9,12 @@ dependency_graph:
   affects: [timeline-event-flow, worktree-ui]
 tech_stack:
   added: []
-  patterns: [UCollapsible-trigger-auto-toggle, icon-only-buttons-with-tooltips, stream_event-envelope-unwrapping]
+  patterns:
+    [
+      UCollapsible-trigger-auto-toggle,
+      icon-only-buttons-with-tooltips,
+      stream_event-envelope-unwrapping
+    ]
 key_files:
   created: []
   modified:
@@ -18,13 +23,13 @@ key_files:
     - src/renderer/src/components/WorktreeRow.vue
     - src/renderer/src/components/WorktreeSection.vue
 decisions:
-  - "Remove --verbose from DEFAULT_HEADLESS_FLAGS — it corrupted stream-json output with human-readable text; fixed in parallel by 02-07 agent (already present in HEAD)"
-  - "stream_event envelope unwrapping via recursive processStreamEvent call before switch — Claude CLI wraps events; fixed in parallel by 02-07 agent (already present in HEAD)"
-  - "UCollapsible auto-toggles via CollapsibleTrigger(as-child) wrapping default slot — manual @click caused double-toggle canceling each interaction"
-  - "Icon-only variant=soft buttons in WorktreeRow replace text links with pipe separators — compact and visually row-consistent"
+  - 'Remove --verbose from DEFAULT_HEADLESS_FLAGS — it corrupted stream-json output with human-readable text; fixed in parallel by 02-07 agent (already present in HEAD)'
+  - 'stream_event envelope unwrapping via recursive processStreamEvent call before switch — Claude CLI wraps events; fixed in parallel by 02-07 agent (already present in HEAD)'
+  - 'UCollapsible auto-toggles via CollapsibleTrigger(as-child) wrapping default slot — manual @click caused double-toggle canceling each interaction'
+  - 'Icon-only variant=soft buttons in WorktreeRow replace text links with pipe separators — compact and visually row-consistent'
 metrics:
-  duration: "~8 minutes"
-  completed: "2026-03-21"
+  duration: '~8 minutes'
+  completed: '2026-03-21'
   tasks_completed: 3
   files_modified: 4
 ---
@@ -35,11 +40,11 @@ metrics:
 
 ## Tasks Completed
 
-| Task | Name | Commit | Files |
-|------|------|--------|-------|
-| 1 | Fix stream-json parsing (--verbose + envelope unwrapping + parse warn) | Already in HEAD (8d0537b via 02-07 agent) | useKickoff.ts, stdoutParser.ts |
-| 2 | Fix WorktreeRow CTA button styling | 2ec5416 | WorktreeRow.vue |
-| 3 | Fix WorktreeSection collapsible behavior | 98e5323 | WorktreeSection.vue |
+| Task | Name                                                                   | Commit                                    | Files                          |
+| ---- | ---------------------------------------------------------------------- | ----------------------------------------- | ------------------------------ |
+| 1    | Fix stream-json parsing (--verbose + envelope unwrapping + parse warn) | Already in HEAD (8d0537b via 02-07 agent) | useKickoff.ts, stdoutParser.ts |
+| 2    | Fix WorktreeRow CTA button styling                                     | 2ec5416                                   | WorktreeRow.vue                |
+| 3    | Fix WorktreeSection collapsible behavior                               | 98e5323                                   | WorktreeSection.vue            |
 
 ## What Was Built
 
@@ -56,6 +61,7 @@ All three were already applied to HEAD by the parallel `fix(02-07)` agent before
 ### Task 2 — Compact WorktreeRow CTA Buttons
 
 Replaced the pipe-separated text links (`"Review Changes" | "Merge Branch" | "Discard"`) with icon-only `variant="soft" size="2xs"` buttons:
+
 - `i-lucide-eye` — Review Changes (primary)
 - `i-lucide-git-merge` — Merge Branch (primary)
 - `i-lucide-trash-2` — Discard (error)
@@ -80,11 +86,11 @@ None.
 
 ## Decisions Made
 
-| Decision | Rationale |
-|----------|-----------|
+| Decision                                        | Rationale                                                                                                                                        |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | UCollapsible auto-toggles on default slot click | Confirmed by reading Collapsible.vue source — default slot is wrapped in CollapsibleTrigger(as-child); manual toggle was redundant and canceling |
-| Icon-only buttons over text labels | Saves horizontal space in the row; UTooltip provides accessible labels |
-| variant="soft" over variant="link" | Subtle filled background reads as actionable; "link" style looked unfinished in the row context |
+| Icon-only buttons over text labels              | Saves horizontal space in the row; UTooltip provides accessible labels                                                                           |
+| variant="soft" over variant="link"              | Subtle filled background reads as actionable; "link" style looked unfinished in the row context                                                  |
 
 ## Known Stubs
 

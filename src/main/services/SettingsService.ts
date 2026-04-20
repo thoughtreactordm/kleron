@@ -11,9 +11,7 @@ import { SETTINGS_DEFAULTS, SETTINGS_METADATA, type SettingsSchema } from '@shar
 /** Strip single-line (//) and block (/* *\/) comments from a JSON string. */
 function stripJsonComments(text: string): string {
   // Remove block comments first, then line comments
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*/g, '')
+  return text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*/g, '')
 }
 
 function readJsonFile(filePath: string): Record<string, unknown> {
@@ -188,7 +186,9 @@ export class SettingsService extends EventEmitter {
   migrateFromStore(storeGet: (key: string) => unknown, storeDelete: (key: string) => void): void {
     if (fs.existsSync(this.filePath)) return
 
-    console.log('[SettingsService] First launch detected — scanning for legacy electron-store settings...')
+    console.log(
+      '[SettingsService] First launch detected — scanning for legacy electron-store settings...'
+    )
 
     // Map old electron-store keys to new flat schema keys
     const KEY_MAP: Array<[string, keyof SettingsSchema]> = [
@@ -218,7 +218,9 @@ export class SettingsService extends EventEmitter {
 
       const error = validateValue(schemaKey, val)
       if (error) {
-        console.warn(`[SettingsService] migrate: ${storeKey} failed validation (${error}) — skipping`)
+        console.warn(
+          `[SettingsService] migrate: ${storeKey} failed validation (${error}) — skipping`
+        )
         continue
       }
 

@@ -68,11 +68,15 @@ class AgentParser {
 
     if (hasCost) {
       this.emitEvents([
-        this.makeEvent('agent:cost-update', `Cost: ${this.cost.inputTokens + this.cost.outputTokens} tokens`, {
-          costUsd: this.cost.costUsd,
-          inputTokens: this.cost.inputTokens,
-          outputTokens: this.cost.outputTokens
-        })
+        this.makeEvent(
+          'agent:cost-update',
+          `Cost: ${this.cost.inputTokens + this.cost.outputTokens} tokens`,
+          {
+            costUsd: this.cost.costUsd,
+            inputTokens: this.cost.inputTokens,
+            outputTokens: this.cost.outputTokens
+          }
+        )
       ])
       this.emitCostFn({ ...this.cost })
     }
@@ -175,7 +179,9 @@ class AgentParser {
       return
     }
     const eventType = parsed.type as string | undefined
-    console.log(`[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`)
+    console.log(
+      `[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`
+    )
     this.emitEvents(this.processStreamObject(parsed))
   }
 
@@ -220,16 +226,18 @@ class AgentParser {
       }
 
       case 'assistant': {
-        const msg = obj.message as {
-          model?: string
-          content?: unknown[]
-          usage?: {
-            input_tokens?: number
-            output_tokens?: number
-            cache_creation_input_tokens?: number
-            cache_read_input_tokens?: number
-          }
-        } | undefined
+        const msg = obj.message as
+          | {
+              model?: string
+              content?: unknown[]
+              usage?: {
+                input_tokens?: number
+                output_tokens?: number
+                cache_creation_input_tokens?: number
+                cache_read_input_tokens?: number
+              }
+            }
+          | undefined
         if (!msg) return []
 
         if (msg.model) {
@@ -280,9 +288,7 @@ class AgentParser {
             )
           } else if (b.type === 'text' && b.text?.trim()) {
             const full = b.text.trim()
-            results.push(
-              this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full })
-            )
+            results.push(this.makeEvent('agent:reasoning', full.slice(0, 300), { content: full }))
           } else if (b.type === 'tool_use' && b.name) {
             const evType: StreamEventType = FILE_EDIT_TOOLS.has(b.name)
               ? 'agent:file-edit'
@@ -352,9 +358,7 @@ class AgentParser {
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
         const usage = obj.usage as { input_tokens?: number; output_tokens?: number } | undefined
-        const modelUsage = obj.modelUsage as
-          | Record<string, { contextWindow?: number }>
-          | undefined
+        const modelUsage = obj.modelUsage as Record<string, { contextWindow?: number }> | undefined
 
         // Result event has authoritative totals — override accumulated values
         if (cost != null) this.cost.costUsd = cost
@@ -433,9 +437,9 @@ class AgentParser {
       }
 
       // Known event types we intentionally ignore (no timeline value)
-      case 'direct':        // CLI direct output (non-agent text)
-      case 'text':          // Raw text content block
-      case 'message':       // Anthropic API message wrapper
+      case 'direct': // CLI direct output (non-agent text)
+      case 'text': // Raw text content block
+      case 'message': // Anthropic API message wrapper
         return []
 
       default:
@@ -498,9 +502,8 @@ class AgentParser {
           (input.file_path as string) ?? (input.path as string) ?? (input.filePath as string) ?? ''
         if (filePath) {
           // Write = created (or modified if already seen), Edit = modified
-          const action = event.toolName === 'Write' && !filesChanged.has(filePath)
-            ? 'created'
-            : 'modified'
+          const action =
+            event.toolName === 'Write' && !filesChanged.has(filePath) ? 'created' : 'modified'
           filesChanged.set(filePath, action)
         }
       }

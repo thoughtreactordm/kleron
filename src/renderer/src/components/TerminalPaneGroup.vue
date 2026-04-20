@@ -40,7 +40,10 @@
 
     <!-- Pane container -->
     <div class="flex flex-1 min-h-0 overflow-hidden">
-      <template v-for="(pane, index) in terminalStore.panes" :key="pane.id">
+      <template
+        v-for="(pane, index) in terminalStore.panes"
+        :key="pane.id"
+      >
         <!-- Drag handle between panes -->
         <div
           v-if="index > 0"
@@ -62,7 +65,10 @@
     </div>
 
     <!-- Close pane confirmation -->
-    <UModal v-model:open="closePaneModalOpen" title="Close pane">
+    <UModal
+      v-model:open="closePaneModalOpen"
+      title="Close pane"
+    >
       <template #body>
         <p class="text-sm text-muted">
           This will close {{ closePaneTabCount }} terminal{{ closePaneTabCount > 1 ? 's' : '' }}.
@@ -70,8 +76,18 @@
       </template>
       <template #footer>
         <div class="flex justify-end gap-2">
-          <UButton label="Cancel" variant="ghost" color="neutral" @click="closePaneModalOpen = false" />
-          <UButton label="Close" variant="solid" color="error" @click="confirmClosePane" />
+          <UButton
+            label="Cancel"
+            variant="ghost"
+            color="neutral"
+            @click="closePaneModalOpen = false"
+          />
+          <UButton
+            label="Close"
+            variant="solid"
+            color="error"
+            @click="confirmClosePane"
+          />
         </div>
       </template>
     </UModal>

@@ -1,7 +1,11 @@
 <template>
   <DockviewProviders>
     <div class="flex items-center justify-between select-none group/tab">
-      <UIcon v-if="icon" :name="icon" class="size-3.5 shrink-0 text-secondary opacity-70 mr-2" />
+      <UIcon
+        v-if="icon"
+        :name="icon"
+        class="size-3.5 shrink-0 text-secondary opacity-70 mr-2"
+      />
       <span class="truncate text-inherit">{{ title }}</span>
       <UButton
         v-if="closeable"

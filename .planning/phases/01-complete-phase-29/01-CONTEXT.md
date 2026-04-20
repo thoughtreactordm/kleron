@@ -97,6 +97,7 @@ New capabilities beyond Phase 2.9 scope belong in Phase 3.
 </decisions>
 
 <canonical_refs>
+
 ## Canonical References
 
 **Downstream agents MUST read these before planning or implementing.**
@@ -138,6 +139,7 @@ New capabilities beyond Phase 2.9 scope belong in Phase 3.
 </canonical_refs>
 
 <code_context>
+
 ## Existing Code Insights
 
 ### Reusable Assets
@@ -183,5 +185,5 @@ None — discussion stayed within Phase 2.9 scope.
 
 ---
 
-*Phase: 01-complete-phase-29*
-*Context gathered: 2026-03-19*
+_Phase: 01-complete-phase-29_
+_Context gathered: 2026-03-19_

@@ -1,17 +1,25 @@
 <template>
   <div class="flex h-full min-h-0 flex-col">
-
     <!-- Empty state: no git repo or git error -->
-    <div v-if="gitError" class="flex flex-1 items-center justify-center">
+    <div
+      v-if="gitError"
+      class="flex flex-1 items-center justify-center"
+    >
       <div class="text-center text-muted">
-        <UIcon name="i-lucide-git-branch-plus" class="mx-auto mb-3 size-10 text-neutral-600" />
+        <UIcon
+          name="i-lucide-git-branch-plus"
+          class="mx-auto mb-3 size-10 text-neutral-600"
+        />
         <p class="text-sm">Not a git repository</p>
         <p class="text-xs mt-1">Initialize git in your project folder to use version control</p>
       </div>
     </div>
 
     <!-- Main layout: fixed-split file lists + git actions -->
-    <div v-else class="flex flex-1 min-h-0 overflow-hidden">
+    <div
+      v-else
+      class="flex flex-1 min-h-0 overflow-hidden"
+    >
       <!-- Left: staged + unstaged file lists -->
       <div class="w-72 shrink-0 border-r border-default flex flex-col min-h-0 overflow-auto">
         <!-- Staged files -->
@@ -29,10 +37,16 @@
               @click="unstageAll"
             />
           </div>
-          <div v-if="stagedFiles.length === 0" class="text-xs text-muted italic">
+          <div
+            v-if="stagedFiles.length === 0"
+            class="text-xs text-muted italic"
+          >
             No staged changes
           </div>
-          <ul v-else class="space-y-0.5">
+          <ul
+            v-else
+            class="space-y-0.5"
+          >
             <li
               v-for="file in stagedFiles"
               :key="'staged-' + file"
@@ -73,10 +87,16 @@
               @click="stageAll"
             />
           </div>
-          <div v-if="unstagedFiles.length === 0" class="text-xs text-muted italic">
+          <div
+            v-if="unstagedFiles.length === 0"
+            class="text-xs text-muted italic"
+          >
             Working tree clean
           </div>
-          <ul v-else class="space-y-0.5">
+          <ul
+            v-else
+            class="space-y-0.5"
+          >
             <li
               v-for="file in unstagedFiles"
               :key="'unstaged-' + file"
@@ -142,8 +162,18 @@
               @click="primaryAction"
             />
           </div>
-          <p v-if="errors.commit" class="text-xs text-error">{{ errors.commit }}</p>
-          <p v-if="errors.push" class="text-xs text-error">{{ errors.push }}</p>
+          <p
+            v-if="errors.commit"
+            class="text-xs text-error"
+          >
+            {{ errors.commit }}
+          </p>
+          <p
+            v-if="errors.push"
+            class="text-xs text-error"
+          >
+            {{ errors.push }}
+          </p>
         </div>
 
         <USeparator label="Remote" />
@@ -168,8 +198,18 @@
               @click="fetch"
             />
           </div>
-          <p v-if="errors.pull" class="text-xs text-error">{{ errors.pull }}</p>
-          <p v-if="errors.fetch" class="text-xs text-error">{{ errors.fetch }}</p>
+          <p
+            v-if="errors.pull"
+            class="text-xs text-error"
+          >
+            {{ errors.pull }}
+          </p>
+          <p
+            v-if="errors.fetch"
+            class="text-xs text-error"
+          >
+            {{ errors.fetch }}
+          </p>
         </div>
 
         <USeparator label="Branch" />
@@ -195,7 +235,12 @@
               @click="merge"
             />
           </div>
-          <p v-if="errors.merge" class="text-xs text-error">{{ errors.merge }}</p>
+          <p
+            v-if="errors.merge"
+            class="text-xs text-error"
+          >
+            {{ errors.merge }}
+          </p>
         </div>
 
         <!-- Rebase -->
@@ -219,14 +264,24 @@
               @click="rebase"
             />
           </div>
-          <p v-if="errors.rebase" class="text-xs text-error">{{ errors.rebase }}</p>
+          <p
+            v-if="errors.rebase"
+            class="text-xs text-error"
+          >
+            {{ errors.rebase }}
+          </p>
         </div>
 
         <USeparator label="Recent Commits" />
 
         <!-- Commit log -->
         <div class="space-y-0.5 pb-2">
-          <div v-if="commitLog.length === 0" class="text-xs text-muted italic">No commits yet</div>
+          <div
+            v-if="commitLog.length === 0"
+            class="text-xs text-muted italic"
+          >
+            No commits yet
+          </div>
           <div
             v-for="entry in commitLog"
             :key="entry.hash"
@@ -240,8 +295,16 @@
               @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
               >{{ entry.hash }}</a
             >
-            <span v-else class="text-primary shrink-0 font-mono text-xs">{{ entry.hash }}</span>
-            <span class="flex-1 text-xs truncate" :title="entry.message">{{ entry.message }}</span>
+            <span
+              v-else
+              class="text-primary shrink-0 font-mono text-xs"
+              >{{ entry.hash }}</span
+            >
+            <span
+              class="flex-1 text-xs truncate"
+              :title="entry.message"
+              >{{ entry.message }}</span
+            >
             <span
               v-if="entry.refs"
               class="text-xs text-warning truncate max-w-24 shrink-0"

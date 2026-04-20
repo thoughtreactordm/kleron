@@ -1,6 +1,6 @@
 ---
-phase: "01"
-plan: "01-01"
+phase: '01'
+plan: '01-01'
 subsystem: ollama
 tags: [ollama, ai, settings, ipc, composable]
 requires: []
@@ -21,15 +21,15 @@ key-files:
     - src/preload/index.d.ts
     - src/renderer/src/views/Settings.vue
 key-decisions:
-  - decision: "Non-streaming Ollama calls only (stream: false)"
-    rationale: "Streaming deferred to future phase; all Phase 2.9 consumers only need complete responses"
-  - decision: "OllamaService reads baseUrl at call time via settingsService.get"
-    rationale: "Allows changing base URL in settings without app restart"
+  - decision: 'Non-streaming Ollama calls only (stream: false)'
+    rationale: 'Streaming deferred to future phase; all Phase 2.9 consumers only need complete responses'
+  - decision: 'OllamaService reads baseUrl at call time via settingsService.get'
+    rationale: 'Allows changing base URL in settings without app restart'
   - decision: "Replaced 'agents' section with 'ai' section in Settings"
-    rationale: "Plan spec required replacing agents with AI/Local Models for Ollama config"
+    rationale: 'Plan spec required replacing agents with AI/Local Models for Ollama config'
 requirements-completed: [OLLA-01, OLLA-02]
-duration: "2 min"
-completed: "2026-03-19"
+duration: '2 min'
+completed: '2026-03-19'
 ---
 
 # Phase 01 Plan 01: Ollama Infrastructure Summary
@@ -40,14 +40,14 @@ Full Ollama integration stack with OllamaService auto-start, IPC handlers, prelo
 
 ## Tasks Completed
 
-| # | Task | Commit | Status |
-|---|------|--------|--------|
-| 01.1 | Add Ollama settings keys to schema | 78308e8 | ✓ |
-| 01.2 | Create OllamaService main-process service | dd824f6 | ✓ |
-| 01.3 | Create Ollama IPC handlers | b953de6 | ✓ |
-| 01.4 | Add Ollama preload bridge entries | 8bfb9ba | ✓ |
-| 01.5 | Create useOllama renderer composable | 2fe8011 | ✓ |
-| 01.6 | Add AI / Local Models settings panel section | b1f854b | ✓ |
+| #    | Task                                         | Commit  | Status |
+| ---- | -------------------------------------------- | ------- | ------ |
+| 01.1 | Add Ollama settings keys to schema           | 78308e8 | ✓      |
+| 01.2 | Create OllamaService main-process service    | dd824f6 | ✓      |
+| 01.3 | Create Ollama IPC handlers                   | b953de6 | ✓      |
+| 01.4 | Add Ollama preload bridge entries            | 8bfb9ba | ✓      |
+| 01.5 | Create useOllama renderer composable         | 2fe8011 | ✓      |
+| 01.6 | Add AI / Local Models settings panel section | b1f854b | ✓      |
 
 ## What Was Built
 

@@ -44,14 +44,16 @@ From the card:
   - CSS-variable based theming → we can skin it with our Nuxt UI / Tailwind palette without forking
 
 **Pros**
+
 - Purpose-built for IDE-style layouts — this is the use case, not a general-purpose splitter adapted
-- Only candidate with first-party Vue 3 bindings *and* active development
+- Only candidate with first-party Vue 3 bindings _and_ active development
 - Zero runtime deps in `dockview-core`; the Vue wrapper adds only Vue as a peer
 - Serialization is first-class, not something we bolt on
 - Popout windows align with a plausible "detach panel into its own Electron window" feature later
 - MIT, healthy release cadence (v5.x line is recent), no evidence of Electron-specific bugs in the issue tracker
 
 **Cons**
+
 - Biggest bundle of the candidates (~52 KB gz). Acceptable for Electron; not acceptable if this were a web app on mobile
 - Theming pass required — the default `dockview-theme-dark` does not match our Nuxt UI palette; we need CSS-var overrides (straightforward, low risk)
 - Chat-is-always-center-and-non-closeable is a constraint we enforce at our layer; Dockview will not stop the user from dragging Chat away unless we gate it via the API (per-panel `disableDnd` / deny `onWillDragPanel`). Doable but deliberate
@@ -70,11 +72,13 @@ From the card:
 - **Features:** tabs, rows, columns, stacks, drag-and-dock, layout serialization (`toConfig()` / `loadLayout()`), popouts. Mature.
 
 **Pros**
+
 - Smaller than Dockview (~30 KB gz vs ~52 KB gz)
 - Long pedigree, proven in trading / dashboard apps
 - Feature parity on the core docking requirements
 
 **Cons**
+
 - **No maintained Vue 3 binding** — we own the integration glue. Virtual-component pattern means every panel is a Vue app mounted into a Golden-Layout-controlled DOM node, with size/position events wired manually. This is 200–500 lines of load-bearing code we would maintain forever, for no gain over Dockview
 - Activity is slower than Dockview — v2 release cadence is quieter; maintenance risk is noticeably higher
 - "vue-golden-layout" is a lexical trap — it shows up first on npm and is a dead end; a future contributor will step on that rake
@@ -93,11 +97,13 @@ From the card:
 - **Features:** nested resizable panes, touch support, min/max sizes, double-click maximize. **No tabs. No drag-between-slots. No docking. No serialization.**
 
 **Pros**
+
 - Tiny, simple, battle-tested as a resizer primitive
 - Vue 3 native, no framework glue
 
 **Cons**
-- Misses the brief — Splitpanes is a *splitter*, not a *dock*. To reach M1's target we would build tab stacking, drag-between-slots, slot concept, and layout serialization on top. At that point we have rebuilt 70% of Dockview against a thinner substrate.
+
+- Misses the brief — Splitpanes is a _splitter_, not a _dock_. To reach M1's target we would build tab stacking, drag-between-slots, slot concept, and layout serialization on top. At that point we have rebuilt 70% of Dockview against a thinner substrate.
 
 **Fit score:** ❌ covers criterion (1) only. Useful as a resizer inside a custom implementation; not a solution on its own.
 
@@ -110,11 +116,13 @@ From the card:
 - **TypeScript / Vue 3:** by construction
 
 **Pros**
+
 - Total control; no styling battles against a third-party theme
 - Zero supply-chain risk
 - We can shape APIs exactly around `PanelDef` + layout store without any adapter layer
 
 **Cons**
+
 - Every capability we currently get for free (drag-between-slots, tab drag, floating groups, serialization, keyboard nav, accessibility) becomes a work item. Realistic estimate: 2–3 weeks of focused work to match Dockview's WS-B-relevant surface, and that's before polish
 - Ongoing maintenance burden lives inside this repo forever
 - Violates the project principle in `CLAUDE.md`: "Do not over-engineer. Only build what the current phase requires." — panel docking is infrastructure M2/M3/M4 all depend on; reinventing it is scope creep disguised as simplicity
@@ -135,18 +143,18 @@ From the card:
 
 ## Comparison Matrix
 
-| Criterion                             | Dockview     | Golden Layout v2 | Splitpanes | Custom CSS Grid |
-| ------------------------------------- | ------------ | ---------------- | ---------- | --------------- |
-| Vue 3 first-party binding             | ✅            | ❌ (sample only)  | ✅          | n/a             |
-| TypeScript native                     | ✅            | ✅                | 🟡         | ✅               |
-| Drag-and-dock between slots           | ✅            | ✅                | ❌          | ❌ (DIY)         |
-| Tab stacking                          | ✅            | ✅                | ❌          | ❌ (DIY)         |
-| Layout serialize / deserialize        | ✅ toJSON     | ✅ toConfig       | ❌          | ❌ (DIY)         |
-| Bundle size (min+gz)                  | ~52 KB       | ~30 KB           | ~4 KB      | 0 KB            |
-| Electron compat                       | ✅            | ✅                | ✅          | ✅               |
-| Popout windows                        | ✅            | ✅                | ❌          | ❌               |
-| Active maintenance (last 6 mo)        | ✅ v5.2.0 Mar 2026 | 🟡 quieter  | ✅          | n/a             |
-| Integration cost to reach M1 target   | **low**      | medium–high      | high       | **high**        |
+| Criterion                           | Dockview           | Golden Layout v2 | Splitpanes | Custom CSS Grid |
+| ----------------------------------- | ------------------ | ---------------- | ---------- | --------------- |
+| Vue 3 first-party binding           | ✅                 | ❌ (sample only) | ✅         | n/a             |
+| TypeScript native                   | ✅                 | ✅               | 🟡         | ✅              |
+| Drag-and-dock between slots         | ✅                 | ✅               | ❌         | ❌ (DIY)        |
+| Tab stacking                        | ✅                 | ✅               | ❌         | ❌ (DIY)        |
+| Layout serialize / deserialize      | ✅ toJSON          | ✅ toConfig      | ❌         | ❌ (DIY)        |
+| Bundle size (min+gz)                | ~52 KB             | ~30 KB           | ~4 KB      | 0 KB            |
+| Electron compat                     | ✅                 | ✅               | ✅         | ✅              |
+| Popout windows                      | ✅                 | ✅               | ❌         | ❌              |
+| Active maintenance (last 6 mo)      | ✅ v5.2.0 Mar 2026 | 🟡 quieter       | ✅         | n/a             |
+| Integration cost to reach M1 target | **low**            | medium–high      | high       | **high**        |
 
 ## Recommendation
 
@@ -162,12 +170,12 @@ Splitpanes is a splitter, not a dock — the wrong tool. Custom CSS Grid is achi
 
 ### Risks & Mitigations
 
-| Risk | Mitigation |
-| ---- | ---------- |
-| Dockview theme doesn't match our Nuxt UI dark palette out of the box | Override CSS custom properties (`--dv-*`) inside a scoped theme class; Dockview's theming surface is CSS-variable driven, not CSS-in-JS, so this is safe |
-| Chat panel needs to be always-present and non-movable | Gate drag / close via Dockview API on panel init (`disableDnd: true`, no `closeable`); wrap in a "locked center panel" helper in `PanelHost.vue` |
-| Library churn / breaking changes between major versions | v5 is current; monthly release cadence is stable. Pin minor + monitor changelog during WS-B. Integration is behind our `PanelHost` component, so swap cost is contained |
-| Bundle size (52 KB gz) is larger than alternatives | Acceptable for Electron desktop. Not on a hot load path — layout mounts once |
+| Risk                                                                 | Mitigation                                                                                                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Dockview theme doesn't match our Nuxt UI dark palette out of the box | Override CSS custom properties (`--dv-*`) inside a scoped theme class; Dockview's theming surface is CSS-variable driven, not CSS-in-JS, so this is safe                |
+| Chat panel needs to be always-present and non-movable                | Gate drag / close via Dockview API on panel init (`disableDnd: true`, no `closeable`); wrap in a "locked center panel" helper in `PanelHost.vue`                        |
+| Library churn / breaking changes between major versions              | v5 is current; monthly release cadence is stable. Pin minor + monitor changelog during WS-B. Integration is behind our `PanelHost` component, so swap cost is contained |
+| Bundle size (52 KB gz) is larger than alternatives                   | Acceptable for Electron desktop. Not on a hot load path — layout mounts once                                                                                            |
 
 ### Next Step (WS-A PoC)
 

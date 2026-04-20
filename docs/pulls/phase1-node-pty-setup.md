@@ -29,9 +29,9 @@ Unblocks `phase1/terminal-integration` — the next branch wires up the full IPC
 
 ## Changes
 
-| File | Change |
-|---|---|
-| `package.json` | Add `node-pty@1.1.0` dep, `@electron/rebuild@4.0.3` devDep |
-| `electron.vite.config.ts` | Externalize `node-pty` in main process rollupOptions |
-| `electron-builder.yml` | Add `**/node_modules/node-pty/**` to asarUnpack |
-| `package-lock.json` | Lockfile update |
+| File                      | Change                                                     |
+| ------------------------- | ---------------------------------------------------------- |
+| `package.json`            | Add `node-pty@1.1.0` dep, `@electron/rebuild@4.0.3` devDep |
+| `electron.vite.config.ts` | Externalize `node-pty` in main process rollupOptions       |
+| `electron-builder.yml`    | Add `**/node_modules/node-pty/**` to asarUnpack            |
+| `package-lock.json`       | Lockfile update                                            |
