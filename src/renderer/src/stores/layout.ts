@@ -11,6 +11,7 @@ export const dockviewApi = shallowRef<DockviewApi | null>(null)
 // ── Types ─────────────────────────────────────────────────────────────────
 
 export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
+export const BUILT_IN_PRESETS: LayoutPresetName[] = ['Planning', 'Building', 'Debugging', 'Review']
 
 const STORAGE_KEY = 'layout-state-v1'
 const PRESET_SETTINGS_KEY = 'layout.activePreset'
@@ -136,16 +137,28 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
 
 export const useLayoutStore = defineStore('layout', {
   state: () => ({
-    activePreset: 'Building' as LayoutPresetName,
+    activePreset: 'Building' as string,
     savedState: null as SerializedDockview | null
   }),
+
+  getters: {
+    isBuiltInPreset(): boolean {
+      return BUILT_IN_PRESETS.includes(this.activePreset as LayoutPresetName)
+    },
+
+    customPresetNames(): string[] {
+      const settings = useSettingsStore()
+      const customs = settings.get('layout.customLayouts') as Record<string, unknown>
+      return Object.keys(customs ?? {})
+    }
+  },
 
   actions: {
     async hydrate(): Promise<void> {
       const settings = useSettingsStore()
       const preset = settings.get(PRESET_SETTINGS_KEY) as string
-      if (preset && ['Planning', 'Building', 'Debugging', 'Review'].includes(preset)) {
-        this.activePreset = preset as LayoutPresetName
+      if (preset) {
+        this.activePreset = preset
       }
       const raw = localStorage.getItem(STORAGE_KEY)
       if (raw) {
@@ -158,7 +171,11 @@ export const useLayoutStore = defineStore('layout', {
     },
 
     buildDefaultLayout(api: DockviewApi): void {
-      buildPreset(api, this.activePreset)
+      if (BUILT_IN_PRESETS.includes(this.activePreset as LayoutPresetName)) {
+        buildPreset(api, this.activePreset as LayoutPresetName)
+      } else {
+        this.applyCustomPreset(this.activePreset)
+      }
     },
 
     async applyPreset(name: LayoutPresetName): Promise<void> {
@@ -169,6 +186,45 @@ export const useLayoutStore = defineStore('layout', {
       this.persistLayout()
       const settings = useSettingsStore()
       await settings.set(PRESET_SETTINGS_KEY, name)
+    },
+
+    async applyCustomPreset(name: string): Promise<void> {
+      const api = dockviewApi.value
+      if (!api) return
+      const settings = useSettingsStore()
+      const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+      const layout = customs?.[name]
+      if (!layout) return
+      this.activePreset = name
+      api.fromJSON(layout)
+      lockChatGroup(api)
+      this.persistLayout()
+      await settings.set(PRESET_SETTINGS_KEY, name)
+    },
+
+    async saveCustomPreset(name: string): Promise<void> {
+      const api = dockviewApi.value
+      if (!api) return
+      const settings = useSettingsStore()
+      const customs = {
+        ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
+      }
+      customs[name] = api.toJSON()
+      await settings.set('layout.customLayouts', customs)
+      this.activePreset = name
+      await settings.set(PRESET_SETTINGS_KEY, name)
+    },
+
+    async deleteCustomPreset(name: string): Promise<void> {
+      const settings = useSettingsStore()
+      const customs = {
+        ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
+      }
+      delete customs[name]
+      await settings.set('layout.customLayouts', customs)
+      if (this.activePreset === name) {
+        await this.applyPreset('Building')
+      }
     },
 
     persistLayout(): void {

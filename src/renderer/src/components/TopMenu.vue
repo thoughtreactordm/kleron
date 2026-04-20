@@ -44,7 +44,7 @@
       >
         <UButton
           :label="layoutStore.activePreset"
-          :icon="presetIcons[layoutStore.activePreset]"
+          :icon="presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'"
           variant="soft"
           color="neutral"
           size="sm"
@@ -131,6 +131,24 @@
     </template>
   </UModal>
 
+  <UModal v-model:open="showSavePresetModal" title="Save Layout Preset" :ui="{ footer: 'justify-end' }">
+    <template #body>
+      <UFormField label="Preset name">
+        <UInput
+          v-model="savePresetName"
+          placeholder="e.g. My Layout"
+          autofocus
+          class="w-full"
+          @keydown.enter="confirmSavePreset"
+        />
+      </UFormField>
+    </template>
+    <template #footer>
+      <UButton label="Cancel" color="neutral" variant="ghost" @click="showSavePresetModal = false" />
+      <UButton label="Save" color="primary" :disabled="!savePresetName.trim()" @click="confirmSavePreset" />
+    </template>
+  </UModal>
+
   <UModal v-model:open="showAbout" title="About allUrBase" :ui="{ footer: 'justify-center' }">
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
@@ -151,7 +169,7 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { PANEL_METADATA } from '@shared/panels'
@@ -366,13 +384,63 @@ const presetIcons: Record<LayoutPresetName, string> = {
   Review: 'i-lucide-eye'
 }
 
-const presetItems = computed<DropdownMenuItem[][]>(() => [
-  (['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]).map((name) => ({
+const savePresetName = ref('')
+const showSavePresetModal = ref(false)
+
+function promptSavePreset(): void {
+  savePresetName.value = ''
+  showSavePresetModal.value = true
+}
+
+async function confirmSavePreset(): Promise<void> {
+  const name = savePresetName.value.trim()
+  if (!name) return
+  await layoutStore.saveCustomPreset(name)
+  showSavePresetModal.value = false
+}
+
+const presetItems = computed<DropdownMenuItem[][]>(() => {
+  const builtIn: DropdownMenuItem[] = BUILT_IN_PRESETS.map((name) => ({
     label: name,
     icon: layoutStore.activePreset === name ? 'i-lucide-check' : presetIcons[name],
     onSelect: () => layoutStore.applyPreset(name)
   }))
-])
+
+  const customNames = layoutStore.customPresetNames
+  const custom: DropdownMenuItem[] = customNames.map((name) => ({
+    label: name,
+    icon: layoutStore.activePreset === name ? 'i-lucide-check' : 'i-lucide-layout-grid',
+    onSelect: () => layoutStore.applyCustomPreset(name),
+    children: [
+      [
+        {
+          label: 'Overwrite with current',
+          icon: 'i-lucide-save',
+          onSelect: () => layoutStore.saveCustomPreset(name)
+        },
+        {
+          label: 'Delete',
+          icon: 'i-lucide-trash-2',
+          color: 'error' as const,
+          onSelect: () => layoutStore.deleteCustomPreset(name)
+        }
+      ]
+    ]
+  }))
+
+  const actions: DropdownMenuItem[] = [
+    {
+      label: 'Save current layout…',
+      icon: 'i-lucide-plus',
+      onSelect: promptSavePreset
+    }
+  ]
+
+  if (custom.length > 0) {
+    return [builtIn, custom, actions]
+  }
+  return [builtIn, actions]
+})
 
 const { resolve } = useShortcuts()
 
