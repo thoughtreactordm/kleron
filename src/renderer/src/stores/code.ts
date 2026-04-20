@@ -1,10 +1,14 @@
 import { defineStore } from 'pinia'
 import type * as Monaco from 'monaco-editor'
-import type { CodeTab } from '../types/code'
+import type { CodeTab, DiffTab } from '../types/code'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { languageFromExt } from '../utils/languageFromExt'
 
 // Editor instance registry — lives outside Pinia state to avoid Vue reactivity on DOM objects
 const editorRefs = new Map<string, Monaco.editor.IStandaloneCodeEditor>()
+
+// Diff editor instance registry — parallel map for Monaco diff editors
+const diffEditorRefs = new Map<string, Monaco.editor.IStandaloneDiffEditor>()
 
 function generateId(): string {
   return crypto.randomUUID()
@@ -18,16 +22,26 @@ function getTitle(filepath: string): string {
 export const useCodeStore = defineStore('code', {
   state: () => ({
     tabs: [] as CodeTab[],
-    activeTabId: null as string | null
+    diffTabs: [] as DiffTab[],
+    activeTabId: null as string | null,
+    /** 'editor' | 'diff' — which pool the active tab lives in */
+    activeTabKind: 'editor' as 'editor' | 'diff'
   }),
 
   getters: {
     activeTab(state): CodeTab | null {
-      if (!state.activeTabId) return null
+      if (!state.activeTabId || state.activeTabKind !== 'editor') return null
       return state.tabs.find((t) => t.id === state.activeTabId) ?? null
     },
 
-    getTab: (state) => (id: string) => state.tabs.find((t) => t.id === id) ?? null
+    activeDiffTab(state): DiffTab | null {
+      if (!state.activeTabId || state.activeTabKind !== 'diff') return null
+      return state.diffTabs.find((t) => t.id === state.activeTabId) ?? null
+    },
+
+    getTab: (state) => (id: string) => state.tabs.find((t) => t.id === id) ?? null,
+
+    getDiffTab: (state) => (id: string) => state.diffTabs.find((t) => t.id === id) ?? null
   },
 
   actions: {
@@ -44,6 +58,7 @@ export const useCodeStore = defineStore('code', {
       const pinnedTab = this.tabs.find((t) => t.filepath === filepath && !t.preview)
       if (pinnedTab) {
         this.activeTabId = pinnedTab.id
+        this.activeTabKind = 'editor'
         if (reveal) this.revealIn(pinnedTab.id, reveal.line, reveal.column)
         return pinnedTab.id
       }
@@ -53,6 +68,7 @@ export const useCodeStore = defineStore('code', {
       if (existingPreview) {
         if (!preview) existingPreview.preview = false
         this.activeTabId = existingPreview.id
+        this.activeTabKind = 'editor'
         if (reveal) this.revealIn(existingPreview.id, reveal.line, reveal.column)
         return existingPreview.id
       }
@@ -75,6 +91,7 @@ export const useCodeStore = defineStore('code', {
           }
           this.tabs.splice(idx, 1, tab)
           this.activeTabId = id
+          this.activeTabKind = 'editor'
           return id
         }
       }
@@ -96,6 +113,7 @@ export const useCodeStore = defineStore('code', {
 
       this.tabs.push(tab)
       this.activeTabId = id
+      this.activeTabKind = 'editor'
       return id
     },
 
@@ -168,13 +186,21 @@ export const useCodeStore = defineStore('code', {
 
       if (this.activeTabId === id) {
         const next = this.tabs[idx] ?? this.tabs[idx - 1] ?? null
-        this.activeTabId = next ? next.id : null
+        if (next) {
+          this.activeTabId = next.id
+          this.activeTabKind = 'editor'
+        } else {
+          const lastDiff = this.diffTabs[this.diffTabs.length - 1] ?? null
+          this.activeTabId = lastDiff ? lastDiff.id : null
+          this.activeTabKind = lastDiff ? 'diff' : 'editor'
+        }
       }
     },
 
     setActive(id: string): void {
       if (this.tabs.some((t) => t.id === id)) {
         this.activeTabId = id
+        this.activeTabKind = 'editor'
       }
     },
 
@@ -206,10 +232,88 @@ export const useCodeStore = defineStore('code', {
       })
     },
 
+    /**
+     * Open a diff tab showing `original` vs `modified` content for `filepath`.
+     * If a diff tab for the same filepath already exists it is reused (content
+     * updated in-place). Pass `readOnly: false` for agent-proposed-change flows
+     * where the user can edit the modified side.
+     */
+    openDiff(
+      filepath: string,
+      original: string,
+      modified: string,
+      options?: { readOnly?: boolean }
+    ): string {
+      const readOnly = options?.readOnly ?? true
+      const existing = this.diffTabs.find((t) => t.filepath === filepath)
+      if (existing) {
+        existing.original = original
+        existing.modified = modified
+        existing.readOnly = readOnly
+        this.activeTabId = existing.id
+        this.activeTabKind = 'diff'
+        return existing.id
+      }
+
+      const id = generateId()
+      const tab: DiffTab = {
+        id,
+        kind: 'diff',
+        filepath,
+        title: getTitle(filepath),
+        language: languageFromExt(filepath),
+        original,
+        modified,
+        readOnly
+      }
+      this.diffTabs.push(tab)
+      this.activeTabId = id
+      this.activeTabKind = 'diff'
+      return id
+    },
+
+    closeDiffTab(id: string): void {
+      const idx = this.diffTabs.findIndex((t) => t.id === id)
+      if (idx === -1) return
+      this.diffTabs.splice(idx, 1)
+      diffEditorRefs.delete(id)
+
+      if (this.activeTabId === id) {
+        // Fall back to the adjacent diff tab, then to the last regular editor tab
+        const nextDiff = this.diffTabs[idx] ?? this.diffTabs[idx - 1]
+        if (nextDiff) {
+          this.activeTabId = nextDiff.id
+          this.activeTabKind = 'diff'
+        } else {
+          const lastEditor = this.tabs[this.tabs.length - 1] ?? null
+          this.activeTabId = lastEditor ? lastEditor.id : null
+          this.activeTabKind = 'editor'
+        }
+      }
+    },
+
+    setActiveDiff(id: string): void {
+      if (this.diffTabs.some((t) => t.id === id)) {
+        this.activeTabId = id
+        this.activeTabKind = 'diff'
+      }
+    },
+
+    registerDiffEditor(id: string, editor: Monaco.editor.IStandaloneDiffEditor): void {
+      diffEditorRefs.set(id, editor)
+    },
+
+    unregisterDiffEditor(id: string): void {
+      diffEditorRefs.delete(id)
+    },
+
     clearAll(): void {
       this.tabs = []
+      this.diffTabs = []
       this.activeTabId = null
+      this.activeTabKind = 'editor'
       editorRefs.clear()
+      diffEditorRefs.clear()
     }
   }
 })

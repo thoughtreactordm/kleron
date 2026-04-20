@@ -7,8 +7,22 @@ export interface EditorOpenOptions {
   pin?: boolean
 }
 
+export interface DiffOpenOptions {
+  /**
+   * When true the modified pane is read-only (default). Pass false for
+   * agent-proposed-change flows where the user needs to edit the modified side.
+   */
+  readOnly?: boolean
+}
+
 export function useEditorPanel(): {
   openFile: (filePath: string, options?: EditorOpenOptions) => Promise<void>
+  openDiff: (
+    filePath: string,
+    original: string,
+    modified: string,
+    options?: DiffOpenOptions
+  ) => void
   ensureVisible: () => void
 } {
   const codeStore = useCodeStore()
@@ -39,5 +53,27 @@ export function useEditorPanel(): {
     ensureVisible()
   }
 
-  return { openFile, ensureVisible }
+  /**
+   * Open a diff tab in EditorPanel comparing `original` (e.g. HEAD content)
+   * with `modified` (e.g. working-copy content or an agent-proposed change).
+   *
+   * If a diff tab for the same `filePath` is already open its content is
+   * updated in-place and the tab is re-activated.
+   *
+   * @param filePath  Absolute path to the file being diffed (used for tab title and language detection)
+   * @param original  The baseline ("before") content
+   * @param modified  The new ("after") content
+   * @param options   `readOnly` (default `true`) — set to `false` for agent-proposed changes
+   */
+  function openDiff(
+    filePath: string,
+    original: string,
+    modified: string,
+    options?: DiffOpenOptions
+  ): void {
+    codeStore.openDiff(filePath, original, modified, { readOnly: options?.readOnly ?? true })
+    ensureVisible()
+  }
+
+  return { openFile, openDiff, ensureVisible }
 }

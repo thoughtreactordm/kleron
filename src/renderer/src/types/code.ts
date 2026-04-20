@@ -16,3 +16,24 @@ export interface CodeTab {
    */
   pendingReveal?: { line: number; column: number } | null
 }
+
+/**
+ * A diff tab shows a before/after comparison using Monaco's diff editor.
+ * `original` is the baseline content (e.g. HEAD), `modified` is the new
+ * version (e.g. working copy or agent-proposed change).
+ *
+ * `readOnly: false` enables agent-proposed-change flows where the user can
+ * accept edits. Defaults to true (Git diff, read-only inspection).
+ */
+export interface DiffTab {
+  id: string
+  /** Discriminator so components can branch on tab kind */
+  kind: 'diff'
+  filepath: string
+  title: string
+  language: string
+  original: string
+  modified: string
+  /** When true the modified pane is read-only (default for Git diffs) */
+  readOnly: boolean
+}
