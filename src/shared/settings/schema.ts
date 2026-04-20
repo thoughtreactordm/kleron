@@ -95,6 +95,10 @@ export interface SettingsSchema {
   'editor.autoSave': 'off' | 'afterDelay' | 'onFocusChange'
   /** Delay in ms before auto-save triggers (when afterDelay) */
   'editor.autoSaveDelay': number
+  /** External editor command (e.g. "code", "cursor", "subl"). Empty = use system default via shell.openPath */
+  'editor.externalCommand': string
+  /** Argument template for opening files at a specific line. Use {file} and {line} as placeholders */
+  'editor.externalArgs': string
 
   // Terminal
   /** Font stack for the terminal (separate from editor) */
@@ -250,6 +254,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.formatOnSave': false,
   'editor.autoSave': 'off',
   'editor.autoSaveDelay': 1000,
+  'editor.externalCommand': '',
+  'editor.externalArgs': '-g {file}:{line}',
 
   // Terminal
   'terminal.fontFamily': 'Menlo, Monaco, Courier New, monospace',
@@ -547,6 +553,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor',
     min: 100,
     max: 60000
+  },
+  {
+    key: 'editor.externalCommand',
+    valueType: 'string',
+    default: '',
+    description:
+      'Command used to open files in an external editor (e.g. "code", "cursor", "subl"). Leave blank to use the system default via shell.openPath.',
+    group: 'editor'
+  },
+  {
+    key: 'editor.externalArgs',
+    valueType: 'string',
+    default: '-g {file}:{line}',
+    description:
+      'Argument template for opening a file at a specific line. Use {file} for the file path and {line} for the line number.',
+    group: 'editor'
   },
 
   // ── Terminal ─────────────────────────────────────────────────────────────

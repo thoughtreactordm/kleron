@@ -256,6 +256,34 @@
               </UFormField>
             </div>
           </div>
+
+          <!-- External Editor -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">External Editor</p>
+            <div class="space-y-4">
+              <UFormField
+                label="Editor Command"
+                description="Command used to open files (e.g. code, cursor, subl, zed). Leave blank to use the system default."
+              >
+                <UInput
+                  v-model="externalCommand"
+                  placeholder="e.g. code, cursor, subl, zed"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+
+              <UFormField
+                label="Editor Arguments"
+                description="Argument template for opening at a specific line. Use {file} for the path and {line} for the line number."
+              >
+                <UInput
+                  v-model="externalArgs"
+                  placeholder="-g {file}:{line}"
+                  class="w-full font-mono"
+                />
+              </UFormField>
+            </div>
+          </div>
         </div>
 
         <!-- Terminal section -->
@@ -1158,6 +1186,17 @@ const autoSave = computed({
 const autoSaveDelay = computed({
   get: () => settingsStore.get('editor.autoSaveDelay'),
   set: (v: number) => settingsStore.set('editor.autoSaveDelay', v)
+})
+
+// ── Editor — External Editor ──────────────────────────────────────────────────
+const externalCommand = computed({
+  get: () => settingsStore.get('editor.externalCommand') as string,
+  set: (v: string) => settingsStore.set('editor.externalCommand', v)
+})
+
+const externalArgs = computed({
+  get: () => settingsStore.get('editor.externalArgs') as string,
+  set: (v: string) => settingsStore.set('editor.externalArgs', v)
 })
 
 // ── Terminal ──────────────────────────────────────────────────────────────────
