@@ -83,11 +83,11 @@
 import type { TabsItem } from '@nuxt/ui'
 import { computed, ref } from 'vue'
 import SpecToolbar from '@renderer/components/SpecToolbar.vue'
-import { useSpecStore } from '@renderer/stores/spec'
+import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 
-const specStore = useSpecStore()
+const specStore = useMarkdownStore()
 const { suggestionItems, emojiItems } = useEditorMenuItems()
 
 const closeConfirmOpen = ref(false)

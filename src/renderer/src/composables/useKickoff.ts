@@ -1,9 +1,9 @@
 import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
-import { useSpecFiles } from './useSpecFiles'
+import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
-import type { AgentConfig, ChatMessage, SpecDoc } from '@renderer/types'
+import type { AgentConfig, ChatMessage, MarkdownDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 
 type KickoffSource = 'spec' | 'chat'
@@ -35,7 +35,7 @@ function buildMultiTurnPrompt(currentPrompt: string, messages: ChatMessage[]): s
 interface KickoffOptions {
   agent: AgentConfig
   source?: KickoffSource
-  specDoc?: SpecDoc | null
+  specDoc?: MarkdownDoc | null
   /** Free-form prompt forwarded to the CLI when source is 'chat'. */
   prompt?: string
   mode?: ExecutionMode
@@ -74,7 +74,7 @@ interface CommandParts {
 function buildCommandParts(
   agent: AgentConfig,
   source: KickoffSource,
-  specDoc: SpecDoc | null,
+  specDoc: MarkdownDoc | null,
   prompt: string | undefined,
   mode: ExecutionMode,
   remoteControl?: boolean,
@@ -168,19 +168,19 @@ export function useKickoff() {
   const chatStore = useChatStore()
   const terminalStore = useTerminalStore()
   const worktreesStore = useWorktreesStore()
-  const { saveDoc } = useSpecFiles()
+  const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
 
   async function kickoff(opts: KickoffOptions): Promise<string | null>
   /** @deprecated Use the options-object overload. */
   async function kickoff(
     agent: AgentConfig,
-    specDoc: SpecDoc | null,
+    specDoc: MarkdownDoc | null,
     source?: KickoffSource
   ): Promise<string | null>
   async function kickoff(
     agentOrOpts: AgentConfig | KickoffOptions,
-    specDocArg?: SpecDoc | null,
+    specDocArg?: MarkdownDoc | null,
     sourceArg?: KickoffSource
   ): Promise<string | null> {
     const isLegacy = 'cliCommand' in agentOrOpts

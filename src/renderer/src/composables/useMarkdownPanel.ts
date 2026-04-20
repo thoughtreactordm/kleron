@@ -1,11 +1,11 @@
-import { useSpecFiles } from './useSpecFiles'
+import { useMarkdownFiles } from './useMarkdownFiles'
 import { dockviewApi } from '@renderer/stores/layout'
 
 export function useMarkdownPanel(): {
   openFile: (filePath: string) => Promise<void>
   ensureVisible: () => void
 } {
-  const { openDoc } = useSpecFiles()
+  const { openDoc } = useMarkdownFiles()
 
   function ensureVisible(): void {
     const api = dockviewApi.value

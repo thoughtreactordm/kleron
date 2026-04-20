@@ -23,7 +23,7 @@
 import { ref, computed, watch } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useCodeStore } from '../stores/code'
-import { useSpecStore } from '../stores/spec'
+import { useMarkdownStore } from '../stores/markdown'
 import { useAppStore } from '../stores/app'
 import { languageFromExt } from '../utils/languageFromExt'
 import { join } from 'path-browserify'
@@ -39,7 +39,7 @@ const emit = defineEmits<{
 
 const { commands } = useCommandRegistry()
 const codeStore = useCodeStore()
-const specStore = useSpecStore()
+const specStore = useMarkdownStore()
 const store = useAppStore()
 
 const searchTerm = ref('')
