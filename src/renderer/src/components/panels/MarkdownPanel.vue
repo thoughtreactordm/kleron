@@ -40,6 +40,14 @@
                 @update:model-value="(v: string) => specStore.updateContent(tab.id, v)"
               >
                 <SpecToolbar :editor="editor" />
+                <div
+                  v-if="tab.filepath"
+                  class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
+                  :title="tab.filepath"
+                >
+                  <UIcon name="i-lucide-file-text" class="size-3 shrink-0" />
+                  <span class="truncate">{{ tab.filepath }}</span>
+                </div>
                 <UEditorDragHandle :editor="editor" />
                 <UEditorSuggestionMenu :editor="editor" :items="suggestionItems" />
                 <UEditorEmojiMenu :editor="editor" :items="emojiItems" />
