@@ -410,9 +410,13 @@ const presetItems = computed<DropdownMenuItem[][]>(() => {
   const custom: DropdownMenuItem[] = customNames.map((name) => ({
     label: name,
     icon: layoutStore.activePreset === name ? 'i-lucide-check' : 'i-lucide-layout-grid',
-    onSelect: () => layoutStore.applyCustomPreset(name),
     children: [
       [
+        {
+          label: 'Use',
+          icon: 'i-lucide-layout-grid',
+          onSelect: () => layoutStore.applyCustomPreset(name)
+        },
         {
           label: 'Overwrite with current',
           icon: 'i-lucide-save',
