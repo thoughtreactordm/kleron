@@ -223,21 +223,6 @@ declare global {
       onBuilderPreviewEvent: (
         callback: (event: { type: string; payload: unknown }) => void
       ) => () => void
-      // Builder Mode Spike 1 — throwaway, see src/main/spike/builderSpike.ts
-      spikeBuilderMount: (url: string) => Promise<{
-        ok: boolean
-        notes: Array<{ step: string; ok: boolean; detail?: string }>
-      }>
-      spikeBuilderScreenshot: () => Promise<{
-        ok: boolean
-        savedPath?: string
-        base64Length?: number
-        notes: Array<{ step: string; ok: boolean; detail?: string }>
-      }>
-      spikeBuilderUnmount: () => Promise<{
-        ok: boolean
-        notes: Array<{ step: string; ok: boolean; detail?: string }>
-      }>
     }
   }
 }

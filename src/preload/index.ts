@@ -406,27 +406,6 @@ const api = {
     }
   },
 
-  // Builder Mode Spike 1 — throwaway. Drive from renderer DevTools console:
-  //   await window.api.spikeBuilderMount('https://example.com')
-  //   await window.api.spikeBuilderScreenshot()  // returns { ok, savedPath, notes }
-  //   await window.api.spikeBuilderUnmount()
-  spikeBuilderMount: (url: string) =>
-    ipcRenderer.invoke('spike:builderMount', url) as Promise<{
-      ok: boolean
-      notes: Array<{ step: string; ok: boolean; detail?: string }>
-    }>,
-  spikeBuilderScreenshot: () =>
-    ipcRenderer.invoke('spike:builderScreenshot') as Promise<{
-      ok: boolean
-      savedPath?: string
-      base64Length?: number
-      notes: Array<{ step: string; ok: boolean; detail?: string }>
-    }>,
-  spikeBuilderUnmount: () =>
-    ipcRenderer.invoke('spike:builderUnmount') as Promise<{
-      ok: boolean
-      notes: Array<{ step: string; ok: boolean; detail?: string }>
-    }>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

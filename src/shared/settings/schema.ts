@@ -185,14 +185,6 @@ export interface SettingsSchema {
   // Builder
   /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
   'builder.maxConcurrentPreviews': number
-  /** Persisted position of the diff modal (single global, not per-file) */
-  'builder.diffModal.position': { x: number; y: number }
-  /** Automatically revert edits when HMR reports an error or compile failure */
-  'builder.liveEdit.autoRevertOnHmrFailure': boolean
-  /** Milliseconds to wait for an HMR acknowledgement after applying an edit */
-  'builder.liveEdit.hmrWaitTimeoutMs': number
-  /** Default capability tier for new selections (user can upgrade per-selection) */
-  'builder.liveEdit.defaultCapabilityTier': string
 
   // Builder — Insights Strip
   /** Maximum events retained in the insights feed before FIFO eviction */
@@ -306,10 +298,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Builder
   'builder.maxConcurrentPreviews': 3,
-  'builder.diffModal.position': { x: -1, y: -1 },
-  'builder.liveEdit.autoRevertOnHmrFailure': false,
-  'builder.liveEdit.hmrWaitTimeoutMs': 2000,
-  'builder.liveEdit.defaultCapabilityTier': 'styles',
 
   // Builder — Insights Strip
   'builder.insights.retentionCap': 1000,
@@ -932,42 +920,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 10
   },
-  {
-    key: 'builder.diffModal.position',
-    valueType: 'record',
-    default: { x: -1, y: -1 },
-    description:
-      'Persisted screen position of the diff modal. Reset to center the modal on next open.',
-    group: 'builder'
-  },
-  {
-    key: 'builder.liveEdit.autoRevertOnHmrFailure',
-    valueType: 'boolean',
-    default: false,
-    description:
-      'Automatically revert edits when HMR reports a compile error or hot-reload failure. Off by default — leave off to read HMR errors and decide whether to fix forward or undo manually.',
-    group: 'builder'
-  },
-  {
-    key: 'builder.liveEdit.hmrWaitTimeoutMs',
-    valueType: 'number',
-    default: 2000,
-    description:
-      'Maximum milliseconds to wait for an HMR acknowledgement after writing an edit. Treated as a soft failure when exceeded; the edit stays applied unless auto-revert is enabled.',
-    group: 'builder',
-    min: 500,
-    max: 30000
-  },
-  {
-    key: 'builder.liveEdit.defaultCapabilityTier',
-    valueType: 'string',
-    default: 'styles',
-    description:
-      'Default capability tier for new element selections. Higher tiers widen the blast radius of allowed edits.',
-    group: 'builder',
-    enum: ['copy', 'styles', 'markup', 'data', 'logic']
-  },
-
   // ── Builder — Insights Strip ─────────────────────────────────────────────
   {
     key: 'builder.insights.retentionCap',
