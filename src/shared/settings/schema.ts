@@ -1011,9 +1011,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'layout.activePreset',
     valueType: 'string',
     default: 'Building',
-    description: 'Active layout preset (Planning, Building, Debugging, Review)',
-    group: 'layout',
-    enum: ['Planning', 'Building', 'Debugging', 'Review']
+    description: 'Active layout preset name (built-in or custom)',
+    group: 'layout'
   },
   {
     key: 'layout.customLayouts',
