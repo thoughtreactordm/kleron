@@ -17,6 +17,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
+import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
 
 const props = defineProps<{
   tab: CodeTab
@@ -125,6 +126,14 @@ function onEditorMount(
   editor.onDidBlurEditorText(() => {
     if (settingsStore.get('editor.autoSave') === 'onFocusChange') {
       saveTab()
+    }
+  })
+
+  editor.onDidPaste(() => {
+    if (settingsStore.get('editor.formatOnPaste')) {
+      formatEditorContent(editor).catch(() => {
+        // Formatting errors are non-fatal — paste already succeeded
+      })
     }
   })
 }
