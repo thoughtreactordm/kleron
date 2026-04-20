@@ -82,8 +82,8 @@ import type { Editor } from '@tiptap/vue-3'
 import type { DropdownMenuItem, EditorToolbarItem } from '@nuxt/ui'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import { computed, ref, watch } from 'vue'
-import { useSpecStore } from '@renderer/stores/spec'
-import { useSpecFiles } from '@renderer/composables/useSpecFiles'
+import { useMarkdownStore } from '@renderer/stores/markdown'
+import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import type { AgentConfig } from '@renderer/types'
@@ -92,8 +92,8 @@ defineProps<{
   editor: Editor | undefined
 }>()
 
-const specStore = useSpecStore()
-const { saveDoc } = useSpecFiles()
+const specStore = useMarkdownStore()
+const { saveDoc } = useMarkdownFiles()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
 const toast = useToast()

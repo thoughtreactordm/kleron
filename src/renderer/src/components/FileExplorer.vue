@@ -67,7 +67,7 @@
 import { ref, watch, computed, provide, onMounted, onBeforeUnmount } from 'vue'
 import type { ComputedRef } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
-import { useSpecStore } from '@renderer/stores/spec'
+import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
@@ -78,7 +78,7 @@ import FileTreeNode from './FileTreeNode.vue'
 import InsightsPopover from './InsightsPopover.vue'
 
 const store = useAppStore()
-const specStore = useSpecStore()
+const specStore = useMarkdownStore()
 const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
 const { readDirectory, loading, error } = useFileSystem()
