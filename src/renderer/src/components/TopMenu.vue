@@ -5,84 +5,37 @@
         <span class="font-mono text-lg font-medium">aUB</span>
         <div class="flex items-center">
           <template v-for="menu in menuBar" :key="menu.label">
-            <UDropdownMenu
-              v-if="menu.items"
-              :items="menu.items"
-              size="sm"
-              :modal="false"
-              :content="{ align: 'start' }"
-              :ui="{ content: 'w-56' }"
-            >
-              <UButton
-                :label="menu.label"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                :ui="{ label: 'font-light text-xs' }"
-              />
+            <UDropdownMenu v-if="menu.items" :items="menu.items" size="sm" :modal="false" :content="{ align: 'start' }"
+              :ui="{ content: 'w-56' }">
+              <UButton :label="menu.label" variant="ghost" color="neutral" size="sm"
+                :ui="{ label: 'font-light text-xs' }" />
             </UDropdownMenu>
-            <UButton
-              v-else
-              :label="menu.label"
-              variant="ghost"
-              color="neutral"
-              size="sm"
-              :ui="{ label: 'font-light text-xs' }"
-            />
+            <UButton v-else :label="menu.label" variant="ghost" color="neutral" size="sm"
+              :ui="{ label: 'font-light text-xs' }" />
           </template>
         </div>
       </div>
     </template>
 
     <template v-if="hasProject" #default>
-      <UDropdownMenu
-        :items="presetItems"
-        size="sm"
-        :modal="false"
-        :content="{ align: 'center' }"
-        :ui="{ content: 'w-48' }"
-      >
-        <UButton
-          :label="layoutStore.activePreset"
-          :icon="presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'"
-          variant="soft"
-          color="neutral"
-          size="sm"
-          trailing-icon="i-lucide-chevron-down"
-        />
+      <UDropdownMenu :items="presetItems" size="sm" :modal="false" :content="{ align: 'center' }"
+        :ui="{ content: 'w-48' }">
+        <UButton :label="layoutStore.activePreset"
+          :icon="presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'" variant="ghost"
+          color="neutral" size="sm" trailing-icon="i-lucide-chevron-down" />
       </UDropdownMenu>
     </template>
     <template #right>
       <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
       <section class="flex items-center gap-2 justify-end w-full pr-[138px]">
-        <UButton
-          icon="i-lucide-settings"
-          :variant="route.path === '/settings' ? 'soft' : 'ghost'"
-          size="sm"
-          title="Settings (Ctrl+,)"
-          @click="route.path === '/settings' ? router.back() : router.push('/settings')"
-        />
-        <UButton
-          icon="i-lucide-git-branch"
-          :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
-          size="sm"
-          title="Version Control"
-          @click="toggleDockviewPanel('git')"
-        />
-        <UButton
-          icon="i-lucide-terminal"
-          variant="ghost"
-          size="sm"
-          title="Toggle terminal (Ctrl+`)"
-          @click="toggleDockviewPanel('terminal')"
-        >
+        <UButton icon="i-lucide-settings" :variant="route.path === '/settings' ? 'soft' : 'ghost'" size="sm"
+          title="Settings (Ctrl+,)" @click="route.path === '/settings' ? router.back() : router.push('/settings')" />
+        <UButton icon="i-lucide-git-branch" :variant="isPanelOpen('git') ? 'soft' : 'ghost'" size="sm"
+          title="Version Control" @click="toggleDockviewPanel('git')" />
+        <UButton icon="i-lucide-terminal" variant="ghost" size="sm" title="Toggle terminal (Ctrl+`)"
+          @click="toggleDockviewPanel('terminal')">
           <template v-if="terminalStore.runningAgentCount > 0" #trailing>
-            <UBadge
-              :label="String(terminalStore.runningAgentCount)"
-              color="primary"
-              variant="solid"
-              size="sm"
-            />
+            <UBadge :label="String(terminalStore.runningAgentCount)" color="primary" variant="solid" size="sm" />
           </template>
         </UButton>
       </section>
@@ -90,34 +43,19 @@
 
     <template v-if="hasProject" #body>
       <div class="flex flex-col gap-1 p-2">
-        <UButton
-          v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]"
-          :key="name"
-          :label="name"
-          :icon="presetIcons[name]"
-          :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
-          color="neutral"
-          size="sm"
-          block
-          @click="layoutStore.applyPreset(name)"
-        />
+        <UButton v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]" :key="name"
+          :label="name" :icon="presetIcons[name]" :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
+          color="neutral" size="sm" block @click="layoutStore.applyPreset(name)" />
       </div>
     </template>
   </UHeader>
 
-  <UModal
-    v-model:open="showOpenSource"
-    title="Open Source"
-    description="allUrBase is built on these open source packages."
-    :ui="{ footer: 'justify-center' }"
-  >
+  <UModal v-model:open="showOpenSource" title="Open Source"
+    description="allUrBase is built on these open source packages." :ui="{ footer: 'justify-center' }">
     <template #body>
       <ul class="divide-y divide-default">
-        <li
-          v-for="pkg in openSourcePackages"
-          :key="pkg.name"
-          class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
-        >
+        <li v-for="pkg in openSourcePackages" :key="pkg.name"
+          class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
           <div>
             <p class="text-sm font-medium">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
@@ -134,13 +72,8 @@
   <UModal v-model:open="showSavePresetModal" title="Save Layout Preset" :ui="{ footer: 'justify-end' }">
     <template #body>
       <UFormField label="Preset name">
-        <UInput
-          v-model="savePresetName"
-          placeholder="e.g. My Layout"
-          autofocus
-          class="w-full"
-          @keydown.enter="confirmSavePreset"
-        />
+        <UInput v-model="savePresetName" placeholder="e.g. My Layout" autofocus class="w-full"
+          @keydown.enter="confirmSavePreset" />
       </UFormField>
     </template>
     <template #footer>
@@ -165,7 +98,7 @@
 </template>
 
 <script setup lang="ts">
-import type { DropdownMenuItem } from '@nuxt/ui'
+  import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
