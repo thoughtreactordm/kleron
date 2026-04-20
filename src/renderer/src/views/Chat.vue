@@ -131,22 +131,59 @@
         </template>
         <template #footer>
           <div class="flex w-full items-center justify-between">
-            <UDropdownMenu
-              :items="agentMenuItems"
-              :modal="false"
-              :content="{ align: 'start' }"
-              :ui="{ content: 'min-w-44' }"
-            >
-              <UButton
-                :icon="selectedAgentIcon"
-                :label="selectedAgentLabel"
-                trailing-icon="i-lucide-chevron-down"
-                variant="ghost"
-                color="neutral"
-                size="sm"
-                :disabled="chatStore.isStreaming"
-              />
-            </UDropdownMenu>
+            <div class="flex items-center gap-1">
+              <UDropdownMenu
+                :items="agentMenuItems"
+                :modal="false"
+                :content="{ align: 'start' }"
+                :ui="{ content: 'min-w-44' }"
+              >
+                <UButton
+                  :icon="selectedAgentIcon"
+                  :label="selectedAgentLabel"
+                  trailing-icon="i-lucide-chevron-down"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  :disabled="chatStore.isStreaming"
+                />
+              </UDropdownMenu>
+              <UDropdownMenu
+                v-if="showEffortPicker"
+                :items="effortMenuItems"
+                :modal="false"
+                :content="{ align: 'start' }"
+              >
+                <UButton
+                  icon="i-lucide-gauge"
+                  :label="effortLabel"
+                  trailing-icon="i-lucide-chevron-down"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  :disabled="chatStore.isStreaming"
+                />
+              </UDropdownMenu>
+              <div
+                v-if="showOllamaContextSlider"
+                class="flex items-center gap-2 ml-2"
+              >
+                <UIcon
+                  name="i-lucide-memory-stick"
+                  class="size-3.5 text-muted shrink-0"
+                />
+                <USlider
+                  v-model="ollamaCtxValue"
+                  :min="0"
+                  :max="ollamaCtxSteps.length - 1"
+                  :step="1"
+                  size="xs"
+                  class="w-24"
+                  :disabled="chatStore.isStreaming"
+                />
+                <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
+              </div>
+            </div>
             <UButton
               v-if="chatStore.messages.length > 0"
               variant="ghost"
@@ -172,7 +209,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
-import type { AgentConfig, ChatMessagePart } from '../types'
+import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
@@ -189,7 +226,8 @@ const selectedIndex = ref(0)
 const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
-  ollama: 'Ollama'
+  ollama: 'Ollama',
+  openai: 'OpenAI'
 }
 
 const agentMenuItems = computed(() => {
@@ -224,6 +262,61 @@ const agentMenuItems = computed(() => {
   }
 
   return brandItems
+})
+
+// ── Effort picker ────────────────────────────────────────────────────────
+
+const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
+  { value: null, label: 'Default' },
+  { value: 'max', label: 'Max' },
+  { value: 'xhigh', label: 'XHigh' },
+  { value: 'high', label: 'High' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'low', label: 'Low' }
+]
+
+const showEffortPicker = computed(
+  () => chatStore.selectedAgent?.supportsEffort && !chatStore.selectedOllamaId
+)
+
+const effortLabel = computed(
+  () => EFFORT_OPTIONS.find((o) => o.value === chatStore.selectedEffort)?.label ?? 'Default'
+)
+
+const effortMenuItems = computed<DropdownMenuItem[][]>(() => [
+  EFFORT_OPTIONS.map((opt) => ({
+    label: opt.label,
+    icon:
+      chatStore.selectedEffort === opt.value
+        ? 'i-lucide-check'
+        : 'i-lucide-circle',
+    onSelect: () => {
+      chatStore.selectedEffort = opt.value
+    }
+  }))
+])
+
+// ── Ollama context size slider ───────────────────────────────────────────
+
+const ollamaCtxSteps = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
+
+const showOllamaContextSlider = computed(() => !!chatStore.selectedOllamaId)
+
+const ollamaCtxValue = computed({
+  get: () => {
+    const ctx = chatStore.ollamaContextSize
+    if (ctx === null) return 2
+    const idx = ollamaCtxSteps.indexOf(ctx)
+    return idx >= 0 ? idx : 2
+  },
+  set: (idx: number) => {
+    chatStore.ollamaContextSize = ollamaCtxSteps[idx] ?? null
+  }
+})
+
+const ollamaCtxLabel = computed(() => {
+  const val = ollamaCtxSteps[ollamaCtxValue.value] ?? 8192
+  return val >= 1024 ? `${val / 1024}k` : String(val)
 })
 
 const selectedAgentIcon = computed(() => {
@@ -392,7 +485,7 @@ async function onSubmit(): Promise<void> {
 
   const agent = chatStore.selectedAgent
   if (agent) {
-    await kickoff({ agent, source: 'chat', prompt: text })
+    await kickoff({ agent, source: 'chat', prompt: text, effort: chatStore.selectedEffort })
   }
 }
 </script>

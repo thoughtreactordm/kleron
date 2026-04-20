@@ -554,15 +554,22 @@ class AgentParser {
 // StreamParserService — singleton managing per-agent parsers
 // ---------------------------------------------------------------------------
 
+import { CodexParser } from './CodexParserService'
+
+interface StreamParserAdapter {
+  feed(data: string): void
+  finalize(): void
+}
+
 export class StreamParserService {
-  private parsers = new Map<string, AgentParser>()
+  private parsers = new Map<string, StreamParserAdapter>()
   private window: BrowserWindow | null = null
 
   setWindow(win: BrowserWindow): void {
     this.window = win
   }
 
-  attach(tabId: string, agentLabel: string): void {
+  attach(tabId: string, agentLabel: string, agentBrand?: string): void {
     const emitFn = (event: StreamEvent): void => {
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('parser:event', event)
@@ -573,11 +580,18 @@ export class StreamParserService {
         this.window.webContents.send('parser:cost', cost)
       }
     }
+
     const emitHandoffFn = (handoff: HandoffData): void => {
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('parser:handoff', handoff)
       }
     }
+
+    if (agentBrand === 'openai') {
+      this.parsers.set(tabId, new CodexParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
+      return
+    }
+
     this.parsers.set(tabId, new AgentParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
   }
 

@@ -98,7 +98,12 @@
       "Bash(git *)",
       "Bash(awk '/^C:\\\\\\\\/{file=$0} / error /{print file\": \"$0}')",
       "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d.get\\('scripts',{}\\), indent=2\\)\\)\")",
-      "Bash(git diff *)"
+      "Bash(git diff *)",
+      "Bash(npm info *)",
+      "Bash(pip show *)",
+      "Bash(gh api *)",
+      "Bash(gh search *)",
+      "mcp__nuxt-ui-remote__search-components"
     ]
   },
   "enableAllProjectMcpServers": true,

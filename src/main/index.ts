@@ -374,9 +374,11 @@ app.whenReady().then(() => {
         id: string
         shell?: string
         command?: string
+        stdinData?: string
         cwd?: string
         env?: Record<string, string>
         agentId?: string
+        agentBrand?: string
         headless?: boolean
       }
     ) => {
@@ -400,9 +402,22 @@ app.whenReady().then(() => {
         console.log(
           `[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`
         )
-        streamParserService.attach(opts.id, opts.agentId)
+        streamParserService.attach(opts.id, opts.agentId, opts.agentBrand)
 
-        const proc = cpSpawn(shell, spawnArgs, { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+        const hasStdin = !!opts.stdinData
+        const proc = cpSpawn(shell, spawnArgs, {
+          cwd,
+          env,
+          stdio: [hasStdin ? 'pipe' : 'ignore', 'pipe', 'pipe']
+        })
+
+        // Pipe prompt data to stdin — avoids shell escaping issues with
+        // multi-turn conversation history containing markdown and code
+        if (hasStdin && proc.stdin) {
+          proc.stdin.write(opts.stdinData!, 'utf-8', () => {
+            proc.stdin!.end()
+          })
+        }
 
         // Store a minimal interface compatible with ptyRegistry for kill/input
         const pseudoPty = {
@@ -459,7 +474,7 @@ app.whenReady().then(() => {
         console.log(
           `[terminal:spawn] PTY mode — attaching StreamParser for agentId="${opts.agentId}" tabId="${opts.id}"`
         )
-        streamParserService.attach(opts.id, opts.agentId)
+        streamParserService.attach(opts.id, opts.agentId, opts.agentBrand)
       }
 
       term.onData((data) => {

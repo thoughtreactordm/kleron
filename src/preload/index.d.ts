@@ -37,9 +37,11 @@ declare global {
         id: string
         shell?: string
         command?: string
+        stdinData?: string
         cwd?: string
         env?: Record<string, string>
         agentId?: string
+        agentBrand?: string
         headless?: boolean
       }) => Promise<string>
       terminalInput: (payload: { id: string; data: string }) => void
@@ -172,7 +174,8 @@ declare global {
       ollamaChatStream: (
         sessionId: string,
         messages: Array<{ role: string; content: string }>,
-        model: string
+        model: string,
+        numCtx?: number
       ) => Promise<
         | { ok: true; aborted?: boolean }
         | { ok: false; error: { type: string; message: string; model?: string } }

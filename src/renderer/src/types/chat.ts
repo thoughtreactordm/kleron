@@ -4,7 +4,7 @@ export type ChatMessageRole = 'user' | 'agent' | 'system'
 export type ChatMessagePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
-  | { type: 'tool-use'; toolName: string; callId?: string; summary: string }
+  | { type: 'tool-use'; toolName: string; callId?: string; summary: string; filePath?: string }
   | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
   | {
       type: 'multiple-choice'

@@ -69,7 +69,8 @@ export class OllamaService {
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
     model: string,
-    onToken: (token: string) => void
+    onToken: (token: string) => void,
+    options?: { numCtx?: number }
   ): Promise<void> {
     const controller = new AbortController()
     this.activeStreams.set(sessionId, controller)
@@ -77,7 +78,12 @@ export class OllamaService {
     try {
       await this.callWithAutoStart(async () => {
         const url = `${this.getBaseUrl()}/api/chat`
-        const body = { model, messages, stream: true }
+        const body = {
+          model,
+          messages,
+          stream: true,
+          ...(options?.numCtx ? { options: { num_ctx: options.numCtx } } : {})
+        }
         const res = await fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },

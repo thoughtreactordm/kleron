@@ -2,6 +2,9 @@ import { computed } from 'vue'
 
 import type { AgentConfig } from '@renderer/types'
 
+/** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
+const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
+
 /** Claude Code headless flags — includes --dangerously-skip-permissions for non-interactive writes */
 const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
@@ -21,47 +24,68 @@ const CURSOR_AGENT_BASE = {
     'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
 }
 
+const CLAUDE_BASE = {
+  icon: 'simple-icons:claude',
+  brand: 'claude' as const,
+  cliCommand: 'claude',
+  promptMode: 'inline-prompt' as const,
+  shell: 'powershell' as const,
+  headlessFlags: CLAUDE_HEADLESS,
+  supportsRemoteControl: true,
+  supportsResume: true,
+  supportsEffort: true
+}
+
 const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
-    id: 'claude-opus',
-    label: 'Opus',
-    icon: 'simple-icons:claude',
-    brand: 'claude',
-    cliCommand: 'claude',
-    model: 'opus',
-    promptMode: 'inline-prompt',
-    shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS,
-    supportsRemoteControl: true,
-    supportsResume: true
+    ...CLAUDE_BASE,
+    id: 'claude-opus-4.7',
+    label: 'Opus 4.7',
+    model: 'claude-opus-4-7'
   },
   {
+    ...CLAUDE_BASE,
+    id: 'claude-opus-4.6-1m',
+    label: 'Opus 4.6 (1M)',
+    model: 'claude-opus-4-6[1m]'
+  },
+  {
+    ...CLAUDE_BASE,
+    id: 'claude-opus-4.6',
+    label: 'Opus 4.6',
+    model: 'claude-opus-4-6'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-sonnet',
     label: 'Sonnet',
-    icon: 'simple-icons:claude',
-    brand: 'claude',
-    cliCommand: 'claude',
-    model: 'sonnet',
-    promptMode: 'inline-prompt',
-    shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS,
-    supportsRemoteControl: true,
-    supportsResume: true
+    model: 'sonnet'
   },
   {
+    ...CLAUDE_BASE,
     id: 'claude-haiku',
     label: 'Haiku',
-    icon: 'simple-icons:claude',
-    brand: 'claude',
-    cliCommand: 'claude',
-    model: 'haiku',
-    promptMode: 'inline-prompt',
-    shell: 'powershell',
-    headlessFlags: CLAUDE_HEADLESS,
-    supportsRemoteControl: true,
-    supportsResume: true
+    model: 'haiku'
   },
+  // -- Codex (via `codex` CLI) --
+  ...([
+    { id: 'codex-gpt-5.4-pro', label: 'GPT 5.4 Pro', model: 'gpt-5.4-pro' },
+    { id: 'codex-gpt-5.4', label: 'GPT 5.4', model: 'gpt-5.4' },
+    { id: 'codex-gpt-5.4-mini', label: 'GPT 5.4 Mini', model: 'gpt-5.4-mini' },
+    { id: 'codex-gpt-5.3-codex', label: 'GPT 5.3 Codex', model: 'gpt-5.3-codex' },
+    { id: 'codex-gpt-5.2', label: 'GPT 5.2', model: 'gpt-5.2' }
+  ] as const).map((m) => ({
+    ...m,
+    icon: 'simple-icons:openai',
+    brand: 'openai' as const,
+    cliCommand: CODEX_CMD,
+    promptMode: 'inline-prompt' as const,
+    shell: 'powershell' as const,
+    headlessFlags: 'exec --json --full-auto',
+    supportsRemoteControl: false,
+    supportsResume: true
+  })),
   // -- Cursor (via `agent` CLI) — Composer models --
   {
     ...CURSOR_AGENT_BASE,
@@ -78,7 +102,13 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — Claude models --
   {
     ...CURSOR_AGENT_BASE,
-    id: 'cursor-opus',
+    id: 'cursor-opus-4.7',
+    label: 'Opus 4.7',
+    model: 'claude-opus-4-7'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus-4.6',
     label: 'Opus 4.6',
     model: 'claude-opus-4-6'
   },

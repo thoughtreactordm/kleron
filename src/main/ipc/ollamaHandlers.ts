@@ -49,19 +49,27 @@ export function registerOllamaHandlers(): void {
       {
         sessionId,
         messages,
-        model
+        model,
+        numCtx
       }: {
         sessionId: string
         messages: Array<{ role: string; content: string }>
         model: string
+        numCtx?: number
       }
     ) => {
       try {
-        await ollamaService.chatStream(sessionId, messages, model, (token) => {
-          if (!event.sender.isDestroyed()) {
-            event.sender.send('ollama:chatToken', { sessionId, token })
-          }
-        })
+        await ollamaService.chatStream(
+          sessionId,
+          messages,
+          model,
+          (token) => {
+            if (!event.sender.isDestroyed()) {
+              event.sender.send('ollama:chatToken', { sessionId, token })
+            }
+          },
+          numCtx ? { numCtx } : undefined
+        )
         if (!event.sender.isDestroyed()) {
           event.sender.send('ollama:chatToken', { sessionId, token: '', done: true })
         }

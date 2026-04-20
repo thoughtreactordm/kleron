@@ -53,9 +53,11 @@ const api = {
     id: string
     shell?: string
     command?: string
+    stdinData?: string
     cwd?: string
     env?: Record<string, string>
     agentId?: string
+    agentBrand?: string
     headless?: boolean
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,
   terminalInput: (payload: { id: string; data: string }) =>
@@ -306,9 +308,10 @@ const api = {
   ollamaChatStream: (
     sessionId: string,
     messages: Array<{ role: string; content: string }>,
-    model: string
+    model: string,
+    numCtx?: number
   ) =>
-    ipcRenderer.invoke('ollama:chatStream', { sessionId, messages, model }) as Promise<
+    ipcRenderer.invoke('ollama:chatStream', { sessionId, messages, model, numCtx }) as Promise<
       | { ok: true; aborted?: boolean }
       | { ok: false; error: { type: string; message: string; model?: string } }
     >,

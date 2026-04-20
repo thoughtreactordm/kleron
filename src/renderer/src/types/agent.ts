@@ -1,14 +1,18 @@
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+
 export interface AgentConfig {
   id: string
   label: string
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
   /** Brand the model is delivered through — used to group agents in pickers. */
-  brand?: 'claude' | 'cursor' | 'ollama'
+  brand?: 'claude' | 'cursor' | 'ollama' | 'openai'
   /** CLI binary name, expected on PATH (e.g. 'claude', 'agent') */
   cliCommand: string
   /** Model alias passed via --model flag (e.g. 'opus', 'sonnet', 'haiku'). When set, appended to headlessFlags. */
   model?: string
+  /** When true, this agent's CLI supports `--effort low|medium|high` to control reasoning effort. */
+  supportsEffort?: boolean
   /**
    * How the spec is passed to the CLI when source is 'spec'.
    * - 'file-flag': uses `flagFormat` to pass the file path (e.g. `--file {path}`)

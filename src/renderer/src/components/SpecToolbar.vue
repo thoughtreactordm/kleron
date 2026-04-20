@@ -117,7 +117,8 @@ watch(executionMode, (mode) => {
 const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
-  ollama: 'Ollama'
+  ollama: 'Ollama',
+  openai: 'OpenAI'
 }
 
 const kickOffItems = computed<DropdownMenuItem[][]>(() => {

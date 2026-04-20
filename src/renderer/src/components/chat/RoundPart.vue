@@ -11,6 +11,11 @@
   <div
     v-else-if="part.type === 'tool-use'"
     class="flex items-center gap-2 text-sm text-muted"
+    :class="{ 'cursor-pointer hover:text-default transition-colors': !!part.filePath }"
+    :role="part.filePath ? 'button' : undefined"
+    :tabindex="part.filePath ? 0 : undefined"
+    @click="part.filePath && openFile(part.filePath)"
+    @keydown.enter="part.filePath && openFile(part.filePath)"
   >
     <UIcon
       :name="toolIcon(part.toolName)"
@@ -24,6 +29,11 @@
       variant="subtle"
       color="neutral"
       class="ml-0.5 shrink-0 font-mono"
+    />
+    <UIcon
+      v-if="part.filePath"
+      name="i-lucide-external-link"
+      class="size-3.5 shrink-0 opacity-50"
     />
   </div>
 
@@ -42,6 +52,7 @@
 
 <script setup lang="ts">
 import type { ChatMessagePart } from '../../types'
+import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -53,13 +64,19 @@ defineProps<{
   streaming: boolean
 }>()
 
+const editorPanel = useEditorPanel()
+
 function toolIcon(toolName: string): string {
-  if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName)) {
+  if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'file_change'].includes(toolName)) {
     return 'i-lucide-file-pen'
   }
-  if (toolName === 'Bash') return 'i-lucide-terminal'
+  if (toolName === 'Bash' || toolName === 'command_execution') return 'i-lucide-terminal'
   if (toolName === 'Read') return 'i-lucide-file-text'
   if (['Glob', 'Grep'].includes(toolName)) return 'i-lucide-search'
   return 'i-lucide-wrench'
+}
+
+function openFile(filePath: string): void {
+  editorPanel.openFile(filePath)
 }
 </script>

@@ -5,7 +5,7 @@ import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import type { AgentConfig, ChatMessage, ChatMessagePart } from '../types'
+import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 
 export interface SlashCommand {
   name: string
@@ -26,6 +26,7 @@ export const useChatStore = defineStore('chat', () => {
 
   const messages = ref<ChatMessage[]>([])
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
+  const selectedEffort = ref<EffortLevel | null>(null)
 
   /**
    * Monotonic counter bumped whenever message content changes in a way that
@@ -165,6 +166,7 @@ export const useChatStore = defineStore('chat', () => {
   const ollamaModels = ref<Array<{ name: string }>>([])
   const ollamaSessionId = ref<string | null>(null)
   const selectedOllamaId = ref<string | null>(null)
+  const ollamaContextSize = ref<number | null>(null)
 
   function isOllamaSelection(id: string): boolean {
     return id.startsWith(OLLAMA_PREFIX)
@@ -206,7 +208,12 @@ export const useChatStore = defineStore('chat', () => {
 
     startAgentMessage(sessionId, model, 'simple-icons:ollama')
 
-    const res = await window.api.ollamaChatStream(sessionId, history, model)
+    const res = await window.api.ollamaChatStream(
+      sessionId,
+      history,
+      model,
+      ollamaContextSize.value ?? undefined
+    )
 
     if (!res.ok) {
       completeAgentMessage(sessionId)
@@ -281,12 +288,14 @@ export const useChatStore = defineStore('chat', () => {
     messages,
     scrollGeneration,
     selectedAgent,
+    selectedEffort,
     activeTerminalId,
     isStreaming,
     chatSession,
     ollamaModels,
     ollamaSessionId,
     selectedOllamaId,
+    ollamaContextSize,
     slashCommands,
     addMessage,
     startAgentMessage,

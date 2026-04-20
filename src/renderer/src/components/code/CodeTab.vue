@@ -3,7 +3,7 @@
     style="height: 100%"
     :language="tab.language"
     :value="tab.content"
-    :theme="theme"
+    :theme="initialTheme"
     :options="monacoOptions"
     @change="onContentChange"
     @mount="onEditorMount"
@@ -30,11 +30,19 @@ const settingsStore = useSettingsStore()
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 
-// Theme is driven by Appearance settings — not part of monacoOptions to avoid
-// conflicts with useThemeSync's monaco.editor.setTheme() calls.
-const theme = computed(() =>
-  settingsStore.get('appearance.editorMatchUI') ? 'match-ui' : settingsStore.get('editor.theme')
-)
+// Capture a safe initial theme for editor creation only.  Runtime theme
+// changes are handled globally by useThemeSync (monaco.editor.setTheme).
+// Passing a reactive theme prop causes VueMonacoEditor's internal watcher to
+// race with useThemeSync — calling setTheme synchronously before the async
+// community-theme load has defined the theme, which falls back to the light
+// theme and poisons Monaco's global state.
+const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
+const initialEditorTheme = settingsStore.get('editor.theme')
+const initialTheme = settingsStore.get('appearance.editorMatchUI')
+  ? 'match-ui'
+  : BUILTIN.has(initialEditorTheme)
+    ? initialEditorTheme
+    : 'vs-dark'
 
 const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOptions>(() => ({
   automaticLayout: true,

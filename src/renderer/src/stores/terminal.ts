@@ -67,7 +67,9 @@ export const useTerminalStore = defineStore('terminal', {
       shell?: 'powershell' | 'bash'
       cwd: string
       agentId?: string
+      agentBrand?: string
       command?: string
+      stdinData?: string
       baselineSha?: string
       untrackedBaseline?: string[]
       executionMode?: 'auto' | 'confirm'
@@ -190,8 +192,10 @@ export const useTerminalStore = defineStore('terminal', {
           id,
           shell: shell === 'powershell' ? undefined : shell,
           command: opts.command,
+          stdinData: opts.stdinData,
           cwd: opts.cwd,
           agentId: opts.agentId,
+          agentBrand: opts.agentBrand,
           headless: opts.executionMode === 'auto' && !!opts.agentId
         })
         .catch((err) => {

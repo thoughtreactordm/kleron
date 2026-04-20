@@ -57,14 +57,21 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
       break
     case 'agent:tool-use':
     case 'agent:file-edit':
-    case 'agent:shell-cmd':
+    case 'agent:shell-cmd': {
+      const input = event.toolInput as Record<string, unknown> | undefined
+      const filePath =
+        event.type === 'agent:file-edit' && input
+          ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as string | undefined)
+          : undefined
       chatStore.appendPart(terminalId, {
         type: 'tool-use',
         toolName: event.toolName ?? 'unknown',
         callId: event.callId,
-        summary: event.message
+        summary: event.message,
+        ...(filePath && { filePath })
       })
       break
+    }
     case 'agent:tool-result':
       chatStore.appendPart(terminalId, {
         type: 'tool-result',

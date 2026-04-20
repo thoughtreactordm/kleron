@@ -3,7 +3,7 @@ import { useChatStore } from '../stores/chat'
 import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
-import type { AgentConfig, ChatMessage, MarkdownDoc } from '@renderer/types'
+import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 
 type KickoffSource = 'spec' | 'chat'
@@ -41,6 +41,8 @@ interface KickoffOptions {
   mode?: ExecutionMode
   /** When true, starts the session with --remote-control so it can be steered from the Claude app. Only valid in confirm mode with agents that support it. */
   remoteControl?: boolean
+  /** Reasoning effort level — only applied when agent.supportsEffort is true. */
+  effort?: EffortLevel | null
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -62,6 +64,8 @@ interface CommandParts {
   pipe?: string
   /** The agent command with flags and prompt (if any) */
   agent: string
+  /** Prompt data to write to the process's stdin (avoids shell escaping issues) */
+  stdinData?: string
 }
 
 /**
@@ -78,12 +82,19 @@ function buildCommandParts(
   prompt: string | undefined,
   mode: ExecutionMode,
   remoteControl?: boolean,
-  resumeSessionId?: string
+  resumeSessionId?: string,
+  effort?: EffortLevel | null
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
-  const modelFlag = agent.model ? ` --model ${agent.model}` : ''
-  const resumeFlagInner = resumeSessionId ? ` --resume ${resumeSessionId}` : ''
-  const flags = mode === 'auto' ? `${baseFlags}${modelFlag}${resumeFlagInner} ` : ''
+  const modelFlag = agent.model ? ` --model '${agent.model}'` : ''
+  const effortFlag = effort && agent.supportsEffort ? ` --effort ${effort}` : ''
+  // Codex uses positional `resume <id>` after exec; Claude uses `--resume <id>` flag
+  const resumePart = resumeSessionId
+    ? agent.brand === 'openai'
+      ? ` resume ${resumeSessionId}`
+      : ` --resume ${resumeSessionId}`
+    : ''
+  const flags = mode === 'auto' ? `${baseFlags}${modelFlag}${effortFlag}${resumePart} ` : ''
 
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
@@ -91,8 +102,9 @@ function buildCommandParts(
       ? `AllUrBase · ${agent.label} · ${specDoc.title}`
       : `AllUrBase · ${agent.label}`
     const rcFlag = `--remote-control ${escapeForShell(sessionName, agent.shell)}`
-    const rcModelFlag = agent.model ? `--model ${agent.model}` : ''
-    const rcParts = [agent.cliCommand, rcFlag, rcModelFlag].filter(Boolean).join(' ')
+    const rcModelFlag = agent.model ? `--model '${agent.model}'` : ''
+    const rcEffortFlag = effort && agent.supportsEffort ? `--effort ${effort}` : ''
+    const rcParts = [agent.cliCommand, rcFlag, rcModelFlag, rcEffortFlag].filter(Boolean).join(' ')
 
     if (source === 'spec' && specDoc?.filepath) {
       const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
@@ -155,6 +167,20 @@ function buildCommandParts(
   }
 
   if (source === 'chat' && prompt) {
+    if (mode === 'auto') {
+      // Codex always uses stdin (with `-` marker) to avoid shell escaping issues.
+      // Other agents use stdin for non-resume turns (multi-turn history can contain
+      // markdown and code that breaks PowerShell); resume turns use inline prompt
+      // since the bare new message is short and safe.
+      const useStdin = agent.brand === 'openai' || !resumeSessionId
+      if (useStdin) {
+        // Codex requires `-` as prompt arg to indicate stdin reading
+        const stdinMarker = agent.brand === 'openai' ? ' -' : ''
+        return { agent: `${agent.cliCommand} ${flags.trim()}${stdinMarker}`, stdinData: prompt }
+      }
+      const escaped = escapeForShell(prompt, agent.shell)
+      return { agent: `${agent.cliCommand} ${flags}${escaped}` }
+    }
     const escaped = escapeForShell(prompt, agent.shell)
     return { agent: `${agent.cliCommand} ${flags}${escaped}` }
   }
@@ -188,7 +214,15 @@ export function useKickoff() {
       ? { agent: agentOrOpts as unknown as AgentConfig, specDoc: specDocArg, source: sourceArg }
       : (agentOrOpts as KickoffOptions)
 
-    const { agent, specDoc = null, source = 'spec', prompt, mode = 'auto', remoteControl } = opts
+    const {
+      agent,
+      specDoc = null,
+      source = 'spec',
+      prompt,
+      mode = 'auto',
+      remoteControl,
+      effort
+    } = opts
 
     const project = appStore.currentProject
     if (!project) {
@@ -272,7 +306,8 @@ export function useKickoff() {
       effectivePrompt,
       mode,
       remoteControl,
-      canResumeChat ? session.claudeSessionId : undefined
+      canResumeChat ? session.claudeSessionId : undefined,
+      effort
     )
 
     // Assemble the final shell command. For auto mode with piped input:
@@ -348,7 +383,9 @@ export function useKickoff() {
       cwd: worktreeCwd,
       shell: agent.shell,
       agentId: agent.label,
+      agentBrand: agent.brand,
       command,
+      stdinData: parts?.stdinData,
       baselineSha: baselineSha ?? undefined,
       untrackedBaseline,
       executionMode: mode,

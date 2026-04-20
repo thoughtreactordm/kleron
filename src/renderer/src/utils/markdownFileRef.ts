@@ -116,4 +116,62 @@ export function fileRefPlugin(md: MarkdownIt): void {
     }
     return self.renderToken(tokens, idx, options)
   }
+
+  // ── Markdown links pointing to local file paths ───────────────────────────
+  // GPT/Codex models output file references as [filename](filepath) markdown
+  // links. Convert these to .chat-file-ref elements so they get the same
+  // interactive badge treatment as bare file paths and backtick-wrapped paths.
+  //
+  // For links we use a broad check: no URL protocol + recognized file extension.
+  // FILE_REF_RE is too strict here (requires separators, rejects fragments, etc.)
+  // — the user already expressed "this is a link to X" so we just need to
+  // distinguish local files from URLs/anchors.
+  const LINK_FILE_EXT_RE =
+    /\.(?:ts|tsx|js|jsx|mjs|cjs|vue|json|css|html|htm|md|py|sh|bash|zsh|yaml|yml|toml|rs|go|java|kt|swift|cpp|c|h|rb|php)(?:[:#].*)?$/
+  const PROTOCOL_RE = /^[a-z][a-z0-9+.-]*:/i
+
+  const originalLinkOpen = md.renderer.rules['link_open']
+  const originalLinkClose = md.renderer.rules['link_close']
+
+  md.renderer.rules['link_open'] = (tokens, idx, options, env, self) => {
+    const token = tokens[idx]
+    const href = token.attrGet('href') ?? ''
+
+    // Skip external URLs, anchor links, empty hrefs
+    if (!href || href.startsWith('#') || PROTOCOL_RE.test(href)) {
+      if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)
+      return self.renderToken(tokens, idx, options)
+    }
+
+    if (LINK_FILE_EXT_RE.test(href)) {
+      // Strip fragment/line suffixes to get the clean file path
+      const cleaned = href.replace(/[:#].*$/, '')
+      // Extract line number from :N or #LN suffix
+      const lineMatch = href.match(/:(\d+)$|#L?(\d+)$/i)
+      const lineNum = lineMatch ? (lineMatch[1] ?? lineMatch[2]) : undefined
+      const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
+      const title = `Open ${md.utils.escapeHtml(cleaned)}${lineNum ? `:${lineNum}` : ''}`
+      ;(env._fileRefLink ??= new Set()).add(idx)
+      return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(cleaned)}"${lineAttr} tabindex="0" role="button" title="${title}">`
+    }
+
+    if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)
+    return self.renderToken(tokens, idx, options)
+  }
+
+  md.renderer.rules['link_close'] = (tokens, idx, options, env, self) => {
+    // Walk backwards to find the matching link_open
+    let openIdx = idx - 1
+    let depth = 1
+    while (openIdx >= 0 && depth > 0) {
+      if (tokens[openIdx].type === 'link_close') depth++
+      if (tokens[openIdx].type === 'link_open') depth--
+      if (depth > 0) openIdx--
+    }
+    if ((env._fileRefLink as Set<number> | undefined)?.has(openIdx)) {
+      return '</span>'
+    }
+    if (originalLinkClose) return originalLinkClose(tokens, idx, options, env, self)
+    return self.renderToken(tokens, idx, options)
+  }
 }

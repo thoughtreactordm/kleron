@@ -41,7 +41,7 @@
 
 <script setup lang="ts">
 import * as monaco from 'monaco-editor'
-import { ref, watch, onMounted, onUnmounted, computed } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import type { DiffTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -55,9 +55,14 @@ const containerRef = ref<HTMLElement | null>(null)
 let diffEditor: monaco.editor.IStandaloneDiffEditor | null = null
 const isSideBySide = ref(false)
 
-const theme = computed(() =>
-  settingsStore.get('appearance.editorMatchUI') ? 'match-ui' : settingsStore.get('editor.theme')
-)
+// Safe initial theme for editor creation — useThemeSync handles runtime changes.
+const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
+const initialEditorTheme = settingsStore.get('editor.theme')
+const initialTheme = settingsStore.get('appearance.editorMatchUI')
+  ? 'match-ui'
+  : BUILTIN.has(initialEditorTheme)
+    ? initialEditorTheme
+    : 'vs-dark'
 
 function buildEditorOptions(): monaco.editor.IDiffEditorConstructionOptions {
   return {
@@ -87,8 +92,7 @@ onMounted(() => {
   setModels()
   codeStore.registerDiffEditor(props.tab.id, diffEditor)
 
-  // Apply initial theme
-  monaco.editor.setTheme(theme.value)
+  monaco.editor.setTheme(initialTheme)
 })
 
 onUnmounted(() => {
@@ -117,11 +121,6 @@ watch(
     model.modified.setValue(props.tab.modified)
   }
 )
-
-// React to theme changes driven by useThemeSync
-watch(theme, (newTheme) => {
-  monaco.editor.setTheme(newTheme)
-})
 
 function toggleSideBySide(): void {
   isSideBySide.value = !isSideBySide.value

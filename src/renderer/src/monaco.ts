@@ -59,10 +59,11 @@ function defineMatchUITheme(
   builtinBase: monaco.editor.BuiltinTheme,
   communityBase?: monaco.editor.IStandaloneThemeData
 ): void {
+  const baseRules = communityBase?.rules ?? []
   monaco.editor.defineTheme('match-ui', {
     base: communityBase?.base ?? builtinBase,
     inherit: true,
-    rules: communityBase?.rules ?? [],
+    rules: augmentRulesForMonarch(baseRules),
     colors: { ...(communityBase?.colors ?? {}), ...colors }
   })
   definedThemes.add('match-ui')
@@ -156,6 +157,39 @@ function buildMatchUIColors(
   }
 }
 
+// ── TextMate → Monarch rule augmentation ���───────────────────────────────
+//
+// Community themes (from monaco-themes) use TextMate scope names in their
+// token rules (e.g. "entity.name.tag").  Monaco's Monarch tokenizers for
+// HTML and CSS produce entirely different token names (e.g. "tag.html").
+// Rule matching is prefix-based in the dot hierarchy, so "entity.name.tag"
+// never matches "tag.html".  JS/TS tokens happen to use the same simple
+// names ("keyword", "string") so they match fine.
+//
+// We fix this by scanning community rules and adding Monarch-compatible
+// aliases so that HTML templates and CSS blocks pick up the right colors.
+
+const TEXTMATE_TO_MONARCH: [source: string, target: string][] = [
+  ['entity.name.tag', 'tag'],
+  ['entity.other.attribute-name', 'attribute.name'],
+  ['string', 'attribute.value'],
+  ['constant.numeric', 'attribute.value.number']
+]
+
+function augmentRulesForMonarch(
+  rules: monaco.editor.ITokenThemeRule[]
+): monaco.editor.ITokenThemeRule[] {
+  const extra: monaco.editor.ITokenThemeRule[] = []
+  for (const rule of rules) {
+    for (const [source, target] of TEXTMATE_TO_MONARCH) {
+      if (rule.token === source) {
+        extra.push({ ...rule, token: target })
+      }
+    }
+  }
+  return extra.length ? [...rules, ...extra] : rules
+}
+
 /** Load a community theme's data (lazy, cached). Returns undefined for built-in themes. */
 async function loadThemeData(
   themeId: string
@@ -180,7 +214,10 @@ export async function applyMonacoTheme(themeId: string): Promise<void> {
   if (!definedThemes.has(themeId)) {
     const data = await loadThemeData(themeId)
     if (data) {
-      monaco.editor.defineTheme(themeId, data)
+      monaco.editor.defineTheme(themeId, {
+        ...data,
+        rules: augmentRulesForMonarch(data.rules)
+      })
       definedThemes.add(themeId)
     }
   }
