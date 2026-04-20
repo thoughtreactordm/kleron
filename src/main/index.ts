@@ -99,8 +99,8 @@ function resolveShell(requested?: string): string {
  */
 function assertWithinProject(filePath: string): string {
   if (!currentProjectPath) throw new Error('No project is open')
-  const resolved = path.resolve(filePath)
   const root = path.resolve(currentProjectPath)
+  const resolved = path.isAbsolute(filePath) ? path.resolve(filePath) : path.resolve(root, filePath)
   if (!resolved.startsWith(root + path.sep) && resolved !== root) {
     throw new Error('Path is outside the project directory')
   }

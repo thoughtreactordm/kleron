@@ -165,11 +165,7 @@
     <div
       v-if="activeFileRef"
       class="file-ref-overlay"
-      :style="{
-        top: `${activeFileRef.rect.bottom + 6}px`,
-        left: `${Math.max(8, activeFileRef.rect.left)}px`,
-        maxWidth: `min(640px, calc(100vw - ${Math.max(8, activeFileRef.rect.left)}px - 16px))`
-      }"
+      :style="fileRefOverlayStyle"
     >
       <ChatFileReference
         :file-path="activeFileRef.filePath"
@@ -359,10 +355,50 @@ interface ActiveFileRef {
   line?: number
   /** Bounding rect of the clicked element, used for overlay positioning */
   rect: DOMRect
+  /** Chat panel rect at click time, used to size the overlay */
+  panelRect: DOMRect | null
 }
 
 const activeFileRef = ref<ActiveFileRef | null>(null)
 const editorPanel = useEditorPanel()
+
+const OVERLAY_GAP = 6
+const OVERLAY_MAX_HEIGHT = 420
+const OVERLAY_MARGIN = 8
+const OVERLAY_PANEL_RATIO = 0.9
+
+const fileRefOverlayStyle = computed(() => {
+  if (!activeFileRef.value) return {}
+  const { rect, panelRect } = activeFileRef.value
+  const vh = window.innerHeight
+  const vw = window.innerWidth
+
+  const panelWidth = panelRect?.width ?? vw * 0.5
+  const overlayWidth = Math.floor(panelWidth * OVERLAY_PANEL_RATIO)
+
+  const spaceBelow = vh - rect.bottom - OVERLAY_GAP - OVERLAY_MARGIN
+  const spaceAbove = rect.top - OVERLAY_GAP - OVERLAY_MARGIN
+  const fitsBelow = spaceBelow >= OVERLAY_MAX_HEIGHT
+
+  const top = fitsBelow
+    ? rect.bottom + OVERLAY_GAP
+    : Math.max(OVERLAY_MARGIN, rect.top - OVERLAY_GAP - Math.min(OVERLAY_MAX_HEIGHT, spaceAbove))
+
+  const panelLeft = panelRect?.left ?? 0
+  const panelCenter = panelLeft + panelWidth / 2
+  let left = Math.round(panelCenter - overlayWidth / 2)
+  left = Math.max(OVERLAY_MARGIN, Math.min(left, vw - overlayWidth - OVERLAY_MARGIN))
+
+  const maxW = Math.min(overlayWidth, vw - left - OVERLAY_MARGIN)
+  const maxH = fitsBelow ? spaceBelow : Math.min(OVERLAY_MAX_HEIGHT, spaceAbove)
+
+  return {
+    top: `${top}px`,
+    left: `${left}px`,
+    width: `${maxW}px`,
+    maxHeight: `${maxH}px`
+  }
+})
 
 /**
  * Handle clicks inside a `.chat-markdown` wrapper.
@@ -387,6 +423,7 @@ function onMarkdownClick(event: MouseEvent): void {
   // If clicking the currently-active ref's expand toggle area (right 20% of element)
   // or if a preview is already shown for this path — toggle
   const rect = ref.getBoundingClientRect()
+  const panelRect = ref.closest('.panel-body')?.getBoundingClientRect() ?? null
   const clickX = event.clientX - rect.left
   const isToggle = clickX > rect.width * 0.75 // right quarter → toggle preview
 
@@ -394,7 +431,7 @@ function onMarkdownClick(event: MouseEvent): void {
     if (activeFileRef.value?.filePath === filePath && activeFileRef.value?.line === line) {
       activeFileRef.value = null
     } else {
-      activeFileRef.value = { filePath, line, rect }
+      activeFileRef.value = { filePath, line, rect, panelRect }
     }
   } else {
     // Left part → open in editor
@@ -903,8 +940,8 @@ onUnmounted(() => {
 .file-ref-overlay {
   position: fixed;
   z-index: 9999;
-  width: 600px;
-  max-width: 100%;
   pointer-events: auto;
+  display: flex;
+  flex-direction: column;
 }
 </style>

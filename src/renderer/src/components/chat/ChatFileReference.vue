@@ -160,6 +160,10 @@ onMounted(() => {
     0 8px 24px rgba(0, 0, 0, 0.45),
     0 2px 6px rgba(0, 0, 0, 0.3);
   width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 100%;
 }
 
 /* ── Header ──────────────────────────────────────────────────────────────────── */
@@ -207,7 +211,8 @@ onMounted(() => {
 
 /* ── Body ────────────────────────────────────────────────────────────────────── */
 .file-ref-body {
-  max-height: 380px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
 }
 

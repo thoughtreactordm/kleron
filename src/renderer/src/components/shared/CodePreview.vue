@@ -258,26 +258,19 @@ watch(
 
 .with-line-numbers :deep(.line) {
   padding-left: 0;
-  display: grid;
-  grid-template-columns: 3rem 1fr;
 }
 
 .with-line-numbers :deep(.line::before) {
   content: attr(data-line);
   display: inline-block;
+  width: 3rem;
   text-align: right;
-  padding-right: 1.25rem;
-  color: #636d83; /* one-dark-pro gutter color */
+  padding-right: 1rem;
+  color: #636d83;
   user-select: none;
-  flex-shrink: 0;
   font-size: 0.8em;
-  line-height: 1.6;
-}
-
-/* Widen gutter for files with 4+ digit line counts */
-.with-line-numbers :deep(.line[data-line='1000']),
-.with-line-numbers :deep(.line[data-line='9999']) {
-  grid-template-columns: 3.5rem 1fr;
+  line-height: inherit;
+  vertical-align: top;
 }
 
 .code-preview__fallback {
