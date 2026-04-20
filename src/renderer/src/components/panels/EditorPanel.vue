@@ -3,7 +3,7 @@
     <div class="panel-body">
       <div class="flex flex-col h-full overflow-hidden">
         <UTabs
-          v-if="codeStore.tabs.length > 0"
+          v-if="allTabs.length > 0"
           :items="tabItems"
           :model-value="codeStore.activeTabId ?? undefined"
           :unmount-on-hide="false"
@@ -28,9 +28,17 @@
             />
           </template>
 
+          <!-- Regular editor tabs -->
           <template v-for="tab in codeStore.tabs" #[tab.id] :key="tab.id">
             <div class="absolute inset-0 w-full h-full">
               <CodeTab :tab="tab" />
+            </div>
+          </template>
+
+          <!-- Diff tabs -->
+          <template v-for="tab in codeStore.diffTabs" #[tab.id] :key="tab.id">
+            <div class="absolute inset-0 w-full h-full">
+              <DiffTabComponent :tab="tab" />
             </div>
           </template>
         </UTabs>
@@ -63,24 +71,40 @@ import type { TabsItem } from '@nuxt/ui'
 import { computed, ref } from 'vue'
 import { useCodeStore } from '@renderer/stores/code'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
+import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import DockviewProviders from './DockviewProviders.vue'
 
 const codeStore = useCodeStore()
 
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
+const tabToCloseKind = ref<'editor' | 'diff'>('editor')
 
-const tabItems = computed<TabsItem[]>(() =>
-  codeStore.tabs.map((tab) => ({
+/** Unified ordered list of all open tabs (editors first, then diffs) */
+const allTabs = computed(() => [...codeStore.tabs, ...codeStore.diffTabs])
+
+const tabItems = computed<TabsItem[]>(() => [
+  ...codeStore.tabs.map((tab) => ({
     value: tab.id,
     label: tab.title + (tab.isDirty ? ' ●' : ''),
     slot: tab.id,
     ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
+  })),
+  ...codeStore.diffTabs.map((tab) => ({
+    value: tab.id,
+    // ⟷ prefix visually distinguishes diff tabs from regular editor tabs
+    label: `⟷ ${tab.title}`,
+    slot: tab.id
   }))
-)
+])
 
 function onTabSelect(value: string | number): void {
   const id = String(value)
+  // Check if it's a diff tab first
+  if (codeStore.diffTabs.some((t) => t.id === id)) {
+    codeStore.setActiveDiff(id)
+    return
+  }
   codeStore.setActive(id)
   const tab = codeStore.getTab(id)
   if (tab?.preview) {
@@ -89,10 +113,18 @@ function onTabSelect(value: string | number): void {
 }
 
 function onCloseTab(id: string): void {
+  // Diff tabs close without a dirty-check prompt
+  const diffTab = codeStore.getDiffTab(id)
+  if (diffTab) {
+    codeStore.closeDiffTab(id)
+    return
+  }
+
   const tab = codeStore.getTab(id)
   if (!tab) return
   if (tab.isDirty) {
     tabToClose.value = id
+    tabToCloseKind.value = 'editor'
     closeConfirmOpen.value = true
     return
   }
@@ -106,7 +138,11 @@ function cancelClose(): void {
 
 function confirmClose(): void {
   if (tabToClose.value) {
-    codeStore.closeTab(tabToClose.value)
+    if (tabToCloseKind.value === 'diff') {
+      codeStore.closeDiffTab(tabToClose.value)
+    } else {
+      codeStore.closeTab(tabToClose.value)
+    }
     tabToClose.value = null
   }
   closeConfirmOpen.value = false
