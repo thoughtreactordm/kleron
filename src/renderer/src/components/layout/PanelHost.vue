@@ -3,7 +3,6 @@
 // api.addPanel({ component: '…' }) at runtime, so the linter can't see
 // that these entries are actually used by the <DockviewVue> below.
 /* eslint-disable vue/no-unused-components */
-import PanelPlaceholder from './PanelPlaceholder.vue'
 import PanelTab from './PanelTab.vue'
 import PanelActions from './PanelActions.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
@@ -12,6 +11,7 @@ import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
+import MarkdownPanel from '../panels/MarkdownPanel.vue'
 
 export default {
   components: {
@@ -20,7 +20,7 @@ export default {
     terminalPanel: TerminalPanel,
     timelinePanel: TimelinePanelWrapper,
     gitPanel: GitPanel,
-    markdownPanel: PanelPlaceholder,
+    markdownPanel: MarkdownPanel,
     editorPanel: EditorPanel,
     panelTab: PanelTab,
     panelActions: PanelActions
