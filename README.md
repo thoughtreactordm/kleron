@@ -1,21 +1,22 @@
 # allUrBase
 
-`allUrBase` is an Electron desktop app for an AI-centric, spec-driven coding workflow. The app is organized around a human + agent loop that moves from `Spec` to `Chat`, `Code`, `Review`, and `Build`, with terminals, git context, and project tooling available in the same shell.
+`allUrBase` is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
-This repository started from an Electron/Vue scaffold, but it is now a purpose-built desktop IDE-lite rather than a generic template app.
+> **Note:** This project recently pivoted from an editor-lite IDE to the panel-based command center described above. See `docs/pivot/PIVOT.md` for full context.
 
 ## What It Does
 
-- Open a local project folder and persist recent projects
-- Write and manage specs in a markdown-first workflow
-- Chat with local and CLI-backed coding agents
-- View and edit project files in Monaco-based code views
-- Review agent output and structured handoff data
-- Inspect git state and work with isolated git worktrees
-- Run integrated terminal sessions with PTY support
-- Track agent reasoning, tool use, cost, and completion in a timeline
-- Launch Builder Mode preview sessions for supported projects
-- Use local Ollama models as an in-app chat backend
+- **Panel workspace** — Dockable panels arranged around a central Chat panel; panels dock into left/right/bottom slots with tab stacking
+- **Layout presets** — Switch between named layouts (Planning, Building, Debugging, Review) and save/restore custom presets
+- **Chat-driven orchestration** — Chat with local and CLI-backed coding agents; file references open inline in EditorPanel
+- **EditorPanel** — Shiki-based code preview, Monaco editing with TypeScript IntelliSense and Prettier formatting, and a diff sub-mode
+- **External editor integration** — Open files in your preferred external editor from the file explorer or chat
+- **Terminal** — Integrated PTY-backed terminal sessions
+- **Git** — Project git state, worktree support, and related actions
+- **Timeline** — Agent reasoning, tool use, cost, and completion tracking
+- **File explorer** — Navigate project files; click to preview in EditorPanel or open externally
+- **Project persistence** — Open a local project folder and reopen recent projects
+- **Ollama** — Local model chat via the Ollama HTTP API (optional)
 
 ## Stack
 
@@ -24,7 +25,8 @@ This repository started from an Electron/Vue scaffold, but it is now a purpose-b
 - TypeScript across main, preload, renderer, and shared code
 - `@nuxt/ui` v4 as the renderer component library
 - Tailwind CSS v4
-- Monaco Editor
+- Monaco Editor (with TypeScript language service)
+- Shiki (syntax highlighting)
 - xterm + `node-pty`
 - `simple-git`
 - `electron-store`
@@ -34,12 +36,13 @@ This repository started from an Electron/Vue scaffold, but it is now a purpose-b
 
 ```text
 src/
-  main/       Electron main process, IPC handlers, PTY, git, Builder Mode
+  main/       Electron main process, IPC handlers, PTY, git
   preload/    contextBridge surface exposed to the renderer
   renderer/   Vue application, stores, views, components, composables
   shared/     cross-process types, schemas, commands, stream event contracts
 
 docs/
+  pivot/      strategic pivot documentation
   pulls/      implementation notes and workstream writeups
   specs/      planning and feature specs
   ideas/      longer-horizon product notes
@@ -49,15 +52,17 @@ scripts/      utility and spike scripts
 resources/    app assets such as icons
 ```
 
-## Main Screens
+## Panel Inventory
 
-- `Welcome`: open a project or reopen a recent one
-- `Spec`: spec authoring and tabbed markdown editing
-- `Chat`: agent chat UI, slash commands, and Ollama-backed conversations
-- `Code`: project file viewing and editing
-- `Review`: review-oriented output surfaced from agent runs
-- `Version Control`: project git state and related actions
-- `Build`: Builder Mode preview and support detection
+| Panel | Default slot | Description |
+|---|---|---|
+| ChatPanel | Center (always visible) | Primary agent chat interface |
+| FileExplorerPanel | Left | Project file tree |
+| EditorPanel | Right | Shiki preview + Monaco editing + diff mode |
+| TerminalPanel | Bottom | PTY-backed terminal |
+| TimelinePanel | Right | Agent timeline and observability |
+| GitPanel | Right | Git state and worktree actions |
+| MarkdownPanel | Right | Rendered markdown viewer |
 
 ## Getting Started
 
@@ -112,18 +117,19 @@ npm run build:linux
 - Main and renderer communicate through preload-exposed IPC only
 - Shared contracts and settings schemas live under `src/shared/`
 - The canonical settings schema is `src/shared/settings/schema.ts`
-- Builder Mode is under active development and lives primarily under `src/main/builder/`
-- The repo includes a substantial amount of product and implementation context in `docs/`
+- Every new settings key must be added to `schema.ts` AND wired into `src/renderer/src/views/Settings.vue`
+- The repo includes substantial product and implementation context in `docs/`
 
 ## Current State
 
-The app already includes the core multi-panel IDE shell, project persistence, PTY terminals, git integration, worktree support, settings infrastructure, agent stream parsing, and early Builder Mode support.
+The panel workspace, layout presets (built-in and custom), EditorPanel (Shiki preview, Monaco with TypeScript IntelliSense and Prettier, diff mode), external editor integration, PTY terminals, file explorer, git integration, worktree support, settings infrastructure, agent stream parsing, and Ollama chat are all functional.
 
-Some areas are still actively evolving, especially:
+Active development (M1 — The Pivot):
 
-- Builder Mode preview workflows
-- Multi-agent orchestration and handoff UX
-- Settings surface area and quality-of-life polish
+- Panel docking system (WS-B)
+- Chat promotion to primary interface (WS-C)
+- MarkdownPanel (WS-D)
+- Removal of pre-pivot views and Builder Mode infrastructure (WS-F)
 
 ## Useful Commands
 
@@ -139,4 +145,4 @@ npm run build:linux
 
 ## Contributing Context
 
-If you are making changes in this repo, read the local project guidance in `CLAUDE.md` first. It contains the current architectural conventions, phase status, and project-specific workflow expectations that are more detailed than this README.
+If you are making changes in this repo, read the local project guidance in `CLAUDE.md` first. It contains the current architectural conventions, milestone status, workstream dependencies, and project-specific workflow expectations that are more detailed than this README.
