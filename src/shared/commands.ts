@@ -48,6 +48,7 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:explorer': 'View',
   'view:timeline': 'View',
   'view:terminal': 'Terminal',
+  'view:markdown': 'View',
   'view:settings': 'Settings',
   'go:back': 'Navigation',
   'go:forward': 'Navigation',

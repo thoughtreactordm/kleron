@@ -297,6 +297,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:timeline': () => toggleDockviewPanel('timeline'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
+  'view:markdown': () => toggleDockviewPanel('markdown'),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:back': () => {},
   'go:forward': () => {},
@@ -332,6 +333,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   if (item.action === 'view:explorer') icon = isPanelOpen('explorer') ? 'i-lucide-check' : undefined
   if (item.action === 'view:timeline') icon = isPanelOpen('timeline') ? 'i-lucide-check' : undefined
   if (item.action === 'view:terminal') icon = isPanelOpen('terminal') ? 'i-lucide-check' : undefined
+  if (item.action === 'view:markdown') icon = isPanelOpen('markdown') ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
