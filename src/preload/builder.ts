@@ -15,7 +15,6 @@
 // =============================================================================
 
 import { ipcRenderer } from 'electron'
-import { randomUUID } from 'crypto'
 
 import {
   BUILDER_CHANNELS,
@@ -78,7 +77,7 @@ async function request<TRequest, TResponse>(
   payload: TRequest
 ): Promise<TResponse> {
   const envelope: BuilderIpcEnvelope<TRequest> = {
-    correlationId: randomUUID(),
+    correlationId: globalThis.crypto.randomUUID(),
     sessionId,
     payload
   }
