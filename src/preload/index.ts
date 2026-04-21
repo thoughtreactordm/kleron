@@ -1,11 +1,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import os from 'os'
 import { builderApi } from './builder'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
-const windowsBuild = process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
+// Fetched via sync IPC so the preload stays sandbox-compatible (no Node `os`).
+const windowsBuild: number = ipcRenderer.sendSync('platform:windowsBuild')
 
 // Custom APIs for renderer
 //

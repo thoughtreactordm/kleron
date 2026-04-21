@@ -1,6 +1,7 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage } from 'electron'
 import { menuSchema } from '@shared/menuSchema'
 import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
@@ -267,6 +268,11 @@ app.whenReady().then(() => {
 
   // IPC test
   ipcMain.on('ping', () => console.log('pong'))
+
+  ipcMain.on('platform:windowsBuild', (event) => {
+    event.returnValue =
+      process.platform === 'win32' ? Number(os.release().split('.').pop()) || 0 : 0
+  })
 
   ipcMain.handle('window:setTitle', (_event, title: string) => {
     if (mainWindow) mainWindow.setTitle(title)
