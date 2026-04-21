@@ -11,7 +11,6 @@ export type ShortcutAction =
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
-  | 'versionControl.close'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'builder.picker.toggle'
@@ -29,7 +28,6 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',
-  'versionControl.close': 'escape',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   // Builder-mode element picker. WS-C OQ-1 resolved to Ctrl+I (mnemonic:

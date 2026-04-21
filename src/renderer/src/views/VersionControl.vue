@@ -330,7 +330,6 @@ import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
-import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const store = useAppStore()
 const reviewStore = useReviewStore()
@@ -680,15 +679,5 @@ watch(
     loadUnpushedCount()
   },
   { immediate: true }
-)
-
-const { resolve } = useShortcuts()
-
-defineShortcuts(
-  computed(() => {
-    const key = resolve('versionControl.close')
-    if (!key) return {}
-    return { [key]: () => close() }
-  })
 )
 </script>
