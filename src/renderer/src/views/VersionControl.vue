@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div class="@container flex h-full min-h-0 flex-col">
     <!-- Empty state: no git repo or git error -->
     <div
       v-if="gitError"
@@ -15,13 +15,15 @@
       </div>
     </div>
 
-    <!-- Main layout: fixed-split file lists + git actions -->
+    <!-- Main layout: stacked narrow, side-by-side wide -->
     <div
       v-else
-      class="flex flex-1 min-h-0 overflow-hidden"
+      class="flex flex-1 min-h-0 overflow-hidden flex-col @md:flex-row"
     >
       <!-- Left: staged + unstaged file lists -->
-      <div class="w-72 shrink-0 border-r border-default flex flex-col min-h-0 overflow-auto">
+      <div
+        class="shrink-0 border-b @md:border-b-0 @md:border-r border-default flex flex-col min-h-0 overflow-auto max-h-48 @md:max-h-none @md:w-72"
+      >
         <!-- Staged files -->
         <div class="p-3 border-b border-default">
           <div class="flex items-center justify-between mb-2">
@@ -124,7 +126,7 @@
       </div>
 
       <!-- Right: git action panel -->
-      <div class="flex-1 overflow-auto p-5 space-y-5">
+      <div class="flex-1 overflow-auto p-3 space-y-4 @md:p-5 @md:space-y-5">
         <!-- Commit -->
         <div class="space-y-2">
           <p class="text-xs font-medium uppercase tracking-widest text-muted">Commit</p>
@@ -178,12 +180,11 @@
 
         <USeparator label="Remote" />
 
-        <!-- Push / Pull / Fetch -->
+        <!-- Pull / Fetch -->
         <div class="space-y-2">
-          <div class="flex items-center gap-2">
+          <UFieldGroup size="sm">
             <UButton
               label="Pull"
-              size="sm"
               variant="outline"
               color="neutral"
               :loading="loading.pull"
@@ -191,13 +192,12 @@
             />
             <UButton
               label="Fetch"
-              size="sm"
               variant="outline"
               color="neutral"
               :loading="loading.fetch"
               @click="fetch"
             />
-          </div>
+          </UFieldGroup>
           <p
             v-if="errors.pull"
             class="text-xs text-error"
@@ -216,8 +216,9 @@
 
         <!-- Merge -->
         <div class="space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="text-sm w-14 shrink-0">Merge:</span>
+          <span class="text-sm text-muted @md:hidden">Merge</span>
+          <div class="flex flex-col @md:flex-row @md:items-center gap-2">
+            <span class="text-sm w-14 shrink-0 hidden @md:inline">Merge:</span>
             <USelectMenu
               v-model="mergeTarget"
               :items="allBranches"
@@ -226,7 +227,7 @@
               class="flex-1"
             />
             <UButton
-              label="Go"
+              label="Merge"
               size="sm"
               variant="outline"
               color="neutral"
@@ -245,8 +246,9 @@
 
         <!-- Rebase -->
         <div class="space-y-2">
-          <div class="flex items-center gap-2">
-            <span class="text-sm w-14 shrink-0">Rebase:</span>
+          <span class="text-sm text-muted @md:hidden">Rebase</span>
+          <div class="flex flex-col @md:flex-row @md:items-center gap-2">
+            <span class="text-sm w-14 shrink-0 hidden @md:inline">Rebase:</span>
             <USelectMenu
               v-model="rebaseTarget"
               :items="allBranches"
@@ -255,7 +257,7 @@
               class="flex-1"
             />
             <UButton
-              label="Go"
+              label="Rebase"
               size="sm"
               variant="outline"
               color="neutral"
