@@ -575,7 +575,7 @@ onUnmounted(() => {
 
 /* ─── Code (inline + block) ──────────────────────────────────────────────── */
 .chat-markdown :deep(code) {
-  background: black;
+  background: var(--ui-bg-elevated);
   border-radius: var(--ui-radius);
   padding: 0.15em 0.4em;
   font-weight: 500;
@@ -585,7 +585,7 @@ onUnmounted(() => {
 }
 
 .chat-markdown :deep(pre) {
-  background: black;
+  background: var(--ui-bg-elevated);
   border-radius: var(--ui-radius);
   padding: 1.25em 1.5em;
   overflow-x: auto;
@@ -935,11 +935,11 @@ onUnmounted(() => {
 }
 </style>
 
-<!-- Non-scoped: applies to Teleport'd overlay rendered outside this component's DOM subtree -->
-<style>
+<!-- Scoped: .file-ref-overlay is rendered within this component's template -->
+<style scoped>
 .file-ref-overlay {
   position: fixed;
-  z-index: 9999;
+  z-index: 50;
   pointer-events: auto;
   display: flex;
   flex-direction: column;

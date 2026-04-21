@@ -120,7 +120,7 @@
         <div class="text-center">
           <UIcon
             name="i-lucide-terminal"
-            class="size-8 mx-auto mb-2 text-neutral-600"
+            class="size-8 mx-auto mb-2 text-muted"
           />
           <p class="text-xs">Click + to open a new terminal</p>
         </div>

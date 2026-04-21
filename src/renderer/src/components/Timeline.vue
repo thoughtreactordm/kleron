@@ -115,14 +115,14 @@
                     <!-- Show more / Show less toggle -->
                     <button
                       v-if="isExpandable(event)"
-                      class="text-[11px] text-primary hover:underline cursor-pointer mt-0.5"
+                      class="text-xs text-primary hover:underline cursor-pointer mt-0.5"
                       @click="toggleExpand(event.id)"
                     >
                       {{ expandedEvents.has(event.id) ? 'Show less' : 'Show more' }}
                     </button>
                   </div>
 
-                  <span class="text-[11px] text-muted shrink-0 mt-0.5">{{
+                  <span class="text-xs text-muted shrink-0 mt-0.5">{{
                     relativeTime(event.timestamp)
                   }}</span>
                 </div>
@@ -130,7 +130,7 @@
                 <!-- Cost display on agent:complete -->
                 <p
                   v-if="event.type === 'agent:complete' && event.costUsd != null"
-                  class="text-[11px] text-muted mt-0.5 font-mono"
+                  class="text-xs text-muted mt-0.5 font-mono"
                 >
                   {{ formatTokens(event.inputTokens) }} in /
                   {{ formatTokens(event.outputTokens) }} out &middot; ${{
@@ -145,7 +145,7 @@
                     event.terminalId &&
                     timelineStore.agentCosts[event.terminalId]
                   "
-                  class="text-[11px] text-muted mt-0.5 font-mono"
+                  class="text-xs text-muted mt-0.5 font-mono"
                 >
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].inputTokens) }} in /
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].outputTokens) }} out

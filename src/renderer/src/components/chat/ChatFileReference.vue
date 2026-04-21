@@ -157,8 +157,8 @@ onMounted(() => {
   border-radius: 8px;
   overflow: hidden;
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.45),
-    0 2px 6px rgba(0, 0, 0, 0.3);
+    0 8px 24px color-mix(in oklch, var(--ui-bg) 45%, transparent),
+    0 2px 6px color-mix(in oklch, var(--ui-bg) 30%, transparent);
   width: 100%;
   display: flex;
   flex-direction: column;

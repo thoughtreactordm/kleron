@@ -219,10 +219,10 @@ const gitColorClass = computed<string>(() => {
       ? gitStore.getFileStatus(props.node.path, projectRoot)
       : gitStore.getDirStatus(props.node.path, projectRoot)
   if (!status) return ''
-  if (status === 'new' || status === 'staged') return 'text-blue-400'
-  if (status === 'modified') return 'text-yellow-400'
-  if (status === 'staged_modified') return 'text-green-400'
-  if (status === 'untracked') return 'text-green-400'
+  if (status === 'new' || status === 'staged') return 'text-info'
+  if (status === 'modified') return 'text-warning'
+  if (status === 'staged_modified') return 'text-success'
+  if (status === 'untracked') return 'text-success'
   if (status === 'ignored') return 'opacity-45'
   return ''
 })

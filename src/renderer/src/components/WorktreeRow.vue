@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex items-center gap-2 py-2 px-2 rounded cursor-pointer hover:bg-elevated/50 transition-colors"
+    class="flex items-center gap-2 py-1 px-2 rounded cursor-pointer hover:bg-elevated/50 transition-colors"
     :class="{ 'border-l-2 border-primary bg-elevated/30': isActive }"
     @click="$emit('click')"
   >

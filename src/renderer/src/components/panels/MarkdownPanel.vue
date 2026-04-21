@@ -76,7 +76,7 @@
           <div class="text-center text-muted">
             <UIcon
               name="i-lucide-file-text"
-              class="mx-auto mb-3 size-10 text-neutral-600"
+              class="mx-auto mb-3 size-10 text-muted"
             />
             <p class="text-sm">Open a markdown file from the file explorer</p>
           </div>

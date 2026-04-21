@@ -1,7 +1,7 @@
 <template>
   <!-- Diff nav toolbar rendered above the diff editor -->
   <div class="flex flex-col h-full overflow-hidden">
-    <div class="flex items-center gap-1 px-2 py-1 border-b border-neutral-800 shrink-0">
+    <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0">
       <UButton
         :icon="isSideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
         size="xs"
@@ -10,7 +10,7 @@
         :tooltip="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
         @click="toggleSideBySide"
       />
-      <div class="h-4 w-px bg-neutral-700 mx-1" />
+      <div class="h-4 w-px bg-[var(--ui-border)] mx-1" />
       <UButton
         icon="i-lucide-chevron-up"
         size="xs"

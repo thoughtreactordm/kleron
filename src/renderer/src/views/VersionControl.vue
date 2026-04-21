@@ -8,7 +8,7 @@
       <div class="text-center text-muted">
         <UIcon
           name="i-lucide-git-branch-plus"
-          class="mx-auto mb-3 size-10 text-neutral-600"
+          class="mx-auto mb-3 size-10 text-muted"
         />
         <p class="text-sm">Not a git repository</p>
         <p class="text-xs mt-1">Initialize git in your project folder to use version control</p>

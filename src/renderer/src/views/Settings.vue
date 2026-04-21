@@ -823,7 +823,7 @@
                 />
                 <p
                   v-if="ollamaModelsError"
-                  class="text-xs text-red-400 mt-1"
+                  class="text-xs text-error mt-1"
                 >
                   Could not reach Ollama — check the base URL above.
                 </p>

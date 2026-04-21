@@ -211,7 +211,7 @@ watch(
 .code-preview {
   position: relative;
   overflow: auto;
-  background: #282c34; /* one-dark-pro base */
+  background: var(--ui-bg-elevated);
   border-radius: 6px;
   font-family: 'Space Mono', 'Fira Code', 'Cascadia Code', monospace;
   font-size: 0.875rem;
@@ -251,7 +251,7 @@ watch(
 
 /* Hover highlight for readability */
 .code-preview :deep(.line:hover) {
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--ui-bg-accented);
 }
 
 /* ── Line numbers (CSS counter via data-line attr) ──────────────────────────── */
@@ -266,7 +266,7 @@ watch(
   width: 3rem;
   text-align: right;
   padding-right: 1rem;
-  color: #636d83;
+  color: var(--color-neutral-500);
   user-select: none;
   font-size: 0.8em;
   line-height: inherit;
@@ -277,7 +277,7 @@ watch(
   margin: 0;
   padding: 1rem;
   background: transparent;
-  color: #abb2bf;
+  color: var(--color-neutral-300);
   overflow-x: auto;
 }
 </style>
