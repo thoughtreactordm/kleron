@@ -4,6 +4,8 @@ directories:
   buildResources: build
   output: dist/${version}
 files:
+  # Preserve versioned release folders without packing prior artifacts into future builds.
+  - '!dist/**'
   - '!**/.vscode/*'
   - '!src/*'
   - '!electron.vite.config.{js,ts,mjs,cjs}'
