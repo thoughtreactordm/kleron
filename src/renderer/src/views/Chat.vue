@@ -54,26 +54,26 @@
         leave-to-class="opacity-0 translate-y-1"
       >
         <div
-          v-if="showSlashMenu"
+          v-if="slashMenu.isOpen.value"
           class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
         >
           <div class="py-1">
             <button
-              v-for="(cmd, idx) in filteredCommands"
+              v-for="(cmd, idx) in slashMenu.filtered.value"
               :key="cmd.name"
               :ref="
                 (el) => {
-                  if (idx === selectedIndex) scrollItemIntoView(el as HTMLElement)
+                  if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
                 }
               "
               class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
               :class="
-                idx === selectedIndex
+                idx === slashMenu.selectedIndex.value
                   ? 'bg-elevated text-highlighted'
                   : 'text-default hover:bg-elevated/50'
               "
-              @mousedown.prevent="selectCommand(cmd)"
-              @mouseenter="selectedIndex = idx"
+              @mousedown.prevent="slashMenu.select(idx)"
+              @mouseenter="slashMenu.selectedIndex.value = idx"
             >
               <UIcon
                 :name="commandIcon(cmd)"
@@ -92,10 +92,62 @@
               </div>
             </button>
             <div
-              v-if="filteredCommands.length === 0"
+              v-if="slashMenu.filtered.value.length === 0"
               class="px-3 py-4 text-center text-sm text-muted"
             >
               No matching commands
+            </div>
+          </div>
+        </div>
+      </Transition>
+
+      <!-- @ File mention typeahead -->
+      <Transition
+        enter-active-class="transition duration-100 ease-out"
+        enter-from-class="opacity-0 translate-y-1"
+        enter-to-class="opacity-100 translate-y-0"
+        leave-active-class="transition duration-75 ease-in"
+        leave-from-class="opacity-100 translate-y-0"
+        leave-to-class="opacity-0 translate-y-1"
+      >
+        <div
+          v-if="fileMenu.isOpen.value"
+          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+        >
+          <div class="py-1">
+            <button
+              v-for="(filePath, idx) in fileMenu.filtered.value"
+              :key="filePath"
+              :ref="
+                (el) => {
+                  if (idx === fileMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
+                }
+              "
+              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+              :class="
+                idx === fileMenu.selectedIndex.value
+                  ? 'bg-elevated text-highlighted'
+                  : 'text-default hover:bg-elevated/50'
+              "
+              @mousedown.prevent="fileMenu.select(idx)"
+              @mouseenter="fileMenu.selectedIndex.value = idx"
+            >
+              <UIcon
+                name="i-lucide-file"
+                class="size-4 shrink-0 text-muted"
+              />
+              <div class="min-w-0 flex-1">
+                <div class="flex items-baseline gap-2">
+                  <span class="font-medium">{{ fileDisplayName(filePath) }}</span>
+                  <span class="text-xs text-muted/60 truncate">{{ fileDisplayDir(filePath) }}</span>
+                </div>
+              </div>
+            </button>
+            <div
+              v-if="fileMenu.filtered.value.length === 0"
+              class="px-3 py-4 text-center text-sm text-muted"
+            >
+              No matching files
             </div>
           </div>
         </div>
@@ -106,7 +158,7 @@
         :placeholder="
           chatStore.isStreaming
             ? 'Waiting for agent response...'
-            : 'Type a message or / for commands...'
+            : 'Type a message, / for commands, @ for files...'
         "
         variant="subtle"
         class="w-full"
@@ -116,18 +168,15 @@
       >
         <template #trailing>
           <UButton
-            v-if="chatStore.ollamaSessionId"
+            v-if="chatStore.isStreaming"
             icon="i-lucide-square"
             color="error"
             variant="ghost"
             size="xs"
             aria-label="Stop generation"
-            @click="chatStore.abortOllama()"
+            @click="onStopTurn"
           />
-          <UChatPromptSubmit
-            v-else
-            :disabled="chatStore.isStreaming"
-          />
+          <UChatPromptSubmit v-else />
         </template>
         <template #footer>
           <div class="flex w-full items-center justify-between">
@@ -209,19 +258,24 @@ import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
+import { usePromptHistory } from '@renderer/composables/usePromptHistory'
+import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
+import { useAppStore } from '@renderer/stores/app'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
+const appStore = useAppStore()
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
 const toast = useToast()
+const promptHistory = usePromptHistory()
 
 const input = ref('')
-const selectedIndex = ref(0)
+const projectFiles = ref<string[]>([])
 
 // ── Ollama agent menu ────────────────────────────────────────────────────
 
@@ -342,25 +396,20 @@ function resolveDisplayContent(text: string): string | undefined {
   return cmd?.displayText
 }
 
-const slashQuery = computed(() => {
-  if (!input.value.startsWith('/')) return null
-  const match = input.value.match(/^\/(\S*)$/)
-  return match ? match[1].toLowerCase() : null
+const slashMenu = useTypeaheadMenu<SlashCommand>({
+  input,
+  trigger: '/',
+  items: computed(() => chatStore.slashCommands),
+  filter: (cmd, q) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q),
+  extractQuery: (val) => {
+    if (!val.startsWith('/')) return null
+    const m = val.match(/^\/(\S*)$/)
+    return m ? m[1].toLowerCase() : null
+  }
 })
 
-const showSlashMenu = computed(() => slashQuery.value !== null)
-
-const filteredCommands = computed(() => {
-  const q = slashQuery.value
-  if (q === null) return []
-  if (q === '') return chatStore.slashCommands
-  return chatStore.slashCommands.filter(
-    (cmd: SlashCommand) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q)
-  )
-})
-
-watch(filteredCommands, () => {
-  selectedIndex.value = 0
+slashMenu.onSelect((cmd) => {
+  input.value = `/${cmd.name} `
 })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
@@ -373,26 +422,89 @@ function commandIcon(cmd: SlashCommand): string {
   return 'i-lucide-slash'
 }
 
-function selectCommand(cmd: SlashCommand): void {
-  input.value = `/${cmd.name} `
+// ── @ File mention typeahead ────────────────────────────────────────────
+
+const fileMenu = useTypeaheadMenu<string>({
+  input,
+  trigger: '@',
+  items: projectFiles,
+  filter: (filePath, q) => filePath.toLowerCase().includes(q.toLowerCase()),
+  extractQuery: (val) => {
+    const m = val.match(/(?:^|\s)@(\S*)$/)
+    return m ? m[1] : null
+  }
+})
+
+fileMenu.onSelect((filePath) => {
+  input.value = input.value.replace(/@\S*$/, `@${filePath} `)
+})
+
+function fileDisplayName(filePath: string): string {
+  const parts = filePath.split('/')
+  return parts[parts.length - 1]
 }
 
-function onPromptKeydown(e: KeyboardEvent): void {
-  if (!showSlashMenu.value || filteredCommands.value.length === 0) return
+function fileDisplayDir(filePath: string): string {
+  const idx = filePath.lastIndexOf('/')
+  return idx >= 0 ? filePath.slice(0, idx) : ''
+}
 
-  if (e.key === 'ArrowDown') {
+async function loadProjectFiles(): Promise<void> {
+  const path = appStore.currentProject?.path
+  if (!path) {
+    projectFiles.value = []
+    return
+  }
+  try {
+    projectFiles.value = await window.api.fsListAllFiles(path)
+  } catch {
+    projectFiles.value = []
+  }
+}
+
+// ── Prompt keydown handling ─────────────────────────────────────────────
+
+function onPromptKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && fileMenu.isOpen.value) {
     e.preventDefault()
-    selectedIndex.value = (selectedIndex.value + 1) % filteredCommands.value.length
-  } else if (e.key === 'ArrowUp') {
-    e.preventDefault()
-    selectedIndex.value =
-      (selectedIndex.value - 1 + filteredCommands.value.length) % filteredCommands.value.length
-  } else if (e.key === 'Tab' || (e.key === 'Enter' && showSlashMenu.value)) {
+    input.value = input.value.replace(/@\S*$/, '')
+    return
+  }
+
+  if (slashMenu.onKeydown(e)) {
     e.preventDefault()
     e.stopPropagation()
-    selectCommand(filteredCommands.value[selectedIndex.value])
-  } else if (e.key === 'Escape') {
-    input.value = ''
+    return
+  }
+  if (fileMenu.onKeydown(e)) {
+    e.preventDefault()
+    e.stopPropagation()
+    return
+  }
+
+  if (e.key === 'ArrowUp' && !e.shiftKey) {
+    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+      const entry = promptHistory.navigateUp(input.value)
+      if (entry !== null) {
+        e.preventDefault()
+        input.value = entry
+        return
+      }
+    }
+  }
+  if (e.key === 'ArrowDown' && !e.shiftKey) {
+    if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
+      const entry = promptHistory.navigateDown()
+      if (entry !== null) {
+        e.preventDefault()
+        input.value = entry
+        return
+      }
+    }
+  }
+
+  if (promptHistory.isNavigating.value && e.key.length === 1 && !e.ctrlKey && !e.metaKey) {
+    promptHistory.reset()
   }
 }
 
@@ -416,11 +528,17 @@ function scrollToBottom(): void {
 onMounted(() => {
   scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
   nextTick(scrollToBottom)
+  loadProjectFiles()
 })
 
 onUnmounted(() => {
   scrollContainerRef.value?.removeEventListener('scroll', onScroll)
 })
+
+watch(
+  () => appStore.currentProject?.path,
+  () => loadProjectFiles()
+)
 
 watch(
   () => chatStore.scrollGeneration,
@@ -453,6 +571,13 @@ async function submitChoice(
   await onSubmit()
 }
 
+function onStopTurn(): void {
+  const reinstated = chatStore.stopCurrentTurn()
+  if (reinstated) {
+    input.value = reinstated
+  }
+}
+
 async function onSubmit(): Promise<void> {
   const text = input.value.trim()
   if (!text || chatStore.isStreaming) return
@@ -462,6 +587,9 @@ async function onSubmit(): Promise<void> {
     input.value = ''
     return
   }
+
+  promptHistory.addEntry(text)
+  chatStore.lastSubmittedPrompt = text
 
   chatStore.addMessage({
     id: crypto.randomUUID(),

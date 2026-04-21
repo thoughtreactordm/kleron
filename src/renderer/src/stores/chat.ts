@@ -63,6 +63,9 @@ export const useChatStore = defineStore('chat', () => {
   /** Whether an agent response is currently streaming. */
   const isStreaming = computed(() => activeTerminalId.value !== null)
 
+  /** The last user-submitted prompt text — set by Chat.vue, cleared on natural completion. */
+  const lastSubmittedPrompt = ref('')
+
   function addMessage(message: ChatMessage): void {
     messages.value.push(message)
     notifyScroll()
@@ -136,6 +139,7 @@ export const useChatStore = defineStore('chat', () => {
     if (activeTerminalId.value === terminalId) {
       activeTerminalId.value = null
     }
+    lastSubmittedPrompt.value = ''
     notifyScroll()
   }
 
@@ -193,6 +197,26 @@ export const useChatStore = defineStore('chat', () => {
       completeAgentMessage(ollamaSessionId.value)
       ollamaSessionId.value = null
     }
+  }
+
+  /**
+   * Stop the currently streaming agent turn and return the original prompt
+   * so the caller can offer to reinstate it.
+   */
+  function stopCurrentTurn(): string {
+    if (ollamaSessionId.value) {
+      abortOllama()
+    } else if (activeTerminalId.value) {
+      const termId = activeTerminalId.value
+      window.api.terminalKill({ id: termId })
+      completeAgentMessage(termId)
+    } else {
+      return ''
+    }
+
+    const prompt = lastSubmittedPrompt.value
+    lastSubmittedPrompt.value = ''
+    return prompt
   }
 
   async function submitOllamaChat(model: string): Promise<void> {
@@ -291,6 +315,7 @@ export const useChatStore = defineStore('chat', () => {
     selectedEffort,
     activeTerminalId,
     isStreaming,
+    lastSubmittedPrompt,
     chatSession,
     ollamaModels,
     ollamaSessionId,
@@ -309,6 +334,7 @@ export const useChatStore = defineStore('chat', () => {
     ollamaModelName,
     fetchOllamaModels,
     abortOllama,
+    stopCurrentTurn,
     submitOllamaChat,
     consumeOllamaError,
     loadSlashCommands,
