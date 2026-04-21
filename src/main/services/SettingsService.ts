@@ -31,7 +31,7 @@ function writeJsonFile(filePath: string, data: Record<string, unknown>): void {
 /** Validate a value against the metadata constraints for its key. Returns null if valid, error message if invalid. */
 function validateValue(key: keyof SettingsSchema, value: unknown): string | null {
   const meta = SETTINGS_METADATA.find((m) => m.key === key)
-  if (!meta) return null // unknown key — pass through
+  if (!meta) return `${key}: unknown settings key`
 
   if (meta.valueType === 'boolean' && typeof value !== 'boolean') {
     return `${key}: expected boolean`

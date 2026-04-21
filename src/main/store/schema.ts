@@ -21,6 +21,14 @@ export interface AppStore {
   settings: AppSettings
 }
 
+export const ALLOWED_STORE_KEYS = new Set([
+  'recentProjects',
+  'activeProject',
+  'insights.savedViews'
+])
+
+export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_']
+
 export const defaults: AppStore = {
   recentProjects: [],
   activeProject: null,

@@ -211,7 +211,18 @@ function createWindow(): void {
   })
 
   mainWindow.webContents.setWindowOpenHandler((details) => {
-    shell.openExternal(details.url)
+    try {
+      const parsed = new URL(details.url)
+      if (
+        parsed.protocol === 'http:' ||
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'mailto:'
+      ) {
+        shell.openExternal(details.url)
+      }
+    } catch {
+      // Malformed URL — ignore
+    }
     return { action: 'deny' }
   })
 
@@ -288,6 +299,31 @@ app.whenReady().then(() => {
   registerEditorOpenExternalHandlers()
 
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
+    if (pathOrNull) {
+      let resolved: string
+      try {
+        resolved = fs.realpathSync(path.resolve(pathOrNull))
+      } catch {
+        throw new Error('Invalid project path: cannot resolve')
+      }
+      try {
+        if (!fs.statSync(resolved).isDirectory()) throw new Error()
+      } catch {
+        throw new Error('Invalid project path: not a directory')
+      }
+      const home = path.resolve(app.getPath('home'))
+      if (resolved === path.parse(resolved).root || resolved === home) {
+        throw new Error('Cannot use a filesystem root or home directory as project path')
+      }
+      if (!resolved.startsWith(home + path.sep)) {
+        throw new Error('Project path must be within the user home directory')
+      }
+      const entries = fs.readdirSync(resolved)
+      if (entries.length > 50_000) {
+        throw new Error('Directory has too many entries (limit: 50,000)')
+      }
+    }
+
     // Stop preview sessions for the old project before switching
     if (currentProjectPath && currentProjectPath !== pathOrNull) {
       await getPreviewSessionManager()

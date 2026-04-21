@@ -1,6 +1,13 @@
 import { ipcMain } from 'electron'
 import { getGit } from '../git/gitService'
 
+function assertSafeRef(name: string): string {
+  if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
+  if (/[\p{Cc}\s]/u.test(name))
+    throw new Error('Unsafe ref: contains control or whitespace characters')
+  return name
+}
+
 export function registerGitHandlers(): void {
   ipcMain.handle('git:status', async () => {
     const g = getGit()
@@ -14,7 +21,7 @@ export function registerGitHandlers(): void {
   ipcMain.handle(
     'git:getFileAtRef',
     async (_e, { ref, filepath }: { ref: string; filepath: string }) => {
-      return getGit().show([`${ref}:${filepath}`])
+      return getGit().show([`${assertSafeRef(ref)}:${filepath}`])
     }
   )
 
@@ -35,9 +42,10 @@ export function registerGitHandlers(): void {
     // We union both so we capture changes regardless of whether the agent committed.
     let modified: string[] = []
     try {
+      const safeRef = assertSafeRef(ref)
       const [wtDiff, commitDiff] = await Promise.all([
-        g.diff(['--name-only', ref]),
-        g.diff(['--name-only', ref, 'HEAD'])
+        g.diff(['--name-only', safeRef]),
+        g.diff(['--name-only', safeRef, 'HEAD'])
       ])
       modified = [
         ...wtDiff.trim().split('\n').filter(Boolean),
@@ -52,11 +60,11 @@ export function registerGitHandlers(): void {
   })
 
   ipcMain.handle('git:stage', async (_e, { filepath }: { filepath: string }) => {
-    await getGit().add(filepath)
+    await getGit().add(['--', filepath])
   })
 
   ipcMain.handle('git:unstage', async (_e, { filepath }: { filepath: string }) => {
-    await getGit().reset(['HEAD', filepath])
+    await getGit().reset(['HEAD', '--', filepath])
   })
 
   ipcMain.handle('git:commit', async (_e, { message }: { message: string }) => {
@@ -83,11 +91,11 @@ export function registerGitHandlers(): void {
   })
 
   ipcMain.handle('git:merge', async (_e, { branch }: { branch: string }) => {
-    await getGit().merge([branch])
+    await getGit().merge([assertSafeRef(branch)])
   })
 
   ipcMain.handle('git:rebase', async (_e, { branch }: { branch: string }) => {
-    await getGit().rebase([branch])
+    await getGit().rebase([assertSafeRef(branch)])
   })
 
   ipcMain.handle('git:log', async (_e, { maxCount }: { maxCount?: number } = {}) => {
@@ -167,6 +175,7 @@ export function registerGitHandlers(): void {
   ipcMain.handle(
     'git:createBranch',
     async (_e, { name, checkout }: { name: string; checkout?: boolean }) => {
+      assertSafeRef(name)
       if (checkout) {
         await getGit().checkoutLocalBranch(name)
       } else {
@@ -176,7 +185,7 @@ export function registerGitHandlers(): void {
   )
 
   ipcMain.handle('git:checkoutBranch', async (_e, { name }: { name: string }) => {
-    await getGit().checkout(name)
+    await getGit().checkout(assertSafeRef(name))
   })
 
   ipcMain.handle('git:unpushedCount', async () => {
