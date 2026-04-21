@@ -103,7 +103,8 @@
       "Bash(pip show *)",
       "Bash(gh api *)",
       "Bash(gh search *)",
-      "mcp__nuxt-ui-remote__search-components"
+      "mcp__nuxt-ui-remote__search-components",
+      "Bash(start *)"
     ]
   },
   "enableAllProjectMcpServers": true,

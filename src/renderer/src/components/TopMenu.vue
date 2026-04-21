@@ -27,8 +27,14 @@
                 :ui="{ label: 'font-light text-xs' }"
               />
             </UDropdownMenu>
-            <UButton v-else :label="menu.label" variant="ghost" color="neutral" size="sm"
-              :ui="{ label: 'font-light text-xs' }" />
+            <UButton
+              v-else
+              :label="menu.label"
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              :ui="{ label: 'font-light text-xs' }"
+            />
           </template>
         </div>
       </div>
@@ -101,19 +107,34 @@
       #body
     >
       <div class="flex flex-col gap-1 p-2">
-        <UButton v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]" :key="name"
-          :label="name" :icon="presetIcons[name]" :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
-          color="neutral" size="sm" block @click="layoutStore.applyPreset(name)" />
+        <UButton
+          v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]"
+          :key="name"
+          :label="name"
+          :icon="presetIcons[name]"
+          :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
+          color="neutral"
+          size="sm"
+          block
+          @click="layoutStore.applyPreset(name)"
+        />
       </div>
     </template>
   </UHeader>
 
-  <UModal v-model:open="showOpenSource" title="Open Source"
-    description="allUrBase is built on these open source packages." :ui="{ footer: 'justify-center' }">
+  <UModal
+    v-model:open="showOpenSource"
+    title="Open Source"
+    description="allUrBase is built on these open source packages."
+    :ui="{ footer: 'justify-center' }"
+  >
     <template #body>
       <ul class="divide-y divide-default">
-        <li v-for="pkg in openSourcePackages" :key="pkg.name"
-          class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+        <li
+          v-for="pkg in openSourcePackages"
+          :key="pkg.name"
+          class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
+        >
           <div>
             <p class="text-sm font-medium">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
@@ -145,8 +166,13 @@
   >
     <template #body>
       <UFormField label="Preset name">
-        <UInput v-model="savePresetName" placeholder="e.g. My Layout" autofocus class="w-full"
-          @keydown.enter="confirmSavePreset" />
+        <UInput
+          v-model="savePresetName"
+          placeholder="e.g. My Layout"
+          autofocus
+          class="w-full"
+          @keydown.enter="confirmSavePreset"
+        />
       </UFormField>
     </template>
     <template #footer>
@@ -195,7 +221,7 @@
 </template>
 
 <script setup lang="ts">
-  import type { DropdownMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'

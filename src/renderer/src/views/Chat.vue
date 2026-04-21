@@ -181,7 +181,9 @@
                   class="w-24"
                   :disabled="chatStore.isStreaming"
                 />
-                <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
+                <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{
+                  ollamaCtxLabel
+                }}</span>
               </div>
             </div>
             <UButton
@@ -285,16 +287,12 @@ const effortLabel = computed(
 
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const brand = chatStore.selectedAgent?.brand
-  const options = brand === 'openai'
-    ? EFFORT_OPTIONS.filter((o) => o.value !== 'max')
-    : EFFORT_OPTIONS
+  const options =
+    brand === 'openai' ? EFFORT_OPTIONS.filter((o) => o.value !== 'max') : EFFORT_OPTIONS
   return [
     options.map((opt) => ({
       label: opt.label,
-      icon:
-        chatStore.selectedEffort === opt.value
-          ? 'i-lucide-check'
-          : 'i-lucide-circle',
+      icon: chatStore.selectedEffort === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
       onSelect: () => {
         chatStore.selectedEffort = opt.value
       }

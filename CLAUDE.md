@@ -85,6 +85,24 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
   - **WS-E**: External Editor + Shiki — no deps (parallel)
   - **WS-F**: Removal and Cleanup — depends on WS-B/C/D/E
 
+## Debugging Approach
+
+- **Third-party UI components** (Dockview, Monaco, xterm, etc.): FIRST inspect the rendered DOM for injected classes/themes, THEN check the component's props/API for theme overrides, BEFORE theorizing about CSS specificity or cascade. Most styling issues in these libraries are solved by a prop or class override, not custom CSS.
+- **ESM/module errors**: When the user suggests a specific cause or restart, investigate that path immediately — check actual import paths, barrel exports, and file extensions before dismissing.
+- **General rule**: State a diagnosis hypothesis before editing. Reproduce or inspect before patching. Do not apply speculative fixes in a loop.
+
+## Parallel Execution
+
+- Before spawning parallel agents, ALWAYS rebase/pull main in each worktree to avoid stale-base conflicts (duplicate IPC handlers, schema entries, type collisions).
+- After parallel merges, run a full `npm run lint && npm run typecheck` before declaring done.
+- When analyzing cards for parallelization, check for file overlap in: IPC handler registrations (`src/main/ipc/`), shared types (`src/shared/`), settings schema, and preload bridge — serialize cards that touch the same files.
+
+## Agent Integrations
+
+- **Claude effort levels**: `low`, `medium`, `high`, `xhigh`, `max` — filter `max` out for OpenAI/Codex models.
+- **CLI flags are brand-specific** — do NOT copy flags from one agent CLI (e.g. Hermes `-q`) to another (e.g. Codex). Verify each agent's actual flags before implementing.
+- When adding new agent/model support, enumerate ALL options upfront — don't ship a partial list and wait for the user to notice missing ones.
+
 ## Workflow
 
 Task work follows the **Global Task Protocol** defined in `~/.claude/CLAUDE.md`:

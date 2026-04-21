@@ -69,13 +69,15 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'haiku'
   },
   // -- Codex (via `codex` CLI) --
-  ...([
-    { id: 'codex-gpt-5.4-pro', label: 'GPT 5.4 Pro', model: 'gpt-5.4-pro' },
-    { id: 'codex-gpt-5.4', label: 'GPT 5.4', model: 'gpt-5.4' },
-    { id: 'codex-gpt-5.4-mini', label: 'GPT 5.4 Mini', model: 'gpt-5.4-mini' },
-    { id: 'codex-gpt-5.3-codex', label: 'GPT 5.3 Codex', model: 'gpt-5.3-codex' },
-    { id: 'codex-gpt-5.2', label: 'GPT 5.2', model: 'gpt-5.2' }
-  ] as const).map((m) => ({
+  ...(
+    [
+      { id: 'codex-gpt-5.4-pro', label: 'GPT 5.4 Pro', model: 'gpt-5.4-pro' },
+      { id: 'codex-gpt-5.4', label: 'GPT 5.4', model: 'gpt-5.4' },
+      { id: 'codex-gpt-5.4-mini', label: 'GPT 5.4 Mini', model: 'gpt-5.4-mini' },
+      { id: 'codex-gpt-5.3-codex', label: 'GPT 5.3 Codex', model: 'gpt-5.3-codex' },
+      { id: 'codex-gpt-5.2', label: 'GPT 5.2', model: 'gpt-5.2' }
+    ] as const
+  ).map((m) => ({
     ...m,
     icon: 'simple-icons:openai',
     brand: 'openai' as const,

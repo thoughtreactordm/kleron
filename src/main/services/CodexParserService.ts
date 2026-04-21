@@ -77,7 +77,9 @@ export class CodexParser {
       try {
         parsed = JSON.parse(trimmed)
       } catch {
-        this.emit(this.makeEvent('agent:raw', trimmed.slice(0, 200), { line: trimmed.slice(0, 500) }))
+        this.emit(
+          this.makeEvent('agent:raw', trimmed.slice(0, 200), { line: trimmed.slice(0, 500) })
+        )
         continue
       }
 
@@ -110,9 +112,7 @@ export class CodexParser {
 
     const handoff = this.extractHandoff()
     this.emitHandoffFn(handoff)
-    this.emit(
-      this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`)
-    )
+    this.emit(this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`))
   }
 
   private emit(event: StreamEvent): void {
@@ -142,8 +142,7 @@ export class CodexParser {
         const results: StreamEvent[] = []
         if (event.usage) {
           if (event.usage.input_tokens != null) this.cost.inputTokens += event.usage.input_tokens
-          if (event.usage.output_tokens != null)
-            this.cost.outputTokens += event.usage.output_tokens
+          if (event.usage.output_tokens != null) this.cost.outputTokens += event.usage.output_tokens
           this.emitCostFn({ ...this.cost })
 
           results.push(
@@ -223,9 +222,16 @@ export class CodexParser {
 
         if (phase === 'item.completed') {
           return [
-            this.makeEvent('agent:tool-result', `Modified ${filePaths.length || changes.length} file(s)`, {
-              content: filePaths.length > 0 ? filePaths.join(', ') : JSON.stringify(changes).slice(0, 500)
-            })
+            this.makeEvent(
+              'agent:tool-result',
+              `Modified ${filePaths.length || changes.length} file(s)`,
+              {
+                content:
+                  filePaths.length > 0
+                    ? filePaths.join(', ')
+                    : JSON.stringify(changes).slice(0, 500)
+              }
+            )
           ]
         }
         // Emit per-file events for proper timeline display and handoff extraction

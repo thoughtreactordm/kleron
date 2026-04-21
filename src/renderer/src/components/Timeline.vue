@@ -1,69 +1,113 @@
 <template>
   <div class="flex flex-col h-full overflow-hidden bg-elevated/30">
     <!-- Active Worktrees section -->
-    <WorktreeSection @run-dev="handleWorktreeRunDev" @review="handleWorktreeReview" @merge="handleWorktreeMerge"
-      @discard="openDiscardDialog" />
+    <WorktreeSection
+      @run-dev="handleWorktreeRunDev"
+      @review="handleWorktreeReview"
+      @merge="handleWorktreeMerge"
+      @discard="openDiscardDialog"
+    />
 
     <!-- Worktree filter indicator (when filtering by worktree) -->
-    <div v-if="timelineStore.activeWorktreeFilter"
-      class="flex items-center gap-2 px-2 py-1 border-b border-default bg-elevated/30">
+    <div
+      v-if="timelineStore.activeWorktreeFilter"
+      class="flex items-center gap-2 px-2 py-1 border-b border-default bg-elevated/30"
+    >
       <span class="text-xs text-muted">Filtering:</span>
       <span class="text-xs text-default font-mono truncate">{{ activeFilterBranchName }}</span>
-      <UButton size="xs" variant="ghost" icon="i-lucide-x" :aria-label="'Clear worktree filter'"
-        @click="timelineStore.setActiveWorktreeFilter(null)" />
+      <UButton
+        size="xs"
+        variant="ghost"
+        icon="i-lucide-x"
+        :aria-label="'Clear worktree filter'"
+        @click="timelineStore.setActiveWorktreeFilter(null)"
+      />
     </div>
 
     <!-- Header: filter chips + sort -->
     <div class="flex items-center justify-between gap-2 shrink-0 p-2 border-b border-default">
       <div class="flex items-center gap-1.5 flex-wrap">
-        <UButton v-for="f in filters" :key="f.value" size="xs"
+        <UButton
+          v-for="f in filters"
+          :key="f.value"
+          size="xs"
           :variant="timelineStore.filter === f.value ? 'soft' : 'ghost'"
-          :color="f.value === 'error' ? 'error' : f.value === 'running' ? 'success' : 'neutral'" :label="f.label"
-          @click="timelineStore.setFilter(f.value)" />
+          :color="f.value === 'error' ? 'error' : f.value === 'running' ? 'success' : 'neutral'"
+          :label="f.label"
+          @click="timelineStore.setFilter(f.value)"
+        />
       </div>
       <div class="flex items-center gap-0.5">
         <UTooltip text="Clear all events">
-          <UButton size="xs" variant="ghost" color="neutral" icon="i-lucide-trash-2"
-            :disabled="timelineStore.events.length === 0" @click="confirmClear" />
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-trash-2"
+            :disabled="timelineStore.events.length === 0"
+            @click="confirmClear"
+          />
         </UTooltip>
         <UTooltip :text="timelineStore.sortOrder === 'desc' ? 'Newest first' : 'Oldest first'">
-          <UButton size="xs" variant="ghost" color="neutral"
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
             :icon="timelineStore.sortOrder === 'desc' ? 'i-lucide-arrow-down' : 'i-lucide-arrow-up'"
-            @click="toggleSort" />
+            @click="toggleSort"
+          />
         </UTooltip>
       </div>
     </div>
 
     <!-- Event list -->
-    <UScrollArea orientation="vertical" class="flex-1 min-h-0">
+    <UScrollArea
+      orientation="vertical"
+      class="flex-1 min-h-0"
+    >
       <div class="p-2 space-y-1">
         <template v-if="timelineStore.filteredEvents.length > 0">
-          <div v-for="event in timelineStore.filteredEvents" :key="event.id"
-            class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors">
+          <div
+            v-for="event in timelineStore.filteredEvents"
+            :key="event.id"
+            class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
+          >
             <div class="flex items-start gap-2">
               <!-- Event icon -->
-              <UIcon :name="eventIcon(event.type)" :class="eventIconClass(event.type)"
-                class="size-3.5 shrink-0 mt-0.5" />
+              <UIcon
+                :name="eventIcon(event.type)"
+                :class="eventIconClass(event.type)"
+                class="size-3.5 shrink-0 mt-0.5"
+              />
 
               <div class="min-w-0 flex-1">
                 <!-- First row: agent badge + message + timestamp -->
                 <div class="flex items-start gap-2">
                   <div class="min-w-0 flex-1">
                     <div class="flex items-baseline gap-1.5">
-                      <UBadge v-if="event.agentLabel" size="xs" variant="subtle" color="neutral"
-                        :label="event.agentLabel" class="shrink-0" />
-                      <p class="text-xs text-default leading-snug break-words whitespace-pre-wrap" :class="[
+                      <UBadge
+                        v-if="event.agentLabel"
+                        size="xs"
+                        variant="subtle"
+                        color="neutral"
+                        :label="event.agentLabel"
+                        class="shrink-0"
+                      />
+                      <p
+                        class="text-xs text-default leading-snug break-words whitespace-pre-wrap"
+                        :class="[
                           {
                             'italic font-mono text-primary/80':
                               event.type === 'agent:thinking' || event.type === 'agent:reasoning',
                             'font-mono text-muted': event.type === 'agent:raw'
                           },
                           isExpandable(event) && !expandedEvents.has(event.id) ? 'line-clamp-2' : ''
-                        ]">
+                        ]"
+                      >
                         {{
-                        event.type === 'review:ready'
-                        ? `${event.fileCount ?? 0} file(s) ready for review`
-                        : event.message
+                          event.type === 'review:ready'
+                            ? `${event.fileCount ?? 0} file(s) ready for review`
+                            : event.message
                         }}
                       </p>
                     </div>
@@ -84,20 +128,25 @@
                 </div>
 
                 <!-- Cost display on agent:complete -->
-                <p v-if="event.type === 'agent:complete' && event.costUsd != null"
-                  class="text-[11px] text-muted mt-0.5 font-mono">
+                <p
+                  v-if="event.type === 'agent:complete' && event.costUsd != null"
+                  class="text-[11px] text-muted mt-0.5 font-mono"
+                >
                   {{ formatTokens(event.inputTokens) }} in /
                   {{ formatTokens(event.outputTokens) }} out &middot; ${{
-                  event.costUsd.toFixed(4)
+                    event.costUsd.toFixed(4)
                   }}
                 </p>
 
                 <!-- Per-agent live cost (from agentCosts map) -->
-                <p v-else-if="
+                <p
+                  v-else-if="
                     event.type === 'agent:started' &&
                     event.terminalId &&
                     timelineStore.agentCosts[event.terminalId]
-                  " class="text-[11px] text-muted mt-0.5 font-mono">
+                  "
+                  class="text-[11px] text-muted mt-0.5 font-mono"
+                >
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].inputTokens) }} in /
                   {{ formatTokens(timelineStore.agentCosts[event.terminalId].outputTokens) }} out
                   &middot; ${{ timelineStore.agentCosts[event.terminalId].costUsd.toFixed(4) }}
@@ -105,45 +154,86 @@
 
                 <!-- Action buttons: icon-only with tooltips -->
                 <div class="flex items-center gap-1 mt-1">
-                  <UTooltip v-if="event.type === 'review:ready'" text="Open Review">
-                    <UButton size="xs" variant="ghost" color="primary" icon="i-lucide-git-compare"
-                      @click="openReview(event)" />
+                  <UTooltip
+                    v-if="event.type === 'review:ready'"
+                    text="Open Review"
+                  >
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="primary"
+                      icon="i-lucide-git-compare"
+                      @click="openReview(event)"
+                    />
                   </UTooltip>
-                  <UTooltip v-else-if="event.terminalId && event.type === 'agent:complete'" text="Review Changes">
-                    <UButton size="xs" variant="ghost" color="primary" icon="i-lucide-git-compare"
-                      @click="openReviewForTerminal(event.terminalId!)" />
+                  <UTooltip
+                    v-else-if="event.terminalId && event.type === 'agent:complete'"
+                    text="Review Changes"
+                  >
+                    <UButton
+                      size="xs"
+                      variant="ghost"
+                      color="primary"
+                      icon="i-lucide-git-compare"
+                      @click="openReviewForTerminal(event.terminalId!)"
+                    />
                   </UTooltip>
                 </div>
 
                 <!-- Error details collapsible -->
-                <UCollapsible v-if="event.type === 'agent:error' && event.details" class="mt-1 group">
-                  <UButton size="xs" variant="ghost" color="neutral" label="Error details"
-                    trailing-icon="i-lucide-chevron-down" block :ui="{
+                <UCollapsible
+                  v-if="event.type === 'agent:error' && event.details"
+                  class="mt-1 group"
+                >
+                  <UButton
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    label="Error details"
+                    trailing-icon="i-lucide-chevron-down"
+                    block
+                    :ui="{
                       trailingIcon:
                         'group-data-[state=open]:rotate-180 transition-transform duration-200'
-                    }" class="group" />
+                    }"
+                    class="group"
+                  />
                   <template #content>
                     <pre
-                      class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto">{{ formatDetails(event.details) }}</pre>
+                      class="mt-1 p-2 text-xs font-mono bg-elevated rounded overflow-x-auto max-h-48 overflow-y-auto"
+                      >{{ formatDetails(event.details) }}</pre
+                    >
                   </template>
                 </UCollapsible>
               </div>
             </div>
           </div>
         </template>
-        <UEmpty v-else variant="subtle" size="xs" title="No events"
-          description="Timeline events will appear here when agents run." icon="i-lucide-activity" class="py-8" />
+        <UEmpty
+          v-else
+          variant="subtle"
+          size="xs"
+          title="No events"
+          description="Timeline events will appear here when agents run."
+          icon="i-lucide-activity"
+          class="py-8"
+        />
       </div>
     </UScrollArea>
 
     <!-- Discard confirmation dialog -->
-    <WorktreeDiscardDialog :open="discardDialogOpen" :branch-name="discardTarget?.branch ?? ''"
-      @confirm="confirmDiscard" @cancel="cancelDiscard" @update:open="discardDialogOpen = $event" />
+    <WorktreeDiscardDialog
+      :open="discardDialogOpen"
+      :branch-name="discardTarget?.branch ?? ''"
+      @confirm="confirmDiscard"
+      @cancel="cancelDiscard"
+      @update:open="discardDialogOpen = $event"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-  import { ref, computed } from 'vue'
+import { ref, computed } from 'vue'
 import { handleAgentTerminalExit } from '@renderer/reviewBridgeHandler'
 import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
