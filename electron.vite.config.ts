@@ -17,7 +17,11 @@ export default defineConfig({
       }
     }
   },
-  preload: {},
+  preload: {
+    build: {
+      externalizeDeps: false
+    }
+  },
   renderer: {
     root: resolve('src/renderer'),
     define: {
