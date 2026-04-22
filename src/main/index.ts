@@ -71,6 +71,69 @@ function resolveTerminalCwd(
   return { cwd: process.cwd() }
 }
 
+function buildTerminalEnv(
+  shellPath: string,
+  extraEnv?: Record<string, string>
+): Record<string, string> {
+  const env: Record<string, string> = {}
+
+  for (const [key, value] of Object.entries(process.env)) {
+    if (typeof value === 'string') {
+      env[key] = value
+    }
+  }
+
+  for (const [key, value] of Object.entries(extraEnv ?? {})) {
+    if (typeof value === 'string') {
+      env[key] = value
+    }
+  }
+
+  env.TERM = 'xterm-256color'
+  env.COLORTERM = env.COLORTERM || 'truecolor'
+  env.SHELL = shellPath
+
+  if (process.platform !== 'win32') {
+    env.PATH = env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+  }
+
+  return env
+}
+
+function spawnPtyWithFallback(
+  shellPath: string,
+  args: string[],
+  opts: { cwd: string; env: Record<string, string>; command?: string }
+): IPty {
+  try {
+    return pty.spawn(shellPath, args, {
+      name: 'xterm-256color',
+      cols: 80,
+      rows: 30,
+      cwd: opts.cwd,
+      env: opts.env
+    })
+  } catch (err) {
+    if (opts.command || process.platform === 'win32' || args.length === 0) {
+      throw err
+    }
+
+    console.warn(
+      `[terminal:spawn] Retrying interactive PTY without shell args after failure: ${
+        err instanceof Error ? err.message : String(err)
+      }`
+    )
+
+    return pty.spawn(shellPath, [], {
+      name: 'xterm-256color',
+      cols: 80,
+      rows: 30,
+      cwd: opts.cwd,
+      env: opts.env
+    })
+  }
+}
+
 function teardownGitWatchers(): void {
   gitHeadWatcher?.close()
   gitHeadWatcher = null
@@ -455,13 +518,7 @@ app.whenReady().then(() => {
         opts.cwd,
         !opts.agentId && !opts.command
       )
-      const env = {
-        ...process.env,
-        TERM: 'xterm-256color',
-        COLORTERM: process.env.COLORTERM || 'truecolor',
-        SHELL: shell,
-        ...opts.env
-      } as Record<string, string>
+      const env = buildTerminalEnv(shell, opts.env)
 
       // Headless agent mode: bypass PTY entirely to avoid ConPTY character
       // duplication on Windows. Use child_process.spawn for clean stdout.
@@ -528,12 +585,10 @@ app.whenReady().then(() => {
       // Interactive / confirm-mode: use PTY for terminal emulation
       let term: IPty
       try {
-        term = pty.spawn(shell, spawnArgs, {
-          name: 'xterm-256color',
-          cols: 80,
-          rows: 30,
+        term = spawnPtyWithFallback(shell, spawnArgs, {
           cwd,
-          env
+          env,
+          command: opts.command
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
