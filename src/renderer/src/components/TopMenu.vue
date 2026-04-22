@@ -4,7 +4,10 @@
     toggle-side="left"
   >
     <template #left>
-      <div class="flex items-center gap-2">
+      <div
+        v-if="!isMac"
+        class="flex items-center gap-2"
+      >
         <span class="font-mono text-lg font-medium">aUB</span>
         <div class="flex items-center">
           <template
@@ -64,8 +67,10 @@
       </UDropdownMenu>
     </template>
     <template #right>
-      <!-- pr-[138px] reserves space for the Windows native window controls overlay (~3×46px) -->
-      <section class="flex items-center gap-2 justify-end w-full pr-[138px]">
+      <section
+        class="flex items-center gap-2 justify-end w-full"
+        :class="{ 'pr-[138px]': !isMac }"
+      >
         <UButton
           icon="i-lucide-settings"
           :variant="route.path === '/settings' ? 'soft' : 'ghost'"
@@ -245,6 +250,7 @@ const recentProjects = ref<RecentProject[]>([])
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
+const isMac = computed(() => window.api.platform === 'darwin')
 
 const openSourcePackages = [
   {
