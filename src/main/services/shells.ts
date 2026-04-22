@@ -264,6 +264,6 @@ export function getShellSpawnConfig(
 
   return {
     shell,
-    args: []
+    args: ['-i']
   }
 }

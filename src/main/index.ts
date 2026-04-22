@@ -33,6 +33,44 @@ let fsWatcher: fs.FSWatcher | null = null
 let gitHeadWatcher: fs.FSWatcher | null = null
 let gitIndexWatcher: fs.FSWatcher | null = null
 
+function isReadableDirectory(dirPath: string): boolean {
+  try {
+    return fs.statSync(dirPath).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function resolveTerminalCwd(
+  requestedCwd: string | undefined,
+  allowFallback: boolean
+): {
+  cwd: string
+  warning?: string
+} {
+  if (requestedCwd && isReadableDirectory(requestedCwd)) {
+    return { cwd: requestedCwd }
+  }
+
+  if (!allowFallback) {
+    return { cwd: requestedCwd || process.cwd() }
+  }
+
+  const fallbackCandidates = [currentProjectPath, os.homedir(), process.cwd()].filter(
+    (candidate): candidate is string => !!candidate
+  )
+  const fallback = fallbackCandidates.find((candidate) => isReadableDirectory(candidate))
+
+  if (fallback) {
+    const warning = requestedCwd
+      ? `\u001b[33mTerminal cwd not found: ${requestedCwd}\r\nOpening in: ${fallback}\u001b[0m\r\n`
+      : undefined
+    return { cwd: fallback, warning }
+  }
+
+  return { cwd: process.cwd() }
+}
+
 function teardownGitWatchers(): void {
   gitHeadWatcher?.close()
   gitHeadWatcher = null
@@ -413,8 +451,17 @@ app.whenReady().then(() => {
       const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
       const shell = shellConfig.shell.path
       const spawnArgs = shellConfig.args
-      const cwd = opts.cwd || process.cwd()
-      const env = { ...process.env, ...opts.env } as Record<string, string>
+      const { cwd, warning: cwdWarning } = resolveTerminalCwd(
+        opts.cwd,
+        !opts.agentId && !opts.command
+      )
+      const env = {
+        ...process.env,
+        TERM: 'xterm-256color',
+        COLORTERM: process.env.COLORTERM || 'truecolor',
+        SHELL: shell,
+        ...opts.env
+      } as Record<string, string>
 
       // Headless agent mode: bypass PTY entirely to avoid ConPTY character
       // duplication on Windows. Use child_process.spawn for clean stdout.
@@ -479,15 +526,34 @@ app.whenReady().then(() => {
       }
 
       // Interactive / confirm-mode: use PTY for terminal emulation
-      const term = pty.spawn(shell, spawnArgs, {
-        name: 'xterm-color',
-        cols: 80,
-        rows: 30,
-        cwd,
-        env
-      })
+      let term: IPty
+      try {
+        term = pty.spawn(shell, spawnArgs, {
+          name: 'xterm-256color',
+          cols: 80,
+          rows: 30,
+          cwd,
+          env
+        })
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        console.error(
+          `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${message}`
+        )
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('terminal:data', {
+            id: opts.id,
+            data: `\u001b[31mFailed to open terminal.\u001b[0m\r\nShell: ${shell}\r\nCwd: ${cwd}\r\n${message}\r\n`
+          })
+          mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode: 1 })
+        }
+        return opts.id
+      }
 
       ptyRegistry.set(opts.id, term)
+      if (cwdWarning && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('terminal:data', { id: opts.id, data: cwdWarning })
+      }
 
       // Attach stream parser for confirm-mode agent terminals (best-effort)
       if (opts.agentId) {
