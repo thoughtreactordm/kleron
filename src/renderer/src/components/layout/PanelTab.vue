@@ -13,7 +13,10 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        :ui="{ icon: 'size-3' }"
+        :ui="{
+          base: 'opacity-40 hover:opacity-100 hover:bg-transparent active:bg-transparent focus-visible:bg-transparent transition-opacity',
+          icon: 'size-3'
+        }"
         @click.stop="close"
         @mousedown.stop
       />
