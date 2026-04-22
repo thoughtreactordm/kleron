@@ -254,14 +254,16 @@ export function getShellSpawnConfig(
   }
 
   if (command) {
+    const shouldUseLoginCommand =
+      process.platform === 'darwin' && (shell.id === 'zsh' || shell.id === 'bash')
     return {
       shell,
-      args: process.platform === 'darwin' ? ['-lc', command] : ['-c', command]
+      args: shouldUseLoginCommand ? ['-lc', command] : ['-c', command]
     }
   }
 
   return {
     shell,
-    args: process.platform === 'darwin' ? ['-l'] : []
+    args: []
   }
 }
