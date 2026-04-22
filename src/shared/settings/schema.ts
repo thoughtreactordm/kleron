@@ -261,6 +261,10 @@ export interface SettingsSchema {
     | 'bottom-right'
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
+
+  // Widgets
+  /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
+  'widgets.enabled': Record<string, boolean>
 }
 
 // ── Defaults ───────────────────────────────────────────────────────────────
@@ -385,7 +389,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wellbeing.extremeUsage.maxHours': 8,
   'wellbeing.extremeUsage.brutalMode': false,
   'wellbeing.toastPosition': 'bottom-right',
-  'wellbeing.dynamicTimers': {}
+  'wellbeing.dynamicTimers': {},
+
+  // Widgets
+  'widgets.enabled': {}
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────
@@ -404,6 +411,7 @@ export type SettingsGroup =
   | 'ai'
   | 'chat'
   | 'wellbeing'
+  | 'widgets'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -1210,5 +1218,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User-defined custom wellbeing timers (max 5)',
     group: 'wellbeing'
+  },
+
+  // ── Widgets ────────────────────────────────────────────────────────────────
+  {
+    key: 'widgets.enabled',
+    valueType: 'record',
+    default: {},
+    description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',
+    group: 'widgets'
   }
 ] as const

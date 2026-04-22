@@ -227,6 +227,11 @@ declare global {
       onBuilderPreviewEvent: (
         callback: (event: { type: string; payload: unknown }) => void
       ) => () => void
+      // Widget plugin IPC
+      widgetsDiscover: () => Promise<
+        Array<{ manifest: Record<string, unknown>; code: string | null }>
+      >
+      widgetsOpenExternal: (url: string) => Promise<void>
     }
   }
 }

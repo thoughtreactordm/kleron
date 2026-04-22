@@ -44,6 +44,9 @@
     <template v-else>
       <span class="text-muted">—</span>
     </template>
+
+    <div class="ml-auto" />
+    <WidgetHost />
   </div>
 
   <!-- Create Branch Modal -->
@@ -164,6 +167,7 @@ import { ref, computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
 import { dockviewApi } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
+import WidgetHost from './WidgetHost.vue'
 
 const gitStore = useGitStore()
 const branch = computed(() => gitStore.branch)

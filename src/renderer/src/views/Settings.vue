@@ -1174,6 +1174,50 @@
           </div>
         </div>
 
+        <!-- Widgets section -->
+        <div
+          v-else-if="activeSection === 'widgets'"
+          class="space-y-6"
+        >
+          <div
+            v-if="widgetStore.allWidgets.length === 0"
+            class="rounded-lg border border-default p-6 text-sm text-muted text-center"
+          >
+            <UIcon
+              name="i-lucide-blocks"
+              class="size-6 mx-auto mb-2"
+            />
+            No widgets registered yet.
+          </div>
+          <div
+            v-else
+            class="space-y-3"
+          >
+            <div
+              v-for="widget in widgetStore.allWidgets"
+              :key="widget.manifest.id"
+              class="flex items-center justify-between rounded-lg border border-default px-4 py-3"
+            >
+              <div class="flex items-center gap-3 min-w-0">
+                <UIcon
+                  :name="widget.manifest.icon"
+                  class="size-5 shrink-0 text-muted"
+                />
+                <div class="min-w-0">
+                  <p class="text-sm font-medium truncate">{{ widget.manifest.name }}</p>
+                  <p class="text-xs text-muted truncate">
+                    {{ widget.manifest.type === 'thin' ? 'Status widget' : 'Interactive widget' }}
+                  </p>
+                </div>
+              </div>
+              <USwitch
+                :model-value="widgetStore.isWidgetEnabled(widget.manifest.id)"
+                @update:model-value="widgetStore.toggleWidget(widget.manifest.id, $event)"
+              />
+            </div>
+          </div>
+        </div>
+
         <!-- Placeholder for other sections -->
         <div
           v-else
@@ -1210,6 +1254,7 @@ import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { VISUAL_STYLE_ITEMS } from '@renderer/theme/appearanceDressings'
 import type { TerminalShellId } from '@shared/terminalShell'
+import { useWidgetStore } from '@renderer/stores/widgets'
 
 const router = useRouter()
 
@@ -1354,6 +1399,7 @@ const TERMINAL_PANEL_LAYOUT_ITEMS = [
 
 const settingsStore = useSettingsStore()
 const terminalStore = useTerminalStore()
+const widgetStore = useWidgetStore()
 const { agents } = useAgentConfig()
 
 const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
@@ -1878,6 +1924,12 @@ const sections = [
     label: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',
     description: 'Reminders, alerts, and timers for healthy work habits.'
+  },
+  {
+    id: 'widgets',
+    label: 'Widgets',
+    icon: 'i-lucide-blocks',
+    description: 'Toggle widgets shown in the bottom bar.'
   },
   {
     id: 'mcp',

@@ -15,6 +15,7 @@ import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
 import { registerBuilderInspectorHandlers } from './ipc/builderInspectorIpc'
 import { registerBuilderInsightsHandlers } from './ipc/builderInsightsIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
+import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import { initInsightsBridge } from './builder/InsightsBridge'
 import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
@@ -484,6 +485,7 @@ app.whenReady().then(() => {
   initInsightsBridge(() => mainWindow)
   registerBuilderInsightsHandlers()
   registerEditorOpenExternalHandlers()
+  registerWidgetHandlers()
 
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
     if (pathOrNull) {

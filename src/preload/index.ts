@@ -400,7 +400,15 @@ const api = {
     return () => {
       ipcRenderer.removeListener('builder:preview:event', handler)
     }
-  }
+  },
+
+  // Widget plugin IPC
+  widgetsDiscover: () =>
+    ipcRenderer.invoke('widgets:discover') as Promise<
+      Array<{ manifest: Record<string, unknown>; code: string | null }>
+    >,
+  widgetsOpenExternal: (url: string) =>
+    ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to

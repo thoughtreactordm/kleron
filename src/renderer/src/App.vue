@@ -62,6 +62,8 @@ import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
 import { UI_DRESSINGS } from './theme/appearanceDressings'
+import { registerBuiltinWidgets } from './widgets/builtins'
+import { useWidgetStore } from '@renderer/stores/widgets'
 
 const store = useAppStore()
 const chatStore = useChatStore()
@@ -142,6 +144,8 @@ onMounted(async () => {
   initSettingsListener()
   useThemeSync()
   chatStore.init()
+  registerBuiltinWidgets()
+  useWidgetStore().loadExternalWidgets()
   previewSessionsStore.subscribeEvents()
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
