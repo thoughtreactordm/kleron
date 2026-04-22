@@ -5,6 +5,7 @@ import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
+import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 
 type KickoffSource = 'spec' | 'chat'
 
@@ -53,14 +54,18 @@ interface KickoffOptions {
 const DEFAULT_HEADLESS_FLAGS =
   '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
-function escapeForShell(text: string, shell: 'powershell' | 'bash'): string {
-  if (shell === 'powershell') {
+function isPowerShellShell(shell: ResolvedTerminalShellId): boolean {
+  return shell === 'powershell' || shell === 'pwsh'
+}
+
+function escapeForShell(text: string, shell: ResolvedTerminalShellId): string {
+  if (isPowerShellShell(shell)) {
     return "'" + text.replace(/'/g, "''") + "'"
   }
   return "'" + text.replace(/'/g, "'\\''") + "'"
 }
 
-function escapePathForShell(path: string, shell: 'powershell' | 'bash'): string {
+function escapePathForShell(path: string, shell: ResolvedTerminalShellId): string {
   return escapeForShell(path.replace(/\\/g, '/'), shell)
 }
 
@@ -119,7 +124,7 @@ function buildCommandParts(
     if (source === 'spec' && specDoc?.filepath) {
       const escapedPath = escapePathForShell(specDoc.filepath, agent.shell)
       if (agent.promptMode === 'inline-prompt') {
-        if (agent.shell === 'powershell') {
+        if (isPowerShellShell(agent.shell)) {
           return { agent: `${rcParts} (Get-Content ${escapedPath} -Raw)` }
         }
         return { agent: `${rcParts} "$(cat ${escapedPath})"` }
@@ -152,7 +157,7 @@ function buildCommandParts(
         }
       }
       // Pipe file content to stdin — Claude and others that support it
-      if (agent.shell === 'powershell') {
+      if (isPowerShellShell(agent.shell)) {
         return {
           pipe: `Get-Content ${escapedPath} -Raw`,
           agent: `${agent.cliCommand} ${flags.trim()}`
@@ -166,7 +171,7 @@ function buildCommandParts(
 
     // Confirm mode — use original subexpression approach
     if (agent.promptMode === 'inline-prompt') {
-      if (agent.shell === 'powershell') {
+      if (isPowerShellShell(agent.shell)) {
         return { agent: `${agent.cliCommand} (Get-Content ${escapedPath} -Raw)` }
       }
       return { agent: `${agent.cliCommand} "$(cat ${escapedPath})"` }
@@ -329,7 +334,9 @@ export function useKickoff() {
     if (parts) {
       const base = parts.pipe ? `${parts.pipe} | ${parts.agent}` : parts.agent
       if (mode === 'auto') {
-        command = agent.shell === 'powershell' ? `${base}; exit $LASTEXITCODE` : `${base}; exit $?`
+        command = isPowerShellShell(agent.shell)
+          ? `${base}; exit $LASTEXITCODE`
+          : `${base}; exit $?`
       } else {
         command = base
       }

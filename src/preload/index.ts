@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { builderApi } from './builder'
+import type { TerminalShellInfo } from '@shared/terminalShell'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -60,6 +61,8 @@ const api = {
     agentBrand?: string
     headless?: boolean
   }) => ipcRenderer.invoke('terminal:spawn', opts) as Promise<string>,
+  terminalListShells: () =>
+    ipcRenderer.invoke('terminal:listShells') as Promise<TerminalShellInfo[]>,
   terminalInput: (payload: { id: string; data: string }) =>
     ipcRenderer.send('terminal:input', payload),
   terminalResize: (payload: { id: string; cols: number; rows: number }) =>

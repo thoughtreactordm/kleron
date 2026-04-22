@@ -1,9 +1,16 @@
 import { computed } from 'vue'
 
 import type { AgentConfig } from '@renderer/types'
+import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
+const AGENT_SHELL: ResolvedTerminalShellId =
+  window?.api?.platform === 'win32'
+    ? 'powershell'
+    : window?.api?.platform === 'darwin'
+      ? 'zsh'
+      : 'bash'
 
 /** Claude Code headless flags — includes --dangerously-skip-permissions for non-interactive writes */
 const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-skip-permissions'
@@ -17,7 +24,7 @@ const CURSOR_AGENT_BASE = {
   icon: 'simple-icons:cursor',
   brand: 'cursor' as const,
   promptMode: 'inline-prompt' as const,
-  shell: 'powershell' as const,
+  shell: AGENT_SHELL,
   headlessFlags: CURSOR_HEADLESS,
   promptFromStdin: false,
   specFilePromptTemplate:
@@ -29,7 +36,7 @@ const CLAUDE_BASE = {
   brand: 'claude' as const,
   cliCommand: 'claude',
   promptMode: 'inline-prompt' as const,
-  shell: 'powershell' as const,
+  shell: AGENT_SHELL,
   headlessFlags: CLAUDE_HEADLESS,
   supportsRemoteControl: true,
   supportsResume: true,
@@ -83,7 +90,7 @@ const PHASE1_AGENTS: AgentConfig[] = [
     brand: 'openai' as const,
     cliCommand: CODEX_CMD,
     promptMode: 'inline-prompt' as const,
-    shell: 'powershell' as const,
+    shell: AGENT_SHELL,
     headlessFlags: 'exec --json --full-auto',
     supportsRemoteControl: false,
     supportsResume: true,

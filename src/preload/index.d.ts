@@ -1,5 +1,6 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { BuilderApi } from './builder'
+import type { TerminalShellInfo } from '../shared/terminalShell'
 
 declare global {
   interface Window {
@@ -44,6 +45,7 @@ declare global {
         agentBrand?: string
         headless?: boolean
       }) => Promise<string>
+      terminalListShells: () => Promise<TerminalShellInfo[]>
       terminalInput: (payload: { id: string; data: string }) => void
       terminalResize: (payload: { id: string; cols: number; rows: number }) => void
       terminalKill: (payload: { id: string }) => Promise<void>

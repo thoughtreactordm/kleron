@@ -34,11 +34,11 @@
 
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
-import { execFileSync } from 'child_process'
 import pty from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { settingsService } from '../services/SettingsService'
+import { getShellSpawnConfig } from '../services/shells'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
 import type {
@@ -253,13 +253,11 @@ export class PreviewSessionManager extends EventEmitter {
     // terminal:spawn IPC handler. Registered in the shared ptyRegistry so the
     // global before-quit / window-close cleanup loops in src/main/index.ts
     // tear it down for free.
-    const shell = resolveShellForDevServer()
-    const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
-    const spawnArgs = isPwsh ? ['-NoLogo', '-Command', devCommand] : ['-c', devCommand]
+    const shellConfig = getShellSpawnConfig(undefined, devCommand)
 
     let term: ReturnType<typeof pty.spawn>
     try {
-      term = pty.spawn(shell, spawnArgs, {
+      term = pty.spawn(shellConfig.shell.path, shellConfig.args, {
         name: 'xterm-color',
         cols: 120,
         rows: 30,
@@ -1133,26 +1131,9 @@ export class PreviewSessionManager extends EventEmitter {
   }
 }
 
-/**
- * Resolve the shell to use for spawning a dev server. Mirrors the resolution
- * order used by terminal:spawn in src/main/index.ts (pwsh → powershell.exe on
- * Windows, bash elsewhere) so dev servers behave the same as if the user had
- * typed the command into a normal terminal tab.
- *
- * Kept inline rather than imported to avoid coupling the manager to
- * src/main/index.ts during the skeleton phase. Will be unified with the
- * terminal handler when the IPC scaffolding card lands.
- */
-function resolveShellForDevServer(): string {
-  if (process.platform === 'win32') {
-    try {
-      execFileSync('pwsh', ['--version'], { stdio: 'ignore' })
-      return 'pwsh'
-    } catch {
-      return 'powershell.exe'
-    }
-  }
-  return 'bash'
+/** Compatibility wrapper for older callers that need the dev-server shell path. */
+export function resolveShellForDevServer(): string {
+  return getShellSpawnConfig().shell.path
 }
 
 /** Singleton — constructed lazily so tests can substitute their own instance. */

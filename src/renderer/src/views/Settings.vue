@@ -1191,10 +1191,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { MONACO_THEMES } from '@renderer/monaco'
 import type {
   AppearanceVisualStyle,
@@ -1208,6 +1209,7 @@ import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
 import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { VISUAL_STYLE_ITEMS } from '@renderer/theme/appearanceDressings'
+import type { TerminalShellId } from '@shared/terminalShell'
 
 const router = useRouter()
 
@@ -1337,12 +1339,6 @@ const AUTO_SAVE_ITEMS = [
   { label: 'On Focus Change', value: 'onFocusChange' }
 ]
 
-const TERMINAL_SHELL_ITEMS = [
-  { label: 'Auto', value: 'auto' },
-  { label: 'PowerShell', value: 'powershell' },
-  { label: 'Bash', value: 'bash' }
-]
-
 const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },
   { label: 'Underline', value: 'underline' },
@@ -1357,9 +1353,22 @@ const TERMINAL_PANEL_LAYOUT_ITEMS = [
 ]
 
 const settingsStore = useSettingsStore()
+const terminalStore = useTerminalStore()
 const { agents } = useAgentConfig()
 
 const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+
+const TERMINAL_SHELL_ITEMS = computed(() => {
+  const discovered = terminalStore.shells.map((shell) => ({
+    label: shell.default ? `${shell.label} (default)` : shell.label,
+    value: shell.id
+  }))
+  return [{ label: 'Auto', value: 'auto' }, ...discovered]
+})
+
+onMounted(() => {
+  void terminalStore.loadShells()
+})
 
 // ── Builder ──────────────────────────────────────────────────────────────��──
 const maxConcurrentPreviews = computed({
@@ -1577,8 +1586,7 @@ const termFontSize = computed({
 
 const termDefaultShell = computed({
   get: () => settingsStore.get('terminal.defaultShell'),
-  set: (v: string) =>
-    settingsStore.set('terminal.defaultShell', v as SettingsSchema['terminal.defaultShell'])
+  set: (v: string) => settingsStore.set('terminal.defaultShell', v as TerminalShellId)
 })
 
 const termCursorBlink = computed({

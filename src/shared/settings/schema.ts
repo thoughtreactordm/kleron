@@ -3,6 +3,7 @@
 // ---------------------------------------------------------------------------
 
 import type { DynamicTimerConfig } from '../wellbeing'
+import type { TerminalShellId } from '../terminalShell'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -113,7 +114,7 @@ export interface SettingsSchema {
   /** Terminal font size in pixels */
   'terminal.fontSize': number
   /** Shell to use for new terminals (auto detects platform default) */
-  'terminal.defaultShell': 'auto' | 'powershell' | 'bash'
+  'terminal.defaultShell': TerminalShellId
   /** Blink the terminal cursor */
   'terminal.cursorBlink': boolean
   /** Terminal cursor shape */
@@ -659,7 +660,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'auto',
     description: 'Shell to use for new terminals (auto detects platform default)',
     group: 'terminal',
-    enum: ['auto', 'powershell', 'bash']
+    enum: ['auto', 'pwsh', 'powershell', 'zsh', 'bash', 'fish', 'sh']
   },
   {
     key: 'terminal.cursorBlink',

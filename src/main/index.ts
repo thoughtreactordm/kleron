@@ -19,8 +19,9 @@ import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { streamParserService } from './services/StreamParserService'
 import { ptyRegistry } from './services/ptyRegistry'
+import { getShellSpawnConfig, listAvailableShells } from './services/shells'
 import { initGit, clearGit } from './git/gitService'
-import { execFileSync } from 'child_process'
+import { spawn as cpSpawn } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -74,25 +75,6 @@ function setupGitWatchers(projectPath: string): void {
 // PTY registry now lives in src/main/services/ptyRegistry.ts so other
 // main-process services (e.g. PreviewSessionManager) can register their own
 // PTYs in the same map and inherit the global cleanup loops.
-
-/**
- * Resolve the default shell for the current platform.
- * Windows: prefer pwsh (PowerShell 7+), fall back to powershell.exe (5.1).
- * Others: bash.
- */
-function resolveShell(requested?: string): string {
-  if (requested) return requested
-
-  if (process.platform === 'win32') {
-    try {
-      execFileSync('pwsh', ['--version'], { stdio: 'ignore' })
-      return 'pwsh'
-    } catch {
-      return 'powershell.exe'
-    }
-  }
-  return 'bash'
-}
 
 /**
  * Validate that a resolved path is within the current project root.
@@ -410,6 +392,8 @@ app.whenReady().then(() => {
   // Terminal IPC handlers
   // -----------------------------------------------------------------------
 
+  ipcMain.handle('terminal:listShells', () => listAvailableShells())
+
   ipcMain.handle(
     'terminal:spawn',
     (
@@ -426,23 +410,15 @@ app.whenReady().then(() => {
         headless?: boolean
       }
     ) => {
-      const shell = resolveShell(opts.shell)
+      const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
+      const shell = shellConfig.shell.path
+      const spawnArgs = shellConfig.args
       const cwd = opts.cwd || process.cwd()
       const env = { ...process.env, ...opts.env } as Record<string, string>
-
-      const isPwsh = shell === 'pwsh' || shell === 'powershell.exe'
-      const spawnArgs = opts.command
-        ? isPwsh
-          ? ['-NoLogo', '-Command', opts.command]
-          : ['-c', opts.command]
-        : isPwsh
-          ? ['-NoLogo']
-          : []
 
       // Headless agent mode: bypass PTY entirely to avoid ConPTY character
       // duplication on Windows. Use child_process.spawn for clean stdout.
       if (opts.headless && opts.agentId) {
-        const { spawn: cpSpawn } = require('child_process') as typeof import('child_process')
         console.log(
           `[terminal:spawn] Headless mode — using child_process for agentId="${opts.agentId}" tabId="${opts.id}"`
         )

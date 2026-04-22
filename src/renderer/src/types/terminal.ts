@@ -1,4 +1,6 @@
-export type TerminalShell = 'powershell' | 'bash'
+import type { ResolvedTerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
+
+export type TerminalShell = ResolvedTerminalShellId
 
 export interface TerminalPane {
   id: string
@@ -14,6 +16,9 @@ export interface TerminalTab {
   id: string
   title: string
   shell: TerminalShell
+  shellLabel: string
+  shellPath: string
+  shellDialect: TerminalShellInfo['dialect']
   cwd: string
   agentId?: string
   status: TerminalTabStatus

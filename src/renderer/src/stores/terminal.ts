@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab, TerminalPane } from '../types/terminal'
+import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
 import { useTimelineStore } from './timeline'
 import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
@@ -7,7 +8,9 @@ import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
-const isWin = typeof window !== 'undefined' && navigator.platform.toLowerCase().includes('win')
+const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
+const isWin = platform === 'win32'
+const isMac = platform === 'darwin'
 
 let exitListenerUnsub: (() => void) | null = null
 const ollamaTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -26,14 +29,55 @@ function generateId(): string {
   return crypto.randomUUID()
 }
 
-function resolveDefaultShell(setting: 'auto' | 'powershell' | 'bash'): 'powershell' | 'bash' {
-  if (setting === 'auto') return isWin ? 'powershell' : 'bash'
-  return setting
+function fallbackShellInfo(requested?: TerminalShellId): TerminalShellInfo {
+  if (requested && requested !== 'auto') {
+    return {
+      id: requested,
+      label: getShellLabel(requested),
+      path: requested,
+      available: true,
+      default: false,
+      dialect:
+        requested === 'powershell' || requested === 'pwsh'
+          ? 'powershell'
+          : requested === 'fish'
+            ? 'fish'
+            : 'posix'
+    }
+  }
+
+  const id = isWin ? 'powershell' : isMac ? 'zsh' : 'bash'
+  return {
+    id,
+    label: getShellLabel(id),
+    path: id,
+    available: true,
+    default: true,
+    dialect: id === 'powershell' ? 'powershell' : 'posix'
+  }
+}
+
+function getShellLabel(shell: Exclude<TerminalShellId, 'auto'>): string {
+  switch (shell) {
+    case 'pwsh':
+      return 'PowerShell 7'
+    case 'powershell':
+      return 'PowerShell'
+    case 'zsh':
+      return 'Zsh'
+    case 'bash':
+      return 'Bash'
+    case 'fish':
+      return 'Fish'
+    case 'sh':
+      return 'sh'
+  }
 }
 
 export const useTerminalStore = defineStore('terminal', {
   state: () => ({
     panes: [] as TerminalPane[],
+    shells: [] as TerminalShellInfo[],
     activePaneId: null as string | null,
     pendingFocusTabId: null as string | null,
     _pendingRemoteControlUrl: null as string | null
@@ -64,7 +108,7 @@ export const useTerminalStore = defineStore('terminal', {
 
   actions: {
     openTab(opts: {
-      shell?: 'powershell' | 'bash'
+      shell?: TerminalShellId
       cwd: string
       agentId?: string
       agentBrand?: string
@@ -145,14 +189,18 @@ export const useTerminalStore = defineStore('terminal', {
       }
 
       const settingsStore = useSettingsStore()
-      const shell = opts.shell ?? resolveDefaultShell(settingsStore.get('terminal.defaultShell'))
+      const shellSetting = opts.shell ?? settingsStore.get('terminal.defaultShell')
+      const shellInfo = this.resolveShellInfo(shellSetting)
       const id = generateId()
-      const title = shell === 'powershell' ? 'PowerShell' : 'Bash'
+      const title = shellInfo.label
 
       const tab: TerminalTab = {
         id,
         title,
-        shell,
+        shell: shellInfo.id,
+        shellLabel: shellInfo.label,
+        shellPath: shellInfo.path,
+        shellDialect: shellInfo.dialect,
         cwd: opts.cwd,
         agentId: opts.agentId,
         status: 'running',
@@ -187,10 +235,23 @@ export const useTerminalStore = defineStore('terminal', {
         })
       }
 
+      if (this.shells.length === 0) {
+        void this.loadShells().then(() => {
+          const currentTab = this.allTabs.find((t) => t.id === id)
+          if (!currentTab || currentTab.manualTitle) return
+          const updatedShellInfo = this.resolveShellInfo(shellSetting)
+          currentTab.shell = updatedShellInfo.id
+          currentTab.shellLabel = updatedShellInfo.label
+          currentTab.shellPath = updatedShellInfo.path
+          currentTab.shellDialect = updatedShellInfo.dialect
+          currentTab.title = updatedShellInfo.label
+        })
+      }
+
       window.api
         .terminalSpawn({
           id,
-          shell: shell === 'powershell' ? undefined : shell,
+          shell: shellSetting === 'auto' ? undefined : shellSetting,
           command: opts.command,
           stdinData: opts.stdinData,
           cwd: opts.cwd,
@@ -208,6 +269,25 @@ export const useTerminalStore = defineStore('terminal', {
         })
 
       return id
+    },
+
+    async loadShells(): Promise<TerminalShellInfo[]> {
+      try {
+        const shells = await window.api.terminalListShells()
+        this.shells = shells
+        return shells
+      } catch (err) {
+        console.warn('[terminal] shell discovery failed:', err)
+        return this.shells
+      }
+    },
+
+    resolveShellInfo(requested?: TerminalShellId): TerminalShellInfo {
+      const setting = requested ?? 'auto'
+      if (setting !== 'auto') {
+        return this.shells.find((shell) => shell.id === setting) ?? fallbackShellInfo(setting)
+      }
+      return this.shells.find((shell) => shell.default) ?? this.shells[0] ?? fallbackShellInfo()
     },
 
     closeTab(id: string): void {
@@ -332,7 +412,7 @@ export const useTerminalStore = defineStore('terminal', {
             }
           } else if (!parsed) {
             // No heuristic match — schedule or reset Ollama fallback at 15s
-            const defaultTitle = tab.shell === 'powershell' ? 'PowerShell' : 'Bash'
+            const defaultTitle = tab.shellLabel
             if (tab.title === defaultTitle) {
               const existing = ollamaTimers.get(id)
               if (existing) clearTimeout(existing)
@@ -342,10 +422,7 @@ export const useTerminalStore = defineStore('terminal', {
                   ollamaTimers.delete(id)
                   const currentTab = this.allTabs.find((t) => t.id === id)
                   if (!currentTab || currentTab.manualTitle) return
-                  if (
-                    currentTab.title !== (currentTab.shell === 'powershell' ? 'PowerShell' : 'Bash')
-                  )
-                    return
+                  if (currentTab.title !== currentTab.shellLabel) return
                   try {
                     const settingsStore = useSettingsStore()
                     const overrides = settingsStore.get('ollama.models') as Record<string, string>

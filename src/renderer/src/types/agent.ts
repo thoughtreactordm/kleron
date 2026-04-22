@@ -1,3 +1,5 @@
+import type { ResolvedTerminalShellId } from '@shared/terminalShell'
+
 export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export interface AgentConfig {
@@ -26,7 +28,7 @@ export interface AgentConfig {
    * Only used when `promptMode` is 'file-flag' (the default).
    */
   flagFormat?: string
-  shell: 'powershell' | 'bash'
+  shell: ResolvedTerminalShellId
   /**
    * Flags for auto (headless) mode. When omitted, defaults to a generic set.
    * Claude: -p --verbose --output-format stream-json --dangerously-skip-permissions

@@ -442,18 +442,17 @@ async function handleWorktreeRunDev(wt: WorktreeInfo): Promise<void> {
     }
 
     if (!appStore.isTerminalPanelOpen) appStore.toggleTerminalPanel()
-    // Build a shell-appropriate chained command. PowerShell 5.1 doesn't support `&&`,
-    // so we fall back to `;` + `$LASTEXITCODE` check there. Bash and PS 7+ both support `&&`.
+    // PowerShell 5.1 doesn't support `&&`, so use an explicit exit-code check there.
     const shellSetting = settingsStore.get('terminal.defaultShell')
-    const isWindows = navigator.userAgent.includes('Windows')
-    const resolvedShell =
-      shellSetting === 'auto' ? (isWindows ? 'powershell' : 'bash') : shellSetting
+    if (terminalStore.shells.length === 0) await terminalStore.loadShells()
+    const resolvedShell = terminalStore.resolveShellInfo(shellSetting)
     const command =
-      resolvedShell === 'powershell'
+      resolvedShell.dialect === 'powershell'
         ? `npm install; if ($LASTEXITCODE -eq 0) { npm run dev }`
         : `npm install && npm run dev`
     terminalStore.openTab({
       cwd: wt.path,
+      shell: shellSetting,
       command
     })
   } catch (err) {
