@@ -1,5 +1,5 @@
 <template>
-  <UApp>
+  <UApp :toaster="toasterConfig">
     <UTheme :ui="appearanceTheme">
       <TopMenu />
 
@@ -32,6 +32,8 @@
         v-model:open="rcModalOpen"
         :url="rcModalUrl"
       />
+
+      <BrutalOverlay />
     </UTheme>
   </UApp>
 </template>
@@ -48,6 +50,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -57,6 +60,7 @@ import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
+import BrutalOverlay from './components/BrutalOverlay.vue'
 import { UI_DRESSINGS } from './theme/appearanceDressings'
 
 const store = useAppStore()
@@ -67,6 +71,7 @@ const timelineStore = useTimelineStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
+const wellbeingStore = useWellbeingStore()
 const router = useRouter()
 const route = useRoute()
 const { openFolder } = useDialog()
@@ -77,6 +82,10 @@ const contentStyle = computed(() => ({
 }))
 
 const appearanceTheme = computed(() => UI_DRESSINGS[settingsStore.get('appearance.visualStyle')])
+
+const toasterConfig = computed(() => ({
+  position: settingsStore.get('wellbeing.toastPosition')
+}))
 
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
@@ -121,12 +130,14 @@ let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
   timelineStore.flushPersist()
+  wellbeingStore.flushPersist()
 }
 
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
   initStdoutParser()
   await settingsStore.hydrate()
+  await wellbeingStore.hydrate()
   await layoutStore.hydrate()
   initSettingsListener()
   useThemeSync()
@@ -154,6 +165,7 @@ onMounted(async () => {
 onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
+  wellbeingStore.dispose()
   unsubscribeProjectReopen?.()
   unsubscribeGitChanged?.()
   unsubscribeFsChanged?.()

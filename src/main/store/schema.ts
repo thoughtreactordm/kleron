@@ -27,7 +27,7 @@ export const ALLOWED_STORE_KEYS = new Set([
   'insights.savedViews'
 ])
 
-export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_']
+export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
 
 export const defaults: AppStore = {
   recentProjects: [],

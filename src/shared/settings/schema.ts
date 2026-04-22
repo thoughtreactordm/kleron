@@ -2,6 +2,8 @@
 // Shared Settings Schema — single source of truth for main, preload, renderer
 // ---------------------------------------------------------------------------
 
+import type { DynamicTimerConfig } from '../wellbeing'
+
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
 /** Tailwind 4.2 color names available for the primary/secondary accent. */
@@ -218,6 +220,44 @@ export interface SettingsSchema {
   'ollama.model': string
   /** Per-feature model overrides */
   'ollama.models': Record<string, string>
+
+  // Wellbeing
+  /** Master toggle — all wellbeing features are disabled when false */
+  'wellbeing.enabled': boolean
+  /** Enable hydration reminder */
+  'wellbeing.hydration.enabled': boolean
+  /** Hydration reminder interval in minutes (10–90) */
+  'wellbeing.hydration.intervalMinutes': number
+  /** Enable brutal mode for hydration reminder */
+  'wellbeing.hydration.brutalMode': boolean
+  /** Enable posture check reminder */
+  'wellbeing.posture.enabled': boolean
+  /** Posture check interval in minutes (5–120) */
+  'wellbeing.posture.intervalMinutes': number
+  /** Enable brutal mode for posture check */
+  'wellbeing.posture.brutalMode': boolean
+  /** Enable get-up reminder */
+  'wellbeing.getUp.enabled': boolean
+  /** Get-up reminder interval in minutes (15–240) */
+  'wellbeing.getUp.intervalMinutes': number
+  /** Enable brutal mode for get-up reminder */
+  'wellbeing.getUp.brutalMode': boolean
+  /** Enable extreme usage alert */
+  'wellbeing.extremeUsage.enabled': boolean
+  /** Cumulative hours threshold before extreme usage alert fires (2–16) */
+  'wellbeing.extremeUsage.maxHours': number
+  /** Enable brutal mode for extreme usage alert */
+  'wellbeing.extremeUsage.brutalMode': boolean
+  /** Screen position for wellbeing toast notifications */
+  'wellbeing.toastPosition':
+    | 'top-left'
+    | 'top-center'
+    | 'top-right'
+    | 'bottom-left'
+    | 'bottom-center'
+    | 'bottom-right'
+  /** User-defined dynamic timers (max 5) */
+  'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
 }
 
 // ── Defaults ───────────────────────────────────────────────────────────────
@@ -324,7 +364,24 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
-  'ollama.models': {}
+  'ollama.models': {},
+
+  // Wellbeing
+  'wellbeing.enabled': false,
+  'wellbeing.hydration.enabled': false,
+  'wellbeing.hydration.intervalMinutes': 30,
+  'wellbeing.hydration.brutalMode': false,
+  'wellbeing.posture.enabled': false,
+  'wellbeing.posture.intervalMinutes': 30,
+  'wellbeing.posture.brutalMode': false,
+  'wellbeing.getUp.enabled': false,
+  'wellbeing.getUp.intervalMinutes': 60,
+  'wellbeing.getUp.brutalMode': false,
+  'wellbeing.extremeUsage.enabled': false,
+  'wellbeing.extremeUsage.maxHours': 8,
+  'wellbeing.extremeUsage.brutalMode': false,
+  'wellbeing.toastPosition': 'bottom-right',
+  'wellbeing.dynamicTimers': {}
 }
 
 // ── Setting groups ─────────────────────────────────────────────────────────
@@ -342,6 +399,7 @@ export type SettingsGroup =
   | 'shortcuts'
   | 'ai'
   | 'chat'
+  | 'wellbeing'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 
@@ -1024,5 +1082,121 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
     group: 'ai'
+  },
+
+  // ── Wellbeing ───────────────────────────────────────────────────────────────
+  {
+    key: 'wellbeing.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable wellbeing features (reminders, alerts, timers)',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.hydration.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable hydration reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.hydration.intervalMinutes',
+    valueType: 'number',
+    default: 30,
+    description: 'Hydration reminder interval in minutes',
+    group: 'wellbeing',
+    min: 10,
+    max: 90
+  },
+  {
+    key: 'wellbeing.hydration.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when hydration reminder fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.posture.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable posture check reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.posture.intervalMinutes',
+    valueType: 'number',
+    default: 30,
+    description: 'Posture check interval in minutes',
+    group: 'wellbeing',
+    min: 5,
+    max: 120
+  },
+  {
+    key: 'wellbeing.posture.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when posture check fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.getUp.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable get-up and move reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.getUp.intervalMinutes',
+    valueType: 'number',
+    default: 60,
+    description: 'Get-up reminder interval in minutes',
+    group: 'wellbeing',
+    min: 15,
+    max: 240
+  },
+  {
+    key: 'wellbeing.getUp.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when get-up reminder fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.extremeUsage.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Alert after cumulative hours of daily usage',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.extremeUsage.maxHours',
+    valueType: 'number',
+    default: 8,
+    description: 'Hours of cumulative daily usage before alert fires',
+    group: 'wellbeing',
+    min: 2,
+    max: 16
+  },
+  {
+    key: 'wellbeing.extremeUsage.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when extreme usage alert fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.toastPosition',
+    valueType: 'string',
+    default: 'bottom-right',
+    description: 'Screen position for wellbeing toast notifications',
+    group: 'wellbeing',
+    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
+  },
+  {
+    key: 'wellbeing.dynamicTimers',
+    valueType: 'record',
+    default: {},
+    description: 'User-defined custom wellbeing timers (max 5)',
+    group: 'wellbeing'
   }
 ] as const

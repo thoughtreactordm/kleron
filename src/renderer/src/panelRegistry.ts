@@ -5,6 +5,7 @@ import TimelinePanel from '@renderer/components/panels/TimelinePanel.vue'
 import FileExplorerPanel from '@renderer/components/panels/FileExplorerPanel.vue'
 import GitPanel from '@renderer/components/panels/GitPanel.vue'
 import MarkdownPanel from '@renderer/components/panels/MarkdownPanel.vue'
+import WellbeingPanel from '@renderer/components/panels/WellbeingPanel.vue'
 
 export const PANEL_REGISTRY: PanelDef[] = [
   {
@@ -49,6 +50,13 @@ export const PANEL_REGISTRY: PanelDef[] = [
     title: 'Markdown',
     icon: 'i-lucide-file-text',
     component: MarkdownPanel,
+    defaultSlot: 'right'
+  },
+  {
+    id: 'wellbeing',
+    title: 'Wellbeing',
+    icon: 'i-lucide-heart-pulse',
+    component: WellbeingPanel,
     defaultSlot: 'right'
   }
 ]
