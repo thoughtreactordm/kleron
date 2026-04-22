@@ -1,5 +1,6 @@
 <template>
   <UHeader
+    title=""
     :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }"
     toggle-side="left"
   >
