@@ -32,18 +32,25 @@ The agentic coding ecosystem is converging on chat-centric apps. AllUrBase's ori
 | CDP/Picker      | ~1,200 | CDP wrappers, picker controller, editable ancestor resolution | —                               |
 | Insights        | ~1,050 | InsightsBridge, feed store, InsightsStrip UI                  | Locked-to-Build-view coupling   |
 
+### Keep (revised — Monaco retained)
+
+| Feature        | Lines | Pivot Role                                                                                                   |
+| -------------- | ----- | ------------------------------------------------------------------------------------------------------------ |
+| Monaco editor  | ~530  | Retained as **EditorPanel** — tabbed code editing inside a dockable panel with diff support, IntelliSense, and agent decorations |
+
+> **Decision change (Apr 2026):** Monaco was originally slated for removal. After building the panel system, Monaco was adopted as the EditorPanel — a dockable, tabbed code editor with diff mode, TypeScript IntelliSense, and scaffolded agent decoration APIs. External editor integration remains as a complementary feature for users who prefer their own editor.
+
 ### Remove
 
 | Feature                   | Lines | Reason                                                                                                           |
 | ------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------- |
-| Monaco editor entirely    | ~530  | Can't compete with real editors; replaced by Shiki inline previews                                               |
-| Code view                 | ~330  | Files open in user's preferred external editor                                                                   |
-| Review view               | ~250  | Diffs shown inline in chat or lightweight panel                                                                  |
-| Spec view (as route)      | ~300  | Replaced by wiki/kanban panel                                                                                    |
+| Code view (as route)      | ~330  | Replaced by EditorPanel                                                                                          |
+| Review view (as route)    | ~250  | Diffs shown in EditorPanel diff mode                                                                             |
+| Spec view (as route)      | ~300  | Replaced by MarkdownPanel                                                                                        |
 | Builder proposal pipeline | ~890  | liveEditEngine, applyStateMachine, blastRadiusClassifier, stashSnapshot, proposalStore — WYSIWYG model abandoned |
 | Builder spike             | ~100  | Already marked for deletion                                                                                      |
 
-**Net removal:** ~2,400 lines of application code + ~530 of Monaco infrastructure
+**Net removal:** ~1,870 lines of application code (Monaco infrastructure retained for EditorPanel)
 
 ---
 
@@ -90,6 +97,7 @@ The agentic coding ecosystem is converging on chat-centric apps. AllUrBase's ori
 | PreviewPanel      | Slimmed Builder (WebContentsView + picker)                     | Rework       |
 | InsightsPanel     | Extracted from Build view                                      | Extract      |
 | GitPanel          | Existing VersionControl view                                   | Adapt        |
+| EditorPanel       | Monaco in dockable panel with tabbed files + diff mode         | Evolve       |
 | WikiPanel         | New — markdown wiki pages                                      | **New**      |
 | KanbanPanel       | New — task cards with structured fields                        | **New**      |
 | AgentProfilePanel | New — agent config per project                                 | **New**      |
@@ -236,11 +244,19 @@ The app sheds its editor-lite identity and becomes a panel-based agentic workspa
 - Opens markdown files from explorer or wiki navigation
 - Same component serves as wiki page editor in M3
 
+**EditorPanel (Monaco retained):**
+
+- Monaco adopted as a dockable panel with internal tab bar for multiple open files
+- Transient (single-click) and pinned (double-click/edit) tabs
+- Diff sub-mode for side-by-side comparisons
+- TypeScript IntelliSense via language service
+- Editor enhancements: sticky scroll, bracket colorization, linked editing
+- Agent decoration scaffolds: inline decorations, Code Lens, ghost text, drop provider
+
 **Removals:**
 
-- Monaco editor entirely (env, themes, store, workers)
-- Code view + CodeTab
-- Review view + ReviewTab
+- Code view + CodeTab (replaced by EditorPanel)
+- Review view + ReviewTab (replaced by EditorPanel diff mode)
 - Builder WYSIWYG pipeline (liveEditEngine, applyStateMachine, blastRadiusClassifier, stashSnapshot, proposalStore)
 - Builder spike (`src/main/spike/`)
 - Orphaned stores, composables, types, settings keys
@@ -250,6 +266,7 @@ The app sheds its editor-lite identity and becomes a panel-based agentic workspa
 - System default via `shell.openPath`, configurable override via `settings.editor.command`
 - Line number support where possible (`code -g file:line`)
 - Shiki-based inline code/diff preview in chat and explorer hovers
+- Complementary to EditorPanel — users can choose in-app or external editing
 
 ### Milestone 2: "Context-Aware"
 

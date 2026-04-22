@@ -4,14 +4,18 @@
 
 AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
-> **Strategic pivot (Apr 2026):** AllUrBase pivoted from "editor-lite + agent harness" to the panel-based agentic command center described above. Monaco and in-app code editing views are being removed; files open in the user's preferred external editor. See `docs/pivot/PIVOT.md` and the [Pivot — Strategic Direction](https://www.notion.so/344735a359b28130bce0d531fae28e0a) Notion page.
+> **Strategic pivot (Apr 2026):** AllUrBase pivoted from "editor-lite + agent harness" to the panel-based agentic command center described above. Monaco is retained as the **EditorPanel** (tabbed code editing inside a dockable panel); the Builder WYSIWYG pipeline and route-based code/review views are removed. See `docs/pivot/PIVOT.md` and the [Pivot — Strategic Direction](https://www.notion.so/344735a359b28130bce0d531fae28e0a) Notion page.
 
 ## Stack
 
-- **App shell**: Electron via `electron-vite` (v5)
+- **App shell**: Electron 39 via `electron-vite` (v5)
 - **UI framework**: Vue 3 (not Nuxt meta-framework — renderer only)
-- **Component library**: `@nuxt/ui` v4.5 (used standalone in Vue 3)
+- **Component library**: `@nuxt/ui` v4.6 (used standalone in Vue 3)
 - **Styling**: Tailwind CSS v4.2
+- **Panel system**: Dockview v5 (`dockview-core` + `dockview-vue`)
+- **Code editor**: Monaco Editor (in EditorPanel — tabbed, with diff mode and IntelliSense)
+- **Syntax highlighting**: Shiki v4 (inline previews in chat/explorer)
+- **Terminal**: xterm.js 5 + node-pty
 - **Routing**: Vue Router v4
 - **Language**: TypeScript throughout (main, preload, renderer)
 - **Linting/formatting**: ESLint + Prettier
@@ -49,14 +53,12 @@ src/
 
 - **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
 - **Panel layout**: Dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
-- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), TimelinePanel (right), GitPanel (right), MarkdownPanel (right)
-- **No route-based views** — `/code`, `/review`, `/build`, `/spec` routes are removed; all features become panels. Only `/welcome` survives for the no-project state.
-
-> The pre-pivot layout (SPEC/CHAT/CODE view tabs, CSS-Grid explorer/terminal/timeline positioning) is being replaced during M1 — WS-B. Don't reinforce the old layout in new code.
+- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), TimelinePanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed Monaco with diff support)
+- **No route-based views** — `/code`, `/review`, `/build`, `/spec` routes are removed; all features become panels. Only `/welcome` and `/settings` survive as routes.
 
 ## Milestones (pivot roadmap)
 
-- **M1 — The Pivot** _(active)_ — Panel system, chat promotion, MarkdownPanel, Monaco removal, external editor integration
+- **M1 — The Pivot** _(active)_ — Panel system, chat promotion, MarkdownPanel, EditorPanel (Monaco), external editor integration, view/builder cleanup
 - **M2 — Context-Aware** _(planned)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
 - **M2.5 — QoL Polish** _(planned)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
 - **M3 — Self-Contained** _(planned)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, conversation persistence
@@ -67,7 +69,7 @@ src/
 
 ### Pre-pivot phases (historical reference)
 
-Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Polish #2) and Phase X (Builder Mode) were the last pre-pivot tracks; their completed work (command palette, Ollama, terminal splits, CDP/picker/insights infrastructure) is preserved. The in-flight Builder WYSIWYG pipeline (liveEditEngine, proposalStore, etc.) and Monaco-based code/review views are being removed in M1 — WS-F.
+Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Polish #2) and Phase X (Builder Mode) were the last pre-pivot tracks; their completed work (command palette, Ollama, terminal splits, CDP/picker/insights infrastructure) is preserved. The in-flight Builder WYSIWYG pipeline (liveEditEngine, proposalStore, etc.) and route-based code/review views are removed in M1 — WS-F. Monaco is retained and evolved as the EditorPanel.
 
 ## Active Task Context
 
@@ -78,12 +80,12 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 - **Kanban**: https://www.notion.so/78cf00535f274ead83c5eeb726d5ca57
 - **Branch convention**: `m1/<workstream>-<short-slug>` (e.g. `m1/wsa-spike-research`, `m1/wsb-panel-host`)
 - **Workstreams** (in dependency order):
-  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC _(current)_
-  - **WS-B**: Panel System Foundation — depends on WS-A
-  - **WS-C**: Chat Promotion — depends on WS-B
-  - **WS-D**: MarkdownPanel — depends on WS-B
-  - **WS-E**: External Editor + Shiki — no deps (parallel)
-  - **WS-F**: Removal and Cleanup — depends on WS-B/C/D/E
+  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC _(complete)_
+  - **WS-B**: Panel System Foundation — Dockview integration, layout store, presets _(complete)_
+  - **WS-C**: Chat Promotion — omnipresent center panel _(complete)_
+  - **WS-D**: MarkdownPanel — generalized spec editor for any .md file _(complete)_
+  - **WS-E**: Editor Panel + External Editor + Shiki — Monaco in dockable panel, external editor fallback, Shiki previews _(current)_
+  - **WS-F**: View Removal + Cleanup — delete old views/routes, builder WYSIWYG pipeline; Monaco/editor settings preserved _(pending)_
 
 ## Debugging Approach
 
