@@ -214,6 +214,37 @@
                 />
               </UDropdownMenu>
               <div
+                class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+                :class="
+                  chatStore.fafoMode
+                    ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
+                    : 'ring-transparent'
+                "
+                :title="
+                  chatStore.fafoMode
+                    ? 'FAFO ON — agent will run on your current branch with no worktree.'
+                    : 'FAFO — run without a worktree on the current branch.'
+                "
+              >
+                <UIcon
+                  name="i-lucide-bomb"
+                  class="size-3.5 transition-colors"
+                  :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
+                />
+                <span
+                  class="text-xs leading-none select-none transition-colors"
+                  :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
+                  >FAFO</span
+                >
+                <USwitch
+                  v-model="chatStore.fafoMode"
+                  color="error"
+                  size="xs"
+                  :disabled="chatStore.isStreaming"
+                  aria-label="Toggle FAFO mode"
+                />
+              </div>
+              <div
                 v-if="showOllamaContextSlider"
                 class="flex items-center gap-2 ml-2"
               >
@@ -617,7 +648,13 @@ async function onSubmit(): Promise<void> {
 
   const agent = chatStore.selectedAgent
   if (agent) {
-    await kickoff({ agent, source: 'chat', prompt: text, effort: chatStore.selectedEffort })
+    await kickoff({
+      agent,
+      source: 'chat',
+      prompt: text,
+      effort: chatStore.selectedEffort,
+      fafo: chatStore.fafoMode
+    })
   }
 }
 </script>

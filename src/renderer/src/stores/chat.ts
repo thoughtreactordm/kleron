@@ -27,6 +27,12 @@ export const useChatStore = defineStore('chat', () => {
   const messages = ref<ChatMessage[]>([])
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
   const selectedEffort = ref<EffortLevel | null>(null)
+  /**
+   * FAFO ("Fuck Around and Find Out") mode — when on, the next kickoff runs
+   * directly in the project root on the current branch, bypassing worktree
+   * isolation entirely. Does not persist across reloads on purpose.
+   */
+  const fafoMode = ref(false)
 
   /**
    * Monotonic counter bumped whenever message content changes in a way that
@@ -313,6 +319,7 @@ export const useChatStore = defineStore('chat', () => {
     scrollGeneration,
     selectedAgent,
     selectedEffort,
+    fafoMode,
     activeTerminalId,
     isStreaming,
     lastSubmittedPrompt,

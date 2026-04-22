@@ -43,6 +43,11 @@ interface KickoffOptions {
   remoteControl?: boolean
   /** Reasoning effort level — only applied when agent.supportsEffort is true. */
   effort?: EffortLevel | null
+  /**
+   * FAFO mode — when true, skip worktree creation and run the agent directly
+   * in the project root on the current branch. No isolation, no session binding.
+   */
+  fafo?: boolean
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -226,7 +231,8 @@ export function useKickoff() {
       prompt,
       mode = 'auto',
       remoteControl,
-      effort
+      effort,
+      fafo = false
     } = opts
 
     const project = appStore.currentProject
@@ -338,8 +344,18 @@ export function useKickoff() {
     let worktreeId: string | undefined
     let worktreeCwd = cwd
     const reuseChatWorktree =
-      source === 'chat' && mode === 'auto' && !!session.worktreePath && !!session.worktreeId
-    if (reuseChatWorktree) {
+      !fafo &&
+      source === 'chat' &&
+      mode === 'auto' &&
+      !!session.worktreePath &&
+      !!session.worktreeId
+    if (fafo) {
+      // Run directly in the project root on the live branch. No worktree, and
+      // do not touch chatSession — if the user toggles FAFO off next turn, we
+      // want the kickoff path to either reuse a previously-bound worktree or
+      // create a fresh one, not pick up state from this run.
+      worktreeCwd = cwd
+    } else if (reuseChatWorktree) {
       worktreeId = session.worktreeId
       worktreeCwd = session.worktreePath as string
     } else if (mode === 'auto') {
