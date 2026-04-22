@@ -3,6 +3,7 @@ productName: allurbase
 directories:
   buildResources: build
   output: dist/${version}
+afterPack: scripts/electron-builder-after-pack.cjs
 files:
   # Preserve versioned release folders without packing prior artifacts into future builds.
   - '!dist/**'

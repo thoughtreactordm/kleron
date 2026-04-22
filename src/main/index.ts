@@ -3,6 +3,7 @@ import { menuSchema } from '@shared/menuSchema'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { createRequire } from 'module'
 import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
@@ -32,6 +33,7 @@ let currentProjectPath: string | null = null
 let fsWatcher: fs.FSWatcher | null = null
 let gitHeadWatcher: fs.FSWatcher | null = null
 let gitIndexWatcher: fs.FSWatcher | null = null
+const nodeRequire = createRequire(__filename)
 
 function isReadableDirectory(dirPath: string): boolean {
   try {
@@ -100,11 +102,105 @@ function buildTerminalEnv(
   return env
 }
 
+function resolveNodePtyPackageRoot(): string | null {
+  try {
+    return path.resolve(path.dirname(nodeRequire.resolve('node-pty')), '..')
+  } catch {
+    return null
+  }
+}
+
+function resolveNodePtyNativeDir(packageRoot: string): string | null {
+  const relativeCandidates = [
+    'build/Release',
+    'build/Debug',
+    path.join('prebuilds', `${process.platform}-${process.arch}`),
+    path.join('lib', 'build', 'Release'),
+    path.join('lib', 'build', 'Debug'),
+    path.join('lib', 'prebuilds', `${process.platform}-${process.arch}`)
+  ]
+
+  return (
+    relativeCandidates
+      .map((relativePath) => path.join(packageRoot, relativePath))
+      .find((candidate) => fs.existsSync(path.join(candidate, 'pty.node'))) ?? null
+  )
+}
+
+function ensureNodePtySpawnHelper(): string | null {
+  if (process.platform !== 'darwin') return null
+
+  const packageRoot = resolveNodePtyPackageRoot()
+  if (!packageRoot) return 'Unable to resolve node-pty package root.'
+
+  const nativeDir = resolveNodePtyNativeDir(packageRoot)
+  if (!nativeDir) return `Unable to locate node-pty native pty.node under ${packageRoot}.`
+
+  const helperPath = path.join(nativeDir, 'spawn-helper')
+  if (!fs.existsSync(helperPath)) {
+    const prebuildHelper = path.join(
+      packageRoot,
+      'prebuilds',
+      `${process.platform}-${process.arch}`,
+      'spawn-helper'
+    )
+    if (fs.existsSync(prebuildHelper)) {
+      try {
+        fs.mkdirSync(nativeDir, { recursive: true })
+        fs.copyFileSync(prebuildHelper, helperPath)
+      } catch (err) {
+        return `Unable to copy node-pty spawn-helper from ${prebuildHelper} to ${helperPath}: ${
+          err instanceof Error ? err.message : String(err)
+        }`
+      }
+    }
+  }
+
+  if (!fs.existsSync(helperPath)) {
+    return `node-pty spawn-helper is missing at ${helperPath}.`
+  }
+
+  try {
+    fs.chmodSync(helperPath, 0o755)
+  } catch (err) {
+    return `Unable to mark node-pty spawn-helper executable at ${helperPath}: ${
+      err instanceof Error ? err.message : String(err)
+    }`
+  }
+
+  return null
+}
+
+function getNodePtySpawnHelperStatus(): string | null {
+  if (process.platform !== 'darwin') return null
+
+  const packageRoot = resolveNodePtyPackageRoot()
+  if (!packageRoot) return 'node-pty helper: package root unresolved'
+
+  const nativeDir = resolveNodePtyNativeDir(packageRoot)
+  if (!nativeDir) return `node-pty helper: native dir unresolved under ${packageRoot}`
+
+  const helperPath = path.join(nativeDir, 'spawn-helper')
+  try {
+    const stat = fs.statSync(helperPath)
+    return `node-pty helper: ${helperPath} mode=${(stat.mode & 0o777).toString(8)}`
+  } catch (err) {
+    return `node-pty helper: ${helperPath} unavailable (${
+      err instanceof Error ? err.message : String(err)
+    })`
+  }
+}
+
 function spawnPtyWithFallback(
   shellPath: string,
   args: string[],
   opts: { cwd: string; env: Record<string, string>; command?: string }
 ): IPty {
+  const helperWarning = ensureNodePtySpawnHelper()
+  if (helperWarning) {
+    throw new Error(helperWarning)
+  }
+
   try {
     return pty.spawn(shellPath, args, {
       name: 'xterm-256color',
@@ -592,13 +688,15 @@ app.whenReady().then(() => {
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
+        const helperStatus = getNodePtySpawnHelperStatus()
+        const detailedMessage = helperStatus ? `${message}\n${helperStatus}` : message
         console.error(
-          `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${message}`
+          `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
         )
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send('terminal:data', {
             id: opts.id,
-            data: `\u001b[31mFailed to open terminal.\u001b[0m\r\nShell: ${shell}\r\nCwd: ${cwd}\r\n${message}\r\n`
+            data: `\u001b[31mFailed to open terminal.\u001b[0m\r\nShell: ${shell}\r\nCwd: ${cwd}\r\n${detailedMessage.replace(/\n/g, '\r\n')}\r\n`
           })
           mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode: 1 })
         }
