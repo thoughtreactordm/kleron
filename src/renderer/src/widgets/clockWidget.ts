@@ -8,6 +8,7 @@ export const clockWidget: BuiltinWidgetOptions = {
   manifest: {
     id: 'clock',
     name: 'Clock',
+    author: 'AllUrBase',
     type: 'thin',
     icon: 'i-lucide-clock',
     trigger: {

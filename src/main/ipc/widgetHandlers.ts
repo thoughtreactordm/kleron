@@ -23,6 +23,10 @@ export function registerWidgetHandlers(): void {
 
       try {
         const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'))
+        if (!manifest.author || typeof manifest.author !== 'string') {
+          console.warn(`Widget "${entry.name}" skipped: manifest missing required "author" field`)
+          continue
+        }
         const entryFile = (manifest.entry as string) || 'index.js'
         const entryPath = path.join(widgetDir, entry.name, entryFile)
         const code = fs.existsSync(entryPath) ? fs.readFileSync(entryPath, 'utf-8') : null

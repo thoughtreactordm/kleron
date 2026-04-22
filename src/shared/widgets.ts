@@ -31,6 +31,8 @@ export interface WidgetMenuItem {
 export interface WidgetManifest {
   id: string
   name: string
+  author: string
+  url?: string
   type: WidgetType
   icon: string
   entry?: string

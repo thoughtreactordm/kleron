@@ -5,6 +5,7 @@ export const pokemonWidget: BuiltinWidgetOptions = {
   manifest: {
     id: 'pokemon',
     name: 'Pokemon',
+    author: 'AllUrBase',
     type: 'rich',
     icon: 'i-lucide-sparkles',
     trigger: {
