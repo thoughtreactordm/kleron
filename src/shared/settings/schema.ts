@@ -36,6 +36,9 @@ export type TailwindColor =
 /** Tailwind 4.2 color names available for the neutral base. */
 export type TailwindNeutral = TailwindColor
 
+/** App-wide visual dressing layered on top of the authoritative color palette. */
+export type AppearanceVisualStyle = 'default' | 'glass' | 'gradient' | 'cyberpunk'
+
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
 /** Every user-configurable setting, keyed by flat dot-notation path. */
@@ -147,6 +150,8 @@ export interface SettingsSchema {
   'appearance.uiScale': number
   /** Base border radius in rem (maps to --ui-radius) */
   'appearance.uiRadius': number
+  /** App-wide visual dressing layered on top of the selected colors */
+  'appearance.visualStyle': AppearanceVisualStyle
 
   // File Explorer
   /** Glob patterns to hide from the file tree */
@@ -198,7 +203,7 @@ export interface SettingsSchema {
   /** Active layout preset name */
   'layout.activePreset': string
   /** User-saved custom layout snapshots keyed by name (dockview serialization JSON) */
-  'layout.customLayouts': Record<string, any>
+  'layout.customLayouts': Record<string, object>
   /** Persist the active layout per project rather than globally */
   'layout.rememberPerProject': boolean
 
@@ -276,6 +281,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
   'appearance.uiRadius': 0.25,
+  'appearance.visualStyle': 'default',
 
   // File Explorer
   'explorer.excludePatterns': ['node_modules', '.git'],
@@ -309,7 +315,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Layout
   'layout.activePreset': 'Building',
-  'layout.customLayouts': {} as Record<string, any>,
+  'layout.customLayouts': {} as Record<string, object>,
   'layout.rememberPerProject': true,
 
   // Chat
@@ -815,6 +821,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'appearance',
     min: 0,
     max: 1
+  },
+  {
+    key: 'appearance.visualStyle',
+    valueType: 'string',
+    default: 'default',
+    description: 'App-wide visual dressing layered on top of the selected colors',
+    group: 'appearance',
+    enum: ['default', 'glass', 'gradient', 'cyberpunk']
   },
 
   // ── File Explorer ────────────────────────────────────────────────────────

@@ -515,6 +515,18 @@
             />
           </UFormField>
 
+          <UFormField
+            label="Visual Style"
+            description="App-wide surface dressing layered on top of the selected colors."
+          >
+            <USelect
+              v-model="visualStyle"
+              :items="VISUAL_STYLE_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
+
           <div>
             <p class="text-sm font-medium text-default mb-2">Primary Color</p>
             <p class="text-xs text-muted mb-2">
@@ -913,10 +925,16 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 import { useRouter } from 'vue-router'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
-import type { TailwindColor, TailwindNeutral, SettingsSchema } from '@shared/settings/schema'
+import type {
+  AppearanceVisualStyle,
+  TailwindColor,
+  TailwindNeutral,
+  SettingsSchema
+} from '@shared/settings/schema'
 import KeyboardShortcutsSettings from '@renderer/components/KeyboardShortcutsSettings.vue'
 import { useOllama } from '@renderer/composables/useOllama'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { VISUAL_STYLE_ITEMS } from '@renderer/theme/appearanceDressings'
 
 const router = useRouter()
 
@@ -1340,6 +1358,11 @@ const uiFont = computed({
   set: (v: string) => settingsStore.set('appearance.uiFont', v)
 })
 
+const visualStyle = computed({
+  get: () => settingsStore.get('appearance.visualStyle'),
+  set: (v: AppearanceVisualStyle) => settingsStore.set('appearance.visualStyle', v)
+})
+
 const oledMode = computed({
   get: () => settingsStore.get('appearance.oledMode'),
   set: (v: boolean) => settingsStore.set('appearance.oledMode', v)
@@ -1473,7 +1496,7 @@ const ollamaOverrideItems = computed(() => [
   ...ollamaModelItems.value
 ])
 
-async function fetchOllamaModels() {
+async function fetchOllamaModels(): Promise<void> {
   ollamaModelsLoading.value = true
   ollamaModelsError.value = false
   try {

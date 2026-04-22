@@ -5,6 +5,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
 import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
+import { VISUAL_STYLE_CLASSES } from '@renderer/theme/appearanceDressings'
 
 // ── xterm Terminal registry ────────────────────────────────────────────────
 
@@ -240,6 +241,22 @@ export function useThemeSync(): void {
     () => settings.get('appearance.uiScale'),
     (scale) => {
       ;(document.documentElement.style as unknown as { zoom: string }).zoom = String(scale)
+    },
+    { immediate: true }
+  )
+
+  // â”€â”€ Visual dressing â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+  watch(
+    () => settings.get('appearance.visualStyle'),
+    (style) => {
+      document.documentElement.dataset.visualStyle = style
+
+      for (const className of Object.values(VISUAL_STYLE_CLASSES)) {
+        if (className) document.documentElement.classList.remove(className)
+      }
+
+      const nextClass = VISUAL_STYLE_CLASSES[style]
+      if (nextClass) document.documentElement.classList.add(nextClass)
     },
     { immediate: true }
   )

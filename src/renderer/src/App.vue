@@ -1,36 +1,38 @@
 <template>
   <UApp>
-    <TopMenu />
+    <UTheme :ui="appearanceTheme">
+      <TopMenu />
 
-    <!-- Panel-based layout when a project is open -->
-    <div
-      v-if="store.currentProject && route.path !== '/settings'"
-      class="fixed inset-x-0 overflow-hidden"
-      :style="contentStyle"
-    >
-      <PanelHost />
-    </div>
+      <!-- Panel-based layout when a project is open -->
+      <div
+        v-if="store.currentProject && route.path !== '/settings'"
+        class="fixed inset-x-0 overflow-hidden"
+        :style="contentStyle"
+      >
+        <PanelHost />
+      </div>
 
-    <!-- Route-based views (welcome, settings) -->
-    <div
-      v-else
-      class="fixed inset-x-0 overflow-hidden"
-      :style="contentStyle"
-    >
-      <RouterView />
-    </div>
+      <!-- Route-based views (welcome, settings) -->
+      <div
+        v-else
+        class="fixed inset-x-0 overflow-hidden"
+        :style="contentStyle"
+      >
+        <RouterView />
+      </div>
 
-    <BottomBar v-if="store.currentProject" />
+      <BottomBar v-if="store.currentProject" />
 
-    <CommandPalette
-      v-model="isCommandPaletteOpen"
-      :mode="commandPaletteMode"
-    />
+      <CommandPalette
+        v-model="isCommandPaletteOpen"
+        :mode="commandPaletteMode"
+      />
 
-    <RemoteControlModal
-      v-model:open="rcModalOpen"
-      :url="rcModalUrl"
-    />
+      <RemoteControlModal
+        v-model:open="rcModalOpen"
+        :url="rcModalUrl"
+      />
+    </UTheme>
   </UApp>
 </template>
 
@@ -55,6 +57,7 @@ import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
+import { UI_DRESSINGS } from './theme/appearanceDressings'
 
 const store = useAppStore()
 const chatStore = useChatStore()
@@ -72,6 +75,8 @@ const contentStyle = computed(() => ({
   top: 'var(--ui-header-height)',
   bottom: store.currentProject ? '1.5rem' : '0px'
 }))
+
+const appearanceTheme = computed(() => UI_DRESSINGS[settingsStore.get('appearance.visualStyle')])
 
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
