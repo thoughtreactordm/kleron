@@ -150,6 +150,8 @@ export interface SettingsSchema {
   'appearance.uiFont': string
   /** UI zoom level */
   'appearance.uiScale': number
+  /** Scale multiplier for Tailwind text-* font sizes (1 = default) */
+  'appearance.uiFontScale': number
   /** Base border radius in rem (maps to --ui-radius) */
   'appearance.uiRadius': number
   /** App-wide visual dressing layered on top of the selected colors */
@@ -320,6 +322,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.editorMatchUI': false,
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
+  'appearance.uiFontScale': 1,
   'appearance.uiRadius': 0.25,
   'appearance.visualStyle': 'default',
 
@@ -870,6 +873,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'UI zoom level',
     group: 'appearance',
     enum: ['0.8', '0.9', '1.0', '1.1', '1.2']
+  },
+  {
+    key: 'appearance.uiFontScale',
+    valueType: 'number',
+    default: 1,
+    description: 'Scale multiplier for UI text sizes (1x = default Tailwind sizes)',
+    group: 'appearance',
+    enum: ['1', '1.1', '1.15', '1.25', '1.5', '2', '3', '4']
   },
   {
     key: 'appearance.uiRadius',

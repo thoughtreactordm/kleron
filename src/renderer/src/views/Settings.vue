@@ -677,6 +677,18 @@
           </UFormField>
 
           <UFormField
+            label="UI Font Size"
+            description="Scale multiplier for all text sizes in the interface."
+          >
+            <USelect
+              v-model="uiFontScale"
+              :items="UI_FONT_SCALE_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
+
+          <UFormField
             label="UI Radius"
             :description="`Base border radius: ${uiRadius} rem`"
           >
@@ -1276,6 +1288,17 @@ const UI_SCALE_ITEMS = [
   { label: '120%', value: 1.2 }
 ]
 
+const UI_FONT_SCALE_ITEMS = [
+  { label: 'Default (1x)', value: 1 },
+  { label: '1.1x', value: 1.1 },
+  { label: '1.15x', value: 1.15 },
+  { label: '1.25x', value: 1.25 },
+  { label: '1.5x', value: 1.5 },
+  { label: '2x', value: 2 },
+  { label: '3x', value: 3 },
+  { label: '4x', value: 4 }
+]
+
 const WORD_WRAP_ITEMS = [
   { label: 'Off', value: 'off' },
   { label: 'On', value: 'on' },
@@ -1647,6 +1670,11 @@ const terminalAnsiPalette = computed({
 const uiScale = computed({
   get: () => settingsStore.get('appearance.uiScale'),
   set: (v: number) => settingsStore.set('appearance.uiScale', v)
+})
+
+const uiFontScale = computed({
+  get: () => settingsStore.get('appearance.uiFontScale'),
+  set: (v: number) => settingsStore.set('appearance.uiFontScale', v)
 })
 
 const uiRadius = computed({

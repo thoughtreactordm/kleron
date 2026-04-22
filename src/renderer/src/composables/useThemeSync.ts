@@ -227,6 +227,46 @@ export function useThemeSync(): void {
     { immediate: true }
   )
 
+  // ── UI font scale ────────────────────────────────────────────────────────
+  const TW_FONT_SIZES: Record<string, { size: number; lh: number | null }> = {
+    'text-xs': { size: 0.75, lh: 1 },
+    'text-sm': { size: 0.875, lh: 1.25 },
+    'text-base': { size: 1, lh: 1.5 },
+    'text-lg': { size: 1.125, lh: 1.75 },
+    'text-xl': { size: 1.25, lh: 1.75 },
+    'text-2xl': { size: 1.5, lh: 2 },
+    'text-3xl': { size: 1.875, lh: 2.25 },
+    'text-4xl': { size: 2.25, lh: 2.5 },
+    'text-5xl': { size: 3, lh: null },
+    'text-6xl': { size: 3.75, lh: null },
+    'text-7xl': { size: 4.5, lh: null },
+    'text-8xl': { size: 6, lh: null },
+    'text-9xl': { size: 8, lh: null }
+  }
+
+  watch(
+    () => settings.get('appearance.uiFontScale'),
+    (scale) => {
+      const el = document.documentElement
+      if (scale === 1) {
+        for (const key of Object.keys(TW_FONT_SIZES)) {
+          el.style.removeProperty(`--${key}`)
+          el.style.removeProperty(`--${key}--line-height`)
+        }
+        el.style.removeProperty('--icon-scale')
+      } else {
+        for (const [key, { size, lh }] of Object.entries(TW_FONT_SIZES)) {
+          el.style.setProperty(`--${key}`, `${size * scale}rem`)
+          if (lh !== null) {
+            el.style.setProperty(`--${key}--line-height`, `${lh * scale}rem`)
+          }
+        }
+        el.style.setProperty('--icon-scale', String(scale))
+      }
+    },
+    { immediate: true }
+  )
+
   // ── Border radius ───────────────────────────────────────────────────────
   watch(
     () => settings.get('appearance.uiRadius'),
