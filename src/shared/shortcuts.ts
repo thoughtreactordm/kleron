@@ -14,6 +14,7 @@ export type ShortcutAction =
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'builder.picker.toggle'
+  | 'contextCards.clearAll'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -32,5 +33,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'commandPalette.fileSearch': 'ctrl_p',
   // Builder-mode element picker. WS-C OQ-1 resolved to Ctrl+I (mnemonic:
   // Inspect). Scoped to the BUILD view — registered by Build.vue / PickerHud.
-  'builder.picker.toggle': 'ctrl_i'
+  'builder.picker.toggle': 'ctrl_i',
+  // Dismiss all pinned context cards from the strip.
+  'contextCards.clearAll': 'ctrl_shift_backspace'
 }
