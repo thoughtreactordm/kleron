@@ -52,7 +52,9 @@
             <li
               v-for="file in stagedFiles"
               :key="'staged-' + file"
-              class="flex items-center gap-1.5 group"
+              class="flex items-center gap-1.5 group cursor-grab"
+              draggable="true"
+              @dragstart="handleFileDrag(file, 'staged', $event)"
             >
               <button
                 class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
@@ -102,7 +104,9 @@
             <li
               v-for="file in unstagedFiles"
               :key="'unstaged-' + file"
-              class="flex items-center gap-1.5 group"
+              class="flex items-center gap-1.5 group cursor-grab"
+              draggable="true"
+              @dragstart="handleFileDrag(file, 'unstaged', $event)"
             >
               <button
                 class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
@@ -330,6 +334,8 @@ import { useAppStore } from '@renderer/stores/app'
 import { useReviewStore } from '@renderer/stores/reviewStore'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
+import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 
 const store = useAppStore()
 const reviewStore = useReviewStore()
@@ -388,6 +394,28 @@ const primaryLoading = computed(() => {
 
 function fileName(filepath: string): string {
   return basename(filepath)
+}
+
+function handleFileDrag(file: string, section: 'staged' | 'unstaged', event: DragEvent): void {
+  if (!event.dataTransfer) return
+  const name = fileName(file)
+  const changeType = section === 'staged' ? 'staged' : 'modified'
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${name} (${changeType})`,
+    summary: `Git diff for ${file}`,
+    content: file,
+    source: {
+      panelId: 'git-panel',
+      metadata: { filePath: file, changeType: section }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  event.dataTransfer.setData('text/plain', file)
+  event.dataTransfer.effectAllowed = 'copy'
 }
 
 function openExternal(url: string): void {
