@@ -31,6 +31,7 @@ import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
 import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
@@ -43,6 +44,7 @@ const props = defineProps<{
 
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
+const contextCardsStore = useContextCardsStore()
 
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -212,6 +214,39 @@ function onEditorMount(
   dropHandlerDisposable = registerEditorDropHandler(editor)
 
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
+
+  editor.addAction({
+    id: 'allurbase.pinToChat',
+    label: 'Pin to Chat',
+    contextMenuGroupId: '9_cutcopypaste',
+    contextMenuOrder: 99,
+    precondition: 'editorHasSelection',
+    run: (ed) => {
+      const selection = ed.getSelection()
+      const model = ed.getModel()
+      if (!selection || selection.isEmpty() || !model) return
+      const selectedText = model.getValueInRange(selection)
+      const filePath = props.tab.filepath
+      const fileName = filePath.split(/[/\\]/).pop() ?? filePath
+      const startLine = selection.startLineNumber
+      const endLine = selection.endLineNumber
+      const card: ContextCard = {
+        id: crypto.randomUUID(),
+        type: 'code-selection',
+        title: `${fileName}:${startLine}–${endLine}`,
+        summary: selectedText.slice(0, 100),
+        content: selectedText,
+        preview: selectedText.slice(0, 300),
+        source: {
+          panelId: 'editor',
+          metadata: { filePath, startLine, endLine, language: props.tab.language }
+        },
+        pinned: true,
+        createdAt: Date.now()
+      }
+      contextCardsStore.add(card)
+    }
+  })
 
   editor.onKeyDown(() => {
     if (props.tab.preview) {

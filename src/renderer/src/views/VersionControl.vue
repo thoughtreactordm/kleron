@@ -49,30 +49,34 @@
             v-else
             class="space-y-0.5"
           >
-            <li
+            <UContextMenu
               v-for="file in stagedFiles"
               :key="'staged-' + file"
-              class="flex items-center gap-1.5 group cursor-grab"
-              draggable="true"
-              @dragstart="handleFileDrag(file, 'staged', $event)"
+              :items="getFileContextItems(file, 'staged')"
             >
-              <button
-                class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
-                :title="file"
-                @click="handleFileClick(file)"
+              <li
+                class="flex items-center gap-1.5 group cursor-grab"
+                draggable="true"
+                @dragstart="handleFileDrag(file, 'staged', $event)"
               >
-                {{ fileName(file) }}
-              </button>
-              <UButton
-                icon="i-lucide-minus"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                title="Unstage"
-                class="opacity-0 group-hover:opacity-100 shrink-0"
-                @click="unstage(file)"
-              />
-            </li>
+                <button
+                  class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
+                  :title="file"
+                  @click="handleFileClick(file)"
+                >
+                  {{ fileName(file) }}
+                </button>
+                <UButton
+                  icon="i-lucide-minus"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  title="Unstage"
+                  class="opacity-0 group-hover:opacity-100 shrink-0"
+                  @click="unstage(file)"
+                />
+              </li>
+            </UContextMenu>
           </ul>
         </div>
 
@@ -101,30 +105,34 @@
             v-else
             class="space-y-0.5"
           >
-            <li
+            <UContextMenu
               v-for="file in unstagedFiles"
               :key="'unstaged-' + file"
-              class="flex items-center gap-1.5 group cursor-grab"
-              draggable="true"
-              @dragstart="handleFileDrag(file, 'unstaged', $event)"
+              :items="getFileContextItems(file, 'unstaged')"
             >
-              <button
-                class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
-                :title="file"
-                @click="handleFileClick(file)"
+              <li
+                class="flex items-center gap-1.5 group cursor-grab"
+                draggable="true"
+                @dragstart="handleFileDrag(file, 'unstaged', $event)"
               >
-                {{ fileName(file) }}
-              </button>
-              <UButton
-                icon="i-lucide-plus"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                title="Stage"
-                class="opacity-0 group-hover:opacity-100 shrink-0"
-                @click="stage(file)"
-              />
-            </li>
+                <button
+                  class="flex-1 text-left text-xs truncate hover:text-primary transition-colors py-0.5"
+                  :title="file"
+                  @click="handleFileClick(file)"
+                >
+                  {{ fileName(file) }}
+                </button>
+                <UButton
+                  icon="i-lucide-plus"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  title="Stage"
+                  class="opacity-0 group-hover:opacity-100 shrink-0"
+                  @click="stage(file)"
+                />
+              </li>
+            </UContextMenu>
           </ul>
         </div>
       </div>
@@ -288,39 +296,45 @@
           >
             No commits yet
           </div>
-          <div
+          <UContextMenu
             v-for="entry in commitLog"
             :key="entry.hash"
-            class="flex items-baseline gap-2 py-0.5 group"
+            :items="getCommitContextItems(entry)"
           >
-            <a
-              v-if="commitUrl(entry.fullHash)"
-              :href="commitUrl(entry.fullHash)!"
-              target="_blank"
-              class="text-primary shrink-0 font-mono text-xs hover:underline"
-              @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
-              >{{ entry.hash }}</a
-            >
-            <span
-              v-else
-              class="text-primary shrink-0 font-mono text-xs"
-              >{{ entry.hash }}</span
-            >
-            <span
-              class="flex-1 text-xs truncate"
-              :title="entry.message"
-              >{{ entry.message }}</span
-            >
-            <span
-              v-if="entry.refs"
-              class="text-xs text-warning truncate max-w-24 shrink-0"
-              :title="entry.refs"
-              >{{ entry.refs }}</span
-            >
-            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
-              relativeTime(entry.date)
-            }}</span>
-          </div>
+            <div class="flex items-baseline gap-2 py-0.5 group">
+              <a
+                v-if="commitUrl(entry.fullHash)"
+                :href="commitUrl(entry.fullHash)!"
+                target="_blank"
+                class="text-primary shrink-0 font-mono text-xs hover:underline cursor-grab"
+                draggable="true"
+                @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
+                @dragstart="handleCommitDrag(entry, $event)"
+                >{{ entry.hash }}</a
+              >
+              <span
+                v-else
+                class="text-primary shrink-0 font-mono text-xs cursor-grab"
+                draggable="true"
+                @dragstart="handleCommitDrag(entry, $event)"
+                >{{ entry.hash }}</span
+              >
+              <span
+                class="flex-1 text-xs truncate"
+                :title="entry.message"
+                >{{ entry.message }}</span
+              >
+              <span
+                v-if="entry.refs"
+                class="text-xs text-warning truncate max-w-24 shrink-0"
+                :title="entry.refs"
+                >{{ entry.refs }}</span
+              >
+              <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
+                relativeTime(entry.date)
+              }}</span>
+            </div>
+          </UContextMenu>
         </div>
       </div>
     </div>
@@ -336,9 +350,12 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { basename, join } from 'path-browserify'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import type { ContextMenuItem } from '@nuxt/ui'
 
 const store = useAppStore()
 const reviewStore = useReviewStore()
+const contextCardsStore = useContextCardsStore()
 
 interface CommitEntry {
   hash: string
@@ -394,6 +411,86 @@ const primaryLoading = computed(() => {
 
 function fileName(filepath: string): string {
   return basename(filepath)
+}
+
+function pinFileToChat(file: string, section: 'staged' | 'unstaged'): void {
+  const name = fileName(file)
+  const changeType = section === 'staged' ? 'staged' : 'modified'
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${name} (${changeType})`,
+    summary: `Git diff for ${file}`,
+    content: file,
+    source: {
+      panelId: 'git-panel',
+      metadata: { filePath: file, changeType: section }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+function getFileContextItems(file: string, section: 'staged' | 'unstaged'): ContextMenuItem[][] {
+  return [
+    [
+      {
+        label: 'Pin to Chat',
+        icon: 'i-lucide-pin',
+        onSelect: () => pinFileToChat(file, section)
+      }
+    ]
+  ]
+}
+
+function pinCommitToChat(entry: CommitEntry): void {
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${entry.hash} — ${entry.message}`,
+    summary: `Commit ${entry.fullHash}`,
+    content: `${entry.hash} ${entry.message}`,
+    source: {
+      panelId: 'git-panel',
+      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
+  return [
+    [
+      {
+        label: 'Pin to Chat',
+        icon: 'i-lucide-pin',
+        onSelect: () => pinCommitToChat(entry)
+      }
+    ]
+  ]
+}
+
+function handleCommitDrag(entry: CommitEntry, event: DragEvent): void {
+  if (!event.dataTransfer) return
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${entry.hash} — ${entry.message}`,
+    summary: `Commit ${entry.fullHash}`,
+    content: `${entry.hash} ${entry.message}`,
+    source: {
+      panelId: 'git-panel',
+      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  event.dataTransfer.setData('text/plain', `${entry.hash} ${entry.message}`)
+  event.dataTransfer.effectAllowed = 'copy'
 }
 
 function handleFileDrag(file: string, section: 'staged' | 'unstaged', event: DragEvent): void {

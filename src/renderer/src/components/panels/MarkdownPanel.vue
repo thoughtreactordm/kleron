@@ -33,7 +33,10 @@
             #[tab.id]
             :key="tab.id"
           >
-            <div class="absolute inset-0 w-full h-full flex flex-col relative">
+            <UContextMenu
+              :items="getMarkdownContextItems(tab)"
+              class="absolute inset-0 w-full h-full flex flex-col relative"
+            >
               <UEditor
                 v-slot="{ editor }"
                 :model-value="tab.content"
@@ -83,7 +86,7 @@
                   {{ registerSelectionListener(editor, tab.id) }}
                 </template>
               </UEditor>
-            </div>
+            </UContextMenu>
           </template>
         </UTabs>
 
@@ -139,9 +142,12 @@ import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import type { ContextMenuItem } from '@nuxt/ui'
 import type { MarkdownDoc } from '@renderer/types'
 
 const specStore = useMarkdownStore()
+const contextCardsStore = useContextCardsStore()
 const { suggestionItems, emojiItems } = useEditorMenuItems()
 
 const closeConfirmOpen = ref(false)
@@ -193,6 +199,39 @@ function registerSelectionListener(editor: Editor, tabId: string): undefined {
   })
 
   return undefined
+}
+
+function pinSelectionToChat(tab: MarkdownDoc): void {
+  const text = selectedText.value
+  if (!text) return
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'file',
+    title: `${tab.filename || tab.title || 'Untitled'} (selection)`,
+    summary: text.slice(0, 100),
+    content: text,
+    source: {
+      panelId: 'markdown',
+      metadata: { filePath: tab.filepath }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+function getMarkdownContextItems(tab: MarkdownDoc): ContextMenuItem[][] {
+  if (!hasSelection.value || specStore.activeTabId !== tab.id) return []
+  return [
+    [
+      {
+        label: 'Pin to Chat',
+        icon: 'i-lucide-pin',
+        onSelect: () => pinSelectionToChat(tab)
+      }
+    ]
+  ]
 }
 
 function handleDragStart(event: DragEvent, tab: MarkdownDoc): void {

@@ -70,7 +70,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, onMounted, onUnmounted } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -80,6 +80,14 @@ const store = useContextCardsStore()
 
 const dragEnterCount = ref(0)
 const isDragOver = ref(false)
+
+function resetDragState(): void {
+  dragEnterCount.value = 0
+  isDragOver.value = false
+}
+
+onMounted(() => document.addEventListener('dragend', resetDragState))
+onUnmounted(() => document.removeEventListener('dragend', resetDragState))
 
 function isValidDrag(dt: DataTransfer | null): boolean {
   return dt != null && dt.types.includes(CONTEXT_CARD_MIME)
