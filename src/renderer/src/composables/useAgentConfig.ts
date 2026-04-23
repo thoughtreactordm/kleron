@@ -5,6 +5,7 @@ import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
+const GEMINI_CMD = window?.api?.platform === 'win32' ? 'gemini.cmd' : 'gemini'
 const AGENT_SHELL: ResolvedTerminalShellId =
   window?.api?.platform === 'win32'
     ? 'powershell'
@@ -18,6 +19,11 @@ const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-
 /** Cursor agent headless flags — uses --force (no --verbose or --dangerously-skip-permissions) */
 const CURSOR_HEADLESS = '-p --force --output-format stream-json'
 
+/** Gemini CLI headless flags — --yolo for auto-approve, -o stream-json for NDJSON output.
+ * NOTE: does NOT include --prompt-interactive — that flag is added in buildCommandParts
+ * with the prompt text or "" for stdin, keeping Gemini in interactive mode (richer responses). */
+const GEMINI_HEADLESS = '--output-format stream-json --yolo'
+
 /** Shared Cursor agent config — promptFromStdin false, spec passed via template */
 const CURSOR_AGENT_BASE = {
   cliCommand: 'agent',
@@ -29,6 +35,18 @@ const CURSOR_AGENT_BASE = {
   promptFromStdin: false,
   specFilePromptTemplate:
     'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
+}
+
+const GEMINI_BASE = {
+  icon: 'simple-icons:googlegemini',
+  brand: 'google' as const,
+  cliCommand: GEMINI_CMD,
+  promptMode: 'inline-prompt' as const,
+  shell: AGENT_SHELL,
+  headlessFlags: GEMINI_HEADLESS,
+  supportsRemoteControl: false,
+  supportsResume: true,
+  supportsEffort: false
 }
 
 const CLAUDE_BASE = {
@@ -95,6 +113,18 @@ const PHASE1_AGENTS: AgentConfig[] = [
     supportsRemoteControl: false,
     supportsResume: true,
     supportsEffort: true
+  })),
+  // -- Gemini (via `gemini` CLI) --
+  ...(
+    [
+      { id: 'gemini-3-pro', label: 'Gemini 3 Pro', model: 'gemini-3-pro-preview' },
+      { id: 'gemini-3-flash', label: 'Gemini 3 Flash', model: 'gemini-3-flash-preview' },
+      { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', model: 'gemini-2.5-pro' },
+      { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', model: 'gemini-2.5-flash' }
+    ] as const
+  ).map((m) => ({
+    ...m,
+    ...GEMINI_BASE
   })),
   // -- Cursor (via `agent` CLI) — Composer models --
   {

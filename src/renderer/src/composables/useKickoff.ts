@@ -156,16 +156,20 @@ function buildCommandParts(
           agent: `${agent.cliCommand} ${flags.trim()} ${escapedPrompt}`
         }
       }
-      // Pipe file content to stdin — Claude and others that support it
+      // Pipe file content to stdin — Claude and others that support it.
+      // Gemini uses --prompt-interactive to stay in interactive mode (richer responses)
+      // while still accepting stdin. PowerShell strips bare "" so wrap in single quotes.
+      const geminiEmpty = isPowerShellShell(agent.shell) ? `'""'` : '""'
+      const pipePromptFlag = agent.brand === 'google' ? `--prompt-interactive ${geminiEmpty} ` : ''
       if (isPowerShellShell(agent.shell)) {
         return {
           pipe: `Get-Content ${escapedPath} -Raw`,
-          agent: `${agent.cliCommand} ${flags.trim()}`
+          agent: `${agent.cliCommand} ${pipePromptFlag}${flags.trim()}`
         }
       }
       return {
         pipe: `cat ${escapedPath}`,
-        agent: `${agent.cliCommand} ${flags.trim()}`
+        agent: `${agent.cliCommand} ${pipePromptFlag}${flags.trim()}`
       }
     }
 
@@ -189,11 +193,20 @@ function buildCommandParts(
       // since the bare new message is short and safe.
       const useStdin = agent.brand === 'openai' || !resumeSessionId
       if (useStdin) {
-        // Codex requires `-` as prompt arg to indicate stdin reading
+        // Codex requires `-` as prompt arg to indicate stdin reading.
         const stdinMarker = agent.brand === 'openai' ? ' -' : ''
-        return { agent: `${agent.cliCommand} ${flags.trim()}${stdinMarker}`, stdinData: prompt }
+        const geminiEmpty = isPowerShellShell(agent.shell) ? `'""'` : '""'
+        const stdinPromptFlag =
+          agent.brand === 'google' ? ` --prompt-interactive ${geminiEmpty}` : ''
+        return {
+          agent: `${agent.cliCommand} ${flags.trim()}${stdinPromptFlag}${stdinMarker}`,
+          stdinData: prompt
+        }
       }
       const escaped = escapeForShell(prompt, agent.shell)
+      if (agent.brand === 'google') {
+        return { agent: `${agent.cliCommand} ${flags}--prompt-interactive ${escaped}` }
+      }
       return { agent: `${agent.cliCommand} ${flags}${escaped}` }
     }
     const escaped = escapeForShell(prompt, agent.shell)
