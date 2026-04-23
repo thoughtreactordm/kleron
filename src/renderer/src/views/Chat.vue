@@ -44,6 +44,7 @@
       class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
     >
       <ChatUsageHUD />
+      <ContextCardStrip />
       <!-- Slash command typeahead -->
       <Transition
         enter-active-class="transition duration-100 ease-out"
@@ -294,6 +295,7 @@ import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { useAppStore } from '@renderer/stores/app'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
+import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 

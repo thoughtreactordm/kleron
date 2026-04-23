@@ -1,0 +1,102 @@
+<template>
+  <div class="max-h-80 w-80 overflow-auto p-3">
+    <!-- Header -->
+    <div class="mb-2 flex items-center gap-2">
+      <UIcon
+        :name="typeIcon"
+        class="size-4 shrink-0 text-muted"
+      />
+      <span class="text-sm font-medium text-highlighted truncate">{{ card.title }}</span>
+      <UBadge
+        :label="typeLabel"
+        size="xs"
+        color="neutral"
+        variant="subtle"
+        class="ml-auto shrink-0"
+      />
+    </div>
+
+    <!-- Summary -->
+    <p
+      v-if="card.summary"
+      class="mb-2 text-xs text-muted leading-relaxed"
+    >
+      {{ card.summary }}
+    </p>
+
+    <!-- Content -->
+    <div
+      v-if="contentText"
+      class="rounded-md border border-default overflow-hidden"
+    >
+      <CodePreview
+        v-if="isCodeContent"
+        :code="contentText"
+        :language="contentLanguage"
+        :show-line-numbers="false"
+      />
+      <pre
+        v-else
+        class="whitespace-pre-wrap break-words p-2 text-xs text-default font-mono bg-elevated"
+        >{{ contentText }}</pre
+      >
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed } from 'vue'
+import type { ContextCard, ContextCardType } from '@shared/contextCards'
+import CodePreview from '@renderer/components/shared/CodePreview.vue'
+
+const props = defineProps<{
+  card: ContextCard
+}>()
+
+const ICON_MAP: Record<ContextCardType, string> = {
+  file: 'i-lucide-file',
+  'code-selection': 'i-lucide-code',
+  'terminal-output': 'i-lucide-terminal',
+  'timeline-event': 'i-lucide-clock',
+  'element-selection': 'i-lucide-mouse-pointer',
+  insight: 'i-lucide-lightbulb',
+  'git-diff': 'i-lucide-git-branch',
+  'kanban-card': 'i-lucide-kanban',
+  'widget-output': 'i-lucide-layout-grid'
+}
+
+const LABEL_MAP: Record<ContextCardType, string> = {
+  file: 'File',
+  'code-selection': 'Code',
+  'terminal-output': 'Terminal',
+  'timeline-event': 'Timeline',
+  'element-selection': 'Element',
+  insight: 'Insight',
+  'git-diff': 'Git Diff',
+  'kanban-card': 'Card',
+  'widget-output': 'Widget'
+}
+
+const CODE_TYPES: Set<ContextCardType> = new Set(['code-selection', 'file', 'git-diff'])
+
+const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
+const typeLabel = computed(() => LABEL_MAP[props.card.type] ?? props.card.type)
+
+const isCodeContent = computed(() => CODE_TYPES.has(props.card.type))
+
+const contentText = computed(() => {
+  if (props.card.preview) return props.card.preview
+  if (typeof props.card.content === 'string') return props.card.content
+  if (props.card.content != null) return JSON.stringify(props.card.content, null, 2)
+  return ''
+})
+
+const contentLanguage = computed(() => {
+  if (props.card.type === 'git-diff') return 'diff'
+  if (props.card.type === 'code-selection' || props.card.type === 'file') {
+    const ext = props.card.title.split('.').pop()?.toLowerCase()
+    if (ext) return ext
+  }
+  return 'typescript'
+})
+</script>
