@@ -1,47 +1,126 @@
 <template>
   <div
-    v-if="store.cardCount > 0"
-    class="flex items-center gap-2 px-1 pb-2"
+    class="transition-all duration-200"
+    :class="{
+      'ring-2 ring-primary/50 bg-primary/5 rounded-md': isDragOver
+    }"
+    @dragenter="onDragEnter"
+    @dragover="onDragOver"
+    @dragleave="onDragLeave"
+    @drop="onDrop"
   >
-    <!-- Card count badge -->
-    <UBadge
-      :label="String(store.cardCount)"
-      size="xs"
-      color="primary"
-      variant="subtle"
-      icon="i-lucide-paperclip"
-      class="shrink-0"
-    />
-
-    <!-- Scrollable chip row -->
-    <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-thin">
-      <ContextCardChip
-        v-for="card in store.pinnedCards"
-        :key="card.id"
-        :card="card"
-        @remove="store.remove"
-      />
+    <!-- Empty state: subtle drop zone hint (no cards, not dragging) -->
+    <div
+      v-if="store.cardCount === 0 && !isDragOver"
+      class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
+    >
+      <span class="text-[10px] text-muted/40 select-none">Drop items here to pin context</span>
     </div>
 
-    <!-- Clear all button -->
-    <UButton
-      v-if="store.cardCount > 1"
-      icon="i-lucide-x"
-      variant="ghost"
-      color="neutral"
-      size="2xs"
-      aria-label="Clear all context cards"
-      class="shrink-0"
-      @click="store.clearAll()"
-    />
+    <!-- Active drag feedback (no cards yet, dragging over) -->
+    <div
+      v-else-if="store.cardCount === 0 && isDragOver"
+      class="mx-1 mb-2 flex h-8 items-center justify-center gap-1.5 rounded"
+    >
+      <UIcon
+        name="i-lucide-paperclip"
+        class="size-3.5 text-primary"
+      />
+      <span class="text-xs font-medium text-primary select-none">Drop to pin</span>
+    </div>
+
+    <!-- Existing card strip content -->
+    <div
+      v-else
+      class="flex items-center gap-2 px-1 pb-2"
+    >
+      <!-- Card count badge -->
+      <UBadge
+        :label="String(store.cardCount)"
+        size="xs"
+        color="primary"
+        variant="subtle"
+        icon="i-lucide-paperclip"
+        class="shrink-0"
+      />
+
+      <!-- Scrollable chip row -->
+      <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-thin">
+        <ContextCardChip
+          v-for="card in store.pinnedCards"
+          :key="card.id"
+          :card="card"
+          @remove="store.remove"
+        />
+      </div>
+
+      <!-- Clear all button -->
+      <UButton
+        v-if="store.cardCount > 1"
+        icon="i-lucide-x"
+        variant="ghost"
+        color="neutral"
+        size="2xs"
+        aria-label="Clear all context cards"
+        class="shrink-0"
+        @click="store.clearAll()"
+      />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
+import { ref } from 'vue'
+import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import ContextCardChip from './ContextCardChip.vue'
 
 const store = useContextCardsStore()
+
+const dragEnterCount = ref(0)
+const isDragOver = ref(false)
+
+function isValidDrag(dt: DataTransfer | null): boolean {
+  return dt != null && dt.types.includes(CONTEXT_CARD_MIME)
+}
+
+function onDragEnter(e: DragEvent): void {
+  if (!isValidDrag(e.dataTransfer)) return
+  dragEnterCount.value++
+  isDragOver.value = true
+  e.preventDefault()
+}
+
+function onDragOver(e: DragEvent): void {
+  if (!isValidDrag(e.dataTransfer)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+}
+
+function onDragLeave(): void {
+  dragEnterCount.value--
+  if (dragEnterCount.value <= 0) {
+    dragEnterCount.value = 0
+    isDragOver.value = false
+  }
+}
+
+function onDrop(e: DragEvent): void {
+  e.preventDefault()
+  dragEnterCount.value = 0
+  isDragOver.value = false
+
+  const raw = e.dataTransfer?.getData(CONTEXT_CARD_MIME)
+  if (!raw) return
+
+  try {
+    const card = JSON.parse(raw) as ContextCard
+    store.add(card)
+  } catch {
+    // Ignore malformed drop payloads
+  }
+}
 </script>
 
 <style scoped>
