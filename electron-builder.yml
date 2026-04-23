@@ -1,7 +1,7 @@
 appId: com.allurbase.app
 productName: allurbase
 directories:
-  buildResources: build
+  buildResources: resources
   output: dist/${version}
 afterPack: scripts/electron-builder-after-pack.cjs
 files:
@@ -27,7 +27,7 @@ nsis:
   uninstallDisplayName: ${productName}
   createDesktopShortcut: always
 mac:
-  entitlementsInherit: build/entitlements.mac.plist
+  entitlementsInherit: resources/entitlements.mac.plist
   extendInfo:
     - NSCameraUsageDescription: Application requests access to the device's camera.
     - NSMicrophoneUsageDescription: Application requests access to the device's microphone.
