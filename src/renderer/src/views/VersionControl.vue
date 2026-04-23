@@ -296,39 +296,45 @@
           >
             No commits yet
           </div>
-          <div
+          <UContextMenu
             v-for="entry in commitLog"
             :key="entry.hash"
-            class="flex items-baseline gap-2 py-0.5 group"
+            :items="getCommitContextItems(entry)"
           >
-            <a
-              v-if="commitUrl(entry.fullHash)"
-              :href="commitUrl(entry.fullHash)!"
-              target="_blank"
-              class="text-primary shrink-0 font-mono text-xs hover:underline"
-              @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
-              >{{ entry.hash }}</a
-            >
-            <span
-              v-else
-              class="text-primary shrink-0 font-mono text-xs"
-              >{{ entry.hash }}</span
-            >
-            <span
-              class="flex-1 text-xs truncate"
-              :title="entry.message"
-              >{{ entry.message }}</span
-            >
-            <span
-              v-if="entry.refs"
-              class="text-xs text-warning truncate max-w-24 shrink-0"
-              :title="entry.refs"
-              >{{ entry.refs }}</span
-            >
-            <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
-              relativeTime(entry.date)
-            }}</span>
-          </div>
+            <div class="flex items-baseline gap-2 py-0.5 group">
+              <a
+                v-if="commitUrl(entry.fullHash)"
+                :href="commitUrl(entry.fullHash)!"
+                target="_blank"
+                class="text-primary shrink-0 font-mono text-xs hover:underline cursor-grab"
+                draggable="true"
+                @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
+                @dragstart="handleCommitDrag(entry, $event)"
+                >{{ entry.hash }}</a
+              >
+              <span
+                v-else
+                class="text-primary shrink-0 font-mono text-xs cursor-grab"
+                draggable="true"
+                @dragstart="handleCommitDrag(entry, $event)"
+                >{{ entry.hash }}</span
+              >
+              <span
+                class="flex-1 text-xs truncate"
+                :title="entry.message"
+                >{{ entry.message }}</span
+              >
+              <span
+                v-if="entry.refs"
+                class="text-xs text-warning truncate max-w-24 shrink-0"
+                :title="entry.refs"
+                >{{ entry.refs }}</span
+              >
+              <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
+                relativeTime(entry.date)
+              }}</span>
+            </div>
+          </UContextMenu>
         </div>
       </div>
     </div>
@@ -436,6 +442,55 @@ function getFileContextItems(file: string, section: 'staged' | 'unstaged'): Cont
       }
     ]
   ]
+}
+
+function pinCommitToChat(entry: CommitEntry): void {
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${entry.hash} — ${entry.message}`,
+    summary: `Commit ${entry.fullHash}`,
+    content: `${entry.hash} ${entry.message}`,
+    source: {
+      panelId: 'git-panel',
+      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
+  return [
+    [
+      {
+        label: 'Pin to Chat',
+        icon: 'i-lucide-pin',
+        onSelect: () => pinCommitToChat(entry)
+      }
+    ]
+  ]
+}
+
+function handleCommitDrag(entry: CommitEntry, event: DragEvent): void {
+  if (!event.dataTransfer) return
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'git-diff',
+    title: `${entry.hash} — ${entry.message}`,
+    summary: `Commit ${entry.fullHash}`,
+    content: `${entry.hash} ${entry.message}`,
+    source: {
+      panelId: 'git-panel',
+      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  event.dataTransfer.setData('text/plain', `${entry.hash} ${entry.message}`)
+  event.dataTransfer.effectAllowed = 'copy'
 }
 
 function handleFileDrag(file: string, section: 'staged' | 'unstaged', event: DragEvent): void {
