@@ -1,6 +1,6 @@
 <template>
   <div
-    class="terminal-tab h-full w-full min-h-0 overflow-hidden"
+    class="terminal-tab relative h-full w-full min-h-0 overflow-hidden"
     :data-terminal-tab="tabId"
     :style="{ padding: termPadding + 'px' }"
   >
@@ -8,6 +8,19 @@
       ref="containerRef"
       class="h-full w-full min-h-0"
     />
+    <!-- Drag-to-chat handle: appears when terminal text is selected -->
+    <div
+      v-if="hasSelection"
+      draggable="true"
+      class="terminal-drag-handle"
+      @dragstart="onDragStart"
+    >
+      <UIcon
+        name="i-lucide-grip-horizontal"
+        class="text-xs"
+      />
+      <span class="text-xs">Drag to chat</span>
+    </div>
   </div>
 </template>
 
@@ -23,6 +36,8 @@ import {
   registerTerminal,
   unregisterTerminal
 } from '@renderer/composables/useThemeSync'
+import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 
 import 'xterm/css/xterm.css'
 
@@ -34,6 +49,7 @@ const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const containerRef = ref<HTMLElement | null>(null)
+const hasSelection = ref(false)
 
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
@@ -165,9 +181,11 @@ onMounted(() => {
   })
 
   // copyOnSelect: copy selection to clipboard when enabled.
+  // Also drives the drag-to-chat handle visibility.
   selectionChangeDisposable = localTerm.onSelectionChange(() => {
+    const sel = localTerm.getSelection()
+    hasSelection.value = sel.length > 0
     if (settingsStore.get('terminal.copyOnSelect')) {
-      const sel = localTerm.getSelection()
       if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
     }
   })
@@ -259,4 +277,56 @@ onUnmounted(() => {
 })
 
 defineExpose({ focus: () => term?.focus() })
+
+function onDragStart(e: DragEvent): void {
+  if (!term || !e.dataTransfer) return
+  const selectedText = term.getSelection()
+  if (!selectedText) return
+
+  const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
+  const title = tab?.title || 'Terminal'
+  const summary = selectedText.length > 80 ? selectedText.slice(0, 80) + '...' : selectedText
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'terminal-output',
+    title,
+    summary,
+    content: selectedText,
+    source: {
+      panelId: 'terminal',
+      metadata: { tabId: props.tabId }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+
+  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  e.dataTransfer.setData('text/plain', selectedText)
+  e.dataTransfer.effectAllowed = 'copy'
+}
 </script>
+
+<style scoped>
+.terminal-drag-handle {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-elevated, #2a2a2a) 80%, transparent);
+  backdrop-filter: blur(4px);
+  color: var(--color-text-muted, #a0a0a0);
+  cursor: grab;
+  user-select: none;
+  transition: opacity 0.15s ease;
+}
+
+.terminal-drag-handle:active {
+  cursor: grabbing;
+}
+</style>
