@@ -1,13 +1,27 @@
 <template>
-  <VueMonacoEditor
-    style="height: 100%"
-    :language="tab.language"
-    :value="tab.content"
-    :theme="initialTheme"
-    :options="monacoOptions"
-    @change="onContentChange"
-    @mount="onEditorMount"
-  />
+  <div class="code-tab-container">
+    <VueMonacoEditor
+      style="height: 100%"
+      :language="tab.language"
+      :value="tab.content"
+      :theme="initialTheme"
+      :options="monacoOptions"
+      @change="onContentChange"
+      @mount="onEditorMount"
+    />
+
+    <!-- Drag-to-chat handle — appears when text is selected -->
+    <div
+      v-if="dragHandleVisible"
+      class="code-drag-handle"
+      :style="dragHandleStyle"
+      draggable="true"
+      title="Drag selection to chat as context"
+      @dragstart="onDragStart"
+    >
+      <span class="code-drag-handle__icon">⠿</span>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -15,10 +29,13 @@ import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as monaco from 'monaco-editor'
 import { computed, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
+import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
 import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
+import { CONTEXT_CARD_MIME, registerEditorDropHandler } from '@renderer/monaco/dropProvider'
+import type { IDisposable } from '@renderer/monaco/dropProvider'
 
 const props = defineProps<{
   tab: CodeTab
@@ -29,13 +46,78 @@ const settingsStore = useSettingsStore()
 
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+let dropHandlerDisposable: IDisposable | null = null
+
+// ── Drag handle state ──────────────────────────────────────────────────────
+
+const dragHandleVisible = ref(false)
+const dragHandleStyle = ref<{ top: string; left: string }>({ top: '0px', left: '0px' })
+
+let selectionSnapshot: monaco.Selection | null = null
+
+function updateDragHandle(editor: monaco.editor.IStandaloneCodeEditor): void {
+  const selection = editor.getSelection()
+  if (!selection || selection.isEmpty()) {
+    dragHandleVisible.value = false
+    selectionSnapshot = null
+    return
+  }
+
+  selectionSnapshot = selection
+
+  const endPos = { lineNumber: selection.endLineNumber, column: selection.endColumn }
+  const pixelPos = editor.getScrolledVisiblePosition(endPos)
+
+  if (!pixelPos) {
+    dragHandleVisible.value = false
+    return
+  }
+
+  dragHandleStyle.value = {
+    top: `${pixelPos.top + 4}px`,
+    left: `${pixelPos.left + 8}px`
+  }
+  dragHandleVisible.value = true
+}
+
+function onDragStart(e: DragEvent): void {
+  const editor = editorRef.value
+  if (!editor || !selectionSnapshot || selectionSnapshot.isEmpty()) return
+
+  const model = editor.getModel()
+  const selectedText = model?.getValueInRange(selectionSnapshot) ?? ''
+  if (!selectedText) return
+
+  const filePath = props.tab.filepath
+  const fileName = filePath.split(/[/\\]/).pop() ?? filePath
+  const startLine = selectionSnapshot.startLineNumber
+  const endLine = selectionSnapshot.endLineNumber
+  const title = `${fileName}:${startLine}–${endLine}`
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'code-selection',
+    title,
+    summary: selectedText.slice(0, 100),
+    content: selectedText,
+    preview: selectedText.slice(0, 300),
+    source: {
+      panelId: 'editor',
+      metadata: { filePath, startLine, endLine, language: props.tab.language }
+    },
+    pinned: false,
+    createdAt: Date.now()
+  }
+
+  if (e.dataTransfer) {
+    e.dataTransfer.effectAllowed = 'copy'
+    e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+    e.dataTransfer.setData('text/plain', selectedText)
+  }
+}
 
 // Capture a safe initial theme for editor creation only.  Runtime theme
 // changes are handled globally by useThemeSync (monaco.editor.setTheme).
-// Passing a reactive theme prop causes VueMonacoEditor's internal watcher to
-// race with useThemeSync — calling setTheme synchronously before the async
-// community-theme load has defined the theme, which falls back to the light
-// theme and poisons Monaco's global state.
 const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
 const initialEditorTheme = settingsStore.get('editor.theme')
 const initialTheme = settingsStore.get('appearance.editorMatchUI')
@@ -115,7 +197,6 @@ function onContentChange(value: string | undefined): void {
   const content = value ?? ''
   codeStore.markDirty(props.tab.id, content)
   scheduleAutoSave()
-  // Keep the TS worker in sync so cross-file type resolution reflects edits
   syncExtraLib(props.tab.filepath, content)
 }
 
@@ -125,10 +206,10 @@ function onEditorMount(
 ): void {
   editorRef.value = editor
   codeStore.registerEditor(props.tab.id, editor)
-  // Apply any pending source-jump reveal (set by WS-C picker source-jump).
   codeStore.consumePendingReveal(props.tab.id)
-  // Register initial file content with the TS worker for cross-file resolution
   syncExtraLib(props.tab.filepath, props.tab.content)
+
+  dropHandlerDisposable = registerEditorDropHandler(editor)
 
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 
@@ -146,16 +227,63 @@ function onEditorMount(
 
   editor.onDidPaste(() => {
     if (settingsStore.get('editor.formatOnPaste')) {
-      formatEditorContent(editor).catch(() => {
-        // Formatting errors are non-fatal — paste already succeeded
-      })
+      formatEditorContent(editor).catch(() => {})
     }
+  })
+
+  editor.onDidChangeCursorSelection(() => {
+    updateDragHandle(editor)
+  })
+
+  editor.onDidScrollChange(() => {
+    updateDragHandle(editor)
   })
 }
 
 onUnmounted(() => {
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
+  dropHandlerDisposable?.dispose()
   codeStore.unregisterEditor(props.tab.id)
   removeExtraLib(props.tab.filepath)
 })
 </script>
+
+<style scoped>
+.code-tab-container {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.code-drag-handle {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  background: var(--ui-primary);
+  color: var(--ui-primary-foreground, #fff);
+  font-size: 12px;
+  cursor: grab;
+  opacity: 0.85;
+  user-select: none;
+  pointer-events: all;
+  transition: opacity 0.1s ease;
+}
+
+.code-drag-handle:hover {
+  opacity: 1;
+}
+
+.code-drag-handle:active {
+  cursor: grabbing;
+}
+
+.code-drag-handle__icon {
+  line-height: 1;
+  pointer-events: none;
+}
+</style>
