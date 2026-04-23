@@ -288,6 +288,7 @@
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -300,6 +301,7 @@ import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
+const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
@@ -625,11 +627,17 @@ async function onSubmit(): Promise<void> {
   promptHistory.addEntry(text)
   chatStore.lastSubmittedPrompt = text
 
+  // Serialize pinned context cards and prepend to the agent-facing prompt.
+  // The UI always shows the original text; the prefixed version is only
+  // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
+  const contextPrefix = contextCardsStore.serialize()
+  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${text}` : text
+
   chatStore.addMessage({
     id: crypto.randomUUID(),
     role: 'user',
-    content: text,
-    displayContent: resolveDisplayContent(text),
+    content: agentPrompt,
+    displayContent: resolveDisplayContent(text) ?? text,
     timestamp: new Date().toISOString()
   })
   input.value = ''
@@ -654,7 +662,7 @@ async function onSubmit(): Promise<void> {
     await kickoff({
       agent,
       source: 'chat',
-      prompt: text,
+      prompt: agentPrompt,
       effort: chatStore.selectedEffort,
       fafo: chatStore.fafoMode
     })
