@@ -33,7 +33,7 @@
             #[tab.id]
             :key="tab.id"
           >
-            <div class="absolute inset-0 w-full h-full flex flex-col">
+            <div class="absolute inset-0 w-full h-full flex flex-col relative">
               <UEditor
                 v-slot="{ editor }"
                 :model-value="tab.content"
@@ -64,6 +64,24 @@
                   :editor="editor"
                   :items="emojiItems"
                 />
+                <!-- Selection-based drag handle: shown when text is selected in this tab -->
+                <div
+                  v-if="hasSelection && specStore.activeTabId === tab.id"
+                  class="drag-handle-pill"
+                  draggable="true"
+                  title="Drag selection to chat"
+                  @dragstart="(e) => handleDragStart(e, tab)"
+                >
+                  <UIcon
+                    name="i-lucide-grip-vertical"
+                    class="size-3"
+                  />
+                  <span>Drag to chat</span>
+                </div>
+                <!-- Register selection listener on mount via editor instance -->
+                <template v-if="editor">
+                  {{ registerSelectionListener(editor, tab.id) }}
+                </template>
               </UEditor>
             </div>
           </template>
@@ -113,17 +131,88 @@
 
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
+import type { Editor } from '@tiptap/core'
 import { computed, ref } from 'vue'
 import SpecToolbar from '@renderer/components/SpecToolbar.vue'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
+import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import type { MarkdownDoc } from '@renderer/types'
 
 const specStore = useMarkdownStore()
 const { suggestionItems, emojiItems } = useEditorMenuItems()
 
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
+
+// Track whether the active editor has a non-empty text selection
+const hasSelection = ref(false)
+// Store reference to selected text for use in drag handler
+const selectedText = ref('')
+
+// Keep track of registered editors to avoid duplicate listeners
+const registeredEditors = new WeakSet<Editor>()
+
+/**
+ * Register a TipTap selectionUpdate listener on the editor instance.
+ * Called reactively from the template when `editor` becomes available.
+ * Returns undefined so the template expression renders nothing.
+ */
+function registerSelectionListener(editor: Editor, tabId: string): undefined {
+  if (registeredEditors.has(editor)) return undefined
+  registeredEditors.add(editor)
+
+  editor.on('selectionUpdate', () => {
+    // Only track selection state for the currently active tab
+    if (specStore.activeTabId !== tabId) return
+    const { selection } = editor.state
+    if (selection.empty) {
+      hasSelection.value = false
+      selectedText.value = ''
+    } else {
+      const text = editor.state.doc.textBetween(selection.from, selection.to)
+      hasSelection.value = text.length > 0
+      selectedText.value = text
+    }
+  })
+
+  // Clear selection indicator when focus leaves this editor
+  editor.on('blur', () => {
+    if (specStore.activeTabId === tabId) {
+      hasSelection.value = false
+      selectedText.value = ''
+    }
+  })
+
+  return undefined
+}
+
+function handleDragStart(event: DragEvent, tab: MarkdownDoc): void {
+  if (!event.dataTransfer) return
+
+  const text = selectedText.value
+  if (!text) return
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'file',
+    title: `${tab.filename || tab.title || 'Untitled'} (selection)`,
+    summary: text.slice(0, 100),
+    content: text,
+    source: {
+      panelId: 'markdown',
+      metadata: { filePath: tab.filepath }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+
+  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  event.dataTransfer.setData('text/plain', text)
+  event.dataTransfer.effectAllowed = 'copy'
+}
 
 const tabItems = computed<TabsItem[]>(() =>
   specStore.tabs.map((tab) => ({
@@ -135,6 +224,9 @@ const tabItems = computed<TabsItem[]>(() =>
 
 function onTabSelect(value: string | number): void {
   specStore.setActive(String(value))
+  // Clear selection state when switching tabs
+  hasSelection.value = false
+  selectedText.value = ''
 }
 
 function onCloseTab(id: string): void {
@@ -171,5 +263,34 @@ function confirmClose(): void {
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+
+.drag-handle-pill {
+  position: absolute;
+  top: 0.5rem;
+  right: 0.5rem;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 9999px;
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: grab;
+  user-select: none;
+  background-color: var(--ui-color-primary-500, #6366f1);
+  color: #fff;
+  opacity: 0.9;
+  transition: opacity 0.15s ease;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+.drag-handle-pill:hover {
+  opacity: 1;
+}
+
+.drag-handle-pill:active {
+  cursor: grabbing;
 }
 </style>
