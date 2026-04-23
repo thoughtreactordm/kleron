@@ -70,7 +70,9 @@
           <div
             v-for="event in timelineStore.filteredEvents"
             :key="event.id"
-            class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors"
+            draggable="true"
+            class="rounded px-2 py-1.5 hover:bg-elevated/50 transition-colors cursor-grab"
+            @dragstart="handleDragStart($event, event)"
           >
             <div class="flex items-start gap-2">
               <!-- Event icon -->
@@ -244,6 +246,8 @@ import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useGitStore } from '@renderer/stores/git'
 import type { TimelineEvent, TimelineEventType, TimelineSortOrder } from '@renderer/types/timeline'
 import type { WorktreeInfo } from '@renderer/types/worktree'
+import type { ContextCard } from '@shared/contextCards'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import WorktreeSection from './WorktreeSection.vue'
 import WorktreeDiscardDialog from './WorktreeDiscardDialog.vue'
@@ -616,5 +620,39 @@ function confirmDiscard(): void {
 function cancelDiscard(): void {
   discardDialogOpen.value = false
   discardTarget.value = null
+}
+
+function handleDragStart(event: DragEvent, timelineEvent: TimelineEvent): void {
+  const title = timelineEvent.agentLabel
+    ? `${timelineEvent.type} — ${timelineEvent.agentLabel}`
+    : timelineEvent.type
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'timeline-event',
+    title,
+    summary: timelineEvent.message.slice(0, 100),
+    content: {
+      type: timelineEvent.type,
+      message: timelineEvent.message,
+      agentLabel: timelineEvent.agentLabel,
+      timestamp: timelineEvent.timestamp,
+      details: timelineEvent.details
+    },
+    preview: timelineEvent.message.slice(0, 200),
+    source: {
+      panelId: 'timeline',
+      metadata: {
+        eventId: timelineEvent.id,
+        eventType: timelineEvent.type
+      }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+
+  event.dataTransfer!.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  event.dataTransfer!.setData('text/plain', timelineEvent.message)
+  event.dataTransfer!.effectAllowed = 'copy'
 }
 </script>
