@@ -79,88 +79,6 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import ContextCardChip from './ContextCardChip.vue'
 
 const store = useContextCardsStore()
-const toast = useToast()
-
-// ── File drop config ──────────────────────────────────────────────────────
-
-const TEXT_EXTENSIONS = new Set([
-  'txt',
-  'md',
-  'log',
-  'json',
-  'yaml',
-  'yml',
-  'xml',
-  'html',
-  'htm',
-  'css',
-  'scss',
-  'less',
-  'js',
-  'jsx',
-  'ts',
-  'tsx',
-  'vue',
-  'svelte',
-  'py',
-  'rb',
-  'go',
-  'rs',
-  'java',
-  'kt',
-  'c',
-  'cpp',
-  'h',
-  'hpp',
-  'cs',
-  'sh',
-  'bash',
-  'zsh',
-  'fish',
-  'ps1',
-  'bat',
-  'cmd',
-  'toml',
-  'ini',
-  'cfg',
-  'env',
-  'conf',
-  'csv',
-  'tsv',
-  'sql',
-  'graphql',
-  'gql',
-  'r',
-  'jl',
-  'lua',
-  'php',
-  'swift',
-  'dart',
-  'zig'
-])
-
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
-
-const DOCUMENT_EXTENSIONS = new Set(['pdf'])
-
-const MAX_TEXT_BYTES = 512 * 1024
-const MAX_BINARY_BYTES = 10 * 1024 * 1024
-
-type FileCategory = 'text' | 'image' | 'document'
-
-function classifyFile(name: string): FileCategory | null {
-  const ext = name.split('.').pop()?.toLowerCase() ?? ''
-  if (TEXT_EXTENSIONS.has(ext)) return 'text'
-  if (IMAGE_EXTENSIONS.has(ext)) return 'image'
-  if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
-  return null
-}
-
-function humanSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
 
 // ── Drag state ────────────────────────────────────────────────────────────
 
@@ -177,7 +95,7 @@ onUnmounted(() => document.removeEventListener('dragend', resetDragState))
 
 function isValidDrag(dt: DataTransfer | null): boolean {
   if (!dt) return false
-  return dt.types.includes(CONTEXT_CARD_MIME) || dt.types.includes('Files')
+  return dt.types.includes(CONTEXT_CARD_MIME)
 }
 
 function onDragEnter(e: DragEvent): void {
@@ -203,84 +121,13 @@ function onDragLeave(): void {
 
 // ── Drop handling ─────────────────────────────────────────────────────────
 
-async function handleFileDrop(files: FileList): Promise<void> {
-  for (const file of Array.from(files)) {
-    const filePath = (file as unknown as { path?: string }).path
-    if (!filePath) continue
-
-    const category = classifyFile(file.name)
-    if (!category) {
-      toast.add({
-        title: `Unsupported file type: ${file.name}`,
-        description: 'Supported: text, code, images, PDF, CSV',
-        color: 'warning',
-        icon: 'i-lucide-alert-triangle'
-      })
-      continue
-    }
-
-    const limit = category === 'text' ? MAX_TEXT_BYTES : MAX_BINARY_BYTES
-    if (file.size > limit) {
-      toast.add({
-        title: `File too large: ${file.name}`,
-        description: `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`,
-        color: 'warning',
-        icon: 'i-lucide-alert-triangle'
-      })
-      continue
-    }
-
-    let content: string
-    let preview: string | undefined
-
-    if (category === 'text') {
-      try {
-        content = await window.api.fsReadFile(filePath)
-        preview = content.slice(0, 300)
-      } catch {
-        toast.add({
-          title: `Failed to read: ${file.name}`,
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
-        })
-        continue
-      }
-    } else {
-      content = filePath
-      preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
-    }
-
-    const card: ContextCard = {
-      id: crypto.randomUUID(),
-      type: 'file',
-      title: file.name,
-      summary: `${category} · ${humanSize(file.size)}`,
-      content,
-      preview,
-      source: {
-        panelId: 'file-drop',
-        metadata: { filePath, fileSize: file.size, category }
-      },
-      pinned: true,
-      createdAt: Date.now()
-    }
-
-    store.add(card)
-  }
-}
-
-async function onDrop(e: DragEvent): Promise<void> {
+function onDrop(e: DragEvent): void {
   e.preventDefault()
   dragEnterCount.value = 0
   isDragOver.value = false
 
   const dt = e.dataTransfer
   if (!dt) return
-
-  if (dt.files.length > 0) {
-    await handleFileDrop(dt.files)
-    return
-  }
 
   const raw = dt.getData(CONTEXT_CARD_MIME)
   if (!raw) return
