@@ -57,11 +57,20 @@ export interface WidgetManifest {
   }
 }
 
+// Payload for widget:createContextCard messages
+export interface WidgetContextCardPayload {
+  title: string
+  summary: string
+  content: string
+  metadata?: Record<string, unknown>
+}
+
 // Bridge protocol: messages from plugin iframe → host
 export type WidgetBridgeMessage =
   | { type: 'widget:setData'; widgetId: string; data: Record<string, unknown> }
   | { type: 'widget:requestAction'; widgetId: string; action: string; args?: unknown[] }
   | { type: 'widget:ready'; widgetId: string }
+  | { type: 'widget:createContextCard'; widgetId: string; payload: WidgetContextCardPayload }
 
 // Bridge protocol: messages from host → plugin iframe
 export type WidgetHostMessage =

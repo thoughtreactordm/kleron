@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import type { Component } from 'vue'
 import type { WidgetManifest } from '@shared/widgets'
+import type { ContextCard } from '@shared/contextCards'
 import { useSettingsStore } from './settings'
+import { useContextCardsStore } from './contextCards'
 
 export interface WidgetInstance {
   manifest: WidgetManifest
@@ -35,6 +37,7 @@ function buildBridgeHtml(manifest: WidgetManifest, code: string): string {
     `  widgetId:${JSON.stringify(manifest.id)},`,
     "  setData(data){parent.postMessage({type:'widget:setData',widgetId:this.widgetId,data},'*')},",
     "  requestAction(action,...args){parent.postMessage({type:'widget:requestAction',widgetId:this.widgetId,action,args},'*')},",
+    "  createContextCard(payload){parent.postMessage({type:'widget:createContextCard',widgetId:this.widgetId,payload:payload},'*')},",
     '  onRefresh(cb){this._refreshCb=cb},',
     '  onCommand(cmd,cb){this._commandCbs=this._commandCbs||{};this._commandCbs[cmd]=cb},',
     '  _refreshCb:null,',
@@ -131,6 +134,41 @@ export const useWidgetStore = defineStore('widgets', {
             const url = msg.args?.[0]
             if (typeof url === 'string') window.api.widgetsOpenExternal(url)
           }
+        }
+
+        if (msg.type === 'widget:createContextCard' && msg.widgetId === manifest.id) {
+          const payload = msg.payload
+          if (
+            !payload ||
+            typeof payload !== 'object' ||
+            typeof payload.title !== 'string' ||
+            typeof payload.summary !== 'string' ||
+            typeof payload.content !== 'string'
+          ) {
+            return
+          }
+
+          const card: ContextCard = {
+            id: crypto.randomUUID(),
+            type: 'widget-output',
+            title: payload.title,
+            summary: payload.summary,
+            content: payload.content,
+            source: {
+              panelId: manifest.id,
+              metadata: {
+                widgetId: manifest.id,
+                widgetName: manifest.name,
+                ...(payload.metadata && typeof payload.metadata === 'object'
+                  ? payload.metadata
+                  : {})
+              }
+            },
+            pinned: true,
+            createdAt: Date.now()
+          }
+
+          useContextCardsStore().add(card)
         }
       }
       window.addEventListener('message', messageHandler)
