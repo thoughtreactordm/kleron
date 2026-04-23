@@ -77,6 +77,8 @@ export interface SettingsSchema {
   'editor.insertSpaces': boolean
   /** Colorize matching bracket pairs */
   'editor.bracketPairColorization': boolean
+  /** Enable font ligatures in the code editor */
+  'editor.fontLigatures': boolean
   /** When to render whitespace characters */
   'editor.renderWhitespace': 'none' | 'boundary' | 'all'
   /** Editor cursor animation style */
@@ -288,6 +290,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.tabSize': 2,
   'editor.insertSpaces': true,
   'editor.bracketPairColorization': true,
+  'editor.fontLigatures': false,
   'editor.renderWhitespace': 'none',
   'editor.cursorBlinking': 'blink',
   'editor.cursorStyle': 'line',
@@ -529,6 +532,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description: 'Colorize matching bracket pairs',
+    group: 'editor'
+  },
+  {
+    key: 'editor.fontLigatures',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable font ligatures (requires a ligature-capable font)',
     group: 'editor'
   },
   {

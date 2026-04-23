@@ -71,6 +71,7 @@ function buildEditorOptions(): monaco.editor.IDiffEditorConstructionOptions {
     readOnly: props.tab.readOnly,
     fontSize: settingsStore.get('editor.fontSize'),
     fontFamily: settingsStore.get('editor.fontFamily'),
+    fontLigatures: settingsStore.get('editor.fontLigatures'),
     minimap: { enabled: false },
     wordWrap: settingsStore.get('editor.wordWrap'),
     lineNumbers: settingsStore.get('editor.lineNumbers'),

@@ -50,6 +50,7 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
   // Font
   fontSize: settingsStore.get('editor.fontSize'),
   fontFamily: settingsStore.get('editor.fontFamily'),
+  fontLigatures: settingsStore.get('editor.fontLigatures'),
 
   // Display
   minimap: { enabled: settingsStore.get('editor.minimap') },

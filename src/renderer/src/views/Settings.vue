@@ -114,6 +114,13 @@
               </UFormField>
 
               <UFormField
+                label="Font Ligatures"
+                description="Enable ligatures for fonts that support them (e.g. Fira Code, JetBrains Mono)."
+              >
+                <UToggle v-model="fontLigatures" />
+              </UFormField>
+
+              <UFormField
                 label="Color Theme"
                 description="Monaco editor color theme."
               >
@@ -1577,6 +1584,11 @@ const fontFamily = computed({
 const fontSize = computed({
   get: () => settingsStore.get('editor.fontSize'),
   set: (v: number) => settingsStore.set('editor.fontSize', v)
+})
+
+const fontLigatures = computed({
+  get: () => settingsStore.get('editor.fontLigatures'),
+  set: (v: boolean) => settingsStore.set('editor.fontLigatures', v)
 })
 
 const theme = computed({
