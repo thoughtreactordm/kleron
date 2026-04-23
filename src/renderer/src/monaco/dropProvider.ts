@@ -7,12 +7,13 @@
  * DOM drag events on the editor container element.
  *
  * Usage:
- *   const disposable = registerEditorDropHandler(editor)
+ *   const disposable = registerEditorDropHandler(editor, { openFile })
  *   // later:
  *   disposable.dispose()
  */
 
 import type * as monaco from 'monaco-editor'
+import type { ContextCard } from '@shared/contextCards'
 
 // ── Constants ──────────────────────────────────────────────────────────────
 
@@ -22,11 +23,17 @@ import type * as monaco from 'monaco-editor'
  */
 export const CONTEXT_CARD_MIME = 'application/x-allurbase-context-card'
 
-// ── Disposable interface ───────────────────────────────────────────────────
+// ── Interfaces ─────────────────────────────────────────────────────────────
 
 /** Minimal disposable shape — matches monaco.IDisposable. */
 export interface IDisposable {
   dispose(): void
+}
+
+/** Callbacks provided by the host component — kept separate from Monaco to avoid Vue coupling. */
+export interface DropHandlerCallbacks {
+  /** Open the given file path in an editor tab. */
+  openFile: (filePath: string) => Promise<void>
 }
 
 // ── Drop handler ───────────────────────────────────────────────────────────
@@ -35,23 +42,28 @@ export interface IDisposable {
  * Register DOM drop event listeners on the editor container so that files and
  * context cards dropped onto the Monaco surface can be handled by AllUrBase.
  *
- * File drops insert a relative or absolute path at the drop position.
- * Context card drops embed a `// @context: <card-id>` comment at the drop position.
+ * - OS file drops open each file in a new editor tab.
+ * - Context card drops with type 'file' open the file in a new editor tab.
+ * - All other context card drops insert the card's text content at the drop cursor.
  *
- * @param editor - The Monaco standalone editor instance to attach drop handling to.
+ * @param editor    - The Monaco standalone editor instance to attach drop handling to.
+ * @param callbacks - Host-provided callbacks (e.g. openFile) that require Vue context.
  * @returns An IDisposable that removes the event listeners when called.
  */
 export function registerEditorDropHandler(
-  editor: monaco.editor.IStandaloneCodeEditor
+  editor: monaco.editor.IStandaloneCodeEditor,
+  callbacks: DropHandlerCallbacks
 ): IDisposable {
   const container = editor.getContainerDomNode()
 
   function onDragOver(e: DragEvent): void {
-    if (hasHandledTypes(e.dataTransfer)) {
-      e.preventDefault()
-      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
-      container.classList.add('drop-target-active')
-    }
+    if (!hasHandledTypes(e.dataTransfer)) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+    container.classList.add('drop-target-active')
+    // Move editor cursor to show insertion point during drag
+    const pos = editor.getTargetAtClientPoint(e.clientX, e.clientY)?.position
+    if (pos) editor.setPosition(pos)
   }
 
   function onDragLeave(): void {
@@ -70,22 +82,30 @@ export function registerEditorDropHandler(
     const dropPosition = target?.position ?? editor.getPosition()
     if (!dropPosition) return
 
+    // OS file drop → open each file in an editor tab
     if (dt.files.length > 0) {
-      const paths = Array.from(dt.files)
-        .map((f) => (f as unknown as { path?: string }).path ?? f.name)
-        .join(', ')
-      insertAtPosition(editor, dropPosition, paths)
+      for (const file of Array.from(dt.files)) {
+        const path = (file as unknown as { path?: string }).path ?? file.name
+        callbacks.openFile(path).catch(() => {})
+      }
       return
     }
 
+    // Context card drop
     const cardData = dt.getData(CONTEXT_CARD_MIME)
-    if (cardData) {
-      try {
-        const card = JSON.parse(cardData) as { id: string; title: string }
-        insertAtPosition(editor, dropPosition, `// @context: ${card.id} — ${card.title}`)
-      } catch {
-        insertAtPosition(editor, dropPosition, `// @context: ${cardData}`)
+    if (!cardData) return
+
+    try {
+      const card = JSON.parse(cardData) as ContextCard
+      if (card.type === 'file' && typeof card.content === 'string') {
+        // File-type cards → open in tab (same behaviour as OS file drop)
+        callbacks.openFile(card.content).catch(() => {})
+      } else {
+        // All other cards → insert card content at drop cursor
+        insertAtPosition(editor, dropPosition, extractCardText(card))
       }
+    } catch {
+      insertAtPosition(editor, dropPosition, cardData)
     }
   }
 
@@ -109,6 +129,16 @@ function hasHandledTypes(dt: DataTransfer | null): boolean {
   if (dt.types.includes('Files')) return true
   if (dt.types.includes(CONTEXT_CARD_MIME)) return true
   return false
+}
+
+/**
+ * Extract a plain-text string from a context card for insertion into the editor.
+ * Prefer `content` when it is a string, fall back to `preview`, then `summary`.
+ */
+function extractCardText(card: ContextCard): string {
+  if (typeof card.content === 'string') return card.content
+  if (card.preview) return card.preview
+  return card.summary
 }
 
 function insertAtPosition(

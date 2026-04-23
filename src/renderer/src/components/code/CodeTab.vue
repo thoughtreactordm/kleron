@@ -37,6 +37,7 @@ import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
 import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
 import { CONTEXT_CARD_MIME, registerEditorDropHandler } from '@renderer/monaco/dropProvider'
 import type { IDisposable } from '@renderer/monaco/dropProvider'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
 
 const props = defineProps<{
   tab: CodeTab
@@ -45,6 +46,7 @@ const props = defineProps<{
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
+const { openFile } = useFileOpen()
 
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
@@ -211,7 +213,7 @@ function onEditorMount(
   codeStore.consumePendingReveal(props.tab.id)
   syncExtraLib(props.tab.filepath, props.tab.content)
 
-  dropHandlerDisposable = registerEditorDropHandler(editor)
+  dropHandlerDisposable = registerEditorDropHandler(editor, { openFile })
 
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 

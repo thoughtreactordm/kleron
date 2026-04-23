@@ -234,3 +234,9 @@ html.theme-cyberpunk ::selection {
   background: color-mix(in oklab, var(--ui-primary) 42%, transparent);
   color: var(--ui-text-highlighted);
 }
+
+/* Monaco editor drop target — applied to the container element by dropProvider.ts */
+.drop-target-active {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: -2px;
+}
