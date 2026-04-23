@@ -38,7 +38,7 @@ import {
   unregisterTerminal
 } from '@renderer/composables/useThemeSync'
 import type { ContextCard } from '@shared/contextCards'
-import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
 

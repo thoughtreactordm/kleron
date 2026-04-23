@@ -189,7 +189,7 @@ import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import type { ContextCard } from '@shared/contextCards'
 
 const props = defineProps<{ node: FileNode; depth: number }>()

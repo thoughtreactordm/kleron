@@ -1,3 +1,5 @@
+export const CONTEXT_CARD_MIME = 'application/x-allurbase-context-card'
+
 export type ContextCardType =
   | 'file'
   | 'code-selection'

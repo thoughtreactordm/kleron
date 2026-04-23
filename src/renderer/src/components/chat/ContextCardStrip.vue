@@ -72,7 +72,7 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
-import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import ContextCardChip from './ContextCardChip.vue'
 

@@ -35,9 +35,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
 import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
-import { CONTEXT_CARD_MIME, registerEditorDropHandler } from '@renderer/monaco/dropProvider'
-import type { IDisposable } from '@renderer/monaco/dropProvider'
-import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 
 const props = defineProps<{
   tab: CodeTab
@@ -46,11 +44,9 @@ const props = defineProps<{
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
-const { openFile } = useFileOpen()
 
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
-let dropHandlerDisposable: IDisposable | null = null
 
 // ── Drag handle state ──────────────────────────────────────────────────────
 
@@ -213,8 +209,6 @@ function onEditorMount(
   codeStore.consumePendingReveal(props.tab.id)
   syncExtraLib(props.tab.filepath, props.tab.content)
 
-  dropHandlerDisposable = registerEditorDropHandler(editor, { openFile })
-
   editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
 
   editor.addAction({
@@ -279,7 +273,6 @@ function onEditorMount(
 
 onUnmounted(() => {
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
-  dropHandlerDisposable?.dispose()
   codeStore.unregisterEditor(props.tab.id)
   removeExtraLib(props.tab.filepath)
 })
