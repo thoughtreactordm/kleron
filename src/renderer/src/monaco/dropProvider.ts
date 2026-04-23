@@ -56,12 +56,16 @@ export function registerEditorDropHandler(
 ): IDisposable {
   const container = editor.getContainerDomNode()
 
+  // Use capture phase so our handlers fire BEFORE Monaco's internal DnD
+  // handlers. Without this, Monaco intercepts the text/plain data and inserts
+  // the raw file path as text, swallowing the event before we see it.
+
   function onDragOver(e: DragEvent): void {
     if (!hasHandledTypes(e.dataTransfer)) return
     e.preventDefault()
+    e.stopPropagation()
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
     container.classList.add('drop-target-active')
-    // Move editor cursor to show insertion point during drag
     const pos = editor.getTargetAtClientPoint(e.clientX, e.clientY)?.position
     if (pos) editor.setPosition(pos)
   }
@@ -74,6 +78,7 @@ export function registerEditorDropHandler(
     container.classList.remove('drop-target-active')
     if (!hasHandledTypes(e.dataTransfer)) return
     e.preventDefault()
+    e.stopPropagation()
 
     const dt = e.dataTransfer
     if (!dt) return
@@ -86,7 +91,9 @@ export function registerEditorDropHandler(
     if (dt.files.length > 0) {
       for (const file of Array.from(dt.files)) {
         const path = (file as unknown as { path?: string }).path ?? file.name
-        callbacks.openFile(path).catch(() => {})
+        callbacks.openFile(path).catch((err) => {
+          console.error('[dropProvider] Failed to open dropped file:', path, err)
+        })
       }
       return
     }
@@ -98,10 +105,10 @@ export function registerEditorDropHandler(
     try {
       const card = JSON.parse(cardData) as ContextCard
       if (card.type === 'file' && typeof card.content === 'string') {
-        // File-type cards → open in tab (same behaviour as OS file drop)
-        callbacks.openFile(card.content).catch(() => {})
+        callbacks.openFile(card.content).catch((err) => {
+          console.error('[dropProvider] Failed to open context card file:', card.content, err)
+        })
       } else {
-        // All other cards → insert card content at drop cursor
         insertAtPosition(editor, dropPosition, extractCardText(card))
       }
     } catch {
@@ -109,15 +116,15 @@ export function registerEditorDropHandler(
     }
   }
 
-  container.addEventListener('dragover', onDragOver)
-  container.addEventListener('dragleave', onDragLeave)
-  container.addEventListener('drop', onDrop)
+  container.addEventListener('dragover', onDragOver, true)
+  container.addEventListener('dragleave', onDragLeave, true)
+  container.addEventListener('drop', onDrop, true)
 
   return {
     dispose() {
-      container.removeEventListener('dragover', onDragOver)
-      container.removeEventListener('dragleave', onDragLeave)
-      container.removeEventListener('drop', onDrop)
+      container.removeEventListener('dragover', onDragOver, true)
+      container.removeEventListener('dragleave', onDragLeave, true)
+      container.removeEventListener('drop', onDrop, true)
     }
   }
 }
