@@ -188,6 +188,7 @@ import { useGitStore } from '@renderer/stores/git'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
 import type { ContextCard } from '@shared/contextCards'
 
@@ -198,6 +199,7 @@ const appStore = useAppStore()
 const gitStore = useGitStore()
 const toast = useToast()
 const settingsStore = useSettingsStore()
+const contextCardsStore = useContextCardsStore()
 const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
 
 const isOpen = ref(false)
@@ -608,10 +610,38 @@ async function openInExternalEditor(): Promise<void> {
 }
 
 // -------------------------------------------------------------------------
+// Pin to Chat
+// -------------------------------------------------------------------------
+
+function pinToChat(): void {
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'file',
+    title: props.node.name,
+    summary: props.node.path,
+    content: props.node.path,
+    source: {
+      panelId: 'file-explorer',
+      metadata: { filePath: props.node.path, type: props.node.type }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+// -------------------------------------------------------------------------
 // Context menu items
 // -------------------------------------------------------------------------
 
 const fileContextItems = computed<ContextMenuItem[][]>(() => [
+  [
+    {
+      label: 'Pin to Chat',
+      icon: 'i-lucide-pin',
+      onSelect: pinToChat
+    }
+  ],
   [
     {
       label: 'Open in External Editor',
@@ -649,6 +679,13 @@ const fileContextItems = computed<ContextMenuItem[][]>(() => [
 ])
 
 const dirContextItems = computed<ContextMenuItem[][]>(() => [
+  [
+    {
+      label: 'Pin to Chat',
+      icon: 'i-lucide-pin',
+      onSelect: pinToChat
+    }
+  ],
   [
     {
       label: 'New File',

@@ -1,5 +1,6 @@
 <template>
-  <div
+  <UContextMenu
+    :items="terminalContextItems"
     class="terminal-tab relative h-full w-full min-h-0 overflow-hidden"
     :data-terminal-tab="tabId"
     :style="{ padding: termPadding + 'px' }"
@@ -21,7 +22,7 @@
       />
       <span class="text-xs">Drag to chat</span>
     </div>
-  </div>
+  </UContextMenu>
 </template>
 
 <script setup lang="ts">
@@ -38,6 +39,8 @@ import {
 } from '@renderer/composables/useThemeSync'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import type { ContextMenuItem } from '@nuxt/ui'
 
 import 'xterm/css/xterm.css'
 
@@ -48,6 +51,7 @@ const props = defineProps<{
 const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
+const contextCardsStore = useContextCardsStore()
 const containerRef = ref<HTMLElement | null>(null)
 const hasSelection = ref(false)
 
@@ -70,7 +74,6 @@ let focusWatcherStop: (() => void) | null = null
 let settingsWatcherStop: (() => void) | null = null
 let activeTabWatcherStop: (() => void) | null = null
 let panelOpenWatcherStop: (() => void) | null = null
-let contextMenuHandler: ((e: MouseEvent) => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
 let resizeThrottleTimer: ReturnType<typeof setTimeout> | null = null
 let lastSentCols = 0
@@ -176,6 +179,10 @@ onMounted(() => {
         window.api.terminalInput({ id: localTabId, data: '\x1b[13;2~' })
         return false
       }
+      if (event.type === 'keydown' && event.key === '.' && event.ctrlKey && event.shiftKey) {
+        pinSelectionToChat()
+        return false
+      }
       return true
     })
   })
@@ -189,19 +196,6 @@ onMounted(() => {
       if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
     }
   })
-
-  // rightClickPaste: paste clipboard text into terminal on right-click.
-  contextMenuHandler = (e: MouseEvent) => {
-    if (!settingsStore.get('terminal.rightClickPaste')) return
-    e.preventDefault()
-    navigator.clipboard
-      .readText()
-      .then((text) => {
-        if (text) window.api.terminalInput({ id: props.tabId, data: text })
-      })
-      .catch(() => undefined)
-  }
-  containerRef.value.addEventListener('contextmenu', contextMenuHandler)
 
   // Focus when pendingFocusTabId matches this tab. immediate: true handles new
   // tabs spawned via keyboard shortcut (App.vue calls openTab directly, bypassing
@@ -265,9 +259,6 @@ onUnmounted(() => {
   activeTabWatcherStop?.()
   panelOpenWatcherStop?.()
   selectionChangeDisposable?.dispose()
-  if (contextMenuHandler && containerRef.value) {
-    containerRef.value.removeEventListener('contextmenu', contextMenuHandler)
-  }
   dataUnsub?.()
   resizeObserver?.disconnect()
   unregisterTerminal(props.tabId)
@@ -277,6 +268,69 @@ onUnmounted(() => {
 })
 
 defineExpose({ focus: () => term?.focus() })
+
+function pinSelectionToChat(): void {
+  if (!term) return
+  const selectedText = term.getSelection()
+  if (!selectedText) return
+
+  const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
+  const title = tab?.title || 'Terminal'
+  const summary = selectedText.length > 80 ? selectedText.slice(0, 80) + '...' : selectedText
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'terminal-output',
+    title,
+    summary,
+    content: selectedText,
+    source: {
+      panelId: 'terminal',
+      metadata: { tabId: props.tabId }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+  contextCardsStore.add(card)
+}
+
+function pasteFromClipboard(): void {
+  navigator.clipboard
+    .readText()
+    .then((text) => {
+      if (text) window.api.terminalInput({ id: props.tabId, data: text })
+    })
+    .catch(() => undefined)
+}
+
+const terminalContextItems = computed<ContextMenuItem[][]>(() => {
+  const items: ContextMenuItem[][] = []
+  if (hasSelection.value) {
+    items.push([
+      {
+        label: 'Pin to Chat',
+        icon: 'i-lucide-pin',
+        onSelect: pinSelectionToChat
+      },
+      {
+        label: 'Copy',
+        icon: 'i-lucide-copy',
+        onSelect: () => {
+          const sel = term?.getSelection()
+          if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
+        }
+      }
+    ])
+  }
+  items.push([
+    {
+      label: 'Paste',
+      icon: 'i-lucide-clipboard-paste',
+      onSelect: pasteFromClipboard
+    }
+  ])
+  return items
+})
 
 function onDragStart(e: DragEvent): void {
   if (!term || !e.dataTransfer) return
