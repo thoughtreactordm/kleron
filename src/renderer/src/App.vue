@@ -53,6 +53,7 @@ import { useSettingsStore, initSettingsListener } from '@renderer/stores/setting
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
 import CommandPalette from './components/CommandPalette.vue'
@@ -74,6 +75,7 @@ const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
 const wellbeingStore = useWellbeingStore()
+const contextCardsStore = useContextCardsStore()
 const router = useRouter()
 const route = useRoute()
 const { openFolder } = useDialog()
@@ -232,6 +234,9 @@ defineShortcuts(
         commandPaletteMode.value = 'file'
         isCommandPaletteOpen.value = true
       }
+
+    const ccClearAll = resolve('contextCards.clearAll')
+    if (ccClearAll) map[ccClearAll] = () => contextCardsStore.clearAll()
 
     return map
   })
