@@ -151,6 +151,8 @@ const tabToClose = ref<string | null>(null)
 const hasSelection = ref(false)
 // Store reference to selected text for use in drag handler
 const selectedText = ref('')
+// Defer blur-based clearing so dragstart can fire first
+let blurTimeout: ReturnType<typeof setTimeout> | undefined
 
 // Keep track of registered editors to avoid duplicate listeners
 const registeredEditors = new WeakSet<Editor>()
@@ -179,17 +181,22 @@ function registerSelectionListener(editor: Editor, tabId: string): undefined {
   })
 
   // Clear selection indicator when focus leaves this editor
+  // Deferred so a drag handle click can fire dragstart before we clear
   editor.on('blur', () => {
-    if (specStore.activeTabId === tabId) {
-      hasSelection.value = false
-      selectedText.value = ''
-    }
+    clearTimeout(blurTimeout)
+    blurTimeout = setTimeout(() => {
+      if (specStore.activeTabId === tabId) {
+        hasSelection.value = false
+        selectedText.value = ''
+      }
+    }, 150)
   })
 
   return undefined
 }
 
 function handleDragStart(event: DragEvent, tab: MarkdownDoc): void {
+  clearTimeout(blurTimeout)
   if (!event.dataTransfer) return
 
   const text = selectedText.value

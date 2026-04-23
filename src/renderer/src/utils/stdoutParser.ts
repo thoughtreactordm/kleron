@@ -34,7 +34,8 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
 }
 
 /** Event types too noisy for the timeline — raw unparseable PTY output, plus
- * usage snapshots which are routed to the usage store instead. */
+ * usage snapshots which are routed to the usage store instead.
+ */
 const TIMELINE_SUPPRESSED = new Set(['agent:raw', 'agent:usage'])
 
 // ---------------------------------------------------------------------------
