@@ -117,7 +117,7 @@
                 label="Font Ligatures"
                 description="Enable ligatures for fonts that support them (e.g. Fira Code, JetBrains Mono)."
               >
-                <UToggle v-model="fontLigatures" />
+                <USwitch v-model="fontLigatures" />
               </UFormField>
 
               <UFormField
