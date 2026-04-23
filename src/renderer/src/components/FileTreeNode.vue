@@ -8,10 +8,12 @@
     >
       <button
         v-if="!isRenaming"
+        draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
         :class="[{ 'bg-elevated text-primary': isActive }]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
+        @dragstart="handleDragStart"
         @contextmenu.stop
       >
         <span
@@ -64,9 +66,11 @@
     >
       <button
         v-if="!isRenaming"
+        draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
+        @dragstart="handleDragStart"
         @contextmenu.stop
       >
         <UIcon
@@ -184,6 +188,8 @@ import { useGitStore } from '@renderer/stores/git'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { CONTEXT_CARD_MIME } from '@renderer/monaco/dropProvider'
+import type { ContextCard } from '@shared/contextCards'
 
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
@@ -384,6 +390,42 @@ function dirOf(p: string): string {
 
 function sepOf(p: string): string {
   return p.includes('\\') ? '\\' : '/'
+}
+
+// -------------------------------------------------------------------------
+// Drag source
+// -------------------------------------------------------------------------
+
+function handleDragStart(e: DragEvent): void {
+  if (!e.dataTransfer) return
+
+  const card: ContextCard = {
+    id: crypto.randomUUID(),
+    type: 'file',
+    title: props.node.name,
+    summary: props.node.path,
+    content: props.node.path,
+    preview: undefined,
+    source: {
+      panelId: 'file-explorer',
+      metadata: { filePath: props.node.path, type: props.node.type }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
+  e.dataTransfer.setData('text/plain', props.node.path)
+
+  const dragEl = document.createElement('div')
+  dragEl.textContent = props.node.name
+  dragEl.style.cssText =
+    'position:fixed;top:-200px;left:-200px;padding:4px 8px;border-radius:4px;' +
+    'background:#1e1e2e;color:#cdd6f4;font:12px/1.5 monospace;white-space:nowrap;pointer-events:none;'
+  document.body.appendChild(dragEl)
+  e.dataTransfer.setDragImage(dragEl, 0, 0)
+  requestAnimationFrame(() => document.body.removeChild(dragEl))
 }
 
 // -------------------------------------------------------------------------
