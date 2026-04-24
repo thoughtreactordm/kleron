@@ -61,6 +61,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         inactive: true
       })
       api.addPanel({
+        id: 'wellbeing',
+        component: 'wellbeingPanel',
+        title: 'Wellbeing',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'markdown' },
+        inactive: true
+      })
+      api.addPanel({
         id: 'terminal',
         component: 'terminalPanel',
         title: 'Terminal',
@@ -85,6 +93,22 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { referencePanel: 'terminal' },
         inactive: true
       })
+      api.addPanel({
+        id: 'preview',
+        component: 'previewPanel',
+        title: 'Preview',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'terminal' },
+        inactive: true
+      })
+      api.addPanel({
+        id: 'insights',
+        component: 'insightsPanel',
+        title: 'Insights',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'terminal' },
+        inactive: true
+      })
       break
 
     case 'Debugging':
@@ -102,6 +126,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         tabComponent: 'panelTab',
         position: { direction: 'below', referencePanel: 'chat' }
       })
+      api.addPanel({
+        id: 'insights',
+        component: 'insightsPanel',
+        title: 'Insights',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'timeline' },
+        inactive: true
+      })
       break
 
     case 'Review':
@@ -116,6 +148,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         id: 'timeline',
         component: 'timelinePanel',
         title: 'Timeline',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'git' },
+        inactive: true
+      })
+      api.addPanel({
+        id: 'editor',
+        component: 'editorPanel',
+        title: 'Editor',
         tabComponent: 'panelTab',
         position: { referencePanel: 'git' },
         inactive: true
