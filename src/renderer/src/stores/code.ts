@@ -211,11 +211,12 @@ export const useCodeStore = defineStore('code', {
       tab.isDirty = content !== tab.savedContent
     },
 
-    markSaved(id: string): void {
+    markSaved(id: string, savedContent?: string): void {
       const tab = this.tabs.find((t) => t.id === id)
       if (!tab) return
-      tab.savedContent = tab.content
-      tab.isDirty = false
+      const nextSavedContent = savedContent ?? tab.content
+      tab.savedContent = nextSavedContent
+      tab.isDirty = tab.content !== nextSavedContent
     },
 
     registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {

@@ -48,6 +48,7 @@ const contextCardsStore = useContextCardsStore()
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 let isFormatting = false
+let isSaving = false
 
 // ── Drag handle state ──────────────────────────────────────────────────────
 
@@ -161,7 +162,7 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
 
 async function saveTab(): Promise<void> {
   const tab = props.tab
-  if (!tab.isDirty || isFormatting) return
+  if (!tab.isDirty || isFormatting || isSaving) return
 
   let contentToSave = tab.content
 
@@ -185,19 +186,18 @@ async function saveTab(): Promise<void> {
   }
 
   console.log('[CodeTab] Writing file...')
-  const savePromise =
-    tab.filepath === settingsFilePath
+  isSaving = true
+  try {
+    await (tab.filepath === settingsFilePath
       ? window.api.settingsWriteFile(contentToSave)
-      : window.api.fsWriteFile(tab.filepath, contentToSave)
-
-  savePromise
-    .then(() => {
-      codeStore.markSaved(tab.id)
-      console.log('[CodeTab] File saved successfully')
-    })
-    .catch((err) => {
-      console.error('[CodeTab] Save failed:', err)
-    })
+      : window.api.fsWriteFile(tab.filepath, contentToSave))
+    codeStore.markSaved(tab.id, contentToSave)
+    console.log('[CodeTab] File saved successfully')
+  } catch (err) {
+    console.error('[CodeTab] Save failed:', err)
+  } finally {
+    isSaving = false
+  }
 }
 
 function scheduleAutoSave(): void {

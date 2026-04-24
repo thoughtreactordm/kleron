@@ -1098,7 +1098,7 @@ app.whenReady().then(() => {
         )
         biomeWorker.on('error', (err) => {
           console.error('[biome-worker] Worker error:', err)
-          for (const [id, p] of biomePending) {
+          for (const p of biomePending.values()) {
             clearTimeout(p.timer)
             p.resolve({ ok: false, error: `Worker crashed: ${err.message}` })
           }
