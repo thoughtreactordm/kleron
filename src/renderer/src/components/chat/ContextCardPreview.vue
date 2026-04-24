@@ -2,33 +2,18 @@
   <div class="max-h-80 w-80 overflow-auto p-3">
     <!-- Header -->
     <div class="mb-2 flex items-center gap-2">
-      <UIcon
-        :name="typeIcon"
-        class="size-4 shrink-0 text-muted"
-      />
+      <UIcon :name="typeIcon" class="size-4 shrink-0 text-muted" />
       <span class="text-sm font-medium text-highlighted truncate">{{ card.title }}</span>
-      <UBadge
-        :label="typeLabel"
-        size="xs"
-        color="neutral"
-        variant="subtle"
-        class="ml-auto shrink-0"
-      />
+      <UBadge :label="typeLabel" size="sm" color="neutral" variant="subtle" class="ml-auto shrink-0" />
     </div>
 
     <!-- Summary -->
-    <p
-      v-if="card.summary"
-      class="mb-2 text-xs text-muted leading-relaxed"
-    >
+    <p v-if="card.summary" class="mb-2 text-xs text-muted leading-relaxed">
       {{ card.summary }}
     </p>
 
     <!-- Image content -->
-    <div
-      v-if="imageUrl"
-      class="rounded-md border border-default overflow-hidden"
-    >
+    <div v-if="imageUrl" class="rounded-md border border-default overflow-hidden">
       <img
         :src="imageUrl"
         :alt="card.title"
@@ -37,27 +22,16 @@
     </div>
 
     <!-- Text/code content -->
-    <div
-      v-else-if="contentText"
-      class="rounded-md border border-default overflow-hidden"
-    >
-      <CodePreview
-        v-if="isCodeContent"
-        :code="contentText"
-        :language="contentLanguage"
-        :show-line-numbers="false"
-      />
-      <pre
-        v-else
-        class="whitespace-pre-wrap break-words p-2 text-xs text-default font-mono bg-elevated"
-        >{{ contentText }}</pre
-      >
+    <div v-else-if="contentText" class="rounded-md border border-default overflow-hidden">
+      <CodePreview v-if="isCodeContent" :code="contentText" :language="contentLanguage" :show-line-numbers="false" />
+      <pre v-else
+        class="whitespace-pre-wrap break-words p-2 text-xs text-default font-mono bg-elevated">{{ contentText }}</pre>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+  import { computed } from 'vue'
 import type { ContextCard, ContextCardType } from '@shared/contextCards'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 
