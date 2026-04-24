@@ -17,6 +17,13 @@
         variant="subtle"
       />
       <UButton
+        icon="i-lucide-pin"
+        size="2xs"
+        variant="ghost"
+        color="neutral"
+        @click="pinToChat"
+      />
+      <UButton
         icon="i-lucide-x"
         size="2xs"
         variant="ghost"
@@ -185,12 +192,15 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, InsightCategory, InsightSeverity } from '@shared/builder/insights'
+import type { ContextCard } from '@shared/contextCards'
 import StackTrace from './StackTrace.vue'
 
 const props = defineProps<{ event: InsightEvent }>()
 
 const feedStore = useInsightsFeedStore()
+const contextCardsStore = useContextCardsStore()
 
 const categoryIconMap: Record<InsightCategory, string> = {
   error: 'i-lucide-circle-x',
@@ -266,5 +276,95 @@ function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes}B`
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)}KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)}MB`
+}
+
+function truncate(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text
+  return text.slice(0, maxLen - 1) + '…'
+}
+
+function buildTitle(event: InsightEvent): string {
+  const d = event.detail
+  switch (d.category) {
+    case 'network': {
+      const path = (() => {
+        try {
+          return new URL(d.url).pathname
+        } catch {
+          return d.url.split('/').slice(-2).join('/')
+        }
+      })()
+      return `${d.method} ${d.status ?? '…'} ${path}`
+    }
+    case 'console':
+      return `console.${d.level}: ${truncate(d.args.join(' '), 50)}`
+    case 'error':
+      return `${d.errorType ?? 'Error'}: ${truncate(d.message, 50)}`
+    case 'a11y':
+      return `a11y: ${d.ruleId} (${d.impact})`
+  }
+}
+
+function buildPreview(event: InsightEvent): string {
+  const d = event.detail
+  switch (d.category) {
+    case 'network': {
+      const lines = [`${d.method} ${d.url}`, `Status: ${d.status ?? '…'}`]
+      if (d.durationMs !== undefined) lines.push(`Duration: ${d.durationMs}ms`)
+      if (d.sizeBytes !== undefined) lines.push(`Size: ${d.sizeBytes}B`)
+      return lines.join('\n')
+    }
+    case 'console': {
+      let text = `[${d.level}] ${d.args.join(' ')}`
+      if (d.stackTrace?.callFrames.length) {
+        const frames = d.stackTrace.callFrames
+          .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url}:${f.lineNumber})`)
+          .join('\n')
+        text += '\n' + frames
+      }
+      return text
+    }
+    case 'error': {
+      let text = `${d.errorType ?? 'Error'}: ${d.message}`
+      if (d.sourceUrl) {
+        text += `\n  at ${d.sourceUrl}:${d.lineNumber ?? '?'}:${d.columnNumber ?? '?'}`
+      }
+      if (d.stackTrace?.callFrames.length) {
+        const frames = d.stackTrace.callFrames
+          .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url}:${f.lineNumber})`)
+          .join('\n')
+        text += '\n' + frames
+      }
+      return text
+    }
+    case 'a11y':
+      return [
+        `Rule: ${d.ruleId}`,
+        `Impact: ${d.impact}`,
+        `Help: ${d.help}`,
+        `Target: ${d.targetSelector}`
+      ].join('\n')
+  }
+}
+
+function insightToContextCard(event: InsightEvent): ContextCard {
+  return {
+    id: `insight-${event.id}`,
+    type: 'insight',
+    title: buildTitle(event),
+    summary: event.summary,
+    content: event.detail,
+    preview: buildPreview(event),
+    source: {
+      panelId: 'insights',
+      metadata: { eventId: event.id, category: event.category }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+}
+
+function pinToChat(): void {
+  contextCardsStore.add(insightToContextCard(props.event))
 }
 </script>

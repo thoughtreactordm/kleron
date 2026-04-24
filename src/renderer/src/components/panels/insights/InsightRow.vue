@@ -23,8 +23,16 @@
       </p>
     </div>
 
-    <!-- Severity badge + timestamp -->
+    <!-- Pin button + Severity badge + timestamp -->
     <div class="shrink-0 flex items-center gap-1.5 ml-1">
+      <UButton
+        icon="i-lucide-pin"
+        size="2xs"
+        variant="ghost"
+        color="neutral"
+        class="opacity-0 group-hover:opacity-100 transition-opacity"
+        @click.stop="pinToChat"
+      />
       <UBadge
         v-if="event.severity !== 'info'"
         :label="event.severity"
@@ -42,11 +50,14 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { InsightEvent, InsightCategory, InsightSeverity } from '@shared/builder/insights'
+import type { ContextCard } from '@shared/contextCards'
 
 const props = defineProps<{ event: InsightEvent }>()
 
 const feedStore = useInsightsFeedStore()
+const contextCardsStore = useContextCardsStore()
 
 const isSelected = computed(() => feedStore.selectedEventId === props.event.id)
 
@@ -99,4 +110,94 @@ const relativeTime = computed(() => {
   const diffHr = Math.floor(diffMin / 60)
   return `${diffHr}h ago`
 })
+
+function truncate(text: string, maxLen: number): string {
+  if (text.length <= maxLen) return text
+  return text.slice(0, maxLen - 1) + '…'
+}
+
+function buildTitle(event: InsightEvent): string {
+  const d = event.detail
+  switch (d.category) {
+    case 'network': {
+      const shortUrl = (() => {
+        try {
+          return new URL(d.url).pathname
+        } catch {
+          return d.url.split('/').slice(-2).join('/')
+        }
+      })()
+      return `${d.method} ${d.status ?? '…'} ${shortUrl}`
+    }
+    case 'console':
+      return `console.${d.level}: ${truncate(d.args.join(' '), 50)}`
+    case 'error':
+      return `${d.errorType ?? 'Error'}: ${truncate(d.message, 50)}`
+    case 'a11y':
+      return `a11y: ${d.ruleId} (${d.impact})`
+  }
+}
+
+function buildPreview(event: InsightEvent): string {
+  const d = event.detail
+  switch (d.category) {
+    case 'network': {
+      const lines = [`${d.method} ${d.url}`, `Status: ${d.status ?? '…'}`]
+      if (d.durationMs !== undefined) lines.push(`Duration: ${d.durationMs}ms`)
+      if (d.sizeBytes !== undefined) lines.push(`Size: ${d.sizeBytes}B`)
+      return lines.join('\n')
+    }
+    case 'console': {
+      let text = `[${d.level}] ${d.args.join(' ')}`
+      if (d.stackTrace?.callFrames.length) {
+        const frames = d.stackTrace.callFrames
+          .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url}:${f.lineNumber})`)
+          .join('\n')
+        text += '\n' + frames
+      }
+      return text
+    }
+    case 'error': {
+      let text = `${d.errorType ?? 'Error'}: ${d.message}`
+      if (d.sourceUrl) {
+        text += `\n  at ${d.sourceUrl}:${d.lineNumber ?? '?'}:${d.columnNumber ?? '?'}`
+      }
+      if (d.stackTrace?.callFrames.length) {
+        const frames = d.stackTrace.callFrames
+          .map((f) => `  at ${f.functionName || '(anonymous)'} (${f.url}:${f.lineNumber})`)
+          .join('\n')
+        text += '\n' + frames
+      }
+      return text
+    }
+    case 'a11y':
+      return [
+        `Rule: ${d.ruleId}`,
+        `Impact: ${d.impact}`,
+        `Help: ${d.help}`,
+        `Target: ${d.targetSelector}`
+      ].join('\n')
+  }
+}
+
+function insightToContextCard(event: InsightEvent): ContextCard {
+  return {
+    id: `insight-${event.id}`,
+    type: 'insight',
+    title: buildTitle(event),
+    summary: event.summary,
+    content: event.detail,
+    preview: buildPreview(event),
+    source: {
+      panelId: 'insights',
+      metadata: { eventId: event.id, category: event.category }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+}
+
+function pinToChat(): void {
+  contextCardsStore.add(insightToContextCard(props.event))
+}
 </script>
