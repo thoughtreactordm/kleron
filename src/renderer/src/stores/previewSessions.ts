@@ -20,6 +20,7 @@ import type {
   ProjectSupport
 } from '@shared/builder/preview'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useSettingsStore } from './settings'
 
 interface State {
   /** Active preview sessions, keyed by sessionId. */
@@ -124,6 +125,30 @@ export const usePreviewSessionsStore = defineStore('previewSessions', {
       const started = await window.api.builderPreviewStart(session.id)
       this.upsertSession(started)
       return started
+    },
+
+    /**
+     * Create and start a session using the active build config from settings.
+     * Reads `preview.configs` and `preview.activeConfig` to resolve the dev
+     * command, optional cwd, and env, then delegates to `createAndStart`.
+     */
+    async createFromActiveConfig(projectRoot: string, worktreeId: string): Promise<PreviewSession> {
+      const settings = useSettingsStore()
+      const configs = settings.get('preview.configs')
+      const activeConfigName = settings.get('preview.activeConfig')
+      const config = configs.find((c) => c.name === activeConfigName) ?? configs[0]
+
+      if (!config) {
+        throw new Error('No preview build configs defined. Add one in Settings → Preview.')
+      }
+
+      return this.createAndStart({
+        worktreeId,
+        projectRoot,
+        devCommand: config.command,
+        cwd: config.cwd,
+        env: config.env
+      })
     },
 
     async stop(sessionId: string): Promise<void> {

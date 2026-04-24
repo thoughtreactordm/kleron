@@ -126,6 +126,10 @@ export interface CreatePreviewSessionOptions {
   devCommand: string | null
   /** Optional pre-computed support descriptor. Defaults to a permissive preview-only descriptor. */
   projectSupport?: ProjectSupport
+  /** Override working directory for the dev server PTY. Defaults to projectRoot. */
+  cwd?: string
+  /** Additional environment variables merged with process.env for the dev server PTY. */
+  env?: Record<string, string>
 }
 
 /**
