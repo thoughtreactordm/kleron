@@ -24,9 +24,21 @@
       {{ card.summary }}
     </p>
 
-    <!-- Content -->
+    <!-- Image content -->
     <div
-      v-if="contentText"
+      v-if="imageUrl"
+      class="rounded-md border border-default overflow-hidden"
+    >
+      <img
+        :src="imageUrl"
+        :alt="card.title"
+        class="max-h-64 w-full object-contain bg-elevated"
+      />
+    </div>
+
+    <!-- Text/code content -->
+    <div
+      v-else-if="contentText"
       class="rounded-md border border-default overflow-hidden"
     >
       <CodePreview
@@ -84,7 +96,15 @@ const typeLabel = computed(() => LABEL_MAP[props.card.type] ?? props.card.type)
 
 const isCodeContent = computed(() => CODE_TYPES.has(props.card.type))
 
+const imageUrl = computed(() => {
+  const meta = props.card.source?.metadata
+  if (meta?.category !== 'image') return null
+  const content = props.card.content
+  return typeof content === 'string' && content.startsWith('data:image') ? content : null
+})
+
 const contentText = computed(() => {
+  if (imageUrl.value) return ''
   if (props.card.preview) return props.card.preview
   if (typeof props.card.content === 'string') return props.card.content
   if (props.card.content != null) return JSON.stringify(props.card.content, null, 2)

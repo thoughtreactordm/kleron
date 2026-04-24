@@ -6,7 +6,14 @@
     <button
       class="group flex items-center gap-1.5 rounded-full border border-default bg-elevated px-2.5 py-1 text-xs text-default transition-colors hover:bg-accented hover:border-highlighted focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
     >
+      <img
+        v-if="thumbnailUrl"
+        :src="thumbnailUrl"
+        :alt="card.title"
+        class="size-5 shrink-0 rounded object-cover"
+      />
       <UIcon
+        v-else
         :name="typeIcon"
         class="size-3.5 shrink-0 text-muted"
       />
@@ -57,4 +64,11 @@ const ICON_MAP: Record<ContextCardType, string> = {
 }
 
 const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
+
+const thumbnailUrl = computed(() => {
+  const meta = props.card.source?.metadata
+  if (meta?.category !== 'image') return null
+  const content = props.card.content
+  return typeof content === 'string' && content.startsWith('data:image') ? content : null
+})
 </script>
