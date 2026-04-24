@@ -1,5 +1,5 @@
 import MarkdownIt from 'markdown-it'
-import { fromHighlighter } from '@shikijs/markdown-it/core'
+import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin } from './markdownFileRef'
 import { getHighlighter, currentTheme } from './shiki'
