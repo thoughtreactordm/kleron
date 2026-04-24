@@ -1,0 +1,394 @@
+<template>
+  <DockviewProviders>
+    <div class="panel-body">
+      <!-- Toolbar -->
+      <div class="preview-toolbar">
+        <!-- Navigation buttons -->
+        <UButton
+          icon="i-lucide-arrow-left"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="!hasActiveSession"
+          @click="goBack"
+        />
+        <UButton
+          icon="i-lucide-arrow-right"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="!hasActiveSession"
+          @click="goForward"
+        />
+        <UButton
+          icon="i-lucide-refresh-cw"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="!hasActiveSession"
+          @click="reload"
+        />
+
+        <!-- URL bar -->
+        <UInput
+          v-model="urlInput"
+          size="xs"
+          variant="outline"
+          color="neutral"
+          placeholder="URL"
+          class="flex-1 min-w-0"
+          :loading="isLoading"
+          :readonly="!hasActiveSession"
+          @keydown.enter="navigateToUrl"
+        />
+
+        <!-- Build config dropdown -->
+        <USelect
+          v-model="selectedConfigName"
+          :items="configNames"
+          size="xs"
+          variant="outline"
+          color="neutral"
+          class="w-40 shrink-0"
+        />
+
+        <!-- Picker toggle -->
+        <UButton
+          icon="i-lucide-crosshair"
+          size="xs"
+          :variant="builderStore.pickerActive ? 'solid' : 'ghost'"
+          :color="builderStore.pickerActive ? 'primary' : 'neutral'"
+          :disabled="!hasActiveSession"
+          @click="togglePicker"
+        />
+      </div>
+
+      <!-- Preview area -->
+      <div
+        ref="previewAreaRef"
+        class="preview-area"
+      >
+        <!-- Status overlays -->
+        <div
+          v-if="!activeSession"
+          class="preview-overlay"
+        >
+          <UIcon
+            name="i-lucide-monitor"
+            class="mx-auto mb-3 size-10 text-muted"
+          />
+          <p class="text-sm text-muted mb-3">No preview session</p>
+          <UButton
+            v-if="hasProject"
+            label="Start Preview"
+            icon="i-lucide-play"
+            size="sm"
+            @click="startSession"
+          />
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'starting'"
+          class="preview-overlay"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="mx-auto mb-3 size-10 text-muted animate-spin"
+          />
+          <p class="text-sm text-muted">Starting preview...</p>
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'crashed'"
+          class="preview-overlay"
+        >
+          <UIcon
+            name="i-lucide-alert-triangle"
+            class="mx-auto mb-3 size-10 text-red-400"
+          />
+          <p class="text-sm text-red-400 mb-1">Preview crashed</p>
+          <p
+            v-if="previewSessionsStore.lastFailure"
+            class="text-xs text-muted mb-3 max-w-sm text-center"
+          >
+            {{ previewSessionsStore.lastFailure }}
+          </p>
+          <UButton
+            label="Restart"
+            icon="i-lucide-refresh-cw"
+            size="sm"
+            @click="restartSession"
+          />
+        </div>
+
+        <div
+          v-else-if="activeSession.status === 'stopped'"
+          class="preview-overlay"
+        >
+          <UIcon
+            name="i-lucide-square"
+            class="mx-auto mb-3 size-10 text-muted"
+          />
+          <p class="text-sm text-muted mb-3">Preview stopped</p>
+          <UButton
+            label="Start Preview"
+            icon="i-lucide-play"
+            size="sm"
+            @click="startSession"
+          />
+        </div>
+
+        <!-- The actual web content is an OS-level WebContentsView overlay -->
+        <!-- managed by the main process. This div serves as the positioning -->
+        <!-- reference — its bounds are reported via IPC so the overlay aligns. -->
+      </div>
+    </div>
+  </DockviewProviders>
+</template>
+
+<script setup lang="ts">
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
+import DockviewProviders from './DockviewProviders.vue'
+import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useBuilderStore } from '@renderer/stores/builder'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useAppStore } from '@renderer/stores/app'
+import type { PreviewSession } from '@shared/builder/preview'
+
+// ── Stores ────────────────────────────────────────────────────────────────
+
+const previewSessionsStore = usePreviewSessionsStore()
+const builderStore = useBuilderStore()
+const settingsStore = useSettingsStore()
+const appStore = useAppStore()
+
+// ── Refs ──────────────────────────────────────────────────────────────────
+
+const previewAreaRef = ref<HTMLElement | null>(null)
+const urlInput = ref('')
+
+// ── Computed ──────────────────────────────────────────────────────────────
+
+const hasProject = computed(() => appStore.currentProject !== null)
+const projectRoot = computed(() => appStore.currentProject?.path ?? null)
+
+/** The first session matching the current project, if any. */
+const activeSession = computed((): PreviewSession | null => {
+  if (!projectRoot.value) return null
+  return previewSessionsStore.sessionForProject(projectRoot.value)
+})
+
+const hasActiveSession = computed(
+  () => activeSession.value !== null && activeSession.value.status === 'ready'
+)
+
+const isLoading = computed(() => activeSession.value?.status === 'starting')
+
+const configs = computed(() => settingsStore.get('preview.configs'))
+const configNames = computed(() => configs.value.map((c) => c.name))
+
+const selectedConfigName = computed({
+  get: () => settingsStore.get('preview.activeConfig'),
+  set: async (name: string) => {
+    await settingsStore.set('preview.activeConfig', name)
+    // Config changed — stop and restart with the new config's command
+    await switchConfig()
+  }
+})
+
+// ── Session lifecycle ─────────────────────────────────────────────────────
+
+async function startSession(): Promise<void> {
+  if (!projectRoot.value) return
+  // Use a simple worktreeId derived from the project path
+  const worktreeId = projectRoot.value
+  await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
+}
+
+async function restartSession(): Promise<void> {
+  if (!activeSession.value) return
+  await previewSessionsStore.restart(activeSession.value.id)
+}
+
+async function switchConfig(): Promise<void> {
+  if (!activeSession.value || !projectRoot.value) return
+  // Stop the current session, then start a new one with the new config
+  await previewSessionsStore.stop(activeSession.value.id)
+  // Wait a tick for the stopped session to be removed from the store
+  await nextTick()
+  await startSession()
+}
+
+// ── Navigation ────────────────────────────────────────────────────────────
+
+async function goBack(): Promise<void> {
+  if (!activeSession.value) return
+  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
+    expression: 'history.back()'
+  })
+}
+
+async function goForward(): Promise<void> {
+  if (!activeSession.value) return
+  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
+    expression: 'history.forward()'
+  })
+}
+
+async function reload(): Promise<void> {
+  if (!activeSession.value) return
+  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.reload')
+}
+
+async function navigateToUrl(): Promise<void> {
+  if (!activeSession.value || !urlInput.value.trim()) return
+  let url = urlInput.value.trim()
+  // Auto-prepend http:// if no protocol
+  if (!/^https?:\/\//i.test(url)) {
+    url = `http://${url}`
+  }
+  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.navigate', { url })
+}
+
+// ── Picker ────────────────────────────────────────────────────────────────
+
+async function togglePicker(): Promise<void> {
+  if (builderStore.pickerActive) {
+    await builderStore.exitPickerMode()
+  } else {
+    if (activeSession.value) {
+      builderStore.setActiveSession(activeSession.value.id)
+    }
+    await builderStore.enterPickerMode()
+  }
+}
+
+// ── Bounds reporting ──────────────────────────────────────────────────────
+
+let resizeObserver: ResizeObserver | null = null
+
+function reportBounds(): void {
+  const session = activeSession.value
+  const el = previewAreaRef.value
+  if (!session || !el) return
+
+  const rect = el.getBoundingClientRect()
+  // Account for devicePixelRatio — Electron expects screen-space pixels
+  const dpr = window.devicePixelRatio ?? 1
+  window.api.builderPreviewSetBounds(session.id, {
+    x: Math.round(rect.left * dpr),
+    y: Math.round(rect.top * dpr),
+    width: Math.round(rect.width * dpr),
+    height: Math.round(rect.height * dpr)
+  })
+}
+
+function reportVisibility(visible: boolean): void {
+  const session = activeSession.value
+  if (!session) return
+  window.api.builderPreviewSetVisible(session.id, visible)
+}
+
+// ── URL sync ──────────────────────────────────────────────────────────────
+
+watch(
+  () => activeSession.value?.url,
+  (url) => {
+    if (url) urlInput.value = url
+  }
+)
+
+// ── Lifecycle ─────────────────────────────────────────────────────────────
+
+// Watch for session changes to update bounds/visibility
+watch(
+  () => activeSession.value?.id,
+  (newId, oldId) => {
+    if (oldId && !newId) {
+      // Session was removed — nothing to update
+    }
+    if (newId) {
+      nextTick(() => {
+        reportBounds()
+        reportVisibility(true)
+      })
+    }
+  }
+)
+
+watch(
+  () => activeSession.value?.status,
+  (status) => {
+    if (status === 'ready') {
+      nextTick(() => {
+        reportBounds()
+        reportVisibility(true)
+      })
+    }
+  }
+)
+
+onMounted(() => {
+  // Subscribe to preview events (idempotent)
+  previewSessionsStore.subscribeEvents()
+
+  // Set up ResizeObserver for bounds reporting
+  if (previewAreaRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      reportBounds()
+    })
+    resizeObserver.observe(previewAreaRef.value)
+  }
+
+  // Initial bounds report
+  nextTick(() => reportBounds())
+})
+
+onBeforeUnmount(() => {
+  // Tear down ResizeObserver
+  if (resizeObserver) {
+    resizeObserver.disconnect()
+    resizeObserver = null
+  }
+
+  // Hide the WebContentsView but don't stop the session — it persists
+  reportVisibility(false)
+})
+</script>
+
+<style scoped>
+.panel-body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.preview-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-neutral-800);
+  background: var(--color-neutral-950);
+  flex-shrink: 0;
+}
+
+.preview-area {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  background: #0c0a09;
+}
+
+.preview-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+</style>
