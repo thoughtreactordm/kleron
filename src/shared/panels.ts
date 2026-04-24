@@ -42,6 +42,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
   git: { id: 'git', title: 'Git', icon: 'i-lucide-git-branch', defaultSlot: 'right' },
   markdown: { id: 'markdown', title: 'Markdown', icon: 'i-lucide-file-text', defaultSlot: 'right' },
   editor: { id: 'editor', title: 'Editor', icon: 'i-lucide-code', defaultSlot: 'right' },
+  preview: { id: 'preview', title: 'Preview', icon: 'i-lucide-monitor', defaultSlot: 'right' },
   wellbeing: {
     id: 'wellbeing',
     title: 'Wellbeing',
