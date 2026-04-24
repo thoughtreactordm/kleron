@@ -25,6 +25,8 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import PreviewPanel from '../panels/PreviewPanel.vue'
+import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
 
@@ -37,6 +39,8 @@ export default {
     gitPanel: GitPanel,
     markdownPanel: MarkdownPanel,
     editorPanel: EditorPanel,
+    previewPanel: PreviewPanel,
+    insightsPanel: InsightsPanel,
     wellbeingPanel: WellbeingPanel,
     dynamicTimerPanel: DynamicTimerPanel,
     panelTab: PanelTab,
