@@ -130,6 +130,10 @@ interface InternalPreviewSessionRecord {
    * explicitly while a worktree-closing event races with app quit.
    */
   stopping: boolean
+  /** Custom working directory from build config. Falls back to session.projectRoot. */
+  customCwd: string | null
+  /** Custom env vars from build config. Merged with process.env at spawn time. */
+  customEnv: Record<string, string> | null
 }
 
 /**
@@ -204,7 +208,9 @@ export class PreviewSessionManager extends EventEmitter {
       lastBounds: null,
       lastVisible: true,
       screenshotInterval: null,
-      stopping: false
+      stopping: false,
+      customCwd: opts.cwd ?? null,
+      customEnv: opts.env ?? null
     })
     this.emitChanged(session)
     return session
@@ -257,12 +263,17 @@ export class PreviewSessionManager extends EventEmitter {
 
     let term: ReturnType<typeof pty.spawn>
     try {
+      const spawnCwd = record.customCwd || session.projectRoot
+      const spawnEnv = record.customEnv
+        ? { ...(process.env as Record<string, string>), ...record.customEnv }
+        : (process.env as Record<string, string>)
+
       term = pty.spawn(shellConfig.shell.path, shellConfig.args, {
         name: 'xterm-color',
         cols: 120,
         rows: 30,
-        cwd: session.projectRoot,
-        env: process.env as Record<string, string>
+        cwd: spawnCwd,
+        env: spawnEnv
       })
     } catch (err) {
       this.failSession(record, {
