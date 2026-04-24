@@ -153,7 +153,11 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useBuilderStore } from '@renderer/stores/builder'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useBuilder } from '@renderer/composables/useBuilder'
 import type { PreviewSession } from '@shared/builder/preview'
+import type { ContextCard } from '@shared/contextCards'
+import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
 
 // ── Stores ────────────────────────────────────────────────────────────────
 
@@ -161,6 +165,7 @@ const previewSessionsStore = usePreviewSessionsStore()
 const builderStore = useBuilderStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
+const contextCardsStore = useContextCardsStore()
 
 // ── Refs ──────────────────────────────────────────────────────────────────
 
@@ -195,6 +200,128 @@ const selectedConfigName = computed({
     await switchConfig()
   }
 })
+
+// ── Builder composable (picker event subscription + CDP bridge wiring) ───
+
+// Wire the useBuilder composable so picker hover/pick events are properly
+// subscribed with epoch checks. This replaces the need for manual
+// setActiveSession calls — the composable watches activeSessionId and
+// syncs it to the store automatically.
+useBuilder({
+  activeSessionId: computed(() => activeSession.value?.id ?? null)
+})
+
+// ── Context card creation from picker selection ──────────────────────────
+
+/** Key computed-style properties to include in context card preview text. */
+const PREVIEW_STYLE_KEYS = [
+  'display',
+  'position',
+  'width',
+  'height',
+  'font-size',
+  'color',
+  'background-color',
+  'padding',
+  'margin'
+] as const
+
+/**
+ * Build a human-readable preview string from a SelectedElement for context
+ * card display. Includes key computed styles and a11y role/name.
+ */
+function buildPreviewText(el: SelectedElement): string {
+  const parts: string[] = []
+
+  // A11y role and name
+  if (el.accessibilityNode) {
+    const { role, name } = el.accessibilityNode
+    if (role) parts.push(`Role: ${role}`)
+    if (name) parts.push(`Name: "${name}"`)
+  }
+
+  // Key computed styles
+  if (el.computedStyles) {
+    const styleEntries = PREVIEW_STYLE_KEYS.filter((key) => el.computedStyles![key]).map(
+      (key) => `${key}: ${el.computedStyles![key]}`
+    )
+    if (styleEntries.length > 0) {
+      parts.push(`Styles: ${styleEntries.join('; ')}`)
+    }
+  }
+
+  // Source binding
+  if (el.source) {
+    parts.push(`Source: ${el.source.file}:${el.source.line}`)
+  }
+
+  return parts.join('\n')
+}
+
+/**
+ * Create a ContextCard from a BuilderSelection. Uses the pointed element
+ * for visual data (screenshot, styles, a11y) and the editable element for
+ * source binding.
+ */
+function selectionToContextCard(sel: BuilderSelection): ContextCard {
+  const { pointed, editable } = sel
+
+  // Title: use the DOM path of the pointed element
+  const title = pointed.domPath || 'Unknown element'
+
+  // Summary: source binding if available, otherwise DOM path
+  const summary = editable.source
+    ? `${editable.source.file}:${editable.source.line}`
+    : pointed.domPath
+
+  // Content: structured data for downstream consumers (chat, agents)
+  const content = {
+    domPath: pointed.domPath,
+    computedStyles: pointed.computedStyles ?? {},
+    accessibilityNode: pointed.accessibilityNode ?? null,
+    source: editable.source,
+    boundingBox: pointed.boundingBox,
+    matchedTokens: pointed.matchedTokens ?? [],
+    permissionTier: pointed.permissionTier
+  }
+
+  return {
+    id: crypto.randomUUID(),
+    type: 'element-selection',
+    title,
+    summary,
+    content,
+    preview: buildPreviewText(pointed),
+    source: {
+      panelId: 'preview',
+      metadata: {
+        backendNodeId: pointed.backendNodeId,
+        screenshotDataUri: pointed.screenshotDataUri ?? null,
+        boundingBox: pointed.boundingBox
+      }
+    },
+    pinned: true,
+    createdAt: Date.now()
+  }
+}
+
+// Watch for new selections from the picker and auto-create context cards.
+// We track the selectionId to avoid creating duplicate cards for the same
+// selection (e.g. if the watcher fires multiple times for the same pick).
+let lastCardSelectionId: string | null = null
+
+watch(
+  () => builderStore.selection,
+  (sel) => {
+    if (!sel) return
+    // Guard against duplicate cards for the same selection
+    if (sel.selectionId === lastCardSelectionId) return
+    lastCardSelectionId = sel.selectionId
+
+    const card = selectionToContextCard(sel)
+    contextCardsStore.add(card)
+  }
+)
 
 // ── Session lifecycle ─────────────────────────────────────────────────────
 
