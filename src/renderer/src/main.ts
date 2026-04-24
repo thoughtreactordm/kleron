@@ -2,7 +2,8 @@ import './assets/main.css'
 import './monaco-env'
 import './monaco'
 import { registerSettingsJsonSchema } from './monaco'
-import { registerPrettierFormatter } from './monaco/prettierFormatter'
+import { initFormatterCoordinator } from './monaco/formatterCoordinator'
+import { initMarkdown } from './utils/markdown'
 
 import { createApp } from 'vue'
 import App from './App.vue'
@@ -18,11 +19,14 @@ addCollection(lucide)
 addCollection(deviconPlain)
 addCollection(simpleIcons)
 registerSettingsJsonSchema()
-registerPrettierFormatter()
+initMarkdown()
 
 const app = createApp(App)
 
 app.use(createPinia())
 app.use(ui)
 app.use(router)
+
+initFormatterCoordinator()
+
 app.mount('#app')

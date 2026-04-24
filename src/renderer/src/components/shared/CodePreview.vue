@@ -26,10 +26,7 @@
 
 <script setup lang="ts">
 import { ref, watch, onMounted } from 'vue'
-import { getSingletonHighlighter } from 'shiki'
-import type { BundledLanguage, BundledTheme, Highlighter } from 'shiki'
-
-// ── Props ─────────────────────────────────────────────────────────────────────
+import { getHighlighter, resolveLanguage, currentTheme } from '@renderer/utils/shiki'
 
 const props = withDefaults(
   defineProps<{
@@ -46,69 +43,8 @@ const props = withDefaults(
   }
 )
 
-// ── State ─────────────────────────────────────────────────────────────────────
-
 const html = ref<string>('')
 const error = ref<string>('')
-
-// The supported language set we load into the highlighter.
-const SUPPORTED_LANGUAGES: BundledLanguage[] = [
-  'typescript',
-  'javascript',
-  'vue',
-  'json',
-  'css',
-  'html',
-  'markdown',
-  'yaml',
-  'python',
-  'bash'
-]
-
-const THEME: BundledTheme = 'one-dark-pro'
-
-// Language aliases → Shiki bundle names
-const LANG_ALIASES: Record<string, BundledLanguage> = {
-  ts: 'typescript',
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  jsx: 'javascript',
-  tsx: 'typescript',
-  md: 'markdown',
-  yml: 'yaml',
-  sh: 'bash',
-  zsh: 'bash',
-  py: 'python',
-  htm: 'html'
-}
-
-// ── Highlighter singleton ─────────────────────────────────────────────────────
-
-// Typed loosely so we don't have to drag in the full generic signature.
-let highlighterPromise: Promise<Highlighter> | null = null
-
-function getHighlighter(): Promise<Highlighter> {
-  if (!highlighterPromise) {
-    highlighterPromise = getSingletonHighlighter({
-      themes: [THEME],
-      langs: SUPPORTED_LANGUAGES
-    })
-  }
-  return highlighterPromise
-}
-
-// ── Rendering ─────────────────────────────────────────────────────────────────
-
-function resolveLanguage(lang: string): BundledLanguage {
-  const normalized = lang.toLowerCase().replace(/^\./, '')
-  if (LANG_ALIASES[normalized]) return LANG_ALIASES[normalized]
-  if (SUPPORTED_LANGUAGES.includes(normalized as BundledLanguage)) {
-    return normalized as BundledLanguage
-  }
-  // Fallback: treat as plain text by using bash (minimal false-positives)
-  return 'bash'
-}
 
 /**
  * Slice `code` to the requested line range. Lines are 1-indexed per the prop
@@ -147,7 +83,7 @@ async function highlight(): Promise<void> {
 
     const highlighted = highlighter.codeToHtml(slicedCode, {
       lang,
-      theme: THEME,
+      theme: currentTheme.value,
       transformers: props.showLineNumbers ? [lineNumberTransformer(lineOffset)] : []
     })
 
@@ -200,7 +136,14 @@ onMounted(() => {
 })
 
 watch(
-  () => [props.code, props.language, props.startLine, props.endLine, props.showLineNumbers],
+  () => [
+    props.code,
+    props.language,
+    props.startLine,
+    props.endLine,
+    props.showLineNumbers,
+    currentTheme.value
+  ],
   () => {
     highlight()
   }

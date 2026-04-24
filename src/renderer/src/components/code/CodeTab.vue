@@ -27,13 +27,13 @@
 <script setup lang="ts">
 import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as monaco from 'monaco-editor'
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
-import { formatEditorContent } from '@renderer/monaco/prettierFormatter'
+import { formatEditorContent, formatCode } from '@renderer/monaco/formatterCoordinator'
 import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 
@@ -47,6 +47,7 @@ const contextCardsStore = useContextCardsStore()
 
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+let isFormatting = false
 
 // ── Drag handle state ──────────────────────────────────────────────────────
 
@@ -160,24 +161,39 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
 
 async function saveTab(): Promise<void> {
   const tab = props.tab
-  if (!tab.isDirty) return
+  if (!tab.isDirty || isFormatting) return
+
+  let contentToSave = tab.content
 
   if (settingsStore.get('editor.formatOnSave') && editorRef.value) {
-    try {
-      await editorRef.value.getAction('editor.action.formatDocument')?.run()
-    } catch {
-      // No formatter registered for this language — save anyway
+    const model = editorRef.value.getModel()
+    if (model) {
+      isFormatting = true
+      try {
+        const formatted = await formatCode(contentToSave, model.getLanguageId(), tab.filepath)
+        if (formatted !== contentToSave) {
+          contentToSave = formatted
+          codeStore.markDirty(tab.id, formatted)
+          await nextTick()
+        }
+      } catch (err) {
+        console.error('[CodeTab] Format failed:', err)
+      } finally {
+        isFormatting = false
+      }
     }
   }
 
+  console.log('[CodeTab] Writing file...')
   const savePromise =
     tab.filepath === settingsFilePath
-      ? window.api.settingsWriteFile(tab.content)
-      : window.api.fsWriteFile(tab.filepath, tab.content)
+      ? window.api.settingsWriteFile(contentToSave)
+      : window.api.fsWriteFile(tab.filepath, contentToSave)
 
   savePromise
     .then(() => {
       codeStore.markSaved(tab.id)
+      console.log('[CodeTab] File saved successfully')
     })
     .catch((err) => {
       console.error('[CodeTab] Save failed:', err)
@@ -185,6 +201,7 @@ async function saveTab(): Promise<void> {
 }
 
 function scheduleAutoSave(): void {
+  if (isFormatting) return
   if (settingsStore.get('editor.autoSave') !== 'afterDelay') return
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   autoSaveTimer = setTimeout(() => {
@@ -194,6 +211,7 @@ function scheduleAutoSave(): void {
 }
 
 function onContentChange(value: string | undefined): void {
+  if (isFormatting) return
   const content = value ?? ''
   codeStore.markDirty(props.tab.id, content)
   scheduleAutoSave()

@@ -101,6 +101,8 @@ export interface SettingsSchema {
   'editor.formatOnSave': boolean
   /** Auto-format content when pasting into the editor */
   'editor.formatOnPaste': boolean
+  /** Code formatter engine used by the editor */
+  'editor.formatter': 'prettier' | 'biome'
   /** When to auto-save dirty files */
   'editor.autoSave': 'off' | 'afterDelay' | 'onFocusChange'
   /** Delay in ms before auto-save triggers (when afterDelay) */
@@ -302,6 +304,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.linkedEditing': false,
   'editor.formatOnSave': false,
   'editor.formatOnPaste': false,
+  'editor.formatter': 'prettier',
   'editor.autoSave': 'off',
   'editor.autoSaveDelay': 1000,
   'editor.externalCommand': '',
@@ -620,6 +623,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Auto-format content when pasting into the editor',
     group: 'editor'
+  },
+  {
+    key: 'editor.formatter',
+    valueType: 'string',
+    default: 'prettier',
+    description: 'Code formatter engine used by the editor (Prettier or Biome)',
+    group: 'editor',
+    enum: ['prettier', 'biome']
   },
   {
     key: 'editor.autoSave',

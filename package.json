@@ -1,6 +1,6 @@
 {
   "name": "allUrBase",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "Bespoke AI-centric code editor for solo projects",
   "main": "./out/main/index.js",
   "workspaces": [
@@ -24,20 +24,20 @@
     "build:linux": "npm run build && electron-builder --linux"
   },
   "dependencies": {
+    "@biomejs/js-api": "^4.0.0",
+    "@biomejs/wasm-nodejs": "^2.4.13",
+    "@biomejs/wasm-web": "^2.4.13",
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.56",
+    "@shikijs/markdown-it": "^4.0.2",
     "@types/qrcode": "^1.5.6",
     "@vue/compiler-sfc": "^3.5.30",
     "dockview-core": "^5.2.0",
     "dockview-vue": "^5.2.0",
     "electron-store": "^11.0.2",
-    "highlight.js": "^11.11.1",
     "markdown-it": "^14.1.1",
-    "markdown-it-highlightjs": "^4.3.0",
     "markdown-it-task-lists": "^2.1.1",
-    "marked": "^17.0.6",
-    "marked-highlight": "^2.2.3",
     "monaco-themes": "^0.4.8",
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",

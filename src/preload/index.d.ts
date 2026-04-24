@@ -190,6 +190,16 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      // Formatter config IPC
+      formatterResolveConfig: () => Promise<{
+        prettier: Record<string, unknown> | null
+        biome: Record<string, unknown> | null
+      }>
+      formatterBiomeFormat: (
+        source: string,
+        languageId: string,
+        filePath?: string
+      ) => Promise<{ ok: true; code: string } | { ok: false; error: string }>
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,

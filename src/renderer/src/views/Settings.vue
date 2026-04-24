@@ -289,6 +289,26 @@
             </div>
           </div>
 
+          <!-- Formatting -->
+          <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
+              Formatting
+            </p>
+            <div class="space-y-4">
+              <UFormField
+                label="Formatter"
+                description="Code formatter engine. Prettier is stable and widely used. Biome is faster with better Vue SFC support (experimental)."
+              >
+                <USelect
+                  v-model="formatter"
+                  :items="FORMATTER_ITEMS"
+                  value-key="value"
+                  class="w-48"
+                />
+              </UFormField>
+            </div>
+          </div>
+
           <!-- Auto-save -->
           <div>
             <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Auto-save</p>
@@ -1462,6 +1482,11 @@ const AUTO_SAVE_ITEMS = [
   { label: 'On Focus Change', value: 'onFocusChange' }
 ]
 
+const FORMATTER_ITEMS = [
+  { label: 'Prettier', value: 'prettier' },
+  { label: 'Biome', value: 'biome' }
+]
+
 const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },
   { label: 'Underline', value: 'underline' },
@@ -1687,6 +1712,11 @@ const formatOnSave = computed({
 const formatOnPaste = computed({
   get: () => settingsStore.get('editor.formatOnPaste'),
   set: (v: boolean) => settingsStore.set('editor.formatOnPaste', v)
+})
+
+const formatter = computed({
+  get: () => settingsStore.get('editor.formatter'),
+  set: (v: string) => settingsStore.set('editor.formatter', v as 'prettier' | 'biome')
 })
 
 const autoSave = computed({

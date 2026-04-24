@@ -61,6 +61,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
+
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
 import type { RecentProject } from '@renderer/types'
@@ -94,7 +95,9 @@ async function handleOpenRecent(path: string): Promise<void> {
   openError.value = ''
   try {
     const name = basename(path)
+
     await store.openProject({ path, name })
+
     router.push('/welcome')
   } catch (e) {
     openError.value = e instanceof Error ? e.message : 'Failed to open project'

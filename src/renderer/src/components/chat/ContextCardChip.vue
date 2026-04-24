@@ -1,13 +1,23 @@
 <template>
-  <UPopover :content="{ side: 'top', align: 'center', sideOffset: 8 }" :ui="{ content: 'max-w-md' }">
-    <UButton variant="subtle" size="sm">
+  <UPopover
+    :content="{ side: 'top', align: 'center', sideOffset: 8 }"
+    :ui="{ content: 'max-w-md' }"
+  >
+    <UButton
+      variant="subtle"
+      size="sm"
+    >
       <img
         v-if="thumbnailUrl"
         :src="thumbnailUrl"
         :alt="card.title"
         class="size-3.5 shrink-0 rounded object-cover"
       />
-      <UIcon v-else :name="typeIcon" class="size-3.5 shrink-0 text-muted" />
+      <UIcon
+        v-else
+        :name="typeIcon"
+        class="size-3.5 shrink-0 text-muted"
+      />
       <span class="max-w-[120px] truncate">{{ card.title }}</span>
       <span
         class="ml-0.5 inline-flex rounded-full p-0.5 text-muted/60 transition-colors hover:text-error hover:bg-error/10"
@@ -30,7 +40,7 @@
 </template>
 
 <script setup lang="ts">
-  import { computed } from 'vue'
+import { computed } from 'vue'
 import type { ContextCard, ContextCardType } from '@shared/contextCards'
 import ContextCardPreview from './ContextCardPreview.vue'
 

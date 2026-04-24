@@ -337,6 +337,17 @@ const api = {
       | { ok: false; error: { type: string; message: string } }
     >,
 
+  // Formatter config IPC
+  formatterResolveConfig: () =>
+    ipcRenderer.invoke('formatter:resolveConfig') as Promise<{
+      prettier: Record<string, unknown> | null
+      biome: Record<string, unknown> | null
+    }>,
+  formatterBiomeFormat: (source: string, languageId: string, filePath?: string) =>
+    ipcRenderer.invoke('formatter:biome-format', { source, languageId, filePath }) as Promise<
+      { ok: true; code: string } | { ok: false; error: string }
+    >,
+
   // External editor IPC (M1 — WS-E)
   editorOpenExternal: (filePath: string, line?: number) =>
     ipcRenderer.invoke('editor:openExternal', filePath, line) as Promise<{

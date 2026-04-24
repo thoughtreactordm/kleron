@@ -104,7 +104,8 @@
       "Bash(gh api *)",
       "Bash(gh search *)",
       "mcp__nuxt-ui-remote__search-components",
-      "Bash(start *)"
+      "Bash(start *)",
+      "WebFetch(domain:shiki.style)"
     ]
   },
   "enableAllProjectMcpServers": true,

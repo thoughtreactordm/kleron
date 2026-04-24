@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 32px;
   --dv-tab-font-size: 12px;
-  --dv-tab-margin: 0;
+  --dv-tab-margin: 3px 1px 0;
   --dv-border-radius: 0px;
   --dv-overlay-z-index: 40;
   --dv-active-sash-transition-duration: 0.1s;
@@ -160,8 +160,8 @@ onBeforeUnmount(() => {
 
   /* Surfaces */
   --dv-group-view-background-color: var(--ui-bg);
-  --dv-tabs-and-actions-container-background-color: var(--ui-bg);
-  --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg-muted);
+  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 91.5%, black);
+  --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
   --dv-activegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
   --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg-muted);
   --dv-inactivegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
@@ -191,40 +191,100 @@ onBeforeUnmount(() => {
 }
 
 /* Content + void containers */
-.dockview-theme-allurbase .dv-content-container,
-.dockview-theme-allurbase .dv-void-container {
+.dockview-theme-allurbase .dv-content-container {
   background-color: var(--ui-bg);
 }
 
-/* Flat tab strip with bottom hairline */
 .dockview-theme-allurbase .dv-tabs-and-actions-container {
-  border-bottom: 1px solid var(--ui-border);
+  border-bottom: none;
 }
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
 /* Smooth transitions on all tabs */
+.dockview-theme-allurbase .dv-tab:first-child {
+  margin-left: 5px;
+}
+
 .dockview-theme-allurbase .dv-tab {
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0;
   transition:
     background-color 120ms ease-out,
     color 120ms ease-out,
-    box-shadow 120ms ease-out;
+    box-shadow 120ms ease-out,
+    border-color 120ms ease-out;
 }
 
-/* Active-tab underline */
+/* Tab borders — muted on all tabs, elevated on active */
 .dockview-theme-allurbase
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  box-shadow: inset 0 -2px 0 0 var(--ui-text-highlighted);
+  border: 1px solid var(--color-neutral-800) !important;
+  border-bottom: none !important;
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab
+  .dv-default-tab-content
+  .iconify {
+  color: var(--ui-secondary);
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab {
+  border: 1px solid transparent !important;
+  border-bottom: none !important;
+  box-shadow: inset 0 -3px 4px -2px rgba(0, 0, 0, 0.4);
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab
+  .dv-default-tab-content
+  .iconify {
+  color: var(--ui-text-muted);
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  box-shadow: inset 0 -2px 0 0 var(--ui-border-accented);
+  border: 1px solid var(--color-neutral-800) !important;
+  border-bottom: none !important;
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab
+  .dv-default-tab-content
+  .iconify {
+  color: var(--ui-secondary);
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab {
+  border: 1px solid transparent !important;
+  border-bottom: none !important;
+  box-shadow: inset 0 -3px 4px -2px rgba(0, 0, 0, 0.4);
+}
+.dockview-theme-allurbase
+  .dv-groupview.dv-inactive-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab
+  .dv-default-tab-content
+  .iconify {
+  color: var(--ui-text-muted);
 }
 
 /* Hover on inactive tabs */

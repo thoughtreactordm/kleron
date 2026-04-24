@@ -16,6 +16,7 @@
  */
 
 import * as monaco from 'monaco-editor'
+import type { IDisposable } from 'monaco-editor'
 import type { Options as PrettierOptions } from 'prettier'
 import * as prettierStandalone from 'prettier/standalone'
 
@@ -130,7 +131,6 @@ async function loadPluginsForParser(parser: string): Promise<PrettierPlugin[]> {
 
 // ── Sensible default options ─────────────────────────────────────────────────
 
-/** Defaults used when no .prettierrc is resolved (renderer has no FS access). */
 const DEFAULT_OPTIONS: PrettierOptions = {
   semi: true,
   singleQuote: true,
@@ -138,6 +138,12 @@ const DEFAULT_OPTIONS: PrettierOptions = {
   useTabs: false,
   trailingComma: 'es5',
   printWidth: 100
+}
+
+let projectOptions: PrettierOptions = {}
+
+export function applyProjectConfig(config: Record<string, unknown>): void {
+  projectOptions = config as PrettierOptions
 }
 
 // ── Core format helper ────────────────────────────────────────────────────────
@@ -156,6 +162,7 @@ async function formatWithPrettier(source: string, languageId: string): Promise<s
     const plugins = await loadPluginsForParser(parser)
     const formatted = await prettierStandalone.format(source, {
       ...DEFAULT_OPTIONS,
+      ...projectOptions,
       parser,
       plugins
     })
@@ -188,17 +195,7 @@ async function provideFormattingEdits(
 
 // ── Registration ──────────────────────────────────────────────────────────────
 
-let registered = false
-
-/**
- * Register Prettier as Monaco's DocumentFormattingEditProvider for all
- * supported languages.  Safe to call multiple times — subsequent calls are
- * no-ops.
- */
-export function registerPrettierFormatter(): void {
-  if (registered) return
-  registered = true
-
+export function registerPrettierFormatter(): IDisposable {
   const provider: monaco.languages.DocumentFormattingEditProvider = {
     provideDocumentFormattingEdits(model, _options, token) {
       if (token.isCancellationRequested) return []
@@ -206,15 +203,23 @@ export function registerPrettierFormatter(): void {
     }
   }
 
+  const disposables: IDisposable[] = []
   for (const language of SUPPORTED_LANGUAGES) {
-    monaco.languages.registerDocumentFormattingEditProvider(language, provider)
+    disposables.push(monaco.languages.registerDocumentFormattingEditProvider(language, provider))
+  }
+
+  return {
+    dispose() {
+      for (const d of disposables) d.dispose()
+    }
   }
 }
 
-/**
- * Format the active model in a Monaco editor instance programmatically.
- * Convenience wrapper used for format-on-paste integration.
- */
+export async function formatCode(source: string, languageId: string): Promise<string> {
+  const result = await formatWithPrettier(source, languageId)
+  return result ?? source
+}
+
 export async function formatEditorContent(
   editor: monaco.editor.IStandaloneCodeEditor
 ): Promise<void> {

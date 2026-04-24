@@ -4,6 +4,8 @@ import type { ITheme } from 'xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
 import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'
+import { syncShikiTheme } from '@renderer/utils/shiki'
+import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
 import { VISUAL_STYLE_CLASSES } from '@renderer/theme/appearanceDressings'
 
@@ -204,6 +206,8 @@ export function useThemeSync(): void {
     [() => settings.get('appearance.editorMatchUI'), () => settings.get('editor.theme')],
     async () => {
       await syncMonacoTheme()
+      await syncShikiTheme(settings.get('editor.theme'))
+      await syncMarkdownTheme()
     },
     { immediate: true }
   )
