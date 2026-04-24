@@ -22,8 +22,6 @@ export type MenuActionId =
   | 'view:terminal'
   | 'view:markdown'
   | 'view:settings'
-  | 'go:back'
-  | 'go:forward'
   | 'go:file'
   | 'help:about'
   | 'help:openSource'
@@ -92,13 +90,7 @@ export const menuSchema: MenuSchemaGroup[] = [
   },
   {
     label: 'Go',
-    sections: [
-      [
-        { label: 'Back', action: 'go:back', disabled: true },
-        { label: 'Forward', action: 'go:forward', disabled: true }
-      ],
-      [{ label: 'Go to File…', action: 'go:file', disabled: true }]
-    ]
+    sections: [[{ label: 'Go to File…', action: 'go:file', disabled: true }]]
   },
   {
     label: 'Help',

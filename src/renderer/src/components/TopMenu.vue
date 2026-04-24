@@ -380,8 +380,6 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:terminal': () => toggleDockviewPanel('terminal'),
   'view:markdown': () => toggleDockviewPanel('markdown'),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
-  'go:back': () => {},
-  'go:forward': () => {},
   'go:file': () => {},
   'help:about': () => {
     showAbout.value = true
