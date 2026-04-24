@@ -1,5 +1,28 @@
 <template>
-  <div class="flex h-full min-h-0 flex-col overflow-hidden">
+  <div
+    class="flex h-full min-h-0 flex-col overflow-hidden relative"
+    @dragenter="onFileDragEnter"
+    @dragover="onFileDragOver"
+    @dragleave="onFileDragLeave"
+    @drop="onFileDrop"
+  >
+    <!-- File drop overlay (pointer-events: none — purely visual) -->
+    <div
+      class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none transition-opacity duration-200"
+      :class="isFileDragOver ? 'opacity-100' : 'opacity-0 invisible'"
+    >
+      <div
+        class="absolute inset-1 rounded-lg border-2 border-dashed border-primary/50 bg-primary/5"
+      />
+      <div class="relative flex flex-col items-center gap-2">
+        <UIcon
+          name="i-lucide-file-plus"
+          class="size-8 text-primary"
+        />
+        <span class="text-sm font-medium text-primary select-none">Drop files to add context</span>
+      </div>
+    </div>
+
     <!-- Message thread -->
     <div
       ref="scrollContainerRef"
@@ -298,6 +321,7 @@ import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
+import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const chatStore = useChatStore()
@@ -311,6 +335,209 @@ const promptHistory = usePromptHistory()
 
 const input = ref('')
 const projectFiles = ref<string[]>([])
+
+// ── OS file drop handling ────────────────────────────────────────────────
+
+const TEXT_EXTENSIONS = new Set([
+  'txt',
+  'md',
+  'log',
+  'json',
+  'yaml',
+  'yml',
+  'xml',
+  'html',
+  'htm',
+  'css',
+  'scss',
+  'less',
+  'js',
+  'jsx',
+  'ts',
+  'tsx',
+  'vue',
+  'svelte',
+  'py',
+  'rb',
+  'go',
+  'rs',
+  'java',
+  'kt',
+  'c',
+  'cpp',
+  'h',
+  'hpp',
+  'cs',
+  'sh',
+  'bash',
+  'zsh',
+  'fish',
+  'ps1',
+  'bat',
+  'cmd',
+  'toml',
+  'ini',
+  'cfg',
+  'env',
+  'conf',
+  'csv',
+  'tsv',
+  'sql',
+  'graphql',
+  'gql',
+  'r',
+  'jl',
+  'lua',
+  'php',
+  'swift',
+  'dart',
+  'zig'
+])
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp'])
+const DOCUMENT_EXTENSIONS = new Set(['pdf'])
+const MAX_TEXT_BYTES = 512 * 1024
+const MAX_BINARY_BYTES = 10 * 1024 * 1024
+
+type FileCategory = 'text' | 'image' | 'document'
+
+function classifyFile(name: string): FileCategory | null {
+  const ext = name.split('.').pop()?.toLowerCase() ?? ''
+  if (TEXT_EXTENSIONS.has(ext)) return 'text'
+  if (IMAGE_EXTENSIONS.has(ext)) return 'image'
+  if (DOCUMENT_EXTENSIONS.has(ext)) return 'document'
+  return null
+}
+
+function humanSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
+
+function readAsDataURL(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
+}
+
+const fileDragCount = ref(0)
+const isFileDragOver = ref(false)
+
+function isFileDrag(dt: DataTransfer | null): boolean {
+  return !!dt && dt.types.includes('Files')
+}
+
+function onFileDragEnter(e: DragEvent): void {
+  if (!isFileDrag(e.dataTransfer)) return
+  fileDragCount.value++
+  isFileDragOver.value = true
+  e.preventDefault()
+}
+
+function onFileDragOver(e: DragEvent): void {
+  if (!isFileDrag(e.dataTransfer)) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy'
+}
+
+function onFileDragLeave(): void {
+  fileDragCount.value--
+  if (fileDragCount.value <= 0) {
+    fileDragCount.value = 0
+    isFileDragOver.value = false
+  }
+}
+
+function resetFileDragState(): void {
+  fileDragCount.value = 0
+  isFileDragOver.value = false
+}
+
+async function onFileDrop(e: DragEvent): Promise<void> {
+  e.preventDefault()
+  resetFileDragState()
+
+  const dt = e.dataTransfer
+  if (!dt || dt.files.length === 0) return
+
+  for (const file of Array.from(dt.files)) {
+    const category = classifyFile(file.name)
+    if (!category) {
+      toast.add({
+        title: `Unsupported file type: ${file.name}`,
+        description: 'Supported: text, code, images, PDF, CSV',
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      continue
+    }
+
+    const limit = category === 'text' ? MAX_TEXT_BYTES : MAX_BINARY_BYTES
+    if (file.size > limit) {
+      toast.add({
+        title: `File too large: ${file.name}`,
+        description: `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      continue
+    }
+
+    let content: string
+    let preview: string | undefined
+
+    if (category === 'text') {
+      try {
+        content = await file.text()
+        preview = content.slice(0, 300)
+      } catch {
+        toast.add({
+          title: `Failed to read: ${file.name}`,
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+        continue
+      }
+    } else {
+      try {
+        content = await readAsDataURL(file)
+        preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
+      } catch {
+        toast.add({
+          title: `Failed to read: ${file.name}`,
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+        continue
+      }
+    }
+
+    const filePath = (file as unknown as { path?: string }).path
+    const card: ContextCard = {
+      id: crypto.randomUUID(),
+      type: 'file',
+      title: file.name,
+      summary: `${category} · ${humanSize(file.size)}`,
+      content,
+      preview,
+      source: {
+        panelId: 'file-drop',
+        metadata: {
+          ...(filePath ? { filePath } : {}),
+          fileSize: file.size,
+          category
+        }
+      },
+      pinned: true,
+      createdAt: Date.now()
+    }
+
+    contextCardsStore.add(card)
+  }
+}
 
 // ── Ollama agent menu ────────────────────────────────────────────────────
 
@@ -563,12 +790,14 @@ function scrollToBottom(): void {
 
 onMounted(() => {
   scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
+  document.addEventListener('dragend', resetFileDragState)
   nextTick(scrollToBottom)
   loadProjectFiles()
 })
 
 onUnmounted(() => {
   scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+  document.removeEventListener('dragend', resetFileDragState)
 })
 
 watch(

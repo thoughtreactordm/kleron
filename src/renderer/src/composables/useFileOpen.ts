@@ -21,7 +21,7 @@ export function useFileOpen(): {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
 
     if (ext === 'md') {
-      openMarkdown(filepath)
+      await openMarkdown(filepath)
       return
     }
 
