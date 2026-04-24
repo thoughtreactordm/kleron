@@ -327,12 +327,41 @@ onBeforeUnmount(() => {
   opacity: 0.85;
 }
 
-/* Sash styling */
+/* Sash styling — 1px visible line, 4px drag target */
 .dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash {
-  background-color: var(--ui-border);
+  background-color: transparent;
 }
 
-.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover {
+.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash::after {
+  content: '';
+  position: absolute;
+  background-color: var(--ui-border);
+  transition: background-color 0.15s ease;
+}
+
+.dockview-theme-allurbase
+  .dv-split-view-container.dv-horizontal
+  > .dv-sash-container
+  > .dv-sash::after {
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+}
+
+.dockview-theme-allurbase
+  .dv-split-view-container.dv-vertical
+  > .dv-sash-container
+  > .dv-sash::after {
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+}
+
+.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover::after {
   background-color: var(--ui-secondary);
 }
 

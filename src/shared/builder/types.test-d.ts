@@ -26,6 +26,8 @@ interface SelectedElementReference {
   } | null
   boundingBox: { x: number; y: number; width: number; height: number }
   screenshotDataUri?: string
+  outerHTML?: string
+  sourceSnippet?: string
   accessibilityNode?: A11ySnapshot
   computedStyles?: Record<string, string>
   matchedTokens?: string[]
