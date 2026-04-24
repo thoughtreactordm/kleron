@@ -1,5 +1,17 @@
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
+export interface ChatGagGif {
+  id: string
+  provider: 'giphy'
+  query: string
+  title: string
+  sourceUrl?: string
+  previewUrl: string
+  gifUrl: string
+  width?: number
+  height?: number
+}
+
 /** A discrete block of content within an agent message. */
 export type ChatMessagePart =
   | { type: 'text'; text: string }
@@ -33,4 +45,6 @@ export interface ChatMessage {
   parts?: ChatMessagePart[]
   /** True while the agent is still streaming output. */
   streaming?: boolean
+  /** Optional transcript-only GIF chosen to visually represent a user message. */
+  gagGif?: ChatGagGif
 }

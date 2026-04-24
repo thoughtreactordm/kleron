@@ -234,6 +234,7 @@ declare global {
         method: string,
         params?: object
       ) => Promise<T>
+      builderPreviewCapturePage: (sessionId: string) => Promise<string | null>
       onBuilderPreviewEvent: (
         callback: (event: { type: string; payload: unknown }) => void
       ) => () => void

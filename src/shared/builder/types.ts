@@ -58,6 +58,10 @@ export interface SelectedElement {
   boundingBox: { x: number; y: number; width: number; height: number }
   screenshotDataUri?: string // captured on demand
 
+  // DOM content
+  outerHTML?: string // full rendered DOM subtree (may be truncated for large trees)
+  sourceSnippet?: string // source code lines around the source binding
+
   // Semantic
   accessibilityNode?: A11ySnapshot
   computedStyles?: Record<string, string>

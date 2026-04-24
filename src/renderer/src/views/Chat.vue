@@ -68,6 +68,37 @@
     >
       <ChatUsageHUD />
       <ContextCardStrip />
+      <div
+        v-if="pendingGagGif"
+        class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
+      >
+        <img
+          :src="pendingGagGif.previewUrl"
+          :alt="pendingGagGif.title"
+          class="h-14 w-20 rounded-lg bg-muted object-cover"
+        />
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-2">
+            <UBadge
+              label="Gag GIF"
+              icon="i-lucide-clapperboard"
+              size="sm"
+              variant="soft"
+              color="neutral"
+            />
+            <span class="truncate text-sm font-medium text-default">{{ pendingGagGif.query }}</span>
+          </div>
+          <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
+        </div>
+        <UButton
+          icon="i-lucide-x"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Remove selected GIF"
+          @click="clearPendingGagGif"
+        />
+      </div>
       <!-- Slash command typeahead -->
       <Transition
         enter-active-class="transition duration-100 ease-out"
@@ -290,16 +321,32 @@
                 }}</span>
               </div>
             </div>
-            <UButton
-              v-if="chatStore.messages.length > 0"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              icon="i-lucide-trash-2"
-              label="Clear"
-              :disabled="chatStore.isStreaming"
-              @click="chatStore.clearChat()"
-            />
+            <div class="flex items-center gap-1">
+              <GagGifPickerModal
+                v-model:open="gagGifPickerOpen"
+                :initial-query="input"
+                @select="onGagGifSelected"
+              >
+                <UButton
+                  icon="i-lucide-clapperboard"
+                  label="GIF"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  :disabled="chatStore.isStreaming"
+                />
+              </GagGifPickerModal>
+              <UButton
+                v-if="chatStore.messages.length > 0"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                icon="i-lucide-trash-2"
+                label="Clear"
+                :disabled="chatStore.isStreaming"
+                @click="clearChatThread"
+              />
+            </div>
           </div>
         </template>
       </UChatPrompt>
@@ -320,7 +367,8 @@ import { useAppStore } from '@renderer/stores/app'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
-import type { AgentConfig, ChatMessagePart, EffortLevel } from '../types'
+import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
+import type { AgentConfig, ChatGagGif, ChatMessagePart, EffortLevel } from '../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -335,6 +383,8 @@ const promptHistory = usePromptHistory()
 
 const input = ref('')
 const projectFiles = ref<string[]>([])
+const gagGifPickerOpen = ref(false)
+const pendingGagGif = ref<ChatGagGif | null>(null)
 
 // ── OS file drop handling ────────────────────────────────────────────────
 
@@ -843,16 +893,48 @@ function onStopTurn(): void {
   }
 }
 
+function onGagGifSelected(gif: ChatGagGif): void {
+  pendingGagGif.value = gif
+  if (!input.value.trim()) {
+    input.value = gif.query
+  }
+}
+
+function clearPendingGagGif(): void {
+  pendingGagGif.value = null
+}
+
+function clearChatThread(): void {
+  chatStore.clearChat()
+  clearPendingGagGif()
+}
+
+function buildGifContextBlock(gif: ChatGagGif): string {
+  const lines = [
+    '<gag_gif>',
+    `provider: ${gif.provider}`,
+    `query: ${gif.query}`,
+    `title: ${gif.title}`
+  ]
+  if (gif.sourceUrl) lines.push(`source_url: ${gif.sourceUrl}`)
+  lines.push(`gif_url: ${gif.gifUrl}`)
+  lines.push(`preview_url: ${gif.previewUrl}`)
+  if (gif.width && gif.height) lines.push(`dimensions: ${gif.width}x${gif.height}`)
+  lines.push('</gag_gif>')
+  return lines.join('\n')
+}
+
 async function onSubmit(): Promise<void> {
-  const text = input.value.trim()
+  const text = input.value.trim() || pendingGagGif.value?.query || ''
   if (!text || chatStore.isStreaming) return
 
   if (text === '/clear') {
-    chatStore.clearChat()
+    clearChatThread()
     input.value = ''
     return
   }
 
+  const selectedGagGif = pendingGagGif.value
   promptHistory.addEntry(text)
   chatStore.lastSubmittedPrompt = text
 
@@ -860,16 +942,20 @@ async function onSubmit(): Promise<void> {
   // The UI always shows the original text; the prefixed version is only
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
   const contextPrefix = contextCardsStore.serialize()
-  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${text}` : text
+  const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
+  const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
+  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${promptBody}` : promptBody
 
   chatStore.addMessage({
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,
     displayContent: resolveDisplayContent(text) ?? text,
-    timestamp: new Date().toISOString()
+    timestamp: new Date().toISOString(),
+    gagGif: selectedGagGif ?? undefined
   })
   input.value = ''
+  pendingGagGif.value = null
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)

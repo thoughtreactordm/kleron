@@ -398,6 +398,8 @@ const api = {
       method,
       params
     }) as Promise<T>,
+  builderPreviewCapturePage: (sessionId: string) =>
+    ipcRenderer.invoke('builder:preview:capturePage', sessionId) as Promise<string | null>,
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on
    * `payload.type` — see PreviewSessionEvents in @shared/builder/preview for

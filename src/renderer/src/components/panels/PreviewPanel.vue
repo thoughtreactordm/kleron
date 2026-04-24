@@ -138,6 +138,13 @@
           />
         </div>
 
+        <!-- Screenshot swap: static frame shown while overlays/drags are active -->
+        <img
+          v-if="screenshotUri"
+          :src="screenshotUri"
+          class="screenshot-swap"
+        />
+
         <!-- The actual web content is an OS-level WebContentsView overlay -->
         <!-- managed by the main process. This div serves as the positioning -->
         <!-- reference — its bounds are reported via IPC so the overlay aligns. -->
@@ -155,6 +162,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useBuilder } from '@renderer/composables/useBuilder'
+import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
 import type { PreviewSession } from '@shared/builder/preview'
 import type { ContextCard } from '@shared/contextCards'
 import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
@@ -201,6 +209,10 @@ const selectedConfigName = computed({
   }
 })
 
+// ── Screen swap (hide native view behind overlays / drag) ────────────────
+
+const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.value?.id ?? null))
+
 // ── Builder composable (picker event subscription + CDP bridge wiring) ───
 
 // Wire the useBuilder composable so picker hover/pick events are properly
@@ -233,10 +245,26 @@ const PREVIEW_STYLE_KEYS = [
 function buildPreviewText(el: SelectedElement): string {
   const parts: string[] = []
 
+  // Source binding
+  if (el.source) {
+    const loc = `${el.source.file}:${el.source.line}:${el.source.column}`
+    parts.push(`Source: ${loc}${el.source.componentName ? ` (${el.source.componentName})` : ''}`)
+  }
+
+  // DOM subtree
+  if (el.outerHTML) {
+    parts.push(`\nDOM:\n${el.outerHTML}`)
+  }
+
+  // Source code snippet
+  if (el.sourceSnippet) {
+    parts.push(`\nSource code:\n${el.sourceSnippet}`)
+  }
+
   // A11y role and name
   if (el.accessibilityNode) {
     const { role, name } = el.accessibilityNode
-    if (role) parts.push(`Role: ${role}`)
+    if (role) parts.push(`\nRole: ${role}`)
     if (name) parts.push(`Name: "${name}"`)
   }
 
@@ -248,11 +276,6 @@ function buildPreviewText(el: SelectedElement): string {
     if (styleEntries.length > 0) {
       parts.push(`Styles: ${styleEntries.join('; ')}`)
     }
-  }
-
-  // Source binding
-  if (el.source) {
-    parts.push(`Source: ${el.source.file}:${el.source.line}`)
   }
 
   return parts.join('\n')
@@ -277,6 +300,8 @@ function selectionToContextCard(sel: BuilderSelection): ContextCard {
   // Content: structured data for downstream consumers (chat, agents)
   const content = {
     domPath: pointed.domPath,
+    outerHTML: pointed.outerHTML ?? null,
+    sourceSnippet: editable.sourceSnippet ?? pointed.sourceSnippet ?? null,
     computedStyles: pointed.computedStyles ?? {},
     accessibilityNode: pointed.accessibilityNode ?? null,
     source: editable.source,
@@ -517,5 +542,15 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   z-index: 1;
+}
+
+.screenshot-swap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  z-index: 2;
 }
 </style>

@@ -91,6 +91,13 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
     }
   )
 
+  ipcMain.handle(
+    'builder:preview:capturePage',
+    async (_event, sessionId: string): Promise<string | null> => {
+      return manager.capturePage(sessionId)
+    }
+  )
+
   if (forwardingInstalled) return
   forwardingInstalled = true
 

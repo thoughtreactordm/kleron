@@ -430,7 +430,23 @@ export async function inspect(
       }
     }
 
-    // 5. Optional screenshot — clipped to the content quad we already have.
+    // 5. DOM.getOuterHTML — full rendered subtree for context card richness.
+    //    Truncated at 10 000 chars to avoid blowing up IPC for massive trees.
+    const OUTER_HTML_LIMIT = 10_000
+    let outerHTML: string | undefined
+    try {
+      const html = await send<{ outerHTML: string }>(session, 'DOM.getOuterHTML', {
+        backendNodeId
+      })
+      outerHTML =
+        html.outerHTML.length > OUTER_HTML_LIMIT
+          ? html.outerHTML.slice(0, OUTER_HTML_LIMIT) + '\n<!-- truncated -->'
+          : html.outerHTML
+    } catch {
+      // Best-effort; leave undefined on failure.
+    }
+
+    // 6. Optional screenshot — clipped to the content quad we already have.
     let screenshotDataUri: string | undefined
     if (opts?.withScreenshot) {
       try {
@@ -450,6 +466,7 @@ export async function inspect(
       matchedTokens: [], // OQ#5 — token resolution is downstream
       permissionTier: 'styles' // default per WS-C spec
     }
+    if (outerHTML) result.outerHTML = outerHTML
     if (accessibilityNode) result.accessibilityNode = accessibilityNode
     if (screenshotDataUri) result.screenshotDataUri = screenshotDataUri
     return result

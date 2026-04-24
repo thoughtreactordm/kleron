@@ -1,4 +1,4 @@
-import { shallowRef } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { useSettingsStore } from './settings'
@@ -7,6 +7,11 @@ import { useSettingsStore } from './settings'
 // Stored outside Pinia state (class instance, not serializable).
 // PanelHost sets this on dockview ready; consumers read it for direct API calls.
 export const dockviewApi = shallowRef<DockviewApi | null>(null)
+
+// ── Panel drag state ────────────────────────────────────────────────────
+// Set by PanelHost during Dockview drag operations. Read by
+// useWebviewScreenSwap to hide native WebContentsViews during drag.
+export const isPanelDragging = ref(false)
 
 // ── Types ─────────────────────────────────────────────────────────────────
 

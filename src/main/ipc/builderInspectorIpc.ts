@@ -27,6 +27,7 @@
 // Reference: WS-C — CDP Bridge & Selection Store §builder:* IPC channel taxonomy.
 // =============================================================================
 
+import { readFile } from 'node:fs/promises'
 import { BrowserWindow, ipcMain } from 'electron'
 import {
   BUILDER_CHANNELS,
@@ -189,10 +190,33 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
-          return cdpInspect(session, req.backendNodeId, {
+          const element = await cdpInspect(session, req.backendNodeId, {
             withScreenshot: req.withScreenshot,
             withA11y: req.withA11y
           })
+
+          if (element.source) {
+            try {
+              const SNIPPET_RADIUS = 7
+              const content = await readFile(element.source.file, 'utf-8')
+              const lines = content.split('\n')
+              const center = element.source.line - 1
+              const start = Math.max(0, center - SNIPPET_RADIUS)
+              const end = Math.min(lines.length, center + SNIPPET_RADIUS + 1)
+              element.sourceSnippet = lines
+                .slice(start, end)
+                .map((line, i) => {
+                  const lineNum = start + i + 1
+                  const marker = lineNum === element.source!.line ? '>' : ' '
+                  return `${marker} ${String(lineNum).padStart(4)} | ${line}`
+                })
+                .join('\n')
+            } catch {
+              // File may not be readable (e.g. node_modules, deleted); skip.
+            }
+          }
+
+          return element
         }
       )
   )

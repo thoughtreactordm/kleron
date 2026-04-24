@@ -622,6 +622,26 @@ export class PreviewSessionManager extends EventEmitter {
   }
 
   // ---------------------------------------------------------------------------
+  // On-demand screenshot (screen-swap composable)
+  // ---------------------------------------------------------------------------
+
+  async capturePage(sessionId: string): Promise<string | null> {
+    const record = this.records.get(sessionId)
+    if (!record?.view || record.view.webContents.isDestroyed()) return null
+    if (!record.view.webContents.debugger.isAttached()) return null
+    if (record.session.status !== 'ready') return null
+    try {
+      const result = (await record.view.webContents.debugger.sendCommand('Page.captureScreenshot', {
+        format: 'png'
+      })) as { data: string }
+      if (!result?.data) return null
+      return `data:image/png;base64,${result.data}`
+    } catch {
+      return null
+    }
+  }
+
+  // ---------------------------------------------------------------------------
   // CDP escape hatch
   // ---------------------------------------------------------------------------
 

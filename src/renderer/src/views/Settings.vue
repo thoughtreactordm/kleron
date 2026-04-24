@@ -917,6 +917,17 @@
               class="w-64"
             />
           </UFormField>
+          <UFormField
+            label="GIPHY API Key"
+            description="Required for the gag GIF picker in chat. GIPHY search will stay disabled until this is set."
+          >
+            <UInput
+              v-model="chatGiphyApiKey"
+              type="password"
+              placeholder="Enter your GIPHY API key"
+              class="w-full max-w-xl font-mono"
+            />
+          </UFormField>
         </div>
 
         <!-- AI / Local Models section -->
@@ -1705,6 +1716,11 @@ const chatDefaultModel = computed({
 })
 
 // ── Startup ──────────────────────────────────────────────────────────────────
+const chatGiphyApiKey = computed({
+  get: () => settingsStore.get('chat.giphyApiKey') as string,
+  set: (v: string) => settingsStore.set('chat.giphyApiKey', v)
+})
+
 const reopenLastProject = computed({
   get: () => settingsStore.get('startup.reopenLastProject'),
   set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)

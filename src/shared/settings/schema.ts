@@ -226,6 +226,8 @@ export interface SettingsSchema {
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
+  /** Optional GIPHY API key for transcript-only gag GIF search */
+  'chat.giphyApiKey': string
 
   // AI / Local Models
   /** Base URL for the Ollama API */
@@ -385,6 +387,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
+  'chat.giphyApiKey': '',
 
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
@@ -1127,6 +1130,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'claude-sonnet',
     description: 'Default agent used when opening a new chat session',
+    group: 'chat'
+  },
+  {
+    key: 'chat.giphyApiKey',
+    valueType: 'string',
+    default: '',
+    description: 'Optional GIPHY API key used for transcript-only gag GIF search',
     group: 'chat'
   },
 

@@ -53,7 +53,7 @@ export default {
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
 import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi, isPanelDragging } from '@renderer/stores/layout'
 
 const layout = useLayoutStore()
 
@@ -78,6 +78,12 @@ function lockChatGroup(api: DockviewApi): void {
   chat.group.header.hidden = true
 }
 
+function onDragEnd(): void {
+  setTimeout(() => {
+    isPanelDragging.value = false
+  }, 50)
+}
+
 function onReady(event: DockviewReadyEvent): void {
   dockviewApi.value = event.api
 
@@ -94,6 +100,13 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+    isPanelDragging.value = true
+    document.addEventListener('pointerup', onDragEnd, { once: true })
+  })
+
+  event.api.onWillDragGroup(() => {
+    isPanelDragging.value = true
+    document.addEventListener('pointerup', onDragEnd, { once: true })
   })
 
   // Allow splits above/below chat but block tab-stacking into its group
@@ -166,9 +179,9 @@ onBeforeUnmount(() => {
   --dv-group-view-background-color: var(--ui-bg);
   --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 91.5%, black);
   --dv-activegroup-visiblepanel-tab-background-color: var(--ui-bg);
-  --dv-activegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
-  --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg-muted);
-  --dv-inactivegroup-hiddenpanel-tab-background-color: var(--ui-bg-elevated);
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: var(--ui-bg);
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
 
   /* Tab text */
   --dv-activegroup-visiblepanel-tab-color: var(--ui-text-highlighted);
@@ -244,7 +257,7 @@ onBeforeUnmount(() => {
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
   border-bottom: none !important;
-  box-shadow: inset 0 -3px 4px -2px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-active-group
@@ -279,7 +292,7 @@ onBeforeUnmount(() => {
   > .dv-tab.dv-inactive-tab {
   border: 1px solid transparent !important;
   border-bottom: none !important;
-  box-shadow: inset 0 -3px 4px -2px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-inactive-group
@@ -297,7 +310,7 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab:hover {
-  background-color: var(--ui-bg-accented);
+  background-color: transparent;
   color: var(--ui-text-highlighted);
 }
 
@@ -332,37 +345,31 @@ html.theme-glass .dockview-theme-allurbase {
   );
   --dv-activegroup-visiblepanel-tab-background-color: color-mix(
     in oklab,
-    var(--ui-bg-muted) 78%,
+    var(--ui-bg) 78%,
     transparent
   );
-  --dv-activegroup-hiddenpanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg-elevated) 72%,
-    transparent
-  );
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
   --dv-inactivegroup-visiblepanel-tab-background-color: color-mix(
     in oklab,
-    var(--ui-bg-muted) 68%,
+    var(--ui-bg) 78%,
     transparent
   );
-  --dv-inactivegroup-hiddenpanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg-elevated) 64%,
-    transparent
-  );
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
 }
 
 html.theme-gradient .dockview-theme-allurbase {
   --dv-activegroup-visiblepanel-tab-background-color: color-mix(
     in oklab,
-    var(--ui-bg-muted) 82%,
+    var(--ui-bg) 88%,
     var(--ui-primary) 8%
   );
-  --dv-activegroup-hiddenpanel-tab-background-color: color-mix(
+  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
+  --dv-inactivegroup-visiblepanel-tab-background-color: color-mix(
     in oklab,
-    var(--ui-bg-elevated) 84%,
-    var(--ui-secondary) 6%
+    var(--ui-bg) 88%,
+    var(--ui-primary) 8%
   );
+  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
 }
 
 html.theme-cyberpunk .dockview-theme-allurbase {

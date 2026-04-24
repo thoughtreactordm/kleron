@@ -14,11 +14,21 @@
     role="user"
     :parts="[]"
     side="right"
-    variant="soft"
+    :variant="msg.gagGif ? 'naked' : 'soft'"
   >
     <template #content>
+      <img
+        v-if="msg.gagGif"
+        :src="msg.gagGif.previewUrl"
+        :alt="msg.gagGif.title"
+        class="max-w-[400px] rounded-[var(--ui-radius)] bg-muted object-cover"
+        :style="gagGifStyle"
+        loading="lazy"
+      />
+
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
       <div
+        v-else-if="userTextToRender"
         class="chat-markdown text-base leading-relaxed"
         @click="onMarkdownClick"
         v-html="userHtml"
@@ -211,7 +221,22 @@ const chatStore = useChatStore()
  * otherwise renders the raw `content` through markdown so inline code, bold,
  * lists etc. show up in the transcript just like agent replies.
  */
-const userHtml = computed(() => renderMarkdown(props.msg.displayContent ?? props.msg.content))
+const userTextToRender = computed(() => {
+  const display = props.msg.displayContent ?? props.msg.content
+  return display.trim()
+})
+
+const userHtml = computed(() => renderMarkdown(userTextToRender.value))
+
+const gagGifStyle = computed(() => {
+  const gif = props.msg.gagGif
+  if (!gif?.width || !gif.height) return {}
+  const width = Math.min(gif.width, 400)
+  return {
+    width: `${width}px`,
+    aspectRatio: `${gif.width} / ${gif.height}`
+  }
+})
 
 /**
  * Group the message parts into segments suitable for rendering.
