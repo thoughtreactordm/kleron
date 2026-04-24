@@ -4,6 +4,7 @@
 
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
+import type { PreviewBuildConfig } from '../previewConfig'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -208,6 +209,12 @@ export interface SettingsSchema {
   /** Default severity floor for the insights feed */
   'builder.insights.defaultSeverityFloor': string
 
+  // Preview
+  /** Named build configurations for the preview dev server */
+  'preview.configs': PreviewBuildConfig[]
+  /** Name of the currently active preview build config */
+  'preview.activeConfig': string
+
   // Layout
   /** Active layout preset name */
   'layout.activePreset': string
@@ -364,6 +371,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'builder.insights.a11yAutoRescanOnHmr': true,
   'builder.insights.defaultSeverityFloor': 'info',
 
+  // Preview
+  'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
+  'preview.activeConfig': 'Dev Server',
+
   // Shortcuts
   shortcuts: {},
 
@@ -413,6 +424,7 @@ export type SettingsGroup =
   | 'git'
   | 'layout'
   | 'builder'
+  | 'preview'
   | 'shortcuts'
   | 'ai'
   | 'chat'
@@ -1059,6 +1071,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Default minimum severity shown in the insights feed. Events below this level are hidden.',
     group: 'builder',
     enum: ['info', 'warn', 'error']
+  },
+
+  // ── Preview ─────────────────────────────────────────────────────────────
+  {
+    key: 'preview.configs',
+    valueType: 'record',
+    default: [{ name: 'Dev Server', command: 'npm run dev' }],
+    description: 'Named build configurations for the preview dev server',
+    group: 'preview'
+  },
+  {
+    key: 'preview.activeConfig',
+    valueType: 'string',
+    default: 'Dev Server',
+    description: 'Name of the currently active preview build config',
+    group: 'preview'
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
