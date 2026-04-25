@@ -62,6 +62,16 @@
           :disabled="!hasActiveSession"
           @click="togglePicker"
         />
+
+        <!-- Stop -->
+        <UButton
+          icon="i-lucide-square"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :disabled="!activeSession || activeSession.status === 'stopped'"
+          @click="stopSession"
+        />
       </div>
 
       <!-- Preview area -->
@@ -357,6 +367,11 @@ async function startSession(): Promise<void> {
   // Use a simple worktreeId derived from the project path
   const worktreeId = projectRoot.value
   await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
+}
+
+async function stopSession(): Promise<void> {
+  if (!activeSession.value) return
+  await previewSessionsStore.stop(activeSession.value.id)
 }
 
 async function restartSession(): Promise<void> {
