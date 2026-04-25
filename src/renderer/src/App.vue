@@ -55,6 +55,7 @@ import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
+import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -173,6 +174,7 @@ onMounted(async () => {
   useWidgetStore().loadExternalWidgets()
   usePanelCommands()
   useContextCommands()
+  usePreviewCommands()
   previewSessionsStore.subscribeEvents()
 })
 

@@ -43,10 +43,8 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
-import { useCodeStore } from '../stores/code'
-import { useMarkdownStore } from '../stores/markdown'
+import { useFileOpen } from '../composables/useFileOpen'
 import { useAppStore } from '../stores/app'
-import { languageFromExt } from '../utils/languageFromExt'
 import { join } from 'path-browserify'
 
 const props = defineProps<{
@@ -59,8 +57,7 @@ const emit = defineEmits<{
 }>()
 
 const { commands } = useCommandRegistry()
-const codeStore = useCodeStore()
-const specStore = useMarkdownStore()
+const { openFile } = useFileOpen()
 const store = useAppStore()
 
 const searchTerm = ref('')
@@ -197,32 +194,10 @@ async function openFileResult(relPath: string): Promise<void> {
   if (!projectPath) return
 
   const absolutePath = join(projectPath, relPath)
-  const ext = relPath.split('.').pop()?.toLowerCase() ?? ''
-
-  if (ext === 'md' || ext === 'spec') {
-    // Open in Spec view
-    try {
-      const content = await window.api.fsReadFile(absolutePath)
-      const filename = relPath.split('/').pop() ?? relPath
-      specStore.openTab({
-        id: crypto.randomUUID(),
-        filename,
-        filepath: absolutePath,
-        title: filename.replace(/\.(md|spec)$/, ''),
-        isDirty: false,
-        content
-      })
-    } catch {
-      // file unreadable — ignore
-    }
-  } else {
-    try {
-      const content = await window.api.fsReadFile(absolutePath)
-      const language = languageFromExt(absolutePath)
-      codeStore.openFile(absolutePath, content, language)
-    } catch {
-      // file unreadable — ignore
-    }
+  try {
+    await openFile(absolutePath)
+  } catch {
+    // file unreadable — ignore
   }
 }
 

@@ -31,6 +31,7 @@
 
         <!-- URL bar -->
         <UInput
+          ref="urlBarRef"
           v-model="urlInput"
           size="xs"
           variant="outline"
@@ -60,6 +61,15 @@
           :color="builderStore.pickerActive ? 'primary' : 'neutral'"
           :disabled="!hasActiveSession"
           @click="togglePicker"
+        />
+
+        <!-- Play / Stop toggle -->
+        <UButton
+          :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          @click="hasActiveSession ? stopSession() : startSession()"
         />
       </div>
 
@@ -178,6 +188,7 @@ const contextCardsStore = useContextCardsStore()
 // ── Refs ──────────────────────────────────────────────────────────────────
 
 const previewAreaRef = ref<HTMLElement | null>(null)
+const urlBarRef = ref<{ $el: HTMLElement } | null>(null)
 const urlInput = ref('')
 
 // ── Computed ──────────────────────────────────────────────────────────────
@@ -357,6 +368,11 @@ async function startSession(): Promise<void> {
   await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
 }
 
+async function stopSession(): Promise<void> {
+  if (!activeSession.value) return
+  await previewSessionsStore.stop(activeSession.value.id)
+}
+
 async function restartSession(): Promise<void> {
   if (!activeSession.value) return
   await previewSessionsStore.restart(activeSession.value.id)
@@ -400,6 +416,14 @@ async function navigateToUrl(): Promise<void> {
     url = `http://${url}`
   }
   await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.navigate', { url })
+}
+
+// ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
+
+function focusUrlBar(): void {
+  const input = urlBarRef.value?.$el?.querySelector('input') as HTMLInputElement | null
+  input?.focus()
+  input?.select()
 }
 
 // ── Picker ────────────────────────────────────────────────────────────────
@@ -484,6 +508,8 @@ onMounted(() => {
   // Subscribe to preview events (idempotent)
   previewSessionsStore.subscribeEvents()
 
+  window.addEventListener('preview:focus-url-bar', focusUrlBar)
+
   // Set up ResizeObserver for bounds reporting
   if (previewAreaRef.value) {
     resizeObserver = new ResizeObserver(() => {
@@ -497,6 +523,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('preview:focus-url-bar', focusUrlBar)
+
   // Tear down ResizeObserver
   if (resizeObserver) {
     resizeObserver.disconnect()
@@ -531,7 +559,7 @@ onBeforeUnmount(() => {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #0c0a09;
+  background: var(--ui-bg);
 }
 
 .preview-overlay {
