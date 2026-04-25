@@ -141,6 +141,7 @@ function handleBeforeUnload(): void {
 }
 
 onMounted(async () => {
+  document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.addEventListener('beforeunload', handleBeforeUnload)
 
   // Register IPC listeners before any async work so events arriving
@@ -179,6 +180,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   wellbeingStore.dispose()
@@ -193,6 +195,54 @@ const { resolve } = useShortcuts()
 
 const isCommandPaletteOpen = ref(false)
 const commandPaletteMode = ref<'file' | 'command'>('file')
+
+// ── Capture-phase shortcut listener ───────────────────────────────────────
+// Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
+// widgets (Monaco, xterm) consume keydown events before the app sees them.
+// This capture-phase listener intercepts command palette shortcuts before any
+// child element can swallow them.
+
+function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
+  if (!shortcut) return false
+  const parts = shortcut.toLowerCase().split('_')
+  const key = parts.pop()!
+  const mods = new Set(parts)
+  const isMac = /Mac/.test(navigator.platform)
+  if ((isMac ? e.metaKey : e.ctrlKey) !== mods.has('ctrl')) return false
+  if (e.shiftKey !== mods.has('shift')) return false
+  if (e.altKey !== mods.has('alt')) return false
+  return e.key.toLowerCase() === key
+}
+
+function handleCaptureKeydown(e: KeyboardEvent): void {
+  const cmdToggleKey = resolve('commandPalette.toggle')
+  if (cmdToggleKey && matchesNuxtShortcut(e, cmdToggleKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    commandPaletteMode.value = 'command'
+    isCommandPaletteOpen.value = true
+    return
+  }
+
+  const cmdFileKey = resolve('commandPalette.fileSearch')
+  if (cmdFileKey && matchesNuxtShortcut(e, cmdFileKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    commandPaletteMode.value = 'file'
+    isCommandPaletteOpen.value = true
+    return
+  }
+
+  if (e.key === 'F1') {
+    e.preventDefault()
+    e.stopPropagation()
+    commandPaletteMode.value = 'command'
+    isCommandPaletteOpen.value = true
+    return
+  }
+}
+
+// ── Bubble-phase shortcuts (non-palette) ──────────────────────────────────
 
 defineShortcuts(
   computed(() => {
@@ -230,20 +280,6 @@ defineShortcuts(
 
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
-
-    const cmdToggle = resolve('commandPalette.toggle')
-    if (cmdToggle)
-      map[cmdToggle] = () => {
-        commandPaletteMode.value = 'command'
-        isCommandPaletteOpen.value = true
-      }
-
-    const cmdFileSearch = resolve('commandPalette.fileSearch')
-    if (cmdFileSearch)
-      map[cmdFileSearch] = () => {
-        commandPaletteMode.value = 'file'
-        isCommandPaletteOpen.value = true
-      }
 
     const ccClearAll = resolve('contextCards.clearAll')
     if (ccClearAll) map[ccClearAll] = () => contextCardsStore.clearAll()
