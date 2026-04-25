@@ -231,10 +231,10 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
-import { useLayoutStore, dockviewApi, BUILT_IN_PRESETS } from '@renderer/stores/layout'
+import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { PANEL_METADATA } from '@shared/panels'
+
 import { useDialog } from '@renderer/composables/useDialog'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
@@ -337,26 +337,11 @@ async function handleOpenRecent(path: string): Promise<void> {
 }
 
 function toggleDockviewPanel(panelId: string): void {
-  const api = dockviewApi.value
-  if (!api) return
-  const existing = api.getPanel(panelId)
-  if (existing) {
-    api.removePanel(existing)
-  } else {
-    const meta = PANEL_METADATA[panelId]
-    if (meta) {
-      api.addPanel({
-        id: panelId,
-        component: panelId + 'Panel',
-        title: meta.title,
-        tabComponent: 'panelTab'
-      })
-    }
-  }
+  layoutStore.togglePanel(panelId)
 }
 
 function isPanelOpen(panelId: string): boolean {
-  return !!dockviewApi.value?.getPanel(panelId)
+  return layoutStore.isPanelOpen(panelId)
 }
 
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
@@ -378,7 +363,13 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:timeline': () => toggleDockviewPanel('timeline'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
+  'view:chat': () => toggleDockviewPanel('chat'),
   'view:markdown': () => toggleDockviewPanel('markdown'),
+  'view:git': () => toggleDockviewPanel('git'),
+  'view:editor': () => toggleDockviewPanel('editor'),
+  'view:preview': () => toggleDockviewPanel('preview'),
+  'view:insights': () => toggleDockviewPanel('insights'),
+  'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:file': () => {},
   'help:about': () => {
@@ -408,11 +399,21 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
+  const panelToggleActions: Record<string, string> = {
+    'view:explorer': 'explorer',
+    'view:timeline': 'timeline',
+    'view:terminal': 'terminal',
+    'view:chat': 'chat',
+    'view:markdown': 'markdown',
+    'view:git': 'git',
+    'view:editor': 'editor',
+    'view:preview': 'preview',
+    'view:insights': 'insights',
+    'view:wellbeing': 'wellbeing'
+  }
   let icon: string | undefined
-  if (item.action === 'view:explorer') icon = isPanelOpen('explorer') ? 'i-lucide-check' : undefined
-  if (item.action === 'view:timeline') icon = isPanelOpen('timeline') ? 'i-lucide-check' : undefined
-  if (item.action === 'view:terminal') icon = isPanelOpen('terminal') ? 'i-lucide-check' : undefined
-  if (item.action === 'view:markdown') icon = isPanelOpen('markdown') ? 'i-lucide-check' : undefined
+  const panelId = panelToggleActions[item.action]
+  if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
