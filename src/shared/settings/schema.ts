@@ -214,6 +214,8 @@ export interface SettingsSchema {
   'preview.configs': PreviewBuildConfig[]
   /** Name of the currently active preview build config */
   'preview.activeConfig': string
+  /** Capture element screenshots during picker inspections */
+  'preview.captureScreenshots': boolean
 
   // Layout
   /** Active layout preset name */
@@ -380,6 +382,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Preview
   'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
   'preview.activeConfig': 'Dev Server',
+  'preview.captureScreenshots': false,
 
   // Shortcuts
   shortcuts: {},
@@ -1105,6 +1108,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'Dev Server',
     description: 'Name of the currently active preview build config',
+    group: 'preview'
+  },
+  {
+    key: 'preview.captureScreenshots',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically capture element screenshots during inspection',
     group: 'preview'
   },
 

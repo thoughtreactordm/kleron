@@ -24,6 +24,18 @@
       {{ card.summary }}
     </p>
 
+    <!-- Element screenshot -->
+    <div
+      v-if="screenshotUrl"
+      class="mb-2 rounded-md border border-default overflow-hidden"
+    >
+      <img
+        :src="screenshotUrl"
+        :alt="card.title"
+        class="max-h-48 w-full object-contain bg-elevated"
+      />
+    </div>
+
     <!-- Image content -->
     <div
       v-if="imageUrl"
@@ -95,6 +107,11 @@ const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
 const typeLabel = computed(() => LABEL_MAP[props.card.type] ?? props.card.type)
 
 const isCodeContent = computed(() => CODE_TYPES.has(props.card.type))
+
+const screenshotUrl = computed(() => {
+  const uri = props.card.source?.metadata?.screenshotDataUri
+  return typeof uri === 'string' ? uri : null
+})
 
 const imageUrl = computed(() => {
   const meta = props.card.source?.metadata

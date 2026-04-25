@@ -35,6 +35,8 @@ const api = {
   fsReadFile: (filePath: string) => ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
   fsWriteFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
+  screenshotSaveTempFile: (dataUri: string) =>
+    ipcRenderer.invoke('screenshot:saveTempFile', dataUri) as Promise<string>,
   fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
   fsDeleteFile: (filePath: string) =>

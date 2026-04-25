@@ -37,6 +37,7 @@ import {
   type BuilderStoreBridge,
   type BuilderStorePickerError
 } from '@renderer/stores/builder'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { enrichSelectedElement, initBuilderAdapters } from '@renderer/services/builder-adapters'
 import type {
@@ -76,6 +77,7 @@ interface BuilderBridgeRaw {
     depth: number
     hadAnyBinding: boolean
   }>
+  screenshot(sessionId: string, req: { backendNodeId?: number }): Promise<{ dataUri: string }>
   highlight(sessionId: string, req: { backendNodeId: number | null }): Promise<void>
   onPickerHover(callback: (event: PickerHoverEvent) => void): () => void
   onPickerPick(callback: (event: PickerPickEvent) => void): () => void
@@ -103,15 +105,17 @@ function getBuilderBridge(): BuilderBridgeRaw {
  * store as a BuilderSelection.
  */
 function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
+  const settingsStore = useSettingsStore()
   return {
     enterPickerMode: (sessionId) => raw.enterPickerMode(sessionId),
     exitPickerMode: (sessionId) => raw.exitPickerMode(sessionId),
 
     async inspectNode(sessionId, backendNodeId) {
+      const withScreenshot = settingsStore.get('preview.captureScreenshots') as boolean
       // Pointed element first — this is what the user clicked.
       const pointedRaw = await raw.inspectNode(sessionId, {
         backendNodeId,
-        withScreenshot: true,
+        withScreenshot,
         withA11y: true
       })
       // Walk to the nearest source-bound ancestor.
@@ -160,6 +164,7 @@ export interface UseBuilderReturn {
   enterPicker: () => Promise<void>
   exitPicker: () => Promise<void>
   jumpToSource: (target?: 'editable' | 'pointed') => void
+  captureScreenshot: (backendNodeId: number) => Promise<string | null>
   dispose: () => void
 }
 
@@ -283,6 +288,17 @@ export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
     )
   }
 
+  async function captureScreenshot(backendNodeId: number): Promise<string | null> {
+    const sessionId = store.activeSessionId
+    if (!sessionId) return null
+    try {
+      const result = await raw.screenshot(sessionId, { backendNodeId })
+      return result.dataUri
+    } catch {
+      return null
+    }
+  }
+
   function dispose(): void {
     unsubHover()
     unsubPick()
@@ -310,6 +326,7 @@ export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
     enterPicker: () => store.enterPickerMode(),
     exitPicker: () => store.exitPickerMode(),
     jumpToSource: (target?: 'editable' | 'pointed') => store.jumpToSource(target),
+    captureScreenshot,
     dispose
   }
 }
