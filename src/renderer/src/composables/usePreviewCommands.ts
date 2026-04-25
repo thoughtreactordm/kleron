@@ -4,6 +4,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useBuilderStore } from '@renderer/stores/builder'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
+import { useLayoutStore } from '@renderer/stores/layout'
 
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -11,6 +12,12 @@ export function usePreviewCommands(): void {
   registerAction('preview:start', async () => {
     const projectRoot = useAppStore().currentProject?.path
     if (!projectRoot) return
+    const layoutStore = useLayoutStore()
+    if (!layoutStore.isPanelOpen('preview')) {
+      layoutStore.togglePanel('preview')
+    } else {
+      layoutStore.focusPanel('preview')
+    }
     await usePreviewSessionsStore().createFromActiveConfig(projectRoot, projectRoot)
   })
 
