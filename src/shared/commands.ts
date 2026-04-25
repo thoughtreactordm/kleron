@@ -57,6 +57,7 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:explorer': 'Panels',
   'view:timeline': 'Panels',
   'view:terminal': 'Panels',
+  'view:chat': 'Panels',
   'view:markdown': 'Panels',
   'view:git': 'Panels',
   'view:editor': 'Panels',

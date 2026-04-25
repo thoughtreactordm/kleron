@@ -20,6 +20,7 @@ export type MenuActionId =
   | 'view:explorer'
   | 'view:timeline'
   | 'view:terminal'
+  | 'view:chat'
   | 'view:markdown'
   | 'view:git'
   | 'view:editor'
@@ -88,6 +89,7 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'File Explorer', action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
         { label: 'Timeline Panel', action: 'view:timeline', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
+        { label: 'Chat Panel', action: 'view:chat' },
         { label: 'Markdown Panel', action: 'view:markdown' },
         { label: 'Git Panel', action: 'view:git' },
         { label: 'Editor Panel', action: 'view:editor' },
