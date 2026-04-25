@@ -47,6 +47,32 @@ import { useFileOpen } from '../composables/useFileOpen'
 import { useAppStore } from '../stores/app'
 import { useCodeStore } from '../stores/code'
 import { join } from 'path-browserify'
+import { CATEGORY_ORDER, type CommandCategory } from '@shared/commands'
+
+// ---------------------------------------------------------------------------
+// Fuzzy match — returns a score > 0 on match, 0 on miss.
+// ---------------------------------------------------------------------------
+
+function fuzzyScore(query: string, text: string): number {
+  if (!query) return 1
+  const q = query.toLowerCase()
+  const t = text.toLowerCase()
+
+  if (t.includes(q)) return 200 + (q.length / t.length) * 100
+
+  let qi = 0
+  let score = 0
+  let prevMatchIdx = -2
+  for (let ti = 0; ti < t.length && qi < q.length; ti++) {
+    if (t[ti] === q[qi]) {
+      score += ti === prevMatchIdx + 1 ? 10 : 1
+      if (ti === 0 || t[ti - 1] === ' ' || t[ti - 1] === ':' || t[ti - 1] === '-') score += 5
+      prevMatchIdx = ti
+      qi++
+    }
+  }
+  return qi === q.length ? score : 0
+}
 
 const props = defineProps<{
   modelValue: boolean
@@ -168,18 +194,36 @@ watch(
 const groups = computed((): any[] => {
   if (currentMode.value === 'command') {
     const query = effectiveQuery.value.toLowerCase()
-    const filtered = commands.value.filter(
-      (cmd) =>
-        !query ||
-        cmd.label.toLowerCase().includes(query) ||
-        cmd.category.toLowerCase().includes(query)
-    )
-    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = [
-      {
-        id: 'commands',
-        label: 'Commands',
+
+    const scored = commands.value
+      .map((cmd) => {
+        const labelScore = fuzzyScore(query, cmd.label)
+        const catScore = fuzzyScore(query, cmd.category) * 0.5
+        return { cmd, score: Math.max(labelScore, catScore) }
+      })
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+
+    const byCategory = new Map<CommandCategory, typeof scored>()
+    for (const item of scored) {
+      const cat = item.cmd.category
+      let bucket = byCategory.get(cat)
+      if (!bucket) {
+        bucket = []
+        byCategory.set(cat, bucket)
+      }
+      bucket.push(item)
+    }
+
+    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
+    for (const cat of CATEGORY_ORDER) {
+      const bucket = byCategory.get(cat)
+      if (!bucket?.length) continue
+      result.push({
+        id: `category-${cat.toLowerCase()}`,
+        label: cat,
         ignoreFilter: true,
-        items: filtered.map((cmd) => ({
+        items: bucket.map(({ cmd }) => ({
           id: cmd.id,
           label: cmd.label,
           icon: cmd.icon,
@@ -189,19 +233,20 @@ const groups = computed((): any[] => {
             emit('update:modelValue', false)
           }
         }))
-      }
-    ]
+      })
+    }
 
     if (editorActions.value.length > 0) {
-      const filteredEditor = editorActions.value.filter(
-        (a) => !query || a.label.toLowerCase().includes(query)
-      )
+      const filteredEditor = editorActions.value
+        .map((a) => ({ action: a, score: fuzzyScore(query, a.label) }))
+        .filter(({ score }) => score > 0)
+        .sort((a, b) => b.score - a.score)
       if (filteredEditor.length > 0) {
         result.push({
           id: 'editor-actions',
-          label: 'Editor',
+          label: 'Editor Actions',
           ignoreFilter: true,
-          items: filteredEditor.map((a) => ({
+          items: filteredEditor.map(({ action: a }) => ({
             id: a.id,
             label: a.label,
             icon: 'i-lucide-code-2',
