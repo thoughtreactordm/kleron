@@ -74,6 +74,34 @@ function fuzzyScore(query: string, text: string): number {
   return qi === q.length ? score : 0
 }
 
+// ---------------------------------------------------------------------------
+// Per-project recents — localStorage keyed by project path + mode
+// ---------------------------------------------------------------------------
+
+const MAX_RECENTS = 10
+
+function recentsKey(projectPath: string, mode: 'file' | 'command'): string {
+  return `aub-recents-${mode}:${projectPath}`
+}
+
+function getRecents(projectPath: string | undefined, mode: 'file' | 'command'): string[] {
+  if (!projectPath) return []
+  try {
+    const raw = localStorage.getItem(recentsKey(projectPath, mode))
+    return raw ? (JSON.parse(raw) as string[]) : []
+  } catch {
+    return []
+  }
+}
+
+function pushRecent(projectPath: string | undefined, mode: 'file' | 'command', id: string): void {
+  if (!projectPath) return
+  const key = recentsKey(projectPath, mode)
+  const list = getRecents(projectPath, mode).filter((x) => x !== id)
+  list.unshift(id)
+  localStorage.setItem(key, JSON.stringify(list.slice(0, MAX_RECENTS)))
+}
+
 const props = defineProps<{
   modelValue: boolean
   mode: 'file' | 'command'
@@ -215,7 +243,37 @@ const groups = computed((): any[] => {
       bucket.push(item)
     }
 
+    const projectPath = store.currentProject?.path
+
     const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
+
+    // Show recent commands when query is empty
+    if (!query) {
+      const recentIds = getRecents(projectPath, 'command')
+      if (recentIds.length) {
+        const cmdMap = new Map(commands.value.map((c) => [c.id, c]))
+        const recentItems = recentIds.map((id) => cmdMap.get(id)).filter((c) => c != null)
+        if (recentItems.length) {
+          result.push({
+            id: 'recent-commands',
+            label: 'Recent',
+            ignoreFilter: true,
+            items: recentItems.map((cmd) => ({
+              id: `recent-${cmd.id}`,
+              label: cmd.label,
+              icon: cmd.icon,
+              kbds: cmd.shortcut ? [cmd.shortcut] : undefined,
+              onSelect: () => {
+                pushRecent(projectPath, 'command', cmd.id)
+                cmd.action()
+                emit('update:modelValue', false)
+              }
+            }))
+          })
+        }
+      }
+    }
+
     for (const cat of CATEGORY_ORDER) {
       const bucket = byCategory.get(cat)
       if (!bucket?.length) continue
@@ -229,6 +287,7 @@ const groups = computed((): any[] => {
           icon: cmd.icon,
           kbds: cmd.shortcut ? [cmd.shortcut] : undefined,
           onSelect: () => {
+            pushRecent(projectPath, 'command', cmd.id)
             cmd.action()
             emit('update:modelValue', false)
           }
@@ -263,25 +322,54 @@ const groups = computed((): any[] => {
   }
 
   // File mode
+  const projectPath = store.currentProject?.path
   const query = effectiveQuery.value.toLowerCase()
+
+  const fileGroups: { id: string; label: string; ignoreFilter?: boolean; items: unknown[] }[] = []
+
+  // Show recent files when query is empty
+  if (!query) {
+    const recentPaths = getRecents(projectPath, 'file')
+    if (recentPaths.length) {
+      const fileSet = new Set(allFiles.value)
+      const validRecents = recentPaths.filter((p) => fileSet.has(p))
+      if (validRecents.length) {
+        fileGroups.push({
+          id: 'recent-files',
+          label: 'Recent',
+          ignoreFilter: true,
+          items: validRecents.map((relPath) => {
+            const filename = relPath.split('/').pop() ?? relPath
+            return {
+              id: `recent-${relPath}`,
+              label: filename,
+              suffix: relPath,
+              onSelect: () => openFileResult(relPath)
+            }
+          })
+        })
+      }
+    }
+  }
+
   const filtered = query
     ? allFiles.value.filter((f) => f.toLowerCase().includes(query))
-    : allFiles.value.slice(0, 50) // show first 50 when no query
-  return [
-    {
-      id: 'files',
-      label: 'Files',
-      items: filtered.map((relPath) => {
-        const filename = relPath.split('/').pop() ?? relPath
-        return {
-          id: relPath,
-          label: filename,
-          suffix: relPath,
-          onSelect: () => openFileResult(relPath)
-        }
-      })
-    }
-  ]
+    : allFiles.value.slice(0, 50)
+  fileGroups.push({
+    id: 'files',
+    label: query ? 'Files' : 'All Files',
+    items: filtered.map((relPath) => {
+      const filename = relPath.split('/').pop() ?? relPath
+      return {
+        id: relPath,
+        label: filename,
+        suffix: relPath,
+        onSelect: () => openFileResult(relPath)
+      }
+    })
+  })
+
+  return fileGroups
 })
 
 // ── Selection handling ─────────────────────────────────────────────────────
@@ -291,6 +379,7 @@ async function openFileResult(relPath: string): Promise<void> {
   const projectPath = store.currentProject?.path
   if (!projectPath) return
 
+  pushRecent(projectPath, 'file', relPath)
   const absolutePath = join(projectPath, relPath)
   try {
     await openFile(absolutePath)
