@@ -74,19 +74,10 @@
       </div>
 
       <!-- Preview area -->
-      <div
-        ref="previewAreaRef"
-        class="preview-area"
-      >
+      <div ref="previewAreaRef" class="preview-area">
         <!-- Status overlays -->
-        <div
-          v-if="!activeSession"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-monitor"
-            class="mx-auto mb-3 size-10 text-muted"
-          />
+        <div v-if="!activeSession" class="preview-overlay">
+          <UIcon name="i-lucide-monitor" class="mx-auto mb-3 size-10 text-muted" />
           <p class="text-sm text-muted mb-3">No preview session</p>
           <UButton
             v-if="hasProject"
@@ -97,10 +88,7 @@
           />
         </div>
 
-        <div
-          v-else-if="activeSession.status === 'starting'"
-          class="preview-overlay"
-        >
+        <div v-else-if="activeSession.status === 'starting'" class="preview-overlay">
           <UIcon
             name="i-lucide-loader-circle"
             class="mx-auto mb-3 size-10 text-muted animate-spin"
@@ -108,14 +96,8 @@
           <p class="text-sm text-muted">Starting preview...</p>
         </div>
 
-        <div
-          v-else-if="activeSession.status === 'crashed'"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-alert-triangle"
-            class="mx-auto mb-3 size-10 text-red-400"
-          />
+        <div v-else-if="activeSession.status === 'crashed'" class="preview-overlay">
+          <UIcon name="i-lucide-alert-triangle" class="mx-auto mb-3 size-10 text-red-400" />
           <p class="text-sm text-red-400 mb-1">Preview crashed</p>
           <p
             v-if="previewSessionsStore.lastFailure"
@@ -123,37 +105,17 @@
           >
             {{ previewSessionsStore.lastFailure }}
           </p>
-          <UButton
-            label="Restart"
-            icon="i-lucide-refresh-cw"
-            size="sm"
-            @click="restartSession"
-          />
+          <UButton label="Restart" icon="i-lucide-refresh-cw" size="sm" @click="restartSession" />
         </div>
 
-        <div
-          v-else-if="activeSession.status === 'stopped'"
-          class="preview-overlay"
-        >
-          <UIcon
-            name="i-lucide-square"
-            class="mx-auto mb-3 size-10 text-muted"
-          />
+        <div v-else-if="activeSession.status === 'stopped'" class="preview-overlay">
+          <UIcon name="i-lucide-square" class="mx-auto mb-3 size-10 text-muted" />
           <p class="text-sm text-muted mb-3">Preview stopped</p>
-          <UButton
-            label="Start Preview"
-            icon="i-lucide-play"
-            size="sm"
-            @click="startSession"
-          />
+          <UButton label="Start Preview" icon="i-lucide-play" size="sm" @click="startSession" />
         </div>
 
         <!-- Screenshot swap: static frame shown while overlays/drags are active -->
-        <img
-          v-if="screenshotUri"
-          :src="screenshotUri"
-          class="screenshot-swap"
-        />
+        <img v-if="screenshotUri" :src="screenshotUri" class="screenshot-swap">
 
         <!-- The actual web content is an OS-level WebContentsView overlay -->
         <!-- managed by the main process. This div serves as the positioning -->
@@ -164,65 +126,65 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
-import DockviewProviders from './DockviewProviders.vue'
-import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useBuilderStore } from '@renderer/stores/builder'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { useAppStore } from '@renderer/stores/app'
-import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useBuilder } from '@renderer/composables/useBuilder'
-import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
-import type { PreviewSession } from '@shared/builder/preview'
-import type { ContextCard } from '@shared/contextCards'
-import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
+import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from "vue";
+import DockviewProviders from "./DockviewProviders.vue";
+import { usePreviewSessionsStore } from "@renderer/stores/previewSessions";
+import { useBuilderStore } from "@renderer/stores/builder";
+import { useSettingsStore } from "@renderer/stores/settings";
+import { useAppStore } from "@renderer/stores/app";
+import { useContextCardsStore } from "@renderer/stores/contextCards";
+import { useBuilder } from "@renderer/composables/useBuilder";
+import { useWebviewScreenSwap } from "@renderer/composables/useWebviewScreenSwap";
+import type { PreviewSession } from "@shared/builder/preview";
+import type { ContextCard } from "@shared/contextCards";
+import type { BuilderSelection, SelectedElement } from "@shared/builder/types";
 
 // ── Stores ────────────────────────────────────────────────────────────────
 
-const previewSessionsStore = usePreviewSessionsStore()
-const builderStore = useBuilderStore()
-const settingsStore = useSettingsStore()
-const appStore = useAppStore()
-const contextCardsStore = useContextCardsStore()
+const previewSessionsStore = usePreviewSessionsStore();
+const builderStore = useBuilderStore();
+const settingsStore = useSettingsStore();
+const appStore = useAppStore();
+const contextCardsStore = useContextCardsStore();
 
 // ── Refs ──────────────────────────────────────────────────────────────────
 
-const previewAreaRef = ref<HTMLElement | null>(null)
-const urlBarRef = ref<{ $el: HTMLElement } | null>(null)
-const urlInput = ref('')
+const previewAreaRef = ref<HTMLElement | null>(null);
+const urlBarRef = ref<{ $el: HTMLElement } | null>(null);
+const urlInput = ref("");
 
 // ── Computed ──────────────────────────────────────────────────────────────
 
-const hasProject = computed(() => appStore.currentProject !== null)
-const projectRoot = computed(() => appStore.currentProject?.path ?? null)
+const hasProject = computed(() => appStore.currentProject !== null);
+const projectRoot = computed(() => appStore.currentProject?.path ?? null);
 
 /** The first session matching the current project, if any. */
 const activeSession = computed((): PreviewSession | null => {
-  if (!projectRoot.value) return null
-  return previewSessionsStore.sessionForProject(projectRoot.value)
-})
+  if (!projectRoot.value) return null;
+  return previewSessionsStore.sessionForProject(projectRoot.value);
+});
 
 const hasActiveSession = computed(
-  () => activeSession.value !== null && activeSession.value.status === 'ready'
-)
+  () => activeSession.value !== null && activeSession.value.status === "ready",
+);
 
-const isLoading = computed(() => activeSession.value?.status === 'starting')
+const isLoading = computed(() => activeSession.value?.status === "starting");
 
-const configs = computed(() => settingsStore.get('preview.configs'))
-const configNames = computed(() => configs.value.map((c) => c.name))
+const configs = computed(() => settingsStore.get("preview.configs"));
+const configNames = computed(() => configs.value.map((c) => c.name));
 
 const selectedConfigName = computed({
-  get: () => settingsStore.get('preview.activeConfig'),
+  get: () => settingsStore.get("preview.activeConfig"),
   set: async (name: string) => {
-    await settingsStore.set('preview.activeConfig', name)
+    await settingsStore.set("preview.activeConfig", name);
     // Config changed — stop and restart with the new config's command
-    await switchConfig()
-  }
-})
+    await switchConfig();
+  },
+});
 
 // ── Screen swap (hide native view behind overlays / drag) ────────────────
 
-const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.value?.id ?? null))
+const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.value?.id ?? null));
 
 // ── Builder composable (picker event subscription + CDP bridge wiring) ───
 
@@ -231,65 +193,65 @@ const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.valu
 // setActiveSession calls — the composable watches activeSessionId and
 // syncs it to the store automatically.
 useBuilder({
-  activeSessionId: computed(() => activeSession.value?.id ?? null)
-})
+  activeSessionId: computed(() => activeSession.value?.id ?? null),
+});
 
 // ── Context card creation from picker selection ──────────────────────────
 
 /** Key computed-style properties to include in context card preview text. */
 const PREVIEW_STYLE_KEYS = [
-  'display',
-  'position',
-  'width',
-  'height',
-  'font-size',
-  'color',
-  'background-color',
-  'padding',
-  'margin'
-] as const
+  "display",
+  "position",
+  "width",
+  "height",
+  "font-size",
+  "color",
+  "background-color",
+  "padding",
+  "margin",
+] as const;
 
 /**
  * Build a human-readable preview string from a SelectedElement for context
  * card display. Includes key computed styles and a11y role/name.
  */
 function buildPreviewText(el: SelectedElement): string {
-  const parts: string[] = []
+  const parts: string[] = [];
 
   // Source binding
   if (el.source) {
-    const loc = `${el.source.file}:${el.source.line}:${el.source.column}`
-    parts.push(`Source: ${loc}${el.source.componentName ? ` (${el.source.componentName})` : ''}`)
+    const loc = `${el.source.file}:${el.source.line}:${el.source.column}`;
+    parts.push(`Source: ${loc}${el.source.componentName ? ` (${el.source.componentName})` : ""}`);
   }
 
   // DOM subtree
   if (el.outerHTML) {
-    parts.push(`\nDOM:\n${el.outerHTML}`)
+    parts.push(`\nDOM:\n${el.outerHTML}`);
   }
 
   // Source code snippet
   if (el.sourceSnippet) {
-    parts.push(`\nSource code:\n${el.sourceSnippet}`)
+    parts.push(`\nSource code:\n${el.sourceSnippet}`);
   }
 
   // A11y role and name
   if (el.accessibilityNode) {
-    const { role, name } = el.accessibilityNode
-    if (role) parts.push(`\nRole: ${role}`)
-    if (name) parts.push(`Name: "${name}"`)
+    const { role, name } = el.accessibilityNode;
+    if (role) parts.push(`\nRole: ${role}`);
+    if (name) parts.push(`Name: "${name}"`);
   }
 
   // Key computed styles
   if (el.computedStyles) {
     const styleEntries = PREVIEW_STYLE_KEYS.filter((key) => el.computedStyles![key]).map(
-      (key) => `${key}: ${el.computedStyles![key]}`
-    )
+      (key) => `${key}: ${el.computedStyles![key]}`,
+    );
     if (styleEntries.length > 0) {
-      parts.push(`Styles: ${styleEntries.join('; ')}`)
+      parts.push(`Styles: ${styleEntries.join("; ")}`);
     }
   }
 
-  return parts.join('\n')
+  return parts.join("\n");
 }
 
 /**
@@ -298,15 +260,15 @@ function buildPreviewText(el: SelectedElement): string {
  * source binding.
  */
 function selectionToContextCard(sel: BuilderSelection): ContextCard {
-  const { pointed, editable } = sel
+  const { pointed, editable } = sel;
 
   // Title: use the DOM path of the pointed element
-  const title = pointed.domPath || 'Unknown element'
+  const title = pointed.domPath || "Unknown element";
 
   // Summary: source binding if available, otherwise DOM path
   const summary = editable.source
     ? `${editable.source.file}:${editable.source.line}`
-    : pointed.domPath
+    : pointed.domPath;
 
   // Content: structured data for downstream consumers (chat, agents)
   const content = {
@@ -318,151 +280,151 @@ function selectionToContextCard(sel: BuilderSelection): ContextCard {
     source: editable.source,
     boundingBox: pointed.boundingBox,
     matchedTokens: pointed.matchedTokens ?? [],
-    permissionTier: pointed.permissionTier
-  }
+    permissionTier: pointed.permissionTier,
+  };
 
   return {
     id: crypto.randomUUID(),
-    type: 'element-selection',
+    type: "element-selection",
     title,
     summary,
     content,
     preview: buildPreviewText(pointed),
     source: {
-      panelId: 'preview',
+      panelId: "preview",
       metadata: {
         backendNodeId: pointed.backendNodeId,
         screenshotDataUri: pointed.screenshotDataUri ?? null,
-        boundingBox: pointed.boundingBox
-      }
+        boundingBox: pointed.boundingBox,
+      },
     },
     pinned: true,
-    createdAt: Date.now()
-  }
+    createdAt: Date.now(),
+  };
 }
 
 // Watch for new selections from the picker and auto-create context cards.
 // We track the selectionId to avoid creating duplicate cards for the same
 // selection (e.g. if the watcher fires multiple times for the same pick).
-let lastCardSelectionId: string | null = null
+let lastCardSelectionId: string | null = null;
 
 watch(
   () => builderStore.selection,
   (sel) => {
-    if (!sel) return
+    if (!sel) return;
     // Guard against duplicate cards for the same selection
-    if (sel.selectionId === lastCardSelectionId) return
-    lastCardSelectionId = sel.selectionId
+    if (sel.selectionId === lastCardSelectionId) return;
+    lastCardSelectionId = sel.selectionId;
 
-    const card = selectionToContextCard(sel)
-    contextCardsStore.add(card)
-  }
-)
+    const card = selectionToContextCard(sel);
+    contextCardsStore.add(card);
+  },
+);
 
 // ── Session lifecycle ─────────────────────────────────────────────────────
 
 async function startSession(): Promise<void> {
-  if (!projectRoot.value) return
+  if (!projectRoot.value) return;
   // Use a simple worktreeId derived from the project path
-  const worktreeId = projectRoot.value
-  await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId)
+  const worktreeId = projectRoot.value;
+  await previewSessionsStore.createFromActiveConfig(projectRoot.value, worktreeId);
 }
 
 async function stopSession(): Promise<void> {
-  if (!activeSession.value) return
-  await previewSessionsStore.stop(activeSession.value.id)
+  if (!activeSession.value) return;
+  await previewSessionsStore.stop(activeSession.value.id);
 }
 
 async function restartSession(): Promise<void> {
-  if (!activeSession.value) return
-  await previewSessionsStore.restart(activeSession.value.id)
+  if (!activeSession.value) return;
+  await previewSessionsStore.restart(activeSession.value.id);
 }
 
 async function switchConfig(): Promise<void> {
-  if (!activeSession.value || !projectRoot.value) return
+  if (!activeSession.value || !projectRoot.value) return;
   // Stop the current session, then start a new one with the new config
-  await previewSessionsStore.stop(activeSession.value.id)
+  await previewSessionsStore.stop(activeSession.value.id);
   // Wait a tick for the stopped session to be removed from the store
-  await nextTick()
-  await startSession()
+  await nextTick();
+  await startSession();
 }
 
 // ── Navigation ────────────────────────────────────────────────────────────
 
 async function goBack(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
-    expression: 'history.back()'
-  })
+  if (!activeSession.value) return;
+  await window.api.builderPreviewSendCommand(activeSession.value.id, "Runtime.evaluate", {
+    expression: "history.back()",
+  });
 }
 
 async function goForward(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
-    expression: 'history.forward()'
-  })
+  if (!activeSession.value) return;
+  await window.api.builderPreviewSendCommand(activeSession.value.id, "Runtime.evaluate", {
+    expression: "history.forward()",
+  });
 }
 
 async function reload(): Promise<void> {
-  if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.reload')
+  if (!activeSession.value) return;
+  await window.api.builderPreviewSendCommand(activeSession.value.id, "Page.reload");
 }
 
 async function navigateToUrl(): Promise<void> {
-  if (!activeSession.value || !urlInput.value.trim()) return
-  let url = urlInput.value.trim()
+  if (!activeSession.value || !urlInput.value.trim()) return;
+  let url = urlInput.value.trim();
   // Auto-prepend http:// if no protocol
   if (!/^https?:\/\//i.test(url)) {
-    url = `http://${url}`
+    url = `http://${url}`;
   }
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.navigate', { url })
+  await window.api.builderPreviewSendCommand(activeSession.value.id, "Page.navigate", { url });
 }
 
 // ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
 
 function focusUrlBar(): void {
-  const input = urlBarRef.value?.$el?.querySelector('input') as HTMLInputElement | null
-  input?.focus()
-  input?.select()
+  const input = urlBarRef.value?.$el?.querySelector("input") as HTMLInputElement | null;
+  input?.focus();
+  input?.select();
 }
 
 // ── Picker ────────────────────────────────────────────────────────────────
 
 async function togglePicker(): Promise<void> {
   if (builderStore.pickerActive) {
-    await builderStore.exitPickerMode()
+    await builderStore.exitPickerMode();
   } else {
     if (activeSession.value) {
-      builderStore.setActiveSession(activeSession.value.id)
+      builderStore.setActiveSession(activeSession.value.id);
     }
-    await builderStore.enterPickerMode()
+    await builderStore.enterPickerMode();
   }
 }
 
 // ── Bounds reporting ──────────────────────────────────────────────────────
 
-let resizeObserver: ResizeObserver | null = null
+let resizeObserver: ResizeObserver | null = null;
 
 function reportBounds(): void {
-  const session = activeSession.value
-  const el = previewAreaRef.value
-  if (!session || !el) return
+  const session = activeSession.value;
+  const el = previewAreaRef.value;
+  if (!session || !el) return;
 
-  const rect = el.getBoundingClientRect()
+  const rect = el.getBoundingClientRect();
   // Account for devicePixelRatio — Electron expects screen-space pixels
-  const dpr = window.devicePixelRatio ?? 1
+  const dpr = window.devicePixelRatio ?? 1;
   window.api.builderPreviewSetBounds(session.id, {
     x: Math.round(rect.left * dpr),
     y: Math.round(rect.top * dpr),
     width: Math.round(rect.width * dpr),
-    height: Math.round(rect.height * dpr)
-  })
+    height: Math.round(rect.height * dpr),
+  });
 }
 
 function reportVisibility(visible: boolean): void {
-  const session = activeSession.value
-  if (!session) return
-  window.api.builderPreviewSetVisible(session.id, visible)
+  const session = activeSession.value;
+  if (!session) return;
+  window.api.builderPreviewSetVisible(session.id, visible);
 }
 
 // ── URL sync ──────────────────────────────────────────────────────────────
@@ -470,9 +432,9 @@ function reportVisibility(visible: boolean): void {
 watch(
   () => activeSession.value?.url,
   (url) => {
-    if (url) urlInput.value = url
-  }
-)
+    if (url) urlInput.value = url;
+  },
+);
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -485,55 +447,55 @@ watch(
     }
     if (newId) {
       nextTick(() => {
-        reportBounds()
-        reportVisibility(true)
-      })
+        reportBounds();
+        reportVisibility(true);
+      });
     }
-  }
-)
+  },
+);
 
 watch(
   () => activeSession.value?.status,
   (status) => {
-    if (status === 'ready') {
+    if (status === "ready") {
       nextTick(() => {
-        reportBounds()
-        reportVisibility(true)
-      })
+        reportBounds();
+        reportVisibility(true);
+      });
     }
-  }
-)
+  },
+);
 
 onMounted(() => {
   // Subscribe to preview events (idempotent)
-  previewSessionsStore.subscribeEvents()
+  previewSessionsStore.subscribeEvents();
 
-  window.addEventListener('preview:focus-url-bar', focusUrlBar)
+  window.addEventListener("preview:focus-url-bar", focusUrlBar);
 
   // Set up ResizeObserver for bounds reporting
   if (previewAreaRef.value) {
     resizeObserver = new ResizeObserver(() => {
-      reportBounds()
-    })
-    resizeObserver.observe(previewAreaRef.value)
+      reportBounds();
+    });
+    resizeObserver.observe(previewAreaRef.value);
   }
 
   // Initial bounds report
-  nextTick(() => reportBounds())
-})
+  nextTick(() => reportBounds());
+});
 
 onBeforeUnmount(() => {
-  window.removeEventListener('preview:focus-url-bar', focusUrlBar)
+  window.removeEventListener("preview:focus-url-bar", focusUrlBar);
 
   // Tear down ResizeObserver
   if (resizeObserver) {
-    resizeObserver.disconnect()
-    resizeObserver = null
+    resizeObserver.disconnect();
+    resizeObserver = null;
   }
 
   // Hide the WebContentsView but don't stop the session — it persists
-  reportVisibility(false)
-})
+  reportVisibility(false);
+});
 </script>
 
 <style scoped>
@@ -559,7 +521,7 @@ onBeforeUnmount(() => {
   flex: 1;
   position: relative;
   min-height: 0;
-  background: #0c0a09;
+  background: var(--ui-bg);
 }
 
 .preview-overlay {
