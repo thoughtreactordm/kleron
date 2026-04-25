@@ -263,11 +263,7 @@ function runTerminalCommand(command: string): void {
   pushRecent(projectPath || undefined, 'terminal', command)
 
   terminalStore.openTab({ cwd: projectPath, command })
-
-  if (!store.isTerminalPanelOpen) {
-    store.toggleTerminalPanel()
-  }
-  layoutStore.focusPanel('terminal')
+  layoutStore.ensurePanel('terminal')
 
   emit('update:modelValue', false)
 }
