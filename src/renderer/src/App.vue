@@ -139,16 +139,9 @@ function handleBeforeUnload(): void {
 
 onMounted(async () => {
   window.addEventListener('beforeunload', handleBeforeUnload)
-  initStdoutParser()
-  await settingsStore.hydrate()
-  await wellbeingStore.hydrate()
-  await layoutStore.hydrate()
-  initSettingsListener()
-  useThemeSync()
-  chatStore.init()
-  registerBuiltinWidgets()
-  useWidgetStore().loadExternalWidgets()
-  previewSessionsStore.subscribeEvents()
+
+  // Register IPC listeners before any async work so events arriving
+  // during hydration (e.g. project:reopen from did-finish-load) are not lost.
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
     const name = basename(path)
     store.openProject({ path, name }).then(() => router.push('/welcome'))
@@ -166,6 +159,17 @@ onMounted(async () => {
     rcModalUrl.value = url
     rcModalOpen.value = true
   })
+
+  initStdoutParser()
+  await settingsStore.hydrate()
+  await wellbeingStore.hydrate()
+  await layoutStore.hydrate()
+  initSettingsListener()
+  useThemeSync()
+  chatStore.init()
+  registerBuiltinWidgets()
+  useWidgetStore().loadExternalWidgets()
+  previewSessionsStore.subscribeEvents()
 })
 
 onUnmounted(() => {
