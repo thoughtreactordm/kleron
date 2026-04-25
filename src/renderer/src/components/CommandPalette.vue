@@ -4,23 +4,38 @@
     @update:open="$emit('update:modelValue', $event)"
   >
     <template #content>
-      <UCommandPalette
-        v-model:search-term="searchTerm"
-        :groups="groups"
-        :placeholder="placeholder"
-        :loading="isLoadingFiles"
-        @update:model-value="onSelect"
+      <div
+        class="relative"
+        @keydown="onKeydown"
       >
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
-            <UIcon
-              name="i-lucide-search"
-              class="size-6"
-            />
-            <span class="text-sm">{{ emptyLabel }}</span>
-          </div>
-        </template>
-      </UCommandPalette>
+        <UBadge
+          v-if="isCommandMode"
+          color="primary"
+          variant="subtle"
+          size="md"
+          class="absolute left-9 top-3 z-10 pointer-events-none"
+        >
+          &gt;
+        </UBadge>
+        <UCommandPalette
+          v-model:search-term="searchTerm"
+          :groups="groups"
+          :placeholder="placeholder"
+          :loading="isLoadingFiles"
+          :ui="paletteUi"
+          @update:model-value="onSelect"
+        >
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
+              <UIcon
+                name="i-lucide-search"
+                class="size-6"
+              />
+              <span class="text-sm">{{ emptyLabel }}</span>
+            </div>
+          </template>
+        </UCommandPalette>
+      </div>
     </template>
   </UModal>
 </template>
@@ -49,21 +64,17 @@ const specStore = useMarkdownStore()
 const store = useAppStore()
 
 const searchTerm = ref('')
+const isCommandMode = ref(false)
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
 
 // ── Mode resolution ────────────────────────────────────────────────────────
 
 const currentMode = computed<'file' | 'command'>(() => {
-  return searchTerm.value.startsWith('>') ? 'command' : 'file'
+  return isCommandMode.value ? 'command' : 'file'
 })
 
-const effectiveQuery = computed(() => {
-  if (currentMode.value === 'command') {
-    return searchTerm.value.replace(/^>\s*/, '')
-  }
-  return searchTerm.value
-})
+const effectiveQuery = computed(() => searchTerm.value)
 
 const placeholder = computed(() =>
   currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
@@ -73,12 +84,32 @@ const emptyLabel = computed(() =>
   currentMode.value === 'command' ? 'No commands match' : 'No files found'
 )
 
+const paletteUi = computed(() => ({
+  input: isCommandMode.value ? '[&>input]:pl-16' : ''
+}))
+
+// ── Mode switching ─────────────────────────────────────────────────────────
+
+watch(searchTerm, (val) => {
+  if (!isCommandMode.value && val.startsWith('>')) {
+    isCommandMode.value = true
+    searchTerm.value = val.replace(/^>\s*/, '')
+  }
+})
+
+function onKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Backspace' && isCommandMode.value && searchTerm.value === '') {
+    isCommandMode.value = false
+  }
+}
+
 // ── Watch mode prop changes ────────────────────────────────────────────────
 
 watch(
   () => props.mode,
   (newMode) => {
-    searchTerm.value = newMode === 'command' ? '> ' : ''
+    isCommandMode.value = newMode === 'command'
+    searchTerm.value = ''
   },
   { immediate: false }
 )
@@ -89,8 +120,8 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (!open) return
-    // Set initial mode from prop
-    searchTerm.value = props.mode === 'command' ? '> ' : ''
+    isCommandMode.value = props.mode === 'command'
+    searchTerm.value = ''
     // Load file list when palette opens
     if (store.currentProject?.path) {
       isLoadingFiles.value = true
