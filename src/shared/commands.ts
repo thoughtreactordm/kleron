@@ -8,12 +8,21 @@
  */
 
 import { menuSchema, type MenuActionId } from './menuSchema'
+import { PANEL_METADATA } from './panels'
 
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
-export type CommandCategory = 'Navigation' | 'File' | 'View' | 'Git' | 'Terminal' | 'Settings'
+export type CommandCategory =
+  | 'Navigation'
+  | 'File'
+  | 'View'
+  | 'Git'
+  | 'Terminal'
+  | 'Settings'
+  | 'Panels'
+  | 'Layout'
 
 export interface Command {
   id: string
@@ -45,10 +54,15 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'edit:cut': 'File',
   'edit:copy': 'File',
   'edit:paste': 'File',
-  'view:explorer': 'View',
-  'view:timeline': 'View',
-  'view:terminal': 'Terminal',
-  'view:markdown': 'View',
+  'view:explorer': 'Panels',
+  'view:timeline': 'Panels',
+  'view:terminal': 'Panels',
+  'view:markdown': 'Panels',
+  'view:git': 'Panels',
+  'view:editor': 'Panels',
+  'view:preview': 'Panels',
+  'view:insights': 'Panels',
+  'view:wellbeing': 'Panels',
   'view:settings': 'Settings',
   'go:file': 'Navigation',
   'help:about': 'Settings',
@@ -65,9 +79,15 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'edit:cut': 'i-heroicons-scissors',
   'edit:copy': 'i-heroicons-document-duplicate',
   'edit:paste': 'i-heroicons-clipboard',
-  'view:explorer': 'i-heroicons-folder',
+  'view:explorer': 'i-lucide-folder-tree',
   'view:timeline': 'i-lucide-activity',
-  'view:terminal': 'i-heroicons-command-line',
+  'view:terminal': 'i-lucide-terminal',
+  'view:markdown': 'i-lucide-file-text',
+  'view:git': 'i-lucide-git-branch',
+  'view:editor': 'i-lucide-code',
+  'view:preview': 'i-lucide-monitor',
+  'view:insights': 'i-lucide-zap',
+  'view:wellbeing': 'i-lucide-heart-pulse',
   'view:settings': 'i-heroicons-cog-6-tooth',
   'go:file': 'i-heroicons-magnifying-glass',
   'help:about': 'i-heroicons-information-circle'
@@ -96,4 +116,41 @@ function buildCommandSeed(): CommandSeed[] {
   return seeds
 }
 
-export const COMMAND_SEED: CommandSeed[] = buildCommandSeed()
+// ---------------------------------------------------------------------------
+// Focus-panel command seeds — palette-only, not in the menu schema
+// ---------------------------------------------------------------------------
+
+const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA).map((meta) => ({
+  id: `panel:focus-${meta.id}`,
+  label: `Focus ${meta.title} Panel`,
+  category: 'Panels' as CommandCategory,
+  icon: meta.icon
+}))
+
+// ---------------------------------------------------------------------------
+// Preset switching seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const PRESET_ICONS: Record<string, string> = {
+  Planning: 'i-lucide-clipboard-list',
+  Building: 'i-lucide-hammer',
+  Debugging: 'i-lucide-bug',
+  Review: 'i-lucide-eye'
+}
+
+const PRESET_SEEDS: CommandSeed[] = ['Planning', 'Building', 'Debugging', 'Review'].map((name) => ({
+  id: `layout:preset-${name.toLowerCase()}`,
+  label: `Switch to ${name} Layout`,
+  category: 'Layout' as CommandCategory,
+  icon: PRESET_ICONS[name]
+}))
+
+// ---------------------------------------------------------------------------
+// Combined seed registry
+// ---------------------------------------------------------------------------
+
+export const COMMAND_SEED: CommandSeed[] = [
+  ...buildCommandSeed(),
+  ...FOCUS_PANEL_SEEDS,
+  ...PRESET_SEEDS
+]

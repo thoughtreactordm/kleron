@@ -2,6 +2,7 @@ import { ref, shallowRef } from 'vue'
 import { defineStore } from 'pinia'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { useSettingsStore } from './settings'
+import { PANEL_METADATA } from '@shared/panels'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
@@ -270,6 +271,38 @@ export const useLayoutStore = defineStore('layout', {
       if (this.activePreset === name) {
         await this.applyPreset('Building')
       }
+    },
+
+    togglePanel(panelId: string): void {
+      const api = dockviewApi.value
+      if (!api) return
+      const existing = api.getPanel(panelId)
+      if (existing) {
+        api.removePanel(existing)
+      } else {
+        const meta = PANEL_METADATA[panelId]
+        if (meta) {
+          api.addPanel({
+            id: panelId,
+            component: panelId + 'Panel',
+            title: meta.title,
+            tabComponent: 'panelTab'
+          })
+        }
+      }
+    },
+
+    focusPanel(panelId: string): void {
+      const api = dockviewApi.value
+      if (!api) return
+      const panel = api.getPanel(panelId)
+      if (panel) {
+        panel.api.setActive()
+      }
+    },
+
+    isPanelOpen(panelId: string): boolean {
+      return !!dockviewApi.value?.getPanel(panelId)
     },
 
     persistLayout(): void {

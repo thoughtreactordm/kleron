@@ -21,6 +21,11 @@ export type MenuActionId =
   | 'view:timeline'
   | 'view:terminal'
   | 'view:markdown'
+  | 'view:git'
+  | 'view:editor'
+  | 'view:preview'
+  | 'view:insights'
+  | 'view:wellbeing'
   | 'view:settings'
   | 'go:file'
   | 'help:about'
@@ -83,7 +88,12 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'File Explorer', action: 'view:explorer', kbds: ['ctrl', 'shift', 'e'] },
         { label: 'Timeline Panel', action: 'view:timeline', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
-        { label: 'Markdown Panel', action: 'view:markdown' }
+        { label: 'Markdown Panel', action: 'view:markdown' },
+        { label: 'Git Panel', action: 'view:git' },
+        { label: 'Editor Panel', action: 'view:editor' },
+        { label: 'Preview Panel', action: 'view:preview' },
+        { label: 'Insights Panel', action: 'view:insights' },
+        { label: 'Wellbeing Panel', action: 'view:wellbeing' }
       ],
       [{ label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }]
     ]

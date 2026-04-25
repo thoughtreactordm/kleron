@@ -53,6 +53,7 @@ import { useSettingsStore, initSettingsListener } from '@renderer/stores/setting
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -169,6 +170,7 @@ onMounted(async () => {
   chatStore.init()
   registerBuiltinWidgets()
   useWidgetStore().loadExternalWidgets()
+  usePanelCommands()
   previewSessionsStore.subscribeEvents()
 })
 
