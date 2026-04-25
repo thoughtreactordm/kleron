@@ -13,6 +13,7 @@ export type ShortcutAction =
   | 'settings.toggle'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
+  | 'commandPalette.terminalRun'
   | 'builder.picker.toggle'
   | 'contextCards.clearAll'
 
@@ -31,6 +32,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'settings.toggle': 'ctrl_,',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
+  'commandPalette.terminalRun': 'ctrl_alt_p',
   // Builder-mode element picker. WS-C OQ-1 resolved to Ctrl+I (mnemonic:
   // Inspect). Scoped to the BUILD view — registered by Build.vue / PickerHud.
   'builder.picker.toggle': 'ctrl_i',

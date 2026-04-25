@@ -17,6 +17,15 @@
         >
           &gt;
         </UBadge>
+        <UBadge
+          v-if="isTerminalMode"
+          color="warning"
+          variant="subtle"
+          size="md"
+          class="absolute left-9 top-3 z-10 pointer-events-none"
+        >
+          !
+        </UBadge>
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
@@ -28,10 +37,15 @@
           <template #empty>
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
               <UIcon
-                name="i-lucide-search"
+                :name="isTerminalMode ? 'i-lucide-terminal' : 'i-lucide-search'"
                 class="size-6"
               />
               <span class="text-sm">{{ emptyLabel }}</span>
+              <span
+                v-if="isTerminalMode && searchTerm.trim()"
+                class="text-xs text-dimmed"
+                >Press Enter to run</span
+              >
             </div>
           </template>
         </UCommandPalette>
@@ -46,6 +60,8 @@ import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAppStore } from '../stores/app'
 import { useCodeStore } from '../stores/code'
+import { useTerminalStore } from '../stores/terminal'
+import { useLayoutStore } from '../stores/layout'
 import { join } from 'path-browserify'
 import { CATEGORY_ORDER, type CommandCategory } from '@shared/commands'
 
@@ -80,11 +96,13 @@ function fuzzyScore(query: string, text: string): number {
 
 const MAX_RECENTS = 10
 
-function recentsKey(projectPath: string, mode: 'file' | 'command'): string {
+type PaletteMode = 'file' | 'command' | 'terminal'
+
+function recentsKey(projectPath: string, mode: PaletteMode): string {
   return `aub-recents-${mode}:${projectPath}`
 }
 
-function getRecents(projectPath: string | undefined, mode: 'file' | 'command'): string[] {
+function getRecents(projectPath: string | undefined, mode: PaletteMode): string[] {
   if (!projectPath) return []
   try {
     const raw = localStorage.getItem(recentsKey(projectPath, mode))
@@ -94,7 +112,7 @@ function getRecents(projectPath: string | undefined, mode: 'file' | 'command'): 
   }
 }
 
-function pushRecent(projectPath: string | undefined, mode: 'file' | 'command', id: string): void {
+function pushRecent(projectPath: string | undefined, mode: PaletteMode, id: string): void {
   if (!projectPath) return
   const key = recentsKey(projectPath, mode)
   const list = getRecents(projectPath, mode).filter((x) => x !== id)
@@ -104,7 +122,7 @@ function pushRecent(projectPath: string | undefined, mode: 'file' | 'command', i
 
 const props = defineProps<{
   modelValue: boolean
-  mode: 'file' | 'command'
+  mode: PaletteMode
 }>()
 
 const emit = defineEmits<{
@@ -115,45 +133,65 @@ const { commands } = useCommandRegistry()
 const { openFile } = useFileOpen()
 const store = useAppStore()
 const codeStore = useCodeStore()
+const terminalStore = useTerminalStore()
+const layoutStore = useLayoutStore()
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
+const isTerminalMode = ref(false)
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
 const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 
 // ── Mode resolution ────────────────────────────────────────────────────────
 
-const currentMode = computed<'file' | 'command'>(() => {
+const currentMode = computed<PaletteMode>(() => {
+  if (isTerminalMode.value) return 'terminal'
   return isCommandMode.value ? 'command' : 'file'
 })
 
 const effectiveQuery = computed(() => searchTerm.value)
 
-const placeholder = computed(() =>
-  currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
-)
+const placeholder = computed(() => {
+  if (currentMode.value === 'terminal') return 'Run in terminal…'
+  return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
+})
 
-const emptyLabel = computed(() =>
-  currentMode.value === 'command' ? 'No commands match' : 'No files found'
-)
+const emptyLabel = computed(() => {
+  if (currentMode.value === 'terminal') return 'Type a command to run'
+  return currentMode.value === 'command' ? 'No commands match' : 'No files found'
+})
 
 const paletteUi = computed(() => ({
-  input: isCommandMode.value ? '[&>input]:pl-16' : ''
+  input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : ''
 }))
 
 // ── Mode switching ─────────────────────────────────────────────────────────
 
 watch(searchTerm, (val) => {
-  if (!isCommandMode.value && val.startsWith('>')) {
+  if (!isCommandMode.value && !isTerminalMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
+  }
+  if (!isTerminalMode.value && val.startsWith('!')) {
+    isTerminalMode.value = true
+    isCommandMode.value = false
+    searchTerm.value = val.replace(/^!\s*/, '')
   }
 })
 
 function onKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Backspace' && isCommandMode.value && searchTerm.value === '') {
-    isCommandMode.value = false
+  if (e.key === 'Backspace' && searchTerm.value === '') {
+    if (isTerminalMode.value) {
+      isTerminalMode.value = false
+    } else if (isCommandMode.value) {
+      isCommandMode.value = false
+    }
+  }
+  if (e.key === 'Enter' && isTerminalMode.value && searchTerm.value.trim()) {
+    e.preventDefault()
+    e.stopPropagation()
+    runTerminalCommand(searchTerm.value.trim())
   }
 }
 
@@ -163,6 +201,7 @@ watch(
   () => props.mode,
   (newMode) => {
     isCommandMode.value = newMode === 'command'
+    isTerminalMode.value = newMode === 'terminal'
     searchTerm.value = ''
   },
   { immediate: false }
@@ -178,6 +217,7 @@ watch(
       return
     }
     isCommandMode.value = props.mode === 'command'
+    isTerminalMode.value = props.mode === 'terminal'
     searchTerm.value = ''
 
     // Snapshot Monaco actions before focus shifts to the palette input
@@ -216,10 +256,51 @@ watch(
   }
 )
 
+// ── Terminal execution ─────────────────────────────────────────────────────
+
+function runTerminalCommand(command: string): void {
+  const projectPath = store.currentProject?.path ?? ''
+  pushRecent(projectPath || undefined, 'terminal', command)
+
+  terminalStore.openTab({ cwd: projectPath, command })
+
+  if (!store.isTerminalPanelOpen) {
+    store.toggleTerminalPanel()
+  }
+  layoutStore.focusPanel('terminal')
+
+  emit('update:modelValue', false)
+}
+
 // ── Groups ─────────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const groups = computed((): any[] => {
+  if (currentMode.value === 'terminal') {
+    const projectPath = store.currentProject?.path
+    const query = effectiveQuery.value.trim()
+    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
+
+    if (!query) {
+      const recentCmds = getRecents(projectPath, 'terminal')
+      if (recentCmds.length) {
+        result.push({
+          id: 'recent-terminal',
+          label: 'Recent',
+          ignoreFilter: true,
+          items: recentCmds.map((cmd) => ({
+            id: `recent-term-${cmd}`,
+            label: cmd,
+            icon: 'i-lucide-terminal',
+            onSelect: () => runTerminalCommand(cmd)
+          }))
+        })
+      }
+    }
+
+    return result
+  }
+
   if (currentMode.value === 'command') {
     const query = effectiveQuery.value.toLowerCase()
 
