@@ -596,7 +596,8 @@ const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   cursor: 'Cursor',
   google: 'Google',
   ollama: 'Ollama',
-  openai: 'OpenAI'
+  openai: 'OpenAI',
+  pi: 'Pi'
 }
 
 const agentMenuItems = computed(() => {

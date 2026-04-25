@@ -53,7 +53,7 @@ function validateValue(key: keyof SettingsSchema, value: unknown): string | null
     }
   }
   if (meta.valueType === 'record') {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    if (typeof value !== 'object' || value === null) {
       return `${key}: expected object`
     }
   }
