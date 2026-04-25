@@ -45,6 +45,7 @@ import { ref, computed, watch } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAppStore } from '../stores/app'
+import { useCodeStore } from '../stores/code'
 import { join } from 'path-browserify'
 
 const props = defineProps<{
@@ -59,11 +60,13 @@ const emit = defineEmits<{
 const { commands } = useCommandRegistry()
 const { openFile } = useFileOpen()
 const store = useAppStore()
+const codeStore = useCodeStore()
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
+const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 
 // ── Mode resolution ────────────────────────────────────────────────────────
 
@@ -116,9 +119,35 @@ watch(
 watch(
   () => props.modelValue,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      editorActions.value = []
+      return
+    }
     isCommandMode.value = props.mode === 'command'
     searchTerm.value = ''
+
+    // Snapshot Monaco actions before focus shifts to the palette input
+    if (codeStore.activeTabKind === 'editor') {
+      const editor = codeStore.getActiveEditorInstance()
+      if (editor) {
+        editorActions.value = editor
+          .getSupportedActions()
+          .filter((a) => !a.id.startsWith('allurbase.'))
+          .map((a) => ({
+            id: a.id,
+            label: a.label,
+            run: () => {
+              editor.focus()
+              void a.run()
+            }
+          }))
+      } else {
+        editorActions.value = []
+      }
+    } else {
+      editorActions.value = []
+    }
+
     // Load file list when palette opens
     if (store.currentProject?.path) {
       isLoadingFiles.value = true
@@ -145,7 +174,7 @@ const groups = computed((): any[] => {
         cmd.label.toLowerCase().includes(query) ||
         cmd.category.toLowerCase().includes(query)
     )
-    return [
+    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = [
       {
         id: 'commands',
         label: 'Commands',
@@ -162,6 +191,30 @@ const groups = computed((): any[] => {
         }))
       }
     ]
+
+    if (editorActions.value.length > 0) {
+      const filteredEditor = editorActions.value.filter(
+        (a) => !query || a.label.toLowerCase().includes(query)
+      )
+      if (filteredEditor.length > 0) {
+        result.push({
+          id: 'editor-actions',
+          label: 'Editor',
+          ignoreFilter: true,
+          items: filteredEditor.map((a) => ({
+            id: a.id,
+            label: a.label,
+            icon: 'i-lucide-code-2',
+            onSelect: () => {
+              a.run()
+              emit('update:modelValue', false)
+            }
+          }))
+        })
+      }
+    }
+
+    return result
   }
 
   // File mode

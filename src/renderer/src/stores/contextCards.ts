@@ -25,6 +25,10 @@ function formatCard(card: ContextCard): string {
   const header = `--- ${label}: ${card.title} ---`
   const body =
     card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
+  const screenshotPath = (card.source?.metadata as Record<string, unknown>)?.screenshotPath
+  if (typeof screenshotPath === 'string') {
+    return `${header}\n[Screenshot: ${screenshotPath} — read this file for a visual of the element]\n${body}`
+  }
   return `${header}\n${body}`
 }
 
@@ -53,6 +57,15 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     const mentioned = new Set(ids)
     const rest = cards.value.filter((c) => !mentioned.has(c.id))
     cards.value = [...reordered, ...rest]
+  }
+
+  function patchMetadata(id: string, metadata: Record<string, unknown>): void {
+    const card = cards.value.find((c) => c.id === id)
+    if (!card) return
+    card.source = {
+      ...card.source,
+      metadata: { ...card.source.metadata, ...metadata }
+    }
   }
 
   function clearAll(): void {
@@ -100,6 +113,7 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     add,
     remove,
     reorder,
+    patchMetadata,
     clearAll,
     togglePreview,
     registerSelectionProvider,

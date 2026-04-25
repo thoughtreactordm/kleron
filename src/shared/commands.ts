@@ -213,6 +213,18 @@ const PREVIEW_SEEDS: CommandSeed[] = [
     label: 'Focus Preview URL Bar',
     category: 'Preview',
     icon: 'i-lucide-link'
+  },
+  {
+    id: 'preview:toggle-screenshot-capture',
+    label: 'Toggle Screenshot Capture',
+    category: 'Preview',
+    icon: 'i-lucide-camera'
+  },
+  {
+    id: 'preview:capture-screenshot',
+    label: 'Capture Element Screenshot',
+    category: 'Preview',
+    icon: 'i-lucide-camera'
   }
 ]
 

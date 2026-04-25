@@ -309,6 +309,11 @@ export const useCodeStore = defineStore('code', {
       diffEditorRefs.delete(id)
     },
 
+    getActiveEditorInstance(): Monaco.editor.IStandaloneCodeEditor | null {
+      if (!this.activeTabId || this.activeTabKind !== 'editor') return null
+      return editorRefs.get(this.activeTabId) ?? null
+    },
+
     getActiveSelectionCard(): ContextCard | null {
       if (!this.activeTabId || this.activeTabKind !== 'editor') return null
       const tab = this.tabs.find((t) => t.id === this.activeTabId)

@@ -79,6 +79,8 @@ const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')
 
 const thumbnailUrl = computed(() => {
   const meta = props.card.source?.metadata
+  const screenshotUri = meta?.screenshotDataUri
+  if (typeof screenshotUri === 'string') return screenshotUri
   if (meta?.category !== 'image') return null
   const content = props.card.content
   return typeof content === 'string' && content.startsWith('data:image') ? content : null

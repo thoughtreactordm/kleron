@@ -5,6 +5,7 @@ import { useBuilderStore } from '@renderer/stores/builder'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
+import type { SettingsSchema } from '@shared/settings/schema'
 
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -71,5 +72,17 @@ export function usePreviewCommands(): void {
 
   registerAction('preview:focus-url-bar', () => {
     window.dispatchEvent(new CustomEvent('preview:focus-url-bar'))
+  })
+
+  registerAction('preview:toggle-screenshot-capture', async () => {
+    const settings = useSettingsStore()
+    const current = settings.get(
+      'preview.captureScreenshots'
+    ) as SettingsSchema['preview.captureScreenshots']
+    await settings.set('preview.captureScreenshots', !current)
+  })
+
+  registerAction('preview:capture-screenshot', () => {
+    window.dispatchEvent(new CustomEvent('preview:capture-screenshot'))
   })
 }

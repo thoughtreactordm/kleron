@@ -63,6 +63,16 @@
           @click="togglePicker"
         />
 
+        <!-- Screenshot capture toggle -->
+        <UButton
+          icon="i-lucide-camera"
+          size="xs"
+          :variant="captureScreenshots ? 'solid' : 'ghost'"
+          :color="captureScreenshots ? 'primary' : 'neutral'"
+          :disabled="!hasActiveSession"
+          @click="captureScreenshots = !captureScreenshots"
+        />
+
         <!-- Play / Stop toggle -->
         <UButton
           :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
@@ -230,8 +240,17 @@ const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.valu
 // subscribed with epoch checks. This replaces the need for manual
 // setActiveSession calls — the composable watches activeSessionId and
 // syncs it to the store automatically.
-useBuilder({
+const { captureScreenshot } = useBuilder({
   activeSessionId: computed(() => activeSession.value?.id ?? null)
+})
+
+// ── Screenshot capture toggle ──────────────────────────────────────────
+
+const captureScreenshots = computed({
+  get: () => settingsStore.get('preview.captureScreenshots') as boolean,
+  set: (v: boolean) => {
+    void settingsStore.set('preview.captureScreenshots', v)
+  }
 })
 
 // ── Context card creation from picker selection ──────────────────────────
@@ -250,39 +269,37 @@ const PREVIEW_STYLE_KEYS = [
 ] as const
 
 /**
- * Build a human-readable preview string from a SelectedElement for context
- * card display. Includes key computed styles and a11y role/name.
+ * Build a human-readable preview string from a selection for context card
+ * display. Uses `editable` for source location and code snippet (it carries
+ * the Vite source-map attribute), and `pointed` for DOM, styles, and a11y.
  */
-function buildPreviewText(el: SelectedElement): string {
+function buildPreviewText(pointed: SelectedElement, editable: SelectedElement): string {
   const parts: string[] = []
 
-  // Source binding
-  if (el.source) {
-    const loc = `${el.source.file}:${el.source.line}:${el.source.column}`
-    parts.push(`Source: ${loc}${el.source.componentName ? ` (${el.source.componentName})` : ''}`)
+  const src = editable.source ?? pointed.source
+  if (src) {
+    const loc = `${src.file}:${src.line}:${src.column}`
+    parts.push(`Source: ${loc}${src.componentName ? ` (${src.componentName})` : ''}`)
   }
 
-  // DOM subtree
-  if (el.outerHTML) {
-    parts.push(`\nDOM:\n${el.outerHTML}`)
+  if (pointed.outerHTML) {
+    parts.push(`\nDOM:\n${pointed.outerHTML}`)
   }
 
-  // Source code snippet
-  if (el.sourceSnippet) {
-    parts.push(`\nSource code:\n${el.sourceSnippet}`)
+  const snippet = editable.sourceSnippet ?? pointed.sourceSnippet
+  if (snippet) {
+    parts.push(`\nSource code:\n${snippet}`)
   }
 
-  // A11y role and name
-  if (el.accessibilityNode) {
-    const { role, name } = el.accessibilityNode
+  if (pointed.accessibilityNode) {
+    const { role, name } = pointed.accessibilityNode
     if (role) parts.push(`\nRole: ${role}`)
     if (name) parts.push(`Name: "${name}"`)
   }
 
-  // Key computed styles
-  if (el.computedStyles) {
-    const styleEntries = PREVIEW_STYLE_KEYS.filter((key) => el.computedStyles![key]).map(
-      (key) => `${key}: ${el.computedStyles![key]}`
+  if (pointed.computedStyles) {
+    const styleEntries = PREVIEW_STYLE_KEYS.filter((key) => pointed.computedStyles![key]).map(
+      (key) => `${key}: ${pointed.computedStyles![key]}`
     )
     if (styleEntries.length > 0) {
       parts.push(`Styles: ${styleEntries.join('; ')}`)
@@ -327,7 +344,7 @@ function selectionToContextCard(sel: BuilderSelection): ContextCard {
     title,
     summary,
     content,
-    preview: buildPreviewText(pointed),
+    preview: buildPreviewText(pointed, editable),
     source: {
       panelId: 'preview',
       metadata: {
@@ -348,14 +365,23 @@ let lastCardSelectionId: string | null = null
 
 watch(
   () => builderStore.selection,
-  (sel) => {
+  async (sel) => {
     if (!sel) return
-    // Guard against duplicate cards for the same selection
     if (sel.selectionId === lastCardSelectionId) return
     lastCardSelectionId = sel.selectionId
 
     const card = selectionToContextCard(sel)
     contextCardsStore.add(card)
+
+    const dataUri = sel.pointed.screenshotDataUri
+    if (dataUri) {
+      try {
+        const filePath = await window.api.screenshotSaveTempFile(dataUri)
+        contextCardsStore.patchMetadata(card.id, { screenshotPath: filePath })
+      } catch {
+        // Screenshot save failed — card still has inline data URI for display
+      }
+    }
   }
 )
 
@@ -424,6 +450,31 @@ function focusUrlBar(): void {
   const input = urlBarRef.value?.$el?.querySelector('input') as HTMLInputElement | null
   input?.focus()
   input?.select()
+}
+
+// ── On-demand screenshot capture ─────────────────────────────────────────
+
+async function handleCaptureScreenshot(): Promise<void> {
+  const sel = builderStore.selection
+  if (!sel) return
+
+  const dataUri = await captureScreenshot(sel.pointed.backendNodeId)
+  if (!dataUri) return
+
+  const card = contextCardsStore.cards.find(
+    (c) =>
+      c.type === 'element-selection' &&
+      (c.source.metadata as Record<string, unknown>).backendNodeId === sel.pointed.backendNodeId
+  )
+  if (!card) return
+
+  const patch: Record<string, unknown> = { screenshotDataUri: dataUri }
+  try {
+    patch.screenshotPath = await window.api.screenshotSaveTempFile(dataUri)
+  } catch {
+    // Disk save failed — card still gets the data URI for display
+  }
+  contextCardsStore.patchMetadata(card.id, patch)
 }
 
 // ── Picker ────────────────────────────────────────────────────────────────
@@ -509,6 +560,7 @@ onMounted(() => {
   previewSessionsStore.subscribeEvents()
 
   window.addEventListener('preview:focus-url-bar', focusUrlBar)
+  window.addEventListener('preview:capture-screenshot', handleCaptureScreenshot)
 
   // Set up ResizeObserver for bounds reporting
   if (previewAreaRef.value) {
@@ -524,6 +576,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('preview:focus-url-bar', focusUrlBar)
+  window.removeEventListener('preview:capture-screenshot', handleCaptureScreenshot)
 
   // Tear down ResizeObserver
   if (resizeObserver) {

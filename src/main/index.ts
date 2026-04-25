@@ -1,5 +1,6 @@
 import { app, shell, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage } from 'electron'
 import { menuSchema } from '@shared/menuSchema'
+import crypto from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -442,6 +443,10 @@ app.whenReady().then(() => {
   // Set app user model id for windows
   electronApp.setAppUserModelId('com.allurbase.app')
 
+  // Clean up screenshot temp files from previous sessions
+  const screenshotDir = path.join(os.tmpdir(), 'allurbase-screenshots')
+  fs.rm(screenshotDir, { recursive: true, force: true }, () => {})
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -868,6 +873,18 @@ app.whenReady().then(() => {
     const resolved = assertWithinProject(filePath)
     fs.mkdirSync(path.dirname(resolved), { recursive: true })
     fs.writeFileSync(resolved, content, 'utf-8')
+  })
+
+  ipcMain.handle('screenshot:saveTempFile', (_event, dataUri: string) => {
+    const match = dataUri.match(/^data:image\/(\w+);base64,(.+)$/)
+    if (!match) throw new Error('Invalid data URI')
+    const ext = match[1]
+    const buffer = Buffer.from(match[2], 'base64')
+    const dir = path.join(os.tmpdir(), 'allurbase-screenshots')
+    fs.mkdirSync(dir, { recursive: true })
+    const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
+    fs.writeFileSync(filePath, buffer)
+    return filePath
   })
 
   ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {

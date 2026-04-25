@@ -837,6 +837,20 @@
           </div>
 
           <div>
+            <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
+              Inspection
+            </p>
+            <div class="space-y-4">
+              <UFormField
+                label="Capture Screenshots"
+                description="Automatically capture an element screenshot when picking in the preview. Can also be toggled from the preview toolbar."
+              >
+                <USwitch v-model="previewCaptureScreenshots" />
+              </UFormField>
+            </div>
+          </div>
+
+          <div>
             <div class="flex items-center justify-between mb-4">
               <p class="text-xs font-semibold uppercase tracking-widest text-muted">
                 Build Configurations
@@ -1738,6 +1752,11 @@ const previewConfigs = computed({
 const previewActiveConfig = computed({
   get: () => settingsStore.get('preview.activeConfig') as string,
   set: (v: string) => settingsStore.set('preview.activeConfig', v)
+})
+
+const previewCaptureScreenshots = computed({
+  get: () => settingsStore.get('preview.captureScreenshots') as boolean,
+  set: (v: boolean) => settingsStore.set('preview.captureScreenshots', v)
 })
 
 function addPreviewConfig(): void {
