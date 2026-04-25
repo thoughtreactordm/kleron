@@ -24,6 +24,7 @@ export type CommandCategory =
   | 'Panels'
   | 'Layout'
   | 'Context'
+  | 'Preview'
 
 export interface Command {
   id: string
@@ -173,6 +174,49 @@ const CONTEXT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Preview command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const PREVIEW_SEEDS: CommandSeed[] = [
+  {
+    id: 'preview:start',
+    label: 'Start Preview',
+    category: 'Preview',
+    icon: 'i-lucide-play'
+  },
+  {
+    id: 'preview:stop',
+    label: 'Stop Preview',
+    category: 'Preview',
+    icon: 'i-lucide-square'
+  },
+  {
+    id: 'preview:reload',
+    label: 'Reload Preview',
+    category: 'Preview',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
+    id: 'preview:switch-config',
+    label: 'Switch Build Config',
+    category: 'Preview',
+    icon: 'i-lucide-settings-2'
+  },
+  {
+    id: 'preview:toggle-picker',
+    label: 'Toggle Picker Mode',
+    category: 'Preview',
+    icon: 'i-lucide-crosshair'
+  },
+  {
+    id: 'preview:focus-url-bar',
+    label: 'Focus Preview URL Bar',
+    category: 'Preview',
+    icon: 'i-lucide-link'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -180,5 +224,6 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...FOCUS_PANEL_SEEDS,
   ...PRESET_SEEDS,
-  ...CONTEXT_SEEDS
+  ...CONTEXT_SEEDS,
+  ...PREVIEW_SEEDS
 ]

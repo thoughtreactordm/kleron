@@ -31,6 +31,7 @@
 
         <!-- URL bar -->
         <UInput
+          ref="urlBarRef"
           v-model="urlInput"
           size="xs"
           variant="outline"
@@ -178,6 +179,7 @@ const contextCardsStore = useContextCardsStore()
 // ── Refs ──────────────────────────────────────────────────────────────────
 
 const previewAreaRef = ref<HTMLElement | null>(null)
+const urlBarRef = ref<{ $el: HTMLElement } | null>(null)
 const urlInput = ref('')
 
 // ── Computed ──────────────────────────────────────────────────────────────
@@ -402,6 +404,14 @@ async function navigateToUrl(): Promise<void> {
   await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.navigate', { url })
 }
 
+// ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
+
+function focusUrlBar(): void {
+  const input = urlBarRef.value?.$el?.querySelector('input') as HTMLInputElement | null
+  input?.focus()
+  input?.select()
+}
+
 // ── Picker ────────────────────────────────────────────────────────────────
 
 async function togglePicker(): Promise<void> {
@@ -484,6 +494,8 @@ onMounted(() => {
   // Subscribe to preview events (idempotent)
   previewSessionsStore.subscribeEvents()
 
+  window.addEventListener('preview:focus-url-bar', focusUrlBar)
+
   // Set up ResizeObserver for bounds reporting
   if (previewAreaRef.value) {
     resizeObserver = new ResizeObserver(() => {
@@ -497,6 +509,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('preview:focus-url-bar', focusUrlBar)
+
   // Tear down ResizeObserver
   if (resizeObserver) {
     resizeObserver.disconnect()
