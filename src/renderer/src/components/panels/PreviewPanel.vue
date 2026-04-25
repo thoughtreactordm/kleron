@@ -63,14 +63,13 @@
           @click="togglePicker"
         />
 
-        <!-- Stop -->
+        <!-- Play / Stop toggle -->
         <UButton
-          icon="i-lucide-square"
+          :icon="hasActiveSession ? 'i-lucide-square' : 'i-lucide-play'"
           size="xs"
           variant="ghost"
           color="neutral"
-          :disabled="!activeSession || activeSession.status === 'stopped'"
-          @click="stopSession"
+          @click="hasActiveSession ? stopSession() : startSession()"
         />
       </div>
 
