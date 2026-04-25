@@ -52,6 +52,7 @@
           v-for="card in store.pinnedCards"
           :key="card.id"
           :card="card"
+          :expanded="store.previewExpanded"
           @remove="store.remove"
         />
       </div>
