@@ -1,0 +1,3 @@
+interface:
+  display_name: "Task Parallel"
+  short_description: "Track multiple task cards in parallel"

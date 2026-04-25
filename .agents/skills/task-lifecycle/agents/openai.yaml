@@ -1,0 +1,3 @@
+interface:
+  display_name: "Task Lifecycle"
+  short_description: "Run the repo Notion task lifecycle"
