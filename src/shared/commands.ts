@@ -23,6 +23,7 @@ export type CommandCategory =
   | 'Settings'
   | 'Panels'
   | 'Layout'
+  | 'Context'
 
 export interface Command {
   id: string
@@ -147,11 +148,37 @@ const PRESET_SEEDS: CommandSeed[] = ['Planning', 'Building', 'Debugging', 'Revie
 }))
 
 // ---------------------------------------------------------------------------
+// Context card command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const CONTEXT_SEEDS: CommandSeed[] = [
+  {
+    id: 'context:clear-all',
+    label: 'Clear All Context Cards',
+    category: 'Context',
+    icon: 'i-lucide-trash-2'
+  },
+  {
+    id: 'context:pin-selection',
+    label: 'Pin Current Selection',
+    category: 'Context',
+    icon: 'i-lucide-pin'
+  },
+  {
+    id: 'context:toggle-preview',
+    label: 'Toggle Context Card Preview',
+    category: 'Context',
+    icon: 'i-lucide-eye'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
 export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...FOCUS_PANEL_SEEDS,
-  ...PRESET_SEEDS
+  ...PRESET_SEEDS,
+  ...CONTEXT_SEEDS
 ]

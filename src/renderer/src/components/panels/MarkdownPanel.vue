@@ -135,7 +135,7 @@
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
 import type { Editor } from '@tiptap/core'
-import { computed, ref } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import SpecToolbar from '@renderer/components/SpecToolbar.vue'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
@@ -200,6 +200,32 @@ function registerSelectionListener(editor: Editor, tabId: string): undefined {
 
   return undefined
 }
+
+onMounted(() => {
+  contextCardsStore.registerSelectionProvider('markdown', () => {
+    const text = selectedText.value
+    if (!text) return null
+    const tab = specStore.activeTab
+    if (!tab) return null
+    return {
+      id: crypto.randomUUID(),
+      type: 'file',
+      title: `${tab.filename || tab.title || 'Untitled'} (selection)`,
+      summary: text.slice(0, 100),
+      content: text,
+      source: {
+        panelId: 'markdown',
+        metadata: { filePath: tab.filepath }
+      },
+      pinned: true,
+      createdAt: Date.now()
+    }
+  })
+})
+
+onUnmounted(() => {
+  contextCardsStore.unregisterSelectionProvider('markdown')
+})
 
 function pinSelectionToChat(tab: MarkdownDoc): void {
   const text = selectedText.value

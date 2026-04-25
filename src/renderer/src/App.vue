@@ -54,6 +54,7 @@ import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
+import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { basename } from 'path-browserify'
@@ -171,6 +172,7 @@ onMounted(async () => {
   registerBuiltinWidgets()
   useWidgetStore().loadExternalWidgets()
   usePanelCommands()
+  useContextCommands()
   previewSessionsStore.subscribeEvents()
 })
 

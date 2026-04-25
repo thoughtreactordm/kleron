@@ -2,6 +2,11 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
+import { dockviewApi } from './layout'
+
+export type SelectionProvider = () => ContextCard | null
+
+const selectionProviders = new Map<string, SelectionProvider>()
 
 const LABEL_MAP: Record<string, string> = {
   file: 'file',
@@ -25,6 +30,7 @@ function formatCard(card: ContextCard): string {
 
 export const useContextCardsStore = defineStore('contextCards', () => {
   const cards = ref<ContextCard[]>([])
+  const previewExpanded = ref(false)
 
   const pinnedCards = computed(() => cards.value.filter((c) => c.pinned))
 
@@ -53,6 +59,31 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     cards.value = []
   }
 
+  function togglePreview(): void {
+    previewExpanded.value = !previewExpanded.value
+  }
+
+  function registerSelectionProvider(panelId: string, provider: SelectionProvider): void {
+    selectionProviders.set(panelId, provider)
+  }
+
+  function unregisterSelectionProvider(panelId: string): void {
+    selectionProviders.delete(panelId)
+  }
+
+  function pinCurrentSelection(): boolean {
+    const api = dockviewApi.value
+    if (!api) return false
+    const active = api.activePanel
+    if (!active) return false
+    const provider = selectionProviders.get(active.id)
+    if (!provider) return false
+    const card = provider()
+    if (!card) return false
+    add(card)
+    return true
+  }
+
   function serialize(): string {
     const pinned = pinnedCards.value
     if (pinned.length === 0) return ''
@@ -61,5 +92,19 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks}`
   }
 
-  return { cards, pinnedCards, cardCount, add, remove, reorder, clearAll, serialize }
+  return {
+    cards,
+    pinnedCards,
+    cardCount,
+    previewExpanded,
+    add,
+    remove,
+    reorder,
+    clearAll,
+    togglePreview,
+    registerSelectionProvider,
+    unregisterSelectionProvider,
+    pinCurrentSelection,
+    serialize
+  }
 })

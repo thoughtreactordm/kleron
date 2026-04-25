@@ -26,6 +26,10 @@ export function unregisterTerminal(id: string): void {
   _terminalRegistry.delete(id)
 }
 
+export function getTerminalInstance(id: string): Terminal | null {
+  return _terminalRegistry.get(id)?.term ?? null
+}
+
 // ── xterm theme builder ────────────────────────────────────────────────────
 
 /**

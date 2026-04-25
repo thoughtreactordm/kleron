@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import type * as Monaco from 'monaco-editor'
 import type { CodeTab, DiffTab } from '../types/code'
+import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { languageFromExt } from '../utils/languageFromExt'
 
@@ -306,6 +307,39 @@ export const useCodeStore = defineStore('code', {
 
     unregisterDiffEditor(id: string): void {
       diffEditorRefs.delete(id)
+    },
+
+    getActiveSelectionCard(): ContextCard | null {
+      if (!this.activeTabId || this.activeTabKind !== 'editor') return null
+      const tab = this.tabs.find((t) => t.id === this.activeTabId)
+      if (!tab) return null
+      const editor = editorRefs.get(this.activeTabId)
+      if (!editor) return null
+      const selection = editor.getSelection()
+      const model = editor.getModel()
+      if (!selection || selection.isEmpty() || !model) return null
+      const text = model.getValueInRange(selection)
+      if (!text) return null
+      const fileName = tab.filepath.split(/[/\\]/).pop() ?? tab.filepath
+      return {
+        id: crypto.randomUUID(),
+        type: 'code-selection',
+        title: `${fileName}:${selection.startLineNumber}–${selection.endLineNumber}`,
+        summary: text.slice(0, 100),
+        content: text,
+        preview: text.slice(0, 300),
+        source: {
+          panelId: 'editor',
+          metadata: {
+            filePath: tab.filepath,
+            startLine: selection.startLineNumber,
+            endLine: selection.endLineNumber,
+            language: tab.language
+          }
+        },
+        pinned: true,
+        createdAt: Date.now()
+      }
     },
 
     clearAll(): void {
