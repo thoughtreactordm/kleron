@@ -107,12 +107,11 @@ export const useChatStore = defineStore('chat', () => {
 
     if (!msg.parts) msg.parts = []
 
-    // For text parts, merge consecutive text blocks
-    if (part.type === 'text') {
+    // Merge consecutive text or thinking blocks so streaming deltas coalesce
+    if (part.type === 'text' || part.type === 'thinking') {
       const last = msg.parts[msg.parts.length - 1]
-      if (last?.type === 'text') {
+      if (last?.type === part.type) {
         last.text += part.text
-        // Also update flat content for compatibility
         msg.content = buildFlatContent(msg.parts)
         notifyScroll()
         return
@@ -378,11 +377,12 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
 function preambleLooksLikePrompt(preamble: string): boolean {
   const trimmed = preamble.trim()
   if (!trimmed) return false
-  const lastLine =
-    trimmed
-      .split('\n')
-      .reverse()
-      .find((l) => l.trim()) ?? ''
+  // Real MCQ prompts are short and focused. Long preambles are model reasoning
+  // dumps where a self-directed question (ending with ? or :) triggers a false
+  // positive. 800 chars / 15 non-blank lines is generous for legitimate prompts.
+  const nonBlankLines = trimmed.split('\n').filter((l) => l.trim())
+  if (trimmed.length > 800 || nonBlankLines.length > 15) return false
+  const lastLine = nonBlankLines[nonBlankLines.length - 1] ?? ''
   return /[?:]\s*$/.test(lastLine.trim())
 }
 
@@ -574,6 +574,13 @@ function extractInlineMCQ(lines: string[]): MCQResult | null {
  */
 function injectMCQPart(msg: import('../types').ChatMessage): void {
   if (!msg.parts) return
+
+  // If the model produced substantial thinking, any numbered lists in the text
+  // output are almost certainly reasoning artifacts, not user-directed prompts.
+  const thinkingLen = msg.parts
+    .filter((p) => p.type === 'thinking')
+    .reduce((sum, p) => sum + ((p as { text?: string }).text?.length ?? 0), 0)
+  if (thinkingLen > 200) return
 
   const textParts = msg.parts.filter((p) => p.type === 'text') as Array<{
     type: 'text'

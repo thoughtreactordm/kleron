@@ -336,6 +336,11 @@ const api = {
       | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
       | { ok: false; error: { type: string; message: string } }
     >,
+  piListModels: () =>
+    ipcRenderer.invoke('pi:listModels') as Promise<
+      | { ok: true; result: Array<{ provider: string; model: string }> }
+      | { ok: false; error: string }
+    >,
 
   // Formatter config IPC
   formatterResolveConfig: () =>

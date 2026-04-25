@@ -9,6 +9,7 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
+import { registerPiHandlers } from './ipc/piHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
@@ -479,6 +480,7 @@ app.whenReady().then(() => {
   settingsService.watchFile()
   registerSettingsHandlers(() => mainWindow)
   registerOllamaHandlers()
+  registerPiHandlers()
   registerSlashCommandHandlers()
   registerBuilderPreviewHandlers(() => mainWindow)
   registerBuilderInspectorHandlers(() => mainWindow)

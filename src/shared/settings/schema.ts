@@ -229,6 +229,10 @@ export interface SettingsSchema {
   /** Optional GIPHY API key for transcript-only gag GIF search */
   'chat.giphyApiKey': string
 
+  // Pi Agent
+  /** User-managed list of Pi model entries in provider/model format */
+  'pi.models': Array<{ id: string; label: string; enabled: boolean }>
+
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string
@@ -388,6 +392,18 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Chat
   'chat.defaultModel': 'claude-sonnet',
   'chat.giphyApiKey': '',
+
+  // Pi Agent
+  'pi.models': [
+    { id: 'anthropic/claude-opus-4-7', label: 'Claude Opus 4.7', enabled: true },
+    { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6', enabled: true },
+    { id: 'anthropic/claude-haiku-4-5', label: 'Claude Haiku 4.5', enabled: true },
+    { id: 'openai/gpt-5.4-pro', label: 'GPT 5.4 Pro', enabled: true },
+    { id: 'openai/gpt-5.4', label: 'GPT 5.4', enabled: true },
+    { id: 'openai/o4-mini', label: 'o4-mini', enabled: true },
+    { id: 'google-gemini-cli/gemini-3-pro-preview', label: 'Gemini 3 Pro', enabled: true },
+    { id: 'google-gemini-cli/gemini-2.5-flash', label: 'Gemini 2.5 Flash', enabled: true }
+  ],
 
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
@@ -1138,6 +1154,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: '',
     description: 'Optional GIPHY API key used for transcript-only gag GIF search',
     group: 'chat'
+  },
+
+  // ── Pi Agent ─────────────────────────────────────────────────────────────
+  {
+    key: 'pi.models',
+    valueType: 'record',
+    default: [],
+    description:
+      'Pi agent model registry — models available as Pi agent entries in the chat model picker',
+    group: 'ai'
   },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────

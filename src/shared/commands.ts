@@ -50,8 +50,6 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:terminal': 'Terminal',
   'view:markdown': 'View',
   'view:settings': 'Settings',
-  'go:back': 'Navigation',
-  'go:forward': 'Navigation',
   'go:file': 'Navigation',
   'help:about': 'Settings',
   'help:openSource': 'Settings'
@@ -71,8 +69,6 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'view:timeline': 'i-lucide-activity',
   'view:terminal': 'i-heroicons-command-line',
   'view:settings': 'i-heroicons-cog-6-tooth',
-  'go:back': 'i-heroicons-arrow-left',
-  'go:forward': 'i-heroicons-arrow-right',
   'go:file': 'i-heroicons-magnifying-glass',
   'help:about': 'i-heroicons-information-circle'
 }

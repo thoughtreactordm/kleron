@@ -1,0 +1,3 @@
+interface:
+  display_name: "Doc Refine"
+  short_description: "Reconcile CLAUDE.md with shipped work"

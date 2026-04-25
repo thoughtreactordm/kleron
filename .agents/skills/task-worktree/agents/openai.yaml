@@ -1,0 +1,3 @@
+interface:
+  display_name: "Task Worktree"
+  short_description: "Set up isolated worktrees for task cards"

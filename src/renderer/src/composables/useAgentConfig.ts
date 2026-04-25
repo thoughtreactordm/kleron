@@ -2,6 +2,7 @@ import { computed } from 'vue'
 
 import type { AgentConfig } from '@renderer/types'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -59,6 +60,21 @@ const CLAUDE_BASE = {
   supportsRemoteControl: true,
   supportsResume: true,
   supportsEffort: true
+}
+
+/** Pi headless flags — JSON stream mode with non-interactive print */
+const PI_HEADLESS = '--mode json -p'
+
+const PI_BASE = {
+  icon: 'i-lucide-pi',
+  brand: 'pi' as const,
+  cliCommand: 'pi',
+  promptMode: 'inline-prompt' as const,
+  shell: AGENT_SHELL,
+  headlessFlags: PI_HEADLESS,
+  supportsRemoteControl: false,
+  supportsResume: false,
+  supportsEffort: false
 }
 
 const PHASE1_AGENTS: AgentConfig[] = [
@@ -160,13 +176,36 @@ const PHASE1_AGENTS: AgentConfig[] = [
   }
 ]
 
+interface PiModelEntry {
+  id: string
+  label: string
+  enabled: boolean
+}
+
+function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
+  return models
+    .filter((m) => m.enabled)
+    .map((m) => ({
+      ...PI_BASE,
+      id: `pi-${m.id.replace(/\//g, '-')}`,
+      label: m.label,
+      model: m.id
+    }))
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
-  const agents = computed(() => PHASE1_AGENTS)
+  const settingsStore = useSettingsStore()
+
+  const agents = computed(() => {
+    const piModels = (settingsStore.get('pi.models') as PiModelEntry[]) ?? []
+    return [...PHASE1_AGENTS, ...buildPiAgents(piModels)]
+  })
+
   const defaultAgent = computed(() => PHASE1_AGENTS[0])
 
   function getAgentById(id: string): AgentConfig | undefined {
-    return PHASE1_AGENTS.find((a) => a.id === id)
+    return agents.value.find((a) => a.id === id)
   }
 
   return { agents, defaultAgent, getAgentById }

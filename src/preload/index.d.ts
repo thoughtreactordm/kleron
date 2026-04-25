@@ -190,6 +190,10 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      piListModels: () => Promise<
+        | { ok: true; result: Array<{ provider: string; model: string }> }
+        | { ok: false; error: string }
+      >
       // Formatter config IPC
       formatterResolveConfig: () => Promise<{
         prettier: Record<string, unknown> | null
