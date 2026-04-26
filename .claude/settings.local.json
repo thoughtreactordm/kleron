@@ -105,7 +105,10 @@
       "Bash(gh search *)",
       "mcp__nuxt-ui-remote__search-components",
       "Bash(start *)",
-      "WebFetch(domain:shiki.style)"
+      "WebFetch(domain:shiki.style)",
+      "Bash(npx skills *)",
+      "Bash(ls /c/Python*/python.exe)",
+      "Read(//c/Users/Michael/AppData/Local/Programs/**)"
     ]
   },
   "enableAllProjectMcpServers": true,
