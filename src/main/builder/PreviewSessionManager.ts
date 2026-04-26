@@ -873,11 +873,11 @@ export class PreviewSessionManager extends EventEmitter {
 
     // --- Keyboard shortcut forwarding ---
     // The WebContentsView is a separate web contents that captures all keyboard
-    // events when focused. Builder-relevant shortcuts (Ctrl+I for picker, Escape)
-    // must be forwarded to the main renderer so `defineShortcuts` in Build.vue
-    // can fire. We intercept the key on the preview side, focus the parent
-    // renderer, and re-inject the keystroke via `sendInputEvent` so it arrives
-    // as a real KeyboardEvent that `defineShortcuts` can match.
+    // events when focused. Shortcuts (Ctrl+I for picker, Escape) must be
+    // forwarded to the main renderer so capture-phase listeners can fire. We
+    // intercept the key on the preview side, focus the parent renderer, and
+    // re-inject the keystroke via `sendInputEvent` so it arrives as a real
+    // KeyboardEvent that the renderer can match.
     view.webContents.on('before-input-event', (event, input) => {
       if (input.type !== 'keyDown') return
       const pw = this.parentWindow
