@@ -5,9 +5,8 @@
   >
     <template #content>
       <div
+        ref="paletteWrapper"
         class="relative"
-        :class="{ 'has-badge': badgePadPx > 0 }"
-        :style="badgePadStyle"
         @keydown="onKeydown"
       >
         <div
@@ -94,7 +93,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick, useTemplateRef } from 'vue'
+import { ref, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
@@ -213,6 +212,7 @@ const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 // ── Dynamic badge-width → input padding ───────────────────────────────────
 
 const badgeContainerRef = useTemplateRef<HTMLDivElement>('badgeContainer')
+const paletteWrapperRef = useTemplateRef<HTMLDivElement>('paletteWrapper')
 const badgePadPx = ref(0)
 
 function measureBadgePad(): void {
@@ -239,8 +239,19 @@ watch(badgeContainerRef, (el, _old, onCleanup) => {
   })
 })
 
-const badgePadStyle = computed(() =>
-  badgePadPx.value > 0 ? { '--badge-pad': `${badgePadPx.value}px` } : {}
+watchEffect(
+  () => {
+    const wrapper = paletteWrapperRef.value
+    if (!wrapper) return
+    const input = wrapper.querySelector('input')
+    if (!input) return
+    if (badgePadPx.value > 0) {
+      input.style.paddingLeft = `${badgePadPx.value}px`
+    } else {
+      input.style.removeProperty('padding-left')
+    }
+  },
+  { flush: 'post' }
 )
 
 // ── Mode resolution ────────────────────────────────────────────────────────
@@ -732,9 +743,3 @@ function onSelect(): void {
   // Items handle their own onSelect; this is a fallback
 }
 </script>
-
-<style scoped>
-.has-badge :deep(input) {
-  padding-left: var(--badge-pad) !important;
-}
-</style>
