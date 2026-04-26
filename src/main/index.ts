@@ -494,6 +494,8 @@ app.whenReady().then(() => {
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()
 
+  ipcMain.handle('project:getStartupProject', () => currentProjectPath)
+
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
     if (pathOrNull) {
       let resolved: string
@@ -1251,13 +1253,9 @@ app.whenReady().then(() => {
     tray.on('double-click', () => mainWindow?.show())
   }
 
-  // If we auto-reopened, notify renderer once it has loaded
-  if (currentProjectPath) {
-    const pathToReopen = currentProjectPath
-    mainWindow?.webContents.once('did-finish-load', () => {
-      mainWindow?.webContents.send('project:reopen', pathToReopen)
-    })
-  }
+  // Startup project is now pulled by the renderer via project:getStartupProject
+  // instead of pushed via did-finish-load, eliminating the race condition where
+  // the renderer's IPC listener wasn't registered before the event fired.
 
   app.on('activate', function () {
     // On macOS it's common to re-create a window in the app when the

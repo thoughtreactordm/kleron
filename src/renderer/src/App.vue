@@ -1,39 +1,41 @@
 <template>
   <UApp :toaster="toasterConfig">
     <UTheme :ui="appearanceTheme">
-      <TopMenu />
+      <template v-if="appReady">
+        <TopMenu />
 
-      <!-- Panel-based layout when a project is open -->
-      <div
-        v-if="store.currentProject && route.path !== '/settings'"
-        class="fixed inset-x-0 overflow-hidden"
-        :style="contentStyle"
-      >
-        <PanelHost />
-      </div>
+        <!-- Panel-based layout when a project is open -->
+        <div
+          v-if="store.currentProject && route.path !== '/settings'"
+          class="fixed inset-x-0 overflow-hidden"
+          :style="contentStyle"
+        >
+          <PanelHost />
+        </div>
 
-      <!-- Route-based views (welcome, settings) -->
-      <div
-        v-else
-        class="fixed inset-x-0 overflow-hidden"
-        :style="contentStyle"
-      >
-        <RouterView />
-      </div>
+        <!-- Route-based views (welcome, settings) -->
+        <div
+          v-else
+          class="fixed inset-x-0 overflow-hidden"
+          :style="contentStyle"
+        >
+          <RouterView />
+        </div>
 
-      <BottomBar v-if="store.currentProject" />
+        <BottomBar v-if="store.currentProject" />
 
-      <CommandPalette
-        v-model="isCommandPaletteOpen"
-        :mode="commandPaletteMode"
-      />
+        <CommandPalette
+          v-model="isCommandPaletteOpen"
+          :mode="commandPaletteMode"
+        />
 
-      <RemoteControlModal
-        v-model:open="rcModalOpen"
-        :url="rcModalUrl"
-      />
+        <RemoteControlModal
+          v-model:open="rcModalOpen"
+          :url="rcModalUrl"
+        />
 
-      <BrutalOverlay />
+        <BrutalOverlay />
+      </template>
     </UTheme>
   </UApp>
 </template>
@@ -58,7 +60,6 @@ import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
-import { basename } from 'path-browserify'
 import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
@@ -69,6 +70,7 @@ import { UI_DRESSINGS } from './theme/appearanceDressings'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 
+const appReady = ref(false)
 const store = useAppStore()
 const chatStore = useChatStore()
 const gitStore = useGitStore()
@@ -144,10 +146,9 @@ onMounted(async () => {
   document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.addEventListener('beforeunload', handleBeforeUnload)
 
-  // Register IPC listeners before any async work so events arriving
-  // during hydration (e.g. project:reopen from did-finish-load) are not lost.
   unsubscribeProjectReopen = window.api.onProjectReopen((path: string) => {
-    const name = basename(path)
+    if (store.currentProject?.path === path) return
+    const name = getProjectFolderName(path)
     store.openProject({ path, name }).then(() => router.push('/welcome'))
   })
   unsubscribeGitChanged = window.api.onGitChanged(() => gitStore.refresh())
@@ -164,6 +165,16 @@ onMounted(async () => {
     rcModalOpen.value = true
   })
 
+  try {
+    const startupPath = await window.api.getStartupProject()
+    if (startupPath) {
+      const name = getProjectFolderName(startupPath)
+      await store.openProject({ path: startupPath, name })
+    }
+  } catch {
+    // Startup project failed to load — fall through to welcome view
+  }
+
   initStdoutParser()
   await settingsStore.hydrate()
   await wellbeingStore.hydrate()
@@ -177,6 +188,8 @@ onMounted(async () => {
   useContextCommands()
   usePreviewCommands()
   previewSessionsStore.subscribeEvents()
+
+  appReady.value = true
 })
 
 onUnmounted(() => {
