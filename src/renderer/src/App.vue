@@ -194,7 +194,7 @@ onUnmounted(() => {
 const { resolve } = useShortcuts()
 
 const isCommandPaletteOpen = ref(false)
-const commandPaletteMode = ref<'file' | 'command'>('file')
+const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
 
 // ── Capture-phase shortcut listener ───────────────────────────────────────
 // Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
@@ -229,6 +229,24 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     commandPaletteMode.value = 'file'
+    isCommandPaletteOpen.value = true
+    return
+  }
+
+  const cmdTerminalKey = resolve('commandPalette.terminalRun')
+  if (cmdTerminalKey && matchesNuxtShortcut(e, cmdTerminalKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    commandPaletteMode.value = 'terminal'
+    isCommandPaletteOpen.value = true
+    return
+  }
+
+  const cmdChatKey = resolve('commandPalette.chatRun')
+  if (cmdChatKey && matchesNuxtShortcut(e, cmdChatKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    commandPaletteMode.value = 'chat'
     isCommandPaletteOpen.value = true
     return
   }

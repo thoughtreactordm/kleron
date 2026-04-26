@@ -15,16 +15,28 @@ import { PANEL_METADATA } from './panels'
 // ---------------------------------------------------------------------------
 
 export type CommandCategory =
-  | 'Navigation'
-  | 'File'
-  | 'View'
-  | 'Git'
-  | 'Terminal'
-  | 'Settings'
-  | 'Panels'
+  | 'General'
   | 'Layout'
+  | 'Panels'
   | 'Context'
   | 'Preview'
+  | 'Editor'
+  | 'Terminal'
+  | 'Agent'
+  | 'Chat'
+
+/** Display order for command palette category groups. */
+export const CATEGORY_ORDER: CommandCategory[] = [
+  'General',
+  'Layout',
+  'Panels',
+  'Context',
+  'Preview',
+  'Editor',
+  'Terminal',
+  'Agent',
+  'Chat'
+]
 
 export interface Command {
   id: string
@@ -45,17 +57,17 @@ export type CommandSeed = Omit<Command, 'action' | 'shortcut'>
 // ---------------------------------------------------------------------------
 
 const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
-  'file:new': 'File',
-  'file:open': 'File',
-  'file:openRecent': 'File',
-  'file:save': 'File',
-  'file:saveAs': 'File',
-  'file:close': 'File',
-  'edit:undo': 'File',
-  'edit:redo': 'File',
-  'edit:cut': 'File',
-  'edit:copy': 'File',
-  'edit:paste': 'File',
+  'file:new': 'General',
+  'file:open': 'General',
+  'file:openRecent': 'General',
+  'file:save': 'General',
+  'file:saveAs': 'General',
+  'file:close': 'General',
+  'edit:undo': 'Editor',
+  'edit:redo': 'Editor',
+  'edit:cut': 'Editor',
+  'edit:copy': 'Editor',
+  'edit:paste': 'Editor',
   'view:explorer': 'Panels',
   'view:timeline': 'Panels',
   'view:terminal': 'Panels',
@@ -66,10 +78,10 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:preview': 'Panels',
   'view:insights': 'Panels',
   'view:wellbeing': 'Panels',
-  'view:settings': 'Settings',
-  'go:file': 'Navigation',
-  'help:about': 'Settings',
-  'help:openSource': 'Settings'
+  'view:settings': 'General',
+  'go:file': 'General',
+  'help:about': 'General',
+  'help:openSource': 'General'
 }
 
 const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {

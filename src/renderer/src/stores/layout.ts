@@ -301,6 +301,25 @@ export const useLayoutStore = defineStore('layout', {
       }
     },
 
+    ensurePanel(panelId: string): void {
+      const api = dockviewApi.value
+      if (!api) return
+      const existing = api.getPanel(panelId)
+      if (existing) {
+        existing.api.setActive()
+      } else {
+        const meta = PANEL_METADATA[panelId]
+        if (meta) {
+          api.addPanel({
+            id: panelId,
+            component: panelId + 'Panel',
+            title: meta.title,
+            tabComponent: 'panelTab'
+          })
+        }
+      }
+    },
+
     isPanelOpen(panelId: string): boolean {
       return !!dockviewApi.value?.getPanel(panelId)
     },
