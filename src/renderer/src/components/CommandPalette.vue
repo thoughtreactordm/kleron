@@ -5,7 +5,8 @@
   >
     <template #content>
       <div
-        class="palette-root relative"
+        class="relative"
+        :class="{ 'has-badge': badgePadPx > 0 }"
         :style="badgePadStyle"
         @keydown="onKeydown"
       >
@@ -733,7 +734,7 @@ function onSelect(): void {
 </script>
 
 <style scoped>
-.palette-root :deep(input) {
+.has-badge :deep(input) {
   padding-left: var(--badge-pad) !important;
 }
 </style>
