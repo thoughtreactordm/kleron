@@ -9,34 +9,28 @@
         @keydown="onKeydown"
       >
         <div
-          v-if="isCommandMode"
-          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center"
+          v-if="isCommandMode || isTerminalMode || isChatMode"
+          ref="badgeContainer"
+          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
         >
           <UBadge
+            v-if="isCommandMode"
             color="primary"
             variant="subtle"
             size="md"
           >
             &gt;
           </UBadge>
-        </div>
-        <div
-          v-if="isTerminalMode"
-          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center"
-        >
           <UBadge
+            v-if="isTerminalMode"
             color="warning"
             variant="subtle"
             size="md"
           >
             !
           </UBadge>
-        </div>
-        <div
-          v-if="isChatMode"
-          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
-        >
           <UBadge
+            v-if="isChatMode"
             color="info"
             variant="subtle"
             size="md"
@@ -44,7 +38,7 @@
             @
           </UBadge>
           <UBadge
-            v-if="chatSelectedAgent"
+            v-if="isChatMode && chatSelectedAgent"
             :color="BRAND_BADGE_COLORS[chatSelectedAgent.brand ?? ''] ?? 'neutral'"
             variant="subtle"
             size="md"
@@ -98,7 +92,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, nextTick } from 'vue'
+import { ref, computed, watch, nextTick, useTemplateRef, onBeforeUnmount } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
@@ -214,6 +208,37 @@ const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
 const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 
+// ── Dynamic badge-width → input padding ───────────────────────────────────
+
+const badgeContainerRef = useTemplateRef<HTMLDivElement>('badgeContainer')
+const badgePadding = ref(0)
+
+let badgeRo: ResizeObserver | null = null
+
+watch(badgeContainerRef, (el, _old, onCleanup) => {
+  if (badgeRo) {
+    badgeRo.disconnect()
+    badgeRo = null
+  }
+  if (!el) {
+    badgePadding.value = 0
+    return
+  }
+  badgePadding.value = el.offsetWidth
+  badgeRo = new ResizeObserver(() => {
+    badgePadding.value = el.offsetWidth
+  })
+  badgeRo.observe(el)
+  onCleanup(() => {
+    badgeRo?.disconnect()
+    badgeRo = null
+  })
+})
+
+onBeforeUnmount(() => {
+  badgeRo?.disconnect()
+})
+
 // ── Mode resolution ────────────────────────────────────────────────────────
 
 const currentMode = computed<PaletteMode>(() => {
@@ -242,10 +267,10 @@ const emptyLabel = computed(() => {
 
 const paletteUi = computed(() => {
   const viewport = 'max-h-[min(400px,50vh)]'
-  if (isChatMode.value) {
-    return { input: chatSelectedAgent.value ? '[&>input]:pl-48' : '[&>input]:pl-14', viewport }
-  }
-  return { input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : '', viewport }
+  const pad = badgePadding.value
+  if (!pad) return { input: '', viewport }
+  const px = pad + 8
+  return { input: `[&>input]:pl-[${px}px]`, viewport }
 })
 
 // ── Mode switching ─────────────────────────────────────────────────────────
