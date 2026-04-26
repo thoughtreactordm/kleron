@@ -26,6 +26,32 @@
         >
           !
         </UBadge>
+        <div
+          v-if="isChatMode"
+          class="absolute left-9 top-3 z-10 pointer-events-none flex items-center gap-1"
+        >
+          <UBadge
+            color="info"
+            variant="subtle"
+            size="md"
+          >
+            @
+          </UBadge>
+          <UBadge
+            v-if="chatSelectedAgent"
+            :color="BRAND_BADGE_COLORS[chatSelectedAgent.brand ?? ''] ?? 'neutral'"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                :name="chatSelectedAgent.icon ?? 'i-lucide-bot'"
+                class="size-3"
+              />
+            </template>
+            {{ chatSelectedAgent.label }}
+          </UBadge>
+        </div>
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
@@ -37,7 +63,13 @@
           <template #empty>
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
               <UIcon
-                :name="isTerminalMode ? 'i-lucide-terminal' : 'i-lucide-search'"
+                :name="
+                  isChatMode
+                    ? 'i-lucide-message-square'
+                    : isTerminalMode
+                      ? 'i-lucide-terminal'
+                      : 'i-lucide-search'
+                "
                 class="size-6"
               />
               <span class="text-sm">{{ emptyLabel }}</span>
@@ -45,6 +77,11 @@
                 v-if="isTerminalMode && searchTerm.trim()"
                 class="text-xs text-dimmed"
                 >Press Enter to run</span
+              >
+              <span
+                v-if="isChatMode && chatPhase === 'prompt' && searchTerm.trim()"
+                class="text-xs text-dimmed"
+                >Press Enter to send</span
               >
             </div>
           </template>
@@ -55,15 +92,19 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, nextTick } from 'vue'
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
+import { useAgentConfig } from '../composables/useAgentConfig'
+import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
 import { useCodeStore } from '../stores/code'
+import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
 import { join } from 'path-browserify'
 import { CATEGORY_ORDER, type CommandCategory } from '@shared/commands'
+import type { AgentConfig } from '@renderer/types'
 
 // ---------------------------------------------------------------------------
 // Fuzzy match — returns a score > 0 on match, 0 on miss.
@@ -96,7 +137,25 @@ function fuzzyScore(query: string, text: string): number {
 
 const MAX_RECENTS = 10
 
-type PaletteMode = 'file' | 'command' | 'terminal'
+type PaletteMode = 'file' | 'command' | 'terminal' | 'chat'
+
+const BRAND_LABELS: Record<string, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  google: 'Google',
+  ollama: 'Ollama',
+  openai: 'OpenAI',
+  pi: 'Pi'
+}
+
+const BRAND_BADGE_COLORS: Record<string, string> = {
+  claude: 'primary',
+  openai: 'success',
+  google: 'info',
+  cursor: 'secondary',
+  pi: 'warning',
+  ollama: 'neutral'
+}
 
 function recentsKey(projectPath: string, mode: PaletteMode): string {
   return `aub-recents-${mode}:${projectPath}`
@@ -131,14 +190,20 @@ const emit = defineEmits<{
 
 const { commands } = useCommandRegistry()
 const { openFile } = useFileOpen()
+const { agents } = useAgentConfig()
+const { kickoff } = useKickoff()
 const store = useAppStore()
 const codeStore = useCodeStore()
+const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
 const isTerminalMode = ref(false)
+const isChatMode = ref(false)
+const chatPhase = ref<'agent' | 'prompt'>('agent')
+const chatSelectedAgent = ref<AgentConfig | null>(null)
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
 const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
@@ -146,6 +211,7 @@ const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 // ── Mode resolution ────────────────────────────────────────────────────────
 
 const currentMode = computed<PaletteMode>(() => {
+  if (isChatMode.value) return 'chat'
   if (isTerminalMode.value) return 'terminal'
   return isCommandMode.value ? 'command' : 'file'
 })
@@ -153,36 +219,59 @@ const currentMode = computed<PaletteMode>(() => {
 const effectiveQuery = computed(() => searchTerm.value)
 
 const placeholder = computed(() => {
+  if (currentMode.value === 'chat') {
+    return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
+  }
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
 })
 
 const emptyLabel = computed(() => {
+  if (currentMode.value === 'chat') {
+    return chatPhase.value === 'agent' ? 'Type to filter models' : 'Type a prompt for the agent'
+  }
   if (currentMode.value === 'terminal') return 'Type a command to run'
   return currentMode.value === 'command' ? 'No commands match' : 'No files found'
 })
 
-const paletteUi = computed(() => ({
-  input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : ''
-}))
+const paletteUi = computed(() => {
+  if (isChatMode.value) {
+    return { input: chatSelectedAgent.value ? '[&>input]:pl-48' : '[&>input]:pl-14' }
+  }
+  return { input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : '' }
+})
 
 // ── Mode switching ─────────────────────────────────────────────────────────
 
 watch(searchTerm, (val) => {
-  if (!isCommandMode.value && !isTerminalMode.value && val.startsWith('>')) {
+  if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
   }
-  if (!isTerminalMode.value && val.startsWith('!')) {
+  if (!isTerminalMode.value && !isChatMode.value && val.startsWith('!')) {
     isTerminalMode.value = true
     isCommandMode.value = false
     searchTerm.value = val.replace(/^!\s*/, '')
+  }
+  if (!isChatMode.value && val.startsWith('@')) {
+    isChatMode.value = true
+    isCommandMode.value = false
+    isTerminalMode.value = false
+    chatPhase.value = 'agent'
+    chatSelectedAgent.value = null
+    searchTerm.value = val.replace(/^@\s*/, '')
   }
 })
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Backspace' && searchTerm.value === '') {
-    if (isTerminalMode.value) {
+    if (isChatMode.value) {
+      if (chatPhase.value === 'prompt') {
+        unchipAgent()
+      } else {
+        isChatMode.value = false
+      }
+    } else if (isTerminalMode.value) {
       isTerminalMode.value = false
     } else if (isCommandMode.value) {
       isCommandMode.value = false
@@ -193,6 +282,22 @@ function onKeydown(e: KeyboardEvent): void {
     e.stopPropagation()
     runTerminalCommand(searchTerm.value.trim())
   }
+  if (
+    e.key === 'Enter' &&
+    isChatMode.value &&
+    chatPhase.value === 'prompt' &&
+    searchTerm.value.trim()
+  ) {
+    e.preventDefault()
+    e.stopPropagation()
+    runChatCommand(searchTerm.value.trim())
+  }
+  if (e.key === 'Tab' && isChatMode.value && chatPhase.value === 'agent') {
+    e.preventDefault()
+    e.stopPropagation()
+    const top = filteredAgents.value[0]
+    if (top) chipAgent(top)
+  }
 }
 
 // ── Watch mode prop changes ────────────────────────────────────────────────
@@ -202,6 +307,11 @@ watch(
   (newMode) => {
     isCommandMode.value = newMode === 'command'
     isTerminalMode.value = newMode === 'terminal'
+    isChatMode.value = newMode === 'chat'
+    if (newMode === 'chat') {
+      chatPhase.value = 'agent'
+      chatSelectedAgent.value = null
+    }
     searchTerm.value = ''
   },
   { immediate: false }
@@ -218,6 +328,11 @@ watch(
     }
     isCommandMode.value = props.mode === 'command'
     isTerminalMode.value = props.mode === 'terminal'
+    isChatMode.value = props.mode === 'chat'
+    if (props.mode === 'chat') {
+      chatPhase.value = 'agent'
+      chatSelectedAgent.value = null
+    }
     searchTerm.value = ''
 
     // Snapshot Monaco actions before focus shifts to the palette input
@@ -268,6 +383,70 @@ function runTerminalCommand(command: string): void {
   emit('update:modelValue', false)
 }
 
+// ── Chat mode — agent selection + prompt execution ────────────────────────
+
+const filteredAgents = computed(() => {
+  if (!isChatMode.value || chatPhase.value !== 'agent') return []
+  const query = effectiveQuery.value.toLowerCase().trim()
+  if (!query) return agents.value
+
+  return agents.value
+    .map((agent) => ({
+      agent,
+      score: Math.max(
+        fuzzyScore(query, agent.label),
+        fuzzyScore(query, agent.brand ?? ''),
+        fuzzyScore(query, agent.id)
+      )
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ agent }) => agent)
+})
+
+watch(filteredAgents, (list) => {
+  if (
+    isChatMode.value &&
+    chatPhase.value === 'agent' &&
+    effectiveQuery.value.trim() &&
+    list.length === 1
+  ) {
+    nextTick(() => chipAgent(list[0]))
+  }
+})
+
+function chipAgent(agent: AgentConfig): void {
+  chatSelectedAgent.value = agent
+  chatPhase.value = 'prompt'
+  searchTerm.value = ''
+}
+
+function unchipAgent(): void {
+  chatSelectedAgent.value = null
+  chatPhase.value = 'agent'
+  searchTerm.value = ''
+}
+
+async function runChatCommand(prompt: string): Promise<void> {
+  const agent = chatSelectedAgent.value
+  if (!agent) return
+
+  const projectPath = store.currentProject?.path ?? ''
+  pushRecent(projectPath || undefined, 'chat', prompt)
+
+  emit('update:modelValue', false)
+
+  await kickoff({
+    agent,
+    source: 'chat',
+    prompt,
+    effort: chatStore.selectedEffort,
+    fafo: chatStore.fafoMode
+  })
+
+  layoutStore.ensurePanel('terminal')
+}
+
 // ── Groups ─────────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -291,6 +470,56 @@ const groups = computed((): any[] => {
             onSelect: () => runTerminalCommand(cmd)
           }))
         })
+      }
+    }
+
+    return result
+  }
+
+  if (currentMode.value === 'chat') {
+    const projectPath = store.currentProject?.path
+    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
+
+    if (chatPhase.value === 'agent') {
+      const byBrand = new Map<string, AgentConfig[]>()
+      for (const agent of filteredAgents.value) {
+        const brand = agent.brand ?? 'other'
+        const list = byBrand.get(brand) ?? []
+        list.push(agent)
+        byBrand.set(brand, list)
+      }
+
+      for (const [brand, brandAgents] of byBrand) {
+        result.push({
+          id: `brand-${brand}`,
+          label: BRAND_LABELS[brand] ?? brand,
+          ignoreFilter: true,
+          items: brandAgents.map((agent) => ({
+            id: agent.id,
+            label: agent.label,
+            icon: agent.icon ?? 'i-lucide-bot',
+            suffix: BRAND_LABELS[agent.brand ?? ''] ?? agent.brand,
+            onSelect: () => chipAgent(agent)
+          }))
+        })
+      }
+    } else {
+      const query = effectiveQuery.value.trim()
+      if (!query) {
+        const recentPrompts = getRecents(projectPath, 'chat')
+        if (recentPrompts.length) {
+          result.push({
+            id: 'recent-chat',
+            label: 'Recent',
+            ignoreFilter: true,
+            items: recentPrompts.map((prompt) => ({
+              id: `recent-chat-${prompt}`,
+              label: prompt,
+              icon: 'i-lucide-message-square',
+              onSelect: () => runChatCommand(prompt)
+            }))
+          })
+        }
       }
     }
 
