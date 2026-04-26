@@ -241,10 +241,11 @@ const emptyLabel = computed(() => {
 })
 
 const paletteUi = computed(() => {
+  const viewport = 'max-h-[min(400px,50vh)]'
   if (isChatMode.value) {
-    return { input: chatSelectedAgent.value ? '[&>input]:pl-48' : '[&>input]:pl-14' }
+    return { input: chatSelectedAgent.value ? '[&>input]:pl-48' : '[&>input]:pl-14', viewport }
   }
-  return { input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : '' }
+  return { input: isCommandMode.value || isTerminalMode.value ? '[&>input]:pl-16' : '', viewport }
 })
 
 // ── Mode switching ─────────────────────────────────────────────────────────
