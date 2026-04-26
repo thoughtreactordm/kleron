@@ -5,7 +5,8 @@
   >
     <template #content>
       <div
-        class="relative"
+        class="palette-root relative"
+        :style="badgePadStyle"
         @keydown="onKeydown"
       >
         <div
@@ -265,12 +266,13 @@ const emptyLabel = computed(() => {
   return currentMode.value === 'command' ? 'No commands match' : 'No files found'
 })
 
+const badgePadStyle = computed(() => {
+  if (!badgePadding.value) return {}
+  return { '--palette-input-pad': `${badgePadding.value + 8}px` } as Record<string, string>
+})
+
 const paletteUi = computed(() => {
-  const viewport = 'max-h-[min(400px,50vh)]'
-  const pad = badgePadding.value
-  if (!pad) return { input: '', viewport }
-  const px = pad + 8
-  return { input: `[&>input]:pl-[${px}px]`, viewport }
+  return { viewport: 'max-h-[min(400px,50vh)]' }
 })
 
 // ── Mode switching ─────────────────────────────────────────────────────────
@@ -730,3 +732,9 @@ function onSelect(): void {
   // Items handle their own onSelect; this is a fallback
 }
 </script>
+
+<style scoped>
+.palette-root :deep(input) {
+  padding-left: var(--palette-input-pad, 2.25rem) !important;
+}
+</style>
