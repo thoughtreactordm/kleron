@@ -5,8 +5,8 @@
   >
     <template #content>
       <div
-        class="palette-root relative"
-        :style="badgePadStyle"
+        ref="paletteRoot"
+        class="relative"
         @keydown="onKeydown"
       >
         <div
@@ -211,8 +211,21 @@ const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 
 // ── Dynamic badge-width → input padding ───────────────────────────────────
 
+const paletteRootRef = useTemplateRef<HTMLDivElement>('paletteRoot')
 const badgeContainerRef = useTemplateRef<HTMLDivElement>('badgeContainer')
-const badgePadding = ref(0)
+
+function syncInputPadding(): void {
+  const root = paletteRootRef.value
+  if (!root) return
+  const input = root.querySelector('input')
+  if (!input) return
+  const badge = badgeContainerRef.value
+  if (badge) {
+    input.style.paddingLeft = `${badge.offsetWidth + 8}px`
+  } else {
+    input.style.paddingLeft = ''
+  }
+}
 
 let badgeRo: ResizeObserver | null = null
 
@@ -222,19 +235,24 @@ watch(badgeContainerRef, (el, _old, onCleanup) => {
     badgeRo = null
   }
   if (!el) {
-    badgePadding.value = 0
+    syncInputPadding()
     return
   }
-  badgePadding.value = el.offsetWidth
-  badgeRo = new ResizeObserver(() => {
-    badgePadding.value = el.offsetWidth
-  })
+  syncInputPadding()
+  badgeRo = new ResizeObserver(() => syncInputPadding())
   badgeRo.observe(el)
   onCleanup(() => {
     badgeRo?.disconnect()
     badgeRo = null
   })
 })
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) nextTick(syncInputPadding)
+  }
+)
 
 onBeforeUnmount(() => {
   badgeRo?.disconnect()
@@ -264,11 +282,6 @@ const emptyLabel = computed(() => {
   }
   if (currentMode.value === 'terminal') return 'Type a command to run'
   return currentMode.value === 'command' ? 'No commands match' : 'No files found'
-})
-
-const badgePadStyle = computed(() => {
-  if (!badgePadding.value) return {}
-  return { '--palette-input-pad': `${badgePadding.value + 8}px` } as Record<string, string>
 })
 
 const paletteUi = computed(() => {
@@ -453,12 +466,14 @@ function chipAgent(agent: AgentConfig): void {
   chatSelectedAgent.value = agent
   chatPhase.value = 'prompt'
   searchTerm.value = ''
+  nextTick(syncInputPadding)
 }
 
 function unchipAgent(): void {
   chatSelectedAgent.value = null
   chatPhase.value = 'agent'
   searchTerm.value = ''
+  nextTick(syncInputPadding)
 }
 
 async function runChatCommand(prompt: string): Promise<void> {
@@ -732,9 +747,3 @@ function onSelect(): void {
   // Items handle their own onSelect; this is a fallback
 }
 </script>
-
-<style scoped>
-.palette-root :deep(input) {
-  padding-left: var(--palette-input-pad, 2.25rem) !important;
-}
-</style>
