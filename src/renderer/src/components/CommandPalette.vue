@@ -8,27 +8,33 @@
         class="relative"
         @keydown="onKeydown"
       >
-        <UBadge
+        <div
           v-if="isCommandMode"
-          color="primary"
-          variant="subtle"
-          size="md"
-          class="absolute left-9 top-3 z-10 pointer-events-none"
+          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center"
         >
-          &gt;
-        </UBadge>
-        <UBadge
+          <UBadge
+            color="primary"
+            variant="subtle"
+            size="md"
+          >
+            &gt;
+          </UBadge>
+        </div>
+        <div
           v-if="isTerminalMode"
-          color="warning"
-          variant="subtle"
-          size="md"
-          class="absolute left-9 top-3 z-10 pointer-events-none"
+          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center"
         >
-          !
-        </UBadge>
+          <UBadge
+            color="warning"
+            variant="subtle"
+            size="md"
+          >
+            !
+          </UBadge>
+        </div>
         <div
           v-if="isChatMode"
-          class="absolute left-9 top-3 z-10 pointer-events-none flex items-center gap-1"
+          class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
         >
           <UBadge
             color="info"
