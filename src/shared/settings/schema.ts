@@ -193,8 +193,7 @@ export interface SettingsSchema {
   /** Show command icons in the palette list */
   'commandPalette.showIcons': boolean
 
-  // Keyboard shortcuts (placeholder — WS-D will flesh out action IDs)
-  /** User shortcut overrides keyed by action ID */
+  /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
   // Builder

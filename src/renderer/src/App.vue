@@ -264,7 +264,8 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
-  if (e.key === 'F1') {
+  const f1Key = resolve('commandPalette.f1')
+  if (f1Key && matchesNuxtShortcut(e, f1Key)) {
     e.preventDefault()
     e.stopPropagation()
     commandPaletteMode.value = 'command'

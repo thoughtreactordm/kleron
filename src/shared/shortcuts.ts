@@ -15,6 +15,7 @@ export type ShortcutAction =
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
   | 'commandPalette.chatRun'
+  | 'commandPalette.f1'
   | 'contextCards.clearAll'
 
 /**
@@ -34,6 +35,6 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',
   'commandPalette.chatRun': 'ctrl_i',
-  // Dismiss all pinned context cards from the strip.
+  'commandPalette.f1': 'f1',
   'contextCards.clearAll': 'ctrl_shift_backspace'
 }
