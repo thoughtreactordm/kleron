@@ -283,8 +283,8 @@ defineShortcuts(
     const terminalToggle = resolve('terminal.toggle')
     if (terminalToggle)
       map[terminalToggle] = () => {
-        const opening = !store.isTerminalPanelOpen
-        store.toggleTerminalPanel()
+        const opening = !layoutStore.isPanelOpen('terminal')
+        layoutStore.togglePanel('terminal')
         if (opening) {
           if (terminalStore.allTabs.length === 0) {
             terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
@@ -297,15 +297,14 @@ defineShortcuts(
     const tlToggle = resolve('timeline.toggle')
     if (tlToggle)
       map[tlToggle] = () => {
-        store.toggleTimelinePanel()
-        settingsStore.set('timeline.panelOpen', store.isTimelinePanelOpen)
+        layoutStore.togglePanel('timeline')
       }
 
     const feToggle = resolve('fileExplorer.toggle')
-    if (feToggle) map[feToggle] = () => store.toggleFileExplorer()
+    if (feToggle) map[feToggle] = () => layoutStore.togglePanel('explorer')
 
     const feToggleAlt = resolve('fileExplorer.toggleAlt')
-    if (feToggleAlt) map[feToggleAlt] = () => store.toggleFileExplorer()
+    if (feToggleAlt) map[feToggleAlt] = () => layoutStore.togglePanel('explorer')
 
     const gitToggle = resolve('git.toggle')
     if (gitToggle) map[gitToggle] = () => layoutStore.togglePanel('git')
