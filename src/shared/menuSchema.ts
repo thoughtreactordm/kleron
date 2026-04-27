@@ -90,11 +90,11 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Timeline Panel', action: 'view:timeline', kbds: ['ctrl', 'shift', 't'] },
         { label: 'Terminal Panel', action: 'view:terminal', kbds: ['ctrl', '`'] },
         { label: 'Chat Panel', action: 'view:chat' },
-        { label: 'Markdown Panel', action: 'view:markdown' },
-        { label: 'Git Panel', action: 'view:git' },
-        { label: 'Editor Panel', action: 'view:editor' },
-        { label: 'Preview Panel', action: 'view:preview' },
-        { label: 'Insights Panel', action: 'view:insights' },
+        { label: 'Markdown Panel', action: 'view:markdown', kbds: ['ctrl', 'shift', 'm'] },
+        { label: 'Git Panel', action: 'view:git', kbds: ['ctrl', 'shift', 'g'] },
+        { label: 'Editor Panel', action: 'view:editor', kbds: ['ctrl', 'shift', 'd'] },
+        { label: 'Preview Panel', action: 'view:preview', kbds: ['ctrl', 'shift', 'v'] },
+        { label: 'Insights Panel', action: 'view:insights', kbds: ['ctrl', 'shift', 'i'] },
         { label: 'Wellbeing Panel', action: 'view:wellbeing' }
       ],
       [{ label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }]

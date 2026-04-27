@@ -8,6 +8,11 @@ export type ShortcutAction =
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
   | 'timeline.toggle'
+  | 'git.toggle'
+  | 'markdown.toggle'
+  | 'editor.toggle'
+  | 'preview.toggle'
+  | 'insights.toggle'
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
@@ -28,6 +33,11 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
   'timeline.toggle': 'ctrl_shift_t',
+  'git.toggle': 'ctrl_shift_g',
+  'markdown.toggle': 'ctrl_shift_m',
+  'editor.toggle': 'ctrl_shift_d',
+  'preview.toggle': 'ctrl_shift_v',
+  'insights.toggle': 'ctrl_shift_i',
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',

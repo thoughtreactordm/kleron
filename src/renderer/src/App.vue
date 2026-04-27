@@ -307,6 +307,21 @@ defineShortcuts(
     const feToggleAlt = resolve('fileExplorer.toggleAlt')
     if (feToggleAlt) map[feToggleAlt] = () => store.toggleFileExplorer()
 
+    const gitToggle = resolve('git.toggle')
+    if (gitToggle) map[gitToggle] = () => layoutStore.togglePanel('git')
+
+    const mdToggle = resolve('markdown.toggle')
+    if (mdToggle) map[mdToggle] = () => layoutStore.togglePanel('markdown')
+
+    const editorToggle = resolve('editor.toggle')
+    if (editorToggle) map[editorToggle] = () => layoutStore.togglePanel('editor')
+
+    const previewToggle = resolve('preview.toggle')
+    if (previewToggle) map[previewToggle] = () => layoutStore.togglePanel('preview')
+
+    const insightsToggle = resolve('insights.toggle')
+    if (insightsToggle) map[insightsToggle] = () => layoutStore.togglePanel('insights')
+
     const projOpen = resolve('project.open')
     if (projOpen) map[projOpen] = () => handleOpenFolder()
 
