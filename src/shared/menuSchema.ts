@@ -29,6 +29,10 @@ export type MenuActionId =
   | 'view:wellbeing'
   | 'view:settings'
   | 'go:file'
+  | 'panel:nextTab'
+  | 'panel:previousTab'
+  | 'panel:nextGroup'
+  | 'panel:previousGroup'
   | 'help:about'
   | 'help:openSource'
 
@@ -102,7 +106,15 @@ export const menuSchema: MenuSchemaGroup[] = [
   },
   {
     label: 'Go',
-    sections: [[{ label: 'Go to File…', action: 'go:file', disabled: true }]]
+    sections: [
+      [{ label: 'Go to File…', action: 'go:file', disabled: true }],
+      [
+        { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'PageDown'] },
+        { label: 'Previous Tab', action: 'panel:previousTab', kbds: ['ctrl', 'PageUp'] },
+        { label: 'Next Group', action: 'panel:nextGroup', kbds: ['alt', 'PageDown'] },
+        { label: 'Previous Group', action: 'panel:previousGroup', kbds: ['alt', 'PageUp'] }
+      ]
+    ]
   },
   {
     label: 'Help',

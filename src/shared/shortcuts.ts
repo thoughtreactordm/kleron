@@ -13,6 +13,10 @@ export type ShortcutAction =
   | 'editor.toggle'
   | 'preview.toggle'
   | 'insights.toggle'
+  | 'panel.nextTab'
+  | 'panel.previousTab'
+  | 'panel.nextGroup'
+  | 'panel.previousGroup'
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
@@ -38,6 +42,10 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'editor.toggle': 'ctrl_shift_d',
   'preview.toggle': 'ctrl_shift_v',
   'insights.toggle': 'ctrl_shift_i',
+  'panel.nextTab': 'ctrl_pagedown',
+  'panel.previousTab': 'ctrl_pageup',
+  'panel.nextGroup': 'alt_pagedown',
+  'panel.previousGroup': 'alt_pageup',
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',

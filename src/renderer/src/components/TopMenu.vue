@@ -372,6 +372,10 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
   'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
   'go:file': () => {},
+  'panel:nextTab': () => {},
+  'panel:previousTab': () => {},
+  'panel:nextGroup': () => {},
+  'panel:previousGroup': () => {},
   'help:about': () => {
     showAbout.value = true
   },
