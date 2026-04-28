@@ -18,7 +18,7 @@
           variant="ghost"
           color="neutral"
           title="Close"
-          @click="router.back()"
+          @click="layoutStore.togglePanel('settings')"
         />
       </div>
     </div>
@@ -1522,7 +1522,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
-import { useRouter } from 'vue-router'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { MONACO_THEMES } from '@renderer/monaco'
@@ -1542,7 +1542,7 @@ import type { TerminalShellId } from '@shared/terminalShell'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import type { PreviewBuildConfig } from '@shared/previewConfig'
 
-const router = useRouter()
+const layoutStore = useLayoutStore()
 
 // Swatch Tailwind classes (full strings required for Tailwind purge)
 const PRIMARY_SWATCH_CLASSES: Record<TailwindColor, string> = {

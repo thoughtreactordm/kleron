@@ -28,6 +28,7 @@ import MarkdownPanel from '../panels/MarkdownPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
+import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
 
 export default {
@@ -42,6 +43,7 @@ export default {
     previewPanel: PreviewPanel,
     insightsPanel: InsightsPanel,
     wellbeingPanel: WellbeingPanel,
+    settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,
     panelTab: PanelTab,
     panelActions: PanelActions

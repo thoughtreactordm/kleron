@@ -79,7 +79,7 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:preview': 'Panels',
   'view:insights': 'Panels',
   'view:wellbeing': 'Panels',
-  'view:settings': 'General',
+  'view:settings': 'Panels',
   'go:file': 'General',
   'panel:nextTab': 'Panels',
   'panel:previousTab': 'Panels',

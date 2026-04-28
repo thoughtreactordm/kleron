@@ -6,7 +6,7 @@
 
         <!-- Panel-based layout when a project is open -->
         <div
-          v-if="store.currentProject && route.path !== '/settings'"
+          v-if="store.currentProject"
           class="fixed inset-x-0 overflow-hidden"
           :style="contentStyle"
         >
@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { useRouter, useRoute } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useGitStore } from '@renderer/stores/git'
@@ -85,7 +85,6 @@ const settingsStore = useSettingsStore()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const router = useRouter()
-const route = useRoute()
 const { openFolder } = useDialog()
 
 const contentStyle = computed(() => ({
