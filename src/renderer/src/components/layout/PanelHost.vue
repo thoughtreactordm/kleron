@@ -246,9 +246,8 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab
-  .dv-default-tab-content
-  .iconify {
-  color: var(--ui-secondary);
+  .panel-tab-icon {
+  color: var(--ui-secondary) !important;
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-active-group
@@ -264,9 +263,8 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab
-  .dv-default-tab-content
-  .iconify {
-  color: var(--ui-text-muted);
+  .panel-tab-icon {
+  color: var(--ui-text-muted) !important;
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-inactive-group
@@ -281,9 +279,8 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab
-  .dv-default-tab-content
-  .iconify {
-  color: var(--ui-secondary);
+  .panel-tab-icon {
+  color: var(--ui-text-muted) !important;
 }
 .dockview-theme-allurbase
   .dv-groupview.dv-inactive-group
@@ -299,9 +296,8 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-inactive-tab
-  .dv-default-tab-content
-  .iconify {
-  color: var(--ui-text-muted);
+  .panel-tab-icon {
+  color: var(--ui-text-muted) !important;
 }
 
 /* Hover on inactive tabs */
