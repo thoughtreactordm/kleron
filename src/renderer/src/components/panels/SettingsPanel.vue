@@ -24,8 +24,43 @@
         </div>
       </div>
 
-      <!-- Sidebar + content -->
-      <div class="flex flex-1 min-h-0">
+      <!-- Search -->
+      <div class="border-b border-default px-4 py-2 shrink-0">
+        <UInput
+          ref="searchInputRef"
+          v-model="searchQuery"
+          icon="i-lucide-search"
+          placeholder="Search settings..."
+          size="sm"
+          :ui="{ trailing: 'pointer-events-auto' }"
+          @keydown.escape="clearSearch"
+        >
+          <template
+            v-if="searchQuery"
+            #trailing
+          >
+            <UButton
+              icon="i-lucide-x"
+              size="2xs"
+              variant="ghost"
+              color="neutral"
+              @click="clearSearch"
+            />
+          </template>
+        </UInput>
+        <p
+          v-if="hasQuery"
+          class="text-xs text-muted mt-1"
+        >
+          {{ matchCount }} {{ matchCount === 1 ? 'setting' : 'settings' }} found
+        </p>
+      </div>
+
+      <!-- Sidebar + content (normal mode) -->
+      <div
+        v-if="!hasQuery"
+        class="flex flex-1 min-h-0"
+      >
         <!-- Sidebar nav -->
         <div class="w-56 border-r border-default shrink-0 p-3">
           <UNavigationMenu
@@ -68,6 +103,77 @@
           </div>
         </div>
       </div>
+
+      <!-- Search results (search mode) -->
+      <div
+        v-else
+        class="flex-1 overflow-auto"
+      >
+        <div
+          v-if="matchCount === 0"
+          class="flex flex-col items-center justify-center h-full text-muted"
+        >
+          <UIcon
+            name="i-lucide-search-x"
+            class="size-8 mb-2"
+          />
+          <p class="text-sm">No settings found for "{{ searchQuery }}"</p>
+          <p class="text-xs mt-1">Try a different search term</p>
+        </div>
+        <div
+          v-else
+          class="p-8 space-y-10"
+        >
+          <SettingsStartup
+            v-if="matchedSections?.has('startup')"
+            :filter="matchedEntries"
+          />
+          <SettingsGeneral
+            v-if="matchedSections?.has('general')"
+            :filter="matchedEntries"
+          />
+          <SettingsEditor
+            v-if="matchedSections?.has('editor')"
+            :filter="matchedEntries"
+          />
+          <SettingsTerminal
+            v-if="matchedSections?.has('terminal')"
+            :filter="matchedEntries"
+          />
+          <SettingsAppearance
+            v-if="matchedSections?.has('appearance')"
+            :filter="matchedEntries"
+          />
+          <SettingsShortcuts v-if="matchedSections?.has('shortcuts')" />
+          <SettingsLayout
+            v-if="matchedSections?.has('layout')"
+            :filter="matchedEntries"
+          />
+          <SettingsBuilder
+            v-if="matchedSections?.has('builder')"
+            :filter="matchedEntries"
+          />
+          <SettingsPreview
+            v-if="matchedSections?.has('preview')"
+            :filter="matchedEntries"
+          />
+          <SettingsChat
+            v-if="matchedSections?.has('chat')"
+            :filter="matchedEntries"
+          />
+          <SettingsAI
+            v-if="matchedSections?.has('ai')"
+            ref="aiSectionRef"
+            :filter="matchedEntries"
+          />
+          <SettingsPiAgent v-if="matchedSections?.has('pi')" />
+          <SettingsWellbeing
+            v-if="matchedSections?.has('wellbeing')"
+            :filter="matchedEntries"
+          />
+          <SettingsWidgets v-if="matchedSections?.has('widgets')" />
+        </div>
+      </div>
     </div>
   </DockviewProviders>
 </template>
@@ -76,6 +182,7 @@
 import { ref, computed, watch } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import DockviewProviders from './DockviewProviders.vue'
 import SettingsStartup from '../settings/SettingsStartup.vue'
 import SettingsGeneral from '../settings/SettingsGeneral.vue'
@@ -114,6 +221,15 @@ const sections = [
 
 const activeSection = ref('startup')
 const currentSection = computed(() => sections.find((s) => s.id === activeSection.value))
+
+const searchQuery = ref('')
+const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
+const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(searchQuery)
+
+function clearSearch(): void {
+  searchQuery.value = ''
+  searchInputRef.value?.inputRef?.blur()
+}
 
 const aiSectionRef = ref<InstanceType<typeof SettingsAI> | null>(null)
 

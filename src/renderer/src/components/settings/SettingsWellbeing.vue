@@ -6,6 +6,7 @@
     <div class="space-y-8">
       <!-- Master toggle -->
       <UFormField
+        v-show="vis('wellbeing.enabled')"
         label="Enable Wellbeing"
         description="Enable all wellbeing features — reminders, alerts, and timers. Everything below requires this to be on."
       >
@@ -13,6 +14,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('wellbeing.toastPosition')"
         label="Toast Position"
         description="Where wellbeing toasts appear on screen."
       >
@@ -28,7 +30,7 @@
       <!-- Preset Timers -->
       <div :class="{ 'opacity-40 pointer-events-none': !wbEnabled }">
         <!-- Hydration -->
-        <div>
+        <div v-show="vis('wellbeing.hydration')">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
             Hydration Reminder
           </p>
@@ -59,10 +61,13 @@
           </div>
         </div>
 
-        <USeparator class="my-6" />
+        <USeparator
+          v-show="vis('wellbeing.hydration') && vis('wellbeing.posture')"
+          class="my-6"
+        />
 
         <!-- Posture -->
-        <div>
+        <div v-show="vis('wellbeing.posture')">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
             Posture Check
           </p>
@@ -93,10 +98,13 @@
           </div>
         </div>
 
-        <USeparator class="my-6" />
+        <USeparator
+          v-show="vis('wellbeing.posture') && vis('wellbeing.getUp')"
+          class="my-6"
+        />
 
         <!-- Get Up -->
-        <div>
+        <div v-show="vis('wellbeing.getUp')">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
             Get Up Timer
           </p>
@@ -127,10 +135,13 @@
           </div>
         </div>
 
-        <USeparator class="my-6" />
+        <USeparator
+          v-show="vis('wellbeing.getUp') && vis('wellbeing.extremeUsage')"
+          class="my-6"
+        />
 
         <!-- Extreme Usage -->
-        <div>
+        <div v-show="vis('wellbeing.extremeUsage')">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
             Extreme Usage Alert
           </p>
@@ -161,10 +172,13 @@
           </div>
         </div>
 
-        <USeparator class="my-6" />
+        <USeparator
+          v-show="vis('wellbeing.extremeUsage') && vis('wellbeing.dynamicTimers')"
+          class="my-6"
+        />
 
         <!-- Dynamic Timers -->
-        <div>
+        <div v-show="vis('wellbeing.dynamicTimers')">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
             Custom Timers
           </p>
@@ -264,6 +278,12 @@ import type { SettingsSchema } from '@shared/settings/schema'
 import type { DynamicTimerConfig, AlertColor } from '@shared/wellbeing'
 import { ALERT_COLORS, MAX_DYNAMIC_TIMERS } from '@shared/wellbeing'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 

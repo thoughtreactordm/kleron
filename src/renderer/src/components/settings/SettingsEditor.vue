@@ -5,10 +5,11 @@
   >
     <div class="space-y-8">
       <!-- Font -->
-      <div>
+      <div v-show="fontGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.fontFamily')"
             label="Font Family"
             description="Font stack used in the code editor."
           >
@@ -19,6 +20,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.fontSize')"
             label="Font Size"
             description="Editor font size in pixels (8–32)."
           >
@@ -33,6 +35,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.fontLigatures')"
             label="Font Ligatures"
             description="Enable ligatures for fonts that support them (e.g. Fira Code, JetBrains Mono)."
           >
@@ -40,6 +43,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.theme')"
             label="Color Theme"
             description="Monaco editor color theme."
           >
@@ -54,10 +58,11 @@
       </div>
 
       <!-- Display -->
-      <div>
+      <div v-show="displayGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Display</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.minimap')"
             label="Minimap"
             description="Show the code minimap on the right side."
           >
@@ -65,6 +70,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.wordWrap')"
             label="Word Wrap"
             description="How long lines wrap in the editor."
           >
@@ -77,6 +83,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.lineNumbers')"
             label="Line Numbers"
             description="Line number display mode."
           >
@@ -89,6 +96,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.renderWhitespace')"
             label="Render Whitespace"
             description="When to render whitespace characters."
           >
@@ -101,6 +109,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.smoothScrolling')"
             label="Smooth Scrolling"
             description="Animate scrolling in the editor."
           >
@@ -108,6 +117,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.stickyScroll')"
             label="Sticky Scroll"
             description="Show sticky class/function scope headers while scrolling."
           >
@@ -117,10 +127,11 @@
       </div>
 
       <!-- Cursor -->
-      <div>
+      <div v-show="cursorGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.cursorBlinking')"
             label="Cursor Blinking"
             description="Cursor animation style."
           >
@@ -133,6 +144,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.cursorStyle')"
             label="Cursor Style"
             description="Cursor shape."
           >
@@ -147,10 +159,11 @@
       </div>
 
       <!-- Behavior -->
-      <div>
+      <div v-show="behaviorGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.tabSize')"
             label="Tab Size"
             description="Number of spaces per tab stop (1–8)."
           >
@@ -165,6 +178,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.insertSpaces')"
             label="Insert Spaces"
             description="Insert spaces instead of a tab character when pressing Tab."
           >
@@ -172,6 +186,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.bracketPairColorization')"
             label="Bracket Pair Colorization"
             description="Colorize matching bracket pairs."
           >
@@ -179,6 +194,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.guides.indentation')"
             label="Indentation Guides"
             description="Show indentation guide lines."
           >
@@ -186,6 +202,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.guides.bracketPairs')"
             label="Bracket Pair Guides"
             description="Show bracket pair guide lines."
           >
@@ -193,6 +210,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.folding')"
             label="Code Folding"
             description="Enable code folding in the gutter."
           >
@@ -200,6 +218,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.linkedEditing')"
             label="Linked Editing"
             description="Edit matching HTML/XML tags simultaneously."
           >
@@ -209,7 +228,7 @@
       </div>
 
       <!-- Formatting -->
-      <div>
+      <div v-show="vis('editor.formatter')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Formatting</p>
         <div class="space-y-4">
           <UFormField
@@ -227,10 +246,11 @@
       </div>
 
       <!-- Auto-save -->
-      <div>
+      <div v-show="autoSaveGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Auto-save</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.formatOnSave')"
             label="Format on Save"
             description="Auto-format the file on save (requires a language formatter)."
           >
@@ -238,6 +258,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.formatOnPaste')"
             label="Format on Paste"
             description="Auto-format content when pasting into the editor."
           >
@@ -245,6 +266,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.autoSave')"
             label="Auto Save"
             description="When to automatically save dirty files."
           >
@@ -258,6 +280,7 @@
 
           <UFormField
             v-if="autoSave === 'afterDelay'"
+            v-show="vis('editor.autoSaveDelay')"
             label="Auto Save Delay"
             description="Delay in milliseconds before auto-save triggers (100–60000)."
           >
@@ -274,12 +297,13 @@
       </div>
 
       <!-- External Editor -->
-      <div>
+      <div v-show="externalGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
           External Editor
         </p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('editor.externalCommand')"
             label="Editor Command"
             description="Command used to open files (e.g. code, cursor, subl, zed). Leave blank to use the system default."
           >
@@ -291,6 +315,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.externalArgs')"
             label="Editor Arguments"
             description="Argument template for opening at a specific line. Use {file} for the path and {line} for the line number."
           >
@@ -312,6 +337,46 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+
+const fontGroupVisible = computed(() =>
+  ['editor.fontFamily', 'editor.fontSize', 'editor.fontLigatures', 'editor.theme'].some(vis)
+)
+const displayGroupVisible = computed(() =>
+  [
+    'editor.minimap',
+    'editor.wordWrap',
+    'editor.lineNumbers',
+    'editor.renderWhitespace',
+    'editor.smoothScrolling',
+    'editor.stickyScroll'
+  ].some(vis)
+)
+const cursorGroupVisible = computed(() => ['editor.cursorBlinking', 'editor.cursorStyle'].some(vis))
+const behaviorGroupVisible = computed(() =>
+  [
+    'editor.tabSize',
+    'editor.insertSpaces',
+    'editor.bracketPairColorization',
+    'editor.guides.indentation',
+    'editor.guides.bracketPairs',
+    'editor.folding',
+    'editor.linkedEditing'
+  ].some(vis)
+)
+const autoSaveGroupVisible = computed(() =>
+  ['editor.formatOnSave', 'editor.formatOnPaste', 'editor.autoSave', 'editor.autoSaveDelay'].some(
+    vis
+  )
+)
+const externalGroupVisible = computed(() =>
+  ['editor.externalCommand', 'editor.externalArgs'].some(vis)
+)
 
 const settingsStore = useSettingsStore()
 

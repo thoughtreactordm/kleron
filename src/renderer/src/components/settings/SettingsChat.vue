@@ -5,6 +5,7 @@
   >
     <div class="space-y-6">
       <UFormField
+        v-show="vis('chat.defaultModel')"
         label="Default Chat Model"
         description="The agent pre-selected when opening a new chat session."
       >
@@ -16,6 +17,7 @@
         />
       </UFormField>
       <UFormField
+        v-show="vis('chat.giphyApiKey')"
         label="GIPHY API Key"
         description="Required for the gag GIF picker in chat. GIPHY search will stay disabled until this is set."
       >
@@ -35,6 +37,12 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()

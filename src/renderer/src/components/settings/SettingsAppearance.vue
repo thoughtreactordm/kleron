@@ -5,6 +5,7 @@
   >
     <div class="space-y-6">
       <UFormField
+        v-show="vis('appearance.uiFont')"
         label="UI Font"
         description="Override the default UI font (Nunito Sans) with a system font. Leave blank for the default."
       >
@@ -16,6 +17,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.visualStyle')"
         label="Visual Style"
         description="App-wide surface dressing layered on top of the selected colors."
       >
@@ -27,7 +29,7 @@
         />
       </UFormField>
 
-      <div>
+      <div v-show="vis('appearance.primaryColor')">
         <p class="text-sm font-medium text-default mb-2">Primary Color</p>
         <p class="text-xs text-muted mb-2">Accent color for buttons, active states, and links.</p>
         <div class="flex flex-wrap gap-2">
@@ -60,7 +62,7 @@
         </p>
       </div>
 
-      <div>
+      <div v-show="vis('appearance.secondaryColor')">
         <p class="text-sm font-medium text-default mb-2">Secondary Color</p>
         <p class="text-xs text-muted mb-2">Alternative accent for secondary actions and badges.</p>
         <div class="flex flex-wrap gap-2">
@@ -93,7 +95,7 @@
         </p>
       </div>
 
-      <div>
+      <div v-show="vis('appearance.neutralColor')">
         <p class="text-sm font-medium text-default mb-2">Neutral Color</p>
         <p class="text-xs text-muted mb-2">Base color for backgrounds, text, and borders.</p>
         <div class="flex flex-wrap gap-2">
@@ -121,6 +123,7 @@
       </div>
 
       <UFormField
+        v-show="vis('appearance.oledMode')"
         label="OLED Mode"
         :description="
           dimMode
@@ -135,6 +138,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.dimMode')"
         label="Dim Mode"
         description="Deepen all neutral backgrounds one shade. Preserves theme colors but renders them at darker values. Overrides OLED Mode while active."
       >
@@ -142,6 +146,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.editorMatchUI')"
         label="Match UI"
         description="Auto-derive Monaco editor colors from the active UI palette. When off, uses the Editor color theme."
       >
@@ -149,6 +154,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.terminalAnsiPalette')"
         label="Terminal ANSI Palette"
         description="Curated 16-color palette for terminal output."
       >
@@ -161,6 +167,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.uiScale')"
         label="UI Scale"
         description="Zoom level for the interface."
       >
@@ -173,6 +180,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.uiFontScale')"
         label="UI Font Size"
         description="Scale multiplier for all text sizes in the interface."
       >
@@ -185,6 +193,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('appearance.uiRadius')"
         label="UI Radius"
         :description="`Base border radius: ${uiRadius} rem`"
       >
@@ -206,6 +215,12 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { AppearanceVisualStyle, TailwindColor, TailwindNeutral } from '@shared/settings/schema'
 import { VISUAL_STYLE_ITEMS } from '@renderer/theme/appearanceDressings'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 

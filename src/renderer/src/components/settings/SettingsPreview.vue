@@ -4,7 +4,7 @@
     description="Named build configurations for the preview dev server."
   >
     <div class="space-y-8">
-      <div>
+      <div v-show="vis('preview.activeConfig')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
           Active Configuration
         </p>
@@ -22,7 +22,7 @@
         </div>
       </div>
 
-      <div>
+      <div v-show="vis('preview.captureScreenshots')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Inspection</p>
         <div class="space-y-4">
           <UFormField
@@ -34,7 +34,7 @@
         </div>
       </div>
 
-      <div>
+      <div v-show="vis('preview.configs')">
         <div class="flex items-center justify-between mb-4">
           <p class="text-xs font-semibold uppercase tracking-widest text-muted">
             Build Configurations
@@ -107,6 +107,12 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { PreviewBuildConfig } from '@shared/previewConfig'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 

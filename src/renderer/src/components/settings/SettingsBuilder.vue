@@ -5,6 +5,7 @@
   >
     <div class="space-y-6">
       <UFormField
+        v-show="vis('builder.maxConcurrentPreviews')"
         label="Max Concurrent Previews"
         description="Maximum number of live preview sessions. Opening more will transparently sleep the least-recently-active session."
       >
@@ -17,9 +18,13 @@
         />
       </UFormField>
 
-      <USeparator class="my-4" />
+      <USeparator
+        v-show="vis('builder.maxConcurrentPreviews') && anyInsightsVisible"
+        class="my-4"
+      />
 
       <UFormField
+        v-show="vis('builder.insights.retentionCap')"
         label="Insights Retention Cap"
         description="Maximum events kept in the insights feed. Older events are evicted first (FIFO)."
       >
@@ -34,6 +39,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('builder.insights.defaultSeverityFloor')"
         label="Default Severity Floor"
         description="Default minimum severity shown in the insights feed."
       >
@@ -46,6 +52,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('builder.insights.a11yAutoRescanOnHmr')"
         label="A11y Auto-Rescan on HMR"
         description="Automatically re-run the axe-core accessibility scan after HMR settles."
       >
@@ -59,6 +66,19 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+
+const anyInsightsVisible = computed(
+  () =>
+    vis('builder.insights.retentionCap') ||
+    vis('builder.insights.defaultSeverityFloor') ||
+    vis('builder.insights.a11yAutoRescanOnHmr')
+)
 
 const settingsStore = useSettingsStore()
 
