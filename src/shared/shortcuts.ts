@@ -26,6 +26,10 @@ export type ShortcutAction =
   | 'commandPalette.chatRun'
   | 'commandPalette.f1'
   | 'contextCards.clearAll'
+  | 'preset.planning'
+  | 'preset.building'
+  | 'preset.debugging'
+  | 'preset.review'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -54,5 +58,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'commandPalette.terminalRun': 'ctrl_alt_p',
   'commandPalette.chatRun': 'ctrl_i',
   'commandPalette.f1': 'f1',
-  'contextCards.clearAll': 'ctrl_shift_backspace'
+  'contextCards.clearAll': 'ctrl_shift_backspace',
+  'preset.planning': 'ctrl_alt_1',
+  'preset.building': 'ctrl_alt_2',
+  'preset.debugging': 'ctrl_alt_3',
+  'preset.review': 'ctrl_alt_4'
 }
