@@ -32,7 +32,7 @@
           icon="i-lucide-search"
           placeholder="Search settings..."
           size="sm"
-          :ui="{ trailing: 'pointer-events-auto' }"
+          :ui="{ root: 'w-full', trailing: 'pointer-events-auto' }"
           @keydown.escape="clearSearch"
         >
           <template
@@ -99,7 +99,8 @@
               name="i-lucide-construction"
               class="size-6 mx-auto mb-2"
             />
-            {{ currentSection?.label }} settings coming in a future update.
+            {{ currentSection?.label }}
+            settings coming in a future update.
           </div>
         </div>
       </div>
@@ -179,9 +180,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { setSettingsFilePath } from '@renderer/stores/settings'
+import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import DockviewProviders from './DockviewProviders.vue'
 import SettingsStartup from '../settings/SettingsStartup.vue'
@@ -200,6 +203,20 @@ import SettingsWellbeing from '../settings/SettingsWellbeing.vue'
 import SettingsWidgets from '../settings/SettingsWidgets.vue'
 
 const layoutStore = useLayoutStore()
+const editorPanel = useEditorPanel()
+
+let unsubOpenFile: (() => void) | null = null
+
+onMounted(() => {
+  unsubOpenFile = window.api.onSettingsOpenFile((filePath: string, content: string) => {
+    setSettingsFilePath(filePath)
+    editorPanel.openFile(filePath, { pin: true, content })
+  })
+})
+
+onUnmounted(() => {
+  unsubOpenFile?.()
+})
 
 const sections = [
   { id: 'startup', label: 'Startup', icon: 'i-lucide-rocket' },
