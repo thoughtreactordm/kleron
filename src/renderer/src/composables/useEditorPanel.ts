@@ -5,6 +5,8 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 export interface EditorOpenOptions {
   line?: number
   pin?: boolean
+  /** Supply content directly to skip the fs:readFile IPC (e.g. for files outside the project dir). */
+  content?: string
 }
 
 export interface DiffOpenOptions {
@@ -45,7 +47,7 @@ export function useEditorPanel(): {
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<void> {
-    const content = await window.api.fsReadFile(filePath)
+    const content = options?.content ?? (await window.api.fsReadFile(filePath))
     const language = languageFromExt(filePath)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: 1 } : undefined

@@ -5,6 +5,7 @@
   >
     <div class="space-y-6">
       <UFormField
+        v-show="vis('general.skipDeleteConfirm')"
         label="Skip delete confirmation"
         description="When enabled, files are deleted immediately without a confirmation dialog."
       >
@@ -12,6 +13,7 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('general.confirmBeforeCheckout')"
         label="Confirm before checkout"
         description="Show a warning before switching branches when the working directory has uncommitted changes."
       >
@@ -25,6 +27,12 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 

@@ -5,7 +5,7 @@
   >
     <div class="space-y-8">
       <!-- Layout -->
-      <div>
+      <div v-show="vis('terminal.panelLayout')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Layout</p>
         <div class="space-y-4">
           <UFormField
@@ -23,10 +23,11 @@
       </div>
 
       <!-- Font -->
-      <div>
+      <div v-show="fontGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('terminal.fontFamily')"
             label="Font Family"
             description="Font stack used in the terminal (separate from the editor)."
           >
@@ -37,6 +38,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.fontSize')"
             label="Font Size"
             description="Terminal font size in pixels (8–24)."
           >
@@ -53,10 +55,11 @@
       </div>
 
       <!-- Cursor -->
-      <div>
+      <div v-show="cursorGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('terminal.cursorBlink')"
             label="Cursor Blink"
             description="Blink the terminal cursor."
           >
@@ -64,6 +67,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.cursorStyle')"
             label="Cursor Style"
             description="Terminal cursor shape."
           >
@@ -78,10 +82,11 @@
       </div>
 
       <!-- Behavior -->
-      <div>
+      <div v-show="behaviorGroupVisible">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
         <div class="space-y-4">
           <UFormField
+            v-show="vis('terminal.defaultShell')"
             label="Default Shell"
             description="Shell used when opening new terminals. Auto detects the platform default."
           >
@@ -94,6 +99,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.scrollback')"
             label="Scrollback"
             description="Maximum number of lines retained in the terminal scrollback buffer (100–100000)."
           >
@@ -108,6 +114,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.copyOnSelect')"
             label="Copy on Select"
             description="Automatically copy selected text to the clipboard."
           >
@@ -115,6 +122,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.rightClickPaste')"
             label="Right-click Paste"
             description="Paste from clipboard on right-click in the terminal."
           >
@@ -122,6 +130,7 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.padding')"
             label="Terminal Padding"
             description="Padding in pixels around the terminal content (0–32)."
           >
@@ -147,6 +156,26 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import type { SettingsSchema } from '@shared/settings/schema'
 import type { TerminalShellId } from '@shared/terminalShell'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
+
+const fontGroupVisible = computed(() => ['terminal.fontFamily', 'terminal.fontSize'].some(vis))
+const cursorGroupVisible = computed(() =>
+  ['terminal.cursorBlink', 'terminal.cursorStyle'].some(vis)
+)
+const behaviorGroupVisible = computed(() =>
+  [
+    'terminal.defaultShell',
+    'terminal.scrollback',
+    'terminal.copyOnSelect',
+    'terminal.rightClickPaste',
+    'terminal.padding'
+  ].some(vis)
+)
 
 const settingsStore = useSettingsStore()
 const terminalStore = useTerminalStore()

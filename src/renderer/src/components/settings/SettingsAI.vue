@@ -6,7 +6,7 @@
     <div class="space-y-4">
       <UCard>
         <div class="space-y-4">
-          <div>
+          <div v-show="vis('ollama.baseUrl')">
             <label class="block text-sm font-medium mb-1">Ollama Base URL</label>
             <UInput
               :model-value="settingsStore.get('ollama.baseUrl') as string"
@@ -17,7 +17,7 @@
             />
             <p class="text-xs text-muted mt-1">Default: http://localhost:11434</p>
           </div>
-          <div>
+          <div v-show="vis('ollama.model')">
             <div class="flex items-center justify-between mb-1">
               <label class="block text-sm font-medium">Default Model</label>
               <UButton
@@ -53,57 +53,62 @@
               No models found. Make sure Ollama is running.
             </p>
           </div>
-          <USeparator />
-          <p class="text-xs font-medium uppercase tracking-widest text-muted">
-            Per-Feature Model Overrides
-          </p>
-          <div>
-            <label class="block text-sm font-medium mb-1">Insights Model</label>
-            <USelectMenu
-              :model-value="
-                (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
-              "
-              :items="ollamaOverrideItems"
-              value-key="value"
-              size="sm"
-              placeholder="Uses default model"
-              :loading="ollamaModelsLoading"
-              create-item
-              class="w-full"
-              @update:model-value="updateModelOverride('insights', $event as string)"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
-            <USelectMenu
-              :model-value="
-                (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''
-              "
-              :items="ollamaOverrideItems"
-              value-key="value"
-              size="sm"
-              placeholder="Uses default model"
-              :loading="ollamaModelsLoading"
-              create-item
-              class="w-full"
-              @update:model-value="updateModelOverride('tabNaming', $event as string)"
-            />
-          </div>
-          <div>
-            <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
-            <USelectMenu
-              :model-value="
-                (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ?? ''
-              "
-              :items="ollamaOverrideItems"
-              value-key="value"
-              size="sm"
-              placeholder="Uses default model"
-              :loading="ollamaModelsLoading"
-              create-item
-              class="w-full"
-              @update:model-value="updateModelOverride('commitDraft', $event as string)"
-            />
+          <div v-show="vis('ollama.models')">
+            <USeparator />
+            <p class="text-xs font-medium uppercase tracking-widest text-muted mt-4">
+              Per-Feature Model Overrides
+            </p>
+            <div class="space-y-4 mt-4">
+              <div>
+                <label class="block text-sm font-medium mb-1">Insights Model</label>
+                <USelectMenu
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
+                  "
+                  :items="ollamaOverrideItems"
+                  value-key="value"
+                  size="sm"
+                  placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
+                  @update:model-value="updateModelOverride('insights', $event as string)"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
+                <USelectMenu
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''
+                  "
+                  :items="ollamaOverrideItems"
+                  value-key="value"
+                  size="sm"
+                  placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
+                  @update:model-value="updateModelOverride('tabNaming', $event as string)"
+                />
+              </div>
+              <div>
+                <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
+                <USelectMenu
+                  :model-value="
+                    (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ??
+                    ''
+                  "
+                  :items="ollamaOverrideItems"
+                  value-key="value"
+                  size="sm"
+                  placeholder="Uses default model"
+                  :loading="ollamaModelsLoading"
+                  create-item
+                  class="w-full"
+                  @update:model-value="updateModelOverride('commitDraft', $event as string)"
+                />
+              </div>
+            </div>
           </div>
         </div>
       </UCard>
@@ -116,6 +121,12 @@ import { ref, computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllama } from '@renderer/composables/useOllama'
 import SettingsSection from './SettingsSection.vue'
+
+const props = defineProps<{
+  filter?: Set<string> | null
+}>()
+
+const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const ollama = useOllama()
