@@ -146,11 +146,6 @@ function handleBeforeUnload(): void {
 }
 
 onMounted(async () => {
-  // HMR-safe: remove any stale capture listener from a previous component instance
-  // before registering the new one (HMR may not always fire onUnmounted)
-  const prev = (window as any).__aubCaptureKeydown
-  if (prev) document.removeEventListener('keydown', prev, { capture: true })
-  ;(window as any).__aubCaptureKeydown = handleCaptureKeydown
   document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.addEventListener('beforeunload', handleBeforeUnload)
 
@@ -319,12 +314,13 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     clearTimeout(chordPending.timeout)
     const secondMap = getChordMap().get(chordPending.firstKey)
     chordPending = null
-    e.preventDefault()
-    e.stopImmediatePropagation()
     if (secondMap) {
       const action = secondMap.get(binding)
       if (action && chordActionHandlers[action]) {
+        e.preventDefault()
+        e.stopPropagation()
         chordActionHandlers[action]!()
+        return
       }
     }
     return
@@ -335,7 +331,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const cmdToggleKey = resolve('commandPalette.toggle')
   if (cmdToggleKey && matchesNuxtShortcut(e, cmdToggleKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     commandPaletteMode.value = 'command'
     isCommandPaletteOpen.value = true
     return
@@ -344,7 +340,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const cmdFileKey = resolve('commandPalette.fileSearch')
   if (cmdFileKey && matchesNuxtShortcut(e, cmdFileKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     commandPaletteMode.value = 'file'
     isCommandPaletteOpen.value = true
     return
@@ -353,7 +349,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const cmdTerminalKey = resolve('commandPalette.terminalRun')
   if (cmdTerminalKey && matchesNuxtShortcut(e, cmdTerminalKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     commandPaletteMode.value = 'terminal'
     isCommandPaletteOpen.value = true
     return
@@ -362,7 +358,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const cmdChatKey = resolve('commandPalette.chatRun')
   if (cmdChatKey && matchesNuxtShortcut(e, cmdChatKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     commandPaletteMode.value = 'chat'
     isCommandPaletteOpen.value = true
     return
@@ -371,7 +367,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const f1Key = resolve('commandPalette.f1')
   if (f1Key && matchesNuxtShortcut(e, f1Key)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     commandPaletteMode.value = 'command'
     isCommandPaletteOpen.value = true
     return
@@ -381,7 +377,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const ccClearKey = resolve('contextCards.clearAll')
   if (ccClearKey && matchesNuxtShortcut(e, ccClearKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     contextCardsStore.clearAll()
     return
   }
@@ -389,7 +385,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const ccPinKey = resolve('contextCards.pinSelection')
   if (ccPinKey && matchesNuxtShortcut(e, ccPinKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
     return
   }
@@ -397,7 +393,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const previewReloadKey = resolve('preview.reload')
   if (previewReloadKey && matchesNuxtShortcut(e, previewReloadKey)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     const projectRoot = store.currentProject?.path
     if (projectRoot) {
       const session = previewSessionsStore.sessionForProject(projectRoot)
@@ -414,7 +410,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const nextTabKey = resolve('panel.nextTab')
     if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
       e.preventDefault()
-      e.stopImmediatePropagation()
+      e.stopPropagation()
       const group = api.activeGroup
       if (group && group.panels.length > 1 && group.activePanel) {
         const idx = group.panels.indexOf(group.activePanel)
@@ -426,7 +422,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const prevTabKey = resolve('panel.previousTab')
     if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
       e.preventDefault()
-      e.stopImmediatePropagation()
+      e.stopPropagation()
       const group = api.activeGroup
       if (group && group.panels.length > 1 && group.activePanel) {
         const idx = group.panels.indexOf(group.activePanel)
@@ -438,7 +434,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const nextGroupKey = resolve('panel.nextGroup')
     if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
       e.preventDefault()
-      e.stopImmediatePropagation()
+      e.stopPropagation()
       api.moveToNext()
       return
     }
@@ -446,7 +442,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const prevGroupKey = resolve('panel.previousGroup')
     if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
       e.preventDefault()
-      e.stopImmediatePropagation()
+      e.stopPropagation()
       api.moveToPrevious()
       return
     }
@@ -456,7 +452,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   const chordMap = getChordMap()
   if (chordMap.has(binding)) {
     e.preventDefault()
-    e.stopImmediatePropagation()
+    e.stopPropagation()
     chordPending = {
       firstKey: binding,
       timeout: setTimeout(() => {
