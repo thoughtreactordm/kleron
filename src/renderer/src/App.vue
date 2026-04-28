@@ -54,15 +54,13 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
-import { useShortcuts, isChord, parseChord } from '@renderer/composables/useShortcuts'
-import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useBuilderStore } from '@renderer/stores/builder'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from './components/CommandPalette.vue'
@@ -211,7 +209,6 @@ onUnmounted(() => {
 })
 
 const { resolve } = useShortcuts()
-const { commands } = useCommandRegistry()
 
 const isCommandPaletteOpen = ref(false)
 const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
@@ -221,9 +218,6 @@ const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
 // widgets (Monaco, xterm) consume keydown events before the app sees them.
 // This capture-phase listener intercepts shortcuts before any child element
 // can swallow them, and implements chord (multi-key sequence) detection.
-
-const toast = useToast()
-const { agents: allAgents } = useAgentConfig()
 
 function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if (!shortcut) return false
