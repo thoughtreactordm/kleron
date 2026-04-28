@@ -9,6 +9,7 @@
 
 import { menuSchema, type MenuActionId } from './menuSchema'
 import { PANEL_METADATA } from './panels'
+import type { ShortcutAction } from './shortcuts'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -269,3 +270,40 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...PREVIEW_SEEDS,
   ...AGENT_SEEDS
 ]
+
+// ---------------------------------------------------------------------------
+// Command → ShortcutAction mapping
+// Maps command IDs (which use colon namespace convention) to the corresponding
+// ShortcutAction keys (dot namespace convention) so the command registry can
+// resolve and display the user's current binding for each command.
+// ---------------------------------------------------------------------------
+
+export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
+  // Panel toggles (View menu)
+  'view:explorer': 'fileExplorer.toggle',
+  'view:timeline': 'timeline.toggle',
+  'view:terminal': 'terminal.toggle',
+  'view:markdown': 'markdown.toggle',
+  'view:git': 'git.toggle',
+  'view:editor': 'editor.toggle',
+  'view:preview': 'preview.toggle',
+  'view:insights': 'insights.toggle',
+  'view:settings': 'settings.toggle',
+  // Panel navigation (Go menu)
+  'panel:nextTab': 'panel.nextTab',
+  'panel:previousTab': 'panel.previousTab',
+  'panel:nextGroup': 'panel.nextGroup',
+  'panel:previousGroup': 'panel.previousGroup',
+  // Layout presets
+  'layout:preset-planning': 'preset.planning',
+  'layout:preset-building': 'preset.building',
+  'layout:preset-debugging': 'preset.debugging',
+  'layout:preset-review': 'preset.review',
+  // Context cards
+  'context:clear-all': 'contextCards.clearAll',
+  'context:pin-selection': 'contextCards.pinSelection',
+  // Preview
+  'preview:reload': 'preview.reload',
+  'preview:toggle-picker': 'preview.togglePicker',
+  'preview:toggle-screenshot-capture': 'preview.toggleCapture'
+}
