@@ -376,33 +376,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'When enabled the active layout preset is saved and restored separately for each project'
   },
 
-  // Builder
+  // Preview
   {
     id: 'builder.maxConcurrentPreviews',
-    section: 'builder',
+    section: 'preview',
     label: 'Max Concurrent Previews',
     description: 'Maximum number of live preview sessions sleep least-recently-active session'
   },
-  {
-    id: 'builder.insights.retentionCap',
-    section: 'builder',
-    label: 'Insights Retention Cap',
-    description: 'Maximum events kept in the insights feed older events evicted FIFO'
-  },
-  {
-    id: 'builder.insights.defaultSeverityFloor',
-    section: 'builder',
-    label: 'Default Severity Floor',
-    description: 'Default minimum severity shown in the insights feed'
-  },
-  {
-    id: 'builder.insights.a11yAutoRescanOnHmr',
-    section: 'builder',
-    label: 'A11y Auto-Rescan on HMR',
-    description: 'Automatically re-run the axe-core accessibility scan after HMR settles'
-  },
-
-  // Preview
   {
     id: 'preview.activeConfig',
     section: 'preview',

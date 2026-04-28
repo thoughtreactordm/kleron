@@ -196,19 +196,9 @@ export interface SettingsSchema {
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
-  // Builder
+  // Preview
   /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
   'builder.maxConcurrentPreviews': number
-
-  // Builder — Insights Strip
-  /** Maximum events retained in the insights feed before FIFO eviction */
-  'builder.insights.retentionCap': number
-  /** Automatically run axe-core a11y scan after HMR settles */
-  'builder.insights.a11yAutoRescanOnHmr': boolean
-  /** Default severity floor for the insights feed */
-  'builder.insights.defaultSeverityFloor': string
-
-  // Preview
   /** Named build configurations for the preview dev server */
   'preview.configs': PreviewBuildConfig[]
   /** Name of the currently active preview build config */
@@ -370,15 +360,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'commandPalette.maxResults': 10,
   'commandPalette.showIcons': true,
 
-  // Builder
-  'builder.maxConcurrentPreviews': 3,
-
-  // Builder — Insights Strip
-  'builder.insights.retentionCap': 1000,
-  'builder.insights.a11yAutoRescanOnHmr': true,
-  'builder.insights.defaultSeverityFloor': 'info',
-
   // Preview
+  'builder.maxConcurrentPreviews': 3,
   'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
   'preview.activeConfig': 'Dev Server',
   'preview.captureScreenshots': false,
@@ -444,7 +427,6 @@ export type SettingsGroup =
   | 'explorer'
   | 'git'
   | 'layout'
-  | 'builder'
   | 'preview'
   | 'shortcuts'
   | 'ai'
@@ -1055,46 +1037,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'general'
   },
 
-  // ── Builder ──────────────────────────────────────────────────────────────
+  // ── Preview ─────────────────────────────────────────────────────────────
   {
     key: 'builder.maxConcurrentPreviews',
     valueType: 'number',
     default: 3,
     description:
       'Maximum number of concurrent preview sessions. Exceeding this limit transparently sleeps the least-recently-active session.',
-    group: 'builder',
+    group: 'preview',
     min: 1,
     max: 10
   },
-  // ── Builder — Insights Strip ─────────────────────────────────────────────
-  {
-    key: 'builder.insights.retentionCap',
-    valueType: 'number',
-    default: 1000,
-    description:
-      'Maximum number of events kept in the insights feed. Older events are evicted first (FIFO).',
-    group: 'builder',
-    min: 100,
-    max: 10000
-  },
-  {
-    key: 'builder.insights.a11yAutoRescanOnHmr',
-    valueType: 'boolean',
-    default: true,
-    description: 'Automatically re-run the axe-core accessibility scan after HMR settles.',
-    group: 'builder'
-  },
-  {
-    key: 'builder.insights.defaultSeverityFloor',
-    valueType: 'string',
-    default: 'info',
-    description:
-      'Default minimum severity shown in the insights feed. Events below this level are hidden.',
-    group: 'builder',
-    enum: ['info', 'warn', 'error']
-  },
-
-  // ── Preview ─────────────────────────────────────────────────────────────
   {
     key: 'preview.configs',
     valueType: 'record',

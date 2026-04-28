@@ -4,6 +4,20 @@
     description="Named build configurations for the preview dev server."
   >
     <div class="space-y-8">
+      <UFormField
+        v-show="vis('builder.maxConcurrentPreviews')"
+        label="Max Concurrent Previews"
+        description="Maximum number of live preview sessions. Opening more will transparently sleep the least-recently-active session."
+      >
+        <UInput
+          v-model.number="maxConcurrentPreviews"
+          type="number"
+          :min="1"
+          :max="10"
+          class="w-32"
+        />
+      </UFormField>
+
       <div v-show="vis('preview.activeConfig')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
           Active Configuration
@@ -115,6 +129,11 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
+
+const maxConcurrentPreviews = computed({
+  get: () => settingsStore.get('builder.maxConcurrentPreviews') as number,
+  set: (v: number) => settingsStore.set('builder.maxConcurrentPreviews', v)
+})
 
 const previewConfigs = computed({
   get: () => settingsStore.get('preview.configs') as PreviewBuildConfig[],

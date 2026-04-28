@@ -81,7 +81,6 @@
           <SettingsAppearance v-else-if="activeSection === 'appearance'" />
           <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
           <SettingsLayout v-else-if="activeSection === 'layout'" />
-          <SettingsBuilder v-else-if="activeSection === 'builder'" />
           <SettingsPreview v-else-if="activeSection === 'preview'" />
           <SettingsChat v-else-if="activeSection === 'chat'" />
           <SettingsAI
@@ -150,10 +149,6 @@
             v-if="matchedSections?.has('layout')"
             :filter="matchedEntries"
           />
-          <SettingsBuilder
-            v-if="matchedSections?.has('builder')"
-            :filter="matchedEntries"
-          />
           <SettingsPreview
             v-if="matchedSections?.has('preview')"
             :filter="matchedEntries"
@@ -194,7 +189,6 @@ import SettingsTerminal from '../settings/SettingsTerminal.vue'
 import SettingsAppearance from '../settings/SettingsAppearance.vue'
 import SettingsShortcuts from '../settings/SettingsShortcuts.vue'
 import SettingsLayout from '../settings/SettingsLayout.vue'
-import SettingsBuilder from '../settings/SettingsBuilder.vue'
 import SettingsPreview from '../settings/SettingsPreview.vue'
 import SettingsChat from '../settings/SettingsChat.vue'
 import SettingsAI from '../settings/SettingsAI.vue'
@@ -225,14 +219,12 @@ const sections = [
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-terminal' },
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
   { id: 'layout', label: 'Layout', icon: 'i-lucide-layout-dashboard' },
-  { id: 'builder', label: 'Builder', icon: 'i-lucide-construction' },
   { id: 'preview', label: 'Preview', icon: 'i-lucide-play' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
   { id: 'ai', label: 'AI / Local Models', icon: 'simple-icons:ollama' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },
   { id: 'widgets', label: 'Widgets', icon: 'i-lucide-blocks' },
-  { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'i-lucide-keyboard' }
 ]
 
