@@ -17,6 +17,13 @@
         />
       </UFormField>
       <UFormField
+        v-show="vis('chat.showThinkingBlocks')"
+        label="Show Thinking Blocks"
+        description="Display agent thinking and reasoning blocks in the chat transcript. Disable to keep the transcript clean."
+      >
+        <USwitch v-model="chatShowThinkingBlocks" />
+      </UFormField>
+      <UFormField
         v-show="vis('chat.giphyApiKey')"
         label="GIPHY API Key"
         description="Required for the gag GIF picker in chat. GIPHY search will stay disabled until this is set."
@@ -52,6 +59,11 @@ const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label,
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,
   set: (v: string) => settingsStore.set('chat.defaultModel', v)
+})
+
+const chatShowThinkingBlocks = computed({
+  get: () => settingsStore.get('chat.showThinkingBlocks') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.showThinkingBlocks', v)
 })
 
 const chatGiphyApiKey = computed({

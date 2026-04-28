@@ -14,8 +14,9 @@ const SECTION_LABELS: Record<string, string> = {
   terminal: 'Terminal',
   appearance: 'Appearance Theme',
   layout: 'Layout',
-  builder: 'Builder',
   preview: 'Preview',
+  contextCards: 'Context Cards',
+  panels: 'Panel Defaults',
   chat: 'Chat',
   ai: 'AI Local Models Ollama',
   pi: 'Pi Agent',
@@ -378,12 +379,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
 
   // Preview
   {
-    id: 'builder.maxConcurrentPreviews',
-    section: 'preview',
-    label: 'Max Concurrent Previews',
-    description: 'Maximum number of live preview sessions sleep least-recently-active session'
-  },
-  {
     id: 'preview.activeConfig',
     section: 'preview',
     label: 'Active Config',
@@ -403,12 +398,89 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Named build configurations for the preview dev server command working directory monorepo'
   },
 
+  {
+    id: 'preview.autoStartOnProjectOpen',
+    section: 'preview',
+    label: 'Auto-start on Project Open',
+    description: 'Automatically start the preview dev server when a project is opened'
+  },
+
+  // Context Cards
+  {
+    id: 'contextCards.maxPinned',
+    section: 'contextCards',
+    label: 'Max Pinned Cards',
+    description: 'Maximum number of context cards that can be pinned at once'
+  },
+  {
+    id: 'contextCards.autoDismissOnSend',
+    section: 'contextCards',
+    label: 'Auto-dismiss on Send',
+    description: 'Automatically dismiss unpinned context cards after sending a message'
+  },
+  {
+    id: 'contextCards.defaultPreviewExpanded',
+    section: 'contextCards',
+    label: 'Expand Preview by Default',
+    description: 'Show the preview pane inside context cards expanded by default'
+  },
+
+  // Panel Defaults
+  {
+    id: 'panels.defaultVisible.explorer',
+    section: 'panels',
+    label: 'File Explorer',
+    description: 'Show the File Explorer panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.terminal',
+    section: 'panels',
+    label: 'Terminal',
+    description: 'Show the Terminal panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.timeline',
+    section: 'panels',
+    label: 'Timeline',
+    description: 'Show the Timeline panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.git',
+    section: 'panels',
+    label: 'Git',
+    description: 'Show the Git panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.editor',
+    section: 'panels',
+    label: 'Editor',
+    description: 'Show the Editor panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.markdown',
+    section: 'panels',
+    label: 'Markdown',
+    description: 'Show the Markdown panel on launch when no saved layout exists'
+  },
+  {
+    id: 'panels.defaultVisible.preview',
+    section: 'panels',
+    label: 'Preview',
+    description: 'Show the Preview panel on launch when no saved layout exists'
+  },
+
   // Chat
   {
     id: 'chat.defaultModel',
     section: 'chat',
     label: 'Default Chat Model',
     description: 'The agent pre-selected when opening a new chat session'
+  },
+  {
+    id: 'chat.showThinkingBlocks',
+    section: 'chat',
+    label: 'Show Thinking Blocks',
+    description: 'Show agent thinking reasoning blocks in the chat transcript'
   },
   {
     id: 'chat.giphyApiKey',

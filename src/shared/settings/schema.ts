@@ -197,14 +197,38 @@ export interface SettingsSchema {
   shortcuts: Record<string, string>
 
   // Preview
-  /** Maximum number of concurrent preview sessions before LRU sleep kicks in */
-  'builder.maxConcurrentPreviews': number
   /** Named build configurations for the preview dev server */
   'preview.configs': PreviewBuildConfig[]
   /** Name of the currently active preview build config */
   'preview.activeConfig': string
   /** Capture element screenshots during picker inspections */
   'preview.captureScreenshots': boolean
+  /** Automatically start the preview dev server when a project is opened */
+  'preview.autoStartOnProjectOpen': boolean
+
+  // Context Cards
+  /** Maximum number of pinned context cards */
+  'contextCards.maxPinned': number
+  /** Automatically dismiss context cards after sending a message */
+  'contextCards.autoDismissOnSend': boolean
+  /** Expand the preview pane inside context cards by default */
+  'contextCards.defaultPreviewExpanded': boolean
+
+  // Panel Defaults (which panels open on launch when no saved layout exists)
+  /** Show the File Explorer panel on launch */
+  'panels.defaultVisible.explorer': boolean
+  /** Show the Terminal panel on launch */
+  'panels.defaultVisible.terminal': boolean
+  /** Show the Timeline panel on launch */
+  'panels.defaultVisible.timeline': boolean
+  /** Show the Git panel on launch */
+  'panels.defaultVisible.git': boolean
+  /** Show the Editor panel on launch */
+  'panels.defaultVisible.editor': boolean
+  /** Show the Markdown panel on launch */
+  'panels.defaultVisible.markdown': boolean
+  /** Show the Preview panel on launch */
+  'panels.defaultVisible.preview': boolean
 
   // Layout
   /** Active layout preset name */
@@ -217,6 +241,8 @@ export interface SettingsSchema {
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
+  /** Show agent thinking / reasoning blocks in the chat transcript */
+  'chat.showThinkingBlocks': boolean
   /** Optional GIPHY API key for transcript-only gag GIF search */
   'chat.giphyApiKey': string
 
@@ -361,10 +387,24 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'commandPalette.showIcons': true,
 
   // Preview
-  'builder.maxConcurrentPreviews': 3,
   'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
   'preview.activeConfig': 'Dev Server',
   'preview.captureScreenshots': false,
+  'preview.autoStartOnProjectOpen': false,
+
+  // Context Cards
+  'contextCards.maxPinned': 5,
+  'contextCards.autoDismissOnSend': true,
+  'contextCards.defaultPreviewExpanded': false,
+
+  // Panel Defaults
+  'panels.defaultVisible.explorer': true,
+  'panels.defaultVisible.terminal': true,
+  'panels.defaultVisible.timeline': false,
+  'panels.defaultVisible.git': false,
+  'panels.defaultVisible.editor': false,
+  'panels.defaultVisible.markdown': false,
+  'panels.defaultVisible.preview': false,
 
   // Shortcuts
   shortcuts: {},
@@ -376,6 +416,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
+  'chat.showThinkingBlocks': true,
   'chat.giphyApiKey': '',
 
   // Pi Agent
@@ -428,6 +469,8 @@ export type SettingsGroup =
   | 'git'
   | 'layout'
   | 'preview'
+  | 'contextCards'
+  | 'panels'
   | 'shortcuts'
   | 'ai'
   | 'chat'
@@ -1039,16 +1082,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
 
   // ── Preview ─────────────────────────────────────────────────────────────
   {
-    key: 'builder.maxConcurrentPreviews',
-    valueType: 'number',
-    default: 3,
-    description:
-      'Maximum number of concurrent preview sessions. Exceeding this limit transparently sleeps the least-recently-active session.',
-    group: 'preview',
-    min: 1,
-    max: 10
-  },
-  {
     key: 'preview.configs',
     valueType: 'record',
     default: [{ name: 'Dev Server', command: 'npm run dev' }],
@@ -1068,6 +1101,89 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: false,
     description: 'Automatically capture element screenshots during inspection',
     group: 'preview'
+  },
+  {
+    key: 'preview.autoStartOnProjectOpen',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically start the preview dev server when a project is opened',
+    group: 'preview'
+  },
+
+  // ── Context Cards ──────────────────────────────────────────────────────
+  {
+    key: 'contextCards.maxPinned',
+    valueType: 'number',
+    default: 5,
+    description: 'Maximum number of pinned context cards',
+    group: 'contextCards',
+    min: 1,
+    max: 20
+  },
+  {
+    key: 'contextCards.autoDismissOnSend',
+    valueType: 'boolean',
+    default: true,
+    description: 'Automatically dismiss context cards after sending a message',
+    group: 'contextCards'
+  },
+  {
+    key: 'contextCards.defaultPreviewExpanded',
+    valueType: 'boolean',
+    default: false,
+    description: 'Expand the preview pane inside context cards by default',
+    group: 'contextCards'
+  },
+
+  // ── Panel Defaults ─────────────────────────────────────────────────────
+  {
+    key: 'panels.defaultVisible.explorer',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the File Explorer panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.terminal',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the Terminal panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.timeline',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Timeline panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.git',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Git panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.editor',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Editor panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.markdown',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Markdown panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.preview',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Preview panel on launch when no saved layout exists',
+    group: 'panels'
   },
 
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
@@ -1108,6 +1224,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'claude-sonnet',
     description: 'Default agent used when opening a new chat session',
+    group: 'chat'
+  },
+  {
+    key: 'chat.showThinkingBlocks',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show agent thinking / reasoning blocks in the chat transcript',
     group: 'chat'
   },
   {

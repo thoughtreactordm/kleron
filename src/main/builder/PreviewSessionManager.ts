@@ -37,7 +37,6 @@ import { randomUUID } from 'crypto'
 import pty from 'node-pty'
 import { BrowserWindow, WebContentsView } from 'electron'
 import { ptyRegistry } from '../services/ptyRegistry'
-import { settingsService } from '../services/SettingsService'
 import { getShellSpawnConfig } from '../services/shells'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
@@ -589,7 +588,7 @@ export class PreviewSessionManager extends EventEmitter {
    * least-recently-active `ready` session to make room.
    */
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
-    const cap = (settingsService.get('builder.maxConcurrentPreviews') as number) ?? 3
+    const cap = 1
     const readySessions = Array.from(this.records.values())
       .filter((r) => r.session.status === 'ready' && r.session.id !== excludeSessionId)
       .sort((a, b) => a.session.lastActiveAt - b.session.lastActiveAt)
