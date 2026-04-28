@@ -49,5 +49,12 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Wellbeing',
     icon: 'i-lucide-heart-pulse',
     defaultSlot: 'right'
+  },
+  settings: {
+    id: 'settings',
+    title: 'Settings',
+    icon: 'i-lucide-settings',
+    defaultSlot: 'right',
+    singleton: true
   }
 }

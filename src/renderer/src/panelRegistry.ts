@@ -6,6 +6,7 @@ import FileExplorerPanel from '@renderer/components/panels/FileExplorerPanel.vue
 import GitPanel from '@renderer/components/panels/GitPanel.vue'
 import MarkdownPanel from '@renderer/components/panels/MarkdownPanel.vue'
 import WellbeingPanel from '@renderer/components/panels/WellbeingPanel.vue'
+import SettingsPanel from '@renderer/components/panels/SettingsPanel.vue'
 
 export const PANEL_REGISTRY: PanelDef[] = [
   {
@@ -58,5 +59,13 @@ export const PANEL_REGISTRY: PanelDef[] = [
     icon: 'i-lucide-heart-pulse',
     component: WellbeingPanel,
     defaultSlot: 'right'
+  },
+  {
+    id: 'settings',
+    title: 'Settings',
+    icon: 'i-lucide-settings',
+    component: SettingsPanel,
+    defaultSlot: 'right',
+    singleton: true
   }
 ]

@@ -74,10 +74,10 @@
       >
         <UButton
           icon="i-lucide-settings"
-          :variant="route.path === '/settings' ? 'soft' : 'ghost'"
+          :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
           size="sm"
           title="Settings (Ctrl+,)"
-          @click="route.path === '/settings' ? router.back() : router.push('/settings')"
+          @click="toggleDockviewPanel('settings')"
         />
         <UButton
           icon="i-lucide-git-branch"
@@ -229,7 +229,7 @@
 <script setup lang="ts">
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
@@ -244,7 +244,6 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 const appStore = useAppStore()
 const layoutStore = useLayoutStore()
 const terminalStore = useTerminalStore()
-const route = useRoute()
 const router = useRouter()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
@@ -370,7 +369,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
-  'view:settings': () => (route.path === '/settings' ? router.back() : router.push('/settings')),
+  'view:settings': () => toggleDockviewPanel('settings'),
   'go:file': () => {},
   'panel:nextTab': () => {},
   'panel:previousTab': () => {},
@@ -413,7 +412,8 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:editor': 'editor',
     'view:preview': 'preview',
     'view:insights': 'insights',
-    'view:wellbeing': 'wellbeing'
+    'view:wellbeing': 'wellbeing',
+    'view:settings': 'settings'
   }
   let icon: string | undefined
   const panelId = panelToggleActions[item.action]
@@ -518,7 +518,7 @@ defineShortcuts(
   computed(() => {
     const key = resolve('settings.toggle')
     if (!key) return {}
-    return { [key]: () => (route.path === '/settings' ? router.back() : router.push('/settings')) }
+    return { [key]: () => toggleDockviewPanel('settings') }
   })
 )
 </script>
