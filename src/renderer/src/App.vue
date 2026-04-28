@@ -58,7 +58,10 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
+import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useBuilderStore } from '@renderer/stores/builder'
+import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from './components/CommandPalette.vue'
 import TopMenu from './components/TopMenu.vue'
@@ -187,6 +190,7 @@ onMounted(async () => {
   usePanelCommands()
   useContextCommands()
   usePreviewCommands()
+  useAgentCommands()
   previewSessionsStore.subscribeEvents()
 
   appReady.value = true
@@ -212,8 +216,33 @@ const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
 // ── Capture-phase shortcut listener ───────────────────────────────────────
 // Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
 // widgets (Monaco, xterm) consume keydown events before the app sees them.
-// This capture-phase listener intercepts command palette shortcuts before any
-// child element can swallow them.
+// This capture-phase listener intercepts shortcuts before any child element
+// can swallow them, and implements chord (multi-key sequence) detection.
+
+function keyFromCode(code: string): string {
+  const c = code.toLowerCase()
+  if (c.startsWith('key')) return c.slice(3)
+  if (c.startsWith('digit')) return c.slice(5)
+  const map: Record<string, string> = {
+    period: '.',
+    comma: ',',
+    slash: '/',
+    semicolon: ';',
+    quote: "'",
+    bracketleft: '[',
+    bracketright: ']',
+    backslash: '\\',
+    minus: '-',
+    equal: '=',
+    backquote: '`',
+    space: ' ',
+    backspace: 'backspace',
+    enter: 'enter',
+    tab: 'tab',
+    escape: 'escape'
+  }
+  return map[c] ?? c
+}
 
 function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if (!shortcut) return false
@@ -224,10 +253,81 @@ function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if ((isMac ? e.metaKey : e.ctrlKey) !== mods.has('ctrl')) return false
   if (e.shiftKey !== mods.has('shift')) return false
   if (e.altKey !== mods.has('alt')) return false
-  return e.key.toLowerCase() === key
+  if (e.key.toLowerCase() === key) return true
+  // Shift changes punctuation characters (e.g. Shift+. → >), so fall back
+  // to the physical key via e.code when Shift is held.
+  if (mods.has('shift')) return keyFromCode(e.code) === key
+  return false
+}
+
+function eventToBinding(e: KeyboardEvent): string {
+  const key = e.key.toLowerCase()
+  if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
+  const parts: string[] = []
+  const isMac = /Mac/.test(navigator.platform)
+  if (isMac ? e.metaKey : e.ctrlKey) parts.push('ctrl')
+  if (e.shiftKey) parts.push('shift')
+  if (e.altKey) parts.push('alt')
+  parts.push(key === ' ' ? 'space' : key)
+  return parts.join('_')
+}
+
+// ── Chord detection state machine ────────────────────────────────────────
+// Chord bindings use space-separated notation (e.g. "ctrl_k ctrl_p").
+// On the first key match we enter pending state; on the second key we fire.
+
+let chordPending: { firstKey: string; timeout: ReturnType<typeof setTimeout> } | null = null
+
+function getChordMap(): Map<string, Map<string, ShortcutAction>> {
+  const map = new Map<string, Map<string, ShortcutAction>>()
+  const allActions = Object.keys(SHORTCUT_DEFAULTS) as ShortcutAction[]
+  for (const action of allActions) {
+    const binding = resolve(action)
+    if (!binding || !binding.includes(' ')) continue
+    const parts = binding.split(' ')
+    if (parts.length !== 2) continue
+    const [first, second] = parts
+    if (!map.has(first)) map.set(first, new Map())
+    map.get(first)!.set(second, action)
+  }
+  return map
+}
+
+const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
+  'preview.togglePicker': () => {
+    const builderStore = useBuilderStore()
+    if (builderStore.pickerActive) builderStore.exitPickerMode()
+    else builderStore.enterPickerMode()
+  },
+  'preview.toggleCapture': () => {
+    const current = settingsStore.get('preview.captureScreenshots') as boolean
+    settingsStore.set('preview.captureScreenshots', !current)
+  }
 }
 
 function handleCaptureKeydown(e: KeyboardEvent): void {
+  const binding = eventToBinding(e)
+  if (!binding) return
+
+  // ── Chord second-key resolution ──────────────────────────────────────
+  if (chordPending) {
+    clearTimeout(chordPending.timeout)
+    const secondMap = getChordMap().get(chordPending.firstKey)
+    chordPending = null
+    if (secondMap) {
+      const action = secondMap.get(binding)
+      if (action && chordActionHandlers[action]) {
+        e.preventDefault()
+        e.stopPropagation()
+        chordActionHandlers[action]!()
+        return
+      }
+    }
+    return
+  }
+
+  // ── Single-key capture-phase shortcuts ────────────────────────────────
+
   const cmdToggleKey = resolve('commandPalette.toggle')
   if (cmdToggleKey && matchesNuxtShortcut(e, cmdToggleKey)) {
     e.preventDefault()
@@ -273,48 +373,92 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // Context cards & preview — capture phase so they work inside Monaco/xterm
+  const ccClearKey = resolve('contextCards.clearAll')
+  if (ccClearKey && matchesNuxtShortcut(e, ccClearKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    contextCardsStore.clearAll()
+    return
+  }
+
+  const ccPinKey = resolve('contextCards.pinSelection')
+  if (ccPinKey && matchesNuxtShortcut(e, ccPinKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    contextCardsStore.pinCurrentSelection()
+    return
+  }
+
+  const previewReloadKey = resolve('preview.reload')
+  if (previewReloadKey && matchesNuxtShortcut(e, previewReloadKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const projectRoot = store.currentProject?.path
+    if (projectRoot) {
+      const session = previewSessionsStore.sessionForProject(projectRoot)
+      if (session?.status === 'ready') {
+        window.api.builderPreviewSendCommand(session.id, 'Page.reload')
+      }
+    }
+    return
+  }
+
   // Panel navigation — capture phase so Monaco/xterm don't consume these
   const api = dockviewApi.value
-  if (!api) return
-
-  const nextTabKey = resolve('panel.nextTab')
-  if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    const group = api.activeGroup
-    if (group && group.panels.length > 1 && group.activePanel) {
-      const idx = group.panels.indexOf(group.activePanel)
-      group.panels[(idx + 1) % group.panels.length].api.setActive()
+  if (api) {
+    const nextTabKey = resolve('panel.nextTab')
+    if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const group = api.activeGroup
+      if (group && group.panels.length > 1 && group.activePanel) {
+        const idx = group.panels.indexOf(group.activePanel)
+        group.panels[(idx + 1) % group.panels.length].api.setActive()
+      }
+      return
     }
-    return
-  }
 
-  const prevTabKey = resolve('panel.previousTab')
-  if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    const group = api.activeGroup
-    if (group && group.panels.length > 1 && group.activePanel) {
-      const idx = group.panels.indexOf(group.activePanel)
-      group.panels[(idx - 1 + group.panels.length) % group.panels.length].api.setActive()
+    const prevTabKey = resolve('panel.previousTab')
+    if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const group = api.activeGroup
+      if (group && group.panels.length > 1 && group.activePanel) {
+        const idx = group.panels.indexOf(group.activePanel)
+        group.panels[(idx - 1 + group.panels.length) % group.panels.length].api.setActive()
+      }
+      return
     }
-    return
+
+    const nextGroupKey = resolve('panel.nextGroup')
+    if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      api.moveToNext()
+      return
+    }
+
+    const prevGroupKey = resolve('panel.previousGroup')
+    if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
+      e.preventDefault()
+      e.stopPropagation()
+      api.moveToPrevious()
+      return
+    }
   }
 
-  const nextGroupKey = resolve('panel.nextGroup')
-  if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
+  // ── Chord leader check (after all single-key shortcuts) ──────────────
+  const chordMap = getChordMap()
+  if (chordMap.has(binding)) {
     e.preventDefault()
     e.stopPropagation()
-    api.moveToNext()
-    return
-  }
-
-  const prevGroupKey = resolve('panel.previousGroup')
-  if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    api.moveToPrevious()
-    return
+    chordPending = {
+      firstKey: binding,
+      timeout: setTimeout(() => {
+        chordPending = null
+      }, 1500)
+    }
   }
 }
 
@@ -370,9 +514,6 @@ defineShortcuts(
 
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
-
-    const ccClearAll = resolve('contextCards.clearAll')
-    if (ccClearAll) map[ccClearAll] = () => contextCardsStore.clearAll()
 
     const presetPlanning = resolve('preset.planning')
     if (presetPlanning) map[presetPlanning] = () => layoutStore.applyPreset('Planning')

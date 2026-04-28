@@ -887,6 +887,14 @@ export class PreviewSessionManager extends EventEmitter {
       const shouldForward =
         // Ctrl+I — picker toggle
         (key === 'i' && input.control && !input.alt && !input.meta && !input.shift) ||
+        // Ctrl+K — chord leader (Ctrl+K Ctrl+P, Ctrl+K Ctrl+O, etc.)
+        (key === 'k' && input.control && !input.alt && !input.meta && !input.shift) ||
+        // Ctrl+Alt+R — preview reload
+        (key === 'r' && input.control && input.alt && !input.meta && !input.shift) ||
+        // Ctrl+Shift+. — pin selection as context card
+        (key === '>' && input.control && !input.alt && !input.meta && input.shift) ||
+        // Ctrl+Shift+Backspace — dismiss all context cards
+        (key === 'backspace' && input.control && !input.alt && !input.meta && input.shift) ||
         // Escape — exit picker / dismiss diff modal
         (key === 'escape' && !input.control && !input.alt && !input.meta)
 

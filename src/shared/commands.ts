@@ -245,6 +245,19 @@ const PREVIEW_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Agent command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const AGENT_SEEDS: CommandSeed[] = [
+  {
+    id: 'pi:cycle-model',
+    label: 'Cycle Pi Model',
+    category: 'Agent',
+    icon: 'i-lucide-repeat'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -253,5 +266,6 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...FOCUS_PANEL_SEEDS,
   ...PRESET_SEEDS,
   ...CONTEXT_SEEDS,
-  ...PREVIEW_SEEDS
+  ...PREVIEW_SEEDS,
+  ...AGENT_SEEDS
 ]
