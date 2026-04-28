@@ -82,6 +82,7 @@
           <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
           <SettingsLayout v-else-if="activeSection === 'layout'" />
           <SettingsPreview v-else-if="activeSection === 'preview'" />
+          <SettingsContextCards v-else-if="activeSection === 'contextCards'" />
           <SettingsChat v-else-if="activeSection === 'chat'" />
           <SettingsAI
             v-else-if="activeSection === 'ai'"
@@ -153,6 +154,10 @@
             v-if="matchedSections?.has('preview')"
             :filter="matchedEntries"
           />
+          <SettingsContextCards
+            v-if="matchedSections?.has('contextCards')"
+            :filter="matchedEntries"
+          />
           <SettingsChat
             v-if="matchedSections?.has('chat')"
             :filter="matchedEntries"
@@ -190,6 +195,7 @@ import SettingsAppearance from '../settings/SettingsAppearance.vue'
 import SettingsShortcuts from '../settings/SettingsShortcuts.vue'
 import SettingsLayout from '../settings/SettingsLayout.vue'
 import SettingsPreview from '../settings/SettingsPreview.vue'
+import SettingsContextCards from '../settings/SettingsContextCards.vue'
 import SettingsChat from '../settings/SettingsChat.vue'
 import SettingsAI from '../settings/SettingsAI.vue'
 import SettingsPiAgent from '../settings/SettingsPiAgent.vue'
@@ -220,6 +226,7 @@ const sections = [
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
   { id: 'layout', label: 'Layout', icon: 'i-lucide-layout-dashboard' },
   { id: 'preview', label: 'Preview', icon: 'i-lucide-play' },
+  { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
   { id: 'ai', label: 'AI / Local Models', icon: 'simple-icons:ollama' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },

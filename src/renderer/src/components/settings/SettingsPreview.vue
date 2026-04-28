@@ -4,20 +4,6 @@
     description="Named build configurations for the preview dev server."
   >
     <div class="space-y-8">
-      <UFormField
-        v-show="vis('builder.maxConcurrentPreviews')"
-        label="Max Concurrent Previews"
-        description="Maximum number of live preview sessions. Opening more will transparently sleep the least-recently-active session."
-      >
-        <UInput
-          v-model.number="maxConcurrentPreviews"
-          type="number"
-          :min="1"
-          :max="10"
-          class="w-32"
-        />
-      </UFormField>
-
       <div v-show="vis('preview.activeConfig')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
           Active Configuration
@@ -35,6 +21,14 @@
           </UFormField>
         </div>
       </div>
+
+      <UFormField
+        v-show="vis('preview.autoStartOnProjectOpen')"
+        label="Auto-start on Project Open"
+        description="Automatically start the preview dev server when a project is opened."
+      >
+        <USwitch v-model="previewAutoStart" />
+      </UFormField>
 
       <div v-show="vis('preview.captureScreenshots')">
         <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Inspection</p>
@@ -130,9 +124,9 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 
-const maxConcurrentPreviews = computed({
-  get: () => settingsStore.get('builder.maxConcurrentPreviews') as number,
-  set: (v: number) => settingsStore.set('builder.maxConcurrentPreviews', v)
+const previewAutoStart = computed({
+  get: () => settingsStore.get('preview.autoStartOnProjectOpen') as boolean,
+  set: (v: boolean) => settingsStore.set('preview.autoStartOnProjectOpen', v)
 })
 
 const previewConfigs = computed({
