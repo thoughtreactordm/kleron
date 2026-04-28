@@ -1,11 +1,25 @@
-import { ref, type Ref } from 'vue'
-import { COMMAND_SEED, type Command, type CommandSeed } from '@shared/commands'
+import { ref, watchEffect, effectScope, type Ref } from 'vue'
+import {
+  COMMAND_SEED,
+  COMMAND_SHORTCUT_MAP,
+  type Command,
+  type CommandSeed
+} from '@shared/commands'
 import { useShortcuts } from './useShortcuts'
 import type { ShortcutAction } from '@shared/shortcuts'
 
 // Module-level singleton so all consumers share the same command list.
 let _commands: Ref<Command[]> | null = null
 let _resolve: ((action: ShortcutAction) => string) | null = null
+
+function refreshShortcutsInternal(): void {
+  if (!_commands || !_resolve) return
+  for (const cmd of _commands.value) {
+    const action = COMMAND_SHORTCUT_MAP[cmd.id]
+    const key = action ? _resolve(action) : ''
+    cmd.shortcut = key || undefined
+  }
+}
 
 function ensureInit(): Ref<Command[]> {
   if (!_commands) {
@@ -20,11 +34,12 @@ function ensureInit(): Ref<Command[]> {
       }))
     )
 
-    for (const cmd of _commands.value) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const key = resolve(cmd.id as any)
-      cmd.shortcut = key || undefined
-    }
+    // Run immediately, then re-run whenever settings.shortcuts changes.
+    // Detached scope survives component unmounts — correct for a module singleton.
+    const scope = effectScope(true)
+    scope.run(() => {
+      watchEffect(() => refreshShortcutsInternal())
+    })
   }
   return _commands
 }
@@ -44,12 +59,7 @@ export function useCommandRegistry(): {
   const commands = ensureInit()
 
   function refreshShortcuts(): void {
-    if (!_resolve) return
-    for (const cmd of commands.value) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const key = _resolve(cmd.id as any)
-      cmd.shortcut = key || undefined
-    }
+    refreshShortcutsInternal()
   }
 
   function registerAction(id: string, action: () => void): void {
@@ -69,9 +79,11 @@ export function useCommandRegistry(): {
       existing.action = action
       return
     }
+    const shortcutAction = COMMAND_SHORTCUT_MAP[seed.id]
+    const shortcut = shortcutAction && _resolve ? _resolve(shortcutAction) || undefined : undefined
     commands.value.push({
       ...seed,
-      shortcut: undefined,
+      shortcut,
       action
     })
   }

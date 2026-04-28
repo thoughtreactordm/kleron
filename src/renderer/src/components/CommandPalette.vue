@@ -108,6 +108,26 @@ import { CATEGORY_ORDER, type CommandCategory } from '@shared/commands'
 import type { AgentConfig } from '@renderer/types'
 
 // ---------------------------------------------------------------------------
+// Binding → kbds array for UCommandPalette items.
+// Single bindings split into individual key names (e.g. ['ctrl', 'shift', 'p']).
+// Chord bindings yield one formatted string per segment (e.g. ['Ctrl+K', 'Ctrl+P']).
+// ---------------------------------------------------------------------------
+
+function bindingToKbds(binding: string): string[] {
+  if (!binding) return []
+  const segments = binding.split(' ')
+  if (segments.length > 1) {
+    return segments.map((seg) =>
+      seg
+        .split('_')
+        .map((k) => k.charAt(0).toUpperCase() + k.slice(1))
+        .join('+')
+    )
+  }
+  return binding.split('_')
+}
+
+// ---------------------------------------------------------------------------
 // Fuzzy match — returns a score > 0 on match, 0 on miss.
 // ---------------------------------------------------------------------------
 
@@ -613,7 +633,7 @@ const groups = computed((): any[] => {
               id: `recent-${cmd.id}`,
               label: cmd.label,
               icon: cmd.icon,
-              kbds: cmd.shortcut ? [cmd.shortcut] : undefined,
+              kbds: cmd.shortcut ? bindingToKbds(cmd.shortcut) : undefined,
               onSelect: () => {
                 pushRecent(projectPath, 'command', cmd.id)
                 cmd.action()
@@ -636,7 +656,7 @@ const groups = computed((): any[] => {
           id: cmd.id,
           label: cmd.label,
           icon: cmd.icon,
-          kbds: cmd.shortcut ? [cmd.shortcut] : undefined,
+          kbds: cmd.shortcut ? bindingToKbds(cmd.shortcut) : undefined,
           onSelect: () => {
             pushRecent(projectPath, 'command', cmd.id)
             cmd.action()
