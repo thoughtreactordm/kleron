@@ -4,7 +4,7 @@
       <UIcon
         v-if="icon"
         :name="icon"
-        class="size-3.5 shrink-0 text-secondary opacity-70 mr-2"
+        class="panel-tab-icon size-3.5 shrink-0 mr-2 transition-colors duration-120"
       />
       <span class="truncate text-inherit">{{ title }}</span>
       <UButton

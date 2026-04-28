@@ -48,7 +48,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
-import { useLayoutStore } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
@@ -272,6 +272,50 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     isCommandPaletteOpen.value = true
     return
   }
+
+  // Panel navigation — capture phase so Monaco/xterm don't consume these
+  const api = dockviewApi.value
+  if (!api) return
+
+  const nextTabKey = resolve('panel.nextTab')
+  if (nextTabKey && matchesNuxtShortcut(e, nextTabKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const group = api.activeGroup
+    if (group && group.panels.length > 1 && group.activePanel) {
+      const idx = group.panels.indexOf(group.activePanel)
+      group.panels[(idx + 1) % group.panels.length].api.setActive()
+    }
+    return
+  }
+
+  const prevTabKey = resolve('panel.previousTab')
+  if (prevTabKey && matchesNuxtShortcut(e, prevTabKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const group = api.activeGroup
+    if (group && group.panels.length > 1 && group.activePanel) {
+      const idx = group.panels.indexOf(group.activePanel)
+      group.panels[(idx - 1 + group.panels.length) % group.panels.length].api.setActive()
+    }
+    return
+  }
+
+  const nextGroupKey = resolve('panel.nextGroup')
+  if (nextGroupKey && matchesNuxtShortcut(e, nextGroupKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    api.moveToNext()
+    return
+  }
+
+  const prevGroupKey = resolve('panel.previousGroup')
+  if (prevGroupKey && matchesNuxtShortcut(e, prevGroupKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    api.moveToPrevious()
+    return
+  }
 }
 
 // ── Bubble-phase shortcuts (non-palette) ──────────────────────────────────
@@ -283,8 +327,8 @@ defineShortcuts(
     const terminalToggle = resolve('terminal.toggle')
     if (terminalToggle)
       map[terminalToggle] = () => {
-        const opening = !store.isTerminalPanelOpen
-        store.toggleTerminalPanel()
+        const opening = !layoutStore.isPanelOpen('terminal')
+        layoutStore.togglePanel('terminal')
         if (opening) {
           if (terminalStore.allTabs.length === 0) {
             terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
@@ -297,15 +341,29 @@ defineShortcuts(
     const tlToggle = resolve('timeline.toggle')
     if (tlToggle)
       map[tlToggle] = () => {
-        store.toggleTimelinePanel()
-        settingsStore.set('timeline.panelOpen', store.isTimelinePanelOpen)
+        layoutStore.togglePanel('timeline')
       }
 
     const feToggle = resolve('fileExplorer.toggle')
-    if (feToggle) map[feToggle] = () => store.toggleFileExplorer()
+    if (feToggle) map[feToggle] = () => layoutStore.togglePanel('explorer')
 
     const feToggleAlt = resolve('fileExplorer.toggleAlt')
-    if (feToggleAlt) map[feToggleAlt] = () => store.toggleFileExplorer()
+    if (feToggleAlt) map[feToggleAlt] = () => layoutStore.togglePanel('explorer')
+
+    const gitToggle = resolve('git.toggle')
+    if (gitToggle) map[gitToggle] = () => layoutStore.togglePanel('git')
+
+    const mdToggle = resolve('markdown.toggle')
+    if (mdToggle) map[mdToggle] = () => layoutStore.togglePanel('markdown')
+
+    const editorToggle = resolve('editor.toggle')
+    if (editorToggle) map[editorToggle] = () => layoutStore.togglePanel('editor')
+
+    const previewToggle = resolve('preview.toggle')
+    if (previewToggle) map[previewToggle] = () => layoutStore.togglePanel('preview')
+
+    const insightsToggle = resolve('insights.toggle')
+    if (insightsToggle) map[insightsToggle] = () => layoutStore.togglePanel('insights')
 
     const projOpen = resolve('project.open')
     if (projOpen) map[projOpen] = () => handleOpenFolder()

@@ -28,6 +28,11 @@ been added to `shortcuts.ts` as part of this card so it is now user-customizable
 | `Ctrl+,` | `settings.toggle` | Toggle settings | `Ctrl` — primary actions |
 | `Ctrl+Shift+E` | `fileExplorer.toggleAlt` | Toggle file explorer (alt) | `Ctrl+Shift` — panel toggles |
 | `Ctrl+Shift+T` | `timeline.toggle` | Toggle timeline panel | `Ctrl+Shift` — panel toggles |
+| `Ctrl+Shift+G` | `git.toggle` | Toggle git panel | `Ctrl+Shift` — panel toggles |
+| `Ctrl+Shift+M` | `markdown.toggle` | Toggle markdown panel | `Ctrl+Shift` — panel toggles |
+| `Ctrl+Shift+D` | `editor.toggle` | Toggle editor panel | `Ctrl+Shift` — panel toggles |
+| `Ctrl+Shift+V` | `preview.toggle` | Toggle preview panel | `Ctrl+Shift` — panel toggles |
+| `Ctrl+Shift+I` | `insights.toggle` | Toggle insights panel | `Ctrl+Shift` — panel toggles |
 | `Ctrl+Shift+N` | `project.openAlt` | Open project (alt) | `Ctrl+Shift` — general |
 | `Ctrl+Shift+P` | `commandPalette.toggle` | Command palette (command mode) | `Ctrl+Shift` — palette |
 | `Ctrl+Shift+Backspace` | `contextCards.clearAll` | Clear all context cards | `Ctrl+Shift` — destructive |
@@ -46,6 +51,11 @@ They are converted to Electron accelerator format by `kbdsToAccelerator()` in `s
 | File Explorer | `Ctrl+Shift+E` | View |
 | Timeline Panel | `Ctrl+Shift+T` | View |
 | Terminal Panel | `Ctrl+`` | View |
+| Markdown Panel | `Ctrl+Shift+M` | View |
+| Git Panel | `Ctrl+Shift+G` | View |
+| Editor Panel | `Ctrl+Shift+D` | View |
+| Preview Panel | `Ctrl+Shift+V` | View |
+| Insights Panel | `Ctrl+Shift+I` | View |
 | Settings | `Ctrl+,` | View |
 
 ### Component-Local Handlers (not global shortcuts)

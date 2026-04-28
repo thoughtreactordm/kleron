@@ -80,6 +80,10 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:wellbeing': 'Panels',
   'view:settings': 'General',
   'go:file': 'General',
+  'panel:nextTab': 'Panels',
+  'panel:previousTab': 'Panels',
+  'panel:nextGroup': 'Panels',
+  'panel:previousGroup': 'Panels',
   'help:about': 'General',
   'help:openSource': 'General'
 }
