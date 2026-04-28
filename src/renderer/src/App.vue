@@ -298,10 +298,6 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     const builderStore = useBuilderStore()
     if (builderStore.pickerActive) builderStore.exitPickerMode()
     else builderStore.enterPickerMode()
-  },
-  'preview.toggleCapture': () => {
-    const current = settingsStore.get('preview.captureScreenshots') as boolean
-    void settingsStore.set('preview.captureScreenshots', !current)
   }
 }
 
