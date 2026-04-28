@@ -29,6 +29,7 @@ export type ShortcutAction =
   | 'contextCards.pinSelection'
   | 'preview.reload'
   | 'preview.togglePicker'
+  | 'preview.toggleCapture'
   | 'preset.planning'
   | 'preset.building'
   | 'preset.debugging'
@@ -65,6 +66,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'contextCards.pinSelection': 'ctrl_shift_.',
   'preview.reload': 'ctrl_alt_r',
   'preview.togglePicker': 'ctrl_k ctrl_p',
+  'preview.toggleCapture': 'ctrl_k ctrl_c',
   'preset.planning': 'ctrl_alt_1',
   'preset.building': 'ctrl_alt_2',
   'preset.debugging': 'ctrl_alt_3',
