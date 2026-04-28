@@ -374,6 +374,18 @@ defineShortcuts(
     const ccClearAll = resolve('contextCards.clearAll')
     if (ccClearAll) map[ccClearAll] = () => contextCardsStore.clearAll()
 
+    const presetPlanning = resolve('preset.planning')
+    if (presetPlanning) map[presetPlanning] = () => layoutStore.applyPreset('Planning')
+
+    const presetBuilding = resolve('preset.building')
+    if (presetBuilding) map[presetBuilding] = () => layoutStore.applyPreset('Building')
+
+    const presetDebugging = resolve('preset.debugging')
+    if (presetDebugging) map[presetDebugging] = () => layoutStore.applyPreset('Debugging')
+
+    const presetReview = resolve('preset.review')
+    if (presetReview) map[presetReview] = () => layoutStore.applyPreset('Review')
+
     return map
   })
 )
