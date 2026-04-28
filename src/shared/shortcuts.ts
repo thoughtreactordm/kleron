@@ -29,7 +29,6 @@ export type ShortcutAction =
   | 'contextCards.pinSelection'
   | 'preview.reload'
   | 'preview.togglePicker'
-  | 'pi.cycleModel'
   | 'preset.planning'
   | 'preset.building'
   | 'preset.debugging'
@@ -64,9 +63,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'commandPalette.f1': 'f1',
   'contextCards.clearAll': 'ctrl_shift_backspace',
   'contextCards.pinSelection': 'ctrl_shift_.',
-  'preview.reload': 'ctrl_shift_r',
+  'preview.reload': 'ctrl_alt_r',
   'preview.togglePicker': 'ctrl_k ctrl_p',
-  'pi.cycleModel': 'ctrl_k ctrl_m',
   'preset.planning': 'ctrl_alt_1',
   'preset.building': 'ctrl_alt_2',
   'preset.debugging': 'ctrl_alt_3',

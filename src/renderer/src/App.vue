@@ -219,6 +219,31 @@ const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
 // This capture-phase listener intercepts shortcuts before any child element
 // can swallow them, and implements chord (multi-key sequence) detection.
 
+function keyFromCode(code: string): string {
+  const c = code.toLowerCase()
+  if (c.startsWith('key')) return c.slice(3)
+  if (c.startsWith('digit')) return c.slice(5)
+  const map: Record<string, string> = {
+    period: '.',
+    comma: ',',
+    slash: '/',
+    semicolon: ';',
+    quote: "'",
+    bracketleft: '[',
+    bracketright: ']',
+    backslash: '\\',
+    minus: '-',
+    equal: '=',
+    backquote: '`',
+    space: ' ',
+    backspace: 'backspace',
+    enter: 'enter',
+    tab: 'tab',
+    escape: 'escape'
+  }
+  return map[c] ?? c
+}
+
 function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if (!shortcut) return false
   const parts = shortcut.toLowerCase().split('_')
@@ -228,7 +253,11 @@ function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
   if ((isMac ? e.metaKey : e.ctrlKey) !== mods.has('ctrl')) return false
   if (e.shiftKey !== mods.has('shift')) return false
   if (e.altKey !== mods.has('alt')) return false
-  return e.key.toLowerCase() === key
+  if (e.key.toLowerCase() === key) return true
+  // Shift changes punctuation characters (e.g. Shift+. → >), so fall back
+  // to the physical key via e.code when Shift is held.
+  if (mods.has('shift')) return keyFromCode(e.code) === key
+  return false
 }
 
 function eventToBinding(e: KeyboardEvent): string {
@@ -341,6 +370,14 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   // Context cards & preview — capture phase so they work inside Monaco/xterm
+  const ccClearKey = resolve('contextCards.clearAll')
+  if (ccClearKey && matchesNuxtShortcut(e, ccClearKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    contextCardsStore.clearAll()
+    return
+  }
+
   const ccPinKey = resolve('contextCards.pinSelection')
   if (ccPinKey && matchesNuxtShortcut(e, ccPinKey)) {
     e.preventDefault()
@@ -473,9 +510,6 @@ defineShortcuts(
 
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
-
-    const ccClearAll = resolve('contextCards.clearAll')
-    if (ccClearAll) map[ccClearAll] = () => contextCardsStore.clearAll()
 
     const presetPlanning = resolve('preset.planning')
     if (presetPlanning) map[presetPlanning] = () => layoutStore.applyPreset('Planning')
