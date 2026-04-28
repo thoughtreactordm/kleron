@@ -51,7 +51,7 @@
                 v-if="recording === row.action"
                 class="font-mono text-xs px-2 py-1 rounded border border-primary bg-primary/10 text-primary inline-block"
               >
-                Press key combination...
+                {{ chordFirstKey ? formatBinding(chordFirstKey) + ' …' : 'Press key combination…' }}
               </span>
               <button
                 v-else
@@ -179,10 +179,13 @@ function actionLabel(action: string): string {
   return `${camelToWords(namespace)}: ${camelToWords(rest)}`
 }
 
-/** Convert internal underscore-format binding to display format (ctrl+shift+e). */
+/** Convert internal binding to display format. Handles chords (space-separated). */
 function formatBinding(binding: string): string {
   if (!binding) return ''
-  return binding.split('_').join('+')
+  return binding
+    .split(' ')
+    .map((part) => part.split('_').join('+'))
+    .join(' ')
 }
 
 // ── Row data ───────────────────────────────────────────────────────────────
@@ -216,13 +219,14 @@ const filteredRows = computed(() => {
   )
 })
 
-// ── Key recording ──────────────────────────────────────────────────────────
+// ── Key recording (supports single and chord bindings) ────────────────────
 
 const recording = ref<ShortcutAction | null>(null)
+const chordFirstKey = ref<string | null>(null)
+let chordRecordTimeout: ReturnType<typeof setTimeout> | null = null
 
 function buildBinding(e: KeyboardEvent): string {
   const key = e.key.toLowerCase()
-  // Ignore modifier-only presses
   if (['control', 'shift', 'alt', 'meta'].includes(key)) return ''
   const parts: string[] = []
   if (e.ctrlKey) parts.push('ctrl')
@@ -252,7 +256,22 @@ function startRecording(action: ShortcutAction): void {
 
 function stopRecording(): void {
   recording.value = null
+  chordFirstKey.value = null
+  if (chordRecordTimeout !== null) {
+    clearTimeout(chordRecordTimeout)
+    chordRecordTimeout = null
+  }
   document.removeEventListener('keydown', onKeyDown, { capture: true })
+}
+
+function commitBinding(action: ShortcutAction, binding: string): void {
+  const conflict = findConflict(binding, action)
+  if (conflict) {
+    pendingBinding.value = { action, binding, conflictAction: conflict }
+    conflictOpen.value = true
+  } else {
+    saveOverride(action, binding)
+  }
 }
 
 function onKeyDown(e: KeyboardEvent): void {
@@ -271,15 +290,20 @@ function onKeyDown(e: KeyboardEvent): void {
   const binding = buildBinding(e)
   if (!binding) return
 
-  stopRecording()
-
-  const conflict = findConflict(binding, action)
-  if (conflict) {
-    pendingBinding.value = { action, binding, conflictAction: conflict }
-    conflictOpen.value = true
-  } else {
-    saveOverride(action, binding)
+  if (chordFirstKey.value) {
+    const fullBinding = `${chordFirstKey.value} ${binding}`
+    stopRecording()
+    commitBinding(action, fullBinding)
+    return
   }
+
+  chordFirstKey.value = binding
+  chordRecordTimeout = setTimeout(() => {
+    chordFirstKey.value = null
+    chordRecordTimeout = null
+    stopRecording()
+    commitBinding(action, binding)
+  }, 2000)
 }
 
 function saveOverride(action: ShortcutAction, binding: string): void {
@@ -325,5 +349,6 @@ function confirmConflict(): void {
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKeyDown, { capture: true })
+  if (chordRecordTimeout !== null) clearTimeout(chordRecordTimeout)
 })
 </script>
