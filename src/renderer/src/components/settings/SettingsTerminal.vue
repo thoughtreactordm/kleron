@@ -130,6 +130,14 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.shiftEnterNewline')"
+            label="Shift+Enter Newline"
+            description="Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)."
+          >
+            <USwitch v-model="termShiftEnterNewline" />
+          </UFormField>
+
+          <UFormField
             v-show="vis('terminal.padding')"
             label="Terminal Padding"
             description="Padding in pixels around the terminal content (0–32)."
@@ -173,6 +181,7 @@ const behaviorGroupVisible = computed(() =>
     'terminal.scrollback',
     'terminal.copyOnSelect',
     'terminal.rightClickPaste',
+    'terminal.shiftEnterNewline',
     'terminal.padding'
   ].some(vis)
 )
@@ -244,6 +253,11 @@ const termCopyOnSelect = computed({
 const termRightClickPaste = computed({
   get: () => settingsStore.get('terminal.rightClickPaste'),
   set: (v: boolean) => settingsStore.set('terminal.rightClickPaste', v)
+})
+
+const termShiftEnterNewline = computed({
+  get: () => settingsStore.get('terminal.shiftEnterNewline'),
+  set: (v: boolean) => settingsStore.set('terminal.shiftEnterNewline', v)
 })
 
 const termPadding = computed({
