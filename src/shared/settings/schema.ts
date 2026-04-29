@@ -163,36 +163,6 @@ export interface SettingsSchema {
   /** App-wide visual dressing layered on top of the selected colors */
   'appearance.visualStyle': AppearanceVisualStyle
 
-  // File Explorer
-  /** Glob patterns to hide from the file tree */
-  'explorer.excludePatterns': string[]
-  /** File sort order (directories always sort first) */
-  'explorer.sortOrder': 'name' | 'type' | 'modified'
-  /** Collapse single-child folder chains */
-  'explorer.compactFolders': boolean
-
-  // Version Control
-  /** Diff viewer layout in the review panel */
-  'git.diffLayout': 'side-by-side' | 'inline'
-  /** Default strategy for git pull */
-  'git.defaultPullMode': 'merge' | 'rebase'
-  /** Auto-fetch remote branches when opening a project */
-  'git.fetchOnOpen': boolean
-  /** Automatically stage file changes on save */
-  'git.autoStageOnSave': boolean
-
-  // Timeline
-  /** Whether the Timeline right-side panel is open */
-  'timeline.panelOpen': boolean
-  /** Width of the Timeline panel in pixels */
-  'timeline.panelWidth': number
-
-  // Command Palette
-  /** Maximum number of results shown in the command palette */
-  'commandPalette.maxResults': number
-  /** Show command icons in the palette list */
-  'commandPalette.showIcons': boolean
-
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
@@ -465,8 +435,6 @@ export type SettingsGroup =
   | 'editor'
   | 'terminal'
   | 'appearance'
-  | 'explorer'
-  | 'git'
   | 'layout'
   | 'preview'
   | 'contextCards'
