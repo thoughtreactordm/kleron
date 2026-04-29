@@ -231,21 +231,25 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
+import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useTerminalStore } from '@renderer/stores/terminal'
 
 import { useDialog } from '@renderer/composables/useDialog'
+import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 
 const appStore = useAppStore()
+const codeStore = useCodeStore()
 const layoutStore = useLayoutStore()
 const terminalStore = useTerminalStore()
 const router = useRouter()
 const { openFolder } = useDialog()
+const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
 const recentProjects = ref<RecentProject[]>([])
 const showAbout = ref(false)
 const showOpenSource = ref(false)
@@ -348,7 +352,13 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'file:new': () => handleOpenFolder(),
   'file:open': () => handleOpenFolder(),
   'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
-  'file:save': () => {},
+  'file:save': async () => {
+    await codeStore.saveActiveTab()
+    await saveMarkdownDoc()
+  },
+  'file:saveAll': async () => {
+    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()])
+  },
   'file:saveAs': () => {},
   'file:close': async () => {
     await appStore.closeProject()
@@ -516,9 +526,10 @@ const { resolve } = useShortcuts()
 
 defineShortcuts(
   computed(() => {
+    const shortcuts: Record<string, () => void> = {}
     const key = resolve('settings.toggle')
-    if (!key) return {}
-    return { [key]: () => toggleDockviewPanel('settings') }
+    if (key) shortcuts[key] = () => toggleDockviewPanel('settings')
+    return shortcuts
   })
 )
 </script>

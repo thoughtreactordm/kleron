@@ -62,6 +62,7 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'file:open': 'General',
   'file:openRecent': 'General',
   'file:save': 'General',
+  'file:saveAll': 'General',
   'file:saveAs': 'General',
   'file:close': 'General',
   'edit:undo': 'Editor',

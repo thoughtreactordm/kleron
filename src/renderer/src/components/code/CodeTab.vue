@@ -162,41 +162,64 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
 
 async function saveTab(): Promise<void> {
   const tab = props.tab
-  if (!tab.isDirty || isFormatting || isSaving) return
+  console.log(
+    `[CodeTab:save] Entry — id=${tab.id} isDirty=${tab.isDirty} isFormatting=${isFormatting} isSaving=${isSaving} filepath=${tab.filepath}`
+  )
+  if (!tab.isDirty || isFormatting || isSaving) {
+    console.log(
+      `[CodeTab:save] BAILED — isDirty=${tab.isDirty} isFormatting=${isFormatting} isSaving=${isSaving}`
+    )
+    return
+  }
 
   let contentToSave = tab.content
+  console.log(`[CodeTab:save] contentToSave length=${contentToSave.length} (from store)`)
 
   if (settingsStore.get('editor.formatOnSave') && editorRef.value) {
     const model = editorRef.value.getModel()
     if (model) {
       isFormatting = true
+      console.log(`[CodeTab:save] Formatting — lang=${model.getLanguageId()}`)
       try {
         const formatted = await formatCode(contentToSave, model.getLanguageId(), tab.filepath)
+        console.log(
+          `[CodeTab:save] Format done — changed=${formatted !== contentToSave} newLen=${formatted.length}`
+        )
         if (formatted !== contentToSave) {
           contentToSave = formatted
           codeStore.markDirty(tab.id, formatted)
           await nextTick()
         }
       } catch (err) {
-        console.error('[CodeTab] Format failed:', err)
+        console.error('[CodeTab:save] Format FAILED:', err)
       } finally {
         isFormatting = false
       }
+    } else {
+      console.log('[CodeTab:save] No model — skipping format')
     }
+  } else {
+    console.log(
+      `[CodeTab:save] Skipping format — formatOnSave=${settingsStore.get('editor.formatOnSave')} hasEditor=${!!editorRef.value}`
+    )
   }
 
-  console.log('[CodeTab] Writing file...')
   isSaving = true
+  console.log(
+    `[CodeTab:save] Writing file — isSettings=${tab.filepath === settingsFilePath} contentLen=${contentToSave.length}`
+  )
   try {
     await (tab.filepath === settingsFilePath
       ? window.api.settingsWriteFile(contentToSave)
       : window.api.fsWriteFile(tab.filepath, contentToSave))
+    console.log(`[CodeTab:save] Write SUCCESS — calling markSaved`)
     codeStore.markSaved(tab.id, contentToSave)
-    console.log('[CodeTab] File saved successfully')
+    console.log(`[CodeTab:save] markSaved done — isDirty=${tab.isDirty}`)
   } catch (err) {
-    console.error('[CodeTab] Save failed:', err)
+    console.error('[CodeTab:save] Write FAILED:', err)
   } finally {
     isSaving = false
+    console.log(`[CodeTab:save] Complete — isSaving reset to false`)
   }
 }
 
@@ -211,7 +234,10 @@ function scheduleAutoSave(): void {
 }
 
 function onContentChange(value: string | undefined): void {
-  if (isFormatting) return
+  if (isFormatting) {
+    console.log(`[CodeTab:onChange] SUPPRESSED — isFormatting=true id=${props.tab.id}`)
+    return
+  }
   const content = value ?? ''
   codeStore.markDirty(props.tab.id, content)
   scheduleAutoSave()
@@ -224,10 +250,14 @@ function onEditorMount(
 ): void {
   editorRef.value = editor
   codeStore.registerEditor(props.tab.id, editor)
+  codeStore.registerSaveFn(props.tab.id, saveTab)
   codeStore.consumePendingReveal(props.tab.id)
   syncExtraLib(props.tab.filepath, props.tab.content)
 
-  editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => saveTab())
+  editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => {
+    console.log(`[CodeTab:Ctrl+S] Keybinding fired — id=${props.tab.id}`)
+    saveTab()
+  })
 
   editor.addAction({
     id: 'allurbase.pinToChat',
@@ -292,6 +322,7 @@ function onEditorMount(
 onUnmounted(() => {
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   codeStore.unregisterEditor(props.tab.id)
+  codeStore.unregisterSaveFn(props.tab.id)
   removeExtraLib(props.tab.filepath)
 })
 </script>

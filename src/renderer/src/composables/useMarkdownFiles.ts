@@ -26,14 +26,15 @@ function generateFilename(content: string): string {
 }
 
 export function useMarkdownFiles(): {
-  saveDoc: () => Promise<void>
+  saveDoc: (tabId?: string) => Promise<void>
+  saveAllDirty: () => Promise<void>
   openDoc: (filepath: string) => Promise<void>
 } {
   const appStore = useAppStore()
   const markdownStore = useMarkdownStore()
 
-  async function saveDoc(): Promise<void> {
-    const tab = markdownStore.activeTab
+  async function saveDoc(tabId?: string): Promise<void> {
+    const tab = tabId ? markdownStore.getTab(tabId) : markdownStore.activeTab
     if (!tab) return
 
     const project = appStore.currentProject
@@ -59,6 +60,11 @@ export function useMarkdownFiles(): {
     markdownStore.markSaved(tab.id, filename, filepath, title)
   }
 
+  async function saveAllDirty(): Promise<void> {
+    const dirtyTabs = markdownStore.tabs.filter((t) => t.isDirty)
+    await Promise.all(dirtyTabs.map((t) => saveDoc(t.id)))
+  }
+
   async function openDoc(filepath: string): Promise<void> {
     const existing = markdownStore.findByPath(filepath)
     if (existing) {
@@ -82,5 +88,5 @@ export function useMarkdownFiles(): {
     markdownStore.openTab(doc)
   }
 
-  return { saveDoc, openDoc }
+  return { saveDoc, saveAllDirty, openDoc }
 }

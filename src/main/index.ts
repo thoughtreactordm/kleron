@@ -415,15 +415,15 @@ function createWindow(): void {
   // Without this, pressing Ctrl+W hard-closes the BrowserWindow mid-PTY-session,
   // causing a crash dialog. Instead we forward it to the renderer as a close-tab action.
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    if (
-      input.type === 'keyDown' &&
-      input.key.toLowerCase() === 'w' &&
-      input.control &&
-      !input.alt &&
-      !input.meta
-    ) {
-      event.preventDefault()
-      mainWindow?.webContents.send('shortcut:close-tab')
+    if (input.type === 'keyDown') {
+      if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+        event.preventDefault()
+        mainWindow?.webContents.send('shortcut:close-tab')
+      }
+
+      if (input.key === 'F12') {
+        mainWindow?.webContents.toggleDevTools()
+      }
     }
   })
 

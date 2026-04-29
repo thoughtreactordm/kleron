@@ -11,6 +11,9 @@ const editorRefs = new Map<string, Monaco.editor.IStandaloneCodeEditor>()
 // Diff editor instance registry — parallel map for Monaco diff editors
 const diffEditorRefs = new Map<string, Monaco.editor.IStandaloneDiffEditor>()
 
+// Save function registry — each CodeTab registers its save callback so the menu can trigger saves
+const saveFnRefs = new Map<string, () => Promise<void>>()
+
 function generateId(): string {
   return crypto.randomUUID()
 }
@@ -208,16 +211,26 @@ export const useCodeStore = defineStore('code', {
     markDirty(id: string, content: string): void {
       const tab = this.tabs.find((t) => t.id === id)
       if (!tab) return
+      const wasDirty = tab.isDirty
       tab.content = content
       tab.isDirty = content !== tab.savedContent
+      if (tab.isDirty !== wasDirty) {
+        console.log(
+          `[codeStore:markDirty] id=${id} isDirty changed ${wasDirty} → ${tab.isDirty} contentLen=${content.length} savedLen=${tab.savedContent.length}`
+        )
+      }
     },
 
     markSaved(id: string, savedContent?: string): void {
       const tab = this.tabs.find((t) => t.id === id)
       if (!tab) return
       const nextSavedContent = savedContent ?? tab.content
+      const wasDirty = tab.isDirty
       tab.savedContent = nextSavedContent
       tab.isDirty = tab.content !== nextSavedContent
+      console.log(
+        `[codeStore:markSaved] id=${id} isDirty ${wasDirty} → ${tab.isDirty} contentMatch=${tab.content === nextSavedContent} contentLen=${tab.content.length} savedLen=${nextSavedContent.length}`
+      )
     },
 
     registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {
@@ -226,6 +239,33 @@ export const useCodeStore = defineStore('code', {
 
     unregisterEditor(id: string): void {
       editorRefs.delete(id)
+    },
+
+    registerSaveFn(id: string, fn: () => Promise<void>): void {
+      saveFnRefs.set(id, fn)
+    },
+
+    unregisterSaveFn(id: string): void {
+      saveFnRefs.delete(id)
+    },
+
+    async saveActiveTab(): Promise<void> {
+      console.log(
+        `[codeStore:saveActiveTab] activeTabId=${this.activeTabId} kind=${this.activeTabKind} hasSaveFn=${this.activeTabId ? saveFnRefs.has(this.activeTabId) : false}`
+      )
+      if (!this.activeTabId || this.activeTabKind !== 'editor') return
+      const fn = saveFnRefs.get(this.activeTabId)
+      if (fn) await fn()
+    },
+
+    async saveAllDirty(): Promise<void> {
+      const dirtyIds = this.tabs.filter((t) => t.isDirty).map((t) => t.id)
+      await Promise.all(
+        dirtyIds.map((id) => {
+          const fn = saveFnRefs.get(id)
+          return fn ? fn() : Promise.resolve()
+        })
+      )
     },
 
     applyFontOptions(fontFamily: string, fontSize: number): void {
@@ -354,6 +394,7 @@ export const useCodeStore = defineStore('code', {
       this.activeTabKind = 'editor'
       editorRefs.clear()
       diffEditorRefs.clear()
+      saveFnRefs.clear()
     }
   }
 })

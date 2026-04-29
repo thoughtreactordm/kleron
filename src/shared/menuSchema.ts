@@ -10,6 +10,7 @@ export type MenuActionId =
   | 'file:open'
   | 'file:openRecent'
   | 'file:save'
+  | 'file:saveAll'
   | 'file:saveAs'
   | 'file:close'
   | 'edit:undo'
@@ -66,7 +67,13 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Open Recent…', action: 'file:openRecent', dynamic: 'recentProjects' }
       ],
       [
-        { label: 'Save', action: 'file:save', disabled: true },
+        { label: 'Save', action: 'file:save', kbds: ['ctrl', 's'], disabledWhen: 'noProject' },
+        {
+          label: 'Save All',
+          action: 'file:saveAll',
+          kbds: ['ctrl', 'shift', 's'],
+          disabledWhen: 'noProject'
+        },
         { label: 'Save As', action: 'file:saveAs', disabled: true }
       ],
       [{ label: 'Close Project', action: 'file:close', disabledWhen: 'noProject' }]
