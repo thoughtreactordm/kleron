@@ -5,6 +5,14 @@ import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
+import type {
+  Conversation,
+  CreateConversationInput,
+  UpdateConversationInput,
+  CreateMessageInput,
+  PersistedChatMessage
+} from '../../shared/chatDb'
+import type { ChatMessagePart } from '../../renderer/src/types/chat'
 
 const nodeRequire = createRequire(__filename)
 
@@ -53,4 +61,305 @@ export function closeAllChatDatabases(): void {
     db.close()
     openDatabases.delete(dbPath)
   }
+}
+
+// --- Conversations CRUD ---
+
+interface ConversationRow {
+  id: string
+  title: string
+  pinned: number
+  agentIcon: string
+  createdAt: number
+  updatedAt: number
+  sessionIds: string | null
+}
+
+function rowToConversation(row: ConversationRow): Conversation {
+  return {
+    id: row.id,
+    title: row.title,
+    pinned: row.pinned === 1,
+    agentIcon: row.agentIcon,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null
+  }
+}
+
+export function createConversation(
+  projectPath: string,
+  input: CreateConversationInput
+): Conversation {
+  const db = getChatDatabase(projectPath)
+  const now = Date.now()
+
+  db.prepare(
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds)`
+  ).run({
+    id: input.id,
+    title: input.title,
+    pinned: input.pinned ? 1 : 0,
+    agentIcon: input.agentIcon ?? '',
+    createdAt: now,
+    updatedAt: now,
+    sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null
+  })
+
+  return {
+    id: input.id,
+    title: input.title,
+    pinned: input.pinned ?? false,
+    agentIcon: input.agentIcon ?? '',
+    createdAt: now,
+    updatedAt: now,
+    sessionIds: input.sessionIds ?? null
+  }
+}
+
+export function getConversation(projectPath: string, id: string): Conversation | null {
+  const db = getChatDatabase(projectPath)
+  const row = db.prepare('SELECT * FROM conversations WHERE id = ?').get(id) as
+    | ConversationRow
+    | undefined
+
+  return row ? rowToConversation(row) : null
+}
+
+export function getAllConversations(projectPath: string): Conversation[] {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC')
+    .all() as ConversationRow[]
+
+  return rows.map(rowToConversation)
+}
+
+export function updateConversation(
+  projectPath: string,
+  id: string,
+  input: UpdateConversationInput
+): void {
+  const db = getChatDatabase(projectPath)
+  const sets: string[] = []
+  const params: Record<string, unknown> = { id }
+
+  if (input.title !== undefined) {
+    sets.push('title = @title')
+    params.title = input.title
+  }
+  if (input.pinned !== undefined) {
+    sets.push('pinned = @pinned')
+    params.pinned = input.pinned ? 1 : 0
+  }
+  if (input.agentIcon !== undefined) {
+    sets.push('agentIcon = @agentIcon')
+    params.agentIcon = input.agentIcon
+  }
+  if (input.sessionIds !== undefined) {
+    sets.push('sessionIds = @sessionIds')
+    params.sessionIds = JSON.stringify(input.sessionIds)
+  }
+
+  if (sets.length === 0) return
+
+  sets.push('updatedAt = @updatedAt')
+  params.updatedAt = Date.now()
+
+  db.prepare(`UPDATE conversations SET ${sets.join(', ')} WHERE id = @id`).run(params)
+}
+
+export function deleteConversation(projectPath: string, id: string): void {
+  const db = getChatDatabase(projectPath)
+  db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
+}
+
+// --- Messages CRUD ---
+
+interface MessageRow {
+  id: string
+  conversationId: string
+  role: string
+  content: string
+  displayContent: string | null
+  timestamp: string
+  terminalId: string | null
+  agentLabel: string | null
+  agentIcon: string | null
+  gagGif: string | null
+  sortOrder: number
+}
+
+interface MessagePartRow {
+  messageId: string
+  partIndex: number
+  type: string
+  data: string
+}
+
+function partRowToPart(row: MessagePartRow): ChatMessagePart {
+  const parsed = JSON.parse(row.data)
+  return { type: row.type, ...parsed } as ChatMessagePart
+}
+
+function rowToMessage(row: MessageRow, partRows: MessagePartRow[]): PersistedChatMessage {
+  return {
+    id: row.id,
+    conversationId: row.conversationId,
+    role: row.role as PersistedChatMessage['role'],
+    content: row.content,
+    displayContent: row.displayContent,
+    timestamp: row.timestamp,
+    terminalId: row.terminalId,
+    agentLabel: row.agentLabel,
+    agentIcon: row.agentIcon,
+    gagGif: row.gagGif ? JSON.parse(row.gagGif) : null,
+    sortOrder: row.sortOrder,
+    parts: partRows.map(partRowToPart)
+  }
+}
+
+export function createMessage(
+  projectPath: string,
+  conversationId: string,
+  input: CreateMessageInput
+): PersistedChatMessage {
+  const db = getChatDatabase(projectPath)
+
+  const insertMsg = db.prepare(
+    `INSERT INTO messages (id, conversationId, role, content, displayContent, timestamp, terminalId, agentLabel, agentIcon, gagGif, sortOrder)
+     VALUES (@id, @conversationId, @role, @content, @displayContent, @timestamp, @terminalId, @agentLabel, @agentIcon, @gagGif, @sortOrder)`
+  )
+
+  const insertPart = db.prepare(
+    `INSERT INTO message_parts (messageId, partIndex, type, data)
+     VALUES (@messageId, @partIndex, @type, @data)`
+  )
+
+  const run = db.transaction(() => {
+    insertMsg.run({
+      id: input.id,
+      conversationId,
+      role: input.role,
+      content: input.content,
+      displayContent: input.displayContent ?? null,
+      timestamp: input.timestamp,
+      terminalId: input.terminalId ?? null,
+      agentLabel: input.agentLabel ?? null,
+      agentIcon: input.agentIcon ?? null,
+      gagGif: input.gagGif ? JSON.stringify(input.gagGif) : null,
+      sortOrder: input.sortOrder
+    })
+
+    if (input.parts) {
+      for (let i = 0; i < input.parts.length; i++) {
+        const part = input.parts[i]
+        const { type, ...data } = part
+        insertPart.run({
+          messageId: input.id,
+          partIndex: i,
+          type,
+          data: JSON.stringify(data)
+        })
+      }
+    }
+  })
+
+  run()
+
+  // Touch conversation updatedAt
+  db.prepare('UPDATE conversations SET updatedAt = @now WHERE id = @id').run({
+    now: Date.now(),
+    id: conversationId
+  })
+
+  return {
+    id: input.id,
+    conversationId,
+    role: input.role,
+    content: input.content,
+    displayContent: input.displayContent ?? null,
+    timestamp: input.timestamp,
+    terminalId: input.terminalId ?? null,
+    agentLabel: input.agentLabel ?? null,
+    agentIcon: input.agentIcon ?? null,
+    gagGif: input.gagGif ?? null,
+    sortOrder: input.sortOrder,
+    parts: input.parts ?? []
+  }
+}
+
+export function getMessagesByConversation(
+  projectPath: string,
+  conversationId: string
+): PersistedChatMessage[] {
+  const db = getChatDatabase(projectPath)
+
+  const messageRows = db
+    .prepare('SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC')
+    .all(conversationId) as MessageRow[]
+
+  if (messageRows.length === 0) return []
+
+  const partRows = db
+    .prepare(
+      'SELECT * FROM message_parts WHERE messageId IN (SELECT id FROM messages WHERE conversationId = ?) ORDER BY messageId, partIndex ASC'
+    )
+    .all(conversationId) as MessagePartRow[]
+
+  const partsByMessage = new Map<string, MessagePartRow[]>()
+  for (const row of partRows) {
+    const arr = partsByMessage.get(row.messageId)
+    if (arr) {
+      arr.push(row)
+    } else {
+      partsByMessage.set(row.messageId, [row])
+    }
+  }
+
+  return messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+}
+
+export function deleteMessage(projectPath: string, messageId: string): void {
+  const db = getChatDatabase(projectPath)
+  db.prepare('DELETE FROM messages WHERE id = ?').run(messageId)
+}
+
+// --- Full-text search ---
+
+export function searchMessages(projectPath: string, query: string): PersistedChatMessage[] {
+  const db = getChatDatabase(projectPath)
+
+  const messageRows = db
+    .prepare(
+      `SELECT m.* FROM messages m
+       JOIN messages_fts fts ON m.rowid = fts.rowid
+       WHERE messages_fts MATCH ?
+       ORDER BY rank`
+    )
+    .all(query) as MessageRow[]
+
+  if (messageRows.length === 0) return []
+
+  const messageIds = messageRows.map((r) => r.id)
+  const placeholders = messageIds.map(() => '?').join(',')
+
+  const partRows = db
+    .prepare(
+      `SELECT * FROM message_parts WHERE messageId IN (${placeholders}) ORDER BY messageId, partIndex ASC`
+    )
+    .all(...messageIds) as MessagePartRow[]
+
+  const partsByMessage = new Map<string, MessagePartRow[]>()
+  for (const row of partRows) {
+    const arr = partsByMessage.get(row.messageId)
+    if (arr) {
+      arr.push(row)
+    } else {
+      partsByMessage.set(row.messageId, [row])
+    }
+  }
+
+  return messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
 }
