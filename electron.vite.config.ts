@@ -8,7 +8,7 @@ export default defineConfig({
   main: {
     build: {
       rollupOptions: {
-        external: ['node-pty', '@vue/compiler-sfc']
+        external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
       }
     },
     resolve: {
