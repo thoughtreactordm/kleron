@@ -1,8 +1,16 @@
 import type Database from 'better-sqlite3'
-import fs from 'fs'
-import path from 'path'
 
-const MIGRATIONS_DIR = path.join(__dirname, 'sql')
+const sqlModules = import.meta.glob('./sql/*.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
+
+function getSortedMigrations(): Array<{ name: string; sql: string }> {
+  return Object.entries(sqlModules)
+    .map(([key, sql]) => ({ name: key.replace('./sql/', ''), sql }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
 
 export function runMigrations(db: Database.Database): void {
   db.exec(`
@@ -20,27 +28,14 @@ export function runMigrations(db: Database.Database): void {
       .map((row) => (row as { name: string }).name)
   )
 
-  let sqlDir: string
-  try {
-    sqlDir = fs.realpathSync(MIGRATIONS_DIR)
-  } catch {
-    return
-  }
+  for (const { name, sql } of getSortedMigrations()) {
+    if (applied.has(name)) continue
 
-  const files = fs
-    .readdirSync(sqlDir)
-    .filter((f) => f.endsWith('.sql'))
-    .sort()
-
-  for (const file of files) {
-    if (applied.has(file)) continue
-
-    const sql = fs.readFileSync(path.join(sqlDir, file), 'utf-8')
     db.transaction(() => {
       db.exec(sql)
-      db.prepare('INSERT INTO _migrations (name, appliedAt) VALUES (?, ?)').run(file, Date.now())
+      db.prepare('INSERT INTO _migrations (name, appliedAt) VALUES (?, ?)').run(name, Date.now())
     })()
 
-    console.log(`[migrations] Applied ${file}`)
+    console.log(`[migrations] Applied ${name}`)
   }
 }

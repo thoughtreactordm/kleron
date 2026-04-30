@@ -21,6 +21,7 @@ import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import { initInsightsBridge } from './builder/InsightsBridge'
 import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
+import { closeAllChatDatabases, closeChatDatabase } from './services/ChatDatabase'
 import { streamParserService } from './services/StreamParserService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getShellSpawnConfig, listAvailableShells } from './services/shells'
@@ -522,8 +523,9 @@ app.whenReady().then(() => {
       }
     }
 
-    // Stop preview sessions for the old project before switching
+    // Close chat database and stop preview sessions for the old project before switching
     if (currentProjectPath && currentProjectPath !== pathOrNull) {
+      closeChatDatabase(currentProjectPath)
       await getPreviewSessionManager()
         .stopByProjectRoot(currentProjectPath)
         .catch(() => {})
@@ -1273,6 +1275,7 @@ app.on('before-quit', () => {
     .stopAll()
     .catch(() => {})
 
+  closeAllChatDatabases()
   fsWatcher?.close()
   fsWatcher = null
   teardownGitWatchers()
