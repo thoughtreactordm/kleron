@@ -1,0 +1,41 @@
+import type Database from 'better-sqlite3'
+
+const sqlModules = import.meta.glob('./sql/*.sql', {
+  query: '?raw',
+  import: 'default',
+  eager: true
+}) as Record<string, string>
+
+function getSortedMigrations(): Array<{ name: string; sql: string }> {
+  return Object.entries(sqlModules)
+    .map(([key, sql]) => ({ name: key.replace('./sql/', ''), sql }))
+    .sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export function runMigrations(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS _migrations (
+      id INTEGER PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      appliedAt INTEGER NOT NULL
+    )
+  `)
+
+  const applied = new Set(
+    db
+      .prepare('SELECT name FROM _migrations')
+      .all()
+      .map((row) => (row as { name: string }).name)
+  )
+
+  for (const { name, sql } of getSortedMigrations()) {
+    if (applied.has(name)) continue
+
+    db.transaction(() => {
+      db.exec(sql)
+      db.prepare('INSERT INTO _migrations (name, appliedAt) VALUES (?, ?)').run(name, Date.now())
+    })()
+
+    console.log(`[migrations] Applied ${name}`)
+  }
+}

@@ -78,9 +78,9 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 
 - **Spec**: `docs/m3/M3-SPEC.md`
 - **Strategic direction**: https://www.notion.so/344735a359b28130bce0d531fae28e0a
-- **Orchestration doc**: TBD (M3 Notion board not yet created)
-- **Kanban**: TBD
-- **Branch convention**: `m3/<workstream>-<short-slug>`
+- **Orchestration doc**: https://www.notion.so/352735a359b281ca8e2bc0ecec327687
+- **Kanban**: https://www.notion.so/635b8a5e9efb4d0babcd5dd0ea30fc2c
+- **Branch convention**: `m3/<phase>-<short-slug>`
 - **Completed milestones**: M1 (The Pivot), M2 (Context-Aware), M2.5 (QoL Polish)
 - **Scope**: SQLite persistence, multi-chat, diff cards, Timeline ↔ Chat bidirectional flow, prompt chaining, response parsing, context card improvements, conversation export, full-text search
 
