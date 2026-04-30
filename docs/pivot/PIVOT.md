@@ -219,7 +219,7 @@ Today the entire app is single-project: `projectPath` in the app store drives gi
 
 ## Implementation Milestones
 
-### Milestone 1: "The Pivot"
+### Milestone 1: "The Pivot" _(complete)_
 
 The app sheds its editor-lite identity and becomes a panel-based agentic workspace. When this ships, it looks and feels like a different product.
 
@@ -268,7 +268,7 @@ The app sheds its editor-lite identity and becomes a panel-based agentic workspa
 - Shiki-based inline code/diff preview in chat and explorer hovers
 - Complementary to EditorPanel — users can choose in-app or external editing
 
-### Milestone 2: "Context-Aware"
+### Milestone 2: "Context-Aware" _(complete)_
 
 The app becomes smart about context flow between panels.
 
@@ -279,7 +279,7 @@ The app becomes smart about context flow between panels.
 - Picker selections → context cards (DOM snapshot + styles + a11y)
 - Context cards can be dismissed, reordered, or elevated to kanban cards (M3)
 
-### Milestone 2.5: "QoL Polish"
+### Milestone 2.5: "QoL Polish" _(complete)_
 
 A focused quality-of-life pass that brings the command palette, keyboard shortcuts, and settings UI up to parity with the new panel-based UX established in M1 and the context card system added in M2. No new features — this milestone refines the existing surface area so it feels cohesive before M3 adds wiki/kanban.
 
@@ -319,18 +319,35 @@ M2.5 sets the baseline. From M3 onward, every milestone must:
 3. **Settings** — Add configurable behavior to `schema.ts` AND `Settings.vue` in the same card
 4. **Removal hygiene** — If removing/replacing a feature, remove associated commands, shortcuts, and settings keys
 
-### Milestone 3: "Self-Contained"
+### Milestone 3: "Upgraded Chat" _(active — scoping)_
 
-The app stops depending on external tools for project management.
+The chat panel transforms from a volatile single-session interface into a persistent, multi-conversation command surface with bidirectional flow to the Timeline workstream layer. See `docs/m3/M3-SPEC.md` for the full specification.
 
-- **WikiPanel:** MarkdownPanel (from M1) pointed at `.allurbase/wiki/` with `[[wikilinks]]` navigation, Obsidian-compatible format, YAML frontmatter
+- **SQLite persistence** (`better-sqlite3`) — conversations survive restarts, full-text search via FTS5
+- **Multi-chat** — multiple simultaneous conversations (tabbed in ChatPanel), "Fresh" mode toggle for always-new-session
+- **Conversation sidebar** — flat list in ChatPanel, pinned on top, agent icons, LLM-generated titles (user-editable), retention cap (10, configurable), hard prune
+- **Diff cards** — git-based inline diff previews in chat (Shiki, ~12 lines, expand for full, "Open in Editor" escalation)
+- **Message actions** — copy + retry on each message
+- **Elevation (Timeline → Chat)** — promote headless workstreams into interactive conversations via worktree menu in Timeline; Tier 1 (Claude/Codex/Gemini: `--resume`), Tier 2 (others: history injection)
+- **Demotion (Chat → Timeline)** — "Run in Background" toggle on send; headless agent run visible in Timeline, OS/in-app notifications on completion
+- **Context card improvements** — wire `autoDismissOnSend`, quick actions (Explain/Test/Refactor/Review), image/screenshot paste as context card
+- **Prompt chaining** — queue icon on send, sequential execution, editable queue
+- **Response parsing** — binary choice detection (conservative, separate from MCQ), skill suggestion buttons above input (validated against skill registry, persist until next send)
+- **Streaming progress** — structured progress from tool-use events ("Editing 3 files (2/3)")
+- **Conversation export** — "Export as Markdown" to clipboard or file
+- **Agent switch warning** — warns when switching agents breaks session resume chain
+- **Command palette + shortcuts** — per M2.5 standing policy
+
+### Milestone 4: "Self-Contained"
+
+The app gains its own project management system and stops depending on external tools for spec/task workflows.
+
+- **WikiPanel:** MarkdownPanel pointed at `.allurbase/wiki/` with `[[wikilinks]]` navigation, Obsidian-compatible format, YAML frontmatter
 - **KanbanPanel:** Structured markdown cards in `.allurbase/kanban/`, board UI, status workflow (todo → in-progress → in-review → done), acceptance criteria fields
 - `/task` chat commands for card lifecycle (create, start, review, done)
-- Conversation persistence to `.allurbase/conversations/`
-- Explorer: saved conversations section with model icons, click-to-load, search/filter
 - Git-tracked storage — portable, versioned, auditable
 
-### Milestone 4: "Universal Agent"
+### Milestone 5: "Universal Agent"
 
 The app becomes model-agnostic and handles its own orchestration.
 
@@ -340,7 +357,7 @@ The app becomes model-agnostic and handles its own orchestration.
 - Enhanced Explorer with multi-root project trees
 - Tool harness for local models (see below)
 
-### Milestone 4 — Local Model Tool Harness (Universal Agent Runtime)
+### Milestone 5 — Local Model Tool Harness (Universal Agent Runtime)
 
 AllUrBase currently treats Ollama as a utility-only API (tab naming, insights, commit drafts). CLI agents (Claude Code, Cursor) bring their own tool harness. This phase builds AllUrBase's own lightweight tool execution runtime so **any model with function-calling support** becomes a full coding agent — no external CLI required.
 
@@ -429,7 +446,7 @@ The compatibility layer normalizes tool call/result formats so the agentic loop 
 
 AllUrBase could also act as an MCP client — connecting to external MCP servers and exposing their tools to any model. This would let local models use tools like web search, database access, or any MCP-compatible service. Deferred but architecturally enabled by the tool registry design.
 
-### Milestone 5: "Intelligence" (future)
+### Milestone 6: "Intelligence" (future)
 
 - Index wiki pages, specs, kanban cards, and source files into local vector store
 - Local embeddings via `@xenova/transformers` (no external API dependency)

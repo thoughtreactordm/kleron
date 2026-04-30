@@ -2,23 +2,33 @@
 gsd_state_version: 1.0
 milestone: v1.0
 milestone_name: milestone
-status: completed
-last_updated: '2026-03-21T00:28:57.753Z'
+status: in-progress
+last_updated: '2026-04-29'
 progress:
   total_phases: 6
   completed_phases: 2
   total_plans: 17
   completed_plans: 17
+note: >
+  GSD phases 1-2 (pre-pivot) are complete. The project pivoted to a panel-based
+  agentic command center in Apr 2026 with a new milestone structure (M1-M5).
+  M1 (The Pivot), M2 (Context-Aware), and M2.5 (QoL Polish) are complete.
+  M3 (Upgraded Chat) is being scoped. See docs/pivot/PIVOT.md for the canonical roadmap and docs/m3/M3-SPEC.md for the M3 spec.
 ---
 
 # Project State
 
+> **Note (Apr 2026):** This GSD state file tracks the pre-pivot phase structure (Phases 1-6).
+> The project now follows the **pivot milestone roadmap** (M1-M5) defined in `docs/pivot/PIVOT.md`.
+> The pre-pivot phases below are historical. Current status: **M3 — Self-Contained** is being scoped.
+
 ## Project Reference
 
-See: .planning/PROJECT.md (updated 2026-03-19)
+See: .planning/PROJECT.md (updated 2026-03-19, pre-pivot)
+See: docs/pivot/PIVOT.md (canonical post-pivot roadmap)
 
-**Core value:** The full loop closes in-app: write a spec, fan it out to parallel agents in isolated worktrees, watch them work via the timeline, review the output, and merge — without touching a terminal.
-**Current focus:** Phase 02 — stream-parser-worktree-foundation-ws-a-ws-b
+**Core value:** AllUrBase is an agentic command center — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and built-in wiki/kanban powers spec-driven workflows.
+**Current focus:** M3 — Upgraded Chat (scoping phase). Full spec: `docs/m3/M3-SPEC.md`
 
 ---
 

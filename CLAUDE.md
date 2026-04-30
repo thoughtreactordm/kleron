@@ -49,7 +49,7 @@ src/
 - **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
 - **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
 
-## App Layout (target — M1)
+## App Layout (shipped — M1)
 
 - **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
 - **Panel layout**: Dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
@@ -58,12 +58,13 @@ src/
 
 ## Milestones (pivot roadmap)
 
-- **M1 — The Pivot** _(active)_ — Panel system, chat promotion, MarkdownPanel, EditorPanel (Monaco), external editor integration, view/builder cleanup
-- **M2 — Context-Aware** _(planned)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
-- **M2.5 — QoL Polish** _(planned)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
-- **M3 — Self-Contained** _(planned)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, conversation persistence
-- **M4 — Universal Agent** _(planned)_ — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
-- **M5 — Intelligence** _(future)_ — RAG over wiki + codebase, timeline replay, MCP client for local models
+- **M1 — The Pivot** _(complete)_ — Panel system (Dockview), chat promotion, MarkdownPanel, EditorPanel (Monaco), external editor integration, view/builder cleanup
+- **M2 — Context-Aware** _(complete)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
+- **M2.5 — QoL Polish** _(complete)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
+- **M3 — Upgraded Chat** _(active — scoping)_ — SQLite persistence, multi-chat, diff cards, elevation/demotion (Timeline ↔ Chat), prompt chaining, response parsing (binary choices, skill suggestions), context card improvements, conversation export
+- **M4 — Self-Contained** _(planned)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management
+- **M5 — Universal Agent** _(planned)_ — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
+- **M6 — Intelligence** _(future)_ — RAG over wiki + codebase, timeline replay, MCP client for local models
 
 **Standing policy (from M2.5 onward):** every milestone must ship its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
@@ -73,19 +74,15 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 
 ## Active Task Context
 
-**M1 — The Pivot** _(active milestone)_
+**M3 — Upgraded Chat** _(active milestone — scoping phase)_
 
+- **Spec**: `docs/m3/M3-SPEC.md`
 - **Strategic direction**: https://www.notion.so/344735a359b28130bce0d531fae28e0a
-- **Orchestration doc**: https://www.notion.so/344735a359b281a2bbcec49881143094
-- **Kanban**: https://www.notion.so/78cf00535f274ead83c5eeb726d5ca57
-- **Branch convention**: `m1/<workstream>-<short-slug>` (e.g. `m1/wsa-spike-research`, `m1/wsb-panel-host`)
-- **Workstreams** (in dependency order):
-  - **WS-A**: Panel System Spike — evaluate docking libraries, build PoC _(complete)_
-  - **WS-B**: Panel System Foundation — Dockview integration, layout store, presets _(complete)_
-  - **WS-C**: Chat Promotion — omnipresent center panel _(complete)_
-  - **WS-D**: MarkdownPanel — generalized spec editor for any .md file _(complete)_
-  - **WS-E**: Editor Panel + External Editor + Shiki — Monaco in dockable panel, external editor fallback, Shiki previews _(current)_
-  - **WS-F**: View Removal + Cleanup — delete old views/routes, builder WYSIWYG pipeline; Monaco/editor settings preserved _(pending)_
+- **Orchestration doc**: TBD (M3 Notion board not yet created)
+- **Kanban**: TBD
+- **Branch convention**: `m3/<workstream>-<short-slug>`
+- **Completed milestones**: M1 (The Pivot), M2 (Context-Aware), M2.5 (QoL Polish)
+- **Scope**: SQLite persistence, multi-chat, diff cards, Timeline ↔ Chat bidirectional flow, prompt chaining, response parsing, context card improvements, conversation export, full-text search
 
 ## Debugging Approach
 

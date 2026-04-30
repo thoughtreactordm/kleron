@@ -1,4 +1,6 @@
-# Roadmap: AllUrBase
+# Roadmap: AllUrBase (Pre-Pivot — Historical)
+
+> **Note (Apr 2026):** This roadmap covers the pre-pivot phase structure (Phases 1-6) focused on stream parsing, worktree foundation, and agent orchestration. The project pivoted to a panel-based agentic command center in Apr 2026 with a new milestone roadmap (M1-M5). See `docs/pivot/PIVOT.md` for the canonical post-pivot roadmap. Phases 1-2 below are complete; Phases 3-6 were superseded by pivot milestones M1-M5.
 
 **Phases:** 6 | **Requirements:** 32 | **Generated:** 2026-03-19
 

@@ -1,8 +1,13 @@
 # AllUrBase
 
+> **Note (Apr 2026):** This PROJECT.md was written for the pre-pivot phase structure (Phases 1-6).
+> The project has since pivoted to a panel-based agentic command center with a new milestone roadmap (M1-M5).
+> See `docs/pivot/PIVOT.md` for the canonical post-pivot roadmap and `CLAUDE.md` for current active task context.
+> Pre-pivot Phases 1-2 (below) are complete. Pivot milestones M1, M2, M2.5 are also complete. M3 is being scoped.
+
 ## What This Is
 
-AllUrBase is an Electron desktop IDE built around a spec-driven, AI-first development workflow. It coordinates LLM CLI agents (Claude Code, Cursor Composer) via a unified interface covering spec authoring, code editing, diff review, git management, and terminal access. Phase 3 transforms it from a capable launcher into an active orchestrator — the app manages agent lifecycle, coordinates parallel execution, and surfaces everything through a structured timeline.
+AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
 ## Core Value
 
@@ -51,11 +56,15 @@ The full loop closes in-app: write a spec, fan it out to parallel agents in isol
 
 ## Context
 
-Phase 2.9 (QoL Polish Pass #2) is complete — command palette, Ollama integration, terminal splits and tab naming, Draft with Ollama, and Insights Mode all shipped. Phase 3 planning begins next.
+> **Updated Apr 2026:** The project pivoted from editor-lite to agentic command center. Pre-pivot Phase 2.9 and the GSD phases below are historical. The active roadmap is the pivot milestone structure (M1-M5) in `docs/pivot/PIVOT.md`.
 
-The existing agent dispatch flow: SPEC view → user triggers kick-off → app opens terminal pane → sends CLI command with spec content → Claude Code executes. Auto mode runs without human interaction; Confirm mode requires terminal interaction. Phase 3 extends this: multiple terminal panes / worktrees, coordinated through an App MCP Server, with the timeline as the visibility layer.
+**Completed (pre-pivot):** Phase 2.9 (QoL Polish Pass #2) — command palette, Ollama integration, terminal splits and tab naming, Draft with Ollama, Insights Mode.
 
-The Notion MCP + /task-\* skill workflow is the established task management approach and must be preserved across Phase 3 workstreams.
+**Completed (post-pivot):** M1 (The Pivot — panel system, chat promotion, EditorPanel, MarkdownPanel, view removal), M2 (Context-Aware — context cards, drag-to-chat, preview/insights panel extraction), M2.5 (QoL Polish — command palette expansion, keyboard shortcuts, settings cleanup).
+
+**Current:** M3 (Upgraded Chat) is being scoped — SQLite persistence, multi-chat, diff cards, Timeline ↔ Chat bidirectional flow, prompt chaining, response parsing. Full spec: `docs/m3/M3-SPEC.md`.
+
+The Notion MCP + /task-\* skill workflow is the established task management approach and must be preserved.
 
 ## Constraints
 
