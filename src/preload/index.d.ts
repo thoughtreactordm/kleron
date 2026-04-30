@@ -249,6 +249,30 @@ declare global {
         Array<{ manifest: Record<string, unknown>; code: string | null }>
       >
       widgetsOpenExternal: (url: string) => Promise<void>
+      // Chat persistence IPC (M3 — P1)
+      chatCreateConversation: (
+        input: import('../shared/chatDb').CreateConversationInput
+      ) => Promise<import('../shared/chatDb').Conversation>
+      chatGetConversation: (id: string) => Promise<import('../shared/chatDb').Conversation | null>
+      chatListConversations: () => Promise<import('../shared/chatDb').Conversation[]>
+      chatListConversationSummaries: () => Promise<import('../shared/chatDb').ConversationSummary[]>
+      chatUpdateConversation: (
+        id: string,
+        input: import('../shared/chatDb').UpdateConversationInput
+      ) => Promise<void>
+      chatDeleteConversation: (id: string) => Promise<void>
+      chatAddMessage: (
+        conversationId: string,
+        input: import('../shared/chatDb').CreateMessageInput
+      ) => Promise<import('../shared/chatDb').PersistedChatMessage>
+      chatGetMessages: (
+        conversationId: string
+      ) => Promise<import('../shared/chatDb').PersistedChatMessage[]>
+      chatDeleteMessage: (messageId: string) => Promise<void>
+      chatSearchMessages: (
+        query: string
+      ) => Promise<import('../shared/chatDb').PersistedChatMessage[]>
+      chatPruneConversations: (olderThanMs: number) => Promise<number>
     }
   }
 }

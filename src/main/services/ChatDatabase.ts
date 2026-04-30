@@ -7,6 +7,7 @@ import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
 import type {
   Conversation,
+  ConversationSummary,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
@@ -136,6 +137,31 @@ export function getAllConversations(projectPath: string): Conversation[] {
   return rows.map(rowToConversation)
 }
 
+export function getConversationSummaries(projectPath: string): ConversationSummary[] {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare(
+      `SELECT c.*, COUNT(m.id) AS messageCount,
+              (SELECT content FROM messages WHERE conversationId = c.id ORDER BY sortOrder DESC LIMIT 1) AS lastMessagePreview
+       FROM conversations c
+       LEFT JOIN messages m ON m.conversationId = c.id
+       GROUP BY c.id
+       ORDER BY c.pinned DESC, c.updatedAt DESC`
+    )
+    .all() as (ConversationRow & { messageCount: number; lastMessagePreview: string | null })[]
+
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    pinned: row.pinned === 1,
+    agentIcon: row.agentIcon,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    messageCount: row.messageCount,
+    lastMessagePreview: row.lastMessagePreview
+  }))
+}
+
 export function updateConversation(
   projectPath: string,
   id: string,
@@ -173,6 +199,17 @@ export function updateConversation(
 export function deleteConversation(projectPath: string, id: string): void {
   const db = getChatDatabase(projectPath)
   db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
+}
+
+export function pruneConversations(projectPath: string, olderThanMs: number): number {
+  const db = getChatDatabase(projectPath)
+  const cutoff = Date.now() - olderThanMs
+  const result = db
+    .prepare(
+      `DELETE FROM conversations WHERE pinned = 0 AND updatedAt < ? AND id NOT IN (SELECT DISTINCT conversationId FROM messages)`
+    )
+    .run(cutoff)
+  return result.changes
 }
 
 // --- Messages CRUD ---

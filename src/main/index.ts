@@ -18,6 +18,7 @@ import { registerBuilderInspectorHandlers } from './ipc/builderInspectorIpc'
 import { registerBuilderInsightsHandlers } from './ipc/builderInsightsIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
+import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { initInsightsBridge } from './builder/InsightsBridge'
 import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
@@ -494,6 +495,7 @@ app.whenReady().then(() => {
   registerBuilderInsightsHandlers()
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()
+  registerChatDbHandlers(() => currentProjectPath)
 
   ipcMain.handle('project:getStartupProject', () => currentProjectPath)
 

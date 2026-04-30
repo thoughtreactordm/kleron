@@ -430,7 +430,45 @@ const api = {
       Array<{ manifest: Record<string, unknown>; code: string | null }>
     >,
   widgetsOpenExternal: (url: string) =>
-    ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>
+    ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>,
+
+  // Chat persistence IPC (M3 — P1)
+  chatCreateConversation: (input: import('../shared/chatDb').CreateConversationInput) =>
+    ipcRenderer.invoke('chat:createConversation', input) as Promise<
+      import('../shared/chatDb').Conversation
+    >,
+  chatGetConversation: (id: string) =>
+    ipcRenderer.invoke('chat:getConversation', id) as Promise<
+      import('../shared/chatDb').Conversation | null
+    >,
+  chatListConversations: () =>
+    ipcRenderer.invoke('chat:listConversations') as Promise<
+      import('../shared/chatDb').Conversation[]
+    >,
+  chatListConversationSummaries: () =>
+    ipcRenderer.invoke('chat:listConversationSummaries') as Promise<
+      import('../shared/chatDb').ConversationSummary[]
+    >,
+  chatUpdateConversation: (id: string, input: import('../shared/chatDb').UpdateConversationInput) =>
+    ipcRenderer.invoke('chat:updateConversation', { id, input }) as Promise<void>,
+  chatDeleteConversation: (id: string) =>
+    ipcRenderer.invoke('chat:deleteConversation', id) as Promise<void>,
+  chatAddMessage: (conversationId: string, input: import('../shared/chatDb').CreateMessageInput) =>
+    ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
+      import('../shared/chatDb').PersistedChatMessage
+    >,
+  chatGetMessages: (conversationId: string) =>
+    ipcRenderer.invoke('chat:getMessages', conversationId) as Promise<
+      import('../shared/chatDb').PersistedChatMessage[]
+    >,
+  chatDeleteMessage: (messageId: string) =>
+    ipcRenderer.invoke('chat:deleteMessage', messageId) as Promise<void>,
+  chatSearchMessages: (query: string) =>
+    ipcRenderer.invoke('chat:searchMessages', query) as Promise<
+      import('../shared/chatDb').PersistedChatMessage[]
+    >,
+  chatPruneConversations: (olderThanMs: number) =>
+    ipcRenderer.invoke('chat:pruneConversations', olderThanMs) as Promise<number>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
