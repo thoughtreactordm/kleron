@@ -6,6 +6,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import type { ConversationSummary } from '@shared/chatDb'
 
 export interface SlashCommand {
   name: string
@@ -276,6 +277,46 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
+  const sidebarOpen = ref(false)
+  const conversations = ref<ConversationSummary[]>([])
+  const conversationsLoading = ref(false)
+
+  const sortedConversations = computed(() => {
+    const pinned = conversations.value.filter((c) => c.pinned)
+    const unpinned = conversations.value.filter((c) => !c.pinned)
+    pinned.sort((a, b) => b.updatedAt - a.updatedAt)
+    unpinned.sort((a, b) => b.updatedAt - a.updatedAt)
+    return [...pinned, ...unpinned]
+  })
+
+  function toggleSidebar(): void {
+    sidebarOpen.value = !sidebarOpen.value
+  }
+
+  async function loadConversations(): Promise<void> {
+    conversationsLoading.value = true
+    try {
+      conversations.value = await window.api.chatListConversationSummaries()
+    } catch {
+      conversations.value = []
+    } finally {
+      conversationsLoading.value = false
+    }
+  }
+
+  async function togglePin(conversationId: string): Promise<void> {
+    const conv = conversations.value.find((c) => c.id === conversationId)
+    if (!conv) return
+    const newPinned = !conv.pinned
+    conv.pinned = newPinned
+    try {
+      await window.api.chatUpdateConversation(conversationId, { pinned: newPinned })
+    } catch {
+      conv.pinned = !newPinned
+    }
+  }
+
   // ── App-level initialization (called once from App.vue) ────────────────
   let _initialized = false
 
@@ -311,6 +352,8 @@ export const useChatStore = defineStore('chat', () => {
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
     clearChat()
+    conversations.value = []
+    sidebarOpen.value = false
   })
 
   return {
@@ -344,6 +387,13 @@ export const useChatStore = defineStore('chat', () => {
     submitOllamaChat,
     consumeOllamaError,
     loadSlashCommands,
+    sidebarOpen,
+    conversations,
+    conversationsLoading,
+    sortedConversations,
+    toggleSidebar,
+    loadConversations,
+    togglePin,
     init
   }
 })
