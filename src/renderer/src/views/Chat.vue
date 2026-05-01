@@ -1006,7 +1006,7 @@ async function onSubmit(): Promise<void> {
     .then((convId) => {
       chatStore.persistMessage(convId, userMsg)
     })
-    .catch(() => {})
+    .catch((err) => console.error('[chat-persist]', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)

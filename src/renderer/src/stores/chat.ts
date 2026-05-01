@@ -333,7 +333,8 @@ export const useChatStore = defineStore('chat', () => {
     conversationsLoading.value = true
     try {
       conversations.value = await window.api.chatListConversationSummaries()
-    } catch {
+    } catch (err) {
+      console.error('[chat-sidebar] failed to load conversations:', err)
       conversations.value = []
     } finally {
       conversationsLoading.value = false
