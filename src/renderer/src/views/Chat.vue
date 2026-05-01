@@ -1001,8 +1001,12 @@ async function onSubmit(): Promise<void> {
   input.value = ''
   pendingGagGif.value = null
 
-  const convId = await chatStore.ensureConversation(text)
-  chatStore.persistMessage(convId, userMsg)
+  chatStore
+    .ensureConversation(text)
+    .then((convId) => {
+      chatStore.persistMessage(convId, userMsg)
+    })
+    .catch(() => {})
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
