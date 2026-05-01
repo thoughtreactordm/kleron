@@ -71,7 +71,7 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     return searchMessages(requireProject(), query)
   })
 
-  ipcMain.handle('chat:pruneConversations', (_event, olderThanMs: number) => {
-    return pruneConversations(requireProject(), olderThanMs)
+  ipcMain.handle('chat:pruneConversations', (_event, maxCount: number) => {
+    return pruneConversations(requireProject(), maxCount)
   })
 }

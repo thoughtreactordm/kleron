@@ -269,10 +269,8 @@ declare global {
         conversationId: string
       ) => Promise<import('../shared/chatDb').PersistedChatMessage[]>
       chatDeleteMessage: (messageId: string) => Promise<void>
-      chatSearchMessages: (
-        query: string
-      ) => Promise<import('../shared/chatDb').PersistedChatMessage[]>
-      chatPruneConversations: (olderThanMs: number) => Promise<number>
+      chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
+      chatPruneConversations: (maxCount: number) => Promise<number>
     }
   }
 }

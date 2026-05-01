@@ -50,6 +50,15 @@ export interface ConversationSummary {
   lastMessagePreview: string | null
 }
 
+export interface ChatSearchResult {
+  messageId: string
+  conversationId: string
+  conversationTitle: string
+  snippet: string
+  timestamp: string
+  role: ChatMessageRole
+}
+
 export interface PersistedChatMessage {
   id: string
   conversationId: string

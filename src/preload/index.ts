@@ -465,10 +465,10 @@ const api = {
     ipcRenderer.invoke('chat:deleteMessage', messageId) as Promise<void>,
   chatSearchMessages: (query: string) =>
     ipcRenderer.invoke('chat:searchMessages', query) as Promise<
-      import('../shared/chatDb').PersistedChatMessage[]
+      import('../shared/chatDb').ChatSearchResult[]
     >,
-  chatPruneConversations: (olderThanMs: number) =>
-    ipcRenderer.invoke('chat:pruneConversations', olderThanMs) as Promise<number>
+  chatPruneConversations: (maxCount: number) =>
+    ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
