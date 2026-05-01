@@ -8,6 +8,7 @@ import { runMigrations } from './migrations/MigrationRunner'
 import type {
   Conversation,
   ConversationSummary,
+  ChatSearchResult,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
@@ -201,14 +202,17 @@ export function deleteConversation(projectPath: string, id: string): void {
   db.prepare('DELETE FROM conversations WHERE id = ?').run(id)
 }
 
-export function pruneConversations(projectPath: string, olderThanMs: number): number {
+export function pruneConversations(projectPath: string, maxCount: number): number {
   const db = getChatDatabase(projectPath)
-  const cutoff = Date.now() - olderThanMs
   const result = db
     .prepare(
-      `DELETE FROM conversations WHERE pinned = 0 AND updatedAt < ? AND id NOT IN (SELECT DISTINCT conversationId FROM messages)`
+      `DELETE FROM conversations WHERE pinned = 0 AND id IN (
+         SELECT id FROM conversations WHERE pinned = 0
+         ORDER BY updatedAt DESC
+         LIMIT -1 OFFSET ?
+       )`
     )
-    .run(cutoff)
+    .run(maxCount)
   return result.changes
 }
 
@@ -365,38 +369,21 @@ export function deleteMessage(projectPath: string, messageId: string): void {
 
 // --- Full-text search ---
 
-export function searchMessages(projectPath: string, query: string): PersistedChatMessage[] {
+export function searchMessages(projectPath: string, query: string): ChatSearchResult[] {
   const db = getChatDatabase(projectPath)
 
-  const messageRows = db
+  const rows = db
     .prepare(
-      `SELECT m.* FROM messages m
-       JOIN messages_fts fts ON m.rowid = fts.rowid
+      `SELECT m.id AS messageId, m.conversationId, c.title AS conversationTitle,
+              snippet(messages_fts, 0, '<mark>', '</mark>', '…', 48) AS snippet,
+              m.timestamp, m.role
+       FROM messages_fts fts
+       JOIN messages m ON m.rowid = fts.rowid
+       JOIN conversations c ON c.id = m.conversationId
        WHERE messages_fts MATCH ?
-       ORDER BY rank`
+       ORDER BY fts.rank`
     )
-    .all(query) as MessageRow[]
+    .all(query) as ChatSearchResult[]
 
-  if (messageRows.length === 0) return []
-
-  const messageIds = messageRows.map((r) => r.id)
-  const placeholders = messageIds.map(() => '?').join(',')
-
-  const partRows = db
-    .prepare(
-      `SELECT * FROM message_parts WHERE messageId IN (${placeholders}) ORDER BY messageId, partIndex ASC`
-    )
-    .all(...messageIds) as MessagePartRow[]
-
-  const partsByMessage = new Map<string, MessagePartRow[]>()
-  for (const row of partRows) {
-    const arr = partsByMessage.get(row.messageId)
-    if (arr) {
-      arr.push(row)
-    } else {
-      partsByMessage.set(row.messageId, [row])
-    }
-  }
-
-  return messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+  return rows
 }
