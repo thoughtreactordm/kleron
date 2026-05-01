@@ -39,6 +39,17 @@ export interface CreateMessageInput {
   parts?: ChatMessagePart[]
 }
 
+export interface ConversationSummary {
+  id: string
+  title: string
+  pinned: boolean
+  agentIcon: string
+  createdAt: number
+  updatedAt: number
+  messageCount: number
+  lastMessagePreview: string | null
+}
+
 export interface PersistedChatMessage {
   id: string
   conversationId: string
