@@ -6,7 +6,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
-import type { ConversationSummary } from '@shared/chatDb'
+import type { ConversationSummary, CreateMessageInput } from '@shared/chatDb'
 
 export interface SlashCommand {
   name: string
@@ -170,6 +170,7 @@ export const useChatStore = defineStore('chat', () => {
     activeTerminalId.value = null
     chatSession.value = {}
     ollamaSessionId.value = null
+    currentConversationId.value = null
   }
 
   // ── Ollama state (persists across ChatPanel remounts) ───────────────────
@@ -275,6 +276,40 @@ export const useChatStore = defineStore('chat', () => {
     } catch {
       slashCommands.value = []
     }
+  }
+
+  // ── Conversation persistence ───────────────────────────────────────────
+  const currentConversationId = ref<string | null>(null)
+
+  async function ensureConversation(firstMessageText: string): Promise<string> {
+    if (currentConversationId.value) return currentConversationId.value
+
+    const id = crypto.randomUUID()
+    const title = firstMessageText.slice(0, 80) || 'New conversation'
+    const agentIcon = selectedAgent.value?.icon ?? ''
+
+    await window.api.chatCreateConversation({ id, title, agentIcon })
+    currentConversationId.value = id
+    await loadConversations()
+    return id
+  }
+
+  async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+    const input: CreateMessageInput = {
+      id: msg.id,
+      role: msg.role,
+      content: msg.content,
+      displayContent: msg.displayContent ?? undefined,
+      timestamp: msg.timestamp,
+      terminalId: msg.terminalId ?? undefined,
+      agentLabel: msg.agentLabel ?? undefined,
+      agentIcon: msg.agentIcon ?? undefined,
+      gagGif: msg.gagGif ?? undefined,
+      sortOrder: messages.value.indexOf(msg),
+      parts: msg.parts
+    }
+    await window.api.chatAddMessage(conversationId, input)
+    await loadConversations()
   }
 
   // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
@@ -387,6 +422,9 @@ export const useChatStore = defineStore('chat', () => {
     submitOllamaChat,
     consumeOllamaError,
     loadSlashCommands,
+    currentConversationId,
+    ensureConversation,
+    persistMessage,
     sidebarOpen,
     conversations,
     conversationsLoading,

@@ -989,16 +989,20 @@ async function onSubmit(): Promise<void> {
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${promptBody}` : promptBody
 
-  chatStore.addMessage({
+  const userMsg: import('../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,
     displayContent: resolveDisplayContent(text) ?? text,
     timestamp: new Date().toISOString(),
     gagGif: selectedGagGif ?? undefined
-  })
+  }
+  chatStore.addMessage(userMsg)
   input.value = ''
   pendingGagGif.value = null
+
+  const convId = await chatStore.ensureConversation(text)
+  chatStore.persistMessage(convId, userMsg)
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
