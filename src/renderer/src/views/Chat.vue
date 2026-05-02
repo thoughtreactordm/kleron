@@ -1,355 +1,396 @@
 <template>
-  <div
-    class="flex h-full min-h-0 flex-col overflow-hidden relative"
-    @dragenter="onFileDragEnter"
-    @dragover="onFileDragOver"
-    @dragleave="onFileDragLeave"
-    @drop="onFileDrop"
-  >
-    <!-- File drop overlay (pointer-events: none — purely visual) -->
-    <div
-      class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none transition-opacity duration-200"
-      :class="isFileDragOver ? 'opacity-100' : 'opacity-0 invisible'"
+  <div class="flex h-full min-h-0 overflow-hidden">
+    <!-- Sidebar -->
+    <Transition
+      enter-active-class="transition-[width,opacity] duration-200 ease-out"
+      enter-from-class="!w-0 opacity-0"
+      enter-to-class="opacity-100"
+      leave-active-class="transition-[width,opacity] duration-150 ease-in"
+      leave-from-class="opacity-100"
+      leave-to-class="!w-0 opacity-0"
     >
       <div
-        class="absolute inset-1 rounded-lg border-2 border-dashed border-primary/50 bg-primary/5"
-      />
-      <div class="relative flex flex-col items-center gap-2">
-        <UIcon
-          name="i-lucide-file-plus"
-          class="size-8 text-primary"
-        />
-        <span class="text-sm font-medium text-primary select-none">Drop files to add context</span>
-      </div>
-    </div>
-
-    <!-- Message thread -->
-    <div
-      ref="scrollContainerRef"
-      class="flex-1 min-h-0 overflow-y-auto"
-    >
-      <UChatMessages
-        :should-scroll-to-bottom="true"
-        :should-auto-scroll="true"
-        :spacing-offset="16"
-        :ui="{ root: 'px-8 pt-8' }"
+        v-if="chatStore.sidebarOpen"
+        class="shrink-0 overflow-hidden"
+        :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
-        <template
-          v-if="chatStore.messages.length === 0"
-          #default
-        >
-          <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
-            <UIcon
-              name="i-lucide-message-square"
-              class="mx-auto mb-3 size-10 text-muted"
-            />
-            <p class="text-sm text-muted">
-              Begin a conversation to explore the codebase or start new work.
-            </p>
-          </div>
-        </template>
-        <template
-          v-else
-          #default
-        >
-          <ChatMessageItem
-            v-for="msg in chatStore.messages"
-            :key="msg.id"
-            :msg="msg"
-            @select-choice="submitChoice"
+        <ChatSidebar
+          @select="onConversationSelect"
+          @new-chat="onNewChat"
+          @resize="onSidebarResize"
+        />
+      </div>
+    </Transition>
+
+    <!-- Main chat area -->
+    <div
+      class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden relative"
+      @dragenter="onFileDragEnter"
+      @dragover="onFileDragOver"
+      @dragleave="onFileDragLeave"
+      @drop="onFileDrop"
+    >
+      <!-- File drop overlay (pointer-events: none — purely visual) -->
+      <div
+        class="absolute inset-0 z-50 flex items-center justify-center pointer-events-none transition-opacity duration-200"
+        :class="isFileDragOver ? 'opacity-100' : 'opacity-0 invisible'"
+      >
+        <div
+          class="absolute inset-1 rounded-lg border-2 border-dashed border-primary/50 bg-primary/5"
+        />
+        <div class="relative flex flex-col items-center gap-2">
+          <UIcon
+            name="i-lucide-file-plus"
+            class="size-8 text-primary"
           />
-        </template>
-      </UChatMessages>
-    </div>
-
-    <!-- Sticky prompt area -->
-    <div
-      class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
-    >
-      <ChatUsageHUD />
-      <ContextCardStrip />
-      <div
-        v-if="pendingGagGif"
-        class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
-      >
-        <img
-          :src="pendingGagGif.previewUrl"
-          :alt="pendingGagGif.title"
-          class="h-14 w-20 rounded-lg bg-muted object-cover"
-        />
-        <div class="min-w-0 flex-1">
-          <div class="flex items-center gap-2">
-            <UBadge
-              label="Gag GIF"
-              icon="i-lucide-clapperboard"
-              size="sm"
-              variant="soft"
-              color="neutral"
-            />
-            <span class="truncate text-sm font-medium text-default">{{ pendingGagGif.query }}</span>
-          </div>
-          <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
+          <span class="text-sm font-medium text-primary select-none"
+            >Drop files to add context</span
+          >
         </div>
-        <UButton
-          icon="i-lucide-x"
-          color="neutral"
-          variant="ghost"
-          size="xs"
-          aria-label="Remove selected GIF"
-          @click="clearPendingGagGif"
-        />
       </div>
-      <!-- Slash command typeahead -->
-      <Transition
-        enter-active-class="transition duration-100 ease-out"
-        enter-from-class="opacity-0 translate-y-1"
-        enter-to-class="opacity-100 translate-y-0"
-        leave-active-class="transition duration-75 ease-in"
-        leave-from-class="opacity-100 translate-y-0"
-        leave-to-class="opacity-0 translate-y-1"
-      >
-        <div
-          v-if="slashMenu.isOpen.value"
-          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
-        >
-          <div class="py-1">
-            <button
-              v-for="(cmd, idx) in slashMenu.filtered.value"
-              :key="cmd.name"
-              :ref="
-                (el) => {
-                  if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
-                }
-              "
-              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-              :class="
-                idx === slashMenu.selectedIndex.value
-                  ? 'bg-elevated text-highlighted'
-                  : 'text-default hover:bg-elevated/50'
-              "
-              @mousedown.prevent="slashMenu.select(idx)"
-              @mouseenter="slashMenu.selectedIndex.value = idx"
-            >
-              <UIcon
-                :name="commandIcon(cmd)"
-                class="size-4 shrink-0 text-muted"
-              />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-baseline gap-2">
-                  <span class="font-medium">/{{ cmd.name }}</span>
-                  <span
-                    v-if="cmd.argumentHint"
-                    class="text-xs text-muted/60"
-                    >{{ cmd.argumentHint }}</span
-                  >
-                </div>
-                <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
-              </div>
-            </button>
-            <div
-              v-if="slashMenu.filtered.value.length === 0"
-              class="px-3 py-4 text-center text-sm text-muted"
-            >
-              No matching commands
-            </div>
-          </div>
-        </div>
-      </Transition>
 
-      <!-- @ File mention typeahead -->
-      <Transition
-        enter-active-class="transition duration-100 ease-out"
-        enter-from-class="opacity-0 translate-y-1"
-        enter-to-class="opacity-100 translate-y-0"
-        leave-active-class="transition duration-75 ease-in"
-        leave-from-class="opacity-100 translate-y-0"
-        leave-to-class="opacity-0 translate-y-1"
+      <!-- Message thread -->
+      <div
+        ref="scrollContainerRef"
+        class="flex-1 min-h-0 overflow-y-auto"
       >
-        <div
-          v-if="fileMenu.isOpen.value"
-          class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+        <UChatMessages
+          :should-scroll-to-bottom="true"
+          :should-auto-scroll="true"
+          :spacing-offset="16"
+          :ui="{ root: 'px-8 pt-8' }"
         >
-          <div class="py-1">
-            <button
-              v-for="(filePath, idx) in fileMenu.filtered.value"
-              :key="filePath"
-              :ref="
-                (el) => {
-                  if (idx === fileMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
-                }
-              "
-              class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
-              :class="
-                idx === fileMenu.selectedIndex.value
-                  ? 'bg-elevated text-highlighted'
-                  : 'text-default hover:bg-elevated/50'
-              "
-              @mousedown.prevent="fileMenu.select(idx)"
-              @mouseenter="fileMenu.selectedIndex.value = idx"
-            >
+          <template
+            v-if="chatStore.messages.length === 0"
+            #default
+          >
+            <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
               <UIcon
-                name="i-lucide-file"
-                class="size-4 shrink-0 text-muted"
+                name="i-lucide-message-square"
+                class="mx-auto mb-3 size-10 text-muted"
               />
-              <div class="min-w-0 flex-1">
-                <div class="flex items-baseline gap-2">
-                  <span class="font-medium">{{ fileDisplayName(filePath) }}</span>
-                  <span class="text-xs text-muted/60 truncate">{{ fileDisplayDir(filePath) }}</span>
-                </div>
-              </div>
-            </button>
-            <div
-              v-if="fileMenu.filtered.value.length === 0"
-              class="px-3 py-4 text-center text-sm text-muted"
-            >
-              No matching files
+              <p class="text-sm text-muted">
+                Begin a conversation to explore the codebase or start new work.
+              </p>
             </div>
-          </div>
-        </div>
-      </Transition>
+          </template>
+          <template
+            v-else
+            #default
+          >
+            <ChatMessageItem
+              v-for="msg in chatStore.messages"
+              :key="msg.id"
+              :msg="msg"
+              @select-choice="submitChoice"
+            />
+          </template>
+        </UChatMessages>
+      </div>
 
-      <UChatPrompt
-        v-model="input"
-        :placeholder="
-          chatStore.isStreaming
-            ? 'Waiting for agent response...'
-            : 'Type a message, / for commands, @ for files...'
-        "
-        variant="subtle"
-        class="w-full"
-        :disabled="chatStore.isStreaming"
-        @submit="onSubmit"
-        @keydown="onPromptKeydown"
+      <!-- Sticky prompt area -->
+      <div
+        class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
       >
-        <template #trailing>
+        <ChatUsageHUD />
+        <ContextCardStrip />
+        <div
+          v-if="pendingGagGif"
+          class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
+        >
+          <img
+            :src="pendingGagGif.previewUrl"
+            :alt="pendingGagGif.title"
+            class="h-14 w-20 rounded-lg bg-muted object-cover"
+          />
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center gap-2">
+              <UBadge
+                label="Gag GIF"
+                icon="i-lucide-clapperboard"
+                size="sm"
+                variant="soft"
+                color="neutral"
+              />
+              <span class="truncate text-sm font-medium text-default">{{
+                pendingGagGif.query
+              }}</span>
+            </div>
+            <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
+          </div>
           <UButton
-            v-if="chatStore.isStreaming"
-            icon="i-lucide-square"
-            color="error"
+            icon="i-lucide-x"
+            color="neutral"
             variant="ghost"
             size="xs"
-            aria-label="Stop generation"
-            @click="onStopTurn"
+            aria-label="Remove selected GIF"
+            @click="clearPendingGagGif"
           />
-          <UChatPromptSubmit v-else />
-        </template>
-        <template #footer>
-          <div class="flex w-full items-center justify-between">
-            <div class="flex items-center gap-1">
-              <UDropdownMenu
-                :items="agentMenuItems"
-                :modal="false"
-                :content="{ align: 'start' }"
-                :ui="{ content: 'min-w-44' }"
-              >
-                <UButton
-                  :icon="selectedAgentIcon"
-                  :label="selectedAgentLabel"
-                  trailing-icon="i-lucide-chevron-down"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  :disabled="chatStore.isStreaming"
-                />
-              </UDropdownMenu>
-              <UDropdownMenu
-                v-if="showEffortPicker"
-                :items="effortMenuItems"
-                :modal="false"
-                :content="{ align: 'start' }"
-              >
-                <UButton
-                  icon="i-lucide-gauge"
-                  :label="effortLabel"
-                  trailing-icon="i-lucide-chevron-down"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  :disabled="chatStore.isStreaming"
-                />
-              </UDropdownMenu>
-              <div
-                class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+        </div>
+        <!-- Slash command typeahead -->
+        <Transition
+          enter-active-class="transition duration-100 ease-out"
+          enter-from-class="opacity-0 translate-y-1"
+          enter-to-class="opacity-100 translate-y-0"
+          leave-active-class="transition duration-75 ease-in"
+          leave-from-class="opacity-100 translate-y-0"
+          leave-to-class="opacity-0 translate-y-1"
+        >
+          <div
+            v-if="slashMenu.isOpen.value"
+            class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+          >
+            <div class="py-1">
+              <button
+                v-for="(cmd, idx) in slashMenu.filtered.value"
+                :key="cmd.name"
+                :ref="
+                  (el) => {
+                    if (idx === slashMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
+                  }
+                "
+                class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
                 :class="
-                  chatStore.fafoMode
-                    ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
-                    : 'ring-transparent'
+                  idx === slashMenu.selectedIndex.value
+                    ? 'bg-elevated text-highlighted'
+                    : 'text-default hover:bg-elevated/50'
                 "
-                :title="
-                  chatStore.fafoMode
-                    ? 'FAFO ON — agent will run on your current branch with no worktree.'
-                    : 'FAFO — run without a worktree on the current branch.'
-                "
+                @mousedown.prevent="slashMenu.select(idx)"
+                @mouseenter="slashMenu.selectedIndex.value = idx"
               >
                 <UIcon
-                  name="i-lucide-bomb"
-                  class="size-3.5 transition-colors"
-                  :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
+                  :name="commandIcon(cmd)"
+                  class="size-4 shrink-0 text-muted"
                 />
-                <span
-                  class="text-xs leading-none select-none transition-colors"
-                  :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
-                  >FAFO</span
-                >
-                <USwitch
-                  v-model="chatStore.fafoMode"
-                  color="error"
-                  size="xs"
-                  :disabled="chatStore.isStreaming"
-                  aria-label="Toggle FAFO mode"
-                />
-              </div>
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-baseline gap-2">
+                    <span class="font-medium">/{{ cmd.name }}</span>
+                    <span
+                      v-if="cmd.argumentHint"
+                      class="text-xs text-muted/60"
+                      >{{ cmd.argumentHint }}</span
+                    >
+                  </div>
+                  <div class="text-xs text-muted truncate">{{ cmd.description }}</div>
+                </div>
+              </button>
               <div
-                v-if="showOllamaContextSlider"
-                class="flex items-center gap-2 ml-2"
+                v-if="slashMenu.filtered.value.length === 0"
+                class="px-3 py-4 text-center text-sm text-muted"
               >
-                <UIcon
-                  name="i-lucide-memory-stick"
-                  class="size-3.5 text-muted shrink-0"
-                />
-                <USlider
-                  v-model="ollamaCtxValue"
-                  :min="0"
-                  :max="ollamaCtxSteps.length - 1"
-                  :step="1"
-                  size="xs"
-                  class="w-24"
-                  :disabled="chatStore.isStreaming"
-                />
-                <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{
-                  ollamaCtxLabel
-                }}</span>
+                No matching commands
               </div>
-            </div>
-            <div class="flex items-center gap-1">
-              <GagGifPickerModal
-                v-model:open="gagGifPickerOpen"
-                :initial-query="input"
-                @select="onGagGifSelected"
-              >
-                <UButton
-                  icon="i-lucide-clapperboard"
-                  label="GIF"
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  :disabled="chatStore.isStreaming"
-                />
-              </GagGifPickerModal>
-              <UButton
-                v-if="chatStore.messages.length > 0"
-                variant="ghost"
-                color="neutral"
-                size="xs"
-                icon="i-lucide-trash-2"
-                label="Clear"
-                :disabled="chatStore.isStreaming"
-                @click="clearChatThread"
-              />
             </div>
           </div>
-        </template>
-      </UChatPrompt>
+        </Transition>
+
+        <!-- @ File mention typeahead -->
+        <Transition
+          enter-active-class="transition duration-100 ease-out"
+          enter-from-class="opacity-0 translate-y-1"
+          enter-to-class="opacity-100 translate-y-0"
+          leave-active-class="transition duration-75 ease-in"
+          leave-from-class="opacity-100 translate-y-0"
+          leave-to-class="opacity-0 translate-y-1"
+        >
+          <div
+            v-if="fileMenu.isOpen.value"
+            class="absolute bottom-full left-4 right-4 mb-1 max-h-64 overflow-y-auto rounded-lg border border-default bg-default shadow-lg z-10"
+          >
+            <div class="py-1">
+              <button
+                v-for="(filePath, idx) in fileMenu.filtered.value"
+                :key="filePath"
+                :ref="
+                  (el) => {
+                    if (idx === fileMenu.selectedIndex.value) scrollItemIntoView(el as HTMLElement)
+                  }
+                "
+                class="flex w-full items-center gap-3 px-3 py-2 text-left text-sm transition-colors"
+                :class="
+                  idx === fileMenu.selectedIndex.value
+                    ? 'bg-elevated text-highlighted'
+                    : 'text-default hover:bg-elevated/50'
+                "
+                @mousedown.prevent="fileMenu.select(idx)"
+                @mouseenter="fileMenu.selectedIndex.value = idx"
+              >
+                <UIcon
+                  name="i-lucide-file"
+                  class="size-4 shrink-0 text-muted"
+                />
+                <div class="min-w-0 flex-1">
+                  <div class="flex items-baseline gap-2">
+                    <span class="font-medium">{{ fileDisplayName(filePath) }}</span>
+                    <span class="text-xs text-muted/60 truncate">{{
+                      fileDisplayDir(filePath)
+                    }}</span>
+                  </div>
+                </div>
+              </button>
+              <div
+                v-if="fileMenu.filtered.value.length === 0"
+                class="px-3 py-4 text-center text-sm text-muted"
+              >
+                No matching files
+              </div>
+            </div>
+          </div>
+        </Transition>
+
+        <UChatPrompt
+          v-model="input"
+          :placeholder="
+            chatStore.isStreaming
+              ? 'Waiting for agent response...'
+              : 'Type a message, / for commands, @ for files...'
+          "
+          variant="subtle"
+          class="w-full"
+          :disabled="chatStore.isStreaming"
+          @submit="onSubmit"
+          @keydown="onPromptKeydown"
+        >
+          <template #trailing>
+            <UButton
+              v-if="chatStore.isStreaming"
+              icon="i-lucide-square"
+              color="error"
+              variant="ghost"
+              size="xs"
+              aria-label="Stop generation"
+              @click="onStopTurn"
+            />
+            <UChatPromptSubmit v-else />
+          </template>
+          <template #footer>
+            <div class="flex w-full items-center justify-between">
+              <div class="flex items-center gap-1">
+                <UButton
+                  :icon="
+                    chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'
+                  "
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  aria-label="Toggle conversation sidebar"
+                  @click="chatStore.toggleSidebar()"
+                />
+                <UDropdownMenu
+                  :items="agentMenuItems"
+                  :modal="false"
+                  :content="{ align: 'start' }"
+                  :ui="{ content: 'min-w-44' }"
+                >
+                  <UButton
+                    :icon="selectedAgentIcon"
+                    :label="selectedAgentLabel"
+                    trailing-icon="i-lucide-chevron-down"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    :disabled="chatStore.isStreaming"
+                  />
+                </UDropdownMenu>
+                <UDropdownMenu
+                  v-if="showEffortPicker"
+                  :items="effortMenuItems"
+                  :modal="false"
+                  :content="{ align: 'start' }"
+                >
+                  <UButton
+                    icon="i-lucide-gauge"
+                    :label="effortLabel"
+                    trailing-icon="i-lucide-chevron-down"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                    :disabled="chatStore.isStreaming"
+                  />
+                </UDropdownMenu>
+                <div
+                  class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+                  :class="
+                    chatStore.fafoMode
+                      ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
+                      : 'ring-transparent'
+                  "
+                  :title="
+                    chatStore.fafoMode
+                      ? 'FAFO ON — agent will run on your current branch with no worktree.'
+                      : 'FAFO — run without a worktree on the current branch.'
+                  "
+                >
+                  <UIcon
+                    name="i-lucide-bomb"
+                    class="size-3.5 transition-colors"
+                    :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
+                  />
+                  <span
+                    class="text-xs leading-none select-none transition-colors"
+                    :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
+                    >FAFO</span
+                  >
+                  <USwitch
+                    v-model="chatStore.fafoMode"
+                    color="error"
+                    size="xs"
+                    :disabled="chatStore.isStreaming"
+                    aria-label="Toggle FAFO mode"
+                  />
+                </div>
+                <div
+                  v-if="showOllamaContextSlider"
+                  class="flex items-center gap-2 ml-2"
+                >
+                  <UIcon
+                    name="i-lucide-memory-stick"
+                    class="size-3.5 text-muted shrink-0"
+                  />
+                  <USlider
+                    v-model="ollamaCtxValue"
+                    :min="0"
+                    :max="ollamaCtxSteps.length - 1"
+                    :step="1"
+                    size="xs"
+                    class="w-24"
+                    :disabled="chatStore.isStreaming"
+                  />
+                  <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{
+                    ollamaCtxLabel
+                  }}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-1">
+                <GagGifPickerModal
+                  v-model:open="gagGifPickerOpen"
+                  :initial-query="input"
+                  @select="onGagGifSelected"
+                >
+                  <UButton
+                    icon="i-lucide-clapperboard"
+                    label="GIF"
+                    variant="ghost"
+                    color="neutral"
+                    size="sm"
+                    :disabled="chatStore.isStreaming"
+                  />
+                </GagGifPickerModal>
+                <UButton
+                  v-if="chatStore.messages.length > 0"
+                  variant="ghost"
+                  color="neutral"
+                  size="xs"
+                  icon="i-lucide-trash-2"
+                  label="Clear"
+                  :disabled="chatStore.isStreaming"
+                  @click="clearChatThread"
+                />
+              </div>
+            </div>
+          </template>
+        </UChatPrompt>
+      </div>
     </div>
   </div>
 </template>
@@ -368,6 +409,7 @@ import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
+import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessagePart, EffortLevel } from '../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -385,6 +427,11 @@ const input = ref('')
 const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
 const pendingGagGif = ref<ChatGagGif | null>(null)
+const sidebarWidth = ref(256)
+
+function onSidebarResize(width: number): void {
+  sidebarWidth.value = Math.min(360, Math.max(180, width))
+}
 
 // ── OS file drop handling ────────────────────────────────────────────────
 
@@ -887,6 +934,14 @@ async function submitChoice(
   await onSubmit()
 }
 
+function onConversationSelect(conversationId: string): void {
+  chatStore.switchConversation(conversationId)
+}
+
+function onNewChat(): void {
+  chatStore.startNewChat()
+}
+
 function onStopTurn(): void {
   const reinstated = chatStore.stopCurrentTurn()
   if (reinstated) {
@@ -947,16 +1002,22 @@ async function onSubmit(): Promise<void> {
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${promptBody}` : promptBody
 
-  chatStore.addMessage({
+  const userMsg: import('../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,
     displayContent: resolveDisplayContent(text) ?? text,
     timestamp: new Date().toISOString(),
     gagGif: selectedGagGif ?? undefined
-  })
+  }
+  chatStore.addMessage(userMsg)
   input.value = ''
   pendingGagGif.value = null
+
+  chatStore
+    .ensureConversation(text)
+    .then((convId) => chatStore.persistMessage(convId, userMsg))
+    .catch((err) => console.error('[chat-persist] user message:', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
