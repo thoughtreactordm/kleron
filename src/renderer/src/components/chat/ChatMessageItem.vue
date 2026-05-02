@@ -23,7 +23,7 @@
         :alt="msg.gagGif.title"
         class="max-w-[400px] rounded-[var(--ui-radius)] bg-muted object-cover"
         :style="gagGifStyle"
-        loading="lazy"
+        loading="eager"
       />
 
       <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
@@ -230,7 +230,7 @@ const userHtml = computed(() => renderMarkdown(userTextToRender.value))
 
 const gagGifStyle = computed(() => {
   const gif = props.msg.gagGif
-  if (!gif?.width || !gif.height) return {}
+  if (!gif?.width || !gif.height) return { minWidth: '200px', minHeight: '150px' }
   const width = Math.min(gif.width, 400)
   return {
     width: `${width}px`,

@@ -1,12 +1,12 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, toRaw } from 'vue'
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
-import type { ConversationSummary, CreateMessageInput } from '@shared/chatDb'
+import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 
 export interface SlashCommand {
   name: string
@@ -140,6 +140,14 @@ export const useChatStore = defineStore('chat', () => {
         msg.content = 'Agent completed with no text output.'
       } else {
         injectMCQPart(msg)
+      }
+
+      if (currentConversationId.value) {
+        persistMessage(currentConversationId.value, msg).catch((err) =>
+          console.error('[chat-persist] agent message:', err)
+        )
+      } else {
+        console.warn('[chat-persist] skipping agent message — no currentConversationId')
       }
     }
     if (activeTerminalId.value === terminalId) {
@@ -290,24 +298,37 @@ export const useChatStore = defineStore('chat', () => {
 
     await window.api.chatCreateConversation({ id, title, agentIcon })
     currentConversationId.value = id
+    window.api.storeSet('chat.lastConversationId', id)
     await loadConversations()
     return id
   }
 
   async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+    const rawMsg = toRaw(msg)
+    const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
+    const rawGif = rawMsg.gagGif ? { ...toRaw(rawMsg.gagGif) } : undefined
     const input: CreateMessageInput = {
-      id: msg.id,
-      role: msg.role,
-      content: msg.content,
-      displayContent: msg.displayContent ?? undefined,
-      timestamp: msg.timestamp,
-      terminalId: msg.terminalId ?? undefined,
-      agentLabel: msg.agentLabel ?? undefined,
-      agentIcon: msg.agentIcon ?? undefined,
-      gagGif: msg.gagGif ?? undefined,
+      id: rawMsg.id,
+      role: rawMsg.role,
+      content: rawMsg.content,
+      displayContent: rawMsg.displayContent ?? undefined,
+      timestamp: rawMsg.timestamp,
+      terminalId: rawMsg.terminalId ?? undefined,
+      agentLabel: rawMsg.agentLabel ?? undefined,
+      agentIcon: rawMsg.agentIcon ?? undefined,
+      gagGif: rawGif,
       sortOrder: messages.value.indexOf(msg),
-      parts: msg.parts
+      parts: rawParts
     }
+    console.debug(
+      '[chat-persist] saving',
+      rawMsg.role,
+      rawMsg.id.slice(0, 8),
+      'to',
+      conversationId.slice(0, 8),
+      'parts:',
+      rawParts?.length ?? 0
+    )
     await window.api.chatAddMessage(conversationId, input)
     await loadConversations()
   }
@@ -330,14 +351,15 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function loadConversations(): Promise<void> {
-    conversationsLoading.value = true
+    const isInitialLoad = conversations.value.length === 0
+    if (isInitialLoad) conversationsLoading.value = true
     try {
       conversations.value = await window.api.chatListConversationSummaries()
     } catch (err) {
       console.error('[chat-sidebar] failed to load conversations:', err)
-      conversations.value = []
+      if (isInitialLoad) conversations.value = []
     } finally {
-      conversationsLoading.value = false
+      if (isInitialLoad) conversationsLoading.value = false
     }
   }
 
@@ -353,10 +375,36 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  async function switchConversation(conversationId: string): Promise<void> {
+    if (activeTerminalId.value) return
+    if (conversationId === currentConversationId.value) return
+
+    const persisted: PersistedChatMessage[] = await window.api.chatGetMessages(conversationId)
+    console.debug(
+      '[chat-persist] loaded',
+      persisted.length,
+      'messages for',
+      conversationId.slice(0, 8),
+      persisted.map((m) => `${m.role}[${m.parts.length}p]`)
+    )
+    messages.value = persisted.map(toRuntimeMessage)
+    currentConversationId.value = conversationId
+    chatSession.value = {}
+    ollamaSessionId.value = null
+    notifyScroll()
+    window.api.storeSet('chat.lastConversationId', conversationId)
+  }
+
+  function startNewChat(): void {
+    if (activeTerminalId.value) return
+    clearChat()
+    window.api.storeSet('chat.lastConversationId', null)
+  }
+
   // ── App-level initialization (called once from App.vue) ────────────────
   let _initialized = false
 
-  function init(): void {
+  async function init(): Promise<void> {
     if (_initialized) return
     _initialized = true
 
@@ -382,6 +430,16 @@ export const useChatStore = defineStore('chat', () => {
       () => appStore.currentProject?.path,
       () => loadSlashCommands()
     )
+
+    const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
+    if (lastId) {
+      try {
+        const conv = await window.api.chatGetConversation(lastId)
+        if (conv) await switchConversation(lastId)
+      } catch {
+        // Conversation may have been deleted — ignore
+      }
+    }
   }
 
   // Register project lifecycle cleanup
@@ -433,9 +491,26 @@ export const useChatStore = defineStore('chat', () => {
     toggleSidebar,
     loadConversations,
     togglePin,
+    switchConversation,
+    startNewChat,
     init
   }
 })
+
+function toRuntimeMessage(p: PersistedChatMessage): ChatMessage {
+  return {
+    id: p.id,
+    role: p.role,
+    content: p.content,
+    displayContent: p.displayContent ?? undefined,
+    timestamp: p.timestamp,
+    terminalId: p.terminalId ?? undefined,
+    agentLabel: p.agentLabel ?? undefined,
+    agentIcon: p.agentIcon ?? undefined,
+    gagGif: p.gagGif ?? undefined,
+    parts: p.parts.length ? p.parts : undefined
+  }
+}
 
 /** Build a plain-text summary from parts for the flat `content` field. */
 function buildFlatContent(parts: ChatMessagePart[]): string {

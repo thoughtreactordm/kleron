@@ -3,17 +3,22 @@
     <!-- Sidebar -->
     <Transition
       enter-active-class="transition-[width,opacity] duration-200 ease-out"
-      enter-from-class="w-0 opacity-0"
-      enter-to-class="w-64 opacity-100"
+      enter-from-class="!w-0 opacity-0"
+      enter-to-class="opacity-100"
       leave-active-class="transition-[width,opacity] duration-150 ease-in"
-      leave-from-class="w-64 opacity-100"
-      leave-to-class="w-0 opacity-0"
+      leave-from-class="opacity-100"
+      leave-to-class="!w-0 opacity-0"
     >
       <div
         v-if="chatStore.sidebarOpen"
-        class="w-64 shrink-0 overflow-hidden"
+        class="shrink-0 overflow-hidden"
+        :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
-        <ChatSidebar @select="onConversationSelect" />
+        <ChatSidebar
+          @select="onConversationSelect"
+          @new-chat="onNewChat"
+          @resize="onSidebarResize"
+        />
       </div>
     </Transition>
 
@@ -422,6 +427,11 @@ const input = ref('')
 const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
 const pendingGagGif = ref<ChatGagGif | null>(null)
+const sidebarWidth = ref(256)
+
+function onSidebarResize(width: number): void {
+  sidebarWidth.value = Math.min(360, Math.max(180, width))
+}
 
 // ── OS file drop handling ────────────────────────────────────────────────
 
@@ -924,9 +934,12 @@ async function submitChoice(
   await onSubmit()
 }
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-function onConversationSelect(_conversationId: string): void {
-  // Will be wired in a later task
+function onConversationSelect(conversationId: string): void {
+  chatStore.switchConversation(conversationId)
+}
+
+function onNewChat(): void {
+  chatStore.startNewChat()
 }
 
 function onStopTurn(): void {
@@ -1003,10 +1016,8 @@ async function onSubmit(): Promise<void> {
 
   chatStore
     .ensureConversation(text)
-    .then((convId) => {
-      chatStore.persistMessage(convId, userMsg)
-    })
-    .catch((err) => console.error('[chat-persist]', err))
+    .then((convId) => chatStore.persistMessage(convId, userMsg))
+    .catch((err) => console.error('[chat-persist] user message:', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
