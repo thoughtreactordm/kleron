@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed, watch, toRaw } from 'vue'
+import { ref, reactive, computed, watch, toRaw } from 'vue'
 
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
@@ -70,6 +70,32 @@ export const useChatStore = defineStore('chat', () => {
   /** Whether an agent response is currently streaming. */
   const isStreaming = computed(() => activeTerminalId.value !== null)
 
+  /** Background streaming terminals: terminalId → conversationId */
+  const backgroundTerminals = reactive(new Map<string, string>())
+
+  interface ConversationBackgroundState {
+    messages: ChatMessage[]
+    chatSession: ChatSession
+    ollamaSessionId: string | null
+  }
+  const backgroundStates = new Map<string, ConversationBackgroundState>()
+
+  function hasActiveTerminal(terminalId: string): boolean {
+    return activeTerminalId.value === terminalId || backgroundTerminals.has(terminalId)
+  }
+
+  function findStreamingMessage(
+    terminalId: string
+  ): { msg: ChatMessage; background?: string } | null {
+    const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
+    if (msg) return { msg }
+    for (const [convId, state] of backgroundStates) {
+      const bgMsg = state.messages.find((m) => m.terminalId === terminalId && m.streaming)
+      if (bgMsg) return { msg: bgMsg, background: convId }
+    }
+    return null
+  }
+
   /** The last user-submitted prompt text — set by Chat.vue, cleared on natural completion. */
   const lastSubmittedPrompt = ref('')
 
@@ -103,8 +129,9 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
-    const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
-    if (!msg) return
+    const found = findStreamingMessage(terminalId)
+    if (!found) return
+    const { msg, background } = found
 
     if (!msg.parts) msg.parts = []
 
@@ -114,27 +141,29 @@ export const useChatStore = defineStore('chat', () => {
       if (last?.type === part.type) {
         last.text += part.text
         msg.content = buildFlatContent(msg.parts)
-        notifyScroll()
+        if (!background) notifyScroll()
         return
       }
     }
 
     msg.parts.push(part)
     msg.content = buildFlatContent(msg.parts)
-    notifyScroll()
+    if (!background) notifyScroll()
   }
 
   /** Mark the streaming message for the given terminal as complete. */
   function completeAgentMessage(terminalId: string): void {
-    const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
+    const found = findStreamingMessage(terminalId)
 
     console.debug('[MCQ] completeAgentMessage', {
       terminalId,
-      foundStreamingMsg: !!msg,
-      partsLen: msg?.parts?.length ?? 0,
-      partTypes: msg?.parts?.map((p) => p.type) ?? []
+      foundStreamingMsg: !!found,
+      isBackground: !!found?.background,
+      partsLen: found?.msg?.parts?.length ?? 0,
+      partTypes: found?.msg?.parts?.map((p) => p.type) ?? []
     })
-    if (msg) {
+    if (found) {
+      const { msg, background } = found
       msg.streaming = false
       if (!msg.parts?.length) {
         msg.content = 'Agent completed with no text output.'
@@ -142,19 +171,33 @@ export const useChatStore = defineStore('chat', () => {
         injectMCQPart(msg)
       }
 
-      if (currentConversationId.value) {
-        persistMessage(currentConversationId.value, msg).catch((err) =>
+      const convId = background ?? currentConversationId.value
+      if (convId) {
+        persistMessage(convId, msg).catch((err) =>
           console.error('[chat-persist] agent message:', err)
         )
       } else {
-        console.warn('[chat-persist] skipping agent message — no currentConversationId')
+        console.warn('[chat-persist] skipping agent message — no conversationId')
       }
     }
     if (activeTerminalId.value === terminalId) {
       activeTerminalId.value = null
     }
-    lastSubmittedPrompt.value = ''
-    notifyScroll()
+    backgroundTerminals.delete(terminalId)
+
+    // Clean up background state if no more streams for this conversation
+    if (found?.background) {
+      const bgConvId = found.background
+      const hasMore = [...backgroundTerminals.values()].some((c) => c === bgConvId)
+      if (!hasMore) {
+        backgroundStates.delete(bgConvId)
+      }
+    }
+
+    if (!found?.background) {
+      lastSubmittedPrompt.value = ''
+      notifyScroll()
+    }
   }
 
   function setSelectedAgent(agent: AgentConfig | null): void {
@@ -363,6 +406,18 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  async function renameConversation(conversationId: string, title: string): Promise<void> {
+    const conv = conversations.value.find((c) => c.id === conversationId)
+    if (!conv) return
+    const oldTitle = conv.title
+    conv.title = title
+    try {
+      await window.api.chatUpdateConversation(conversationId, { title })
+    } catch {
+      conv.title = oldTitle
+    }
+  }
+
   async function togglePin(conversationId: string): Promise<void> {
     const conv = conversations.value.find((c) => c.id === conversationId)
     if (!conv) return
@@ -375,28 +430,96 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  async function deleteConversation(conversationId: string): Promise<void> {
+    if (conversationId === currentConversationId.value) {
+      if (activeTerminalId.value) {
+        window.api.terminalKill({ id: activeTerminalId.value })
+        activeTerminalId.value = null
+      }
+      if (ollamaSessionId.value) {
+        abortOllama()
+      }
+      clearChat()
+      window.api.storeSet('chat.lastConversationId', null)
+    }
+    for (const [termId, convId] of backgroundTerminals) {
+      if (convId === conversationId) {
+        window.api.terminalKill({ id: termId })
+        backgroundTerminals.delete(termId)
+      }
+    }
+    backgroundStates.delete(conversationId)
+    await window.api.chatDeleteConversation(conversationId)
+    await loadConversations()
+  }
+
+  /** Set of conversation IDs that currently have active streams. */
+  const streamingConversationIds = computed(() => {
+    const ids = new Set(backgroundTerminals.values())
+    if (activeTerminalId.value && currentConversationId.value) {
+      ids.add(currentConversationId.value)
+    }
+    return ids
+  })
+
   async function switchConversation(conversationId: string): Promise<void> {
-    if (activeTerminalId.value) return
     if (conversationId === currentConversationId.value) return
 
-    const persisted: PersistedChatMessage[] = await window.api.chatGetMessages(conversationId)
-    console.debug(
-      '[chat-persist] loaded',
-      persisted.length,
-      'messages for',
-      conversationId.slice(0, 8),
-      persisted.map((m) => `${m.role}[${m.parts.length}p]`)
-    )
-    messages.value = persisted.map(toRuntimeMessage)
+    // Save current conversation to background if it has an active stream
+    const currentConvId = currentConversationId.value
+    if (currentConvId && activeTerminalId.value) {
+      backgroundTerminals.set(activeTerminalId.value, currentConvId)
+      backgroundStates.set(currentConvId, {
+        messages: messages.value,
+        chatSession: { ...chatSession.value },
+        ollamaSessionId: ollamaSessionId.value
+      })
+      activeTerminalId.value = null
+    }
+
+    // Restore from background if target is streaming there
+    const bgState = backgroundStates.get(conversationId)
+    if (bgState) {
+      messages.value = bgState.messages
+      chatSession.value = bgState.chatSession
+      ollamaSessionId.value = bgState.ollamaSessionId
+      backgroundStates.delete(conversationId)
+      for (const [termId, convId] of backgroundTerminals) {
+        if (convId === conversationId) {
+          activeTerminalId.value = termId
+          backgroundTerminals.delete(termId)
+          break
+        }
+      }
+    } else {
+      const persisted: PersistedChatMessage[] = await window.api.chatGetMessages(conversationId)
+      console.debug(
+        '[chat-persist] loaded',
+        persisted.length,
+        'messages for',
+        conversationId.slice(0, 8),
+        persisted.map((m) => `${m.role}[${m.parts.length}p]`)
+      )
+      messages.value = persisted.map(toRuntimeMessage)
+      chatSession.value = {}
+      ollamaSessionId.value = null
+    }
+
     currentConversationId.value = conversationId
-    chatSession.value = {}
-    ollamaSessionId.value = null
     notifyScroll()
     window.api.storeSet('chat.lastConversationId', conversationId)
   }
 
   function startNewChat(): void {
-    if (activeTerminalId.value) return
+    const currentConvId = currentConversationId.value
+    if (currentConvId && activeTerminalId.value) {
+      backgroundTerminals.set(activeTerminalId.value, currentConvId)
+      backgroundStates.set(currentConvId, {
+        messages: messages.value,
+        chatSession: { ...chatSession.value },
+        ollamaSessionId: ollamaSessionId.value
+      })
+    }
     clearChat()
     window.api.storeSet('chat.lastConversationId', null)
   }
@@ -412,16 +535,32 @@ export const useChatStore = defineStore('chat', () => {
     loadSlashCommands()
 
     window.api.onOllamaChatToken((payload) => {
-      if (!ollamaSessionId.value || payload.sessionId !== ollamaSessionId.value) return
-
-      if (payload.done) {
-        completeAgentMessage(ollamaSessionId.value)
-        ollamaSessionId.value = null
+      // Route to current conversation
+      if (ollamaSessionId.value && payload.sessionId === ollamaSessionId.value) {
+        if (payload.done) {
+          completeAgentMessage(ollamaSessionId.value)
+          ollamaSessionId.value = null
+          return
+        }
+        if (payload.token) {
+          appendPart(payload.sessionId, { type: 'text', text: payload.token })
+        }
         return
       }
 
-      if (payload.token) {
-        appendPart(payload.sessionId, { type: 'text', text: payload.token })
+      // Route to background conversations
+      for (const [, state] of backgroundStates) {
+        if (state.ollamaSessionId === payload.sessionId) {
+          if (payload.done) {
+            state.ollamaSessionId = null
+            completeAgentMessage(payload.sessionId)
+            return
+          }
+          if (payload.token) {
+            appendPart(payload.sessionId, { type: 'text', text: payload.token })
+          }
+          return
+        }
       }
     })
 
@@ -491,6 +630,10 @@ export const useChatStore = defineStore('chat', () => {
     toggleSidebar,
     loadConversations,
     togglePin,
+    renameConversation,
+    deleteConversation,
+    streamingConversationIds,
+    hasActiveTerminal,
     switchConversation,
     startNewChat,
     init
