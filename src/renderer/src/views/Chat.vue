@@ -422,6 +422,15 @@
         </UChatPrompt>
       </div>
     </div>
+
+    <!-- Agent switch warning modal -->
+    <AgentSwitchWarningDialog
+      :open="agentSwitchWarningOpen"
+      :current-agent-label="chatStore.selectedAgent?.label ?? 'Unknown'"
+      @confirm="confirmAgentSwitch"
+      @cancel="cancelAgentSwitch"
+      @update:open="agentSwitchWarningOpen = $event"
+    />
   </div>
 </template>
 
@@ -441,6 +450,7 @@ import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
+import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import type { AgentConfig, ChatGagGif, ChatMessagePart, EffortLevel } from '../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -465,6 +475,10 @@ const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
 const pendingGagGif = ref<ChatGagGif | null>(null)
 const sidebarWidth = ref(256)
+
+// Agent switch warning
+const agentSwitchWarningOpen = ref(false)
+const pendingAgentSwitch = ref<string | null>(null)
 
 function onSidebarResize(width: number): void {
   sidebarWidth.value = Math.min(360, Math.max(180, width))
@@ -951,6 +965,21 @@ watch(
 // ── Agent selection and submission ──────────────────────────────────────
 
 function onAgentChange(id: string): void {
+  const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
+  const session = chatStore.chatSession
+  const hasResumeSession =
+    session.agentId && session.claudeSessionId && chatStore.selectedAgent?.supportsResume
+
+  if (warnEnabled && hasResumeSession && id !== session.agentId) {
+    pendingAgentSwitch.value = id
+    agentSwitchWarningOpen.value = true
+    return
+  }
+
+  applyAgentSwitch(id)
+}
+
+function applyAgentSwitch(id: string): void {
   if (chatStore.isOllamaSelection(id)) {
     chatStore.setSelectedAgent(null)
     chatStore.selectedOllamaId = id
@@ -959,6 +988,19 @@ function onAgentChange(id: string): void {
   chatStore.selectedOllamaId = null
   const agent = agents.value.find((a) => a.id === id)
   if (agent) chatStore.setSelectedAgent(agent)
+}
+
+function confirmAgentSwitch(): void {
+  if (pendingAgentSwitch.value) {
+    applyAgentSwitch(pendingAgentSwitch.value)
+    pendingAgentSwitch.value = null
+  }
+  agentSwitchWarningOpen.value = false
+}
+
+function cancelAgentSwitch(): void {
+  pendingAgentSwitch.value = null
+  agentSwitchWarningOpen.value = false
 }
 
 async function submitChoice(

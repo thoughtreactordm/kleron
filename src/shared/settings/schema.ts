@@ -247,6 +247,10 @@ export interface SettingsSchema {
   'chat.giphyApiKey': string
   /** Fresh Mode — every send creates a new conversation */
   'chat.freshMode': boolean
+  /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
+  'chat.maxConversations': number
+  /** Warn before switching agents in a conversation with an active resume session */
+  'chat.warnOnAgentSwitch': boolean
 
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */
@@ -421,6 +425,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.showThinkingBlocks': true,
   'chat.giphyApiKey': '',
   'chat.freshMode': false,
+  'chat.maxConversations': 50,
+  'chat.warnOnAgentSwitch': true,
 
   // Pi Agent
   'pi.models': [
@@ -1248,6 +1254,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Every send creates a new conversation (Fresh Mode)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.maxConversations',
+    valueType: 'number',
+    default: 50,
+    description: 'Maximum conversations retained in the sidebar (oldest pruned first)',
+    group: 'chat',
+    min: 5,
+    max: 500
+  },
+  {
+    key: 'chat.warnOnAgentSwitch',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show a warning when switching agents would break an active resume session',
     group: 'chat'
   },
 

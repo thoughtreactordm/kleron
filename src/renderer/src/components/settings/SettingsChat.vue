@@ -31,6 +31,26 @@
         <USwitch v-model="chatFreshMode" />
       </UFormField>
       <UFormField
+        v-show="vis('chat.maxConversations')"
+        label="Max Conversations"
+        description="Maximum conversations retained in the sidebar. Oldest unpinned conversations are pruned when this limit is exceeded."
+      >
+        <UInput
+          v-model.number="chatMaxConversations"
+          type="number"
+          :min="5"
+          :max="500"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('chat.warnOnAgentSwitch')"
+        label="Warn on Agent Switch"
+        description="Show a confirmation dialog when switching agents would break an active resume session in the current conversation."
+      >
+        <USwitch v-model="chatWarnOnAgentSwitch" />
+      </UFormField>
+      <UFormField
         v-show="vis('chat.giphyApiKey')"
         label="GIPHY API Key"
         description="Required for the gag GIF picker in chat. GIPHY search will stay disabled until this is set."
@@ -76,6 +96,16 @@ const chatShowThinkingBlocks = computed({
 const chatFreshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,
   set: (v: boolean) => settingsStore.set('chat.freshMode', v)
+})
+
+const chatMaxConversations = computed({
+  get: () => settingsStore.get('chat.maxConversations') as number,
+  set: (v: number) => settingsStore.set('chat.maxConversations', v)
+})
+
+const chatWarnOnAgentSwitch = computed({
+  get: () => settingsStore.get('chat.warnOnAgentSwitch') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.warnOnAgentSwitch', v)
 })
 
 const chatGiphyApiKey = computed({
