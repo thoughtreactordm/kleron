@@ -75,6 +75,7 @@
               <UIcon
                 :name="conv.agentIcon || 'i-lucide-bot'"
                 class="size-4 shrink-0 mt-0.5 text-muted"
+                :title="conv.agentIcon === 'i-lucide-layers' ? 'Multiple agents' : undefined"
               />
 
               <!-- Content -->
