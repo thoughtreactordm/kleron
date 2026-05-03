@@ -11,7 +11,6 @@
             color="neutral"
             size="xs"
             aria-label="New chat"
-            :disabled="chatStore.isStreaming"
             @click="$emit('new-chat')"
           />
           <UButton
@@ -57,54 +56,109 @@
           v-else
           class="py-1"
         >
-          <button
+          <UContextMenu
             v-for="conv in chatStore.sortedConversations"
             :key="conv.id"
-            class="group flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors"
-            :class="
-              conv.id === chatStore.currentConversationId
-                ? 'bg-elevated border-l-2 border-primary'
-                : 'hover:bg-elevated'
-            "
-            @click="$emit('select', conv.id)"
+            :items="contextMenuItems(conv)"
+            :modal="false"
           >
-            <!-- Agent icon -->
-            <UIcon
-              :name="conv.agentIcon || 'i-lucide-bot'"
-              class="size-4 shrink-0 mt-0.5 text-muted"
-            />
+            <button
+              class="group flex w-full items-start gap-2 px-3 py-2.5 text-left transition-colors"
+              :class="
+                conv.id === chatStore.currentConversationId
+                  ? 'bg-elevated border-l-2 border-primary'
+                  : 'hover:bg-elevated'
+              "
+              @click="onConvClick(conv.id)"
+            >
+              <!-- Agent icon -->
+              <UIcon
+                :name="conv.agentIcon || 'i-lucide-bot'"
+                class="size-4 shrink-0 mt-0.5 text-muted"
+              />
 
-            <!-- Content -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-sm font-medium text-default truncate min-w-0">{{
-                  conv.title
+              <!-- Content -->
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <!-- Inline title edit -->
+                  <input
+                    v-if="editingId === conv.id"
+                    :ref="(el) => setEditRef(el as HTMLInputElement | null)"
+                    v-model="editTitle"
+                    class="text-sm font-medium bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
+                    @keydown.enter.prevent="commitEdit"
+                    @keydown.escape.prevent="cancelEdit"
+                    @blur="commitEdit"
+                    @click.stop
+                  />
+                  <span
+                    v-else
+                    class="text-sm font-medium text-default truncate min-w-0"
+                    @dblclick.stop="startEdit(conv.id)"
+                    >{{ conv.title }}</span
+                  >
+                  <UIcon
+                    v-if="conv.pinned && editingId !== conv.id"
+                    name="i-lucide-pin"
+                    class="size-3 shrink-0 text-primary"
+                  />
+                  <span
+                    v-if="chatStore.streamingConversationIds.has(conv.id)"
+                    class="size-2 rounded-full bg-primary animate-pulse shrink-0"
+                  />
+                </div>
+                <p class="text-xs text-muted/60 truncate mt-0.5">
+                  {{ conv.lastMessagePreview || 'No messages' }}
+                </p>
+                <span class="text-xs text-muted/40 mt-0.5 block">{{
+                  relativeTime(conv.updatedAt)
                 }}</span>
-                <UIcon
-                  v-if="conv.pinned"
-                  name="i-lucide-pin"
-                  class="size-3 shrink-0 text-primary"
-                />
               </div>
-              <p class="text-xs text-muted/60 truncate mt-0.5">
-                {{ conv.lastMessagePreview || 'No messages' }}
-              </p>
-              <span class="text-xs text-muted/40 mt-0.5 block">{{
-                relativeTime(conv.updatedAt)
-              }}</span>
-            </div>
 
-            <!-- Pin toggle (visible on hover) -->
-            <UButton
-              :icon="conv.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
-              variant="ghost"
-              color="neutral"
-              size="xs"
-              class="shrink-0 opacity-0 group-hover:opacity-100 transition-opacity"
-              :aria-label="conv.pinned ? 'Unpin conversation' : 'Pin conversation'"
-              @click.stop="chatStore.togglePin(conv.id)"
-            />
-          </button>
+              <!-- Actions (visible on hover, or always if confirming delete) -->
+              <div
+                class="flex items-center shrink-0 transition-opacity"
+                :class="confirmDeleteId === conv.id ? '' : 'opacity-0 group-hover:opacity-100'"
+              >
+                <template v-if="confirmDeleteId === conv.id">
+                  <UButton
+                    icon="i-lucide-check"
+                    label="Delete?"
+                    variant="ghost"
+                    color="error"
+                    size="xs"
+                    @click.stop="onDelete(conv.id)"
+                  />
+                  <UButton
+                    icon="i-lucide-x"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                    aria-label="Cancel delete"
+                    @click.stop="confirmDeleteId = null"
+                  />
+                </template>
+                <template v-else>
+                  <UButton
+                    :icon="conv.pinned ? 'i-lucide-pin-off' : 'i-lucide-pin'"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                    :aria-label="conv.pinned ? 'Unpin conversation' : 'Pin conversation'"
+                    @click.stop="chatStore.togglePin(conv.id)"
+                  />
+                  <UButton
+                    icon="i-lucide-trash-2"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                    aria-label="Delete conversation"
+                    @click.stop="confirmDeleteId = conv.id"
+                  />
+                </template>
+              </div>
+            </button>
+          </UContextMenu>
         </div>
       </div>
     </div>
@@ -118,8 +172,10 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
+import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
+import type { ConversationSummary } from '@shared/chatDb'
 
 const emit = defineEmits<{
   select: [conversationId: string]
@@ -129,10 +185,94 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 
+// ── Delete confirmation ──────────────────────────────────────────────
+const confirmDeleteId = ref<string | null>(null)
+let confirmTimer: ReturnType<typeof setTimeout> | null = null
+
+watch(confirmDeleteId, (id) => {
+  if (confirmTimer) clearTimeout(confirmTimer)
+  if (id) {
+    confirmTimer = setTimeout(() => {
+      confirmDeleteId.value = null
+    }, 3000)
+  }
+})
+
+function onDelete(conversationId: string): void {
+  confirmDeleteId.value = null
+  chatStore.deleteConversation(conversationId)
+}
+
+// ── Inline title editing ─────────────────────────────────────────────
+const editingId = ref<string | null>(null)
+const editTitle = ref('')
+const editInputRef = ref<HTMLInputElement | null>(null)
+
+function setEditRef(el: HTMLInputElement | null): void {
+  editInputRef.value = el
+}
+
+async function startEdit(conversationId: string): Promise<void> {
+  const conv = chatStore.conversations.find((c) => c.id === conversationId)
+  if (!conv) return
+  editTitle.value = conv.title
+  editingId.value = conversationId
+  await nextTick()
+  editInputRef.value?.focus()
+  editInputRef.value?.select()
+}
+
+function commitEdit(): void {
+  if (!editingId.value) return
+  const id = editingId.value
+  const title = editTitle.value.trim()
+  editingId.value = null
+  if (title) chatStore.renameConversation(id, title)
+}
+
+function cancelEdit(): void {
+  editingId.value = null
+}
+
+// ── Context menu ─────────────────────────────────────────────────────
+function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
+  return [
+    [
+      {
+        label: 'Rename',
+        icon: 'i-lucide-pencil',
+        onSelect: () => startEdit(conv.id)
+      },
+      {
+        label: 'Export',
+        icon: 'i-lucide-download',
+        disabled: true
+      }
+    ],
+    [
+      {
+        label: 'Delete',
+        icon: 'i-lucide-trash-2',
+        color: 'error',
+        onSelect: () => {
+          confirmDeleteId.value = conv.id
+        }
+      }
+    ]
+  ]
+}
+
+// ── Conversation click ────────────────────────────────────────────────
+function onConvClick(conversationId: string): void {
+  if (editingId.value === conversationId) return
+  emit('select', conversationId)
+}
+
 onMounted(() => {
   chatStore.loadConversations()
 })
 
+// ── Resize handle ─────────────────────────────────────────────────────
 let resizing = false
 let startX = 0
 let startWidth = 0
