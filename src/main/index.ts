@@ -512,12 +512,8 @@ app.whenReady().then(() => {
       } catch {
         throw new Error('Invalid project path: not a directory')
       }
-      const home = path.resolve(app.getPath('home'))
-      if (resolved === path.parse(resolved).root || resolved === home) {
-        throw new Error('Cannot use a filesystem root or home directory as project path')
-      }
-      if (!resolved.startsWith(home + path.sep)) {
-        throw new Error('Project path must be within the user home directory')
+      if (resolved === path.parse(resolved).root) {
+        throw new Error('Cannot use a filesystem root as project path')
       }
       const entries = fs.readdirSync(resolved)
       if (entries.length > 50_000) {
