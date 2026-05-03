@@ -161,7 +161,7 @@ export function initStdoutParser(): void {
     // completeAgentMessage (and MCQ injection) runs even if a new
     // terminal has become active before this event arrived.
     const isCompletion = event.type === 'agent:complete' || event.type === 'agent:error'
-    if (isCompletion || chatStore.activeTerminalId === event.agentId) {
+    if (isCompletion || chatStore.hasActiveTerminal(event.agentId)) {
       routeEventToChat(chatStore, event)
     }
   })
