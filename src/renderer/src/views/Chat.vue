@@ -340,6 +340,36 @@
                   />
                 </div>
                 <div
+                  class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+                  :class="
+                    freshMode
+                      ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
+                      : 'ring-transparent'
+                  "
+                  :title="
+                    freshMode
+                      ? 'Fresh Mode ON — every send starts a new conversation.'
+                      : 'Fresh Mode — start a new conversation with every send.'
+                  "
+                >
+                  <UIcon
+                    name="i-lucide-sparkles"
+                    class="size-3.5 transition-colors"
+                    :class="freshMode ? 'text-primary' : 'text-muted'"
+                  />
+                  <span
+                    class="text-xs leading-none select-none transition-colors"
+                    :class="freshMode ? 'text-primary font-semibold' : 'text-muted'"
+                    >Fresh</span
+                  >
+                  <USwitch
+                    v-model="freshMode"
+                    size="xs"
+                    :disabled="chatStore.isStreaming"
+                    aria-label="Toggle Fresh Mode"
+                  />
+                </div>
+                <div
                   v-if="showOllamaContextSlider"
                   class="flex items-center gap-2 ml-2"
                 >
@@ -400,6 +430,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import type { SlashCommand } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
@@ -417,6 +448,12 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
+const settingsStore = useSettingsStore()
+
+const freshMode = computed({
+  get: () => settingsStore.get('chat.freshMode') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.freshMode', v)
+})
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { kickoff } = useKickoff()
@@ -1010,6 +1047,10 @@ async function onSubmit(): Promise<void> {
     timestamp: new Date().toISOString(),
     gagGif: selectedGagGif ?? undefined
   }
+  if (freshMode.value && chatStore.currentConversationId) {
+    chatStore.startNewChat()
+  }
+
   chatStore.addMessage(userMsg)
   input.value = ''
   pendingGagGif.value = null

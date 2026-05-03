@@ -8,6 +8,7 @@ export interface Conversation {
   createdAt: number
   updatedAt: number
   sessionIds: Record<string, string> | null
+  titleManuallySet: boolean
 }
 
 export interface CreateConversationInput {
@@ -23,6 +24,7 @@ export interface UpdateConversationInput {
   pinned?: boolean
   agentIcon?: string
   sessionIds?: Record<string, string>
+  titleManuallySet?: boolean
 }
 
 export interface CreateMessageInput {
@@ -48,6 +50,7 @@ export interface ConversationSummary {
   updatedAt: number
   messageCount: number
   lastMessagePreview: string | null
+  titleManuallySet: boolean
 }
 
 export interface ChatSearchResult {
