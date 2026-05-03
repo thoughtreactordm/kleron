@@ -245,6 +245,8 @@ export interface SettingsSchema {
   'chat.showThinkingBlocks': boolean
   /** Optional GIPHY API key for transcript-only gag GIF search */
   'chat.giphyApiKey': string
+  /** Fresh Mode — every send creates a new conversation */
+  'chat.freshMode': boolean
 
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */
@@ -418,6 +420,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.defaultModel': 'claude-sonnet',
   'chat.showThinkingBlocks': true,
   'chat.giphyApiKey': '',
+  'chat.freshMode': false,
 
   // Pi Agent
   'pi.models': [
@@ -1238,6 +1241,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: '',
     description: 'Optional GIPHY API key used for transcript-only gag GIF search',
+    group: 'chat'
+  },
+  {
+    key: 'chat.freshMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Every send creates a new conversation (Fresh Mode)',
     group: 'chat'
   },
 
