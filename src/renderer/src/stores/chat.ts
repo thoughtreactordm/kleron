@@ -174,7 +174,10 @@ export const useChatStore = defineStore('chat', () => {
       const convId = background ?? currentConversationId.value
       if (convId) {
         persistMessage(convId, msg)
-          .then(() => maybeAutoTitle(convId))
+          .then(() => {
+            maybeAutoTitle(convId)
+            checkMultiAgentIcon(convId)
+          })
           .catch((err) => console.error('[chat-persist] agent message:', err))
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
@@ -200,8 +203,26 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  const MULTI_AGENT_ICON = 'i-lucide-layers'
+
   function setSelectedAgent(agent: AgentConfig | null): void {
     selectedAgent.value = agent
+  }
+
+  async function checkMultiAgentIcon(conversationId: string): Promise<void> {
+    const agentIcons = new Set<string>()
+    for (const msg of messages.value) {
+      if (msg.role === 'agent' && msg.agentIcon) {
+        agentIcons.add(msg.agentIcon)
+      }
+    }
+    if (agentIcons.size <= 1) return
+
+    const conv = conversations.value.find((c) => c.id === conversationId)
+    if (conv && conv.agentIcon !== MULTI_AGENT_ICON) {
+      conv.agentIcon = MULTI_AGENT_ICON
+      await window.api.chatUpdateConversation(conversationId, { agentIcon: MULTI_AGENT_ICON })
+    }
   }
 
   /** Bind a worktree to this chat thread (called from useKickoff on the first turn). */
@@ -439,6 +460,13 @@ export const useChatStore = defineStore('chat', () => {
     if (isInitialLoad) conversationsLoading.value = true
     try {
       conversations.value = await window.api.chatListConversationSummaries()
+      const maxConversations = settingsStore.get('chat.maxConversations') as number
+      if (maxConversations > 0 && conversations.value.length > maxConversations) {
+        const pruned = await window.api.chatPruneConversations(maxConversations)
+        if (pruned > 0) {
+          conversations.value = await window.api.chatListConversationSummaries()
+        }
+      }
     } catch (err) {
       console.error('[chat-sidebar] failed to load conversations:', err)
       if (isInitialLoad) conversations.value = []
