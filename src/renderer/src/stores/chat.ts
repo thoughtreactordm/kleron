@@ -173,9 +173,9 @@ export const useChatStore = defineStore('chat', () => {
 
       const convId = background ?? currentConversationId.value
       if (convId) {
-        persistMessage(convId, msg).catch((err) =>
-          console.error('[chat-persist] agent message:', err)
-        )
+        persistMessage(convId, msg)
+          .then(() => maybeAutoTitle(convId))
+          .catch((err) => console.error('[chat-persist] agent message:', err))
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
       }
@@ -376,6 +376,47 @@ export const useChatStore = defineStore('chat', () => {
     await loadConversations()
   }
 
+  // ── Auto-titling via Ollama ─────────────────────────────────────────────
+  const titledConversations = new Set<string>()
+
+  async function maybeAutoTitle(conversationId: string): Promise<void> {
+    if (titledConversations.has(conversationId)) return
+    titledConversations.add(conversationId)
+
+    const conv = conversations.value.find((c) => c.id === conversationId)
+    if (conv?.titleManuallySet) return
+
+    const userMessages = messages.value.filter((m) => m.role === 'user')
+    const agentMessages = messages.value.filter((m) => m.role === 'agent')
+    if (userMessages.length !== 1 || agentMessages.length !== 1) return
+
+    const userText = userMessages[0].displayContent || userMessages[0].content
+    const agentText = agentMessages[0].content
+
+    const overrides = settingsStore.get('ollama.models') as Record<string, string>
+    const model =
+      overrides?.['chatTitle'] || (settingsStore.get('ollama.model') as string) || 'llama3.2'
+
+    const prompt = `Generate a short, descriptive title (max 50 characters) for this conversation. Return ONLY the title text, no quotes or punctuation wrapping.\n\nUser: ${userText.slice(0, 500)}\n\nAssistant: ${agentText.slice(0, 500)}`
+
+    try {
+      const res = await window.api.ollamaGenerate(prompt, model)
+      if (!res.ok) throw new Error(res.error.message)
+
+      const title = res.result
+        .trim()
+        .replace(/^["']|["']$/g, '')
+        .slice(0, 80)
+      if (!title) return
+
+      await window.api.chatUpdateConversation(conversationId, { title })
+      const entry = conversations.value.find((c) => c.id === conversationId)
+      if (entry) entry.title = title
+    } catch (err) {
+      console.debug('[auto-title] Ollama unavailable, keeping fallback title:', err)
+    }
+  }
+
   // ── Sidebar state (persists across ChatPanel remounts) ─────────────────
   const sidebarOpen = ref(false)
   const conversations = ref<ConversationSummary[]>([])
@@ -410,11 +451,17 @@ export const useChatStore = defineStore('chat', () => {
     const conv = conversations.value.find((c) => c.id === conversationId)
     if (!conv) return
     const oldTitle = conv.title
+    const wasManuallSet = conv.titleManuallySet
     conv.title = title
+    conv.titleManuallySet = true
     try {
-      await window.api.chatUpdateConversation(conversationId, { title })
+      await window.api.chatUpdateConversation(conversationId, {
+        title,
+        titleManuallySet: true
+      })
     } catch {
       conv.title = oldTitle
+      conv.titleManuallySet = wasManuallSet
     }
   }
 

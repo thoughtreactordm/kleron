@@ -75,6 +75,7 @@ interface ConversationRow {
   createdAt: number
   updatedAt: number
   sessionIds: string | null
+  titleManuallySet: number
 }
 
 function rowToConversation(row: ConversationRow): Conversation {
@@ -85,7 +86,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     agentIcon: row.agentIcon,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-    sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null
+    sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null,
+    titleManuallySet: row.titleManuallySet === 1
   }
 }
 
@@ -97,8 +99,8 @@ export function createConversation(
   const now = Date.now()
 
   db.prepare(
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds)`
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet)`
   ).run({
     id: input.id,
     title: input.title,
@@ -106,7 +108,8 @@ export function createConversation(
     agentIcon: input.agentIcon ?? '',
     createdAt: now,
     updatedAt: now,
-    sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null
+    sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
+    titleManuallySet: 0
   })
 
   return {
@@ -116,7 +119,8 @@ export function createConversation(
     agentIcon: input.agentIcon ?? '',
     createdAt: now,
     updatedAt: now,
-    sessionIds: input.sessionIds ?? null
+    sessionIds: input.sessionIds ?? null,
+    titleManuallySet: false
   }
 }
 
@@ -149,7 +153,10 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
        GROUP BY c.id
        ORDER BY c.pinned DESC, c.updatedAt DESC`
     )
-    .all() as (ConversationRow & { messageCount: number; lastMessagePreview: string | null })[]
+    .all() as (ConversationRow & {
+    messageCount: number
+    lastMessagePreview: string | null
+  })[]
 
   return rows.map((row) => ({
     id: row.id,
@@ -159,7 +166,8 @@ export function getConversationSummaries(projectPath: string): ConversationSumma
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     messageCount: row.messageCount,
-    lastMessagePreview: row.lastMessagePreview
+    lastMessagePreview: row.lastMessagePreview,
+    titleManuallySet: row.titleManuallySet === 1
   }))
 }
 
@@ -187,6 +195,10 @@ export function updateConversation(
   if (input.sessionIds !== undefined) {
     sets.push('sessionIds = @sessionIds')
     params.sessionIds = JSON.stringify(input.sessionIds)
+  }
+  if (input.titleManuallySet !== undefined) {
+    sets.push('titleManuallySet = @titleManuallySet')
+    params.titleManuallySet = input.titleManuallySet ? 1 : 0
   }
 
   if (sets.length === 0) return

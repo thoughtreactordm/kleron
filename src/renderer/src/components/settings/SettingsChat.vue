@@ -24,6 +24,13 @@
         <USwitch v-model="chatShowThinkingBlocks" />
       </UFormField>
       <UFormField
+        v-show="vis('chat.freshMode')"
+        label="Fresh Mode"
+        description="Every send creates a new conversation. Useful for one-off questions where you don't want to keep the thread."
+      >
+        <USwitch v-model="chatFreshMode" />
+      </UFormField>
+      <UFormField
         v-show="vis('chat.giphyApiKey')"
         label="GIPHY API Key"
         description="Required for the gag GIF picker in chat. GIPHY search will stay disabled until this is set."
@@ -64,6 +71,11 @@ const chatDefaultModel = computed({
 const chatShowThinkingBlocks = computed({
   get: () => settingsStore.get('chat.showThinkingBlocks') as boolean,
   set: (v: boolean) => settingsStore.set('chat.showThinkingBlocks', v)
+})
+
+const chatFreshMode = computed({
+  get: () => settingsStore.get('chat.freshMode') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.freshMode', v)
 })
 
 const chatGiphyApiKey = computed({
