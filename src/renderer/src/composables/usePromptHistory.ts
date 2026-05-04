@@ -1,5 +1,6 @@
 import { ref, computed, type Ref, type ComputedRef } from 'vue'
 
+// cap prevents unbounded memory growth in long sessions
 const MAX_HISTORY_SIZE = 100
 
 interface PromptHistoryReturn {
