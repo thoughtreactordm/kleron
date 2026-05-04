@@ -12,7 +12,8 @@ export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'markdown',
   'yaml',
   'python',
-  'bash'
+  'bash',
+  'diff'
 ]
 
 const LANG_ALIASES: Record<string, BundledLanguage> = {

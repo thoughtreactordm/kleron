@@ -107,6 +107,14 @@
               </button>
             </div>
 
+            <!-- Diff card -->
+            <ChatDiffCard
+              v-else-if="seg.kind === 'diff'"
+              :baseline-sha="seg.part.baselineSha"
+              :cwd="seg.part.cwd"
+              :files="seg.part.files"
+            />
+
             <!-- Round: reasoning + tool activity between text chunks.
                  Renders flat while streaming, collapses behind a single
                  disclosure once the message has finished streaming. -->
@@ -195,9 +203,11 @@ import type { ChatMessage, ChatMessagePart } from '../../types'
 import RoundPart from './RoundPart.vue'
 import GeneratingIndicator from './GeneratingIndicator.vue'
 import ChatFileReference from './ChatFileReference.vue'
+import ChatDiffCard from './ChatDiffCard.vue'
 
 type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
+type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -206,6 +216,7 @@ type RoundInnerPart = Extract<
 type Segment =
   | { kind: 'text'; part: TextPart }
   | { kind: 'choice'; part: ChoicePart }
+  | { kind: 'diff'; part: DiffPart }
   | { kind: 'round'; parts: RoundInnerPart[] }
 
 const props = defineProps<{ msg: ChatMessage }>()
@@ -271,6 +282,11 @@ const segments = computed<Segment[]>(() => {
     if (part.type === 'multiple-choice') {
       flushRound()
       out.push({ kind: 'choice', part })
+      continue
+    }
+    if (part.type === 'diff-card') {
+      flushRound()
+      out.push({ kind: 'diff', part })
       continue
     }
     if (!currentRound) currentRound = []

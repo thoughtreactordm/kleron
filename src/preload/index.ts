@@ -151,6 +151,10 @@ const api = {
       untracked: string[]
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
+  gitDiffPatch: (ref: string, cwd?: string) =>
+    ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
+      Array<{ filePath: string; patch: string; additions: number; deletions: number }>
+    >,
 
   // Worktree IPC (Phase 2 — WS-B)
   worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>
