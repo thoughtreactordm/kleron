@@ -800,7 +800,11 @@ async function injectDiffCard(
   if (!tab?.baselineSha) return
 
   try {
-    const files = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    const allFiles = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    // Filter out files that were already dirty before the agent ran so we only
+    // show changes the agent actually made.
+    const preExisting = new Set(tab.untrackedBaseline ?? [])
+    const files = allFiles.filter((f) => !preExisting.has(f.filePath))
     if (files.length === 0) return
 
     if (!msg.parts) msg.parts = []

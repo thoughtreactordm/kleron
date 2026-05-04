@@ -43,7 +43,7 @@
     role="assistant"
     :parts="[]"
     side="left"
-    variant="naked"
+    variant="ghost"
   >
     <template #content>
       <div class="group/msg space-y-2">
