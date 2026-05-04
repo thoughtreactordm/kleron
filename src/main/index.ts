@@ -109,7 +109,11 @@ function buildTerminalEnv(
 
 function resolveNodePtyPackageRoot(): string | null {
   try {
-    return path.resolve(path.dirname(nodeRequire.resolve('node-pty')), '..')
+    const resolved = path.resolve(path.dirname(nodeRequire.resolve('node-pty')), '..')
+    return resolved.replace(
+      `${path.sep}app.asar${path.sep}`,
+      `${path.sep}app.asar.unpacked${path.sep}`
+    )
   } catch {
     return null
   }
