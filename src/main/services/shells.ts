@@ -10,6 +10,8 @@ import type {
   TerminalShellInfo
 } from '@shared/terminalShell'
 
+let _cachedLoginPATH: string | null = null
+
 interface ShellCandidate {
   id: ResolvedTerminalShellId
   label: string
@@ -131,6 +133,30 @@ function getLoginShellPath(): string | null {
     }
   }
 
+  return null
+}
+
+export function resolveLoginShellPATH(): string | null {
+  if (process.platform === 'win32') return null
+  if (_cachedLoginPATH !== null) return _cachedLoginPATH
+
+  const shellPath = getLoginShellPath()
+  if (!shellPath) return null
+
+  try {
+    const raw = execFileSync(shellPath, ['-ilc', 'echo -n "__PATH__:$PATH"'], {
+      encoding: 'utf8',
+      timeout: 5000,
+      env: { ...process.env }
+    })
+    const marker = raw.indexOf('__PATH__:')
+    if (marker !== -1) {
+      _cachedLoginPATH = raw.slice(marker + 9).trim()
+      return _cachedLoginPATH
+    }
+  } catch {
+    // Shell timed out or errored — fall back to process.env.PATH
+  }
   return null
 }
 

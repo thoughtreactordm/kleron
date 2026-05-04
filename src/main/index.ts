@@ -25,7 +25,7 @@ import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases, closeChatDatabase } from './services/ChatDatabase'
 import { streamParserService } from './services/StreamParserService'
 import { ptyRegistry } from './services/ptyRegistry'
-import { getShellSpawnConfig, listAvailableShells } from './services/shells'
+import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from './services/shells'
 import { initGit, clearGit } from './git/gitService'
 import { spawn as cpSpawn } from 'child_process'
 import pty, { type IPty } from 'node-pty'
@@ -101,7 +101,9 @@ function buildTerminalEnv(
   env.SHELL = shellPath
 
   if (process.platform !== 'win32') {
-    env.PATH = env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
+    const loginPATH = resolveLoginShellPATH()
+    env.PATH =
+      loginPATH || env.PATH || '/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin'
   }
 
   return env
