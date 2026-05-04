@@ -83,6 +83,7 @@
               :key="msg.id"
               :msg="msg"
               @select-choice="submitChoice"
+              @retry="retryLastMessage"
             />
           </template>
         </UChatMessages>
@@ -1010,6 +1011,14 @@ async function submitChoice(
   if (chatStore.isStreaming) return
   part.selectedKey = key
   input.value = key
+  await onSubmit()
+}
+
+async function retryLastMessage(): Promise<void> {
+  if (chatStore.isStreaming) return
+  const userMsg = chatStore.removeLastTurn()
+  if (!userMsg) return
+  input.value = userMsg.displayContent ?? userMsg.content
   await onSubmit()
 }
 

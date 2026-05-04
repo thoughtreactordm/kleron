@@ -247,6 +247,41 @@ export const useChatStore = defineStore('chat', () => {
     currentConversationId.value = null
   }
 
+  /**
+   * Remove the last agent message and the user message that preceded it.
+   * Clears the CLI session ID so the next turn starts fresh rather than
+   * resuming the session that included the now-removed response.
+   * Returns the removed user message so the caller can restore the input.
+   */
+  function removeLastTurn(): ChatMessage | null {
+    const msgs = messages.value
+
+    let agentIdx = -1
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'agent') {
+        agentIdx = i
+        break
+      }
+    }
+    if (agentIdx === -1) return null
+
+    let userIdx = -1
+    for (let i = agentIdx - 1; i >= 0; i--) {
+      if (msgs[i].role === 'user') {
+        userIdx = i
+        break
+      }
+    }
+
+    const userMsg = userIdx >= 0 ? msgs[userIdx] : null
+    msgs.splice(agentIdx, 1)
+    if (userIdx >= 0) msgs.splice(userIdx, 1)
+
+    chatSession.value.claudeSessionId = undefined
+    notifyScroll()
+    return userMsg
+  }
+
   // ── Ollama state (persists across ChatPanel remounts) ───────────────────
   const ollamaModels = ref<Array<{ name: string }>>([])
   const ollamaSessionId = ref<string | null>(null)
@@ -689,6 +724,7 @@ export const useChatStore = defineStore('chat', () => {
     bindChatWorktree,
     setClaudeSessionId,
     clearChat,
+    removeLastTurn,
     isOllamaSelection,
     ollamaModelName,
     fetchOllamaModels,
@@ -764,7 +800,11 @@ async function injectDiffCard(
   if (!tab?.baselineSha) return
 
   try {
-    const files = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    const allFiles = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    // Filter out files that were already dirty before the agent ran so we only
+    // show changes the agent actually made.
+    const preExisting = new Set(tab.untrackedBaseline ?? [])
+    const files = allFiles.filter((f) => !preExisting.has(f.filePath))
     if (files.length === 0) return
 
     if (!msg.parts) msg.parts = []
