@@ -1,4 +1,5 @@
 import { ipcMain } from 'electron'
+import simpleGit from 'simple-git'
 import { getGit } from '../git/gitService'
 
 function assertSafeRef(name: string): string {
@@ -214,5 +215,23 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:stagedDiff', async () => {
     return getGit().diff(['--cached'])
+  })
+
+  ipcMain.handle('git:diffPatch', async (_e, { ref, cwd }: { ref: string; cwd?: string }) => {
+    const g = cwd ? simpleGit(cwd) : getGit()
+    const safeRef = assertSafeRef(ref)
+    const summary = await g.diffSummary([safeRef])
+    if (summary.files.length === 0) return []
+    const files = await Promise.all(
+      summary.files
+        .filter((f) => !f.binary)
+        .map(async (f) => ({
+          filePath: f.file,
+          patch: await g.diff([safeRef, '--', f.file]),
+          additions: f.insertions,
+          deletions: f.deletions
+        }))
+    )
+    return files.filter((f) => f.patch)
   })
 }

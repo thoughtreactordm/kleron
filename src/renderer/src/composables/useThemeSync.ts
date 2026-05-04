@@ -1,4 +1,5 @@
 import { watch, nextTick } from 'vue'
+
 import type { Terminal } from 'xterm'
 import type { ITheme } from 'xterm'
 import { useSettingsStore } from '@renderer/stores/settings'

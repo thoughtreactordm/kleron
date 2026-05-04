@@ -4,6 +4,7 @@ import { ref, reactive, computed, watch, toRaw } from 'vue'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
@@ -173,7 +174,8 @@ export const useChatStore = defineStore('chat', () => {
 
       const convId = background ?? currentConversationId.value
       if (convId) {
-        persistMessage(convId, msg)
+        injectDiffCard(terminalId, msg)
+          .then(() => persistMessage(convId, msg))
           .then(() => {
             maybeAutoTitle(convId)
             checkMultiAgentIcon(convId)
@@ -739,6 +741,10 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           return p.text
         case 'multiple-choice':
           return p.choices.map((c) => `${c.key}) ${c.text}`).join(' / ')
+        case 'diff-card': {
+          const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
+          return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
+        }
         case 'thinking':
         case 'tool-use':
         case 'tool-result':
@@ -747,6 +753,31 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
     })
     .filter(Boolean)
     .join('\n\n')
+}
+
+async function injectDiffCard(
+  terminalId: string,
+  msg: import('../types').ChatMessage
+): Promise<void> {
+  const terminalStore = useTerminalStore()
+  const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
+  if (!tab?.baselineSha) return
+
+  try {
+    const files = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    if (files.length === 0) return
+
+    if (!msg.parts) msg.parts = []
+    msg.parts.push({
+      type: 'diff-card',
+      baselineSha: tab.baselineSha,
+      cwd: tab.cwd,
+      files
+    })
+    msg.content = buildFlatContent(msg.parts)
+  } catch (err) {
+    console.warn('[diff-card] failed to capture diff:', err)
+  }
 }
 
 /**

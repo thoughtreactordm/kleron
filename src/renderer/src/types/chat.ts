@@ -24,6 +24,20 @@ export type ChatMessagePart =
       /** Set after the user picks a choice — locks the buttons and dims unselected ones. */
       selectedKey?: string
     }
+  | {
+      type: 'diff-card'
+      baselineSha: string
+      /** Absolute path where the diff was captured (worktree or project root). */
+      cwd: string
+      files: DiffCardFile[]
+    }
+
+export interface DiffCardFile {
+  filePath: string
+  patch: string
+  additions: number
+  deletions: number
+}
 
 export interface ChatMessage {
   id: string

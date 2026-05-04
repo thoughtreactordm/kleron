@@ -80,6 +80,10 @@ declare global {
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
       gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
       gitStagedDiff: () => Promise<string>
+      gitDiffPatch: (
+        ref: string,
+        cwd?: string
+      ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
       // Worktree IPC (Phase 2 — WS-B)
       worktreeCreate: (opts: {
         projectPath: string
