@@ -46,7 +46,7 @@
     variant="naked"
   >
     <template #content>
-      <div class="space-y-2">
+      <div class="group/msg space-y-2">
         <UBadge
           v-if="msg.agentLabel"
           :label="msg.agentLabel"
@@ -172,6 +172,35 @@
           :rotation="rotationTick"
           class="pt-1"
         />
+
+        <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
+        <div
+          v-if="!msg.streaming"
+          class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+        >
+          <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
+            <UButton
+              :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="copyMessage"
+            />
+          </UTooltip>
+          <UTooltip
+            v-if="isLastAssistantMessage"
+            text="Retry"
+          >
+            <UButton
+              icon="i-lucide-rotate-ccw"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="chatStore.isStreaming"
+              @click="emit('retry')"
+            />
+          </UTooltip>
+        </div>
       </div>
     </template>
   </UChatMessage>
@@ -222,6 +251,7 @@ type Segment =
 const props = defineProps<{ msg: ChatMessage }>()
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
+  (e: 'retry'): void
 }>()
 
 const chatStore = useChatStore()
@@ -380,6 +410,26 @@ function onChoice(part: ChoicePart, key: string): void {
   emit('selectChoice', part, key)
 }
 
+// ── Message copy ──────────────────────────────────────────────────────────────
+
+const isMsgCopied = ref(false)
+let msgCopyTimeout: ReturnType<typeof setTimeout> | null = null
+
+function copyMessage(): void {
+  navigator.clipboard.writeText(props.msg.content)
+  isMsgCopied.value = true
+  if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
+  msgCopyTimeout = setTimeout(() => {
+    isMsgCopied.value = false
+  }, 2000)
+}
+
+const isLastAssistantMessage = computed(() => {
+  if (props.msg.role !== 'agent') return false
+  const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
+  return agentMsgs[agentMsgs.length - 1]?.id === props.msg.id
+})
+
 // ── File reference interactivity ──────────────────────────────────────────────
 
 /**
@@ -449,6 +499,22 @@ const fileRefOverlayStyle = computed(() => {
  */
 function onMarkdownClick(event: MouseEvent): void {
   const target = event.target as HTMLElement
+
+  // Code block copy button
+  const copyBtn = target.closest<HTMLElement>('.code-copy-btn')
+  if (copyBtn) {
+    event.preventDefault()
+    event.stopPropagation()
+    const pre = copyBtn.closest('.code-block-wrapper')?.querySelector('pre')
+    const codeEl = pre?.querySelector('code') ?? pre
+    if (codeEl) {
+      navigator.clipboard.writeText(codeEl.textContent?.trim() ?? '')
+      copyBtn.classList.add('code-copy-btn--copied')
+      setTimeout(() => copyBtn.classList.remove('code-copy-btn--copied'), 2000)
+    }
+    return
+  }
+
   const ref = target.closest('.chat-file-ref') as HTMLElement | null
   if (!ref) return
 
@@ -930,6 +996,64 @@ onUnmounted(() => {
 .chat-markdown :deep(.footnote-backref) {
   text-decoration: none;
   margin-left: 0.35em;
+}
+
+/* ─── Code block copy button ─────────────────────────────────────────────── */
+
+.chat-markdown :deep(.code-block-wrapper) {
+  position: relative;
+  margin: 1em 0;
+}
+
+/* Remove the margin from <pre> itself since the wrapper carries it */
+.chat-markdown :deep(.code-block-wrapper > pre) {
+  margin: 0;
+}
+
+.chat-markdown :deep(.code-copy-btn) {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--ui-radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    background 0.12s,
+    color 0.12s;
+}
+
+.chat-markdown :deep(.code-block-wrapper:hover .code-copy-btn) {
+  opacity: 1;
+}
+
+.chat-markdown :deep(.code-copy-btn:hover) {
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-highlighted);
+  border-color: var(--ui-border-muted);
+}
+
+/* Icon swap: show copy icon by default, check icon when copied */
+.chat-markdown :deep(.code-copy-btn .icon-check) {
+  display: none;
+}
+
+.chat-markdown :deep(.code-copy-btn--copied .icon-copy) {
+  display: none;
+}
+
+.chat-markdown :deep(.code-copy-btn--copied .icon-check) {
+  display: block;
+  color: var(--ui-color-success-500, #22c55e);
 }
 
 /* ─── File references ────────────────────────────────────────────────────── */
