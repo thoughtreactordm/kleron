@@ -170,6 +170,7 @@
         <GeneratingIndicator
           v-if="msg.streaming"
           :rotation="rotationTick"
+          :progress="progressState"
           class="pt-1"
         />
 
@@ -230,7 +231,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import type { ChatMessage, ChatMessagePart } from '../../types'
 import RoundPart from './RoundPart.vue'
-import GeneratingIndicator from './GeneratingIndicator.vue'
+import GeneratingIndicator, { type ProgressState } from './GeneratingIndicator.vue'
 import ChatFileReference from './ChatFileReference.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 
@@ -391,6 +392,64 @@ const rotationTick = computed(() => {
     }
   }
   return tick
+})
+
+/**
+ * Classify a tool-use part into one of three progress categories:
+ * - file-edit: part has a filePath (came from agent:file-edit events)
+ * - shell-cmd: toolName matches bash/shell patterns (from agent:shell-cmd)
+ * - file-reads: everything else (Read, Glob, Grep, etc.)
+ */
+function classifyToolUse(
+  toolName: string,
+  filePath: string | undefined
+): 'file-edit' | 'shell-cmd' | 'file-reads' {
+  if (filePath !== undefined) return 'file-edit'
+  if (/bash|shell|execute|run/i.test(toolName)) return 'shell-cmd'
+  return 'file-reads'
+}
+
+/**
+ * Derives structured progress from the streaming message's tool-use parts.
+ * Returns { kind: null } when no pending tool call is active (falls back to
+ * the animated random phrase in GeneratingIndicator).
+ */
+const progressState = computed<ProgressState>(() => {
+  if (!props.msg.streaming) return { kind: null, total: 0, done: 0 }
+  const parts = props.msg.parts ?? []
+
+  const resultCallIds = new Set<string>()
+  for (const p of parts) {
+    if (p.type === 'tool-result' && p.callId) resultCallIds.add(p.callId)
+  }
+
+  type TU = Extract<ChatMessagePart, { type: 'tool-use' }>
+  const toolUses = parts.filter((p): p is TU => p.type === 'tool-use')
+
+  // Find the latest tool-use that has no matching result yet (currently active).
+  let latestPending: TU | null = null
+  for (let i = toolUses.length - 1; i >= 0; i--) {
+    const tu = toolUses[i]
+    if (!tu.callId || !resultCallIds.has(tu.callId)) {
+      latestPending = tu
+      break
+    }
+  }
+
+  if (!latestPending) return { kind: null, total: 0, done: 0 }
+
+  const pendingKind = classifyToolUse(latestPending.toolName, latestPending.filePath)
+
+  if (pendingKind === 'file-edit') {
+    const fileEdits = toolUses.filter(
+      (p) => classifyToolUse(p.toolName, p.filePath) === 'file-edit'
+    )
+    const done = fileEdits.filter((p) => p.callId && resultCallIds.has(p.callId)).length
+    return { kind: 'file-edits', total: fileEdits.length, done }
+  }
+
+  if (pendingKind === 'shell-cmd') return { kind: 'shell-cmd', total: 0, done: 0 }
+  return { kind: 'file-reads', total: 0, done: 0 }
 })
 
 function roundSummary(parts: RoundInnerPart[]): string {
