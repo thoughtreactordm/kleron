@@ -32,6 +32,7 @@
 // Reference: WS-A — Preview Session Layer §Architecture, §Lifecycle invariants.
 // =============================================================================
 
+import path from 'node:path'
 import { EventEmitter } from 'events'
 import { randomUUID } from 'crypto'
 import pty from 'node-pty'
@@ -262,7 +263,9 @@ export class PreviewSessionManager extends EventEmitter {
 
     let term: ReturnType<typeof pty.spawn>
     try {
-      const spawnCwd = record.customCwd || session.projectRoot
+      const spawnCwd = record.customCwd
+        ? path.resolve(session.projectRoot, record.customCwd)
+        : session.projectRoot
       const spawnEnv = record.customEnv
         ? { ...(process.env as Record<string, string>), ...record.customEnv }
         : (process.env as Record<string, string>)

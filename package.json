@@ -1,6 +1,6 @@
 {
   "name": "allUrBase",
-  "version": "0.7.3",
+  "version": "0.7.4",
   "description": "Bespoke AI-centric code editor for solo projects",
   "main": "./out/main/index.js",
   "workspaces": [
