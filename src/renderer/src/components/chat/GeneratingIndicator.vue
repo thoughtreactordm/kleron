@@ -16,6 +16,12 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 
+export interface ProgressState {
+  kind: 'file-edits' | 'shell-cmd' | 'file-reads' | null
+  total: number
+  done: number
+}
+
 const props = defineProps<{
   /**
    * Monotonic counter the parent bumps whenever a fresh tool call appears
@@ -24,6 +30,9 @@ const props = defineProps<{
    * in step with real backend progress.
    */
   rotation?: number
+  /** Structured progress derived from tool-use stream events. When kind is
+   * non-null, renders a structured status line instead of a random phrase. */
+  progress?: ProgressState
 }>()
 
 const PHRASES = [
@@ -68,20 +77,44 @@ function pickPhrase(): string {
   return PHRASES[idx]
 }
 
-const phrase = ref(pickPhrase())
+function buildProgressPhrase(p: ProgressState): string {
+  if (p.kind === 'file-edits') {
+    if (p.total === 1) return p.done === 0 ? 'Editing file...' : 'Edited 1 file.'
+    return `Editing files... ${p.done}/${p.total} done`
+  }
+  if (p.kind === 'shell-cmd') return 'Running command...'
+  if (p.kind === 'file-reads') return 'Reading files...'
+  return ''
+}
+
+const randomPhrase = ref(pickPhrase())
 // Reactive key that participates in the v-for keys so Vue fully remounts
-// each character span on reroll, guaranteeing the bounce animation restarts
-// cleanly for the new phrase.
+// each character span on phrase/kind transitions, guaranteeing the bounce
+// animation restarts cleanly.
 const rotationCount = ref(0)
 
 watch(
   () => props.rotation,
   (next, prev) => {
     if (next === prev) return
-    phrase.value = pickPhrase()
+    randomPhrase.value = pickPhrase()
     rotationCount.value++
   }
 )
+
+// Restart animation when the progress kind changes (e.g. reading → editing).
+// Count updates within a kind (e.g. 1/3 → 2/3) flow through without remount.
+watch(
+  () => props.progress?.kind,
+  (newKind, oldKind) => {
+    if (newKind !== oldKind) rotationCount.value++
+  }
+)
+
+const phrase = computed(() => {
+  if (props.progress?.kind) return buildProgressPhrase(props.progress)
+  return randomPhrase.value
+})
 
 const chars = computed(() => phrase.value.split(''))
 </script>
