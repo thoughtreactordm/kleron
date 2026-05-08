@@ -252,10 +252,10 @@ export const useLayoutStore = defineStore('layout', {
       const api = dockviewApi.value
       if (!api) return
       const settings = useSettingsStore()
-      const customs = {
-        ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
-      }
-      customs[name] = api.toJSON()
+      const existing = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+      const customs = JSON.parse(
+        JSON.stringify({ ...(existing ?? {}), [name]: api.toJSON() })
+      ) as Record<string, SerializedDockview>
       await settings.set('layout.customLayouts', customs)
       this.activePreset = name
       await settings.set(PRESET_SETTINGS_KEY, name)

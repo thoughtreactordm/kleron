@@ -72,6 +72,7 @@
         class="flex items-center gap-2 justify-end w-full"
         :class="{ 'pr-[138px]': !isMac }"
       >
+        <UColorModeSwitch />
         <UButton
           icon="i-lucide-settings"
           :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
