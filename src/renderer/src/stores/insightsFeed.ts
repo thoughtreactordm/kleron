@@ -12,7 +12,12 @@
 // =============================================================================
 
 import { defineStore } from 'pinia'
-import type { InsightEvent, InsightEventUpdate, InsightSeverity } from '@shared/builder/insights'
+import type {
+  InsightCategory,
+  InsightEvent,
+  InsightEventUpdate,
+  InsightSeverity
+} from '@shared/builder/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = {
@@ -41,6 +46,7 @@ export type InsightsTab = 'console' | 'network' | 'storage'
 interface State {
   events: InsightEvent[]
   activeTab: InsightsTab
+  activeCategories: Set<InsightCategory>
   severityFloor: InsightSeverity
   searchQuery: string
   retentionCap: number
@@ -51,6 +57,7 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
   state: (): State => ({
     events: [],
     activeTab: 'console',
+    activeCategories: new Set<InsightCategory>(),
     severityFloor: 'info',
     searchQuery: '',
     retentionCap: 1000,
@@ -93,6 +100,14 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
 
     networkEventCount(state): number {
       return state.events.filter((e) => e.category === 'network').length
+    },
+
+    categoryCounts(state): Record<InsightCategory, number> {
+      const counts: Record<InsightCategory, number> = { error: 0, network: 0, console: 0, a11y: 0 }
+      for (const e of state.events) {
+        counts[e.category]++
+      }
+      return counts
     },
 
     selectedEvent(state): InsightEvent | null {
@@ -172,6 +187,14 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
       // Enforce cap immediately
       while (this.events.length > this.retentionCap) {
         this.events.shift()
+      }
+    },
+
+    toggleCategory(category: InsightCategory): void {
+      if (this.activeCategories.has(category)) {
+        this.activeCategories.delete(category)
+      } else {
+        this.activeCategories.add(category)
       }
     },
 

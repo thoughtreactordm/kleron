@@ -56,6 +56,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -67,8 +68,8 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 const settingsStore = useSettingsStore()
 
 const defaultTab = computed({
-  get: () => settingsStore.get('insights.defaultTab') as string,
-  set: (v: string) => settingsStore.set('insights.defaultTab', v)
+  get: () => settingsStore.get('insights.defaultTab') as InsightsTab,
+  set: (v: InsightsTab) => settingsStore.set('insights.defaultTab', v)
 })
 
 const showTimestamps = computed({
