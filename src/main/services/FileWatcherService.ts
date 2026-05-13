@@ -1,14 +1,13 @@
 import path from 'path'
-import chokidar from 'chokidar'
+import chokidar, { type FSWatcher } from 'chokidar'
 import type { BrowserWindow } from 'electron'
 
 const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|index|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
 
 export class FileWatcherService {
-  private watcher: chokidar.FSWatcher | null = null
-  private gitWatcher: chokidar.FSWatcher | null = null
+  private watcher: FSWatcher | null = null
+  private gitWatcher: FSWatcher | null = null
   private gitPollTimer: ReturnType<typeof setInterval> | null = null
-  private projectPath: string | null = null
   private getWindow: () => BrowserWindow | null
 
   private fsPendingDirs = new Set<string>()
@@ -21,7 +20,6 @@ export class FileWatcherService {
 
   start(projectPath: string): void {
     this.stop()
-    this.projectPath = projectPath
     this.startFileWatcher(projectPath)
     this.startGitWatcher(projectPath)
     this.startGitPolling()
@@ -45,7 +43,6 @@ export class FileWatcherService {
       this.gitDebounceTimer = null
     }
     this.fsPendingDirs.clear()
-    this.projectPath = null
   }
 
   private startFileWatcher(projectPath: string): void {
