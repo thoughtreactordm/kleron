@@ -24,6 +24,7 @@ import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases, closeChatDatabase } from './services/ChatDatabase'
 import { streamParserService } from './services/StreamParserService'
+import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from './services/shells'
 import { initGit, clearGit } from './git/gitService'
@@ -35,9 +36,7 @@ import icon from '../../resources/icon.png?asset'
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let currentProjectPath: string | null = null
-let fsWatcher: fs.FSWatcher | null = null
-let gitHeadWatcher: fs.FSWatcher | null = null
-let gitIndexWatcher: fs.FSWatcher | null = null
+const fileWatcherService = new FileWatcherService(() => mainWindow)
 const nodeRequire = createRequire(__filename)
 
 function isReadableDirectory(dirPath: string): boolean {
@@ -238,45 +237,6 @@ function spawnPtyWithFallback(
       cwd: opts.cwd,
       env: opts.env
     })
-  }
-}
-
-function teardownGitWatchers(): void {
-  gitHeadWatcher?.close()
-  gitHeadWatcher = null
-  gitIndexWatcher?.close()
-  gitIndexWatcher = null
-}
-
-function setupGitWatchers(projectPath: string): void {
-  teardownGitWatchers()
-  let debounceTimer: ReturnType<typeof setTimeout> | null = null
-
-  function onGitFileChange(): void {
-    if (!mainWindow || mainWindow.isDestroyed()) return
-    if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => {
-      debounceTimer = null
-      mainWindow?.webContents.send('git:changed')
-    }, 150)
-  }
-
-  const headPath = path.join(projectPath, '.git', 'HEAD')
-  const indexPath = path.join(projectPath, '.git', 'index')
-
-  try {
-    if (fs.existsSync(headPath)) {
-      gitHeadWatcher = fs.watch(headPath, onGitFileChange)
-    }
-  } catch {
-    // Not a git repo or watch not supported — silently skip
-  }
-  try {
-    if (fs.existsSync(indexPath)) {
-      gitIndexWatcher = fs.watch(indexPath, onGitFileChange)
-    }
-  } catch {
-    // Not a git repo or watch not supported — silently skip
   }
 }
 
@@ -540,29 +500,10 @@ app.whenReady().then(() => {
     } else {
       clearGit()
     }
-    if (fsWatcher) {
-      fsWatcher.close()
-      fsWatcher = null
-    }
-    teardownGitWatchers()
     if (pathOrNull) {
-      const pendingDirs = new Set<string>()
-      let debounceTimer: ReturnType<typeof setTimeout> | null = null
-      fsWatcher = fs.watch(pathOrNull, { recursive: true }, (_eventType, filename) => {
-        if (!filename || !mainWindow) return
-        if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
-          return
-        pendingDirs.add(path.dirname(path.join(pathOrNull, filename)))
-        if (debounceTimer) clearTimeout(debounceTimer)
-        debounceTimer = setTimeout(() => {
-          for (const dir of pendingDirs) {
-            mainWindow?.webContents.send('fs:changed', { dir })
-          }
-          pendingDirs.clear()
-          debounceTimer = null
-        }, 150)
-      })
-      setupGitWatchers(pathOrNull)
+      fileWatcherService.start(pathOrNull)
+    } else {
+      fileWatcherService.stop()
     }
   })
 
@@ -575,29 +516,7 @@ app.whenReady().then(() => {
     currentProjectPath = result.filePaths[0]
     initGit(currentProjectPath)
 
-    // Start file watcher for the opened project
-    if (fsWatcher) {
-      fsWatcher.close()
-      fsWatcher = null
-    }
-    teardownGitWatchers()
-    const pendingDirs = new Set<string>()
-    let debounceTimer: ReturnType<typeof setTimeout> | null = null
-    fsWatcher = fs.watch(currentProjectPath, { recursive: true }, (_eventType, filename) => {
-      if (!filename || !mainWindow) return
-      if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
-        return
-      pendingDirs.add(path.dirname(path.join(currentProjectPath!, filename)))
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(() => {
-        for (const dir of pendingDirs) {
-          mainWindow?.webContents.send('fs:changed', { dir })
-        }
-        pendingDirs.clear()
-        debounceTimer = null
-      }, 150)
-    })
-    setupGitWatchers(currentProjectPath)
+    fileWatcherService.start(currentProjectPath)
 
     return result.filePaths[0]
   })
@@ -1196,10 +1115,7 @@ app.whenReady().then(() => {
   // -----------------------------------------------------------------------
 
   ipcMain.handle('fs:unwatch', () => {
-    if (fsWatcher) {
-      fsWatcher.close()
-      fsWatcher = null
-    }
+    fileWatcherService.stop()
   })
 
   // Startup: auto-reopen last project if enabled and path exists
@@ -1210,23 +1126,7 @@ app.whenReady().then(() => {
       if (fs.existsSync(activeProject)) {
         currentProjectPath = activeProject
         initGit(activeProject)
-        const pendingDirs = new Set<string>()
-        let debounceTimer: ReturnType<typeof setTimeout> | null = null
-        fsWatcher = fs.watch(activeProject, { recursive: true }, (_eventType, filename) => {
-          if (!filename || !mainWindow) return
-          if (filename === '.git' || filename.startsWith('.git/') || filename.startsWith('.git\\'))
-            return
-          pendingDirs.add(path.dirname(path.join(activeProject, filename)))
-          if (debounceTimer) clearTimeout(debounceTimer)
-          debounceTimer = setTimeout(() => {
-            for (const dir of pendingDirs) {
-              mainWindow?.webContents.send('fs:changed', { dir })
-            }
-            pendingDirs.clear()
-            debounceTimer = null
-          }, 150)
-        })
-        setupGitWatchers(activeProject)
+        fileWatcherService.start(activeProject)
       } else {
         store.set('activeProject', null)
       }
@@ -1280,9 +1180,7 @@ app.on('before-quit', () => {
     .catch(() => {})
 
   closeAllChatDatabases()
-  fsWatcher?.close()
-  fsWatcher = null
-  teardownGitWatchers()
+  fileWatcherService.stop()
   settingsService.stopWatching()
   for (const [id, term] of ptyRegistry) {
     try {

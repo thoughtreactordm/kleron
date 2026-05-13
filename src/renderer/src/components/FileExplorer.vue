@@ -112,6 +112,10 @@ const isInsightsOpen = ref(false)
 const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
+// Track which directories are expanded so tree state survives re-renders
+const expandedPaths = ref(new Set<string>())
+provide('expandedPaths', expandedPaths)
+
 // Active file path provided so FileTreeNode can highlight the open markdown file
 const activeFilePath: ComputedRef<string | null> = computed(
   () => codeStore.activeTab?.filepath ?? markdownStore.activeTab?.filepath ?? null
@@ -155,6 +159,21 @@ async function loadProject(): Promise<void> {
   rootNodes.value = await readDirectory(store.currentProject.path)
 }
 
+function mergeNodes(existing: FileNode[], incoming: FileNode[]): FileNode[] {
+  const existingMap = new Map(existing.map((n) => [n.path, n]))
+  const merged: FileNode[] = []
+  for (const node of incoming) {
+    merged.push(existingMap.get(node.path) ?? node)
+  }
+  return merged
+}
+
+async function refreshRootDir(): Promise<void> {
+  if (!store.currentProject) return
+  const incoming = await readDirectory(store.currentProject.path)
+  rootNodes.value = mergeNodes(rootNodes.value, incoming)
+}
+
 watch(
   () => store.currentProject,
   () => {
@@ -170,7 +189,7 @@ onMounted(() => {
   cleanupFsWatcher = window.api.onFsChanged(({ dir }) => {
     refreshDir.value = dir
     if (store.currentProject && dir === store.currentProject.path) {
-      loadProject()
+      refreshRootDir()
     }
   })
 })

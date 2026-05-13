@@ -202,9 +202,16 @@ const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteConfirm'))
 
-const isOpen = ref(false)
+const expandedPaths = inject<Ref<Set<string>>>('expandedPaths', ref(new Set()))
+const isOpen = ref(expandedPaths.value.has(props.node.path))
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
 const deleteModalOpen = ref(false)
+
+if (isOpen.value && props.node.type === 'directory' && localChildren.value === undefined) {
+  readDirectory(props.node.path).then((children) => {
+    localChildren.value = children
+  })
+}
 const dontAskAgain = ref(false)
 
 // --- Rename state ---
@@ -288,10 +295,19 @@ watch(
   { immediate: true }
 )
 
+watch(isOpen, (open) => {
+  if (open) {
+    expandedPaths.value.add(props.node.path)
+  } else {
+    expandedPaths.value.delete(props.node.path)
+  }
+})
+
 watch(refreshDir, (dir) => {
   if (dir && props.node.type === 'directory' && isOpen.value && dir === props.node.path) {
-    readDirectory(props.node.path).then((children) => {
-      localChildren.value = children
+    readDirectory(props.node.path).then((incoming) => {
+      const existingMap = new Map((localChildren.value ?? []).map((n) => [n.path, n]))
+      localChildren.value = incoming.map((n) => existingMap.get(n.path) ?? n)
     })
   }
 })
