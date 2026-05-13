@@ -302,6 +302,16 @@ export interface SettingsSchema {
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
 
+  // Insights
+  /** Which tab opens by default in the Insights panel */
+  'insights.defaultTab': 'console' | 'network' | 'storage'
+  /** Show timestamps on console entries */
+  'insights.console.showTimestamps': boolean
+  /** Keep console entries across navigations */
+  'insights.console.preserveLog': boolean
+  /** Keep network entries across navigations */
+  'insights.network.preserveLog': boolean
+
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
   'widgets.enabled': Record<string, boolean>
@@ -462,6 +472,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wellbeing.toastPosition': 'bottom-right',
   'wellbeing.dynamicTimers': {},
 
+  // Insights
+  'insights.defaultTab': 'console',
+  'insights.console.showTimestamps': true,
+  'insights.console.preserveLog': false,
+  'insights.network.preserveLog': false,
+
   // Widgets
   'widgets.enabled': {}
 }
@@ -483,6 +499,7 @@ export type SettingsGroup =
   | 'shortcuts'
   | 'ai'
   | 'chat'
+  | 'insights'
   | 'wellbeing'
   | 'widgets'
 
@@ -1420,6 +1437,37 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: {},
     description: 'User-defined custom wellbeing timers (max 5)',
     group: 'wellbeing'
+  },
+
+  // ── Insights ───────────────────────────────────────────────────────────────
+  {
+    key: 'insights.defaultTab',
+    valueType: 'string',
+    default: 'console',
+    description: 'Which tab opens by default in the Insights panel',
+    group: 'insights',
+    enum: ['console', 'network', 'storage']
+  },
+  {
+    key: 'insights.console.showTimestamps',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show timestamps on console entries',
+    group: 'insights'
+  },
+  {
+    key: 'insights.console.preserveLog',
+    valueType: 'boolean',
+    default: false,
+    description: 'Keep console entries across navigations',
+    group: 'insights'
+  },
+  {
+    key: 'insights.network.preserveLog',
+    valueType: 'boolean',
+    default: false,
+    description: 'Keep network entries across navigations',
+    group: 'insights'
   },
 
   // ── Widgets ────────────────────────────────────────────────────────────────

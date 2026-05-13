@@ -34,18 +34,27 @@ import {
   type BuilderIpcEnvelope,
   type BuilderIpcResult,
   type EmptyPayload,
+  type EvaluateRequest,
+  type EvaluateResponse,
   type HighlightRequest,
   type InspectNodeRequest,
   type InspectNodeResponse,
   type PickerHoverEvent,
   type PickerPickEvent,
+  type RawRequest,
+  type RawResponse,
   type ResolveEditableRequest,
-  type ResolveEditableResponse
+  type ResolveEditableResponse,
+  type ScreenshotRequest,
+  type ScreenshotResponse
 } from '@shared/builder/types'
 import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
 import {
+  evaluate as cdpEvaluate,
   highlight as cdpHighlight,
   inspect as cdpInspect,
+  raw as cdpRaw,
+  screenshot as cdpScreenshot,
   toBuilderError,
   type CdpSession
 } from '../builder/cdp-wrappers'
@@ -247,5 +256,41 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
           await cdpHighlight(session, req.backendNodeId)
         }
       )
+  )
+
+  // ---- builder:evaluate ---------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.EVALUATE,
+    (_event, envelope: BuilderIpcEnvelope<EvaluateRequest>) =>
+      runEnvelope<EvaluateRequest, EvaluateResponse>(
+        BUILDER_CHANNELS.EVALUATE,
+        envelope,
+        async (sessionId, req) => {
+          const session = buildCdpSession(sessionId)
+          return cdpEvaluate(session, req)
+        }
+      )
+  )
+
+  // ---- builder:screenshot -------------------------------------------------
+  ipcMain.handle(
+    BUILDER_CHANNELS.SCREENSHOT,
+    (_event, envelope: BuilderIpcEnvelope<ScreenshotRequest>) =>
+      runEnvelope<ScreenshotRequest, ScreenshotResponse>(
+        BUILDER_CHANNELS.SCREENSHOT,
+        envelope,
+        async (sessionId, req) => {
+          const session = buildCdpSession(sessionId)
+          return cdpScreenshot(session, req)
+        }
+      )
+  )
+
+  // ---- builder:raw --------------------------------------------------------
+  ipcMain.handle(BUILDER_CHANNELS.RAW, (_event, envelope: BuilderIpcEnvelope<RawRequest>) =>
+    runEnvelope<RawRequest, RawResponse>(BUILDER_CHANNELS.RAW, envelope, async (sessionId, req) => {
+      const result = await cdpRaw(buildCdpSession(sessionId), req.domain, req.method, req.params)
+      return { result }
+    })
   )
 }

@@ -12,12 +12,7 @@
 // =============================================================================
 
 import { defineStore } from 'pinia'
-import type {
-  InsightCategory,
-  InsightEvent,
-  InsightEventUpdate,
-  InsightSeverity
-} from '@shared/builder/insights'
+import type { InsightEvent, InsightEventUpdate, InsightSeverity } from '@shared/builder/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = {
@@ -41,9 +36,11 @@ function getSearchableDetailText(event: InsightEvent): string {
   }
 }
 
+export type InsightsTab = 'console' | 'network' | 'storage'
+
 interface State {
   events: InsightEvent[]
-  activeCategories: Set<InsightCategory>
+  activeTab: InsightsTab
   severityFloor: InsightSeverity
   searchQuery: string
   retentionCap: number
@@ -53,7 +50,7 @@ interface State {
 export const useInsightsFeedStore = defineStore('insightsFeed', {
   state: (): State => ({
     events: [],
-    activeCategories: new Set<InsightCategory>(['error', 'network', 'console', 'a11y']),
+    activeTab: 'console',
     severityFloor: 'info',
     searchQuery: '',
     retentionCap: 1000,
@@ -61,18 +58,27 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
   }),
 
   getters: {
+    consoleEvents(state): InsightEvent[] {
+      return state.events.filter((e) => e.category === 'console' || e.category === 'error')
+    },
+
+    networkEvents(state): InsightEvent[] {
+      return state.events.filter((e) => e.category === 'network')
+    },
+
     filteredEvents(state): InsightEvent[] {
       const floorOrd = SEVERITY_ORDER[state.severityFloor]
-      // All-off treated as all-on (spec requirement)
-      const cats = state.activeCategories.size === 0 ? null : state.activeCategories
       const query = state.searchQuery.toLowerCase()
 
-      return state.events.filter((e) => {
-        // Category filter
-        if (cats && !cats.has(e.category)) return false
-        // Severity floor
+      const base =
+        state.activeTab === 'console'
+          ? this.consoleEvents
+          : state.activeTab === 'network'
+            ? this.networkEvents
+            : []
+
+      return base.filter((e) => {
         if (SEVERITY_ORDER[e.severity] < floorOrd) return false
-        // Search filter
         if (query) {
           const haystack = (e.summary + ' ' + getSearchableDetailText(e)).toLowerCase()
           if (!haystack.includes(query)) return false
@@ -81,17 +87,12 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
       })
     },
 
-    categoryCounts(state): Record<InsightCategory, number> {
-      const counts: Record<InsightCategory, number> = {
-        error: 0,
-        network: 0,
-        console: 0,
-        a11y: 0
-      }
-      for (const e of state.events) {
-        counts[e.category]++
-      }
-      return counts
+    consoleEventCount(state): number {
+      return state.events.filter((e) => e.category === 'console' || e.category === 'error').length
+    },
+
+    networkEventCount(state): number {
+      return state.events.filter((e) => e.category === 'network').length
     },
 
     selectedEvent(state): InsightEvent | null {
@@ -148,12 +149,9 @@ export const useInsightsFeedStore = defineStore('insightsFeed', {
       this.selectedEventId = null
     },
 
-    toggleCategory(category: InsightCategory): void {
-      if (this.activeCategories.has(category)) {
-        this.activeCategories.delete(category)
-      } else {
-        this.activeCategories.add(category)
-      }
+    setActiveTab(tab: InsightsTab): void {
+      this.activeTab = tab
+      this.selectedEventId = null
     },
 
     setSearchQuery(query: string): void {

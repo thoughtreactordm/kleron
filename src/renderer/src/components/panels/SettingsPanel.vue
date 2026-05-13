@@ -84,6 +84,7 @@
           <SettingsPreview v-else-if="activeSection === 'preview'" />
           <SettingsContextCards v-else-if="activeSection === 'contextCards'" />
           <SettingsChat v-else-if="activeSection === 'chat'" />
+          <SettingsInsights v-else-if="activeSection === 'insights'" />
           <SettingsAI
             v-else-if="activeSection === 'ai'"
             ref="aiSectionRef"
@@ -162,6 +163,10 @@
             v-if="matchedSections?.has('chat')"
             :filter="matchedEntries"
           />
+          <SettingsInsights
+            v-if="matchedSections?.has('insights')"
+            :filter="matchedEntries"
+          />
           <SettingsAI
             v-if="matchedSections?.has('ai')"
             ref="aiSectionRef"
@@ -199,6 +204,7 @@ import SettingsContextCards from '../settings/SettingsContextCards.vue'
 import SettingsChat from '../settings/SettingsChat.vue'
 import SettingsAI from '../settings/SettingsAI.vue'
 import SettingsPiAgent from '../settings/SettingsPiAgent.vue'
+import SettingsInsights from '../settings/SettingsInsights.vue'
 import SettingsWellbeing from '../settings/SettingsWellbeing.vue'
 import SettingsWidgets from '../settings/SettingsWidgets.vue'
 
@@ -228,6 +234,7 @@ const sections = [
   { id: 'preview', label: 'Preview', icon: 'i-lucide-play' },
   { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
+  { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
   { id: 'ai', label: 'AI / Local Models', icon: 'simple-icons:ollama' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },

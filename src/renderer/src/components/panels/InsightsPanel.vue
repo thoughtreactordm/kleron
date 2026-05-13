@@ -18,11 +18,7 @@
     <!-- Active session layout -->
     <template v-else>
       <!-- Toolbar -->
-      <div class="shrink-0 border-b border-neutral-800 px-3 py-2 space-y-2">
-        <!-- Category chips row -->
-        <CategoryChips />
-
-        <!-- Filters row -->
+      <div class="shrink-0 border-b border-neutral-800 px-3 py-2">
         <div class="flex items-center gap-2">
           <!-- Severity floor -->
           <USelect
@@ -57,44 +53,44 @@
         </div>
       </div>
 
-      <!-- Feed + Detail split -->
-      <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <!-- Feed list -->
-        <div
-          class="overflow-y-auto"
-          :class="feedStore.selectedEvent ? 'flex-none max-h-[50%]' : 'flex-1'"
+      <!-- Tab bar -->
+      <div class="shrink-0 flex items-center gap-0.5 px-2 pt-1 pb-0 border-b border-neutral-800">
+        <button
+          v-for="tab in TABS"
+          :key="tab.id"
+          class="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium transition-colors rounded-t-md -mb-px"
+          :class="tabClass(tab.id)"
+          @click="feedStore.setActiveTab(tab.id)"
         >
-          <!-- Empty feed state -->
-          <div
-            v-if="feedStore.filteredEvents.length === 0"
-            class="flex flex-col items-center justify-center gap-2 py-10 text-center px-4"
-          >
-            <UIcon
-              name="i-lucide-inbox"
-              class="size-6 text-neutral-600"
-            />
-            <p class="text-xs text-neutral-500">
-              {{
-                feedStore.events.length === 0
-                  ? 'Waiting for events…'
-                  : 'No events match the current filters'
-              }}
-            </p>
-          </div>
-
-          <!-- Event rows -->
-          <InsightRow
-            v-for="event in feedStore.filteredEvents"
-            :key="event.id"
-            :event="event"
+          <UIcon
+            :name="tab.icon"
+            class="size-3.5"
           />
-        </div>
+          {{ tab.label }}
+          <span
+            v-if="tab.count > 0"
+            class="ml-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold"
+            :class="
+              feedStore.activeTab === tab.id
+                ? 'bg-primary-500/20 text-primary-300'
+                : 'bg-neutral-700 text-neutral-400'
+            "
+          >
+            {{ tab.count }}
+          </span>
+        </button>
+      </div>
 
-        <!-- Detail panel -->
-        <InsightDetail
-          v-if="feedStore.selectedEvent"
-          :event="feedStore.selectedEvent"
-          class="flex-1 min-h-0"
+      <!-- Tab content -->
+      <div class="flex-1 min-h-0 overflow-hidden">
+        <ConsoleTab
+          v-if="feedStore.activeTab === 'console'"
+          :active-session-id="activeSessionId"
+        />
+        <NetworkTab v-else-if="feedStore.activeTab === 'network'" />
+        <StorageTab
+          v-else-if="feedStore.activeTab === 'storage'"
+          :active-session-id="activeSessionId"
         />
       </div>
     </template>
@@ -106,15 +102,18 @@ import { computed } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useInsightsFeed } from '@renderer/composables/useInsightsFeed'
 import type { InsightSeverity } from '@shared/builder/insights'
-import CategoryChips from './insights/CategoryChips.vue'
-import InsightRow from './insights/InsightRow.vue'
-import InsightDetail from './insights/InsightDetail.vue'
+import type { InsightsTab } from '@renderer/stores/insightsFeed'
+import ConsoleTab from './insights/ConsoleTab.vue'
+import NetworkTab from './insights/NetworkTab.vue'
+import StorageTab from './insights/StorageTab.vue'
 
 const appStore = useAppStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const feedStore = useInsightsFeedStore()
+const settingsStore = useSettingsStore()
 
 const projectRoot = computed(() => appStore.currentProject?.path ?? null)
 
@@ -125,8 +124,56 @@ const activeSession = computed(() => {
 
 const activeSessionId = computed(() => activeSession.value?.id ?? null)
 
+const readySessionId = computed(() => {
+  const session = activeSession.value
+  if (!session || !session.debuggerAttached) return null
+  return session.id
+})
+
 // Wire IPC subscriptions + CDP domain lifecycle
-useInsightsFeed(activeSessionId)
+useInsightsFeed(readySessionId)
+
+// Set default tab from settings on first load
+const defaultTab = settingsStore.get('insights.defaultTab') as InsightsTab
+if (defaultTab && defaultTab !== feedStore.activeTab) {
+  feedStore.setActiveTab(defaultTab)
+}
+
+// Tab definitions
+interface TabDef {
+  id: InsightsTab
+  label: string
+  icon: string
+  count: number
+}
+
+const TABS = computed<TabDef[]>(() => [
+  {
+    id: 'console',
+    label: 'Console',
+    icon: 'i-lucide-terminal',
+    count: feedStore.consoleEventCount
+  },
+  {
+    id: 'network',
+    label: 'Network',
+    icon: 'i-lucide-globe',
+    count: feedStore.networkEventCount
+  },
+  {
+    id: 'storage',
+    label: 'Storage',
+    icon: 'i-lucide-database',
+    count: 0
+  }
+])
+
+function tabClass(tabId: InsightsTab): string {
+  if (feedStore.activeTab === tabId) {
+    return 'text-neutral-200 border-b-2 border-b-primary-500 bg-neutral-800/40'
+  }
+  return 'text-neutral-500 hover:text-neutral-300 border-b-2 border-b-transparent hover:bg-neutral-800/30'
+}
 
 // Severity filter model
 const severityItems: Array<{ label: string; value: InsightSeverity }> = [

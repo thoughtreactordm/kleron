@@ -260,6 +260,43 @@ const AGENT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Insights command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const INSIGHTS_SEEDS: CommandSeed[] = [
+  {
+    id: 'insights:show-console',
+    label: 'Insights: Show Console',
+    category: 'Panels',
+    icon: 'i-lucide-terminal'
+  },
+  {
+    id: 'insights:show-network',
+    label: 'Insights: Show Network',
+    category: 'Panels',
+    icon: 'i-lucide-globe'
+  },
+  {
+    id: 'insights:show-storage',
+    label: 'Insights: Show Storage',
+    category: 'Panels',
+    icon: 'i-lucide-database'
+  },
+  {
+    id: 'insights:clear-tab',
+    label: 'Insights: Clear Current Tab',
+    category: 'Panels',
+    icon: 'i-lucide-trash-2'
+  },
+  {
+    id: 'insights:refresh-storage',
+    label: 'Insights: Refresh Storage',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -269,7 +306,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...PRESET_SEEDS,
   ...CONTEXT_SEEDS,
   ...PREVIEW_SEEDS,
-  ...AGENT_SEEDS
+  ...AGENT_SEEDS,
+  ...INSIGHTS_SEEDS
 ]
 
 // ---------------------------------------------------------------------------
