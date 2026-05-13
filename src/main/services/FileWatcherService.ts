@@ -78,7 +78,7 @@ export class FileWatcherService {
     })
 
     this.watcher.on('error', (err) => {
-      console.error('[FileWatcherService] File watcher error:', err.message)
+      console.error('[FileWatcherService] File watcher error:', err)
     })
   }
 
@@ -99,7 +99,7 @@ export class FileWatcherService {
     })
 
     this.gitWatcher.on('error', (err) => {
-      console.error('[FileWatcherService] Git watcher error:', err.message)
+      console.error('[FileWatcherService] Git watcher error:', err)
     })
   }
 
