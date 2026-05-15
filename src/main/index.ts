@@ -24,6 +24,7 @@ import { getPreviewSessionManager } from './builder/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases, closeChatDatabase } from './services/ChatDatabase'
 import { streamParserService } from './services/StreamParserService'
+import { claudeStreamSessionService } from './services/ClaudeStreamSession'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from './services/shells'
@@ -352,6 +353,8 @@ function createWindow(): void {
     getPreviewSessionManager()
       .stopAll()
       .catch(() => {})
+
+    claudeStreamSessionService.stopAll()
 
     for (const term of Array.from(ptyRegistry.values())) {
       try {
@@ -1141,6 +1144,7 @@ app.whenReady().then(() => {
   // Wire stream parser to the main window for IPC pushes
   if (mainWindow) {
     streamParserService.setWindow(mainWindow)
+    claudeStreamSessionService.setWindow(mainWindow)
     // Inject the parent window into PreviewSessionManager — embedded
     // WebContentsViews mount into this window's contentView tree.
     getPreviewSessionManager().attachWindow(mainWindow)
