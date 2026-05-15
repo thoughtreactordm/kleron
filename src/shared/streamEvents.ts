@@ -16,6 +16,10 @@ export type StreamEventType =
   | 'agent:thinking'
   | 'agent:handoff'
   | 'agent:usage'
+  | 'turn:start'
+  | 'turn:end'
+
+export type TransportMode = 'one-shot' | 'stream-session'
 
 export interface StreamEvent {
   type: StreamEventType

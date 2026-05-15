@@ -91,7 +91,7 @@ export class ClaudeStreamSessionService {
       `[ClaudeStreamSession] Starting session for conversation="${conversationId}" terminalId="${terminalId}" args=${JSON.stringify(args)}`
     )
 
-    streamParserService.attach(terminalId, 'claude', 'claude')
+    streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session')
 
     const proc = spawn('claude', args, {
       cwd,

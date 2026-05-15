@@ -8,7 +8,8 @@ import type {
   StreamEvent,
   StreamEventType,
   AgentCostData,
-  HandoffData
+  HandoffData,
+  TransportMode
 } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -59,14 +60,21 @@ class AgentParser {
   /** 5h rate-limit reset (unix seconds) — from `rate_limit_event`. */
   private fiveHourResetsAt: number | undefined
   private isUsingOverage = false
+  private transportMode: TransportMode
+  /** Number of system/init events received — distinguishes first turn from subsequent. */
+  private initCount = 0
+  /** Ring buffer index marking the start of the current turn (stream-session only). */
+  private turnStartIndex = 0
 
   constructor(
     private tabId: string,
     private agentLabel: string,
     private emitFn: (event: StreamEvent) => void,
     private emitCostFn: (cost: AgentCostData) => void,
-    private emitHandoffFn: (handoff: HandoffData) => void
+    private emitHandoffFn: (handoff: HandoffData) => void,
+    transportMode: TransportMode = 'one-shot'
   ) {
+    this.transportMode = transportMode
     this.cost = {
       agentId: tabId,
       inputTokens: 0,
@@ -78,11 +86,29 @@ class AgentParser {
   }
 
   /**
-   * Called when the process exits. If no `result` event was received (e.g. Cursor agents),
-   * emit a final cost/complete/handoff based on accumulated usage from assistant messages.
+   * Called when the process exits. Behavior varies by transport mode:
+   *
+   * - **one-shot**: If no `result` event was received (e.g. Cursor agents),
+   *   emit a final cost/complete/handoff based on accumulated usage.
+   * - **stream-session**: Always emit `agent:complete` — this is the true
+   *   session-end event. Per-turn completions are handled by `turn:end`.
    */
   finalize(): void {
-    if (this.gotResultEvent) return // already emitted via result handler
+    if (this.transportMode === 'stream-session') {
+      const costPayload = this.buildCostPayload()
+      const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
+      if (hasCost) {
+        this.emitEvents([
+          this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
+        ])
+        this.emitCostFn(this.buildCostData())
+      }
+      this.emitEvents([this.makeEvent('agent:complete', 'Agent session ended', costPayload)])
+      return
+    }
+
+    // One-shot: unchanged behavior
+    if (this.gotResultEvent) return
 
     const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
 
@@ -228,6 +254,28 @@ class AgentParser {
           this.model = model
           this.turn = emptyTurn()
           if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(model)
+          this.initCount++
+
+          if (this.transportMode === 'stream-session') {
+            this.turnStartIndex = this.ringBuffer.length
+            const events: StreamEvent[] = []
+            if (this.initCount === 1) {
+              events.push(
+                this.makeEvent('agent:started', `Agent started (${model})`, {
+                  model,
+                  ...(sessionId && { sessionId })
+                })
+              )
+            }
+            events.push(
+              this.makeEvent('turn:start', `Turn started (${model})`, {
+                model,
+                ...(sessionId && { sessionId })
+              })
+            )
+            return events
+          }
+
           return [
             this.makeEvent('agent:started', `Agent started (${model})`, {
               model,
@@ -439,6 +487,17 @@ class AgentParser {
         if (obj.subtype === 'error') {
           const errMsg = (obj.error as string) ?? 'Agent error'
           events.push(this.makeEvent('agent:error', errMsg))
+        } else if (this.transportMode === 'stream-session') {
+          const parts: string[] = ['Turn finished']
+          if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
+          if (cost != null) parts.push(`$${cost.toFixed(4)}`)
+          events.push(this.makeEvent('turn:end', parts.join(' \u2014 '), costPayload))
+
+          const handoff = this.extractHandoff()
+          this.emitHandoffFn(handoff)
+          events.push(
+            this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`)
+          )
         } else {
           const parts: string[] = ['Agent finished']
           if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
@@ -541,13 +600,18 @@ class AgentParser {
     })
   }
 
-  /** Extract structured handoff data from the ring buffer on agent completion. */
+  /** Extract structured handoff data from the ring buffer on agent completion.
+   *  In stream-session mode, scopes to the current turn only. */
   private extractHandoff(): HandoffData {
     const filesChanged = new Map<string, 'created' | 'modified' | 'deleted'>()
     const decisions: string[] = []
     const warnings: string[] = []
 
-    for (const event of this.ringBuffer) {
+    const events =
+      this.transportMode === 'stream-session'
+        ? this.ringBuffer.slice(this.turnStartIndex)
+        : this.ringBuffer
+    for (const event of events) {
       // Extract file changes from file-edit tool-use events
       if (event.type === 'agent:file-edit' && event.toolName && event.toolInput) {
         const input = event.toolInput as Record<string, unknown>
@@ -624,7 +688,12 @@ export class StreamParserService {
     this.window = win
   }
 
-  attach(tabId: string, agentLabel: string, agentBrand?: string): void {
+  attach(
+    tabId: string,
+    agentLabel: string,
+    agentBrand?: string,
+    transportMode?: TransportMode
+  ): void {
     const emitFn = (event: StreamEvent): void => {
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('parser:event', event)
@@ -660,7 +729,10 @@ export class StreamParserService {
       return
     }
 
-    this.parsers.set(tabId, new AgentParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
+    this.parsers.set(
+      tabId,
+      new AgentParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn, transportMode)
+    )
   }
 
   detach(tabId: string): void {
