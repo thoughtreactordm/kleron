@@ -78,6 +78,8 @@ export class FileWatcherService {
     })
 
     this.watcher.on('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EPERM') return
       console.error('[FileWatcherService] File watcher error:', err)
     })
   }
@@ -99,6 +101,8 @@ export class FileWatcherService {
     })
 
     this.gitWatcher.on('error', (err) => {
+      const code = (err as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EPERM') return
       console.error('[FileWatcherService] Git watcher error:', err)
     })
   }
