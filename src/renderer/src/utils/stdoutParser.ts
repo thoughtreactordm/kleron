@@ -30,7 +30,9 @@ const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
   'agent:cost-update': 'agent:cost-update',
   'agent:complete': 'agent:complete',
   'agent:error': 'agent:error',
-  'agent:handoff': 'agent:handoff'
+  'agent:handoff': 'agent:handoff',
+  'turn:start': 'turn:start',
+  'turn:end': 'turn:end'
 }
 
 /** Event types too noisy for the timeline — raw unparseable PTY output, plus
@@ -47,7 +49,7 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
 
   switch (event.type) {
     case 'agent:started':
-      // Capture the CLI session id so the next turn in this chat thread can `--resume`.
+    case 'turn:start':
       if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId)
       break
     case 'agent:reasoning':
@@ -83,6 +85,7 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
       break
     case 'agent:complete':
     case 'agent:error':
+    case 'turn:end':
       chatStore.completeAgentMessage(terminalId)
       break
   }
@@ -160,7 +163,8 @@ export function initStdoutParser(): void {
     // Completion/error events must always be routed so that
     // completeAgentMessage (and MCQ injection) runs even if a new
     // terminal has become active before this event arrived.
-    const isCompletion = event.type === 'agent:complete' || event.type === 'agent:error'
+    const isCompletion =
+      event.type === 'agent:complete' || event.type === 'agent:error' || event.type === 'turn:end'
     if (isCompletion || chatStore.hasActiveTerminal(event.agentId)) {
       routeEventToChat(chatStore, event)
     }
