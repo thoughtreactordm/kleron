@@ -468,6 +468,19 @@ export const useChatStore = defineStore('chat', () => {
     return id
   }
 
+  function resolveMessageIndex(conversationId: string, msg: ChatMessage): number {
+    if (conversationId === currentConversationId.value) {
+      const idx = messages.value.indexOf(msg)
+      if (idx !== -1) return idx
+    }
+    const bg = backgroundStates.get(conversationId)
+    if (bg) {
+      const idx = bg.messages.indexOf(msg)
+      if (idx !== -1) return idx
+    }
+    return Date.now()
+  }
+
   async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
     const rawMsg = toRaw(msg)
     const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
@@ -482,7 +495,7 @@ export const useChatStore = defineStore('chat', () => {
       agentLabel: rawMsg.agentLabel ?? undefined,
       agentIcon: rawMsg.agentIcon ?? undefined,
       gagGif: rawGif,
-      sortOrder: messages.value.indexOf(msg),
+      sortOrder: resolveMessageIndex(conversationId, msg),
       parts: rawParts
     }
     console.debug(
