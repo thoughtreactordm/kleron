@@ -144,6 +144,17 @@ export class ClaudeStreamSessionService {
       }
     })
 
+    proc.on('error', (err) => {
+      console.error(
+        `[ClaudeStreamSession] Spawn error for conversation="${conversationId}":`,
+        err.message
+      )
+      entry.dead = true
+      this.clearIdleTimer(entry)
+      streamParserService.detach(terminalId)
+      this.sessions.delete(conversationId)
+    })
+
     proc.on('exit', (code) => {
       console.log(
         `[ClaudeStreamSession] Process exited for conversation="${conversationId}" code=${code}`

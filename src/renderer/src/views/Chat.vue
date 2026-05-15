@@ -1114,9 +1114,12 @@ async function onSubmit(): Promise<void> {
   input.value = ''
   pendingGagGif.value = null
 
+  // Stream sessions are keyed by conversationId, so the ID must exist before
+  // kickoff. Await ensureConversation for all paths (idempotent, fast for
+  // existing conversations) so the convId is available synchronously below.
+  const convId = await chatStore.ensureConversation(text)
   chatStore
-    .ensureConversation(text)
-    .then((convId) => chatStore.persistMessage(convId, userMsg))
+    .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
