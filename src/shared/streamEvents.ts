@@ -38,12 +38,26 @@ export interface StreamEvent {
   content?: string
   /** Whether the tool result is an error. */
   isError?: boolean
-  /** Cost in USD. */
+  /** Cost in USD (session-wide). */
   costUsd?: number
-  /** Input token count. */
+  /** Input token count (session-wide). */
   inputTokens?: number
-  /** Output token count. */
+  /** Output token count (session-wide). */
   outputTokens?: number
+  /** Cache creation tokens (session-wide). */
+  cacheCreateTokens?: number
+  /** Cache read tokens (session-wide). */
+  cacheReadTokens?: number
+  /** Per-turn input tokens. */
+  turnInputTokens?: number
+  /** Per-turn output tokens. */
+  turnOutputTokens?: number
+  /** Per-turn cache creation tokens. */
+  turnCacheCreateTokens?: number
+  /** Per-turn cache read tokens. */
+  turnCacheReadTokens?: number
+  /** Per-turn cost in USD. */
+  turnCostUsd?: number
   /** Raw unparseable line content. */
   line?: string
   /** CLI session identifier (Claude `session_id`) — used to resume a session on subsequent turns. */
@@ -63,6 +77,13 @@ export interface AgentCostData {
   inputTokens: number
   outputTokens: number
   costUsd: number
+  cacheCreateTokens: number
+  cacheReadTokens: number
+  turnInputTokens?: number
+  turnOutputTokens?: number
+  turnCacheCreateTokens?: number
+  turnCacheReadTokens?: number
+  turnCostUsd?: number
 }
 
 /** Structured handoff emitted on agent completion — feeds WS-C context/handoffs. */

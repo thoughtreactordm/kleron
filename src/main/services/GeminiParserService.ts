@@ -75,7 +75,14 @@ export class GeminiParser {
     private emitCostFn: (cost: AgentCostData) => void,
     private emitHandoffFn: (handoff: HandoffData) => void
   ) {
-    this.cost = { agentId, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+    this.cost = {
+      agentId,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      cacheCreateTokens: 0,
+      cacheReadTokens: 0
+    }
   }
 
   feed(chunk: string): void {

@@ -28,6 +28,18 @@ function fallbackContextLimit(model: string | undefined): number {
   return 200_000
 }
 
+interface TurnAccumulator {
+  inputTokens: number
+  outputTokens: number
+  cacheCreateTokens: number
+  cacheReadTokens: number
+  costUsd: number
+}
+
+function emptyTurn(): TurnAccumulator {
+  return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
+}
+
 class AgentParser {
   private jsonBuffer = ''
   private braceDepth = 0
@@ -35,6 +47,7 @@ class AgentParser {
   private escapeNext = false
   private ringBuffer: StreamEvent[] = []
   private cost: AgentCostData
+  private turn: TurnAccumulator = emptyTurn()
   /** True if we received a `result` event with authoritative totals. */
   private gotResultEvent = false
   /** Most recent model name (from system/init or assistant messages). */
@@ -54,7 +67,14 @@ class AgentParser {
     private emitCostFn: (cost: AgentCostData) => void,
     private emitHandoffFn: (handoff: HandoffData) => void
   ) {
-    this.cost = { agentId: tabId, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+    this.cost = {
+      agentId: tabId,
+      inputTokens: 0,
+      outputTokens: 0,
+      costUsd: 0,
+      cacheCreateTokens: 0,
+      cacheReadTokens: 0
+    }
   }
 
   /**
@@ -66,32 +86,24 @@ class AgentParser {
 
     const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
 
+    const costPayload = this.buildCostPayload()
+
     if (hasCost) {
       this.emitEvents([
         this.makeEvent(
           'agent:cost-update',
           `Cost: ${this.cost.inputTokens + this.cost.outputTokens} tokens`,
-          {
-            costUsd: this.cost.costUsd,
-            inputTokens: this.cost.inputTokens,
-            outputTokens: this.cost.outputTokens
-          }
+          costPayload
         )
       ])
-      this.emitCostFn({ ...this.cost })
+      this.emitCostFn(this.buildCostData())
     }
 
     const parts: string[] = ['Agent finished']
     if (hasCost) {
       parts.push(`${((this.cost.inputTokens + this.cost.outputTokens) / 1000).toFixed(1)}K tokens`)
     }
-    this.emitEvents([
-      this.makeEvent('agent:complete', parts.join(' — '), {
-        costUsd: this.cost.costUsd,
-        inputTokens: this.cost.inputTokens,
-        outputTokens: this.cost.outputTokens
-      })
-    ])
+    this.emitEvents([this.makeEvent('agent:complete', parts.join(' — '), costPayload)])
 
     const handoff = this.extractHandoff()
     this.emitHandoffFn(handoff)
@@ -214,6 +226,7 @@ class AgentParser {
           const model = (obj.model as string) ?? 'unknown'
           const sessionId = obj.session_id as string | undefined
           this.model = model
+          this.turn = emptyTurn()
           if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(model)
           return [
             this.makeEvent('agent:started', `Agent started (${model})`, {
@@ -247,18 +260,24 @@ class AgentParser {
 
         const results: StreamEvent[] = []
 
-        // Accumulate per-turn usage from assistant messages (works for both Claude and Cursor)
         if (msg.usage) {
-          if (msg.usage.input_tokens != null) this.cost.inputTokens += msg.usage.input_tokens
-          if (msg.usage.output_tokens != null) this.cost.outputTokens += msg.usage.output_tokens
-          this.emitCostFn({ ...this.cost })
+          const inTok = msg.usage.input_tokens ?? 0
+          const outTok = msg.usage.output_tokens ?? 0
+          const cacheCreate = msg.usage.cache_creation_input_tokens ?? 0
+          const cacheRead = msg.usage.cache_read_input_tokens ?? 0
 
-          // Context window snapshot — represents what's currently *in* the model's
-          // context for this turn (not cumulative across turns).
-          const used =
-            (msg.usage.input_tokens ?? 0) +
-            (msg.usage.cache_creation_input_tokens ?? 0) +
-            (msg.usage.cache_read_input_tokens ?? 0)
+          this.turn.inputTokens += inTok
+          this.turn.outputTokens += outTok
+          this.turn.cacheCreateTokens += cacheCreate
+          this.turn.cacheReadTokens += cacheRead
+
+          this.cost.inputTokens += inTok
+          this.cost.outputTokens += outTok
+          this.cost.cacheCreateTokens += cacheCreate
+          this.cost.cacheReadTokens += cacheRead
+          this.emitCostFn(this.buildCostData())
+
+          const used = inTok + cacheCreate + cacheRead
           if (used > 0) {
             this.contextUsedTokens = used
             results.push(this.makeUsageEvent())
@@ -357,13 +376,41 @@ class AgentParser {
       case 'result': {
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
-        const usage = obj.usage as { input_tokens?: number; output_tokens?: number } | undefined
+        const usage = obj.usage as
+          | {
+              input_tokens?: number
+              output_tokens?: number
+              cache_creation_input_tokens?: number
+              cache_read_input_tokens?: number
+            }
+          | undefined
         const modelUsage = obj.modelUsage as Record<string, { contextWindow?: number }> | undefined
 
-        // Result event has authoritative totals — override accumulated values
-        if (cost != null) this.cost.costUsd = cost
-        if (usage?.input_tokens != null) this.cost.inputTokens = usage.input_tokens
-        if (usage?.output_tokens != null) this.cost.outputTokens = usage.output_tokens
+        // Result event carries authoritative *turn* totals. Correct session
+        // running totals by the delta between authoritative and accumulated values
+        // so multi-turn sessions don't overwrite earlier turns' contributions.
+        if (usage?.input_tokens != null) {
+          this.cost.inputTokens += usage.input_tokens - this.turn.inputTokens
+          this.turn.inputTokens = usage.input_tokens
+        }
+        if (usage?.output_tokens != null) {
+          this.cost.outputTokens += usage.output_tokens - this.turn.outputTokens
+          this.turn.outputTokens = usage.output_tokens
+        }
+        if (usage?.cache_creation_input_tokens != null) {
+          const delta = usage.cache_creation_input_tokens - this.turn.cacheCreateTokens
+          this.cost.cacheCreateTokens += delta
+          this.turn.cacheCreateTokens = usage.cache_creation_input_tokens
+        }
+        if (usage?.cache_read_input_tokens != null) {
+          const delta = usage.cache_read_input_tokens - this.turn.cacheReadTokens
+          this.cost.cacheReadTokens += delta
+          this.turn.cacheReadTokens = usage.cache_read_input_tokens
+        }
+        if (cost != null) {
+          this.turn.costUsd = cost - this.cost.costUsd
+          this.cost.costUsd = cost
+        }
         this.gotResultEvent = true
 
         // Authoritative context window from modelUsage — keyed by full model id
@@ -382,15 +429,12 @@ class AgentParser {
         // Emit a fresh usage snapshot now that contextLimit may have been upgraded.
         if (this.contextUsedTokens != null) events.push(this.makeUsageEvent())
 
-        // Emit cost update
+        // Emit cost update with both session and per-turn values
+        const costPayload = this.buildCostPayload()
         events.push(
-          this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, {
-            costUsd: this.cost.costUsd,
-            inputTokens: this.cost.inputTokens,
-            outputTokens: this.cost.outputTokens
-          })
+          this.makeEvent('agent:cost-update', `Cost: $${this.cost.costUsd.toFixed(4)}`, costPayload)
         )
-        this.emitCostFn({ ...this.cost })
+        this.emitCostFn(this.buildCostData())
 
         if (obj.subtype === 'error') {
           const errMsg = (obj.error as string) ?? 'Agent error'
@@ -399,13 +443,7 @@ class AgentParser {
           const parts: string[] = ['Agent finished']
           if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
           if (cost != null) parts.push(`$${cost.toFixed(4)}`)
-          events.push(
-            this.makeEvent('agent:complete', parts.join(' \u2014 '), {
-              costUsd: this.cost.costUsd,
-              inputTokens: this.cost.inputTokens,
-              outputTokens: this.cost.outputTokens
-            })
-          )
+          events.push(this.makeEvent('agent:complete', parts.join(' \u2014 '), costPayload))
 
           // Emit structured handoff on successful completion
           const handoff = this.extractHandoff()
@@ -460,6 +498,21 @@ class AgentParser {
       return `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`
     }
     return name
+  }
+
+  private buildCostData(): AgentCostData {
+    return {
+      ...this.cost,
+      turnInputTokens: this.turn.inputTokens,
+      turnOutputTokens: this.turn.outputTokens,
+      turnCacheCreateTokens: this.turn.cacheCreateTokens,
+      turnCacheReadTokens: this.turn.cacheReadTokens,
+      turnCostUsd: this.turn.costUsd
+    }
+  }
+
+  private buildCostPayload(): Partial<StreamEvent> {
+    return this.buildCostData()
   }
 
   private makeEvent(
