@@ -62,6 +62,26 @@
           class="w-full max-w-xl font-mono"
         />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.claudeStreamInput')"
+        label="Stream Input (Experimental)"
+        description="Send prompts to Claude Code via --input-format stream-json. Keep off until billing P0 is confirmed."
+      >
+        <USwitch v-model="chatClaudeStreamInput" />
+      </UFormField>
+      <UFormField
+        v-show="vis('chat.claudeSessionIdleTimeoutMinutes')"
+        label="Session Idle Timeout (minutes)"
+        description="Minutes of inactivity before a Claude session is considered idle. A new session ID is issued on the next send."
+      >
+        <UInput
+          v-model.number="chatClaudeSessionIdleTimeoutMinutes"
+          type="number"
+          :min="1"
+          :max="480"
+          class="w-32"
+        />
+      </UFormField>
     </div>
   </SettingsSection>
 </template>
@@ -111,5 +131,15 @@ const chatWarnOnAgentSwitch = computed({
 const chatGiphyApiKey = computed({
   get: () => settingsStore.get('chat.giphyApiKey') as string,
   set: (v: string) => settingsStore.set('chat.giphyApiKey', v)
+})
+
+const chatClaudeStreamInput = computed({
+  get: () => settingsStore.get('chat.claudeStreamInput') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.claudeStreamInput', v)
+})
+
+const chatClaudeSessionIdleTimeoutMinutes = computed({
+  get: () => settingsStore.get('chat.claudeSessionIdleTimeoutMinutes') as number,
+  set: (v: number) => settingsStore.set('chat.claudeSessionIdleTimeoutMinutes', v)
 })
 </script>

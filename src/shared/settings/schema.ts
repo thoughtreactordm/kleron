@@ -251,6 +251,10 @@ export interface SettingsSchema {
   'chat.maxConversations': number
   /** Warn before switching agents in a conversation with an active resume session */
   'chat.warnOnAgentSwitch': boolean
+  /** Pass input to Claude Code via --input-format stream-json (experimental — requires billing P0 confirmation before enabling) */
+  'chat.claudeStreamInput': boolean
+  /** Minutes of inactivity before a Claude session is considered idle and a new session ID is issued */
+  'chat.claudeSessionIdleTimeoutMinutes': number
 
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */
@@ -437,6 +441,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.freshMode': false,
   'chat.maxConversations': 50,
   'chat.warnOnAgentSwitch': true,
+  'chat.claudeStreamInput': false,
+  'chat.claudeSessionIdleTimeoutMinutes': 30,
 
   // Pi Agent
   'pi.models': [
@@ -1288,6 +1294,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show a warning when switching agents would break an active resume session',
     group: 'chat'
+  },
+  {
+    key: 'chat.claudeStreamInput',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Pass prompts to Claude Code via --input-format stream-json (experimental — keep off until billing P0 is confirmed)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.claudeSessionIdleTimeoutMinutes',
+    valueType: 'number',
+    default: 30,
+    description:
+      'Minutes of inactivity before a Claude session is considered idle and a new session ID is issued on the next send',
+    group: 'chat',
+    min: 1,
+    max: 480
   },
 
   // ── Pi Agent ─────────────────────────────────────────────────────────────
