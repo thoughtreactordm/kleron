@@ -30,6 +30,8 @@ export interface TerminalTab {
   executionMode?: ExecutionMode
   /** Worktree ID when this tab runs an agent in an isolated worktree. */
   worktreeId?: string
+  /** ID of the chat user message that spawned this tab — used to scope diff cards per-turn. */
+  userMsgId?: string
   /** Buffered output for tabs that ran while the panel was closed. Replayed when tab mounts. */
   outputBuffer?: string
   /** Command that was run (for agent tabs). Stored for error reporting. */

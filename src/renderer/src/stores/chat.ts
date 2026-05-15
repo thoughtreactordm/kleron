@@ -174,7 +174,7 @@ export const useChatStore = defineStore('chat', () => {
 
       const convId = background ?? currentConversationId.value
       if (convId) {
-        injectDiffCard(terminalId, msg)
+        injectDiffCard(terminalId, msg, messages.value)
           .then(() => persistMessage(convId, msg))
           .then(() => {
             maybeAutoTitle(convId)
@@ -793,24 +793,33 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
 
 async function injectDiffCard(
   terminalId: string,
-  msg: import('../types').ChatMessage
+  msg: import('../types').ChatMessage,
+  allMessages: import('../types').ChatMessage[]
 ): Promise<void> {
   const terminalStore = useTerminalStore()
   const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
-  if (!tab?.baselineSha) return
+  if (!tab) return
+
+  // Prefer the per-message baseline (set at user submit time) over the tab-level
+  // baseline so sequential one-shot turns each show only their own changes.
+  const userMsg = tab.userMsgId ? allMessages.find((m) => m.id === tab.userMsgId) : undefined
+  const baselineSha = userMsg?.baselineSha ?? tab.baselineSha
+  const untrackedBaseline = userMsg?.untrackedBaseline ?? tab.untrackedBaseline
+
+  if (!baselineSha) return
 
   try {
-    const allFiles = await window.api.gitDiffPatch(tab.baselineSha, tab.cwd)
+    const allFiles = await window.api.gitDiffPatch(baselineSha, tab.cwd)
     // Filter out files that were already dirty before the agent ran so we only
     // show changes the agent actually made.
-    const preExisting = new Set(tab.untrackedBaseline ?? [])
+    const preExisting = new Set(untrackedBaseline ?? [])
     const files = allFiles.filter((f) => !preExisting.has(f.filePath))
     if (files.length === 0) return
 
     if (!msg.parts) msg.parts = []
     msg.parts.push({
       type: 'diff-card',
-      baselineSha: tab.baselineSha,
+      baselineSha,
       cwd: tab.cwd,
       files
     })

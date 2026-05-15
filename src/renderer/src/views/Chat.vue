@@ -1090,13 +1090,21 @@ async function onSubmit(): Promise<void> {
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${promptBody}` : promptBody
 
+  // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
+  const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
+    window.api.gitHeadSha().catch(() => undefined as string | undefined),
+    window.api.gitDiffNames('HEAD').catch(() => [] as string[])
+  ])
+
   const userMsg: import('../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,
     displayContent: resolveDisplayContent(text) ?? text,
     timestamp: new Date().toISOString(),
-    gagGif: selectedGagGif ?? undefined
+    gagGif: selectedGagGif ?? undefined,
+    baselineSha: msgBaselineSha ?? undefined,
+    untrackedBaseline: msgUntrackedBaseline
   }
   if (freshMode.value && chatStore.currentConversationId) {
     chatStore.startNewChat()
@@ -1133,7 +1141,8 @@ async function onSubmit(): Promise<void> {
       source: 'chat',
       prompt: agentPrompt,
       effort: chatStore.selectedEffort,
-      fafo: chatStore.fafoMode
+      fafo: chatStore.fafoMode,
+      userMsgId: userMsg.id
     })
   }
 }

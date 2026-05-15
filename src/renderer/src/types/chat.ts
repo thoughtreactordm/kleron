@@ -61,4 +61,8 @@ export interface ChatMessage {
   streaming?: boolean
   /** Optional transcript-only GIF chosen to visually represent a user message. */
   gagGif?: ChatGagGif
+  /** Git HEAD SHA at the moment this user message was submitted — scopes diff cards to this turn. */
+  baselineSha?: string
+  /** Files dirty before this turn — excluded from the agent diff. */
+  untrackedBaseline?: string[]
 }

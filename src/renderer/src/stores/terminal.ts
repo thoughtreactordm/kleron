@@ -118,6 +118,7 @@ export const useTerminalStore = defineStore('terminal', {
       untrackedBaseline?: string[]
       executionMode?: 'auto' | 'confirm'
       worktreeId?: string
+      userMsgId?: string
     }): string {
       if (!exitListenerUnsub) {
         exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -209,7 +210,8 @@ export const useTerminalStore = defineStore('terminal', {
         executionMode: opts.executionMode,
         outputBuffer: '',
         command: opts.command,
-        worktreeId: opts.worktreeId
+        worktreeId: opts.worktreeId,
+        userMsgId: opts.userMsgId
       }
 
       // Add to active pane (or first pane if no active)

@@ -49,6 +49,8 @@ interface KickoffOptions {
    * in the project root on the current branch. No isolation, no session binding.
    */
   fafo?: boolean
+  /** ID of the chat user message that triggered this kickoff — stored on the tab for diff card scoping. */
+  userMsgId?: string
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -250,7 +252,8 @@ export function useKickoff() {
       mode = 'auto',
       remoteControl,
       effort,
-      fafo = false
+      fafo = false,
+      userMsgId
     } = opts
 
     const project = appStore.currentProject
@@ -430,7 +433,8 @@ export function useKickoff() {
       baselineSha: baselineSha ?? undefined,
       untrackedBaseline,
       executionMode: mode,
-      worktreeId
+      worktreeId,
+      userMsgId
     })
 
     // Update the worktree's terminalId to match the actual tab ID
