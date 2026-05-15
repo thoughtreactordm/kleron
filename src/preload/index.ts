@@ -472,7 +472,34 @@ const api = {
       import('../shared/chatDb').ChatSearchResult[]
     >,
   chatPruneConversations: (maxCount: number) =>
-    ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>
+    ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
+
+  // Claude stream session IPC (M3 — B3)
+  claudeStreamStart: (opts: {
+    conversationId: string
+    cwd: string
+    model?: string
+    effort?: string
+    resumeSessionId?: string
+  }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
+  claudeStreamSendUser: (conversationId: string, text: string) =>
+    ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<void>,
+  claudeStreamInterrupt: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
+  claudeStreamEnd: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
+  claudeStreamIsAlive: (conversationId: string) =>
+    ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  onStreamIdleEnd: (
+    callback: (payload: { conversationId: string; terminalId: string }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: { conversationId: string; terminalId: string }): void =>
+      callback(payload)
+    ipcRenderer.on('stream:idle-end', handler)
+    return () => {
+      ipcRenderer.removeListener('stream:idle-end', handler)
+    }
+  }
 }
 
 // Use `contextBridge` APIs to expose Electron APIs to
