@@ -234,9 +234,15 @@ export const useChatStore = defineStore('chat', () => {
     chatSession.value.agentId = agentId
   }
 
-  /** Update the most recent CLI session id (from stream-json init). */
+  /** Update the most recent CLI session id (from stream-json init) and persist it. */
   function setClaudeSessionId(sessionId: string): void {
     chatSession.value.claudeSessionId = sessionId
+    const convId = currentConversationId.value
+    if (convId) {
+      window.api
+        .chatUpdateConversation(convId, { sessionIds: { claude: sessionId } })
+        .catch((err) => console.error('[chat-persist] sessionIds:', err))
+    }
   }
 
   function clearChat(): void {
@@ -604,7 +610,10 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
     } else {
-      const persisted: PersistedChatMessage[] = await window.api.chatGetMessages(conversationId)
+      const [persisted, conv] = await Promise.all([
+        window.api.chatGetMessages(conversationId),
+        window.api.chatGetConversation(conversationId)
+      ])
       console.debug(
         '[chat-persist] loaded',
         persisted.length,
@@ -613,7 +622,9 @@ export const useChatStore = defineStore('chat', () => {
         persisted.map((m) => `${m.role}[${m.parts.length}p]`)
       )
       messages.value = persisted.map(toRuntimeMessage)
-      chatSession.value = {}
+      chatSession.value = conv?.sessionIds?.claude
+        ? { claudeSessionId: conv.sessionIds.claude }
+        : {}
       ollamaSessionId.value = null
     }
 
