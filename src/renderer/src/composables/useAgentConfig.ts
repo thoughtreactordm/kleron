@@ -59,7 +59,16 @@ const CLAUDE_BASE = {
   headlessFlags: CLAUDE_HEADLESS,
   supportsRemoteControl: true,
   supportsResume: true,
-  supportsEffort: true
+  supportsEffort: true,
+  supportsStreamInput: true,
+  streamInputFlags: [
+    '--verbose',
+    '--input-format',
+    'stream-json',
+    '--output-format',
+    'stream-json',
+    '--dangerously-skip-permissions'
+  ]
 }
 
 /** Pi headless flags — JSON stream mode with non-interactive print */

@@ -56,4 +56,15 @@ export interface AgentConfig {
    * within one chat thread.
    */
   supportsResume?: boolean
+  /**
+   * When true, this agent's CLI supports stream-json input mode (reading NDJSON from stdin
+   * rather than a single prompt string). Enables the Chat → CLI bidirectional stream protocol.
+   */
+  supportsStreamInput?: boolean
+  /**
+   * Flags to pass when launching in stream-input mode (supportsStreamInput === true).
+   * These replace headlessFlags for the stream-input launch path; headlessFlags is
+   * preserved as the fallback for non-stream-input (headless / autostart) launches.
+   */
+  streamInputFlags?: string[]
 }
