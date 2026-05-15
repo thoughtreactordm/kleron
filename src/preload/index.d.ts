@@ -275,6 +275,21 @@ declare global {
       chatDeleteMessage: (messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
+      // Claude stream session IPC (M3 — B3)
+      claudeStreamStart: (opts: {
+        conversationId: string
+        cwd: string
+        model?: string
+        effort?: string
+        resumeSessionId?: string
+      }) => Promise<string>
+      claudeStreamSendUser: (conversationId: string, text: string) => Promise<void>
+      claudeStreamInterrupt: (conversationId: string) => Promise<void>
+      claudeStreamEnd: (conversationId: string) => Promise<void>
+      claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      onStreamIdleEnd: (
+        callback: (payload: { conversationId: string; terminalId: string }) => void
+      ) => () => void
     }
   }
 }
