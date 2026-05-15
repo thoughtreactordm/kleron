@@ -85,8 +85,10 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
       break
     case 'agent:complete':
     case 'agent:error':
+      chatStore.completeAgentMessage(terminalId, true)
+      break
     case 'turn:end':
-      chatStore.completeAgentMessage(terminalId)
+      chatStore.completeAgentMessage(terminalId, false)
       break
   }
 }
@@ -160,12 +162,16 @@ export function initStdoutParser(): void {
     })
 
     // Route events to chat store for streaming agent messages.
-    // Completion/error events must always be routed so that
+    // Completion/error/turn-lifecycle events must always be routed so that
     // completeAgentMessage (and MCQ injection) runs even if a new
-    // terminal has become active before this event arrived.
-    const isCompletion =
-      event.type === 'agent:complete' || event.type === 'agent:error' || event.type === 'turn:end'
-    if (isCompletion || chatStore.hasActiveTerminal(event.agentId)) {
+    // terminal has become active before this event arrived. turn:start is
+    // always routed so stream-session ID propagation works.
+    const alwaysRoute =
+      event.type === 'agent:complete' ||
+      event.type === 'agent:error' ||
+      event.type === 'turn:end' ||
+      event.type === 'turn:start'
+    if (alwaysRoute || chatStore.hasActiveTerminal(event.agentId)) {
       routeEventToChat(chatStore, event)
     }
   })

@@ -144,15 +144,34 @@ export class ClaudeStreamSessionService {
       }
     })
 
-    proc.on('exit', (code) => {
-      console.log(
-        `[ClaudeStreamSession] Process exited for conversation="${conversationId}" code=${code}`
+    proc.on('error', (err) => {
+      console.error(
+        `[ClaudeStreamSession] Spawn error for conversation="${conversationId}":`,
+        err.message
       )
       entry.dead = true
       this.clearIdleTimer(entry)
       streamParserService.detach(terminalId)
+      this.sessions.delete(conversationId)
+    })
+
+    // `exit` fires when the process ends but stdout may still have buffered
+    // data (thinking, text response after tool calls). Mark dead + clear timer
+    // here, but defer detach/finalize to `close` so the parser sees all output.
+    let exitCode = 0
+    proc.on('exit', (code) => {
+      console.log(
+        `[ClaudeStreamSession] Process exited for conversation="${conversationId}" code=${code}`
+      )
+      exitCode = code ?? 0
+      entry.dead = true
+      this.clearIdleTimer(entry)
+    })
+
+    proc.on('close', () => {
+      streamParserService.detach(terminalId)
       if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('terminal:exit', { id: terminalId, exitCode: code ?? 0 })
+        this.window.webContents.send('terminal:exit', { id: terminalId, exitCode })
       }
       this.sessions.delete(conversationId)
     })

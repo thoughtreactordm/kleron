@@ -1114,9 +1114,12 @@ async function onSubmit(): Promise<void> {
   input.value = ''
   pendingGagGif.value = null
 
+  // Stream sessions are keyed by conversationId, so the ID must exist before
+  // kickoff. Await ensureConversation for all paths (idempotent, fast for
+  // existing conversations) so the convId is available synchronously below.
+  const convId = await chatStore.ensureConversation(text)
   chatStore
-    .ensureConversation(text)
-    .then((convId) => chatStore.persistMessage(convId, userMsg))
+    .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
@@ -1136,14 +1139,58 @@ async function onSubmit(): Promise<void> {
 
   const agent = chatStore.selectedAgent
   if (agent) {
-    await kickoff({
-      agent,
-      source: 'chat',
-      prompt: agentPrompt,
-      effort: chatStore.selectedEffort,
-      fafo: chatStore.fafoMode,
-      userMsgId: userMsg.id
-    })
+    const useStreamSession =
+      agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')
+
+    if (useStreamSession) {
+      await streamSessionKickoff(agent, agentPrompt)
+    } else {
+      await kickoff({
+        agent,
+        source: 'chat',
+        prompt: agentPrompt,
+        effort: chatStore.selectedEffort,
+        fafo: chatStore.fafoMode,
+        userMsgId: userMsg.id
+      })
+    }
   }
+}
+
+/**
+ * Start or continue a persistent stream-session for a Claude agent.
+ * First turn spawns the process; subsequent turns write NDJSON to stdin.
+ */
+async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise<void> {
+  const convId = chatStore.currentConversationId
+  if (!convId) return
+
+  const isAlive = await window.api.claudeStreamIsAlive(convId)
+  const terminalId = `stream:${convId}`
+
+  if (!isAlive) {
+    const cwd = appStore.currentProject?.path
+    if (!cwd) return
+
+    const effort = chatStore.selectedEffort
+    const session = chatStore.chatSession
+    const resumeSessionId =
+      agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+        ? session.claudeSessionId
+        : undefined
+
+    await window.api.claudeStreamStart({
+      conversationId: convId,
+      cwd,
+      model: agent.model,
+      effort: effort ?? undefined,
+      resumeSessionId
+    })
+
+    chatStore.persistentStreamConvIds.add(convId)
+  }
+
+  chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+  await window.api.claudeStreamSendUser(convId, prompt)
 }
 </script>
