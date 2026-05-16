@@ -109,7 +109,15 @@ onUnmounted(() => {
   if (tickHandle) clearInterval(tickHandle)
 })
 
-const snapshot = computed(() => usageStore.get(chatStore.activeTerminalId))
+const effectiveTerminalId = computed(() => {
+  if (chatStore.activeTerminalId) return chatStore.activeTerminalId
+  if (chatStore.streamingTurnTerminalId) return chatStore.streamingTurnTerminalId
+  const convId = chatStore.currentConversationId
+  if (convId) return `stream:${convId}`
+  return null
+})
+
+const snapshot = computed(() => usageStore.get(effectiveTerminalId.value))
 
 const replayCost = computed(() => usageStore.getReplayCost(chatStore.currentConversationId))
 
