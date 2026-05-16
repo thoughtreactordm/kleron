@@ -1195,6 +1195,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     })
 
     chatStore.persistentStreamConvIds.add(convId)
+    chatStore.clearSessionEndState(convId)
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon)

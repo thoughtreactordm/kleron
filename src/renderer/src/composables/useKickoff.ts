@@ -384,6 +384,7 @@ export function useKickoff() {
         })
 
         chatStore.persistentStreamConvIds.add(convId)
+        chatStore.clearSessionEndState(convId)
       }
 
       const text = source === 'spec' && specDoc ? specDoc.content : prompt

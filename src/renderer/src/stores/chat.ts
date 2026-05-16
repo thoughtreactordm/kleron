@@ -87,6 +87,30 @@ export const useChatStore = defineStore('chat', () => {
   /** Conversation IDs with active persistent stream-session processes. */
   const persistentStreamConvIds = reactive(new Set<string>())
 
+  type SessionEndReason = 'completed' | 'error' | 'idle-timeout'
+  const sessionEndStates = reactive(new Map<string, SessionEndReason>())
+
+  type SessionStatus = 'streaming' | 'idle' | 'error' | 'closed' | null
+  function getSessionStatus(convId: string): SessionStatus {
+    const streamTerminalId = `stream:${convId}`
+    if (streamingTurnTerminalId.value === streamTerminalId) return 'streaming'
+    if (activeTerminalId.value && currentConversationId.value === convId) return 'streaming'
+    if ([...backgroundTerminals.values()].includes(convId)) return 'streaming'
+    if (persistentStreamConvIds.has(convId)) return 'idle'
+    const endState = sessionEndStates.get(convId)
+    if (endState === 'error') return 'error'
+    if (endState) return 'closed'
+    return null
+  }
+
+  function recordSessionEnd(convId: string, reason: SessionEndReason): void {
+    sessionEndStates.set(convId, reason)
+  }
+
+  function clearSessionEndState(convId: string): void {
+    sessionEndStates.delete(convId)
+  }
+
   interface ConversationBackgroundState {
     messages: ChatMessage[]
     chatSession: ChatSession
@@ -185,7 +209,11 @@ export const useChatStore = defineStore('chat', () => {
    *   within a persistent stream-session, where the process stays alive.
    *   Defaults to true for backwards-compat with one-shot terminals.
    */
-  function completeAgentMessage(terminalId: string, sessionEnd = true): void {
+  function completeAgentMessage(
+    terminalId: string,
+    sessionEnd = true,
+    endReason?: 'completed' | 'error'
+  ): void {
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
 
@@ -239,6 +267,7 @@ export const useChatStore = defineStore('chat', () => {
       if (streamTerminal) {
         const convId = terminalId.slice('stream:'.length)
         persistentStreamConvIds.delete(convId)
+        recordSessionEnd(convId, endReason ?? 'completed')
       }
 
       // Clean up background state if no more streams for this conversation
@@ -652,6 +681,7 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
     backgroundStates.delete(conversationId)
+    sessionEndStates.delete(conversationId)
     await window.api.chatDeleteConversation(conversationId)
     await loadConversations()
   }
@@ -830,6 +860,7 @@ export const useChatStore = defineStore('chat', () => {
     window.api.onStreamIdleEnd((payload) => {
       const { conversationId, terminalId } = payload
       persistentStreamConvIds.delete(conversationId)
+      recordSessionEnd(conversationId, 'idle-timeout')
       backgroundTerminals.delete(terminalId)
       // If this was the foreground conversation's stream, clear turn state
       if (
@@ -912,6 +943,8 @@ export const useChatStore = defineStore('chat', () => {
     renameConversation,
     deleteConversation,
     streamingConversationIds,
+    getSessionStatus,
+    clearSessionEndState,
     hasActiveTerminal,
     switchConversation,
     startNewChat,
