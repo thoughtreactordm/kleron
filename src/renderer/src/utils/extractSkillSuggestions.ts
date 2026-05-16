@@ -18,8 +18,9 @@ export function extractSkillSuggestions(
 
   const skillSet = new Set(registeredSkills)
 
-  // Strip fenced code blocks to avoid matching /paths in code
-  const stripped = text.replace(/```[\s\S]*?```/g, '').replace(/`[^`\n]+`/g, '')
+  // Strip fenced code blocks to avoid matching /paths in code.
+  // Inline backticks are unwrapped (content preserved) so `/skill-name` still matches.
+  const stripped = text.replace(/```[\s\S]*?```/g, '').replace(/`([^`\n]+)`/g, '$1')
 
   // Match /<word> or /<word>:<word> patterns (skill and skill:subskill)
   const SKILL_PATTERN = /(?:^|[\s(])\/([a-zA-Z][\w-]*(?::[a-zA-Z][\w-]*)?)(?=[\s).,;:!?\]}"']|$)/gm
