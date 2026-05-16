@@ -521,7 +521,7 @@ export const useChatStore = defineStore('chat', () => {
 
     await window.api.chatCreateConversation({ id, title, agentIcon })
     currentConversationId.value = id
-    window.api.storeSet('chat.lastConversationId', id)
+    window.api.storeSet('chat.lastConversationId', id).catch(() => {})
     await loadConversations()
     return id
   }
@@ -692,7 +692,7 @@ export const useChatStore = defineStore('chat', () => {
         abortOllama()
       }
       clearChat()
-      window.api.storeSet('chat.lastConversationId', null)
+      window.api.storeSet('chat.lastConversationId', null).catch(() => {})
     }
     // Tear down persistent stream session if alive
     if (persistentStreamConvIds.has(conversationId)) {
@@ -836,7 +836,7 @@ export const useChatStore = defineStore('chat', () => {
 
     currentConversationId.value = conversationId
     notifyScroll()
-    window.api.storeSet('chat.lastConversationId', conversationId)
+    window.api.storeSet('chat.lastConversationId', conversationId).catch(() => {})
   }
 
   function startNewChat(): void {
@@ -845,7 +845,7 @@ export const useChatStore = defineStore('chat', () => {
       backgroundCurrentConversation(currentConvId)
     }
     clearChat()
-    window.api.storeSet('chat.lastConversationId', null)
+    window.api.storeSet('chat.lastConversationId', null).catch(() => {})
   }
 
   // ── App-level initialization (called once from App.vue) ────────────────

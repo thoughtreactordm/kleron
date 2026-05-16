@@ -86,8 +86,6 @@ export class ClaudeStreamSessionService {
 
     const existing = this.sessions.get(conversationId)
     if (existing) {
-      // Mark dead immediately so the old process's stdout/stderr handlers
-      // stop feeding data into the (about-to-be-replaced) parser.
       existing.dead = true
       this.stop(conversationId)
     }
@@ -203,9 +201,9 @@ export class ClaudeStreamSessionService {
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
         this.sessions.delete(conversationId)
-      }
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('terminal:exit', { id: terminalId, exitCode })
+        if (this.window && !this.window.isDestroyed()) {
+          this.window.webContents.send('terminal:exit', { id: terminalId, exitCode })
+        }
       }
     })
 
@@ -214,11 +212,11 @@ export class ClaudeStreamSessionService {
     return terminalId
   }
 
-  sendUser(conversationId: string, text: string): void {
+  sendUser(conversationId: string, text: string): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
-      return
+      return false
     }
 
     slog('sendUser', conversationId, { promptLength: text.length })
@@ -230,6 +228,7 @@ export class ClaudeStreamSessionService {
 
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)
+    return true
   }
 
   interrupt(conversationId: string): void {

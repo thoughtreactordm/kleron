@@ -283,7 +283,7 @@ declare global {
         effort?: string
         resumeSessionId?: string
       }) => Promise<string>
-      claudeStreamSendUser: (conversationId: string, text: string) => Promise<void>
+      claudeStreamSendUser: (conversationId: string, text: string) => Promise<boolean>
       claudeStreamInterrupt: (conversationId: string) => Promise<void>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>

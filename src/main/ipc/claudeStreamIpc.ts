@@ -10,7 +10,7 @@ export function registerClaudeStreamHandlers(): void {
   })
 
   ipcMain.handle('claudeStream:sendUser', (_event, conversationId: string, text: string) => {
-    claudeStreamSessionService.sendUser(conversationId, text)
+    return claudeStreamSessionService.sendUser(conversationId, text)
   })
 
   ipcMain.handle('claudeStream:interrupt', (_event, conversationId: string) => {

@@ -483,7 +483,7 @@ const api = {
     resumeSessionId?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
   claudeStreamSendUser: (conversationId: string, text: string) =>
-    ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<void>,
+    ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<boolean>,
   claudeStreamInterrupt: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
   claudeStreamEnd: (conversationId: string) =>

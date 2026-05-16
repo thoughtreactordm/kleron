@@ -1094,15 +1094,9 @@ function waitForParserEvent(
 }
 
 async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
-  const savedSessionId = chatStore.chatSession.claudeSessionId
   const terminalId = `stream:${convId}`
 
   // 1. Kill existing process and drain its terminal events.
-  // StreamParserService.finalize() always emits agent:complete on kill. If that
-  // event arrives after startAgentMessage sets up the new streaming message it
-  // will prematurely complete it, dropping all response content. Subscribing
-  // before the kill and awaiting after ensures the stale event is flushed
-  // through the IPC queue before we touch any session state.
   const isAlive = await window.api.claudeStreamIsAlive(convId)
   if (isAlive) {
     const killDone = waitForParserEvent(terminalId, ['agent:complete', 'agent:error'], 5_000)
@@ -1114,85 +1108,78 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   const { userMsg } = chatStore.removeLastTurn(convId)
   if (!userMsg) return
 
-  // 3. Start new session with resume attempt
+  const retryContent = userMsg.content
+  const retryDisplay = userMsg.displayContent
+
+  function restorePromptToInput(): void {
+    input.value = retryDisplay ?? retryContent
+  }
+
+  // 3. Start a fresh session (never --resume for retry — the backend session
+  //    still holds the turn we just removed, so resuming creates a context
+  //    mismatch; a fresh session + replay gives correct semantics)
   const cwd = appStore.currentProject?.path
-  if (!cwd) return
+  if (!cwd) {
+    restorePromptToInput()
+    return
+  }
 
   const session = chatStore.chatSession
   let streamCwd = cwd
   if (session.worktreePath) streamCwd = session.worktreePath
 
-  const initPromise = waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
-
   await window.api.claudeStreamStart({
     conversationId: convId,
     cwd: streamCwd,
     model: agent.model,
-    effort: chatStore.selectedEffort ?? undefined,
-    resumeSessionId: savedSessionId
+    effort: chatStore.selectedEffort ?? undefined
   })
 
   chatStore.persistentStreamConvIds.add(convId)
   chatStore.clearSessionEndState(convId)
 
-  // 4. Wait for system/init to detect fast path vs fallback
-  let initEvent: import('@shared/streamEvents').StreamEvent
-  try {
-    initEvent = await initPromise
-  } catch {
-    toast.add({
-      title: 'Retry failed',
-      description: 'Session did not initialize — try again.',
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-    return
-  }
+  // 4. Replay all prior user turns so the fresh CLI has context.
+  //    Send immediately — don't wait for system/init. The CLI emits init on
+  //    its own and processes buffered stdin; waiting creates a deadlock when
+  //    the CLI expects input before emitting init (observed in practice).
+  const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
+  if (userMsgs.length > 0) {
+    chatStore.isReplayingHistory = true
+    chatStore.replayTerminalId = terminalId
 
-  const isFastPath = savedSessionId && initEvent.sessionId === savedSessionId
-
-  // 5. Fallback: replay all prior user turns so the fresh CLI has context
-  if (!isFastPath) {
-    const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
-    if (userMsgs.length > 0) {
-      chatStore.isReplayingHistory = true
-      chatStore.replayTerminalId = terminalId
-
-      try {
-        for (const msg of userMsgs) {
-          const turnDone = waitForParserEvent(
-            terminalId,
-            ['turn:end', 'agent:complete', 'agent:error'],
-            120_000
-          )
-          await window.api.claudeStreamSendUser(convId, msg.content)
-          const result = await turnDone
-          if (result.type === 'agent:error' || result.type === 'agent:complete') {
-            throw new Error('Session ended during replay')
-          }
+    try {
+      for (const msg of userMsgs) {
+        const turnDone = waitForParserEvent(
+          terminalId,
+          ['turn:end', 'agent:complete', 'agent:error'],
+          120_000
+        )
+        const sent = await window.api.claudeStreamSendUser(convId, msg.content)
+        if (!sent) throw new Error('Session died before replay message could be sent')
+        const result = await turnDone
+        if (result.type === 'agent:error' || result.type === 'agent:complete') {
+          throw new Error('Session ended during replay')
         }
-      } catch (err) {
-        chatStore.isReplayingHistory = false
-        chatStore.replayTerminalId = null
-        toast.add({
-          title: 'Replay failed',
-          description:
-            err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
-          color: 'error',
-          icon: 'i-lucide-alert-circle'
-        })
-        return
       }
-
+    } catch (err) {
       chatStore.isReplayingHistory = false
       chatStore.replayTerminalId = null
+      restorePromptToInput()
+      toast.add({
+        title: 'Replay failed',
+        description:
+          err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+      return
     }
+
+    chatStore.isReplayingHistory = false
+    chatStore.replayTerminalId = null
   }
 
   // 6. Send the retry prompt
-  const retryContent = userMsg.content
-  const retryDisplay = userMsg.displayContent
-
   const newUserMsg: import('../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
@@ -1206,7 +1193,17 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
-  await window.api.claudeStreamSendUser(convId, retryContent)
+  const sent = await window.api.claudeStreamSendUser(convId, retryContent)
+  if (!sent) {
+    chatStore.completeAgentMessage(terminalId, true, 'error')
+    restorePromptToInput()
+    toast.add({
+      title: 'Retry failed',
+      description: 'Session died before the message could be sent.',
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
 }
 
 function onConversationSelect(conversationId: string): void {

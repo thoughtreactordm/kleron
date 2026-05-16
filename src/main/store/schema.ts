@@ -24,7 +24,8 @@ export interface AppStore {
 export const ALLOWED_STORE_KEYS = new Set([
   'recentProjects',
   'activeProject',
-  'insights.savedViews'
+  'insights.savedViews',
+  'chat.lastConversationId'
 ])
 
 export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
