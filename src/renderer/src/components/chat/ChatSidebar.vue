@@ -119,6 +119,11 @@
                     class="size-3.5 shrink-0 text-red-500"
                   />
                   <UIcon
+                    v-else-if="chatStore.getSessionStatus(conv.id) === 'timed-out'"
+                    name="i-lucide-clock"
+                    class="size-3.5 shrink-0 text-amber-500"
+                  />
+                  <UIcon
                     v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"
                     name="i-lucide-circle-minus"
                     class="size-3.5 shrink-0 text-muted"

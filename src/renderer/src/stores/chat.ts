@@ -90,7 +90,7 @@ export const useChatStore = defineStore('chat', () => {
   type SessionEndReason = 'completed' | 'error' | 'idle-timeout'
   const sessionEndStates = reactive(new Map<string, SessionEndReason>())
 
-  type SessionStatus = 'streaming' | 'idle' | 'error' | 'closed' | null
+  type SessionStatus = 'streaming' | 'idle' | 'error' | 'timed-out' | 'closed' | null
   function getSessionStatus(convId: string): SessionStatus {
     const streamTerminalId = `stream:${convId}`
     if (streamingTurnTerminalId.value === streamTerminalId) return 'streaming'
@@ -99,6 +99,7 @@ export const useChatStore = defineStore('chat', () => {
     if (persistentStreamConvIds.has(convId)) return 'idle'
     const endState = sessionEndStates.get(convId)
     if (endState === 'error') return 'error'
+    if (endState === 'idle-timeout') return 'timed-out'
     if (endState) return 'closed'
     return null
   }

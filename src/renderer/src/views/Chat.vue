@@ -95,6 +95,20 @@
       >
         <ChatUsageHUD />
         <ContextCardStrip />
+        <!-- Session timed-out indicator -->
+        <div
+          v-if="currentSessionStatus === 'timed-out'"
+          class="mb-2 flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400"
+        >
+          <UIcon
+            name="i-lucide-clock"
+            class="size-3.5 shrink-0"
+          />
+          <span
+            >Session timed out — send a message to resume with
+            <code class="font-mono">--resume</code></span
+          >
+        </div>
         <div
           v-if="pendingGagGif"
           class="mb-2 flex items-center gap-3 rounded-xl border border-default bg-elevated/70 p-2"
@@ -477,6 +491,12 @@ const gagGifPickerOpen = ref(false)
 const pendingGagGif = ref<ChatGagGif | null>(null)
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
+
+const currentSessionStatus = computed(() =>
+  chatStore.currentConversationId
+    ? chatStore.getSessionStatus(chatStore.currentConversationId)
+    : null
+)
 
 // Agent switch warning
 const agentSwitchWarningOpen = ref(false)
