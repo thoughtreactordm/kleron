@@ -76,7 +76,11 @@ export class ClaudeStreamSessionService {
   start(opts: StreamSessionStartOpts): string {
     const { conversationId, cwd, model, effort, resumeSessionId } = opts
 
-    if (this.sessions.has(conversationId)) {
+    const existing = this.sessions.get(conversationId)
+    if (existing) {
+      // Mark dead immediately so the old process's stdout/stderr handlers
+      // stop feeding data into the (about-to-be-replaced) parser.
+      existing.dead = true
       this.stop(conversationId)
     }
 
@@ -111,6 +115,7 @@ export class ClaudeStreamSessionService {
     this.sessions.set(conversationId, entry)
 
     proc.stdout?.on('data', (chunk: Buffer) => {
+      if (entry.dead) return
       const data = chunk.toString('utf-8')
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('terminal:data', { id: terminalId, data })
@@ -138,6 +143,7 @@ export class ClaudeStreamSessionService {
     })
 
     proc.stderr?.on('data', (chunk: Buffer) => {
+      if (entry.dead) return
       const data = chunk.toString('utf-8')
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('terminal:data', { id: terminalId, data })
@@ -151,8 +157,11 @@ export class ClaudeStreamSessionService {
       )
       entry.dead = true
       this.clearIdleTimer(entry)
-      streamParserService.detach(terminalId)
-      this.sessions.delete(conversationId)
+      // Only clean up if this entry is still the active session
+      if (this.sessions.get(conversationId) === entry) {
+        streamParserService.detach(terminalId)
+        this.sessions.delete(conversationId)
+      }
     })
 
     // `exit` fires when the process ends but stdout may still have buffered
@@ -168,12 +177,17 @@ export class ClaudeStreamSessionService {
       this.clearIdleTimer(entry)
     })
 
+    // Guard: only clean up parser/sessions if this entry is still the active
+    // session. A retry may have already started a new session for the same
+    // conversationId, in which case our entry was superseded.
     proc.on('close', () => {
-      streamParserService.detach(terminalId)
+      if (this.sessions.get(conversationId) === entry) {
+        streamParserService.detach(terminalId)
+        this.sessions.delete(conversationId)
+      }
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('terminal:exit', { id: terminalId, exitCode })
       }
-      this.sessions.delete(conversationId)
     })
 
     this.resetIdleTimer(conversationId)

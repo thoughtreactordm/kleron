@@ -87,6 +87,12 @@ export const useChatStore = defineStore('chat', () => {
   /** Conversation IDs with active persistent stream-session processes. */
   const persistentStreamConvIds = reactive(new Set<string>())
 
+  // ── Retry-replay state (D2) ──────────────────────────────────────────
+  /** True while replaying prior user turns into a fresh CLI session during retry. */
+  const isReplayingHistory = ref(false)
+  /** Terminal ID of the session being replayed — used by stdoutParser to suppress content events. */
+  const replayTerminalId = ref<string | null>(null)
+
   type SessionEndReason = 'completed' | 'error' | 'idle-timeout'
   const sessionEndStates = reactive(new Map<string, SessionEndReason>())
 
@@ -336,13 +342,20 @@ export const useChatStore = defineStore('chat', () => {
     currentConversationId.value = null
   }
 
+  interface RemovedTurn {
+    userMsg: ChatMessage | null
+    agentMsg: ChatMessage | null
+  }
+
   /**
    * Remove the last agent message and the user message that preceded it.
    * Clears the CLI session ID so the next turn starts fresh rather than
    * resuming the session that included the now-removed response.
-   * Returns the removed user message so the caller can restore the input.
+   *
+   * @param cleanupConversationId — when provided, also deletes the removed
+   *   messages from SQLite (used by stream-session retry to keep DB in sync).
    */
-  function removeLastTurn(): ChatMessage | null {
+  function removeLastTurn(cleanupConversationId?: string): RemovedTurn {
     const msgs = messages.value
 
     let agentIdx = -1
@@ -352,7 +365,7 @@ export const useChatStore = defineStore('chat', () => {
         break
       }
     }
-    if (agentIdx === -1) return null
+    if (agentIdx === -1) return { userMsg: null, agentMsg: null }
 
     let userIdx = -1
     for (let i = agentIdx - 1; i >= 0; i--) {
@@ -362,13 +375,25 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
 
+    const agentMsg = msgs[agentIdx]
     const userMsg = userIdx >= 0 ? msgs[userIdx] : null
     msgs.splice(agentIdx, 1)
     if (userIdx >= 0) msgs.splice(userIdx, 1)
 
+    if (cleanupConversationId) {
+      window.api
+        .chatDeleteMessage(agentMsg.id)
+        .catch((err) => console.error('[chat-persist] retry cleanup agent:', err))
+      if (userMsg) {
+        window.api
+          .chatDeleteMessage(userMsg.id)
+          .catch((err) => console.error('[chat-persist] retry cleanup user:', err))
+      }
+    }
+
     chatSession.value.claudeSessionId = undefined
     notifyScroll()
-    return userMsg
+    return { userMsg, agentMsg }
   }
 
   // ── Ollama state (persists across ChatPanel remounts) ───────────────────
@@ -907,6 +932,8 @@ export const useChatStore = defineStore('chat', () => {
     streamingTurnTerminalId,
     isStreaming,
     persistentStreamConvIds,
+    isReplayingHistory,
+    replayTerminalId,
     lastSubmittedPrompt,
     chatSession,
     ollamaModels,
