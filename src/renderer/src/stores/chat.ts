@@ -1353,12 +1353,6 @@ function injectBinaryChoicePart(msg: import('../types').ChatMessage): void {
   // Skip if MCQ already detected (the text is restructured, buttons are present)
   if (msg.parts.some((p) => p.type === 'multiple-choice')) return
 
-  // Same thinking guard as MCQ — substantial thinking means reasoning artifacts
-  const thinkingLen = msg.parts
-    .filter((p) => p.type === 'thinking')
-    .reduce((sum, p) => sum + ((p as { text?: string }).text?.length ?? 0), 0)
-  if (thinkingLen > 200) return
-
   const textParts = msg.parts.filter((p) => p.type === 'text') as Array<{
     type: 'text'
     text: string
