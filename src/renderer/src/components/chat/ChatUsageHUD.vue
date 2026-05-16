@@ -3,12 +3,29 @@
     v-if="hasContent"
     class="flex items-center gap-3 px-2 pb-1.5 text-xs text-muted/80 font-mono"
   >
+    <!-- Session lifetime & turn count -->
+    <div
+      v-if="sessionLifetime || turnCount"
+      class="flex items-center gap-1.5"
+    >
+      <UIcon
+        name="i-lucide-timer"
+        class="size-3 text-muted/60"
+      />
+      <span v-if="sessionLifetime">{{ sessionLifetime }}</span>
+      <span
+        v-if="turnCount"
+        class="text-muted/60"
+        >{{ turnCount }} {{ turnCount === 1 ? 'turn' : 'turns' }}</span
+      >
+    </div>
+
     <!-- Context window bar -->
     <div
       v-if="contextPct !== null"
       class="flex items-center gap-1.5"
     >
-      <span class="text-muted/60">session</span>
+      <span class="text-muted/60">ctx</span>
       <div class="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
         <div
           class="h-full transition-[width] duration-300 ease-out"
@@ -31,6 +48,30 @@
         class="text-warning"
         >overage</span
       >
+    </div>
+
+    <!-- Rate-limit status pill -->
+    <div
+      v-if="rateLimitPill"
+      class="flex items-center gap-1"
+    >
+      <span
+        class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none"
+        :class="rateLimitPill.class"
+        >{{ rateLimitPill.label }}</span
+      >
+    </div>
+
+    <!-- Cache miss warning -->
+    <div
+      v-if="snapshot?.cacheMissReason === 'tools_changed'"
+      class="flex items-center gap-1 text-warning"
+    >
+      <UIcon
+        name="i-lucide-triangle-alert"
+        class="size-3"
+      />
+      <span>cache miss: tools changed</span>
     </div>
 
     <!-- Replay cost summary (E2) — shown during and after history replay -->
@@ -92,7 +133,31 @@ const contextTextColor = computed(() => {
   return 'text-error'
 })
 
+const turnCount = computed(() => snapshot.value?.turnCount ?? null)
+
+const sessionLifetime = computed<string | null>(() => {
+  const s = snapshot.value
+  if (!s?.sessionStartedAt) return null
+  const elapsedMs = now.value - s.sessionStartedAt
+  if (elapsedMs < 0) return null
+  const totalSec = Math.floor(elapsedMs / 1000)
+  const h = Math.floor(totalSec / 3600)
+  const m = Math.floor((totalSec % 3600) / 60)
+  const sec = totalSec % 60
+  if (h > 0) return `${h}h${String(m).padStart(2, '0')}m`
+  if (m > 0) return `${m}m${String(sec).padStart(2, '0')}s`
+  return `${sec}s`
+})
+
 const overageColor = computed(() => (snapshot.value?.isUsingOverage ? 'text-warning' : ''))
+
+const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
+  const status = snapshot.value?.rateLimitStatus
+  if (!status) return null
+  if (status === 'rate_limited') return { label: 'RATE LIMITED', class: 'bg-error/20 text-error' }
+  if (status === 'throttled') return { label: 'THROTTLED', class: 'bg-warning/20 text-warning' }
+  return null
+})
 
 const resetCountdown = computed<string | null>(() => {
   const s = snapshot.value
@@ -110,6 +175,11 @@ const resetCountdown = computed<string | null>(() => {
 const hasContent = computed(
   () =>
     !!replayCost.value ||
-    (!!snapshot.value && (contextPct.value !== null || !!resetCountdown.value))
+    (!!snapshot.value &&
+      (contextPct.value !== null ||
+        !!resetCountdown.value ||
+        !!sessionLifetime.value ||
+        !!rateLimitPill.value ||
+        snapshot.value.cacheMissReason === 'tools_changed'))
 )
 </script>

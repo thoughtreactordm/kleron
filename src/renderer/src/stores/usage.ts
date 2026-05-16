@@ -9,6 +9,10 @@ export interface AgentUsageSnapshot {
   fiveHourResetsAt?: number
   isUsingOverage?: boolean
   model?: string
+  turnCount?: number
+  sessionStartedAt?: number
+  rateLimitStatus?: string
+  cacheMissReason?: string
   updatedAt: number
 }
 
@@ -44,6 +48,10 @@ export const useUsageStore = defineStore('usage', () => {
       fiveHourResetsAt: event.fiveHourResetsAt ?? prev.fiveHourResetsAt,
       isUsingOverage: event.isUsingOverage ?? prev.isUsingOverage,
       model: event.model ?? prev.model,
+      turnCount: event.turnCount ?? prev.turnCount,
+      sessionStartedAt: event.sessionStartedAt ?? prev.sessionStartedAt,
+      rateLimitStatus: event.rateLimitStatus ?? prev.rateLimitStatus,
+      cacheMissReason: event.cacheMissReason ?? prev.cacheMissReason,
       updatedAt: event.timestamp
     }
   }

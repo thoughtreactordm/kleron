@@ -65,6 +65,12 @@ class AgentParser {
   private initCount = 0
   /** Ring buffer index marking the start of the current turn (stream-session only). */
   private turnStartIndex = 0
+  /** Timestamp (ms) of the first system/init event — session start time. */
+  private sessionStartedAt: number | undefined
+  /** Most recent rate-limit status string from rate_limit_event. */
+  private rateLimitStatus: string | undefined
+  /** Most recent cache miss reason (e.g. "tools_changed"). */
+  private cacheMissReason: string | undefined
 
   constructor(
     private tabId: string,
@@ -255,6 +261,7 @@ class AgentParser {
           this.turn = emptyTurn()
           if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(model)
           this.initCount++
+          if (this.initCount === 1) this.sessionStartedAt = Date.now()
 
           if (this.transportMode === 'stream-session') {
             this.turnStartIndex = this.ringBuffer.length
@@ -296,6 +303,7 @@ class AgentParser {
                 output_tokens?: number
                 cache_creation_input_tokens?: number
                 cache_read_input_tokens?: number
+                cache_miss_reason?: string
               }
             }
           | undefined
@@ -324,6 +332,10 @@ class AgentParser {
           this.cost.cacheCreateTokens += cacheCreate
           this.cost.cacheReadTokens += cacheRead
           this.emitCostFn(this.buildCostData())
+
+          if (msg.usage.cache_miss_reason) {
+            this.cacheMissReason = msg.usage.cache_miss_reason
+          }
 
           const used = inTok + cacheCreate + cacheRead
           if (used > 0) {
@@ -530,6 +542,9 @@ class AgentParser {
         if (typeof info.isUsingOverage === 'boolean') {
           this.isUsingOverage = info.isUsingOverage
         }
+        if (info.status) {
+          this.rateLimitStatus = info.status
+        }
         return [this.makeUsageEvent()]
       }
 
@@ -596,7 +611,11 @@ class AgentParser {
       ...(this.contextLimit != null && { contextLimit: this.contextLimit }),
       ...(this.fiveHourResetsAt != null && { fiveHourResetsAt: this.fiveHourResetsAt }),
       isUsingOverage: this.isUsingOverage,
-      ...(this.model && { model: this.model })
+      ...(this.model && { model: this.model }),
+      turnCount: this.initCount,
+      ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt }),
+      ...(this.rateLimitStatus && { rateLimitStatus: this.rateLimitStatus }),
+      ...(this.cacheMissReason && { cacheMissReason: this.cacheMissReason })
     })
   }
 

@@ -27,6 +27,14 @@ interface SessionEntry {
   sessionId: string | undefined
   idleTimer: ReturnType<typeof setTimeout> | null
   dead: boolean
+  resumeSessionId: string | undefined
+  startedAt: number
+}
+
+function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
+  console.log(
+    `[ClaudeStreamSession] ${JSON.stringify({ event, conversationId, ts: Date.now(), ...meta })}`
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -91,9 +99,10 @@ export class ClaudeStreamSessionService {
     if (effort) args.push('--effort', effort)
     if (resumeSessionId) args.push('--resume', resumeSessionId)
 
-    console.log(
-      `[ClaudeStreamSession] Starting session for conversation="${conversationId}" terminalId="${terminalId}" args=${JSON.stringify(args)}`
-    )
+    if (resumeSessionId) {
+      slog('replay-attempted', conversationId, { resumeSessionId, model })
+    }
+    slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
     streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session')
 
@@ -109,7 +118,9 @@ export class ClaudeStreamSessionService {
       proc,
       sessionId: undefined,
       idleTimer: null,
-      dead: false
+      dead: false,
+      resumeSessionId,
+      startedAt: Date.now()
     }
 
     this.sessions.set(conversationId, entry)
@@ -151,10 +162,13 @@ export class ClaudeStreamSessionService {
     })
 
     proc.on('error', (err) => {
-      console.error(
-        `[ClaudeStreamSession] Spawn error for conversation="${conversationId}":`,
-        err.message
-      )
+      slog('spawn-error', conversationId, { error: err.message })
+      if (entry.resumeSessionId) {
+        slog('replay-failed', conversationId, {
+          resumeSessionId: entry.resumeSessionId,
+          error: err.message
+        })
+      }
       entry.dead = true
       this.clearIdleTimer(entry)
       // Only clean up if this entry is still the active session
@@ -169,9 +183,14 @@ export class ClaudeStreamSessionService {
     // here, but defer detach/finalize to `close` so the parser sees all output.
     let exitCode = 0
     proc.on('exit', (code) => {
-      console.log(
-        `[ClaudeStreamSession] Process exited for conversation="${conversationId}" code=${code}`
-      )
+      const lifetimeMs = Date.now() - entry.startedAt
+      slog('exit', conversationId, { code: code ?? 0, lifetimeMs })
+      if (entry.resumeSessionId && (code ?? 0) !== 0) {
+        slog('replay-failed', conversationId, {
+          resumeSessionId: entry.resumeSessionId,
+          code: code ?? 0
+        })
+      }
       exitCode = code ?? 0
       entry.dead = true
       this.clearIdleTimer(entry)
@@ -198,11 +217,11 @@ export class ClaudeStreamSessionService {
   sendUser(conversationId: string, text: string): void {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
-      console.warn(
-        `[ClaudeStreamSession] sendUser called for dead/missing session: ${conversationId}`
-      )
+      slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
       return
     }
+
+    slog('sendUser', conversationId, { promptLength: text.length })
 
     const ndjson = JSON.stringify({
       type: 'user',
@@ -217,7 +236,7 @@ export class ClaudeStreamSessionService {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
 
-    console.log(`[ClaudeStreamSession] Sending SIGINT to conversation="${conversationId}"`)
+    slog('interrupt', conversationId)
     entry.proc.kill('SIGINT')
   }
 
@@ -225,7 +244,7 @@ export class ClaudeStreamSessionService {
     const entry = this.sessions.get(conversationId)
     if (!entry) return
 
-    console.log(`[ClaudeStreamSession] Stopping session for conversation="${conversationId}"`)
+    slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     this.clearIdleTimer(entry)
 
     if (!entry.dead) {
@@ -273,9 +292,10 @@ export class ClaudeStreamSessionService {
     const timeoutMs = timeoutMinutes * 60 * 1000
 
     entry.idleTimer = setTimeout(() => {
-      console.log(
-        `[ClaudeStreamSession] Idle timeout (${timeoutMinutes}min) for conversation="${conversationId}"`
-      )
+      slog('idle-timeout', conversationId, {
+        timeoutMinutes,
+        lifetimeMs: Date.now() - entry.startedAt
+      })
 
       if (this.window && !this.window.isDestroyed()) {
         this.window.webContents.send('stream:idle-end', {

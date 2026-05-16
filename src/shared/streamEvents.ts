@@ -74,6 +74,14 @@ export interface StreamEvent {
   fiveHourResetsAt?: number
   /** True when the account is currently consuming overage capacity. */
   isUsingOverage?: boolean
+  /** Number of turns completed in this stream session. */
+  turnCount?: number
+  /** Unix epoch (ms) when the stream session started (first system/init). */
+  sessionStartedAt?: number
+  /** Rate-limit status string from rate_limit_event (e.g. "rate_limited"). */
+  rateLimitStatus?: string
+  /** Reason the prompt cache was missed (e.g. "tools_changed"). */
+  cacheMissReason?: string
 }
 
 export interface AgentCostData {
