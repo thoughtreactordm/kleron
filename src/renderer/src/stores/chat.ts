@@ -1349,8 +1349,6 @@ function injectMCQPart(msg: import('../types').ChatMessage): void {
  */
 function injectBinaryChoicePart(msg: import('../types').ChatMessage): void {
   if (!msg.parts) return
-
-  // Skip if MCQ already detected (the text is restructured, buttons are present)
   if (msg.parts.some((p) => p.type === 'multiple-choice')) return
 
   const textParts = msg.parts.filter((p) => p.type === 'text') as Array<{
@@ -1361,12 +1359,6 @@ function injectBinaryChoicePart(msg: import('../types').ChatMessage): void {
 
   const joined = textParts.map((p) => p.text).join('\n')
   const result = extractBinaryChoice(joined)
-
-  console.debug('[BinaryChoice] check', {
-    joinedLength: joined.length,
-    matched: !!result,
-    preview: joined.slice(-200)
-  })
   if (!result) return
 
   msg.parts.push({ type: 'binary-choice' })

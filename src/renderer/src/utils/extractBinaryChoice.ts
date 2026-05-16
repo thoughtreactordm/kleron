@@ -4,20 +4,20 @@ export interface BinaryChoiceResult {
 }
 
 /**
- * Detects binary yes/no prompts in agent text using conservative patterns.
+ * Detects binary yes/no questions in agent text.
  * Completely separate from extractMCQ — no shared code paths.
  *
- * Patterns matched:
- *  - Explicit "(yes/no)" or "(y/n)" marker
- *  - "Should I ...?"
- *  - "Shall I ...?"
- *  - "Do you want me to ...?"
- *  - "Would you like me to ...?"
+ * Detection strategy: any "closed question" (starts with an auxiliary verb
+ * and ends with `?`) is a yes/no question. Open questions (What/How/Why/
+ * Where/When/Which/Who) are excluded.
+ *
+ * Also matches explicit "(yes/no)" or "(y/n)" markers regardless of form.
  *
  * Guards:
  *  - Ignores patterns inside fenced code blocks
  *  - Scans the last 5 non-blank lines (question may not be the very last line)
  *  - Rejects if the candidate line is deeply indented (likely a code example)
+ *  - Rejects very long lines (>200 chars) — likely prose, not a prompt
  */
 export function extractBinaryChoice(text: string): BinaryChoiceResult | null {
   const lines = text.trimEnd().split('\n')
@@ -39,6 +39,13 @@ export function extractBinaryChoice(text: string): BinaryChoiceResult | null {
   return null
 }
 
+// Auxiliary verbs that start yes/no (closed) questions
+const YES_NO_STARTERS =
+  /^(do|does|did|is|are|was|were|can|could|will|would|should|shall|has|have|had|may|might)\s+/i
+
+// Wh-words that start open-ended questions — reject these
+const OPEN_QUESTION = /^(what|how|why|where|when|which|who|whom|whose)\s+/i
+
 function matchLine(raw: string): BinaryChoiceResult | null {
   // Reject deeply indented lines (4+ spaces or tab) — likely code examples
   if (/^(\s{4,}|\t)/.test(raw)) return null
@@ -49,26 +56,29 @@ function matchLine(raw: string): BinaryChoiceResult | null {
     .replace(/^[*_]{1,3}/, '')
     .replace(/[*_]{1,3}$/, '')
 
+  // Reject very long lines — real prompts are concise
+  if (trimmed.length > 200) return null
+
   // Pattern 1: Explicit (yes/no) or (y/n) marker anywhere in the line
   if (/\(yes\s*\/\s*no\)/i.test(trimmed) || /\(y\s*\/\s*n\)/i.test(trimmed)) {
     return { question: trimmed }
   }
 
-  // Patterns 2+: Question forms — must end with `?`
+  // Must end with `?` to be a question
   if (!trimmed.endsWith('?')) return null
 
-  // "Should I ...?" / "Shall I ...?"
-  if (/^(should|shall)\s+I\s+/i.test(trimmed)) {
-    return { question: trimmed }
+  // Reject open-ended questions
+  if (OPEN_QUESTION.test(trimmed)) return null
+
+  // Reject "or" questions that present simple alternatives (e.g. "Do you like X or Y?")
+  // Allow: "...or not?" (genuinely binary)
+  // Allow: ", or ..." (compound clause — still binary, just elaborating the "no" option)
+  if (/\bor\b/i.test(trimmed) && !/\bor not\b/i.test(trimmed) && !/,\s*or\b/i.test(trimmed)) {
+    return null
   }
 
-  // "Do you want me to ...?"
-  if (/^do\s+you\s+want\s+me\s+to\s+/i.test(trimmed)) {
-    return { question: trimmed }
-  }
-
-  // "Would you like me to ...?"
-  if (/^would\s+you\s+like\s+(me\s+to|to)\s+/i.test(trimmed)) {
+  // Match any closed question starting with an auxiliary verb
+  if (YES_NO_STARTERS.test(trimmed)) {
     return { question: trimmed }
   }
 
