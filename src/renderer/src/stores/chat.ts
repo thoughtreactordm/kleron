@@ -327,8 +327,11 @@ export const useChatStore = defineStore('chat', () => {
     chatSession.value.claudeSessionId = sessionId
     const convId = currentConversationId.value
     if (convId) {
+      const agentId = chatSession.value.agentId
+      const ids: Record<string, string> = { claude: sessionId }
+      if (agentId) ids.claudeAgentId = agentId
       window.api
-        .chatUpdateConversation(convId, { sessionIds: { claude: sessionId } })
+        .chatUpdateConversation(convId, { sessionIds: ids })
         .catch((err) => console.error('[chat-persist] sessionIds:', err))
     }
   }
@@ -818,11 +821,14 @@ export const useChatStore = defineStore('chat', () => {
         // Stream process is still running — preserve chatSession for reattach.
         // worktreeId/worktreePath aren't in SQLite, but the session can still
         // accept new turns via claudeStreamSendUser without them.
-        chatSession.value = { claudeSessionId: conv.sessionIds.claude }
+        chatSession.value = {
+          claudeSessionId: conv.sessionIds.claude,
+          agentId: conv.sessionIds.claudeAgentId
+        }
         persistentStreamConvIds.add(conversationId)
       } else {
         chatSession.value = conv?.sessionIds?.claude
-          ? { claudeSessionId: conv.sessionIds.claude }
+          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
           : {}
       }
       ollamaSessionId.value = null
