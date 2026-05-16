@@ -83,6 +83,7 @@
               :key="msg.id"
               :msg="msg"
               @select-choice="submitChoice"
+              @select-binary-choice="submitBinaryChoice"
               @retry="retryLastMessage"
             />
           </template>
@@ -1100,6 +1101,16 @@ function cancelAgentSwitch(): void {
 async function submitChoice(
   part: Extract<ChatMessagePart, { type: 'multiple-choice' }>,
   key: string
+): Promise<void> {
+  if (chatStore.isStreaming) return
+  part.selectedKey = key
+  input.value = key
+  await onSubmit()
+}
+
+async function submitBinaryChoice(
+  part: Extract<ChatMessagePart, { type: 'binary-choice' }>,
+  key: 'yes' | 'no'
 ): Promise<void> {
   if (chatStore.isStreaming) return
   part.selectedKey = key

@@ -25,6 +25,11 @@ export type ChatMessagePart =
       selectedKey?: string
     }
   | {
+      type: 'binary-choice'
+      /** Set after the user picks — locks the buttons. */
+      selectedKey?: 'yes' | 'no'
+    }
+  | {
       type: 'diff-card'
       baselineSha: string
       /** Absolute path where the diff was captured (worktree or project root). */

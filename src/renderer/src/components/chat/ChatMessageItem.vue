@@ -107,6 +107,41 @@
               </button>
             </div>
 
+            <!-- Binary choice (Yes / No) -->
+            <div
+              v-else-if="seg.kind === 'binary-choice'"
+              class="flex gap-2 pt-1"
+            >
+              <button
+                class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+                :class="[
+                  seg.part.selectedKey === 'yes'
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : seg.part.selectedKey
+                      ? 'border-default bg-default text-muted opacity-40'
+                      : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
+                ]"
+                :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+                @click="onBinaryChoice(seg.part, 'yes')"
+              >
+                Yes
+              </button>
+              <button
+                class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+                :class="[
+                  seg.part.selectedKey === 'no'
+                    ? 'border-primary bg-primary/10 text-primary'
+                    : seg.part.selectedKey
+                      ? 'border-default bg-default text-muted opacity-40'
+                      : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
+                ]"
+                :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+                @click="onBinaryChoice(seg.part, 'no')"
+              >
+                No
+              </button>
+            </div>
+
             <!-- Diff card -->
             <ChatDiffCard
               v-else-if="seg.kind === 'diff'"
@@ -237,6 +272,7 @@ import ChatDiffCard from './ChatDiffCard.vue'
 
 type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
+type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' }>
 type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -246,12 +282,14 @@ type RoundInnerPart = Extract<
 type Segment =
   | { kind: 'text'; part: TextPart }
   | { kind: 'choice'; part: ChoicePart }
+  | { kind: 'binary-choice'; part: BinaryChoicePart }
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'round'; parts: RoundInnerPart[] }
 
 const props = defineProps<{ msg: ChatMessage }>()
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
+  (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
   (e: 'retry'): void
 }>()
 
@@ -313,6 +351,11 @@ const segments = computed<Segment[]>(() => {
     if (part.type === 'multiple-choice') {
       flushRound()
       out.push({ kind: 'choice', part })
+      continue
+    }
+    if (part.type === 'binary-choice') {
+      flushRound()
+      out.push({ kind: 'binary-choice', part })
       continue
     }
     if (part.type === 'diff-card') {
@@ -467,6 +510,10 @@ function roundSummary(parts: RoundInnerPart[]): string {
 
 function onChoice(part: ChoicePart, key: string): void {
   emit('selectChoice', part, key)
+}
+
+function onBinaryChoice(part: BinaryChoicePart, key: 'yes' | 'no'): void {
+  emit('selectBinaryChoice', part, key)
 }
 
 // ── Message copy ──────────────────────────────────────────────────────────────

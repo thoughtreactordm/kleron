@@ -7,6 +7,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 
@@ -243,6 +244,7 @@ export const useChatStore = defineStore('chat', () => {
         msg.content = 'Agent completed with no text output.'
       } else {
         injectMCQPart(msg)
+        injectBinaryChoicePart(msg)
       }
       if (!background) updateSkillSuggestions(msg)
 
@@ -1039,6 +1041,8 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           return p.text
         case 'multiple-choice':
           return p.choices.map((c) => `${c.key}) ${c.text}`).join(' / ')
+        case 'binary-choice':
+          return ''
         case 'diff-card': {
           const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
           return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
@@ -1333,5 +1337,30 @@ function injectMCQPart(msg: import('../types').ChatMessage): void {
   newParts.push({ type: 'multiple-choice', choices: mcq.choices })
   if (mcq.trailing) newParts.push({ type: 'text', text: mcq.trailing })
   msg.parts = newParts
+  msg.content = buildFlatContent(msg.parts)
+}
+
+/**
+ * If a completed message ends with a binary yes/no question, appends a
+ * binary-choice part. Does NOT replace any existing text — the question
+ * stays visible, buttons appear below it.
+ *
+ * Runs independently of injectMCQPart — no cross-contamination.
+ */
+function injectBinaryChoicePart(msg: import('../types').ChatMessage): void {
+  if (!msg.parts) return
+  if (msg.parts.some((p) => p.type === 'multiple-choice')) return
+
+  const textParts = msg.parts.filter((p) => p.type === 'text') as Array<{
+    type: 'text'
+    text: string
+  }>
+  if (textParts.length === 0) return
+
+  const joined = textParts.map((p) => p.text).join('\n')
+  const result = extractBinaryChoice(joined)
+  if (!result) return
+
+  msg.parts.push({ type: 'binary-choice' })
   msg.content = buildFlatContent(msg.parts)
 }
