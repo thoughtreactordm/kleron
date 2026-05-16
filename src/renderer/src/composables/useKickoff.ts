@@ -1,5 +1,6 @@
 import { useAppStore } from '../stores/app'
 import { useChatStore } from '../stores/chat'
+import { useSettingsStore } from '../stores/settings'
 import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
@@ -222,6 +223,7 @@ function buildCommandParts(
 export function useKickoff() {
   const appStore = useAppStore()
   const chatStore = useChatStore()
+  const settingsStore = useSettingsStore()
   const terminalStore = useTerminalStore()
   const worktreesStore = useWorktreesStore()
   const { saveDoc } = useMarkdownFiles()
@@ -304,6 +306,48 @@ export function useKickoff() {
     }
 
     const cwd = project.path
+
+    // ── Stream-session branch (B6) ─────────────────────────────────
+    // When the agent supports stream-input and the feature flag is on,
+    // route through the persistent stream-json transport instead of a
+    // one-shot terminal process. Not gated on source.
+    if (
+      mode === 'auto' &&
+      agent.supportsStreamInput &&
+      settingsStore.get('chat.claudeStreamInput')
+    ) {
+      const convId = chatStore.currentConversationId
+      if (convId) {
+        const isAlive = await window.api.claudeStreamIsAlive(convId)
+        const terminalId = `stream:${convId}`
+
+        if (!isAlive) {
+          const session = chatStore.chatSession
+          const resumeSessionId =
+            agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+              ? session.claudeSessionId
+              : undefined
+
+          await window.api.claudeStreamStart({
+            conversationId: convId,
+            cwd,
+            model: agent.model,
+            effort: effort ?? undefined,
+            resumeSessionId
+          })
+
+          chatStore.persistentStreamConvIds.add(convId)
+        }
+
+        const text = source === 'spec' && specDoc ? specDoc.content : prompt
+        if (text) {
+          chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+          await window.api.claudeStreamSendUser(convId, text)
+        }
+
+        return terminalId
+      }
+    }
 
     // Capture git baseline BEFORE spawn so the review bridge can correctly
     // attribute agent changes vs pre-existing state.
