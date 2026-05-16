@@ -87,6 +87,17 @@
             />
           </template>
         </UChatMessages>
+        <!-- D2: Replay status indicator -->
+        <div
+          v-if="chatStore.isReplayingHistory"
+          class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-4 animate-spin"
+          />
+          <span>Reconstructing conversation history...</span>
+        </div>
       </div>
 
       <!-- Sticky prompt area -->
@@ -256,13 +267,15 @@
         <UChatPrompt
           v-model="input"
           :placeholder="
-            chatStore.isStreaming
-              ? 'Waiting for agent response...'
-              : 'Type a message, / for commands, @ for files...'
+            chatStore.isReplayingHistory
+              ? 'Reconstructing conversation history...'
+              : chatStore.isStreaming
+                ? 'Waiting for agent response...'
+                : 'Type a message, / for commands, @ for files...'
           "
           variant="subtle"
           class="w-full"
-          :disabled="chatStore.isStreaming"
+          :disabled="chatStore.isStreaming || chatStore.isReplayingHistory"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
@@ -1037,13 +1050,156 @@ async function submitChoice(
 
 async function retryLastMessage(): Promise<void> {
   if (chatStore.isStreaming) return
-  const userMsg = chatStore.removeLastTurn()
+
+  const agent = chatStore.selectedAgent
+  const convId = chatStore.currentConversationId
+  const useStreamSession = agent?.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')
+
+  if (useStreamSession && convId && agent) {
+    await retryStreamSession(agent, convId)
+    return
+  }
+
+  // Non-stream retry path (unchanged)
+  const { userMsg } = chatStore.removeLastTurn()
   if (!userMsg) return
   input.value = userMsg.displayContent ?? userMsg.content
   if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {
     retryPayload.value = { content: userMsg.content, displayContent: userMsg.displayContent }
   }
   await onSubmit()
+}
+
+// ── D2: Stream-session retry with kill → respawn → replay ─────────────
+
+function waitForParserEvent(
+  terminalId: string,
+  types: string[],
+  timeoutMs: number
+): Promise<import('@shared/streamEvents').StreamEvent> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      unsub()
+      reject(new Error(`Timed out waiting for ${types.join('/')} on ${terminalId}`))
+    }, timeoutMs)
+
+    const unsub = window.api.onParserEvent((event) => {
+      if (event.agentId === terminalId && types.includes(event.type)) {
+        clearTimeout(timer)
+        unsub()
+        resolve(event)
+      }
+    })
+  })
+}
+
+async function retryStreamSession(agent: AgentConfig, convId: string): Promise<void> {
+  const savedSessionId = chatStore.chatSession.claudeSessionId
+  const terminalId = `stream:${convId}`
+
+  // 1. Kill existing process
+  const isAlive = await window.api.claudeStreamIsAlive(convId)
+  if (isAlive) {
+    await window.api.claudeStreamEnd(convId)
+  }
+
+  // 2. Remove last turn from in-memory + SQLite
+  const { userMsg } = chatStore.removeLastTurn(convId)
+  if (!userMsg) return
+
+  // 3. Start new session with resume attempt
+  const cwd = appStore.currentProject?.path
+  if (!cwd) return
+
+  const session = chatStore.chatSession
+  let streamCwd = cwd
+  if (session.worktreePath) streamCwd = session.worktreePath
+
+  const initPromise = waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
+
+  await window.api.claudeStreamStart({
+    conversationId: convId,
+    cwd: streamCwd,
+    model: agent.model,
+    effort: chatStore.selectedEffort ?? undefined,
+    resumeSessionId: savedSessionId
+  })
+
+  chatStore.persistentStreamConvIds.add(convId)
+  chatStore.clearSessionEndState(convId)
+
+  // 4. Wait for system/init to detect fast path vs fallback
+  let initEvent: import('@shared/streamEvents').StreamEvent
+  try {
+    initEvent = await initPromise
+  } catch {
+    toast.add({
+      title: 'Retry failed',
+      description: 'Session did not initialize — try again.',
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+    return
+  }
+
+  const isFastPath = savedSessionId && initEvent.sessionId === savedSessionId
+
+  // 5. Fallback: replay all prior user turns so the fresh CLI has context
+  if (!isFastPath) {
+    const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
+    if (userMsgs.length > 0) {
+      chatStore.isReplayingHistory = true
+      chatStore.replayTerminalId = terminalId
+
+      try {
+        for (const msg of userMsgs) {
+          const turnDone = waitForParserEvent(
+            terminalId,
+            ['turn:end', 'agent:complete', 'agent:error'],
+            120_000
+          )
+          await window.api.claudeStreamSendUser(convId, msg.content)
+          const result = await turnDone
+          if (result.type === 'agent:error' || result.type === 'agent:complete') {
+            throw new Error('Session ended during replay')
+          }
+        }
+      } catch (err) {
+        chatStore.isReplayingHistory = false
+        chatStore.replayTerminalId = null
+        toast.add({
+          title: 'Replay failed',
+          description:
+            err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+        return
+      }
+
+      chatStore.isReplayingHistory = false
+      chatStore.replayTerminalId = null
+    }
+  }
+
+  // 6. Send the retry prompt
+  const retryContent = userMsg.content
+  const retryDisplay = userMsg.displayContent
+
+  const newUserMsg: import('../types').ChatMessage = {
+    id: crypto.randomUUID(),
+    role: 'user',
+    content: retryContent,
+    displayContent: retryDisplay,
+    timestamp: new Date().toISOString()
+  }
+  chatStore.addMessage(newUserMsg)
+  chatStore
+    .persistMessage(convId, newUserMsg)
+    .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
+
+  chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+  await window.api.claudeStreamSendUser(convId, retryContent)
 }
 
 function onConversationSelect(conversationId: string): void {

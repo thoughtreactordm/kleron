@@ -47,6 +47,16 @@ const TIMELINE_SUPPRESSED = new Set(['agent:raw', 'agent:usage'])
 function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: StreamEvent): void {
   const terminalId = event.agentId
 
+  // During history replay (D2 retry), suppress content events so replayed
+  // turns don't appear in the chat UI. Lifecycle events still flow through
+  // for session-ID capture and turn-completion detection.
+  if (chatStore.isReplayingHistory && terminalId === chatStore.replayTerminalId) {
+    if (event.type === 'agent:started' || event.type === 'turn:start') {
+      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId)
+    }
+    return
+  }
+
   switch (event.type) {
     case 'agent:started':
     case 'turn:start':
