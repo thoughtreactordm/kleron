@@ -72,7 +72,6 @@
         class="flex items-center gap-2 justify-end w-full"
         :class="{ 'pr-[138px]': !isMac }"
       >
-        <UColorModeSwitch />
         <UButton
           icon="i-lucide-settings"
           :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
@@ -264,13 +263,18 @@ const openSourcePackages = [
     license: 'MIT'
   },
   {
+    name: 'Vite / electron-vite',
+    description: 'Next-generation frontend tooling and Electron build integration',
+    license: 'MIT'
+  },
+  {
     name: 'Vue 3',
     description: 'Progressive JavaScript framework for building user interfaces',
     license: 'MIT'
   },
   {
     name: '@nuxt/ui',
-    description: 'Headless UI component library powered by Tailwind CSS',
+    description: 'UI component library powered by Tailwind CSS',
     license: 'MIT'
   },
   {
@@ -279,27 +283,11 @@ const openSourcePackages = [
     license: 'MIT'
   },
   {
-    name: 'Vite / electron-vite',
-    description: 'Next-generation frontend tooling and Electron build integration',
-    license: 'MIT'
-  },
-  {
     name: 'Monaco Editor',
     description: 'The code editor that powers VS Code, embedded in the browser',
     license: 'MIT'
   },
-  { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' },
-  { name: 'Pinia', description: 'Type-safe, extensible state management for Vue', license: 'MIT' },
-  {
-    name: 'Vue Router',
-    description: 'Official client-side router for Vue.js single-page applications',
-    license: 'MIT'
-  },
-  {
-    name: 'TypeScript',
-    description: 'Typed superset of JavaScript that compiles to plain JavaScript',
-    license: 'Apache-2.0'
-  }
+  { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
 ]
 
 async function refreshRecentProjects(): Promise<void> {
