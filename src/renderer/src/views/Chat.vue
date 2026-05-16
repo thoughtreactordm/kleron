@@ -264,6 +264,11 @@
           </div>
         </Transition>
 
+        <SkillSuggestionBar
+          :suggestions="chatStore.activeSkillSuggestions"
+          @run="onSkillSuggestionRun"
+        />
+
         <UChatPrompt
           v-model="input"
           :placeholder="
@@ -479,6 +484,7 @@ import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
+import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessagePart, EffortLevel } from '../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -1250,6 +1256,11 @@ function buildGifContextBlock(gif: ChatGagGif): string {
   if (gif.width && gif.height) lines.push(`dimensions: ${gif.width}x${gif.height}`)
   lines.push('</gag_gif>')
   return lines.join('\n')
+}
+
+function onSkillSuggestionRun(command: string): void {
+  input.value = command
+  onSubmit()
 }
 
 async function onSubmit(): Promise<void> {

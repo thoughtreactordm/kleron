@@ -7,6 +7,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 
 export interface SlashCommand {
@@ -153,6 +154,7 @@ export const useChatStore = defineStore('chat', () => {
   const lastSubmittedPrompt = ref('')
 
   function addMessage(message: ChatMessage): void {
+    if (message.role === 'user') clearSkillSuggestions()
     messages.value.push(message)
     notifyScroll()
   }
@@ -241,6 +243,7 @@ export const useChatStore = defineStore('chat', () => {
       } else {
         injectMCQPart(msg)
       }
+      if (!background) updateSkillSuggestions(msg)
 
       const convId = background ?? currentConversationId.value
       if (convId) {
@@ -509,7 +512,24 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  // ── Conversation persistence ───────────────────────────────────────────
+  // ── Skill suggestions (persists until next user message) ────────────────
+  const activeSkillSuggestions = ref<SkillSuggestion[]>([])
+
+  function updateSkillSuggestions(msg: ChatMessage): void {
+    const text =
+      msg.parts
+        ?.filter((p) => p.type === 'text')
+        .map((p) => (p as { text: string }).text)
+        .join('\n') ?? msg.content
+    const skills = slashCommands.value.map((c) => c.name)
+    activeSkillSuggestions.value = extractSkillSuggestions(text, skills)
+  }
+
+  function clearSkillSuggestions(): void {
+    activeSkillSuggestions.value = []
+  }
+
+  // ── Conversation persistence ────────────────────────���──────────────────
   const currentConversationId = ref<string | null>(null)
 
   async function ensureConversation(firstMessageText: string): Promise<string> {
@@ -947,6 +967,8 @@ export const useChatStore = defineStore('chat', () => {
     selectedOllamaId,
     ollamaContextSize,
     slashCommands,
+    activeSkillSuggestions,
+    clearSkillSuggestions,
     addMessage,
     startAgentMessage,
     appendPart,
