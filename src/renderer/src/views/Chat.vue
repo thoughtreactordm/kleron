@@ -1343,6 +1343,12 @@ async function onSubmit(): Promise<void> {
 /**
  * Start or continue a persistent stream-session for a Claude agent.
  * First turn spawns the process; subsequent turns write NDJSON to stdin.
+ *
+ * E1: When reattaching to a dead session (app restart, idle timeout, switch to
+ * a conversation whose process died), attempts --resume first. If the CLI
+ * returns a different session ID (resume failed / aged out), replays all prior
+ * user turns from history so the fresh CLI has full context before the new prompt.
+ * This replay is lazy — it only runs on the first new user turn, never eagerly on switch.
  */
 async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise<void> {
   const convId = chatStore.currentConversationId
@@ -1357,14 +1363,24 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
     const effort = chatStore.selectedEffort
     const session = chatStore.chatSession
+    let streamCwd = cwd
+    if (session.worktreePath) streamCwd = session.worktreePath
+
     const resumeSessionId =
       agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
         ? session.claudeSessionId
         : undefined
 
+    const hasHistory = chatStore.messages.some((m) => m.role === 'user')
+    const needsReattach = !!resumeSessionId && hasHistory
+
+    const initPromise = needsReattach
+      ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
+      : null
+
     await window.api.claudeStreamStart({
       conversationId: convId,
-      cwd,
+      cwd: streamCwd,
       model: agent.model,
       effort: effort ?? undefined,
       resumeSessionId
@@ -1372,6 +1388,61 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
     chatStore.persistentStreamConvIds.add(convId)
     chatStore.clearSessionEndState(convId)
+
+    if (initPromise) {
+      let initEvent: import('@shared/streamEvents').StreamEvent
+      try {
+        initEvent = await initPromise
+      } catch {
+        toast.add({
+          title: 'Session reattach failed',
+          description: 'Could not initialize session — sending prompt without history.',
+          color: 'warning',
+          icon: 'i-lucide-alert-triangle'
+        })
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+        await window.api.claudeStreamSendUser(convId, prompt)
+        return
+      }
+
+      const isFastPath = initEvent.sessionId === resumeSessionId
+      if (!isFastPath) {
+        const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
+        if (userMsgs.length > 0) {
+          chatStore.isReplayingHistory = true
+          chatStore.replayTerminalId = terminalId
+
+          try {
+            for (const msg of userMsgs) {
+              const turnDone = waitForParserEvent(
+                terminalId,
+                ['turn:end', 'agent:complete', 'agent:error'],
+                120_000
+              )
+              await window.api.claudeStreamSendUser(convId, msg.content)
+              const result = await turnDone
+              if (result.type === 'agent:error' || result.type === 'agent:complete') {
+                throw new Error('Session ended during replay')
+              }
+            }
+          } catch (err) {
+            chatStore.isReplayingHistory = false
+            chatStore.replayTerminalId = null
+            toast.add({
+              title: 'History replay failed',
+              description:
+                err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
+              color: 'error',
+              icon: 'i-lucide-alert-circle'
+            })
+            return
+          }
+
+          chatStore.isReplayingHistory = false
+          chatStore.replayTerminalId = null
+        }
+      }
+    }
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
