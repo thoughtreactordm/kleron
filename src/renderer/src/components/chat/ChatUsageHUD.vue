@@ -10,9 +10,9 @@
   </div>
   <div
     v-if="hasContent"
-    class="flex items-center gap-3 px-2 pb-1.5 text-xs text-muted/80 font-mono"
+    class="flex items-center justify-between px-2 pb-1.5 text-xs text-muted/80 font-mono"
   >
-    <!-- Session lifetime & turn count -->
+    <!-- Left: Session lifetime & turn count -->
     <div
       v-if="sessionLifetime || turnCount"
       class="flex items-center gap-1.5"
@@ -28,74 +28,83 @@
         >{{ turnCount }} {{ turnCount === 1 ? 'turn' : 'turns' }}</span
       >
     </div>
-
-    <!-- Context window bar -->
     <div
-      v-if="contextPct !== null"
-      class="flex items-center gap-1.5"
-    >
-      <span class="text-muted/60">ctx</span>
-      <div class="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
-        <div
-          class="h-full transition-[width] duration-300 ease-out"
-          :class="contextBarColor"
-          :style="{ width: `${Math.min(100, contextPct)}%` }"
-        />
+      v-else
+      class="shrink-0"
+    />
+
+    <!-- Right: everything else -->
+    <div class="flex items-center gap-3">
+      <!-- Context window bar -->
+      <div
+        v-if="contextPct !== null"
+        class="flex items-center gap-1.5"
+      >
+        <span class="text-muted/60">ctx</span>
+        <div class="h-1.5 w-24 overflow-hidden rounded-full bg-elevated">
+          <div
+            class="h-full transition-[width] duration-300 ease-out"
+            :class="contextBarColor"
+            :style="{ width: `${Math.min(100, contextPct)}%` }"
+          />
+        </div>
+        <span :class="contextTextColor">{{ contextPct }}%</span>
       </div>
-      <span :class="contextTextColor">{{ contextPct }}%</span>
-    </div>
 
-    <!-- 5h reset countdown -->
-    <div
-      v-if="resetCountdown"
-      class="flex items-center gap-1.5"
-    >
-      <span class="text-muted/60">5h</span>
-      <span :class="overageColor">{{ resetCountdown }}</span>
-      <span
-        v-if="snapshot?.isUsingOverage"
-        class="text-warning"
-        >overage</span
+      <!-- 5h reset countdown -->
+      <div
+        v-if="resetCountdown"
+        class="flex items-center gap-1.5"
       >
-    </div>
+        <span class="text-muted/60">5h</span>
+        <span :class="overageColor">{{ resetCountdown }}</span>
+        <span
+          v-if="snapshot?.isUsingOverage"
+          class="text-warning"
+          >overage</span
+        >
+      </div>
 
-    <!-- Rate-limit status pill -->
-    <div
-      v-if="rateLimitPill"
-      class="flex items-center gap-1"
-    >
-      <span
-        class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none"
-        :class="rateLimitPill.class"
-        >{{ rateLimitPill.label }}</span
+      <!-- Rate-limit status pill -->
+      <div
+        v-if="rateLimitPill"
+        class="flex items-center gap-1"
       >
-    </div>
+        <span
+          class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none"
+          :class="rateLimitPill.class"
+          >{{ rateLimitPill.label }}</span
+        >
+      </div>
 
-    <!-- Cache miss warning -->
-    <div
-      v-if="snapshot?.cacheMissReason === 'tools_changed'"
-      class="flex items-center gap-1 text-warning"
-    >
-      <UIcon
-        name="i-lucide-triangle-alert"
-        class="size-3"
-      />
-      <span>cache miss: tools changed</span>
-    </div>
-
-    <!-- Replay cost summary (E2) — shown during and after history replay -->
-    <div
-      v-if="replayCost"
-      class="flex items-center gap-1.5 text-muted/60"
-    >
-      <UIcon
-        name="i-lucide-history"
-        class="size-3"
-      />
-      <span
-        >context reconstruction: ${{ replayCost.costUsd.toFixed(4) }} ({{ replayCost.turnCount }}
-        {{ replayCost.turnCount === 1 ? 'turn' : 'turns' }})</span
+      <!-- Cache miss warning -->
+      <div
+        v-if="snapshot?.cacheMissReason === 'tools_changed'"
+        class="flex items-center gap-1 text-warning"
       >
+        <UIcon
+          name="i-lucide-triangle-alert"
+          class="size-3"
+        />
+        <span>cache miss: tools changed</span>
+      </div>
+
+      <!-- Replay cost summary (E2) -->
+      <div
+        v-if="replayCost"
+        class="flex items-center gap-1.5 text-muted/60"
+      >
+        <UIcon
+          name="i-lucide-history"
+          class="size-3"
+        />
+        <span
+          >context reconstruction: ${{ replayCost.costUsd.toFixed(4) }} ({{
+            replayCost.turnCount
+          }}
+          {{ replayCost.turnCount === 1 ? 'turn' : 'turns' }})</span
+        >
+      </div>
     </div>
   </div>
 </template>
