@@ -307,46 +307,107 @@ export function useKickoff() {
 
     const cwd = project.path
 
-    // ── Stream-session branch (B6) ─────────────────────────────────
+    // ── Stream-session branch (C1, builds on B6) ────────────────────
     // When the agent supports stream-input and the feature flag is on,
     // route through the persistent stream-json transport instead of a
-    // one-shot terminal process. Not gated on source.
+    // one-shot terminal process. Not gated on source — spec autostart
+    // and chat turns both enter here.
     if (
       mode === 'auto' &&
       agent.supportsStreamInput &&
       settingsStore.get('chat.claudeStreamInput')
     ) {
-      const convId = chatStore.currentConversationId
-      if (convId) {
-        const isAlive = await window.api.claudeStreamIsAlive(convId)
-        const terminalId = `stream:${convId}`
+      const convTitle =
+        source === 'spec' && specDoc?.title
+          ? specDoc.title
+          : (prompt?.slice(0, 80) ?? 'Agent session')
+      const convId = await chatStore.ensureConversation(convTitle)
 
-        if (!isAlive) {
-          const session = chatStore.chatSession
-          const resumeSessionId =
-            agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-              ? session.claudeSessionId
-              : undefined
+      const isAlive = await window.api.claudeStreamIsAlive(convId)
+      const terminalId = `stream:${convId}`
 
-          await window.api.claudeStreamStart({
-            conversationId: convId,
-            cwd,
-            model: agent.model,
-            effort: effort ?? undefined,
-            resumeSessionId
-          })
+      if (!isAlive) {
+        // ── Resolve working directory ──────────────────────────────
+        let streamCwd = cwd
 
-          chatStore.persistentStreamConvIds.add(convId)
+        if (source === 'spec' && !fafo) {
+          try {
+            const wtInfo = await window.api.worktreeCreate({
+              projectPath: project.path,
+              agentLabel: agent.label,
+              terminalId
+            })
+            worktreesStore.add({
+              id: wtInfo.id,
+              branch: wtInfo.branch,
+              path: wtInfo.path,
+              status: 'running',
+              agentLabel: agent.label,
+              terminalId,
+              createdAt: wtInfo.createdAt
+            })
+            chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
+            streamCwd = wtInfo.path
+          } catch (err: unknown) {
+            const msg =
+              err instanceof Error
+                ? err.message
+                : typeof err === 'object' && err !== null && 'message' in err
+                  ? String((err as { message: unknown }).message)
+                  : String(err)
+            toast.add({
+              title: 'Worktree creation failed',
+              description: `${msg} — agent will run in project root.`,
+              color: 'warning',
+              icon: 'i-lucide-alert-triangle'
+            })
+          }
+        } else if (!fafo) {
+          const sess = chatStore.chatSession
+          if (sess.worktreePath) {
+            streamCwd = sess.worktreePath
+          }
         }
 
-        const text = source === 'spec' && specDoc ? specDoc.content : prompt
-        if (text) {
-          chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
-          await window.api.claudeStreamSendUser(convId, text)
-        }
+        const session = chatStore.chatSession
+        const resumeSessionId =
+          agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+            ? session.claudeSessionId
+            : undefined
 
-        return terminalId
+        await window.api.claudeStreamStart({
+          conversationId: convId,
+          cwd: streamCwd,
+          model: agent.model,
+          effort: effort ?? undefined,
+          resumeSessionId
+        })
+
+        chatStore.persistentStreamConvIds.add(convId)
       }
+
+      const text = source === 'spec' && specDoc ? specDoc.content : prompt
+      if (text) {
+        if (source === 'spec' && specDoc) {
+          const specLabel = specDoc.title ?? specDoc.filepath?.split('/').pop() ?? 'Untitled'
+          const userMsg: ChatMessage = {
+            id: crypto.randomUUID(),
+            role: 'user',
+            content: specDoc.content,
+            displayContent: `Spec: ${specLabel}`,
+            timestamp: new Date().toISOString()
+          }
+          chatStore.addMessage(userMsg)
+          chatStore
+            .persistMessage(convId, userMsg)
+            .catch((err: unknown) => console.error('[chat-persist] spec user message:', err))
+        }
+
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+        await window.api.claudeStreamSendUser(convId, text)
+      }
+
+      return terminalId
     }
 
     // Capture git baseline BEFORE spawn so the review bridge can correctly
