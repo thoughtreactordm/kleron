@@ -17,12 +17,21 @@ const LABEL_MAP: Record<string, string> = {
   insight: 'insight',
   'git-diff': 'git diff',
   'kanban-card': 'card',
-  'widget-output': 'widget'
+  'widget-output': 'widget',
+  image: 'image'
 }
 
-function formatCard(card: ContextCard): string {
+function formatCard(card: ContextCard, supportsVision?: boolean): string {
   const label = LABEL_MAP[card.type] ?? card.type
   const header = `--- ${label}: ${card.title} ---`
+
+  if (card.type === 'image') {
+    if (!supportsVision) {
+      return `${header}\n[Image attached — model does not support images]`
+    }
+    return `${header}\n[Image: ${card.title}]`
+  }
+
   const body =
     card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
   const screenshotPath = (card.source?.metadata as Record<string, unknown>)?.screenshotPath
@@ -97,11 +106,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return true
   }
 
-  function serialize(): string {
+  function serialize(supportsVision?: boolean): string {
     const pinned = pinnedCards.value
     if (pinned.length === 0) return ''
     const header = `[Context: ${pinned.length} item${pinned.length === 1 ? '' : 's'} pinned]`
-    const blocks = pinned.map(formatCard).join('\n\n')
+    const blocks = pinned.map((c) => formatCard(c, supportsVision)).join('\n\n')
     return `${header}\n\n${blocks}`
   }
 

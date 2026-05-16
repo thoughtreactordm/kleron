@@ -54,8 +54,22 @@
           :card="card"
           :expanded="store.previewExpanded"
           @remove="store.remove"
+          @action="(action, card) => $emit('action', action, card)"
         />
       </div>
+
+      <!-- Auto-dismiss toggle -->
+      <UTooltip :text="autoDismiss ? 'Auto-dismiss on send (on)' : 'Auto-dismiss on send (off)'">
+        <UButton
+          :icon="autoDismiss ? 'i-lucide-timer-reset' : 'i-lucide-pin'"
+          :variant="autoDismiss ? 'ghost' : 'soft'"
+          :color="autoDismiss ? 'neutral' : 'primary'"
+          size="2xs"
+          aria-label="Toggle auto-dismiss on send"
+          class="shrink-0"
+          @click="toggleAutoDismiss"
+        />
+      </UTooltip>
 
       <!-- Clear all button -->
       <UButton
@@ -73,13 +87,25 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useSettingsStore } from '@renderer/stores/settings'
 import ContextCardChip from './ContextCardChip.vue'
 
+defineEmits<{
+  action: [action: string, card: ContextCard]
+}>()
+
 const store = useContextCardsStore()
+const settingsStore = useSettingsStore()
+
+const autoDismiss = computed(() => settingsStore.get('contextCards.autoDismissOnSend') as boolean)
+
+function toggleAutoDismiss(): void {
+  settingsStore.set('contextCards.autoDismissOnSend', !autoDismiss.value)
+}
 
 // ── Drag state ────────────────────────────────────────────────────────────
 

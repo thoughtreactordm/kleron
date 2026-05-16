@@ -67,4 +67,9 @@ export interface AgentConfig {
    * preserved as the fallback for non-stream-input (headless / autostart) launches.
    */
   streamInputFlags?: string[]
+  /**
+   * When true, this agent supports vision/image inputs (multimodal).
+   * Used to decide whether image context cards are sent as image data or as a text fallback.
+   */
+  supportsVision?: boolean
 }

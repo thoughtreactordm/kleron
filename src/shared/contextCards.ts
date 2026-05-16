@@ -10,6 +10,7 @@ export type ContextCardType =
   | 'git-diff'
   | 'kanban-card'
   | 'widget-output'
+  | 'image'
 
 export interface ContextCardSource {
   panelId: string

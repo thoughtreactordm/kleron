@@ -86,7 +86,8 @@ const ICON_MAP: Record<ContextCardType, string> = {
   insight: 'i-lucide-lightbulb',
   'git-diff': 'i-lucide-git-branch',
   'kanban-card': 'i-lucide-kanban',
-  'widget-output': 'i-lucide-layout-grid'
+  'widget-output': 'i-lucide-layout-grid',
+  image: 'i-lucide-image'
 }
 
 const LABEL_MAP: Record<ContextCardType, string> = {
@@ -98,7 +99,8 @@ const LABEL_MAP: Record<ContextCardType, string> = {
   insight: 'Insight',
   'git-diff': 'Git Diff',
   'kanban-card': 'Card',
-  'widget-output': 'Widget'
+  'widget-output': 'Widget',
+  image: 'Image'
 }
 
 const CODE_TYPES: Set<ContextCardType> = new Set(['code-selection', 'file', 'git-diff'])

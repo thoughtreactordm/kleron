@@ -103,8 +103,9 @@
       <!-- Sticky prompt area -->
       <div
         class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+        @paste="onPaste"
       >
-        <ContextCardStrip />
+        <ContextCardStrip @action="onContextCardAction" />
         <ChatUsageHUD />
         <!-- Session timed-out indicator -->
         <div
@@ -728,6 +729,58 @@ async function onFileDrop(e: DragEvent): Promise<void> {
   }
 }
 
+// ── Image paste ──────────────────────────────────────────────────────────
+
+function onPaste(e: ClipboardEvent): void {
+  const items = e.clipboardData?.items
+  if (!items) return
+
+  for (const item of Array.from(items)) {
+    if (!item.type.startsWith('image/')) continue
+
+    e.preventDefault()
+    const file = item.getAsFile()
+    if (!file) continue
+
+    if (file.size > MAX_BINARY_BYTES) {
+      toast.add({
+        title: 'Image too large',
+        description: `${humanSize(file.size)} exceeds ${humanSize(MAX_BINARY_BYTES)} limit`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      continue
+    }
+
+    const reader = new FileReader()
+    reader.onload = () => {
+      const dataUrl = reader.result as string
+      const name = file.name || `pasted-image-${Date.now()}.${file.type.split('/')[1] || 'png'}`
+      const card: ContextCard = {
+        id: crypto.randomUUID(),
+        type: 'image',
+        title: name,
+        summary: `image · ${humanSize(file.size)}`,
+        content: dataUrl,
+        preview: `Image · ${humanSize(file.size)}`,
+        source: {
+          panelId: 'clipboard-paste',
+          metadata: {
+            category: 'image',
+            mimeType: file.type,
+            fileSize: file.size
+          }
+        },
+        pinned: true,
+        createdAt: Date.now()
+      }
+      contextCardsStore.add(card)
+    }
+    reader.readAsDataURL(file)
+    return
+  }
+}
+
 // ── Ollama agent menu ────────────────────────────────────────────────────
 
 const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
@@ -1264,6 +1317,14 @@ function onSkillSuggestionRun(command: string): void {
   onSubmit()
 }
 
+function onContextCardAction(action: string, card: ContextCard): void {
+  const cardContent =
+    card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
+  const prompt = `${action} the following:\n${cardContent}`
+  input.value = prompt
+  onSubmit()
+}
+
 async function onSubmit(): Promise<void> {
   const text = input.value.trim() || pendingGagGif.value?.query || ''
   if (!text || chatStore.isStreaming) return
@@ -1283,7 +1344,7 @@ async function onSubmit(): Promise<void> {
   // Serialize pinned context cards and prepend to the agent-facing prompt.
   // The UI always shows the original text; the prefixed version is only
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
-  const contextPrefix = contextCardsStore.serialize()
+  const contextPrefix = contextCardsStore.serialize(chatStore.selectedAgent?.supportsVision)
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const basePrompt = retry ? retry.content : promptBody
@@ -1312,6 +1373,10 @@ async function onSubmit(): Promise<void> {
   chatStore.addMessage(userMsg)
   input.value = ''
   pendingGagGif.value = null
+
+  if (settingsStore.get('contextCards.autoDismissOnSend')) {
+    contextCardsStore.clearAll()
+  }
 
   // Stream sessions are keyed by conversationId, so the ID must exist before
   // kickoff. Await ensureConversation for all paths (idempotent, fast for
