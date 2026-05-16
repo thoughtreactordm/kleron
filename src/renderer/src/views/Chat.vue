@@ -104,8 +104,8 @@
       <div
         class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
       >
-        <ChatUsageHUD />
         <ContextCardStrip />
+        <ChatUsageHUD />
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
