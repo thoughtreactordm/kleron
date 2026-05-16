@@ -103,9 +103,25 @@
                     name="i-lucide-pin"
                     class="size-3 shrink-0 text-primary"
                   />
-                  <span
-                    v-if="chatStore.streamingConversationIds.has(conv.id)"
-                    class="size-2 rounded-full bg-primary animate-pulse shrink-0"
+                  <UIcon
+                    v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
+                    name="i-lucide-brain"
+                    class="size-3.5 shrink-0 text-primary animate-pulse"
+                  />
+                  <UIcon
+                    v-else-if="chatStore.getSessionStatus(conv.id) === 'idle'"
+                    name="i-lucide-circle-check"
+                    class="size-3.5 shrink-0 text-emerald-500"
+                  />
+                  <UIcon
+                    v-else-if="chatStore.getSessionStatus(conv.id) === 'error'"
+                    name="i-lucide-circle-x"
+                    class="size-3.5 shrink-0 text-red-500"
+                  />
+                  <UIcon
+                    v-else-if="chatStore.getSessionStatus(conv.id) === 'closed'"
+                    name="i-lucide-circle-minus"
+                    class="size-3.5 shrink-0 text-muted"
                   />
                 </div>
                 <p class="text-xs text-muted/60 truncate mt-0.5">

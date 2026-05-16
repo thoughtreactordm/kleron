@@ -475,6 +475,7 @@ const input = ref('')
 const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
 const pendingGagGif = ref<ChatGagGif | null>(null)
+const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
 // Agent switch warning
@@ -1019,6 +1020,9 @@ async function retryLastMessage(): Promise<void> {
   const userMsg = chatStore.removeLastTurn()
   if (!userMsg) return
   input.value = userMsg.displayContent ?? userMsg.content
+  if (userMsg.displayContent && userMsg.displayContent !== userMsg.content) {
+    retryPayload.value = { content: userMsg.content, displayContent: userMsg.displayContent }
+  }
   await onSubmit()
 }
 
@@ -1079,6 +1083,8 @@ async function onSubmit(): Promise<void> {
   }
 
   const selectedGagGif = pendingGagGif.value
+  const retry = retryPayload.value
+  retryPayload.value = null
   promptHistory.addEntry(text)
   chatStore.lastSubmittedPrompt = text
 
@@ -1088,7 +1094,8 @@ async function onSubmit(): Promise<void> {
   const contextPrefix = contextCardsStore.serialize()
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
-  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${promptBody}` : promptBody
+  const basePrompt = retry ? retry.content : promptBody
+  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${basePrompt}` : basePrompt
 
   // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
   const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
@@ -1100,7 +1107,7 @@ async function onSubmit(): Promise<void> {
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,
-    displayContent: resolveDisplayContent(text) ?? text,
+    displayContent: retry?.displayContent ?? resolveDisplayContent(text) ?? text,
     timestamp: new Date().toISOString(),
     gagGif: selectedGagGif ?? undefined,
     baselineSha: msgBaselineSha ?? undefined,
@@ -1188,6 +1195,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     })
 
     chatStore.persistentStreamConvIds.add(convId)
+    chatStore.clearSessionEndState(convId)
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
