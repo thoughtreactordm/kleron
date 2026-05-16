@@ -154,6 +154,16 @@ export function initStdoutParser(): void {
       return
     }
 
+    // E2: track replay turn completions and fresh session starts for the cost HUD.
+    if (chatStore.isReplayingHistory && event.agentId === chatStore.replayTerminalId) {
+      if (event.type === 'agent:started') {
+        // New CLI session — reset any prior replay cost for this conversation
+        usageStore.resetReplayCost(event.agentId)
+      } else if (event.type === 'turn:end') {
+        usageStore.incrementReplayTurnCount(event.agentId)
+      }
+    }
+
     // Skip noisy event types that would spam the timeline
     if (TIMELINE_SUPPRESSED.has(event.type)) return
 
@@ -191,6 +201,10 @@ export function initStdoutParser(): void {
   // Per-agent cost updates from main process
   const unsubCost = window.api.onParserCost((cost: AgentCostData) => {
     timelineStore.updateAgentCost(cost)
+    // Route replay costs to the usage store so the HUD can show a summary (E2)
+    if (chatStore.isReplayingHistory && cost.agentId === chatStore.replayTerminalId) {
+      usageStore.ingestReplayCost(cost.agentId, cost.costUsd)
+    }
   })
 
   // Structured handoff data on agent completion

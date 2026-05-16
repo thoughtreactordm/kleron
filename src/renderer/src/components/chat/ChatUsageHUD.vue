@@ -1,6 +1,6 @@
 <template>
   <div
-    v-if="snapshot && (contextPct !== null || resetCountdown)"
+    v-if="hasContent"
     class="flex items-center gap-3 px-2 pb-1.5 text-xs text-muted/80 font-mono"
   >
     <!-- Context window bar -->
@@ -27,9 +27,24 @@
       <span class="text-muted/60">5h</span>
       <span :class="overageColor">{{ resetCountdown }}</span>
       <span
-        v-if="snapshot.isUsingOverage"
+        v-if="snapshot?.isUsingOverage"
         class="text-warning"
         >overage</span
+      >
+    </div>
+
+    <!-- Replay cost summary (E2) — shown during and after history replay -->
+    <div
+      v-if="replayCost"
+      class="flex items-center gap-1.5 text-muted/60"
+    >
+      <UIcon
+        name="i-lucide-history"
+        class="size-3"
+      />
+      <span
+        >context reconstruction: ${{ replayCost.costUsd.toFixed(4) }} ({{ replayCost.turnCount }}
+        {{ replayCost.turnCount === 1 ? 'turn' : 'turns' }})</span
       >
     </div>
   </div>
@@ -54,6 +69,8 @@ onUnmounted(() => {
 })
 
 const snapshot = computed(() => usageStore.get(chatStore.activeTerminalId))
+
+const replayCost = computed(() => usageStore.getReplayCost(chatStore.currentConversationId))
 
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value
@@ -89,4 +106,10 @@ const resetCountdown = computed<string | null>(() => {
   const s2 = totalSec % 60
   return `${m}m${String(s2).padStart(2, '0')}s`
 })
+
+const hasContent = computed(
+  () =>
+    !!replayCost.value ||
+    (!!snapshot.value && (contextPct.value !== null || !!resetCountdown.value))
+)
 </script>
