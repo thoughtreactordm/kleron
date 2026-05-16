@@ -47,7 +47,8 @@ const GEMINI_BASE = {
   headlessFlags: GEMINI_HEADLESS,
   supportsRemoteControl: false,
   supportsResume: true,
-  supportsEffort: false
+  supportsEffort: false,
+  supportsVision: true
 }
 
 const CLAUDE_BASE = {
@@ -61,6 +62,7 @@ const CLAUDE_BASE = {
   supportsResume: true,
   supportsEffort: true,
   supportsStreamInput: true,
+  supportsVision: true,
   streamInputFlags: [
     '--verbose',
     '--input-format',
@@ -138,7 +140,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     headlessFlags: 'exec --json --full-auto',
     supportsRemoteControl: false,
     supportsResume: true,
-    supportsEffort: true
+    supportsEffort: true,
+    supportsVision: true
   })),
   // -- Gemini (via `gemini` CLI) --
   ...(
