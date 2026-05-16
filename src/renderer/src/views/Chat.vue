@@ -1259,6 +1259,7 @@ function buildGifContextBlock(gif: ChatGagGif): string {
 }
 
 function onSkillSuggestionRun(command: string): void {
+  chatStore.setPreserveSkillSuggestions(true)
   input.value = command
   onSubmit()
 }

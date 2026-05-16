@@ -154,7 +154,8 @@ export const useChatStore = defineStore('chat', () => {
   const lastSubmittedPrompt = ref('')
 
   function addMessage(message: ChatMessage): void {
-    if (message.role === 'user') clearSkillSuggestions()
+    if (message.role === 'user' && !_preserveSkillSuggestions) clearSkillSuggestions()
+    _preserveSkillSuggestions = false
     messages.value.push(message)
     notifyScroll()
   }
@@ -514,6 +515,7 @@ export const useChatStore = defineStore('chat', () => {
 
   // ── Skill suggestions (persists until next user message) ────────────────
   const activeSkillSuggestions = ref<SkillSuggestion[]>([])
+  let _preserveSkillSuggestions = false
 
   function updateSkillSuggestions(msg: ChatMessage): void {
     const text =
@@ -527,6 +529,10 @@ export const useChatStore = defineStore('chat', () => {
 
   function clearSkillSuggestions(): void {
     activeSkillSuggestions.value = []
+  }
+
+  function setPreserveSkillSuggestions(value: boolean): void {
+    _preserveSkillSuggestions = value
   }
 
   // ── Conversation persistence ────────────────────────���──────────────────
@@ -969,6 +975,7 @@ export const useChatStore = defineStore('chat', () => {
     slashCommands,
     activeSkillSuggestions,
     clearSkillSuggestions,
+    setPreserveSkillSuggestions,
     addMessage,
     startAgentMessage,
     appendPart,
