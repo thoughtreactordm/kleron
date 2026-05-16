@@ -1097,10 +1097,17 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   const savedSessionId = chatStore.chatSession.claudeSessionId
   const terminalId = `stream:${convId}`
 
-  // 1. Kill existing process
+  // 1. Kill existing process and drain its terminal events.
+  // StreamParserService.finalize() always emits agent:complete on kill. If that
+  // event arrives after startAgentMessage sets up the new streaming message it
+  // will prematurely complete it, dropping all response content. Subscribing
+  // before the kill and awaiting after ensures the stale event is flushed
+  // through the IPC queue before we touch any session state.
   const isAlive = await window.api.claudeStreamIsAlive(convId)
   if (isAlive) {
+    const killDone = waitForParserEvent(terminalId, ['agent:complete', 'agent:error'], 5_000)
     await window.api.claudeStreamEnd(convId)
+    await killDone.catch(() => {})
   }
 
   // 2. Remove last turn from in-memory + SQLite
