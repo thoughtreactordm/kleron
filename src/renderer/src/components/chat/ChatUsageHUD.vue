@@ -1,4 +1,13 @@
 <template>
+  <!-- DEBUG: always-visible HUD state -->
+  <div class="px-2 pb-1 text-[10px] font-mono text-yellow-500/70">
+    tid={{ effectiveTerminalId ?? 'null' }} | snap={{ snapshot ? 'yes' : 'null' }} | ctx={{
+      contextPct
+    }}
+    | conv={{ chatStore.currentConversationId ?? 'null' }} | keys={{
+      Object.keys(usageStore.byTerminalId).join(',') || 'empty'
+    }}
+  </div>
   <div
     v-if="hasContent"
     class="flex items-center gap-3 px-2 pb-1.5 text-xs text-muted/80 font-mono"
