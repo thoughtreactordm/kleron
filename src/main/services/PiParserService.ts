@@ -104,6 +104,8 @@ export class PiParser {
   private thinkingBuffer = ''
   private thinkingFlushTimer: ReturnType<typeof setTimeout> | null = null
   private static readonly THINKING_FLUSH_MS = 120
+  private turnCount = 0
+  private sessionStartedAt: number | undefined
 
   constructor(
     private agentId: string,
@@ -188,6 +190,7 @@ export class PiParser {
   private processEvent(event: PiEvent): StreamEvent[] {
     switch (event.type) {
       case 'session':
+        this.sessionStartedAt = Date.now()
         return [
           this.makeEvent(
             'agent:started',
@@ -195,7 +198,11 @@ export class PiParser {
             {
               sessionId: event.id
             }
-          )
+          ),
+          this.makeEvent('agent:usage', 'usage snapshot', {
+            turnCount: 0,
+            sessionStartedAt: this.sessionStartedAt
+          })
         ]
 
       case 'agent_start':
@@ -254,21 +261,23 @@ export class PiParser {
         return []
 
       case 'turn_end': {
+        this.turnCount++
         const results: StreamEvent[] = []
 
-        // Accumulate usage from the turn's message
         if (event.message) {
           this.accumulateUsage(event.message)
           this.emitCostFn({ ...this.cost })
-
-          results.push(
-            this.makeEvent('agent:usage', 'usage snapshot', {
-              inputTokens: this.cost.inputTokens,
-              outputTokens: this.cost.outputTokens,
-              costUsd: this.cost.costUsd
-            })
-          )
         }
+
+        results.push(
+          this.makeEvent('agent:usage', 'usage snapshot', {
+            inputTokens: this.cost.inputTokens,
+            outputTokens: this.cost.outputTokens,
+            costUsd: this.cost.costUsd,
+            turnCount: this.turnCount,
+            ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
+          })
+        )
 
         return results
       }

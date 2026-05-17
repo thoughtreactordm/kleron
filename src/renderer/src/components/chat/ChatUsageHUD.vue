@@ -42,13 +42,20 @@
         <span :class="contextTextColor">{{ contextPct }}%</span>
       </div>
 
-      <!-- 5h reset countdown -->
+      <!-- 5h window usage bar -->
       <div
-        v-if="resetCountdown"
+        v-if="fiveHourPct !== null"
         class="flex items-center gap-1.5"
       >
         <span class="text-muted/60">5h</span>
-        <span :class="overageColor">{{ resetCountdown }}</span>
+        <div class="h-1.5 w-16 overflow-hidden rounded-full bg-elevated">
+          <div
+            class="h-full transition-[width] duration-300 ease-out"
+            :class="fiveHourBarColor"
+            :style="{ width: `${Math.min(100, fiveHourPct)}%` }"
+          />
+        </div>
+        <span :class="fiveHourTextColor">{{ resetCountdown }}</span>
         <span
           v-if="snapshot?.isUsingOverage"
           class="text-warning"
@@ -164,13 +171,41 @@ const sessionLifetime = computed<string | null>(() => {
   return `${sec}s`
 })
 
-const overageColor = computed(() => (snapshot.value?.isUsingOverage ? 'text-warning' : ''))
+const FIVE_HOUR_MS = 5 * 60 * 60 * 1000
+
+const fiveHourPct = computed<number | null>(() => {
+  const s = snapshot.value
+  if (!s?.fiveHourResetsAt) return null
+  const resetMs = s.fiveHourResetsAt * 1000
+  const elapsedMs = now.value - (resetMs - FIVE_HOUR_MS)
+  if (elapsedMs < 0) return null
+  return Math.round((elapsedMs / FIVE_HOUR_MS) * 100)
+})
+
+const fiveHourBarColor = computed(() => {
+  if (snapshot.value?.isUsingOverage) return 'bg-error'
+  const pct = fiveHourPct.value ?? 0
+  if (pct < 50) return 'bg-success'
+  if (pct < 80) return 'bg-warning'
+  return 'bg-error'
+})
+
+const fiveHourTextColor = computed(() => {
+  if (snapshot.value?.isUsingOverage) return 'text-error'
+  const pct = fiveHourPct.value ?? 0
+  if (pct < 50) return ''
+  if (pct < 80) return 'text-warning'
+  return 'text-error'
+})
 
 const rateLimitPill = computed<{ label: string; class: string } | null>(() => {
-  const status = snapshot.value?.rateLimitStatus
-  if (!status) return null
-  if (status === 'rate_limited') return { label: 'RATE LIMITED', class: 'bg-error/20 text-error' }
-  if (status === 'throttled') return { label: 'THROTTLED', class: 'bg-warning/20 text-warning' }
+  const s = snapshot.value
+  if (!s?.rateLimitStatus) return null
+  if (s.fiveHourResetsAt && s.fiveHourResetsAt * 1000 <= now.value) return null
+  if (s.rateLimitStatus === 'rate_limited')
+    return { label: 'RATE LIMITED', class: 'bg-error/20 text-error' }
+  if (s.rateLimitStatus === 'throttled')
+    return { label: 'THROTTLED', class: 'bg-warning/20 text-warning' }
   return null
 })
 
@@ -192,7 +227,7 @@ const hasContent = computed(
     !!replayCost.value ||
     (!!snapshot.value &&
       (contextPct.value !== null ||
-        !!resetCountdown.value ||
+        fiveHourPct.value !== null ||
         !!sessionLifetime.value ||
         !!rateLimitPill.value ||
         snapshot.value.cacheMissReason === 'tools_changed'))
