@@ -55,7 +55,8 @@
             :style="{ width: `${Math.min(100, fiveHourPct)}%` }"
           />
         </div>
-        <span :class="fiveHourTextColor">{{ resetCountdown }}</span>
+        <span :class="fiveHourTextColor">{{ fiveHourPct }}%</span>
+        <span class="text-muted/60">{{ resetCountdown }}</span>
         <span
           v-if="snapshot?.isUsingOverage"
           class="text-warning"
