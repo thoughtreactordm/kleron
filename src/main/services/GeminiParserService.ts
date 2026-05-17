@@ -67,6 +67,8 @@ export class GeminiParser {
   private lineBuffer = ''
   private ringBuffer: StreamEvent[] = []
   private accumulatedContent = ''
+  private turnCount = 0
+  private sessionStartedAt: number | undefined
 
   constructor(
     private agentId: string,
@@ -150,10 +152,15 @@ export class GeminiParser {
   private processEvent(event: GeminiEvent): StreamEvent[] {
     switch (event.type) {
       case 'init':
+        this.sessionStartedAt = Date.now()
         return [
           this.makeEvent('agent:started', `Agent started (${event.model ?? 'Gemini'})`, {
             model: event.model,
             sessionId: event.session_id
+          }),
+          this.makeEvent('agent:usage', 'usage snapshot', {
+            turnCount: 0,
+            sessionStartedAt: this.sessionStartedAt
           })
         ]
 
@@ -250,6 +257,8 @@ export class GeminiParser {
     const stats = event.stats
     const events: StreamEvent[] = []
 
+    this.turnCount++
+
     if (stats) {
       let totalInput = 0
       let totalOutput = 0
@@ -267,14 +276,16 @@ export class GeminiParser {
       this.cost.inputTokens = totalInput
       this.cost.outputTokens = totalOutput
       this.emitCostFn({ ...this.cost })
-
-      events.push(
-        this.makeEvent('agent:usage', 'usage snapshot', {
-          inputTokens: this.cost.inputTokens,
-          outputTokens: this.cost.outputTokens
-        })
-      )
     }
+
+    events.push(
+      this.makeEvent('agent:usage', 'usage snapshot', {
+        inputTokens: this.cost.inputTokens,
+        outputTokens: this.cost.outputTokens,
+        turnCount: this.turnCount,
+        ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
+      })
+    )
 
     events.push(
       this.makeEvent(

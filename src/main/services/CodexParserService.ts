@@ -53,6 +53,8 @@ export class CodexParser {
   private cost: AgentCostData
   private jsonBuffer = ''
   private ringBuffer: StreamEvent[] = []
+  private turnCount = 0
+  private sessionStartedAt: number | undefined
 
   constructor(
     private agentId: string,
@@ -131,9 +133,14 @@ export class CodexParser {
   private processEvent(event: CodexEvent): StreamEvent[] {
     switch (event.type) {
       case 'thread.started':
+        this.sessionStartedAt = Date.now()
         return [
           this.makeEvent('agent:started', 'Agent started (Codex)', {
             sessionId: event.thread_id
+          }),
+          this.makeEvent('agent:usage', 'usage snapshot', {
+            turnCount: 0,
+            sessionStartedAt: this.sessionStartedAt
           })
         ]
 
@@ -146,19 +153,21 @@ export class CodexParser {
         return this.processItem(event.type, event.item)
 
       case 'turn.completed': {
+        this.turnCount++
         const results: StreamEvent[] = []
         if (event.usage) {
           if (event.usage.input_tokens != null) this.cost.inputTokens += event.usage.input_tokens
           if (event.usage.output_tokens != null) this.cost.outputTokens += event.usage.output_tokens
           this.emitCostFn({ ...this.cost })
-
-          results.push(
-            this.makeEvent('agent:usage', 'usage snapshot', {
-              inputTokens: this.cost.inputTokens,
-              outputTokens: this.cost.outputTokens
-            })
-          )
         }
+        results.push(
+          this.makeEvent('agent:usage', 'usage snapshot', {
+            inputTokens: this.cost.inputTokens,
+            outputTokens: this.cost.outputTokens,
+            turnCount: this.turnCount,
+            ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
+          })
+        )
         return results
       }
 
