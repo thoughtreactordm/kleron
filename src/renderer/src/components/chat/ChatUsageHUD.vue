@@ -44,18 +44,20 @@
 
       <!-- 5h window usage bar -->
       <div
-        v-if="fiveHourPct !== null"
+        v-if="fiveHourPct !== null || resetCountdown !== null"
         class="flex items-center gap-1.5"
       >
         <span class="text-muted/60">5h</span>
-        <div class="h-1.5 w-16 overflow-hidden rounded-full bg-elevated">
-          <div
-            class="h-full transition-[width] duration-300 ease-out"
-            :class="fiveHourBarColor"
-            :style="{ width: `${Math.min(100, fiveHourPct)}%` }"
-          />
-        </div>
-        <span :class="fiveHourTextColor">{{ fiveHourPct }}%</span>
+        <template v-if="fiveHourPct !== null">
+          <div class="h-1.5 w-16 overflow-hidden rounded-full bg-elevated">
+            <div
+              class="h-full transition-[width] duration-300 ease-out"
+              :class="fiveHourBarColor"
+              :style="{ width: `${Math.min(100, fiveHourPct)}%` }"
+            />
+          </div>
+          <span :class="fiveHourTextColor">{{ fiveHourPct }}%</span>
+        </template>
         <span class="text-muted/60">{{ resetCountdown }}</span>
         <span
           v-if="snapshot?.isUsingOverage"
@@ -172,15 +174,11 @@ const sessionLifetime = computed<string | null>(() => {
   return `${sec}s`
 })
 
-const FIVE_HOUR_MS = 5 * 60 * 60 * 1000
-
 const fiveHourPct = computed<number | null>(() => {
   const s = snapshot.value
-  if (!s?.fiveHourResetsAt) return null
-  const resetMs = s.fiveHourResetsAt * 1000
-  const elapsedMs = now.value - (resetMs - FIVE_HOUR_MS)
-  if (elapsedMs < 0) return null
-  return Math.round((elapsedMs / FIVE_HOUR_MS) * 100)
+  if (s?.fiveHourPercentUsed != null) return Math.round(s.fiveHourPercentUsed)
+  if (s?.fiveHourResetsAt) return null
+  return null
 })
 
 const fiveHourBarColor = computed(() => {
@@ -229,6 +227,7 @@ const hasContent = computed(
     (!!snapshot.value &&
       (contextPct.value !== null ||
         fiveHourPct.value !== null ||
+        resetCountdown.value !== null ||
         !!sessionLifetime.value ||
         !!rateLimitPill.value ||
         snapshot.value.cacheMissReason === 'tools_changed'))

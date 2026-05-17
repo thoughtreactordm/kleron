@@ -72,6 +72,8 @@ export interface StreamEvent {
   contextLimit?: number
   /** Unix epoch (seconds) when the 5h rate-limit window resets. */
   fiveHourResetsAt?: number
+  /** Actual 5h window usage percentage (0–100) reported by the API. */
+  fiveHourPercentUsed?: number
   /** True when the account is currently consuming overage capacity. */
   isUsingOverage?: boolean
   /** Number of turns completed in this stream session. */

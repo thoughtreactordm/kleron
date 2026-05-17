@@ -59,6 +59,8 @@ class AgentParser {
   private contextUsedTokens: number | undefined
   /** 5h rate-limit reset (unix seconds) — from `rate_limit_event`. */
   private fiveHourResetsAt: number | undefined
+  /** Actual 5h window usage percentage (0–100) from the API. */
+  private fiveHourPercentUsed: number | undefined
   private isUsingOverage = false
   private transportMode: TransportMode
   /** Number of system/init events received — distinguishes first turn from subsequent. */
@@ -533,11 +535,16 @@ class AgentParser {
               resetsAt?: number
               rateLimitType?: string
               isUsingOverage?: boolean
+              percentUsed?: number
             }
           | undefined
         if (!info) return []
+        console.log('[StreamParser] rate_limit_info:', JSON.stringify(info))
         if (info.rateLimitType === 'five_hour' && typeof info.resetsAt === 'number') {
           this.fiveHourResetsAt = info.resetsAt
+        }
+        if (typeof info.percentUsed === 'number') {
+          this.fiveHourPercentUsed = info.percentUsed
         }
         if (typeof info.isUsingOverage === 'boolean') {
           this.isUsingOverage = info.isUsingOverage
@@ -610,6 +617,7 @@ class AgentParser {
       ...(this.contextUsedTokens != null && { contextUsedTokens: this.contextUsedTokens }),
       ...(this.contextLimit != null && { contextLimit: this.contextLimit }),
       ...(this.fiveHourResetsAt != null && { fiveHourResetsAt: this.fiveHourResetsAt }),
+      ...(this.fiveHourPercentUsed != null && { fiveHourPercentUsed: this.fiveHourPercentUsed }),
       isUsingOverage: this.isUsingOverage,
       ...(this.model && { model: this.model }),
       turnCount: this.initCount,
