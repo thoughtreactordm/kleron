@@ -1,12 +1,59 @@
 import { ipcMain } from 'electron'
 import simpleGit from 'simple-git'
 import { getGit } from '../git/gitService'
+import type { GitRef, GitRefType, RawGraphCommit } from '../../shared/gitGraph'
 
 function assertSafeRef(name: string): string {
   if (/^-/.test(name)) throw new Error('Unsafe ref: starts with dash')
   if (/[\p{Cc}\s]/u.test(name))
     throw new Error('Unsafe ref: contains control or whitespace characters')
   return name
+}
+
+function parseDecoration(deco: string): GitRef[] {
+  if (!deco) return []
+  const refs: GitRef[] = []
+  for (const raw of deco.split(',')) {
+    const entry = raw.trim()
+    if (!entry) continue
+    if (entry.startsWith('HEAD -> ')) {
+      const name = entry.slice('HEAD -> '.length).trim()
+      refs.push({ name: 'HEAD', type: 'head' })
+      if (name) refs.push({ name, type: 'branch' })
+      continue
+    }
+    if (entry === 'HEAD') {
+      refs.push({ name: 'HEAD', type: 'head' })
+      continue
+    }
+    if (entry.startsWith('tag: ')) {
+      refs.push({ name: entry.slice('tag: '.length).trim(), type: 'tag' })
+      continue
+    }
+    const type: GitRefType = entry.includes('/') ? 'remote' : 'branch'
+    refs.push({ name: entry, type })
+  }
+  return refs
+}
+
+function parseGraphLog(raw: string): RawGraphCommit[] {
+  if (!raw) return []
+  const commits: RawGraphCommit[] = []
+  for (const line of raw.split('\n')) {
+    if (!line) continue
+    const parts = line.split('\x00')
+    if (parts.length < 6) continue
+    const [hash, parentsField, deco, author, date, subject] = parts
+    commits.push({
+      hash,
+      parents: parentsField ? parentsField.split(' ').filter(Boolean) : [],
+      refs: parseDecoration(deco),
+      author,
+      date,
+      subject
+    })
+  }
+  return commits
 }
 
 export function registerGitHandlers(): void {
@@ -98,6 +145,23 @@ export function registerGitHandlers(): void {
   ipcMain.handle('git:rebase', async (_e, { branch }: { branch: string }) => {
     await getGit().rebase([assertSafeRef(branch)])
   })
+
+  ipcMain.handle(
+    'git:graphLog',
+    async (_e, opts: { maxCount?: number; allBranches?: boolean } = {}) => {
+      const maxCount = opts.maxCount ?? 200
+      const allBranches = opts.allBranches ?? true
+      const args = [
+        'log',
+        '--topo-order',
+        `--max-count=${maxCount}`,
+        '--pretty=format:%H%x00%P%x00%D%x00%an%x00%cI%x00%s'
+      ]
+      if (allBranches) args.push('--all')
+      const raw = await getGit().raw(args)
+      return parseGraphLog(raw)
+    }
+  )
 
   ipcMain.handle('git:log', async (_e, { maxCount }: { maxCount?: number } = {}) => {
     const log = await getGit().log({ maxCount: maxCount ?? 20 })

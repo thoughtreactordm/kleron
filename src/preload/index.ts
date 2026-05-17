@@ -134,6 +134,10 @@ const api = {
     ipcRenderer.invoke('git:log', { maxCount }) as Promise<
       { hash: string; fullHash: string; message: string; date: string; refs: string }[]
     >,
+  gitGraphLog: (opts?: { maxCount?: number; allBranches?: boolean }) =>
+    ipcRenderer.invoke('git:graphLog', opts ?? {}) as Promise<
+      import('../shared/gitGraph').RawGraphCommit[]
+    >,
   gitRemoteUrl: () => ipcRenderer.invoke('git:remoteUrl') as Promise<string | null>,
   gitBranches: () =>
     ipcRenderer.invoke('git:branches') as Promise<{ local: string[]; remote: string[] }>,

@@ -72,6 +72,10 @@ declare global {
       ) => Promise<
         { hash: string; fullHash: string; message: string; date: string; refs: string }[]
       >
+      gitGraphLog: (opts?: {
+        maxCount?: number
+        allBranches?: boolean
+      }) => Promise<import('../shared/gitGraph').RawGraphCommit[]>
       gitRemoteUrl: () => Promise<string | null>
       gitBranches: () => Promise<{ local: string[]; remote: string[] }>
       gitCreateBranch: (name: string, checkout?: boolean) => Promise<void>
