@@ -281,174 +281,265 @@
         </div>
 
         <!-- Right / bottom: actions panel -->
-        <div class="shrink-0 @md:flex-1 @md:overflow-auto p-3 space-y-3 @md:p-4 @md:space-y-4">
-          <!-- Remote section (collapsible) -->
-          <UCollapsible v-model:open="remoteOpen">
-            <button
-              class="flex items-center gap-2 w-full py-1 text-xs font-medium text-muted hover:text-default transition-colors"
-            >
-              <UIcon
-                name="i-lucide-chevron-right"
-                class="size-3.5 transition-transform duration-200"
-                :class="{ 'rotate-90': remoteOpen }"
-              />
-              <span class="uppercase tracking-widest">Remote</span>
-            </button>
-            <template #content>
-              <div class="flex items-center gap-2 pt-1 pb-2">
-                <UButton
-                  label="Pull"
-                  size="sm"
-                  variant="outline"
-                  color="neutral"
-                  :loading="loading.pull"
-                  @click="pull"
-                />
-                <UButton
-                  label="Fetch"
-                  size="sm"
-                  variant="outline"
-                  color="neutral"
-                  :loading="loading.fetch"
-                  @click="fetch"
-                />
-              </div>
-              <p
-                v-if="errors.pull"
-                class="text-xs text-error"
+        <div class="shrink-0 @md:flex-1 @md:flex @md:flex-col @md:overflow-hidden @md:min-h-0">
+          <!-- Narrow-mode collapsibles + Recent Commits — hidden in wide mode -->
+          <div class="p-3 space-y-3 @md:hidden">
+            <!-- Remote section (collapsible) -->
+            <UCollapsible v-model:open="remoteOpen">
+              <button
+                class="flex items-center gap-2 w-full py-1 text-xs font-medium text-muted hover:text-default transition-colors"
               >
-                {{ errors.pull }}
-              </p>
-              <p
-                v-if="errors.fetch"
-                class="text-xs text-error"
-              >
-                {{ errors.fetch }}
-              </p>
-            </template>
-          </UCollapsible>
-
-          <!-- Branch section (collapsible) -->
-          <UCollapsible v-model:open="branchOpen">
-            <button
-              class="flex items-center gap-2 w-full py-1 text-xs font-medium text-muted hover:text-default transition-colors"
-            >
-              <UIcon
-                name="i-lucide-chevron-right"
-                class="size-3.5 transition-transform duration-200"
-                :class="{ 'rotate-90': branchOpen }"
-              />
-              <span class="uppercase tracking-widest">Branch</span>
-            </button>
-            <template #content>
-              <div class="space-y-2 pt-1 pb-2">
-                <div class="flex flex-col @md:flex-row @md:items-center gap-2">
-                  <span class="text-xs text-muted w-12 shrink-0 hidden @md:inline">Merge:</span>
-                  <USelectMenu
-                    v-model="mergeTarget"
-                    :items="allBranches"
-                    placeholder="Select branch..."
-                    size="sm"
-                    class="flex-1"
-                  />
+                <UIcon
+                  name="i-lucide-chevron-right"
+                  class="size-3.5 transition-transform duration-200"
+                  :class="{ 'rotate-90': remoteOpen }"
+                />
+                <span class="uppercase tracking-widest">Remote</span>
+              </button>
+              <template #content>
+                <div class="flex items-center gap-2 pt-1 pb-2">
                   <UButton
-                    label="Merge"
+                    label="Pull"
                     size="sm"
                     variant="outline"
                     color="neutral"
-                    :disabled="!mergeTarget"
-                    :loading="loading.merge"
-                    @click="merge"
-                  />
-                </div>
-                <div class="flex flex-col @md:flex-row @md:items-center gap-2">
-                  <span class="text-xs text-muted w-12 shrink-0 hidden @md:inline">Rebase:</span>
-                  <USelectMenu
-                    v-model="rebaseTarget"
-                    :items="allBranches"
-                    placeholder="Select branch..."
-                    size="sm"
-                    class="flex-1"
+                    :loading="loading.pull"
+                    @click="pull"
                   />
                   <UButton
-                    label="Rebase"
+                    label="Fetch"
                     size="sm"
                     variant="outline"
                     color="neutral"
-                    :disabled="!rebaseTarget"
-                    :loading="loading.rebase"
-                    @click="rebase"
+                    :loading="loading.fetch"
+                    @click="fetch"
                   />
                 </div>
                 <p
-                  v-if="errors.merge"
+                  v-if="errors.pull"
                   class="text-xs text-error"
                 >
-                  {{ errors.merge }}
+                  {{ errors.pull }}
                 </p>
                 <p
-                  v-if="errors.rebase"
+                  v-if="errors.fetch"
                   class="text-xs text-error"
                 >
-                  {{ errors.rebase }}
+                  {{ errors.fetch }}
                 </p>
-              </div>
-            </template>
-          </UCollapsible>
+              </template>
+            </UCollapsible>
 
-          <!-- Recent Commits -->
-          <div>
-            <p class="text-xs font-medium uppercase tracking-widest text-muted mb-1">
-              Recent Commits
-            </p>
-            <div class="space-y-0">
+            <!-- Branch section (collapsible) -->
+            <UCollapsible v-model:open="branchOpen">
+              <button
+                class="flex items-center gap-2 w-full py-1 text-xs font-medium text-muted hover:text-default transition-colors"
+              >
+                <UIcon
+                  name="i-lucide-chevron-right"
+                  class="size-3.5 transition-transform duration-200"
+                  :class="{ 'rotate-90': branchOpen }"
+                />
+                <span class="uppercase tracking-widest">Branch</span>
+              </button>
+              <template #content>
+                <div class="space-y-2 pt-1 pb-2">
+                  <div class="flex flex-col @md:flex-row @md:items-center gap-2">
+                    <span class="text-xs text-muted w-12 shrink-0 hidden @md:inline">Merge:</span>
+                    <USelectMenu
+                      v-model="mergeTarget"
+                      :items="allBranches"
+                      placeholder="Select branch..."
+                      size="sm"
+                      class="flex-1"
+                    />
+                    <UButton
+                      label="Merge"
+                      size="sm"
+                      variant="outline"
+                      color="neutral"
+                      :disabled="!mergeTarget"
+                      :loading="loading.merge"
+                      @click="merge()"
+                    />
+                  </div>
+                  <div class="flex flex-col @md:flex-row @md:items-center gap-2">
+                    <span class="text-xs text-muted w-12 shrink-0 hidden @md:inline">Rebase:</span>
+                    <USelectMenu
+                      v-model="rebaseTarget"
+                      :items="allBranches"
+                      placeholder="Select branch..."
+                      size="sm"
+                      class="flex-1"
+                    />
+                    <UButton
+                      label="Rebase"
+                      size="sm"
+                      variant="outline"
+                      color="neutral"
+                      :disabled="!rebaseTarget"
+                      :loading="loading.rebase"
+                      @click="rebase()"
+                    />
+                  </div>
+                  <p
+                    v-if="errors.merge"
+                    class="text-xs text-error"
+                  >
+                    {{ errors.merge }}
+                  </p>
+                  <p
+                    v-if="errors.rebase"
+                    class="text-xs text-error"
+                  >
+                    {{ errors.rebase }}
+                  </p>
+                </div>
+              </template>
+            </UCollapsible>
+
+            <!-- Recent Commits — narrow only; wide mode renders <HistoryPane /> below -->
+            <div>
+              <p class="text-xs font-medium uppercase tracking-widest text-muted mb-1">
+                Recent Commits
+              </p>
+              <div class="space-y-0">
+                <div
+                  v-if="gitStore.commitLog.length === 0"
+                  class="text-xs text-muted italic"
+                >
+                  No commits yet
+                </div>
+                <UContextMenu
+                  v-for="entry in gitStore.commitLog"
+                  :key="entry.hash"
+                  :items="getCommitContextItems(entry)"
+                >
+                  <div
+                    class="flex items-baseline gap-2 py-0.5 group rounded px-1 hover:bg-elevated/50"
+                  >
+                    <a
+                      v-if="commitUrl(entry.fullHash)"
+                      :href="commitUrl(entry.fullHash)!"
+                      target="_blank"
+                      class="text-primary shrink-0 font-mono text-xs hover:underline cursor-grab"
+                      draggable="true"
+                      @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
+                      @dragstart="handleCommitDrag(entry, $event)"
+                      >{{ entry.hash }}</a
+                    >
+                    <span
+                      v-else
+                      class="text-primary shrink-0 font-mono text-xs cursor-grab"
+                      draggable="true"
+                      @dragstart="handleCommitDrag(entry, $event)"
+                      >{{ entry.hash }}</span
+                    >
+                    <span
+                      class="flex-1 text-xs truncate"
+                      :title="entry.message"
+                      >{{ entry.message }}</span
+                    >
+                    <span
+                      v-if="entry.refs"
+                      class="text-xs text-warning truncate max-w-24 shrink-0"
+                      :title="entry.refs"
+                      >{{ entry.refs }}</span
+                    >
+                    <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
+                      relativeTime(entry.date)
+                    }}</span>
+                  </div>
+                </UContextMenu>
+              </div>
+            </div>
+          </div>
+
+          <!-- Wide-mode toolbar + swimlane graph (Phase B) -->
+          <div class="hidden @md:flex @md:flex-1 @md:min-h-0 @md:flex-col">
+            <!-- Action toolbar: Pull, Fetch, Merge ▾, Rebase ▾ -->
+            <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0 min-h-8">
+              <UButton
+                label="Pull"
+                icon="i-lucide-arrow-down-to-line"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :loading="loading.pull"
+                @click="pull"
+              />
+              <UButton
+                label="Fetch"
+                icon="i-lucide-cloud-download"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :loading="loading.fetch"
+                @click="fetch"
+              />
+              <span class="mx-1 h-4 border-l border-default" />
+              <USelectMenu
+                :model-value="undefined"
+                :items="mergeBranches"
+                placeholder="Merge"
+                icon="i-lucide-git-merge"
+                trailing-icon="i-lucide-chevron-down"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :loading="loading.merge"
+                :disabled="allBranches.length === 0"
+                :ui="{ content: 'w-72', viewport: 'max-h-64' }"
+                class="w-28"
+                @update:model-value="merge($event)"
+              />
+              <USelectMenu
+                :model-value="undefined"
+                :items="mergeBranches"
+                placeholder="Rebase"
+                icon="i-lucide-git-pull-request-arrow"
+                trailing-icon="i-lucide-chevron-down"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                :loading="loading.rebase"
+                :disabled="allBranches.length === 0"
+                :ui="{ content: 'w-72', viewport: 'max-h-64' }"
+                class="w-28"
+                @update:model-value="rebase($event)"
+              />
+            </div>
+
+            <!-- Inline toolbar errors (Pull / Fetch / Merge / Rebase) -->
+            <div
+              v-if="errors.pull || errors.fetch || errors.merge || errors.rebase"
+              class="px-3 py-1.5 border-b border-default shrink-0 space-y-0.5"
+            >
               <div
-                v-if="gitStore.commitLog.length === 0"
-                class="text-xs text-muted italic"
-              >
-                No commits yet
-              </div>
-              <UContextMenu
-                v-for="entry in gitStore.commitLog"
-                :key="entry.hash"
-                :items="getCommitContextItems(entry)"
+                v-for="key in ['pull', 'fetch', 'merge', 'rebase'] as const"
+                :key="key"
               >
                 <div
-                  class="flex items-baseline gap-2 py-0.5 group rounded px-1 hover:bg-elevated/50"
+                  v-if="errors[key]"
+                  class="flex items-start gap-1.5 text-xs text-error"
                 >
-                  <a
-                    v-if="commitUrl(entry.fullHash)"
-                    :href="commitUrl(entry.fullHash)!"
-                    target="_blank"
-                    class="text-primary shrink-0 font-mono text-xs hover:underline cursor-grab"
-                    draggable="true"
-                    @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
-                    @dragstart="handleCommitDrag(entry, $event)"
-                    >{{ entry.hash }}</a
-                  >
-                  <span
-                    v-else
-                    class="text-primary shrink-0 font-mono text-xs cursor-grab"
-                    draggable="true"
-                    @dragstart="handleCommitDrag(entry, $event)"
-                    >{{ entry.hash }}</span
-                  >
-                  <span
-                    class="flex-1 text-xs truncate"
-                    :title="entry.message"
-                    >{{ entry.message }}</span
-                  >
-                  <span
-                    v-if="entry.refs"
-                    class="text-xs text-warning truncate max-w-24 shrink-0"
-                    :title="entry.refs"
-                    >{{ entry.refs }}</span
-                  >
-                  <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
-                    relativeTime(entry.date)
-                  }}</span>
+                  <span class="font-medium capitalize shrink-0">{{ key }}:</span>
+                  <span class="flex-1 break-words">{{ errors[key] }}</span>
+                  <UButton
+                    icon="i-lucide-x"
+                    size="2xs"
+                    variant="ghost"
+                    color="neutral"
+                    :title="`Dismiss ${key} error`"
+                    @click="clearError(key)"
+                  />
                 </div>
-              </UContextMenu>
+              </div>
+            </div>
+
+            <!-- HistoryPane (owns scope chips + refresh) -->
+            <div class="flex-1 min-h-0">
+              <HistoryPane />
             </div>
           </div>
         </div>
@@ -469,6 +560,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
+import HistoryPane from '@renderer/components/git/HistoryPane.vue'
 
 const store = useAppStore()
 const gitStore = useGitStore()
@@ -509,6 +601,7 @@ const errors = ref<Record<string, string>>({})
 const githubBase = ref<string | null>(null)
 
 const allBranches = computed(() => [...gitStore.branches.local, ...gitStore.branches.remote])
+const mergeBranches = computed(() => allBranches.value.filter((b) => b !== gitStore.branch))
 
 // Smart primary button logic
 const primaryLabel = computed<string>(() => {
@@ -982,11 +1075,12 @@ async function primaryAction(): Promise<void> {
   }
 }
 
-async function merge(): Promise<void> {
-  if (!mergeTarget.value) return
+async function merge(branch?: string): Promise<void> {
+  const target = branch ?? mergeTarget.value
+  if (!target) return
   loading.value.merge = true
   try {
-    await window.api.gitMerge(mergeTarget.value)
+    await window.api.gitMerge(target)
     clearError('merge')
     await gitStore.refreshPanel()
   } catch (e) {
@@ -996,11 +1090,12 @@ async function merge(): Promise<void> {
   }
 }
 
-async function rebase(): Promise<void> {
-  if (!rebaseTarget.value) return
+async function rebase(branch?: string): Promise<void> {
+  const target = branch ?? rebaseTarget.value
+  if (!target) return
   loading.value.rebase = true
   try {
-    await window.api.gitRebase(rebaseTarget.value)
+    await window.api.gitRebase(target)
     clearError('rebase')
     await gitStore.refreshPanel()
   } catch (e) {
