@@ -24,6 +24,44 @@ export const useGitStore = defineStore('git', () => {
   const fileStatuses = ref(new Map<string, GitFileStatus>())
   const dirStatuses = ref(new Map<string, GitFileStatusValue>())
 
+  // Panel-level state
+  const stagedFiles = ref<Array<{ path: string; status: string }>>([])
+  const unstagedFiles = ref<Array<{ path: string; status: string }>>([])
+  const unpushedCount = ref(0)
+  const hasUpstream = ref(false)
+  const ahead = ref(0)
+  const behind = ref(0)
+  const branches = ref<{ local: string[]; remote: string[] }>({ local: [], remote: [] })
+  const commitLog = ref<
+    Array<{ hash: string; fullHash: string; message: string; date: string; refs: string }>
+  >([])
+
+  async function refreshPanel(): Promise<void> {
+    if (!appStore.currentProject) return
+
+    const [fileStatus, log, count, upstream, ab, branchList] = await Promise.all([
+      window.api.gitFileStatus(),
+      window.api.gitLog(20),
+      window.api.gitUnpushedCount().catch(() => 0),
+      window.api.gitHasUpstream().catch(() => false),
+      window.api.gitAheadBehind().catch(() => ({ ahead: 0, behind: 0 })),
+      window.api.gitBranches().catch(() => ({ local: [], remote: [] }))
+    ])
+
+    const untrackedEntries = (fileStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
+    const unstagedEntries = fileStatus.unstaged || []
+    const seen = new Set(unstagedEntries.map((e) => e.path))
+    const allUnstaged = [...unstagedEntries, ...untrackedEntries.filter((e) => !seen.has(e.path))]
+    stagedFiles.value = fileStatus.staged || []
+    unstagedFiles.value = allUnstaged
+    commitLog.value = log
+    unpushedCount.value = count
+    hasUpstream.value = upstream
+    ahead.value = ab.ahead
+    behind.value = ab.behind
+    branches.value = branchList
+  }
+
   async function refresh(): Promise<void> {
     if (!appStore.currentProject) {
       branch.value = null
@@ -94,6 +132,8 @@ export const useGitStore = defineStore('git', () => {
       }
     }
     // On error keep last known file colors — transient failures shouldn't clear the tree
+
+    await refreshPanel()
   }
 
   function getFileStatus(absolutePath: string, projectRoot: string): GitFileStatusValue | null {
@@ -120,7 +160,23 @@ export const useGitStore = defineStore('git', () => {
     { immediate: true }
   )
 
-  return { branch, isDirty, fileStatuses, refresh, getFileStatus, getDirStatus }
+  return {
+    branch,
+    isDirty,
+    fileStatuses,
+    stagedFiles,
+    unstagedFiles,
+    unpushedCount,
+    hasUpstream,
+    ahead,
+    behind,
+    branches,
+    commitLog,
+    refresh,
+    refreshPanel,
+    getFileStatus,
+    getDirStatus
+  }
 })
 
 function toRelative(absolutePath: string, projectRoot: string): string {

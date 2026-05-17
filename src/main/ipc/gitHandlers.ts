@@ -203,10 +203,12 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:fileStatus', async () => {
     const status = await getGit().status()
-    const staged = status.files.filter((f) => f.index !== ' ' && f.index !== '?').map((f) => f.path)
+    const staged = status.files
+      .filter((f) => f.index !== ' ' && f.index !== '?')
+      .map((f) => ({ path: f.path, status: f.index }))
     const unstaged = status.files
       .filter((f) => f.working_dir !== ' ' && f.working_dir !== '?')
-      .map((f) => f.path)
+      .map((f) => ({ path: f.path, status: f.working_dir }))
     const untracked = status.files
       .filter((f) => f.index === '?' && f.working_dir === '?')
       .map((f) => f.path)
@@ -233,5 +235,45 @@ export function registerGitHandlers(): void {
         }))
     )
     return files.filter((f) => f.patch)
+  })
+
+  ipcMain.handle('git:hasUpstream', async () => {
+    const git = getGit()
+    const status = await git.status()
+    return status.tracking !== null
+  })
+
+  ipcMain.handle('git:aheadBehind', async () => {
+    const git = getGit()
+    const status = await git.status()
+    return { ahead: status.ahead, behind: status.behind }
+  })
+
+  ipcMain.handle('git:stash', async () => {
+    const git = getGit()
+    await git.stash()
+  })
+
+  ipcMain.handle('git:stashPop', async () => {
+    const git = getGit()
+    await git.stash(['pop'])
+  })
+
+  ipcMain.handle('git:discardAll', async () => {
+    const git = getGit()
+    await git.checkout(['.'])
+  })
+
+  ipcMain.handle('git:discardFile', async (_e, { filepath }: { filepath: string }) => {
+    const git = getGit()
+    const status = await git.status()
+    const file = status.files.find((f) => f.path === filepath)
+    if (file?.index === 'A' && (file.working_dir === ' ' || file.working_dir === '')) {
+      // Newly staged file with no working-tree changes: just unstage it
+      await git.reset(['HEAD', '--', filepath])
+    } else {
+      // Restore to HEAD — discards staged changes and working-tree changes
+      await git.checkout(['HEAD', '--', filepath])
+    }
   })
 }

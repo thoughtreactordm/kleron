@@ -74,6 +74,7 @@ export class FileWatcherService {
         }
         this.fsPendingDirs.clear()
         this.fsDebounceTimer = null
+        this.emitGitChanged()
       }, 150)
     })
 
@@ -110,7 +111,7 @@ export class FileWatcherService {
   private startGitPolling(): void {
     this.gitPollTimer = setInterval(() => {
       this.emitGitChanged()
-    }, 15_000)
+    }, 5_000)
   }
 
   private emitGitChanged(): void {

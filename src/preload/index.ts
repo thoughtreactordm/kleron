@@ -146,8 +146,8 @@ const api = {
     ipcRenderer.invoke('git:fileStatuses') as Promise<{ filepath: string; status: string }[]>,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
-      staged: string[]
-      unstaged: string[]
+      staged: Array<{ path: string; status: string }>
+      unstaged: Array<{ path: string; status: string }>
       untracked: string[]
     }>,
   gitStagedDiff: () => ipcRenderer.invoke('git:stagedDiff') as Promise<string>,
@@ -155,6 +155,14 @@ const api = {
     ipcRenderer.invoke('git:diffPatch', { ref, cwd }) as Promise<
       Array<{ filePath: string; patch: string; additions: number; deletions: number }>
     >,
+  gitHasUpstream: () => ipcRenderer.invoke('git:hasUpstream') as Promise<boolean>,
+  gitAheadBehind: () =>
+    ipcRenderer.invoke('git:aheadBehind') as Promise<{ ahead: number; behind: number }>,
+  gitStash: () => ipcRenderer.invoke('git:stash') as Promise<void>,
+  gitStashPop: () => ipcRenderer.invoke('git:stashPop') as Promise<void>,
+  gitDiscardAll: () => ipcRenderer.invoke('git:discardAll') as Promise<void>,
+  gitDiscardFile: (filepath: string) =>
+    ipcRenderer.invoke('git:discardFile', { filepath }) as Promise<void>,
 
   // Worktree IPC (Phase 2 — WS-B)
   worktreeCreate: (opts: { projectPath: string; agentLabel: string; terminalId: string }) =>

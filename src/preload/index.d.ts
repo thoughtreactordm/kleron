@@ -78,12 +78,22 @@ declare global {
       gitCheckoutBranch: (name: string) => Promise<void>
       gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
-      gitFileStatus: () => Promise<{ staged: string[]; unstaged: string[]; untracked: string[] }>
+      gitFileStatus: () => Promise<{
+        staged: Array<{ path: string; status: string }>
+        unstaged: Array<{ path: string; status: string }>
+        untracked: string[]
+      }>
       gitStagedDiff: () => Promise<string>
       gitDiffPatch: (
         ref: string,
         cwd?: string
       ) => Promise<Array<{ filePath: string; patch: string; additions: number; deletions: number }>>
+      gitHasUpstream(): Promise<boolean>
+      gitAheadBehind(): Promise<{ ahead: number; behind: number }>
+      gitStash(): Promise<void>
+      gitStashPop(): Promise<void>
+      gitDiscardAll(): Promise<void>
+      gitDiscardFile(filepath: string): Promise<void>
       // Worktree IPC (Phase 2 — WS-B)
       worktreeCreate: (opts: {
         projectPath: string
