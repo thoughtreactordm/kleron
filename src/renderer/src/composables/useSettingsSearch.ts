@@ -14,6 +14,7 @@ const SECTION_LABELS: Record<string, string> = {
   terminal: 'Terminal',
   appearance: 'Appearance Theme',
   layout: 'Layout',
+  git: 'Git Version Control History',
   preview: 'Preview',
   contextCards: 'Context Cards',
   panels: 'Panel Defaults',
@@ -375,6 +376,26 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Remember per Project',
     description:
       'When enabled the active layout preset is saved and restored separately for each project'
+  },
+
+  // Git
+  {
+    id: 'git.history.maxCommits',
+    section: 'git',
+    label: 'Max history commits',
+    description: 'Maximum number of commits loaded in the Git panel history graph'
+  },
+  {
+    id: 'git.history.scope',
+    section: 'git',
+    label: 'Default history scope',
+    description: 'Default scope filter for the Git history graph all current local branches'
+  },
+  {
+    id: 'git.history.showRemoteRefs',
+    section: 'git',
+    label: 'Show remote-tracking refs',
+    description: 'Show origin remote branch pills decorations in the Git history graph'
   },
 
   // Preview

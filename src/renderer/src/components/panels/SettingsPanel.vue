@@ -81,6 +81,7 @@
           <SettingsAppearance v-else-if="activeSection === 'appearance'" />
           <SettingsShortcuts v-else-if="activeSection === 'shortcuts'" />
           <SettingsLayout v-else-if="activeSection === 'layout'" />
+          <SettingsGit v-else-if="activeSection === 'git'" />
           <SettingsPreview v-else-if="activeSection === 'preview'" />
           <SettingsContextCards v-else-if="activeSection === 'contextCards'" />
           <SettingsChat v-else-if="activeSection === 'chat'" />
@@ -151,6 +152,10 @@
             v-if="matchedSections?.has('layout')"
             :filter="matchedEntries"
           />
+          <SettingsGit
+            v-if="matchedSections?.has('git')"
+            :filter="matchedEntries"
+          />
           <SettingsPreview
             v-if="matchedSections?.has('preview')"
             :filter="matchedEntries"
@@ -199,6 +204,7 @@ import SettingsTerminal from '../settings/SettingsTerminal.vue'
 import SettingsAppearance from '../settings/SettingsAppearance.vue'
 import SettingsShortcuts from '../settings/SettingsShortcuts.vue'
 import SettingsLayout from '../settings/SettingsLayout.vue'
+import SettingsGit from '../settings/SettingsGit.vue'
 import SettingsPreview from '../settings/SettingsPreview.vue'
 import SettingsContextCards from '../settings/SettingsContextCards.vue'
 import SettingsChat from '../settings/SettingsChat.vue'
@@ -231,6 +237,7 @@ const sections = [
   { id: 'terminal', label: 'Terminal', icon: 'i-lucide-terminal' },
   { id: 'appearance', label: 'Appearance', icon: 'i-lucide-palette' },
   { id: 'layout', label: 'Layout', icon: 'i-lucide-layout-dashboard' },
+  { id: 'git', label: 'Git', icon: 'i-lucide-git-branch' },
   { id: 'preview', label: 'Preview', icon: 'i-lucide-play' },
   { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },

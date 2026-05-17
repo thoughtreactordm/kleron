@@ -180,6 +180,12 @@ export interface SettingsSchema {
   'git.fetchOnOpen': boolean
   /** Automatically stage file changes on save */
   'git.autoStageOnSave': boolean
+  /** Maximum commits loaded in the Git panel history graph */
+  'git.history.maxCommits': number
+  /** Default scope for the Git history graph */
+  'git.history.scope': 'all' | 'current' | 'local'
+  /** Show origin/* branch decorations in the Git history graph */
+  'git.history.showRemoteRefs': boolean
 
   // Timeline
   /** Whether the Timeline right-side panel is open */
@@ -397,6 +403,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'git.defaultPullMode': 'merge',
   'git.fetchOnOpen': true,
   'git.autoStageOnSave': false,
+  'git.history.maxCommits': 200,
+  'git.history.scope': 'all',
+  'git.history.showRemoteRefs': true,
 
   // Timeline
   'timeline.panelOpen': false,
@@ -1073,6 +1082,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description: 'Automatically stage file changes on save',
+    group: 'git'
+  },
+  {
+    key: 'git.history.maxCommits',
+    valueType: 'number',
+    default: 200,
+    description: 'Maximum commits loaded in the Git panel history graph',
+    group: 'git',
+    min: 50,
+    max: 1000
+  },
+  {
+    key: 'git.history.scope',
+    valueType: 'string',
+    default: 'all',
+    description: 'Default scope for the Git history graph',
+    group: 'git',
+    enum: ['all', 'current', 'local']
+  },
+  {
+    key: 'git.history.showRemoteRefs',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show origin/* branch decorations in the Git history graph',
     group: 'git'
   },
 
