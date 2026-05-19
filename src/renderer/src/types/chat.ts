@@ -32,6 +32,8 @@ export type ChatMessagePart =
   | {
       type: 'plan'
       content: string
+      /** Absolute path to the plan file written by the agent during plan mode. */
+      filePath?: string
       status: 'pending' | 'approved' | 'rejected'
     }
   | {

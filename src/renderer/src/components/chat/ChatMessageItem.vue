@@ -147,6 +147,7 @@
               v-else-if="seg.kind === 'plan'"
               :content="seg.part.content"
               :status="seg.part.status"
+              :file-path="seg.part.filePath"
               :disabled="chatStore.isStreaming || seg.part.status !== 'pending'"
               @approve="emit('approvePlan', seg.part)"
               @reject="emit('rejectPlan', seg.part)"

@@ -259,7 +259,8 @@ export const useChatStore = defineStore('chat', () => {
 
       const convId = background ?? currentConversationId.value
       if (convId) {
-        injectDiffCard(terminalId, msg, messages.value)
+        enhancePlanContent(msg)
+          .then(() => injectDiffCard(terminalId, msg, messages.value))
           .then(() => persistMessage(convId, msg))
           .then(() => {
             maybeAutoTitle(convId)
@@ -1134,20 +1135,59 @@ function injectPlanPart(msg: import('../types').ChatMessage): void {
     (p, i) => i > enterIdx && p.type === 'tool-use' && p.toolName === 'ExitPlanMode'
   )
 
-  const spanEnd = exitIdx !== -1 ? exitIdx : msg.parts.length - 1
+  const spanEnd = exitIdx !== -1 ? exitIdx : msg.parts.length
 
-  const planText = msg.parts
-    .slice(enterIdx + 1, spanEnd)
+  const planSpan = msg.parts.slice(enterIdx + 1, spanEnd)
+
+  // Find the last Write/Edit tool-use that wrote a file during plan mode —
+  // that file IS the plan document the agent produced.
+  const writeToolPart = [...planSpan]
+    .reverse()
+    .find(
+      (p): p is Extract<ChatMessagePart, { type: 'tool-use' }> =>
+        p.type === 'tool-use' && (p.toolName === 'Write' || p.toolName === 'Edit') && !!p.filePath
+    )
+
+  // Text parts between Enter and Exit are agent commentary — use as fallback summary.
+  const summaryText = planSpan
     .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
     .map((p) => p.text)
     .join('\n')
 
+  const planPart: ChatMessagePart = {
+    type: 'plan',
+    content: summaryText,
+    filePath: writeToolPart?.filePath,
+    status: 'pending'
+  }
+
+  // Remove the Enter→Exit span and place the plan card at the END so the
+  // agent's pre-plan preamble and post-plan text render above it.
   const before = msg.parts.slice(0, enterIdx)
   const after = exitIdx !== -1 ? msg.parts.slice(exitIdx + 1) : []
-  const planPart: ChatMessagePart = { type: 'plan', content: planText, status: 'pending' }
-
-  msg.parts = [...before, planPart, ...after]
+  msg.parts = [...before, ...after, planPart]
   msg.content = buildFlatContent(msg.parts)
+}
+
+/**
+ * If the plan part has a filePath (written by the agent during plan mode),
+ * read the file and replace the plan card's content with the actual document.
+ */
+async function enhancePlanContent(msg: import('../types').ChatMessage): Promise<void> {
+  const planPart = msg.parts?.find(
+    (p): p is Extract<ChatMessagePart, { type: 'plan' }> => p.type === 'plan'
+  )
+  if (!planPart?.filePath) return
+
+  try {
+    const fileContent = await window.api.fsReadFile(planPart.filePath)
+    if (fileContent && fileContent.length > planPart.content.length) {
+      planPart.content = fileContent
+      msg.content = buildFlatContent(msg.parts!)
+    }
+  } catch {
+    // File may not exist yet or was deleted — keep the summary text
+  }
 }
 
 /**

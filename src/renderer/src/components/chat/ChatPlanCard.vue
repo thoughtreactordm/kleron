@@ -11,7 +11,7 @@
           class="size-4 shrink-0"
           :class="iconClass"
         />
-        <span class="text-sm font-medium text-highlighted">Plan</span>
+        <span class="text-sm font-medium text-highlighted">{{ planLabel }}</span>
         <UBadge
           v-if="status !== 'pending'"
           :label="status === 'approved' ? 'Approved' : 'Rejected'"
@@ -86,6 +86,7 @@ import { renderMarkdown } from '@renderer/utils/markdown'
 
 const props = defineProps<{
   content: string
+  filePath?: string
   status: 'pending' | 'approved' | 'rejected'
   disabled: boolean
 }>()
@@ -97,6 +98,12 @@ const emit = defineEmits<{
 }>()
 
 const expanded = ref(false)
+
+const planLabel = computed(() => {
+  if (!props.filePath) return 'Plan'
+  const name = props.filePath.split('/').pop() ?? 'Plan'
+  return `Plan — ${name}`
+})
 
 const renderedHtml = computed(() => renderMarkdown(props.content))
 

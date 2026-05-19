@@ -1137,20 +1137,31 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
   await onSubmit()
 }
 
-function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): void {
+async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   const markdownStore = useMarkdownStore()
   const { ensureVisible } = useMarkdownPanel()
 
-  const doc = {
-    id: crypto.randomUUID(),
-    filename: 'plan.md',
-    filepath: '',
-    title: 'Agent Plan',
-    isDirty: false,
-    content: part.content
+  let content = part.content
+  const filePath = part.filePath ?? ''
+  let filename = 'plan.md'
+
+  if (filePath) {
+    try {
+      content = await window.api.fsReadFile(filePath)
+      filename = filePath.split('/').pop() ?? 'plan.md'
+    } catch {
+      // File may have been deleted — fall back to stored content
+    }
   }
 
-  markdownStore.openTab(doc)
+  markdownStore.openTab({
+    id: crypto.randomUUID(),
+    filename,
+    filepath: filePath,
+    title: 'Agent Plan',
+    isDirty: false,
+    content
+  })
   ensureVisible()
 }
 
