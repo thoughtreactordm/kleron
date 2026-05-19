@@ -30,6 +30,11 @@ export type ChatMessagePart =
       selectedKey?: 'yes' | 'no'
     }
   | {
+      type: 'plan'
+      content: string
+      status: 'pending' | 'approved' | 'rejected'
+    }
+  | {
       type: 'diff-card'
       baselineSha: string
       /** Absolute path where the diff was captured (worktree or project root). */

@@ -84,6 +84,9 @@
               :msg="msg"
               @select-choice="submitChoice"
               @select-binary-choice="submitBinaryChoice"
+              @approve-plan="approvePlan"
+              @reject-plan="rejectPlan"
+              @open-plan-markdown="openPlanInMarkdown"
               @retry="retryLastMessage"
             />
           </template>
@@ -480,6 +483,8 @@ import { useKickoff } from '@renderer/composables/useKickoff'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
 import { useAppStore } from '@renderer/stores/app'
+import { useMarkdownStore } from '@renderer/stores/markdown'
+import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
@@ -1118,6 +1123,37 @@ async function submitBinaryChoice(
   await onSubmit()
 }
 
+async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
+  if (chatStore.isStreaming) return
+  part.status = 'approved'
+  input.value = 'yes'
+  await onSubmit()
+}
+
+async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
+  if (chatStore.isStreaming) return
+  part.status = 'rejected'
+  input.value = 'no'
+  await onSubmit()
+}
+
+function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' }>): void {
+  const markdownStore = useMarkdownStore()
+  const { ensureVisible } = useMarkdownPanel()
+
+  const doc = {
+    id: crypto.randomUUID(),
+    filename: 'plan.md',
+    filepath: '',
+    title: 'Agent Plan',
+    isDirty: false,
+    content: part.content
+  }
+
+  markdownStore.openTab(doc)
+  ensureVisible()
+}
+
 async function retryLastMessage(): Promise<void> {
   if (chatStore.isStreaming) return
 
@@ -1433,14 +1469,38 @@ async function onSubmit(): Promise<void> {
 }
 
 /**
+ * Build an XML conversation-history block from prior messages and prepend it
+ * to the current prompt so a freshly spawned CLI session has full context.
+ */
+function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage[]): string {
+  const history = messages.filter(
+    (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+  )
+  if (history.length === 0) return currentPrompt
+
+  const turns = history
+    .map((m) => {
+      const tag = m.role === 'user' ? 'user' : 'assistant'
+      return `<${tag}>\n${m.content}\n</${tag}>`
+    })
+    .join('\n')
+
+  return (
+    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
+    `The above is our conversation history from a previous session that was interrupted. ` +
+    `Continue the conversation naturally, taking the full history into account.\n\n` +
+    currentPrompt
+  )
+}
+
+/**
  * Start or continue a persistent stream-session for a Claude agent.
  * First turn spawns the process; subsequent turns write NDJSON to stdin.
  *
- * E1: When reattaching to a dead session (app restart, idle timeout, switch to
- * a conversation whose process died), attempts --resume first. If the CLI
- * returns a different session ID (resume failed / aged out), replays all prior
- * user turns from history so the fresh CLI has full context before the new prompt.
- * This replay is lazy — it only runs on the first new user turn, never eagerly on switch.
+ * When reattaching to a dead session (SIGINT, app restart, idle timeout),
+ * attempts --resume first. If resume fails, injects the full conversation
+ * history (both user and agent turns) as context in the first prompt so the
+ * fresh CLI has complete awareness of the prior thread.
  */
 async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise<void> {
   const convId = chatStore.currentConversationId
@@ -1448,6 +1508,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
   const isAlive = await window.api.claudeStreamIsAlive(convId)
   const terminalId = `stream:${convId}`
+  let effectivePrompt = prompt
 
   if (!isAlive) {
     const cwd = appStore.currentProject?.path
@@ -1463,12 +1524,14 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
         ? session.claudeSessionId
         : undefined
 
-    const hasHistory = chatStore.messages.some((m) => m.role === 'user')
-    const needsReattach = !!resumeSessionId && hasHistory
+    const hasHistory = chatStore.messages.some(
+      (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+    )
 
-    const initPromise = needsReattach
-      ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
-      : null
+    const initPromise =
+      resumeSessionId && hasHistory
+        ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
+        : null
 
     await window.api.claudeStreamStart({
       conversationId: convId,
@@ -1481,63 +1544,25 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     chatStore.persistentStreamConvIds.add(convId)
     chatStore.clearSessionEndState(convId)
 
+    let needsContextInjection = false
+
     if (initPromise) {
-      let initEvent: import('@shared/streamEvents').StreamEvent
       try {
-        initEvent = await initPromise
+        const initEvent = await initPromise
+        needsContextInjection = initEvent.sessionId !== resumeSessionId
       } catch {
-        toast.add({
-          title: 'Session reattach failed',
-          description: 'Could not initialize session — sending prompt without history.',
-          color: 'warning',
-          icon: 'i-lucide-alert-triangle'
-        })
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
-        await window.api.claudeStreamSendUser(convId, prompt)
-        return
+        needsContextInjection = true
       }
+    } else {
+      needsContextInjection = hasHistory
+    }
 
-      const isFastPath = initEvent.sessionId === resumeSessionId
-      if (!isFastPath) {
-        const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
-        if (userMsgs.length > 0) {
-          chatStore.isReplayingHistory = true
-          chatStore.replayTerminalId = terminalId
-
-          try {
-            for (const msg of userMsgs) {
-              const turnDone = waitForParserEvent(
-                terminalId,
-                ['turn:end', 'agent:complete', 'agent:error'],
-                120_000
-              )
-              await window.api.claudeStreamSendUser(convId, msg.content)
-              const result = await turnDone
-              if (result.type === 'agent:error' || result.type === 'agent:complete') {
-                throw new Error('Session ended during replay')
-              }
-            }
-          } catch (err) {
-            chatStore.isReplayingHistory = false
-            chatStore.replayTerminalId = null
-            toast.add({
-              title: 'History replay failed',
-              description:
-                err instanceof Error ? err.message : 'Could not reconstruct conversation history.',
-              color: 'error',
-              icon: 'i-lucide-alert-circle'
-            })
-            return
-          }
-
-          chatStore.isReplayingHistory = false
-          chatStore.replayTerminalId = null
-        }
-      }
+    if (needsContextInjection) {
+      effectivePrompt = buildContextEnrichedPrompt(prompt, chatStore.messages)
     }
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
-  await window.api.claudeStreamSendUser(convId, prompt)
+  await window.api.claudeStreamSendUser(convId, effectivePrompt)
 }
 </script>

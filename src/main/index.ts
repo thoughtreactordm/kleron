@@ -705,6 +705,16 @@ app.whenReady().then(() => {
     }
   })
 
+  ipcMain.handle('terminal:interrupt', (_event, payload: { id: string }) => {
+    const term = ptyRegistry.get(payload.id)
+    if (!term || !term.pid) return
+    try {
+      process.kill(term.pid, 'SIGINT')
+    } catch {
+      // Process may have already exited
+    }
+  })
+
   ipcMain.handle('terminal:kill', (_event, payload: { id: string }) => {
     const term = ptyRegistry.get(payload.id)
     if (term) {

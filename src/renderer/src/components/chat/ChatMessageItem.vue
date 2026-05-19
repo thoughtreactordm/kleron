@@ -142,6 +142,17 @@
               </button>
             </div>
 
+            <!-- Plan card -->
+            <ChatPlanCard
+              v-else-if="seg.kind === 'plan'"
+              :content="seg.part.content"
+              :status="seg.part.status"
+              :disabled="chatStore.isStreaming || seg.part.status !== 'pending'"
+              @approve="emit('approvePlan', seg.part)"
+              @reject="emit('rejectPlan', seg.part)"
+              @open-markdown="emit('openPlanMarkdown', seg.part)"
+            />
+
             <!-- Diff card -->
             <ChatDiffCard
               v-else-if="seg.kind === 'diff'"
@@ -269,10 +280,12 @@ import RoundPart from './RoundPart.vue'
 import GeneratingIndicator, { type ProgressState } from './GeneratingIndicator.vue'
 import ChatFileReference from './ChatFileReference.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
+import ChatPlanCard from './ChatPlanCard.vue'
 
 type TextPart = Extract<ChatMessagePart, { type: 'text' }>
 type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
 type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' }>
+type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -283,6 +296,7 @@ type Segment =
   | { kind: 'text'; part: TextPart }
   | { kind: 'choice'; part: ChoicePart }
   | { kind: 'binary-choice'; part: BinaryChoicePart }
+  | { kind: 'plan'; part: PlanPart }
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'round'; parts: RoundInnerPart[] }
 
@@ -290,6 +304,9 @@ const props = defineProps<{ msg: ChatMessage }>()
 const emit = defineEmits<{
   (e: 'selectChoice', part: ChoicePart, key: string): void
   (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
+  (e: 'approvePlan', part: PlanPart): void
+  (e: 'rejectPlan', part: PlanPart): void
+  (e: 'openPlanMarkdown', part: PlanPart): void
   (e: 'retry'): void
 }>()
 
@@ -356,6 +373,11 @@ const segments = computed<Segment[]>(() => {
     if (part.type === 'binary-choice') {
       flushRound()
       out.push({ kind: 'binary-choice', part })
+      continue
+    }
+    if (part.type === 'plan') {
+      flushRound()
+      out.push({ kind: 'plan', part })
       continue
     }
     if (part.type === 'diff-card') {

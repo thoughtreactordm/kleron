@@ -1,0 +1,134 @@
+<template>
+  <div
+    class="plan-card rounded-lg border"
+    :class="borderClass"
+  >
+    <!-- Header -->
+    <div class="flex items-center justify-between px-3 py-2">
+      <div class="flex items-center gap-2">
+        <UIcon
+          name="i-lucide-clipboard-list"
+          class="size-4 shrink-0"
+          :class="iconClass"
+        />
+        <span class="text-sm font-medium text-highlighted">Plan</span>
+        <UBadge
+          v-if="status !== 'pending'"
+          :label="status === 'approved' ? 'Approved' : 'Rejected'"
+          :color="status === 'approved' ? 'success' : 'neutral'"
+          size="sm"
+          variant="subtle"
+        />
+      </div>
+      <UButton
+        icon="i-lucide-file-text"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        label="Open in Markdown"
+        @click="emit('openMarkdown')"
+      />
+    </div>
+
+    <!-- Collapsible markdown preview -->
+    <div
+      class="relative cursor-pointer px-3 pb-2"
+      @click="expanded = !expanded"
+    >
+      <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+      <div
+        class="chat-markdown text-sm leading-relaxed"
+        :class="{ 'plan-card-collapsed': !expanded }"
+        v-html="renderedHtml"
+      />
+      <div
+        v-if="!expanded && isLong"
+        class="pointer-events-none absolute inset-x-0 bottom-2 h-12 bg-gradient-to-t from-[var(--ui-bg)] to-transparent"
+      />
+      <button
+        v-if="isLong"
+        class="mt-1 text-xs text-muted hover:text-default transition-colors"
+      >
+        {{ expanded ? 'Show less' : 'Show more' }}
+      </button>
+    </div>
+
+    <!-- Action buttons -->
+    <div
+      v-if="status === 'pending'"
+      class="flex gap-2 border-t border-default px-3 py-2"
+    >
+      <UButton
+        icon="i-lucide-check"
+        label="Approve"
+        size="sm"
+        color="primary"
+        variant="soft"
+        :disabled="disabled"
+        @click.stop="emit('approve')"
+      />
+      <UButton
+        icon="i-lucide-x"
+        label="Reject"
+        size="sm"
+        color="neutral"
+        variant="soft"
+        :disabled="disabled"
+        @click.stop="emit('reject')"
+      />
+    </div>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { renderMarkdown } from '@renderer/utils/markdown'
+
+const props = defineProps<{
+  content: string
+  status: 'pending' | 'approved' | 'rejected'
+  disabled: boolean
+}>()
+
+const emit = defineEmits<{
+  (e: 'approve'): void
+  (e: 'reject'): void
+  (e: 'openMarkdown'): void
+}>()
+
+const expanded = ref(false)
+
+const renderedHtml = computed(() => renderMarkdown(props.content))
+
+const LINE_THRESHOLD = 12
+const isLong = computed(() => props.content.split('\n').length > LINE_THRESHOLD)
+
+const borderClass = computed(() => {
+  switch (props.status) {
+    case 'approved':
+      return 'border-green-500/40'
+    case 'rejected':
+      return 'border-default opacity-60'
+    default:
+      return 'border-primary/40'
+  }
+})
+
+const iconClass = computed(() => {
+  switch (props.status) {
+    case 'approved':
+      return 'text-green-500'
+    case 'rejected':
+      return 'text-muted'
+    default:
+      return 'text-primary'
+  }
+})
+</script>
+
+<style scoped>
+.plan-card-collapsed {
+  max-height: 18rem;
+  overflow: hidden;
+}
+</style>

@@ -78,6 +78,13 @@ export const useChatStore = defineStore('chat', () => {
    */
   const streamingTurnTerminalId = ref<string | null>(null)
 
+  /**
+   * Terminal ID whose output should be silently discarded after a soft stop.
+   * Set when the user stops a stream-session turn without signalling the
+   * process. Cleared when the natural turn:end arrives.
+   */
+  const _softStopTerminal = ref<string | null>(null)
+
   /** Whether an agent response is currently streaming (one-shot or stream-session turn). */
   const isStreaming = computed(
     () => activeTerminalId.value !== null || streamingTurnTerminalId.value !== null
@@ -190,6 +197,7 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
+    if (_softStopTerminal.value === terminalId) return
     const found = findStreamingMessage(terminalId)
     if (!found) return
     const { msg, background } = found
@@ -243,6 +251,7 @@ export const useChatStore = defineStore('chat', () => {
       if (!msg.parts?.length) {
         msg.content = 'Agent completed with no text output.'
       } else {
+        injectPlanPart(msg)
         injectMCQPart(msg)
         injectBinaryChoicePart(msg)
       }
@@ -266,6 +275,9 @@ export const useChatStore = defineStore('chat', () => {
       // Turn completed but stream session is still alive — only clear per-turn state
       if (streamingTurnTerminalId.value === terminalId) {
         streamingTurnTerminalId.value = null
+      }
+      if (_softStopTerminal.value === terminalId) {
+        _softStopTerminal.value = null
       }
     } else {
       // One-shot terminal completed OR stream session ended — full cleanup
@@ -446,13 +458,19 @@ export const useChatStore = defineStore('chat', () => {
     if (ollamaSessionId.value) {
       abortOllama()
     } else if (streamingTurnTerminalId.value) {
-      // Stream-session turn — interrupt (SIGINT) the process but keep it alive
+      // Interrupt the agent (SIGINT) so it actually stops working.
+      // Also set the soft-stop discard flag — if the process survives
+      // the signal, remaining output is silently dropped until the
+      // natural turn:end arrives. If the process dies, the next
+      // streamSessionKickoff detects !isAlive and injects full
+      // conversation history into the first prompt.
+      _softStopTerminal.value = streamingTurnTerminalId.value
       const convId = streamingTurnTerminalId.value.slice('stream:'.length)
       window.api.claudeStreamInterrupt(convId)
       completeAgentMessage(streamingTurnTerminalId.value, false)
     } else if (activeTerminalId.value) {
       const termId = activeTerminalId.value
-      window.api.terminalKill({ id: termId })
+      window.api.terminalInterrupt({ id: termId })
       completeAgentMessage(termId)
     } else {
       return ''
@@ -1043,6 +1061,8 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           return p.choices.map((c) => `${c.key}) ${c.text}`).join(' / ')
         case 'binary-choice':
           return ''
+        case 'plan':
+          return p.content
         case 'diff-card': {
           const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
           return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
@@ -1093,6 +1113,41 @@ async function injectDiffCard(
   } catch (err) {
     console.warn('[diff-card] failed to capture diff:', err)
   }
+}
+
+/**
+ * If a completed message contains EnterPlanMode / ExitPlanMode tool-use
+ * boundaries, collapses the span (inclusive) into a single `plan` part.
+ * Text parts between the boundaries become the plan content. Parts outside
+ * the span are preserved.
+ */
+function injectPlanPart(msg: import('../types').ChatMessage): void {
+  if (!msg.parts) return
+  if (msg.parts.some((p) => p.type === 'plan')) return
+
+  const enterIdx = msg.parts.findIndex(
+    (p) => p.type === 'tool-use' && p.toolName === 'EnterPlanMode'
+  )
+  if (enterIdx === -1) return
+
+  const exitIdx = msg.parts.findIndex(
+    (p, i) => i > enterIdx && p.type === 'tool-use' && p.toolName === 'ExitPlanMode'
+  )
+
+  const spanEnd = exitIdx !== -1 ? exitIdx : msg.parts.length - 1
+
+  const planText = msg.parts
+    .slice(enterIdx + 1, spanEnd)
+    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
+    .map((p) => p.text)
+    .join('\n')
+
+  const before = msg.parts.slice(0, enterIdx)
+  const after = exitIdx !== -1 ? msg.parts.slice(exitIdx + 1) : []
+  const planPart: ChatMessagePart = { type: 'plan', content: planText, status: 'pending' }
+
+  msg.parts = [...before, planPart, ...after]
+  msg.content = buildFlatContent(msg.parts)
 }
 
 /**

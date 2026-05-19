@@ -49,6 +49,7 @@ declare global {
       terminalListShells: () => Promise<TerminalShellInfo[]>
       terminalInput: (payload: { id: string; data: string }) => void
       terminalResize: (payload: { id: string; cols: number; rows: number }) => void
+      terminalInterrupt: (payload: { id: string }) => Promise<void>
       terminalKill: (payload: { id: string }) => Promise<void>
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void

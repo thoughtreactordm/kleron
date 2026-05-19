@@ -69,6 +69,8 @@ const api = {
     ipcRenderer.send('terminal:input', payload),
   terminalResize: (payload: { id: string; cols: number; rows: number }) =>
     ipcRenderer.send('terminal:resize', payload),
+  terminalInterrupt: (payload: { id: string }) =>
+    ipcRenderer.invoke('terminal:interrupt', payload) as Promise<void>,
   terminalKill: (payload: { id: string }) =>
     ipcRenderer.invoke('terminal:kill', payload) as Promise<void>,
   onTerminalData: (callback: (payload: { id: string; data: string }) => void): (() => void) => {
