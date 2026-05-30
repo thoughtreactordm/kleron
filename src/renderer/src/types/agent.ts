@@ -1,6 +1,6 @@
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 
-export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
 export interface AgentConfig {
   id: string

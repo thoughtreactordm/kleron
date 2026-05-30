@@ -836,6 +836,7 @@ const agentMenuItems = computed(() => {
 
 const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
   { value: null, label: 'Default' },
+  { value: 'ultracode', label: 'Ultracode' },
   { value: 'max', label: 'Max' },
   { value: 'xhigh', label: 'XHigh' },
   { value: 'high', label: 'High' },
@@ -854,7 +855,9 @@ const effortLabel = computed(
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const brand = chatStore.selectedAgent?.brand
   const options =
-    brand === 'openai' ? EFFORT_OPTIONS.filter((o) => o.value !== 'max') : EFFORT_OPTIONS
+    brand === 'claude'
+      ? EFFORT_OPTIONS
+      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
   return [
     options.map((opt) => ({
       label: opt.label,

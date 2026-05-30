@@ -35,6 +35,12 @@ import pty, { type IPty } from 'node-pty'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 
+// Isolate dev builds into a separate userData directory so running electron-vite
+// dev alongside a packaged instance doesn't cause Chromium profile lock contention.
+if (is.dev) {
+  app.setPath('userData', `${app.getPath('userData')}-dev`)
+}
+
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let currentProjectPath: string | null = null

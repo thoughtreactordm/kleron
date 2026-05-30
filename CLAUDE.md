@@ -98,7 +98,7 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 
 ## Agent Integrations
 
-- **Claude effort levels**: `low`, `medium`, `high`, `xhigh`, `max` — filter `max` out for OpenAI/Codex models.
+- **Claude effort levels**: `low`, `medium`, `high`, `xhigh`, `max`, `ultracode` — `max` and `ultracode` are Claude-only (filtered out for non-Claude brands).
 - **CLI flags are brand-specific** — do NOT copy flags from one agent CLI (e.g. Hermes `-q`) to another (e.g. Codex). Verify each agent's actual flags before implementing.
 - When adding new agent/model support, enumerate ALL options upfront — don't ship a partial list and wait for the user to notice missing ones.
 

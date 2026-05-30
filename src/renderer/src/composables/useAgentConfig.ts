@@ -92,6 +92,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
+    id: 'claude-opus-4.8',
+    label: 'Opus 4.8',
+    model: 'claude-opus-4-8'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-opus-4.7',
     label: 'Opus 4.7',
     model: 'claude-opus-4-7'
@@ -169,6 +175,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'composer-1.5'
   },
   // -- Cursor (via `agent` CLI) — Claude models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus-4.8',
+    label: 'Opus 4.8',
+    model: 'claude-opus-4-8'
+  },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-opus-4.7',
