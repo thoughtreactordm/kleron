@@ -536,6 +536,33 @@ app.whenReady().then(() => {
   // Terminal IPC handlers
   // -----------------------------------------------------------------------
 
+  // Batch terminal data per-terminal before forwarding to the renderer.
+  // High-frequency output (e.g. a dev server) would otherwise flood the IPC
+  // channel and starve DOM event processing, making Enter/submit unresponsive.
+  const _pendingTerminalData = new Map<string, string>()
+  let _terminalFlushScheduled = false
+
+  function _flushTerminalData(): void {
+    _terminalFlushScheduled = false
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      _pendingTerminalData.clear()
+      return
+    }
+    for (const [id, data] of _pendingTerminalData) {
+      mainWindow.webContents.send('terminal:data', { id, data })
+    }
+    _pendingTerminalData.clear()
+  }
+
+  function _sendTerminalData(id: string, data: string): void {
+    const existing = _pendingTerminalData.get(id)
+    _pendingTerminalData.set(id, existing ? existing + data : data)
+    if (!_terminalFlushScheduled) {
+      _terminalFlushScheduled = true
+      setImmediate(_flushTerminalData)
+    }
+  }
+
   ipcMain.handle('terminal:listShells', () => listAvailableShells())
 
   ipcMain.handle(
@@ -601,17 +628,13 @@ app.whenReady().then(() => {
 
         proc.stdout?.on('data', (chunk: Buffer) => {
           const data = chunk.toString('utf-8')
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('terminal:data', { id: opts.id, data })
-          }
+          _sendTerminalData(opts.id, data)
           streamParserService.feed(opts.id, data)
         })
 
         proc.stderr?.on('data', (chunk: Buffer) => {
           const data = chunk.toString('utf-8')
-          if (mainWindow && !mainWindow.isDestroyed()) {
-            mainWindow.webContents.send('terminal:data', { id: opts.id, data })
-          }
+          _sendTerminalData(opts.id, data)
         })
 
         proc.on('exit', (code) => {
@@ -641,10 +664,16 @@ app.whenReady().then(() => {
           `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
         )
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('terminal:data', {
-            id: opts.id,
-            data: `\u001b[31mFailed to open terminal.\u001b[0m\r\nShell: ${shell}\r\nCwd: ${cwd}\r\n${detailedMessage.replace(/\n/g, '\r\n')}\r\n`
-          })
+          _sendTerminalData(
+            opts.id,
+            [
+              '\x1b[31mFailed to open terminal.\x1b[0m',
+              `Shell: ${shell}`,
+              `Cwd: ${cwd}`,
+              detailedMessage.replace(/\n/g, '\r\n'),
+              ''
+            ].join('\r\n')
+          )
           mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode: 1 })
         }
         return opts.id
@@ -652,7 +681,7 @@ app.whenReady().then(() => {
 
       ptyRegistry.set(opts.id, term)
       if (cwdWarning && mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('terminal:data', { id: opts.id, data: cwdWarning })
+        _sendTerminalData(opts.id, cwdWarning)
       }
 
       // Attach stream parser for confirm-mode agent terminals (best-effort)
@@ -665,7 +694,7 @@ app.whenReady().then(() => {
 
       term.onData((data) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('terminal:data', { id: opts.id, data })
+          _sendTerminalData(opts.id, data)
 
           // Detect Claude remote-control session URL
           const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)

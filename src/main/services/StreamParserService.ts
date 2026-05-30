@@ -17,6 +17,11 @@ const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
 const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
 
+// Per-event logging is a synchronous (blocking) pipe write on Windows and sits
+// directly in the parse hot path. Off by default; set ALLURBASE_STREAM_DEBUG=1
+// to re-enable when diagnosing the stream.
+const STREAM_DEBUG = process.env.ALLURBASE_STREAM_DEBUG === '1'
+
 // ---------------------------------------------------------------------------
 // AgentParser — per-terminal parser instance
 // ---------------------------------------------------------------------------
@@ -225,9 +230,11 @@ class AgentParser {
       return
     }
     const eventType = parsed.type as string | undefined
-    console.log(
-      `[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`
-    )
+    if (STREAM_DEBUG) {
+      console.log(
+        `[StreamParser] Parsed event: ${eventType}${parsed.subtype ? `/${parsed.subtype}` : ''}`
+      )
+    }
     this.emitEvents(this.processStreamObject(parsed))
   }
 
@@ -539,7 +546,7 @@ class AgentParser {
             }
           | undefined
         if (!info) return []
-        console.log('[StreamParser] rate_limit_info:', JSON.stringify(info))
+        if (STREAM_DEBUG) console.log('[StreamParser] rate_limit_info:', JSON.stringify(info))
         if (info.rateLimitType === 'five_hour' && typeof info.resetsAt === 'number') {
           this.fiveHourResetsAt = info.resetsAt
         }
@@ -562,7 +569,7 @@ class AgentParser {
         return []
 
       default:
-        if (eventType) {
+        if (eventType && STREAM_DEBUG) {
           console.warn(`[StreamParser] Unhandled event type: ${eventType}`)
         }
         return []
@@ -711,8 +718,32 @@ export class StreamParserService {
   private parsers = new Map<string, StreamParserAdapter>()
   private window: BrowserWindow | null = null
 
+  // Coalesce parser events into one IPC message per event-loop turn. During a
+  // high-throughput turn the parser emits many events per stdout chunk; sending
+  // each one individually floods the IPC channel. Events carry their own
+  // agentId, so a single FIFO batch preserves ordering across terminals. The
+  // preload unpacks the array and invokes the renderer callback per event.
+  private pendingEvents: StreamEvent[] = []
+  private flushScheduled = false
+
   setWindow(win: BrowserWindow): void {
     this.window = win
+  }
+
+  private scheduleEventFlush(): void {
+    if (this.flushScheduled) return
+    this.flushScheduled = true
+    setImmediate(() => this.flushEvents())
+  }
+
+  private flushEvents(): void {
+    this.flushScheduled = false
+    if (this.pendingEvents.length === 0) return
+    const batch = this.pendingEvents
+    this.pendingEvents = []
+    if (this.window && !this.window.isDestroyed()) {
+      this.window.webContents.send('parser:event', batch)
+    }
   }
 
   attach(
@@ -722,9 +753,8 @@ export class StreamParserService {
     transportMode?: TransportMode
   ): void {
     const emitFn = (event: StreamEvent): void => {
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('parser:event', event)
-      }
+      this.pendingEvents.push(event)
+      this.scheduleEventFlush()
     }
     const emitCostFn = (cost: AgentCostData): void => {
       if (this.window && !this.window.isDestroyed()) {

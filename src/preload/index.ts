@@ -283,12 +283,22 @@ const api = {
       Array<{ name: string; description: string; argumentHint?: string; source: string }>
     >,
 
-  // Stream parser IPC (WS-A — Phase 3)
+  // Stream parser IPC (WS-A — Phase 3). The main process coalesces events into
+  // batched arrays per event-loop turn; unpack and invoke the callback per event
+  // so consumers see one StreamEvent at a time (single events tolerated too).
   onParserEvent: (
     callback: (event: import('../shared/streamEvents').StreamEvent) => void
   ): (() => void) => {
-    const handler = (_: unknown, data: import('../shared/streamEvents').StreamEvent): void =>
-      callback(data)
+    type ParserEventPayload =
+      | import('../shared/streamEvents').StreamEvent
+      | import('../shared/streamEvents').StreamEvent[]
+    const handler = (_: unknown, data: ParserEventPayload): void => {
+      if (Array.isArray(data)) {
+        for (const event of data) callback(event)
+      } else {
+        callback(data)
+      }
+    }
     ipcRenderer.on('parser:event', handler)
     return () => {
       ipcRenderer.removeListener('parser:event', handler)

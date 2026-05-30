@@ -9,6 +9,38 @@ import { settingsService } from './SettingsService'
 import { resolveLoginShellPATH } from './shells'
 
 // ---------------------------------------------------------------------------
+// IPC batching — coalesce rapid stdout chunks into one message per event loop
+// turn so the renderer's event loop isn't flooded during high-throughput turns.
+// ---------------------------------------------------------------------------
+
+const _pendingStreamData = new Map<string, string>()
+let _streamFlushScheduled = false
+let _streamFlushWindow: BrowserWindow | null = null
+
+function _flushStreamData(): void {
+  _streamFlushScheduled = false
+  const win = _streamFlushWindow
+  if (!win || win.isDestroyed()) {
+    _pendingStreamData.clear()
+    return
+  }
+  for (const [id, data] of _pendingStreamData) {
+    win.webContents.send('terminal:data', { id, data })
+  }
+  _pendingStreamData.clear()
+}
+
+function _sendStreamTerminalData(win: BrowserWindow, id: string, data: string): void {
+  const existing = _pendingStreamData.get(id)
+  _pendingStreamData.set(id, existing ? existing + data : data)
+  _streamFlushWindow = win
+  if (!_streamFlushScheduled) {
+    _streamFlushScheduled = true
+    setImmediate(_flushStreamData)
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------
 
@@ -29,6 +61,10 @@ interface SessionEntry {
   dead: boolean
   resumeSessionId: string | undefined
   startedAt: number
+  /** Timestamp of the first system/init seen — used to measure CLI+MCP boot. */
+  initAt: number | undefined
+  /** Timestamp of the most recent sendUser — used to measure model round-trip. */
+  lastSendAt: number | undefined
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -118,7 +154,9 @@ export class ClaudeStreamSessionService {
       idleTimer: null,
       dead: false,
       resumeSessionId,
-      startedAt: Date.now()
+      startedAt: Date.now(),
+      initAt: undefined,
+      lastSendAt: undefined
     }
 
     this.sessions.set(conversationId, entry)
@@ -127,7 +165,7 @@ export class ClaudeStreamSessionService {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
       if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('terminal:data', { id: terminalId, data })
+        _sendStreamTerminalData(this.window, terminalId, data)
       }
       streamParserService.feed(terminalId, data)
 
@@ -148,6 +186,19 @@ export class ClaudeStreamSessionService {
         }
       }
 
+      // Timing: spawn → first system/init ≈ CreateProcess + Defender + MCP boot.
+      if (entry.initAt == null && /"type"\s*:\s*"system"/.test(data)) {
+        entry.initAt = Date.now()
+        slog('init', conversationId, { spawnToInitMs: entry.initAt - entry.startedAt })
+      }
+
+      // Timing: sendUser → result ≈ model round-trip for that turn. Cheap
+      // substring/regex check per chunk (not per-char); cleared after first hit.
+      if (entry.lastSendAt != null && /"type"\s*:\s*"result"/.test(data)) {
+        slog('result', conversationId, { sendToResultMs: Date.now() - entry.lastSendAt })
+        entry.lastSendAt = undefined
+      }
+
       this.resetIdleTimer(conversationId)
     })
 
@@ -155,7 +206,7 @@ export class ClaudeStreamSessionService {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
       if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('terminal:data', { id: terminalId, data })
+        _sendStreamTerminalData(this.window, terminalId, data)
       }
     })
 
@@ -220,6 +271,7 @@ export class ClaudeStreamSessionService {
     }
 
     slog('sendUser', conversationId, { promptLength: text.length })
+    entry.lastSendAt = Date.now()
 
     const ndjson = JSON.stringify({
       type: 'user',
