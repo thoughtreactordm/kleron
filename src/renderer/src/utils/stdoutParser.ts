@@ -52,7 +52,7 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
   // for session-ID capture and turn-completion detection.
   if (chatStore.isReplayingHistory && terminalId === chatStore.replayTerminalId) {
     if (event.type === 'agent:started' || event.type === 'turn:start') {
-      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId)
+      if (event.sessionId) chatStore.setAgentSessionId(event.sessionId)
     }
     return
   }
@@ -60,7 +60,7 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
   switch (event.type) {
     case 'agent:started':
     case 'turn:start':
-      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId)
+      if (event.sessionId) chatStore.setAgentSessionId(event.sessionId)
       break
     case 'agent:reasoning':
       chatStore.appendPart(terminalId, { type: 'text', text: event.content ?? event.message })

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { AgentConfig } from '@renderer/types'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -145,9 +146,14 @@ const PHASE1_AGENTS: AgentConfig[] = [
     shell: AGENT_SHELL,
     headlessFlags: 'exec --json --full-auto',
     supportsRemoteControl: false,
-    supportsResume: true,
-    supportsEffort: true,
-    supportsVision: true
+    supportsResume: getOpenAIModelCapability(m.model)?.supportsResume ?? true,
+    supportsEffort: getOpenAIModelCapability(m.model)?.supportsReasoningEffort ?? true,
+    validEfforts: getOpenAIModelCapability(m.model)?.reasoningEfforts,
+    capability: getOpenAIModelCapability(m.model),
+    // Codex CLI prompts are text/stdin in this app today. Keep the model's
+    // vision capability separate from this transport flag until image bytes or
+    // file parts are actually sent through Codex/OpenAI Responses.
+    supportsVision: false
   })),
   // -- Gemini (via `gemini` CLI) --
   ...(
@@ -214,7 +220,14 @@ function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
       ...PI_BASE,
       id: `pi-${m.id.replace(/\//g, '-')}`,
       label: m.label,
-      model: m.id
+      model: m.id,
+      capability: getOpenAIModelCapability(m.id),
+      supportsEffort:
+        getOpenAIModelCapability(m.id)?.supportsReasoningEffort ?? PI_BASE.supportsEffort,
+      validEfforts: getOpenAIModelCapability(m.id)?.reasoningEfforts,
+      // Pi's provider/model syntax does not guarantee that the transport can
+      // send binary image parts, even when the underlying OpenAI model can see.
+      supportsVision: false
     }))
 }
 

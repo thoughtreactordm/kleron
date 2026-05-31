@@ -7,6 +7,7 @@ import { useWorktreesStore } from '../stores/worktrees'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
+import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 type KickoffSource = 'spec' | 'chat'
 
@@ -100,11 +101,13 @@ function buildCommandParts(
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model '${agent.model}'` : ''
+  const normalizedEffort =
+    agent.capability && effort ? normalizeReasoningEffort(agent.capability, effort) : effort
   const effortFlag =
-    effort && agent.supportsEffort
+    normalizedEffort && agent.supportsEffort
       ? agent.brand === 'openai'
-        ? ` -c 'model_reasoning_effort="${effort}"'`
-        : ` --effort ${effort}`
+        ? ` -c 'model_reasoning_effort="${normalizedEffort}"'`
+        : ` --effort ${normalizedEffort}`
       : ''
   // Codex uses positional `resume <id>` after exec; Claude uses `--resume <id>` flag
   const resumePart = resumeSessionId
@@ -121,7 +124,8 @@ function buildCommandParts(
       : `AllUrBase · ${agent.label}`
     const rcFlag = `--remote-control ${escapeForShell(sessionName, agent.shell)}`
     const rcModelFlag = agent.model ? `--model '${agent.model}'` : ''
-    const rcEffortFlag = effort && agent.supportsEffort ? `--effort ${effort}` : ''
+    const rcEffortFlag =
+      normalizedEffort && agent.supportsEffort ? `--effort ${normalizedEffort}` : ''
     const rcParts = [agent.cliCommand, rcFlag, rcModelFlag, rcEffortFlag].filter(Boolean).join(' ')
 
     if (source === 'spec' && specDoc?.filepath) {
@@ -371,8 +375,10 @@ export function useKickoff() {
 
         const session = chatStore.chatSession
         const resumeSessionId =
-          agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-            ? session.claudeSessionId
+          agent.supportsResume &&
+          (session.providerSessionId ?? session.claudeSessionId) &&
+          session.agentId === agent.id
+            ? (session.providerSessionId ?? session.claudeSessionId)
             : undefined
 
         await window.api.claudeStreamStart({
@@ -427,7 +433,7 @@ export function useKickoff() {
       source === 'chat' &&
       mode === 'auto' &&
       !!agent.supportsResume &&
-      !!session.claudeSessionId &&
+      !!(session.providerSessionId ?? session.claudeSessionId) &&
       session.agentId === agent.id
 
     // When resuming, the CLI carries its own conversation state, so don't
@@ -444,7 +450,7 @@ export function useKickoff() {
       effectivePrompt,
       mode,
       remoteControl,
-      canResumeChat ? session.claudeSessionId : undefined,
+      canResumeChat ? (session.providerSessionId ?? session.claudeSessionId) : undefined,
       effort
     )
 

@@ -55,6 +55,7 @@ export class CodexParser {
   private ringBuffer: StreamEvent[] = []
   private turnCount = 0
   private sessionStartedAt: number | undefined
+  private failed = false
 
   constructor(
     private agentId: string,
@@ -105,6 +106,13 @@ export class CodexParser {
           line: this.jsonBuffer.trim().slice(0, 500)
         })
       )
+    }
+
+    if (this.failed) {
+      const handoff = this.extractHandoff()
+      this.emitHandoffFn(handoff)
+      this.emit(this.makeEvent('agent:handoff', `Handoff: ${handoff.filesChanged.length} file(s)`))
+      return
     }
 
     const parts: string[] = ['Agent finished']
@@ -172,9 +180,11 @@ export class CodexParser {
       }
 
       case 'turn.failed':
+        this.failed = true
         return [this.makeEvent('agent:error', event.error?.message ?? 'Turn failed')]
 
       case 'error':
+        this.failed = true
         return [this.makeEvent('agent:error', event.error?.message ?? 'Unknown error')]
 
       default:
@@ -308,6 +318,7 @@ export class CodexParser {
       }
 
       case 'error':
+        this.failed = true
         return [this.makeEvent('agent:error', item.message ?? 'Item error')]
 
       default:

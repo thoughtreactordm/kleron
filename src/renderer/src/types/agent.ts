@@ -1,6 +1,7 @@
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
+import type { ModelCapability, ReasoningEffort } from '@shared/modelCapabilities'
 
-export type EffortLevel = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
+export type EffortLevel = ReasoningEffort
 
 export interface AgentConfig {
   id: string
@@ -15,6 +16,10 @@ export interface AgentConfig {
   model?: string
   /** When true, this agent's CLI supports `--effort low|medium|high` to control reasoning effort. */
   supportsEffort?: boolean
+  /** Valid effort values for this agent/model. Omitted means use the brand default. */
+  validEfforts?: EffortLevel[]
+  /** Model-specific behavior and transport metadata used to harden provider-specific paths. */
+  capability?: ModelCapability
   /**
    * How the spec is passed to the CLI when source is 'spec'.
    * - 'file-flag': uses `flagFormat` to pass the file path (e.g. `--file {path}`)

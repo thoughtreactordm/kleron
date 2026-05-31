@@ -63,6 +63,8 @@ export const useChatStore = defineStore('chat', () => {
     /** Agent id at session creation. Resume only applies when the agent matches. */
     agentId?: string
     /** Most recent CLI session id seen via stream-json init. */
+    providerSessionId?: string
+    /** @deprecated Back-compat alias for older persisted Claude/Codex session code. */
     claudeSessionId?: string
   }
   const chatSession = ref<ChatSession>({})
@@ -341,18 +343,31 @@ export const useChatStore = defineStore('chat', () => {
     chatSession.value.agentId = agentId
   }
 
-  /** Update the most recent CLI session id (from stream-json init) and persist it. */
-  function setClaudeSessionId(sessionId: string): void {
+  /** Update the most recent provider session id and persist it. */
+  function setAgentSessionId(
+    sessionId: string,
+    provider = selectedAgent.value?.brand ?? 'agent'
+  ): void {
+    chatSession.value.providerSessionId = sessionId
     chatSession.value.claudeSessionId = sessionId
     const convId = currentConversationId.value
     if (convId) {
       const agentId = chatSession.value.agentId
-      const ids: Record<string, string> = { claude: sessionId }
-      if (agentId) ids.claudeAgentId = agentId
+      const ids: Record<string, string> = { [provider]: sessionId }
+      if (provider === 'claude' || provider === 'openai') ids.claude = sessionId
+      if (agentId) {
+        ids[`${provider}AgentId`] = agentId
+        ids.claudeAgentId = agentId
+      }
       window.api
         .chatUpdateConversation(convId, { sessionIds: ids })
         .catch((err) => console.error('[chat-persist] sessionIds:', err))
     }
+  }
+
+  /** @deprecated Use setAgentSessionId. */
+  function setClaudeSessionId(sessionId: string): void {
+    setAgentSessionId(sessionId, 'claude')
   }
 
   function clearChat(): void {
@@ -413,6 +428,7 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
 
+    chatSession.value.providerSessionId = undefined
     chatSession.value.claudeSessionId = undefined
     notifyScroll()
     return { userMsg, agentMsg }
@@ -864,18 +880,28 @@ export const useChatStore = defineStore('chat', () => {
       )
       messages.value = persisted.map(toRuntimeMessage)
 
-      if (alive && conv?.sessionIds?.claude) {
+      const sessionProvider = selectedAgent.value?.brand ?? 'claude'
+      const persistedSessionId = conv?.sessionIds?.[sessionProvider] ?? conv?.sessionIds?.claude
+      const persistedAgentId =
+        conv?.sessionIds?.[`${sessionProvider}AgentId`] ?? conv?.sessionIds?.claudeAgentId
+
+      if (alive && persistedSessionId) {
         // Stream process is still running — preserve chatSession for reattach.
         // worktreeId/worktreePath aren't in SQLite, but the session can still
         // accept new turns via claudeStreamSendUser without them.
         chatSession.value = {
-          claudeSessionId: conv.sessionIds.claude,
-          agentId: conv.sessionIds.claudeAgentId
+          providerSessionId: persistedSessionId,
+          claudeSessionId: persistedSessionId,
+          agentId: persistedAgentId
         }
         persistentStreamConvIds.add(conversationId)
       } else {
-        chatSession.value = conv?.sessionIds?.claude
-          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
+        chatSession.value = persistedSessionId
+          ? {
+              providerSessionId: persistedSessionId,
+              claudeSessionId: persistedSessionId,
+              agentId: persistedAgentId
+            }
           : {}
       }
       ollamaSessionId.value = null
@@ -1003,6 +1029,7 @@ export const useChatStore = defineStore('chat', () => {
     completeAgentMessage,
     setSelectedAgent,
     bindChatWorktree,
+    setAgentSessionId,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,

@@ -36,6 +36,14 @@
               placeholder="Display name"
               @update:model-value="updatePiModel(idx, 'label', $event)"
             />
+            <UBadge
+              v-if="modelWarning(model.id)"
+              color="warning"
+              variant="soft"
+              size="sm"
+            >
+              {{ modelWarning(model.id) }}
+            </UBadge>
             <UButton
               icon="i-lucide-trash-2"
               size="xs"
@@ -78,6 +86,7 @@
 import { ref, computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
+import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 
 const settingsStore = useSettingsStore()
 
@@ -110,6 +119,14 @@ function removePiModel(idx: number): void {
   const models = clonePiModels()
   models.splice(idx, 1)
   settingsStore.set('pi.models', models)
+}
+
+function modelWarning(id: string): string {
+  if (!id.startsWith('openai/')) return ''
+  const capability = getOpenAIModelCapability(id)
+  if (!capability) return 'Unknown'
+  if (capability.floatingAlias) return 'Floating'
+  return ''
 }
 
 async function fetchPiModels(): Promise<void> {

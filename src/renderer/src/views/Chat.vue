@@ -495,6 +495,7 @@ import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
+import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
@@ -853,11 +854,15 @@ const effortLabel = computed(
 )
 
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const brand = chatStore.selectedAgent?.brand
+  const agent = chatStore.selectedAgent
+  const brand = agent?.brand
+  const validEfforts = agent?.validEfforts
   const options =
-    brand === 'claude'
-      ? EFFORT_OPTIONS
-      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
+    validEfforts && validEfforts.length > 0
+      ? EFFORT_OPTIONS.filter((o) => o.value === null || validEfforts.includes(o.value))
+      : brand === 'claude'
+        ? EFFORT_OPTIONS
+        : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
   return [
     options.map((opt) => ({
       label: opt.label,
@@ -1071,7 +1076,9 @@ function onAgentChange(id: string): void {
   const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
   const session = chatStore.chatSession
   const hasResumeSession =
-    session.agentId && session.claudeSessionId && chatStore.selectedAgent?.supportsResume
+    session.agentId &&
+    (session.providerSessionId ?? session.claudeSessionId) &&
+    chatStore.selectedAgent?.supportsResume
 
   if (warnEnabled && hasResumeSession && id !== session.agentId) {
     pendingAgentSwitch.value = id
@@ -1086,11 +1093,21 @@ function applyAgentSwitch(id: string): void {
   if (chatStore.isOllamaSelection(id)) {
     chatStore.setSelectedAgent(null)
     chatStore.selectedOllamaId = id
+    chatStore.selectedEffort = null
     return
   }
   chatStore.selectedOllamaId = null
   const agent = agents.value.find((a) => a.id === id)
-  if (agent) chatStore.setSelectedAgent(agent)
+  if (agent) {
+    chatStore.setSelectedAgent(agent)
+    if (
+      agent.capability &&
+      chatStore.selectedEffort &&
+      !normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
+    ) {
+      chatStore.selectedEffort = null
+    }
+  }
 }
 
 function confirmAgentSwitch(): void {
@@ -1464,6 +1481,10 @@ async function onSubmit(): Promise<void> {
 
   const agent = chatStore.selectedAgent
   if (agent) {
+    const normalizedEffort =
+      agent.capability && chatStore.selectedEffort
+        ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
+        : chatStore.selectedEffort
     const useStreamSession =
       agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')
 
@@ -1474,7 +1495,7 @@ async function onSubmit(): Promise<void> {
         agent,
         source: 'chat',
         prompt: agentPrompt,
-        effort: chatStore.selectedEffort,
+        effort: normalizedEffort,
         fafo: chatStore.fafoMode,
         userMsgId: userMsg.id
       })
@@ -1534,8 +1555,10 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     if (session.worktreePath) streamCwd = session.worktreePath
 
     const resumeSessionId =
-      agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-        ? session.claudeSessionId
+      agent.supportsResume &&
+      (session.providerSessionId ?? session.claudeSessionId) &&
+      session.agentId === agent.id
+        ? (session.providerSessionId ?? session.claudeSessionId)
         : undefined
 
     const hasHistory = chatStore.messages.some(
