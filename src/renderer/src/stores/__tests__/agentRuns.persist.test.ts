@@ -1,8 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useAgentRunsStore } from '../agentRuns'
-import { useTimelineStore } from '../timeline'
+import { useProjectLifecycle } from '../../composables/useProjectLifecycle'
+import type { Project } from '../../types'
 import type { PersistedAgentRun } from '@shared/chatDb'
+
+function project(path: string): Project {
+  return { name: path.split('/').pop() ?? path, path } as Project
+}
 
 // ---------------------------------------------------------------------------
 // C2 regression guards: run aggregates survive restart via SQLite, run metric
@@ -124,11 +129,13 @@ describe('agentRuns store — persistence (C2)', () => {
   })
 })
 
-describe('timeline store — stale electron-store key cleanup (C2 / D-PERSIST)', () => {
+describe('agentRuns store — stale electron-store timeline key cleanup (C5 / D-PERSIST)', () => {
   let mock: ApiMock
 
   beforeEach(() => {
     mock = setupHarness()
+    // Register the agentRuns project-lifecycle hooks (cleanup + loadPersisted).
+    useAgentRunsStore().init()
   })
 
   it('clears a legacy persisted timeline key on project open without throwing', async () => {
@@ -137,16 +144,13 @@ describe('timeline store — stale electron-store key cleanup (C2 / D-PERSIST)',
     // Legacy data present under the timeline key.
     storeGet.mockResolvedValue([{ runId: 'old', events: [] }])
 
-    const timeline = useTimelineStore()
-    await timeline.onProjectOpen('/home/user/proj')
+    const lifecycle = useProjectLifecycle()
+    await lifecycle.emitOpen(project('/home/user/proj'))
 
     // The legacy key was read and then cleared (set to null).
     const expectedKey = 'timeline__home_user_proj'
     expect(storeGet).toHaveBeenCalledWith(expectedKey)
     expect(storeSet).toHaveBeenCalledWith(expectedKey, null)
-    // In-memory state is reset for the new project.
-    expect(timeline.events).toHaveLength(0)
-    expect(timeline.currentProjectPath).toBe('/home/user/proj')
   })
 
   it('ignores garbage/corrupted legacy data on first launch (no throw)', async () => {
@@ -154,8 +158,7 @@ describe('timeline store — stale electron-store key cleanup (C2 / D-PERSIST)',
     // A read that throws (corrupted store) must be swallowed.
     storeGet.mockRejectedValue(new Error('corrupted store'))
 
-    const timeline = useTimelineStore()
-    await expect(timeline.onProjectOpen('/some/where')).resolves.toBeUndefined()
-    expect(timeline.events).toHaveLength(0)
+    const lifecycle = useProjectLifecycle()
+    await expect(lifecycle.emitOpen(project('/some/where'))).resolves.toBeUndefined()
   })
 })
