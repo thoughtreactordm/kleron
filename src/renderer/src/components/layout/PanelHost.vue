@@ -21,6 +21,7 @@ import PanelActions from './PanelActions.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import TimelinePanelWrapper from '../panels/TimelinePanelWrapper.vue'
+import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
 import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
@@ -37,6 +38,7 @@ export default {
     chatPanel: ChatPanel,
     terminalPanel: TerminalPanel,
     timelinePanel: TimelinePanelWrapper,
+    agentsPanel: AgentsPanelWrapper,
     gitPanel: GitPanel,
     markdownPanel: MarkdownPanel,
     editorPanel: EditorPanel,
