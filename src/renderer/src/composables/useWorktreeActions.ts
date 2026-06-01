@@ -13,12 +13,10 @@ import type { WorktreeInfo } from '@renderer/types/worktree'
  * worktree, reusable wherever a worktree surfaces — the Agents panel run cards
  * (C4) being the first consumer.
  *
- * The logic is the worktree-operations layer that previously lived only inside
- * `Timeline.vue` (the "operations layer dead" finding). It is intentionally
- * free of any `timeline` store coupling: Timeline's `activeWorktreeFilter` is a
- * Timeline-UI concern, not a worktree operation, so it is dropped here. Keeping
- * this composable timeline-free is also what lets card C5 delete `Timeline.vue`
- * and `stores/timeline.ts` without disturbing worktree operations.
+ * This is the standalone worktree-operations layer. It is intentionally free of
+ * any panel-UI state coupling — worktree filtering / selection is a panel
+ * concern, not a worktree operation — so the operations stay reusable across any
+ * surface that lists worktrees.
  *
  * The discard confirmation dialog state is owned per-consumer (each caller
  * renders its own `WorktreeDiscardDialog`); only one is ever open at a time

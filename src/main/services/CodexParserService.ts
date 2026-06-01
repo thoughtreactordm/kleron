@@ -260,7 +260,7 @@ export class CodexParser {
             )
           ]
         }
-        // Emit per-file events for proper timeline display and handoff extraction
+        // Emit per-file events for chat stream display and handoff extraction
         if (filePaths.length > 0) {
           return filePaths.map((fp) =>
             this.makeEvent('agent:file-edit', `Edit: ${fp}`, {

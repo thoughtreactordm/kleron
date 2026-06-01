@@ -4,7 +4,6 @@
  */
 import { useAppStore } from './stores/app'
 import { useReviewStore } from './stores/reviewStore'
-import { useTimelineStore } from './stores/timeline'
 import { useTerminalStore } from './stores/terminal'
 import { useWorktreesStore } from './stores/worktrees'
 import { languageFromExt } from './utils/languageFromExt'
@@ -17,10 +16,6 @@ function toAbsolutePath(projectPath: string, relativePath: string): string {
 }
 
 export async function handleAgentTerminalExit(terminalId: string): Promise<void> {
-  const timelineStore = useTimelineStore()
-  if (timelineStore.events.some((e) => e.type === 'review:ready' && e.terminalId === terminalId)) {
-    return
-  }
   if (handledIds.has(terminalId)) return
   handledIds.add(terminalId)
 
@@ -67,13 +62,6 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
         )
 
         const firstTabId = reviewStore.tabs[0]?.id ?? null
-        timelineStore.addEvent({
-          type: 'review:ready',
-          terminalId,
-          message: `Agent changed ${diff.files.length} file(s) — ready for review`,
-          fileCount: diff.files.length,
-          firstTabId
-        })
         if (firstTabId) reviewStore.setActive(firstTabId)
         return
       } catch {
@@ -120,13 +108,5 @@ export async function handleAgentTerminalExit(terminalId: string): Promise<void>
   )
 
   const firstTabId = reviewStore.tabs[0]?.id ?? null
-  timelineStore.addEvent({
-    type: 'review:ready',
-    terminalId,
-    message: `Agent changed ${changedFiles.length} file(s) — ready for review`,
-    fileCount: changedFiles.length,
-    firstTabId
-  })
-
   if (firstTabId) reviewStore.setActive(firstTabId)
 }

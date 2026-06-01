@@ -47,10 +47,8 @@ interface RunMetrics {
  *  - the worktrees store's `byConversationId` (worktree id + branch).
  *
  * It owns its OWN parser subscriptions rather than piggy-backing on
- * `stdoutParser`/`timeline`, so it is self-sufficient the day Timeline is
- * retired (C5) — that deletion requires no change here. Each `onParser*` call
- * registers an independent ipcRenderer listener, so coexisting with the timeline
- * fork until C5 is safe.
+ * `stdoutParser`, so the run feed is self-contained. Each `onParser*` call
+ * registers an independent ipcRenderer listener.
  */
 export const useAgentRunsStore = defineStore('agentRuns', () => {
   const chatStore = useChatStore()
@@ -333,11 +331,28 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   }
 })
 
+/**
+ * Convert a project path to the legacy electron-store key the retired Timeline
+ * persisted history under. Run history now lives in SQLite (D-PERSIST); this is
+ * kept only to *clear* stale pre-cutover data on first launch so upgrading users
+ * don't carry dead data forever. Best-effort, never throws on garbage.
+ */
+async function clearStaleTimelineKey(projectPath: string): Promise<void> {
+  const key = `timeline_${projectPath.replace(/[\\/.]/g, '_')}`
+  try {
+    const existing = await window.api.storeGet(key)
+    if (existing != null) await window.api.storeSet(key, null)
+  } catch {
+    // Legacy/corrupted data — ignore. Nothing to read or migrate.
+  }
+}
+
 // Project lifecycle: clear in-memory metrics on close; load persisted runs on open.
 const lifecycle = useProjectLifecycle()
 lifecycle.onProjectClose(() => {
   useAgentRunsStore().clear()
 })
-lifecycle.onProjectOpen(() => {
-  return useAgentRunsStore().loadPersisted()
+lifecycle.onProjectOpen(async (project) => {
+  await clearStaleTimelineKey(project.path)
+  await useAgentRunsStore().loadPersisted()
 })

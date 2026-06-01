@@ -6,7 +6,7 @@
 //
 // The unified event shape underpins the entire Insights Strip feed. All four
 // categories normalize into this shape at the main-process bridge layer
-// (InsightsBridge), so the renderer sees one sorted timeline.
+// (InsightsBridge), so the renderer sees one chronologically sorted feed.
 //
 // Reference: WS-E — Insights Strip §Architecture (InsightEvent shape).
 // =============================================================================

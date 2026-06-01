@@ -1,7 +1,6 @@
 import { defineStore } from 'pinia'
 import type { TerminalTab, TerminalPane } from '../types/terminal'
 import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
-import { useTimelineStore } from './timeline'
 import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
@@ -126,32 +125,10 @@ export const useTerminalStore = defineStore('terminal', {
           if (t) {
             t.status = 'exited'
             t.exitCode = payload.exitCode
-            const timeline = useTimelineStore()
             const toast = useToast()
             const isAgent = !!t.agentId
             const exitCode = payload.exitCode ?? -1
             if (isAgent) {
-              const details: Record<string, unknown> =
-                exitCode !== 0
-                  ? {
-                      exitCode,
-                      shell: t.shell,
-                      cwd: t.cwd,
-                      command: t.command ?? null,
-                      output: t.outputBuffer
-                        ? t.outputBuffer.length > 8192
-                          ? `... (truncated) ${t.outputBuffer.slice(-8192)}`
-                          : t.outputBuffer
-                        : null
-                    }
-                  : {}
-              timeline.addEvent({
-                type: exitCode === 0 ? 'agent:complete' : 'agent:error',
-                terminalId: t.id,
-                agentLabel: t.agentId,
-                message: exitCode === 0 ? 'Agent finished' : `Agent exited with code ${exitCode}`,
-                ...(Object.keys(details).length > 0 && { details })
-              })
               if (exitCode !== 0) {
                 toast.add({
                   title: 'Agent failed',
@@ -168,13 +145,6 @@ export const useTerminalStore = defineStore('terminal', {
               handleAgentTerminalExit(payload.id)
               // Auto-dispose agent tabs after review bridge has had time to process
               setTimeout(() => this.closeTab(t.id), 2000)
-            } else {
-              timeline.addEvent({
-                type: 'terminal:closed',
-                terminalId: t.id,
-                message:
-                  exitCode === 0 ? 'Terminal closed' : `Terminal exited with code ${exitCode}`
-              })
             }
           }
         })
@@ -218,22 +188,6 @@ export const useTerminalStore = defineStore('terminal', {
       targetPane.activeTabId = id
       this.activePaneId = targetPane.id
       this.pendingFocusTabId = id
-
-      const timeline = useTimelineStore()
-      if (opts.agentId) {
-        timeline.addEvent({
-          type: 'agent:started',
-          terminalId: id,
-          agentLabel: opts.agentId,
-          message: `Started ${opts.agentId}`
-        })
-      } else {
-        timeline.addEvent({
-          type: 'terminal:opened',
-          terminalId: id,
-          message: `${title} opened`
-        })
-      }
 
       if (this.shells.length === 0) {
         void this.loadShells().then(() => {

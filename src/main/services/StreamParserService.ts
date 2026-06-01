@@ -562,7 +562,7 @@ class AgentParser {
         return [this.makeUsageEvent()]
       }
 
-      // Known event types we intentionally ignore (no timeline value)
+      // Known event types we intentionally ignore (no stream value)
       case 'direct': // CLI direct output (non-agent text)
       case 'text': // Raw text content block
       case 'message': // Anthropic API message wrapper
