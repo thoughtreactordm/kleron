@@ -492,7 +492,13 @@ import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
-import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import type {
+  AgentConfig,
+  ChatGagGif,
+  ChatMessage,
+  ChatMessagePart,
+  EffortLevel
+} from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -1317,7 +1323,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   }
 
   // 6. Send the retry prompt
-  const newUserMsg: import('../types').ChatMessage = {
+  const newUserMsg: import('../../../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: retryContent,
@@ -1434,7 +1440,7 @@ async function onSubmit(): Promise<void> {
     window.api.gitDiffNames('HEAD').catch(() => [] as string[])
   ])
 
-  const userMsg: import('../types').ChatMessage = {
+  const userMsg: import('../../../types').ChatMessage = {
     id: crypto.randomUUID(),
     role: 'user',
     content: agentPrompt,

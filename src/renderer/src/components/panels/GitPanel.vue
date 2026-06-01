@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import DockviewProviders from './DockviewProviders.vue'
-import VersionControl from '../../views/VersionControl.vue'
+import VersionControl from './git/VersionControlView.vue'
 </script>
 
 <style scoped>

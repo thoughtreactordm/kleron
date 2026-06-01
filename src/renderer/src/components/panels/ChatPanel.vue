@@ -8,7 +8,7 @@
 
 <script setup lang="ts">
 import DockviewProviders from './DockviewProviders.vue'
-import Chat from '../../views/Chat.vue'
+import Chat from './chat/Chat.vue'
 </script>
 
 <style scoped>
