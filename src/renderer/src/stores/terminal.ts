@@ -1,4 +1,5 @@
 import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
 import type { TerminalTab, TerminalPane } from '../types/terminal'
 import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
 import { useWorktreesStore } from './worktrees'
@@ -73,365 +74,387 @@ function getShellLabel(shell: Exclude<TerminalShellId, 'auto'>): string {
   }
 }
 
-export const useTerminalStore = defineStore('terminal', {
-  state: () => ({
-    panes: [] as TerminalPane[],
-    shells: [] as TerminalShellInfo[],
-    activePaneId: null as string | null,
-    pendingFocusTabId: null as string | null,
-    _pendingRemoteControlUrl: null as string | null
-  }),
+export const useTerminalStore = defineStore('terminal', () => {
+  const panes = ref<TerminalPane[]>([])
+  const shells = ref<TerminalShellInfo[]>([])
+  const activePaneId = ref<string | null>(null)
+  const pendingFocusTabId = ref<string | null>(null)
+  const _pendingRemoteControlUrl = ref<string | null>(null)
 
-  getters: {
-    activePane(state): TerminalPane | null {
-      if (!state.activePaneId) return null
-      return state.panes.find((p) => p.id === state.activePaneId) ?? null
-    },
-    activeTab(): TerminalTab | null {
-      const pane = this.activePane
-      if (!pane || !pane.activeTabId) return null
-      return pane.tabs.find((t) => t.id === pane.activeTabId) ?? null
-    },
-    /** Compat getter — returns active pane's activeTabId */
-    activeTabId(): string | null {
-      return this.activePane?.activeTabId ?? null
-    },
-    /** Flat list of all tabs across all panes */
-    allTabs(): TerminalTab[] {
-      return this.panes.flatMap((p) => p.tabs)
-    },
-    runningAgentCount(): number {
-      return this.allTabs.filter((t) => t.agentId && t.status === 'running').length
-    }
-  },
+  const activePane = computed<TerminalPane | null>(() => {
+    if (!activePaneId.value) return null
+    return panes.value.find((p) => p.id === activePaneId.value) ?? null
+  })
 
-  actions: {
-    openTab(opts: {
-      shell?: TerminalShellId
-      cwd: string
-      agentId?: string
-      agentBrand?: string
-      command?: string
-      stdinData?: string
-      baselineSha?: string
-      untrackedBaseline?: string[]
-      executionMode?: 'auto' | 'confirm'
-      worktreeId?: string
-      userMsgId?: string
-    }): string {
-      if (!exitListenerUnsub) {
-        exitListenerUnsub = window.api.onTerminalExit((payload) => {
-          const t = this.allTabs.find((x) => x.id === payload.id)
-          if (t) {
-            t.status = 'exited'
-            t.exitCode = payload.exitCode
-            const toast = useToast()
-            const isAgent = !!t.agentId
-            const exitCode = payload.exitCode ?? -1
-            if (isAgent) {
-              if (exitCode !== 0) {
-                toast.add({
-                  title: 'Agent failed',
-                  description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`,
-                  color: 'error',
-                  icon: 'i-lucide-alert-circle'
-                })
-              }
-              // Update worktree status on agent exit
-              if (t.worktreeId) {
-                const worktreesStore = useWorktreesStore()
-                worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
-              }
-              handleAgentTerminalExit(payload.id)
-              // Auto-dispose agent tabs after review bridge has had time to process
-              setTimeout(() => this.closeTab(t.id), 2000)
+  const activeTab = computed<TerminalTab | null>(() => {
+    const pane = activePane.value
+    if (!pane || !pane.activeTabId) return null
+    return pane.tabs.find((t) => t.id === pane.activeTabId) ?? null
+  })
+
+  /** Compat getter — returns active pane's activeTabId */
+  const activeTabId = computed<string | null>(() => activePane.value?.activeTabId ?? null)
+
+  /** Flat list of all tabs across all panes */
+  const allTabs = computed<TerminalTab[]>(() => panes.value.flatMap((p) => p.tabs))
+
+  const runningAgentCount = computed<number>(
+    () => allTabs.value.filter((t) => t.agentId && t.status === 'running').length
+  )
+
+  function openTab(opts: {
+    shell?: TerminalShellId
+    cwd: string
+    agentId?: string
+    agentBrand?: string
+    command?: string
+    stdinData?: string
+    baselineSha?: string
+    untrackedBaseline?: string[]
+    executionMode?: 'auto' | 'confirm'
+    worktreeId?: string
+    userMsgId?: string
+  }): string {
+    if (!exitListenerUnsub) {
+      exitListenerUnsub = window.api.onTerminalExit((payload) => {
+        const t = allTabs.value.find((x) => x.id === payload.id)
+        if (t) {
+          t.status = 'exited'
+          t.exitCode = payload.exitCode
+          const toast = useToast()
+          const isAgent = !!t.agentId
+          const exitCode = payload.exitCode ?? -1
+          if (isAgent) {
+            if (exitCode !== 0) {
+              toast.add({
+                title: 'Agent failed',
+                description: `${t.agentId} exited with code ${exitCode}. Check the terminal for details.`,
+                color: 'error',
+                icon: 'i-lucide-alert-circle'
+              })
             }
+            // Update worktree status on agent exit
+            if (t.worktreeId) {
+              const worktreesStore = useWorktreesStore()
+              worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
+            }
+            handleAgentTerminalExit(payload.id)
+            // Auto-dispose agent tabs after review bridge has had time to process
+            setTimeout(() => closeTab(t.id), 2000)
           }
-        })
-      }
+        }
+      })
+    }
 
-      // Ensure at least one pane exists
-      if (this.panes.length === 0) {
-        const paneId = generateId()
-        this.panes.push({ id: paneId, tabs: [], activeTabId: null })
-        this.activePaneId = paneId
-      }
+    // Ensure at least one pane exists
+    if (panes.value.length === 0) {
+      const paneId = generateId()
+      panes.value.push({ id: paneId, tabs: [], activeTabId: null })
+      activePaneId.value = paneId
+    }
 
-      const settingsStore = useSettingsStore()
-      const shellSetting = opts.shell ?? settingsStore.get('terminal.defaultShell')
-      const shellInfo = this.resolveShellInfo(shellSetting)
-      const id = generateId()
-      const title = shellInfo.label
+    const settingsStore = useSettingsStore()
+    const shellSetting = opts.shell ?? settingsStore.get('terminal.defaultShell')
+    const shellInfo = resolveShellInfo(shellSetting)
+    const id = generateId()
+    const title = shellInfo.label
 
-      const tab: TerminalTab = {
+    const tab: TerminalTab = {
+      id,
+      title,
+      shell: shellInfo.id,
+      shellLabel: shellInfo.label,
+      shellPath: shellInfo.path,
+      shellDialect: shellInfo.dialect,
+      cwd: opts.cwd,
+      agentId: opts.agentId,
+      status: 'running',
+      baselineSha: opts.baselineSha,
+      untrackedBaseline: opts.untrackedBaseline,
+      executionMode: opts.executionMode,
+      outputBuffer: '',
+      command: opts.command,
+      worktreeId: opts.worktreeId,
+      userMsgId: opts.userMsgId
+    }
+
+    // Add to active pane (or first pane if no active)
+    const targetPane = panes.value.find((p) => p.id === activePaneId.value) ?? panes.value[0]
+    targetPane.tabs.push(tab)
+    targetPane.activeTabId = id
+    activePaneId.value = targetPane.id
+    pendingFocusTabId.value = id
+
+    if (shells.value.length === 0) {
+      void loadShells().then(() => {
+        const currentTab = allTabs.value.find((t) => t.id === id)
+        if (!currentTab || currentTab.manualTitle) return
+        const updatedShellInfo = resolveShellInfo(shellSetting)
+        currentTab.shell = updatedShellInfo.id
+        currentTab.shellLabel = updatedShellInfo.label
+        currentTab.shellPath = updatedShellInfo.path
+        currentTab.shellDialect = updatedShellInfo.dialect
+        currentTab.title = updatedShellInfo.label
+      })
+    }
+
+    window.api
+      .terminalSpawn({
         id,
-        title,
-        shell: shellInfo.id,
-        shellLabel: shellInfo.label,
-        shellPath: shellInfo.path,
-        shellDialect: shellInfo.dialect,
+        shell: shellSetting === 'auto' ? undefined : shellSetting,
+        command: opts.command,
+        stdinData: opts.stdinData,
         cwd: opts.cwd,
         agentId: opts.agentId,
-        status: 'running',
-        baselineSha: opts.baselineSha,
-        untrackedBaseline: opts.untrackedBaseline,
-        executionMode: opts.executionMode,
-        outputBuffer: '',
-        command: opts.command,
-        worktreeId: opts.worktreeId,
-        userMsgId: opts.userMsgId
-      }
-
-      // Add to active pane (or first pane if no active)
-      const targetPane = this.panes.find((p) => p.id === this.activePaneId) ?? this.panes[0]
-      targetPane.tabs.push(tab)
-      targetPane.activeTabId = id
-      this.activePaneId = targetPane.id
-      this.pendingFocusTabId = id
-
-      if (this.shells.length === 0) {
-        void this.loadShells().then(() => {
-          const currentTab = this.allTabs.find((t) => t.id === id)
-          if (!currentTab || currentTab.manualTitle) return
-          const updatedShellInfo = this.resolveShellInfo(shellSetting)
-          currentTab.shell = updatedShellInfo.id
-          currentTab.shellLabel = updatedShellInfo.label
-          currentTab.shellPath = updatedShellInfo.path
-          currentTab.shellDialect = updatedShellInfo.dialect
-          currentTab.title = updatedShellInfo.label
-        })
-      }
-
-      window.api
-        .terminalSpawn({
-          id,
-          shell: shellSetting === 'auto' ? undefined : shellSetting,
-          command: opts.command,
-          stdinData: opts.stdinData,
-          cwd: opts.cwd,
-          agentId: opts.agentId,
-          agentBrand: opts.agentBrand,
-          headless: opts.executionMode === 'auto' && !!opts.agentId
-        })
-        .catch((err) => {
-          console.error('[terminal] spawn failed:', err)
-          const t = this.allTabs.find((x) => x.id === id)
-          if (t) {
-            t.status = 'exited'
-            t.exitCode = -1
-          }
-        })
-
-      return id
-    },
-
-    async loadShells(): Promise<TerminalShellInfo[]> {
-      try {
-        const shells = await window.api.terminalListShells()
-        this.shells = shells
-        return shells
-      } catch (err) {
-        console.warn('[terminal] shell discovery failed:', err)
-        return this.shells
-      }
-    },
-
-    resolveShellInfo(requested?: TerminalShellId): TerminalShellInfo {
-      const setting = requested ?? 'auto'
-      if (setting !== 'auto') {
-        return this.shells.find((shell) => shell.id === setting) ?? fallbackShellInfo(setting)
-      }
-      return this.shells.find((shell) => shell.default) ?? this.shells[0] ?? fallbackShellInfo()
-    },
-
-    closeTab(id: string): void {
-      // Find the pane containing this tab
-      const pane = this.panes.find((p) => p.tabs.some((t) => t.id === id))
-      if (!pane) return
-
-      const idx = pane.tabs.findIndex((t) => t.id === id)
-      if (idx === -1) return
-
-      window.api.terminalKill({ id })
-      pane.tabs.splice(idx, 1)
-
-      if (pane.activeTabId === id) {
-        const last = pane.tabs[pane.tabs.length - 1] ?? null
-        pane.activeTabId = last ? last.id : null
-      }
-
-      // Remove empty pane
-      if (pane.tabs.length === 0) {
-        const paneIdx = this.panes.findIndex((p) => p.id === pane.id)
-        if (paneIdx !== -1) this.panes.splice(paneIdx, 1)
-        if (this.activePaneId === pane.id) {
-          const lastPane = this.panes[this.panes.length - 1] ?? null
-          this.activePaneId = lastPane ? lastPane.id : null
+        agentBrand: opts.agentBrand,
+        headless: opts.executionMode === 'auto' && !!opts.agentId
+      })
+      .catch((err) => {
+        console.error('[terminal] spawn failed:', err)
+        const t = allTabs.value.find((x) => x.id === id)
+        if (t) {
+          t.status = 'exited'
+          t.exitCode = -1
         }
+      })
+
+    return id
+  }
+
+  async function loadShells(): Promise<TerminalShellInfo[]> {
+    try {
+      const result = await window.api.terminalListShells()
+      shells.value = result
+      return result
+    } catch (err) {
+      console.warn('[terminal] shell discovery failed:', err)
+      return shells.value
+    }
+  }
+
+  function resolveShellInfo(requested?: TerminalShellId): TerminalShellInfo {
+    const setting = requested ?? 'auto'
+    if (setting !== 'auto') {
+      return shells.value.find((shell) => shell.id === setting) ?? fallbackShellInfo(setting)
+    }
+    return shells.value.find((shell) => shell.default) ?? shells.value[0] ?? fallbackShellInfo()
+  }
+
+  function closeTab(id: string): void {
+    // Find the pane containing this tab
+    const pane = panes.value.find((p) => p.tabs.some((t) => t.id === id))
+    if (!pane) return
+
+    const idx = pane.tabs.findIndex((t) => t.id === id)
+    if (idx === -1) return
+
+    window.api.terminalKill({ id })
+    pane.tabs.splice(idx, 1)
+
+    if (pane.activeTabId === id) {
+      const last = pane.tabs[pane.tabs.length - 1] ?? null
+      pane.activeTabId = last ? last.id : null
+    }
+
+    // Remove empty pane
+    if (pane.tabs.length === 0) {
+      const paneIdx = panes.value.findIndex((p) => p.id === pane.id)
+      if (paneIdx !== -1) panes.value.splice(paneIdx, 1)
+      if (activePaneId.value === pane.id) {
+        const lastPane = panes.value[panes.value.length - 1] ?? null
+        activePaneId.value = lastPane ? lastPane.id : null
       }
-    },
+    }
+  }
 
-    setActive(id: string): void {
-      const pane = this.panes.find((p) => p.tabs.some((t) => t.id === id))
-      if (pane) {
-        pane.activeTabId = id
-        this.activePaneId = pane.id
+  function setActive(id: string): void {
+    const pane = panes.value.find((p) => p.tabs.some((t) => t.id === id))
+    if (pane) {
+      pane.activeTabId = id
+      activePaneId.value = pane.id
+    }
+  }
+
+  function setActivePane(paneId: string): void {
+    if (panes.value.some((p) => p.id === paneId)) {
+      activePaneId.value = paneId
+    }
+  }
+
+  function addPane(): void {
+    if (panes.value.length >= 3) return
+    const paneId = generateId()
+    panes.value.push({ id: paneId, tabs: [], activeTabId: null })
+    activePaneId.value = paneId
+  }
+
+  function closePane(paneId: string): void {
+    const pane = panes.value.find((p) => p.id === paneId)
+    if (!pane) return
+
+    // Kill all running tabs in the pane
+    for (const tab of pane.tabs) {
+      if (tab.status === 'running') {
+        window.api.terminalKill({ id: tab.id })
       }
-    },
+    }
 
-    setActivePane(paneId: string): void {
-      if (this.panes.some((p) => p.id === paneId)) {
-        this.activePaneId = paneId
-      }
-    },
+    const paneIdx = panes.value.findIndex((p) => p.id === paneId)
+    if (paneIdx !== -1) panes.value.splice(paneIdx, 1)
 
-    addPane(): void {
-      if (this.panes.length >= 3) return
-      const paneId = generateId()
-      this.panes.push({ id: paneId, tabs: [], activeTabId: null })
-      this.activePaneId = paneId
-    },
+    if (activePaneId.value === paneId) {
+      const lastPane = panes.value[panes.value.length - 1] ?? null
+      activePaneId.value = lastPane ? lastPane.id : null
+    }
+  }
 
-    closePane(paneId: string): void {
-      const pane = this.panes.find((p) => p.id === paneId)
-      if (!pane) return
-
-      // Kill all running tabs in the pane
+  function killAll(): void {
+    for (const pane of panes.value) {
       for (const tab of pane.tabs) {
         if (tab.status === 'running') {
           window.api.terminalKill({ id: tab.id })
         }
       }
-
-      const paneIdx = this.panes.findIndex((p) => p.id === paneId)
-      if (paneIdx !== -1) this.panes.splice(paneIdx, 1)
-
-      if (this.activePaneId === paneId) {
-        const lastPane = this.panes[this.panes.length - 1] ?? null
-        this.activePaneId = lastPane ? lastPane.id : null
-      }
-    },
-
-    killAll(): void {
-      for (const pane of this.panes) {
-        for (const tab of pane.tabs) {
-          if (tab.status === 'running') {
-            window.api.terminalKill({ id: tab.id })
-          }
-        }
-      }
-      this.panes = []
-      this.activePaneId = null
-    },
-
-    /**
-     * Queue output data for batched flush. Avoids per-chunk reactive updates
-     * and expensive allTabs lookups on high-throughput terminals.
-     */
-    appendOutput(id: string, data: string): void {
-      const existing = pendingOutput.get(id)
-      pendingOutput.set(id, existing ? existing + data : data)
-
-      if (!outputFlushTimer) {
-        outputFlushTimer = setTimeout(() => {
-          outputFlushTimer = null
-          this._flushOutput()
-        }, OUTPUT_FLUSH_INTERVAL)
-      }
-    },
-
-    /** Commit all pending output chunks to their respective tabs. */
-    _flushOutput(): void {
-      for (const [id, data] of pendingOutput) {
-        const tab = this.allTabs.find((t) => t.id === id)
-        if (!tab) continue
-
-        let buf = (tab.outputBuffer ?? '') + data
-
-        // Cap buffer size — keep the tail
-        if (buf.length > MAX_OUTPUT_BUFFER) {
-          buf = buf.slice(buf.length - MAX_OUTPUT_BUFFER)
-        }
-        tab.outputBuffer = buf
-
-        // Heuristic title parsing — skip if user has manually renamed or past cutoff
-        if (!tab.manualTitle && buf.length <= TITLE_PARSE_CUTOFF) {
-          const parsed = parseTabTitle(buf)
-          if (parsed && parsed !== tab.title) {
-            tab.title = parsed
-            const existing = ollamaTimers.get(id)
-            if (existing) {
-              clearTimeout(existing)
-              ollamaTimers.delete(id)
-            }
-          } else if (!parsed) {
-            // No heuristic match — schedule or reset Ollama fallback at 15s
-            const defaultTitle = tab.shellLabel
-            if (tab.title === defaultTitle) {
-              const existing = ollamaTimers.get(id)
-              if (existing) clearTimeout(existing)
-              ollamaTimers.set(
-                id,
-                setTimeout(async () => {
-                  ollamaTimers.delete(id)
-                  const currentTab = this.allTabs.find((t) => t.id === id)
-                  if (!currentTab || currentTab.manualTitle) return
-                  if (currentTab.title !== currentTab.shellLabel) return
-                  try {
-                    const settingsStore = useSettingsStore()
-                    const overrides = settingsStore.get('ollama.models') as Record<string, string>
-                    const model =
-                      overrides?.tabNaming ||
-                      (settingsStore.get('ollama.model') as string) ||
-                      'llama3.2'
-                    const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
-                    const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
-                    const res = await window.api.ollamaGenerate(prompt, model)
-                    if (!res.ok) return
-                    const finalTab = this.allTabs.find((t) => t.id === id)
-                    if (finalTab && !finalTab.manualTitle) {
-                      finalTab.title = res.result.trim().slice(0, 40)
-                    }
-                  } catch {
-                    // Ollama not available — keep default title
-                  }
-                }, 15000)
-              )
-            }
-          }
-        }
-      }
-      pendingOutput.clear()
-    },
-
-    setManualTitle(tabId: string, title: string): void {
-      const tab = this.allTabs.find((t) => t.id === tabId)
-      if (tab) {
-        tab.manualTitle = title
-        tab.title = title
-        const timer = ollamaTimers.get(tabId)
-        if (timer) {
-          clearTimeout(timer)
-          ollamaTimers.delete(tabId)
-        }
-      }
-    },
-
-    setRemoteControlUrl(tabId: string, url: string): void {
-      const tab = this.allTabs.find((t) => t.id === tabId)
-      if (tab) tab.remoteControlUrl = url
-    },
-
-    /** Request showing the remote-control QR modal for a given URL. Consumed by App.vue. */
-    requestShowRemoteControl(url: string): void {
-      this._pendingRemoteControlUrl = url
-    },
-
-    consumeRemoteControlRequest(): string | null {
-      const url = this._pendingRemoteControlUrl
-      this._pendingRemoteControlUrl = null
-      return url
     }
+    panes.value = []
+    activePaneId.value = null
+  }
+
+  /**
+   * Queue output data for batched flush. Avoids per-chunk reactive updates
+   * and expensive allTabs lookups on high-throughput terminals.
+   */
+  function appendOutput(id: string, data: string): void {
+    const existing = pendingOutput.get(id)
+    pendingOutput.set(id, existing ? existing + data : data)
+
+    if (!outputFlushTimer) {
+      outputFlushTimer = setTimeout(() => {
+        outputFlushTimer = null
+        _flushOutput()
+      }, OUTPUT_FLUSH_INTERVAL)
+    }
+  }
+
+  /** Commit all pending output chunks to their respective tabs. */
+  function _flushOutput(): void {
+    for (const [id, data] of pendingOutput) {
+      const tab = allTabs.value.find((t) => t.id === id)
+      if (!tab) continue
+
+      let buf = (tab.outputBuffer ?? '') + data
+
+      // Cap buffer size — keep the tail
+      if (buf.length > MAX_OUTPUT_BUFFER) {
+        buf = buf.slice(buf.length - MAX_OUTPUT_BUFFER)
+      }
+      tab.outputBuffer = buf
+
+      // Heuristic title parsing — skip if user has manually renamed or past cutoff
+      if (!tab.manualTitle && buf.length <= TITLE_PARSE_CUTOFF) {
+        const parsed = parseTabTitle(buf)
+        if (parsed && parsed !== tab.title) {
+          tab.title = parsed
+          const existing = ollamaTimers.get(id)
+          if (existing) {
+            clearTimeout(existing)
+            ollamaTimers.delete(id)
+          }
+        } else if (!parsed) {
+          // No heuristic match — schedule or reset Ollama fallback at 15s
+          const defaultTitle = tab.shellLabel
+          if (tab.title === defaultTitle) {
+            const existing = ollamaTimers.get(id)
+            if (existing) clearTimeout(existing)
+            ollamaTimers.set(
+              id,
+              setTimeout(async () => {
+                ollamaTimers.delete(id)
+                const currentTab = allTabs.value.find((t) => t.id === id)
+                if (!currentTab || currentTab.manualTitle) return
+                if (currentTab.title !== currentTab.shellLabel) return
+                try {
+                  const settingsStore = useSettingsStore()
+                  const overrides = settingsStore.get('ollama.models') as Record<string, string>
+                  const model =
+                    overrides?.tabNaming ||
+                    (settingsStore.get('ollama.model') as string) ||
+                    'llama3.2'
+                  const sample = stripAnsi((currentTab.outputBuffer ?? '').slice(-3000))
+                  const prompt = `Based on this terminal output, generate a 2-4 word descriptive label for what this terminal session is doing. Output ONLY the label, no explanation.\n\nTerminal output:\n${sample}`
+                  const res = await window.api.ollamaGenerate(prompt, model)
+                  if (!res.ok) return
+                  const finalTab = allTabs.value.find((t) => t.id === id)
+                  if (finalTab && !finalTab.manualTitle) {
+                    finalTab.title = res.result.trim().slice(0, 40)
+                  }
+                } catch {
+                  // Ollama not available — keep default title
+                }
+              }, 15000)
+            )
+          }
+        }
+      }
+    }
+    pendingOutput.clear()
+  }
+
+  function setManualTitle(tabId: string, title: string): void {
+    const tab = allTabs.value.find((t) => t.id === tabId)
+    if (tab) {
+      tab.manualTitle = title
+      tab.title = title
+      const timer = ollamaTimers.get(tabId)
+      if (timer) {
+        clearTimeout(timer)
+        ollamaTimers.delete(tabId)
+      }
+    }
+  }
+
+  function setRemoteControlUrl(tabId: string, url: string): void {
+    const tab = allTabs.value.find((t) => t.id === tabId)
+    if (tab) tab.remoteControlUrl = url
+  }
+
+  /** Request showing the remote-control QR modal for a given URL. Consumed by App.vue. */
+  function requestShowRemoteControl(url: string): void {
+    _pendingRemoteControlUrl.value = url
+  }
+
+  function consumeRemoteControlRequest(): string | null {
+    const url = _pendingRemoteControlUrl.value
+    _pendingRemoteControlUrl.value = null
+    return url
+  }
+
+  return {
+    panes,
+    shells,
+    activePaneId,
+    pendingFocusTabId,
+    _pendingRemoteControlUrl,
+    activePane,
+    activeTab,
+    activeTabId,
+    allTabs,
+    runningAgentCount,
+    openTab,
+    loadShells,
+    resolveShellInfo,
+    closeTab,
+    setActive,
+    setActivePane,
+    addPane,
+    closePane,
+    killAll,
+    appendOutput,
+    _flushOutput,
+    setManualTitle,
+    setRemoteControlUrl,
+    requestShowRemoteControl,
+    consumeRemoteControlRequest
   }
 })
 
