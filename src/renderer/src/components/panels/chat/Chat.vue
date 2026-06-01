@@ -302,160 +302,13 @@
             <UChatPromptSubmit v-else />
           </template>
           <template #footer>
-            <div class="flex w-full items-center justify-between">
-              <div class="flex items-center gap-1">
-                <UButton
-                  :icon="
-                    chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'
-                  "
-                  variant="ghost"
-                  color="neutral"
-                  size="sm"
-                  aria-label="Toggle conversation sidebar"
-                  @click="chatStore.toggleSidebar()"
-                />
-                <UDropdownMenu
-                  :items="agentMenuItems"
-                  :modal="false"
-                  :content="{ align: 'start' }"
-                  :ui="{ content: 'min-w-44' }"
-                >
-                  <UButton
-                    :icon="selectedAgentIcon"
-                    :label="selectedAgentLabel"
-                    trailing-icon="i-lucide-chevron-down"
-                    variant="ghost"
-                    color="neutral"
-                    size="sm"
-                    :disabled="chatStore.isStreaming"
-                  />
-                </UDropdownMenu>
-                <UDropdownMenu
-                  v-if="showEffortPicker"
-                  :items="effortMenuItems"
-                  :modal="false"
-                  :content="{ align: 'start' }"
-                >
-                  <UButton
-                    icon="i-lucide-gauge"
-                    :label="effortLabel"
-                    trailing-icon="i-lucide-chevron-down"
-                    variant="ghost"
-                    color="neutral"
-                    size="xs"
-                    :disabled="chatStore.isStreaming"
-                  />
-                </UDropdownMenu>
-                <div
-                  class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
-                  :class="
-                    chatStore.fafoMode
-                      ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
-                      : 'ring-transparent'
-                  "
-                  :title="
-                    chatStore.fafoMode
-                      ? 'FAFO ON — agent will run on your current branch with no worktree.'
-                      : 'FAFO — run without a worktree on the current branch.'
-                  "
-                >
-                  <UIcon
-                    name="i-lucide-bomb"
-                    class="size-3.5 transition-colors"
-                    :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
-                  />
-                  <span
-                    class="text-xs leading-none select-none transition-colors"
-                    :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
-                    >FAFO</span
-                  >
-                  <USwitch
-                    v-model="chatStore.fafoMode"
-                    color="error"
-                    size="xs"
-                    :disabled="chatStore.isStreaming"
-                    aria-label="Toggle FAFO mode"
-                  />
-                </div>
-                <div
-                  class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
-                  :class="
-                    freshMode
-                      ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
-                      : 'ring-transparent'
-                  "
-                  :title="
-                    freshMode
-                      ? 'Fresh Mode ON — every send starts a new conversation.'
-                      : 'Fresh Mode — start a new conversation with every send.'
-                  "
-                >
-                  <UIcon
-                    name="i-lucide-sparkles"
-                    class="size-3.5 transition-colors"
-                    :class="freshMode ? 'text-primary' : 'text-muted'"
-                  />
-                  <span
-                    class="text-xs leading-none select-none transition-colors"
-                    :class="freshMode ? 'text-primary font-semibold' : 'text-muted'"
-                    >Fresh</span
-                  >
-                  <USwitch
-                    v-model="freshMode"
-                    size="xs"
-                    :disabled="chatStore.isStreaming"
-                    aria-label="Toggle Fresh Mode"
-                  />
-                </div>
-                <div
-                  v-if="showOllamaContextSlider"
-                  class="flex items-center gap-2 ml-2"
-                >
-                  <UIcon
-                    name="i-lucide-memory-stick"
-                    class="size-3.5 text-muted shrink-0"
-                  />
-                  <USlider
-                    v-model="ollamaCtxValue"
-                    :min="0"
-                    :max="ollamaCtxSteps.length - 1"
-                    :step="1"
-                    size="xs"
-                    class="w-24"
-                    :disabled="chatStore.isStreaming"
-                  />
-                  <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{
-                    ollamaCtxLabel
-                  }}</span>
-                </div>
-              </div>
-              <div class="flex items-center gap-1">
-                <GagGifPickerModal
-                  v-model:open="gagGifPickerOpen"
-                  :initial-query="input"
-                  @select="onGagGifSelected"
-                >
-                  <UButton
-                    icon="i-lucide-clapperboard"
-                    label="GIF"
-                    variant="ghost"
-                    color="neutral"
-                    size="sm"
-                    :disabled="chatStore.isStreaming"
-                  />
-                </GagGifPickerModal>
-                <UButton
-                  v-if="chatStore.messages.length > 0"
-                  variant="ghost"
-                  color="neutral"
-                  size="xs"
-                  icon="i-lucide-trash-2"
-                  label="Clear"
-                  :disabled="chatStore.isStreaming"
-                  @click="clearChatThread"
-                />
-              </div>
-            </div>
+            <AgentSelectorBar
+              v-model:gag-gif-picker-open="gagGifPickerOpen"
+              :input="input"
+              @agent-change="onAgentChange"
+              @gag-gif-selected="onGagGifSelected"
+              @clear-chat="clearChatThread"
+            />
           </template>
         </UChatPrompt>
       </div>
@@ -488,19 +341,12 @@ import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
-import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
+import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
-import type {
-  AgentConfig,
-  ChatGagGif,
-  ChatMessage,
-  ChatMessagePart,
-  EffortLevel
-} from '../../../types'
+import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
-import type { DropdownMenuItem } from '@nuxt/ui'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const chatStore = useChatStore()
@@ -543,125 +389,6 @@ function onSidebarResize(width: number): void {
 
 const { isFileDragOver, onFileDragEnter, onFileDragOver, onFileDragLeave, onFileDrop, onPaste } =
   useFileDrop()
-
-// ── Ollama agent menu ────────────────────────────────────────────────────
-
-const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  google: 'Google',
-  ollama: 'Ollama',
-  openai: 'OpenAI',
-  pi: 'Pi'
-}
-
-const agentMenuItems = computed(() => {
-  const groups = new Map<string, AgentConfig[]>()
-  for (const agent of agents.value) {
-    const key = agent.brand ?? 'other'
-    const list = groups.get(key) ?? []
-    list.push(agent)
-    groups.set(key, list)
-  }
-
-  const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
-    ([brand, brandAgents]) => ({
-      label: BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand,
-      icon: brandAgents[0]?.icon,
-      children: brandAgents.map((agent) => ({
-        label: agent.label,
-        onSelect: () => onAgentChange(agent.id)
-      }))
-    })
-  )
-
-  if (chatStore.ollamaModels.length > 0) {
-    brandItems.push({
-      label: BRAND_LABELS.ollama,
-      icon: 'simple-icons:ollama',
-      children: chatStore.ollamaModels.map((m) => ({
-        label: m.name,
-        onSelect: () => onAgentChange(`ollama:${m.name}`)
-      }))
-    })
-  }
-
-  return brandItems
-})
-
-// ── Effort picker ────────────────────────────────────────────────────────
-
-const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
-  { value: null, label: 'Default' },
-  { value: 'ultracode', label: 'Ultracode' },
-  { value: 'max', label: 'Max' },
-  { value: 'xhigh', label: 'XHigh' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' }
-]
-
-const showEffortPicker = computed(
-  () => chatStore.selectedAgent?.supportsEffort && !chatStore.selectedOllamaId
-)
-
-const effortLabel = computed(
-  () => EFFORT_OPTIONS.find((o) => o.value === chatStore.selectedEffort)?.label ?? 'Default'
-)
-
-const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const agent = chatStore.selectedAgent
-  const brand = agent?.brand
-  const validEfforts = agent?.validEfforts
-  const options =
-    validEfforts && validEfforts.length > 0
-      ? EFFORT_OPTIONS.filter((o) => o.value === null || validEfforts.includes(o.value))
-      : brand === 'claude'
-        ? EFFORT_OPTIONS
-        : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
-  return [
-    options.map((opt) => ({
-      label: opt.label,
-      icon: chatStore.selectedEffort === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
-      onSelect: () => {
-        chatStore.selectedEffort = opt.value
-      }
-    }))
-  ]
-})
-
-// ── Ollama context size slider ───────────────────────────────────────────
-
-const ollamaCtxSteps = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
-
-const showOllamaContextSlider = computed(() => !!chatStore.selectedOllamaId)
-
-const ollamaCtxValue = computed({
-  get: () => {
-    const ctx = chatStore.ollamaContextSize
-    if (ctx === null) return 2
-    const idx = ollamaCtxSteps.indexOf(ctx)
-    return idx >= 0 ? idx : 2
-  },
-  set: (idx: number) => {
-    chatStore.ollamaContextSize = ollamaCtxSteps[idx] ?? null
-  }
-})
-
-const ollamaCtxLabel = computed(() => {
-  const val = ollamaCtxSteps[ollamaCtxValue.value] ?? 8192
-  return val >= 1024 ? `${val / 1024}k` : String(val)
-})
-
-const selectedAgentIcon = computed(() => {
-  if (chatStore.selectedOllamaId) return 'simple-icons:ollama'
-  return chatStore.selectedAgent?.icon ?? 'i-lucide-bot'
-})
-
-const selectedAgentLabel = computed(() => {
-  if (chatStore.selectedOllamaId) return chatStore.ollamaModelName(chatStore.selectedOllamaId)
-  return chatStore.selectedAgent?.label ?? 'Select agent'
-})
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
