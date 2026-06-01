@@ -20,6 +20,8 @@ const PERSIST_DEBOUNCE_MS = 1500
  * title) is derived live from those stores — never duplicated here.
  */
 interface RunMetrics {
+  /** Exact model id this run used; part of the run key. */
+  model: string
   agentLabel: string
   costUsd: number
   turnCount: number
@@ -54,21 +56,42 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   const chatStore = useChatStore()
   const worktreesStore = useWorktreesStore()
 
-  /** Per-conversation metrics ingested from the parser feed. */
+  /** Per-run metrics ingested from the parser feed, keyed by `convId::model`. */
   const metrics = reactive(new Map<string, RunMetrics>())
 
-  /** Owning conversation id for a stream terminal, or null for non-stream ids. */
-  function convIdOf(terminalId: string): string | null {
-    if (!terminalId.startsWith(STREAM_PREFIX)) return null
-    return terminalId.slice(STREAM_PREFIX.length)
+  /** Separator joining conversation id + model into a run key. */
+  const KEY_SEP = '::'
+  function runKey(convId: string, model: string): string {
+    return `${convId}${KEY_SEP}${model}`
+  }
+  function parseKey(key: string): { convId: string; model: string } {
+    const i = key.indexOf(KEY_SEP)
+    if (i === -1) return { convId: key, model: '' }
+    return { convId: key.slice(0, i), model: key.slice(i + KEY_SEP.length) }
   }
 
-  /** Get-or-create the metrics ledger for a conversation; stamps activity time. */
-  function ensureMetrics(convId: string, agentLabel: string, tsMs: number): RunMetrics {
+  /** The conversation's current model, per the chat store's agent activity. */
+  function currentModelOf(convId: string): string | undefined {
+    return chatStore.agentActivity.get(convId)?.model
+  }
+
+  /**
+   * Get-or-create the metrics ledger for a (conversation, model) run; stamps
+   * activity time. A model switch produces a new key, so the previous model's
+   * run is frozen and a fresh one accumulates.
+   */
+  function ensureMetrics(
+    convId: string,
+    model: string,
+    agentLabel: string,
+    tsMs: number
+  ): RunMetrics {
+    const key = runKey(convId, model)
     const iso = new Date(tsMs).toISOString()
-    let m = metrics.get(convId)
+    let m = metrics.get(key)
     if (!m) {
       m = {
+        model,
         agentLabel,
         costUsd: 0,
         turnCount: 0,
@@ -76,7 +99,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         startedAt: iso,
         updatedAt: iso
       }
-      metrics.set(convId, m)
+      metrics.set(key, m)
     }
     if (agentLabel) m.agentLabel = agentLabel
     if (iso > m.updatedAt) m.updatedAt = iso
@@ -86,14 +109,22 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   // ── Parser-feed ingestion (own subscriptions; see store doc) ──────────────
 
   /**
-   * Every stream event is a "this agent is/was running" signal — so any stream
-   * event materializes a run. We only read metrics off the events that carry
-   * them; one-shot/ollama terminals (no `stream:` prefix) are ignored.
+   * Every parser event is a "this agent is/was running" signal — so any event
+   * materializes a run. The owning conversation is resolved through the chat
+   * store's terminal→conversation map, which covers ALL brands: stream
+   * (`stream:{convId}`), one-shot, and ollama terminals (the prior `stream:`-only
+   * check dropped every non-Claude agent). The run's model is the conversation's
+   * current model.
    */
   function ingestEvent(event: StreamEvent): void {
-    const convId = convIdOf(event.agentId)
+    const convId = chatStore.convIdForTerminal(event.agentId)
     if (!convId) return
-    const m = ensureMetrics(convId, event.agentLabel ?? '', event.timestamp)
+    const m = ensureMetrics(
+      convId,
+      currentModelOf(convId) ?? '',
+      event.agentLabel ?? '',
+      event.timestamp
+    )
     // Prefer the CLI's authoritative turn count; fall back to counting turn:end.
     if (event.turnCount != null) m.turnCount = event.turnCount
     else if (event.type === 'turn:end') m.turnCount += 1
@@ -101,16 +132,21 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   }
 
   function ingestCost(cost: AgentCostData): void {
-    const convId = convIdOf(cost.agentId)
+    const convId = chatStore.convIdForTerminal(cost.agentId)
     if (!convId) return
-    const m = ensureMetrics(convId, '', Date.now())
+    const m = ensureMetrics(convId, currentModelOf(convId) ?? '', '', Date.now())
     m.costUsd = cost.costUsd
   }
 
   function ingestHandoff(handoff: HandoffData): void {
-    const convId = convIdOf(handoff.agentId)
+    const convId = chatStore.convIdForTerminal(handoff.agentId)
     if (!convId) return
-    const m = ensureMetrics(convId, handoff.agentLabel, handoff.completedAt)
+    const m = ensureMetrics(
+      convId,
+      currentModelOf(convId) ?? '',
+      handoff.agentLabel,
+      handoff.completedAt
+    )
     m.filesChanged = handoff.filesChanged.length
     m.costUsd = handoff.cost.costUsd
   }
@@ -138,30 +174,47 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
   // ── Derived run list ──────────────────────────────────────────────────────
 
   /**
-   * All runs, newest activity first. The run set is the union of conversations
-   * seen in the parser feed and conversations that own a worktree (so a worktree
-   * rehydrated from a prior session still surfaces as a run — its worktree is a
-   * property of the run, never an orphaned section).
+   * All runs, newest activity first. A run is one (conversation, model) pair.
+   * The run set is the union of: every metrics entry (parser-fed runs), the
+   * active run per conversation from the chat store's agent activity (covers
+   * brands with no parser feed, e.g. ollama, and the just-started current model),
+   * and a fallback run for any worktree-owning conversation with no other run
+   * (so a rehydrated worktree still surfaces — its worktree is a property of the
+   * run, never an orphaned section). Only the run matching a conversation's
+   * *current* model can be live; superseded-model runs are always 'done'.
    */
   const runs = computed<AgentRun[]>(() => {
-    const convIds = new Set<string>(metrics.keys())
+    const keys = new Set<string>(metrics.keys())
+    for (const [convId, act] of chatStore.agentActivity) {
+      keys.add(runKey(convId, act.model))
+    }
+    const convsWithRun = new Set<string>()
+    for (const key of keys) convsWithRun.add(parseKey(key).convId)
     for (const w of worktreesStore.worktrees) {
-      if (w.conversationId) convIds.add(w.conversationId)
+      if (w.conversationId && !convsWithRun.has(w.conversationId)) {
+        keys.add(runKey(w.conversationId, ''))
+      }
     }
 
     const summaries = chatStore.conversations
     const result: AgentRun[] = []
-    for (const convId of convIds) {
-      const m = metrics.get(convId)
+    for (const key of keys) {
+      const { convId, model } = parseKey(key)
+      const m = metrics.get(key)
       const wt = worktreesStore.byConversationId(convId)[0]
       const summary = summaries.find((c) => c.id === convId)
+      const activity = chatStore.agentActivity.get(convId)
+      // Live status only for the conversation's current model; once the user
+      // switches away, the prior model's run is frozen as 'done'.
+      const isCurrentModel = activity ? activity.model === model : false
       result.push({
         conversationId: convId,
         terminalId: `${STREAM_PREFIX}${convId}`,
-        agentLabel: m?.agentLabel || wt?.agentLabel || '',
-        agentIcon: summary?.agentIcon,
+        model,
+        agentLabel: m?.agentLabel || activity?.agentLabel || wt?.agentLabel || '',
+        agentIcon: summary?.agentIcon ?? activity?.agentIcon,
         title: summary?.title ?? 'Untitled',
-        status: statusForConv(convId),
+        status: isCurrentModel ? statusForConv(convId) : 'done',
         // A live worktree binding wins; otherwise fall back to the worktree the
         // persisted run recorded (restored on open, never rehydrated).
         worktreeId: wt?.id ?? m?.worktreeId,
@@ -187,9 +240,14 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     runs.value.filter((r) => !isActiveRunStatus(r.status))
   )
 
-  /** The run owning a conversation, if any — the bridge for sidebar badges (C6). */
+  /**
+   * The run owning a conversation, if any — the bridge for sidebar badges (C6).
+   * A conversation may have several runs (one per model used); prefer the live
+   * one, else the most recent (runs are newest-first).
+   */
   function byConversationId(convId: string): AgentRun | undefined {
-    return runs.value.find((r) => r.conversationId === convId)
+    const forConv = runs.value.filter((r) => r.conversationId === convId)
+    return forConv.find((r) => isActiveRunStatus(r.status)) ?? forConv[0]
   }
 
   // ── SQLite persistence (C2) ───────────────────────────────────────────────
@@ -211,6 +269,7 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     window.api
       .chatUpsertAgentRun({
         conversationId: run.conversationId,
+        model: run.model,
         agentLabel: run.agentLabel,
         agentIcon: run.agentIcon ?? null,
         worktreeId: run.worktreeId ?? null,
@@ -252,7 +311,8 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
       const rows = await window.api.chatListAgentRuns()
       for (const row of rows) {
         const now = new Date().toISOString()
-        metrics.set(row.conversationId, {
+        metrics.set(runKey(row.conversationId, row.model), {
+          model: row.model,
           agentLabel: row.agentLabel,
           costUsd: row.costUsd,
           turnCount: row.turnCount,
