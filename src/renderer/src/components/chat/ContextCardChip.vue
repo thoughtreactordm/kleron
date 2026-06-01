@@ -99,7 +99,6 @@ const ICON_MAP: Record<ContextCardType, string> = {
   file: 'i-lucide-file',
   'code-selection': 'i-lucide-code',
   'terminal-output': 'i-lucide-terminal',
-  'timeline-event': 'i-lucide-clock',
   'element-selection': 'i-lucide-mouse-pointer',
   insight: 'i-lucide-lightbulb',
   'git-diff': 'i-lucide-git-branch',

@@ -12,7 +12,6 @@ const LABEL_MAP: Record<string, string> = {
   file: 'file',
   'code-selection': 'file',
   'terminal-output': 'terminal',
-  'timeline-event': 'timeline',
   'element-selection': 'element',
   insight: 'insight',
   'git-diff': 'git diff',

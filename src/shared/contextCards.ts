@@ -4,7 +4,6 @@ export type ContextCardType =
   | 'file'
   | 'code-selection'
   | 'terminal-output'
-  | 'timeline-event'
   | 'element-selection'
   | 'insight'
   | 'git-diff'
