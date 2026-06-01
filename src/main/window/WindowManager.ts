@@ -1,0 +1,186 @@
+// =============================================================================
+// WindowManager — BrowserWindow creation, application menu, tray, and the
+// window lifecycle (close-time PTY / preview / stream cleanup).
+// =============================================================================
+// Extracted from src/main/index.ts. Behavior is preserved verbatim; index.ts
+// now calls setupApplicationMenu() + createWindow() during app.whenReady and
+// reads the active window via getMainWindow().
+// =============================================================================
+
+import { app, shell, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
+import path from 'path'
+import { menuSchema } from '@shared/menuSchema'
+import { is } from '@electron-toolkit/utils'
+import { ptyRegistry } from '../services/ptyRegistry'
+import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
+import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+import icon from '../../../resources/icon.png?asset'
+
+let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+
+export function getMainWindow(): BrowserWindow | null {
+  return mainWindow
+}
+
+function kbdsToAccelerator(kbds: string[]): string {
+  return kbds
+    .map((k) => {
+      if (k === 'ctrl') return 'CommandOrControl'
+      if (k === 'shift') return 'Shift'
+      if (k === 'alt') return 'Alt'
+      return k.length === 1 ? k.toUpperCase() : k
+    })
+    .join('+')
+}
+
+export function setupApplicationMenu(): void {
+  if (process.platform !== 'darwin') return
+
+  const macAppMenu: Electron.MenuItemConstructorOptions = {
+    label: app.name,
+    submenu: [
+      { role: 'about' },
+      { type: 'separator' },
+      { role: 'services' },
+      { type: 'separator' },
+      { role: 'hide' },
+      { role: 'hideOthers' },
+      { role: 'unhide' },
+      { type: 'separator' },
+      { role: 'quit' }
+    ]
+  }
+
+  const schemaMenus: Electron.MenuItemConstructorOptions[] = menuSchema.map((group) => ({
+    label: group.label,
+    submenu: group.sections.flatMap((section, i, arr) => [
+      ...section
+        .filter((item) => !item.dynamic) // skip items that need renderer runtime state
+        .map(
+          (item): Electron.MenuItemConstructorOptions => ({
+            label: item.label,
+            accelerator: item.kbds ? kbdsToAccelerator(item.kbds) : undefined,
+            enabled: !item.disabled,
+            click: () => mainWindow?.webContents.send('menu:execute', item.action)
+          })
+        ),
+      ...(i < arr.length - 1
+        ? ([{ type: 'separator' }] as Electron.MenuItemConstructorOptions[])
+        : [])
+    ])
+  }))
+
+  Menu.setApplicationMenu(Menu.buildFromTemplate([macAppMenu, ...schemaMenus]))
+}
+
+export function createWindow(): void {
+  mainWindow = new BrowserWindow({
+    width: 1440,
+    height: 920,
+    show: false,
+    title: 'allUrBase',
+    titleBarStyle: 'hidden',
+    // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
+    ...(process.platform !== 'darwin' && {
+      titleBarOverlay: {
+        color: '#1c1917', // ~stone-900 (matches UHeader bg-default/75 backdrop-blur over stone-950)
+        symbolColor: '#a3a3a3', // stone-400
+        height: 34 // matches --ui-header-height: 2.2rem in main.css
+      }
+    }),
+    autoHideMenuBar: true,
+    ...(process.platform !== 'darwin' ? { icon } : {}),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  mainWindow.on('ready-to-show', () => {
+    if (process.platform !== 'darwin') {
+      mainWindow?.setIcon(nativeImage.createFromPath(icon))
+    }
+    mainWindow?.show()
+  })
+
+  mainWindow.on('close', () => {
+    // Stop all preview sessions FIRST. disposeView follows the strict
+    // detach → removeChildView → close ordering from WS-A §Lifecycle
+    // invariants. An attached CDP debugger can keep the main process alive
+    // past window close, causing Electron to hang — stopAll() ensures every
+    // session's debugger is detached and its WebContentsView is closed.
+    // stopAll() is async but all its operations are synchronous in practice,
+    // so the cleanup completes inline before the handler returns.
+    getPreviewSessionManager()
+      .stopAll()
+      .catch(() => {})
+
+    claudeStreamSessionService.stopAll()
+
+    for (const term of Array.from(ptyRegistry.values())) {
+      try {
+        term.kill()
+      } catch {
+        // already dead — ignore
+      }
+    }
+    ptyRegistry.clear()
+  })
+
+  mainWindow.webContents.setWindowOpenHandler((details) => {
+    try {
+      const parsed = new URL(details.url)
+      if (
+        parsed.protocol === 'http:' ||
+        parsed.protocol === 'https:' ||
+        parsed.protocol === 'mailto:'
+      ) {
+        shell.openExternal(details.url)
+      }
+    } catch {
+      // Malformed URL — ignore
+    }
+    return { action: 'deny' }
+  })
+
+  // Intercept Ctrl+W before Chromium's built-in "close window" behavior fires.
+  // Without this, pressing Ctrl+W hard-closes the BrowserWindow mid-PTY-session,
+  // causing a crash dialog. Instead we forward it to the renderer as a close-tab action.
+  mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown') {
+      if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+        event.preventDefault()
+        mainWindow?.webContents.send('shortcut:close-tab')
+      }
+
+      if (input.key === 'F12') {
+        mainWindow?.webContents.toggleDevTools()
+      }
+    }
+  })
+
+  // HMR for renderer base on electron-vite cli.
+  // Load the remote URL for development or the local html file for production.
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    mainWindow.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    mainWindow.loadFile(path.join(__dirname, '../renderer/index.html'))
+  }
+}
+
+export function createTray(): void {
+  if (process.platform === 'darwin') return
+  tray = new Tray(icon)
+  tray.setToolTip('allUrBase')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Show', click: () => mainWindow?.show() },
+      { type: 'separator' },
+      { label: 'Quit', click: () => app.quit() }
+    ])
+  )
+  tray.on('double-click', () => mainWindow?.show())
+}
