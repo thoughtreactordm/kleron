@@ -88,6 +88,8 @@ export interface PersistedChatMessage {
 
 export interface UpsertAgentRunInput {
   conversationId: string
+  /** Exact model id; part of the run key (one run per conversation + model). */
+  model: string
   agentLabel: string
   agentIcon?: string | null
   worktreeId?: string | null
@@ -102,6 +104,7 @@ export interface UpsertAgentRunInput {
 
 export interface PersistedAgentRun {
   conversationId: string
+  model: string
   agentLabel: string
   agentIcon: string | null
   worktreeId: string | null

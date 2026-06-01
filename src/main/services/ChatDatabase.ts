@@ -406,6 +406,7 @@ export function searchMessages(projectPath: string, query: string): ChatSearchRe
 
 interface AgentRunRow {
   conversation_id: string
+  model: string
   agent_label: string
   agent_icon: string | null
   worktree_id: string | null
@@ -421,6 +422,7 @@ interface AgentRunRow {
 function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
   return {
     conversationId: row.conversation_id,
+    model: row.model,
     agentLabel: row.agent_label,
     agentIcon: row.agent_icon,
     worktreeId: row.worktree_id,
@@ -435,24 +437,25 @@ function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
 }
 
 /**
- * Insert or update the run aggregate for a conversation. Keyed by
- * conversation_id (one run per conversation), so this is an upsert. The FK
- * guards against runs for conversations that aren't persisted yet — the renderer
- * always persists the conversation row before its run, but we ignore the rare
- * FK miss rather than throw so a transient ordering race never surfaces.
+ * Insert or update a run aggregate. Keyed by (conversation_id, model) — one run
+ * per conversation + model, so switching model mid-conversation upserts a
+ * distinct run rather than overwriting the previous model's. The FK guards
+ * against runs for conversations that aren't persisted yet — the renderer always
+ * persists the conversation row before its run, but we ignore the rare FK miss
+ * rather than throw so a transient ordering race never surfaces.
  */
 export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput): void {
   const db = getChatDatabase(projectPath)
   try {
     db.prepare(
       `INSERT INTO agent_runs (
-         conversation_id, agent_label, agent_icon, worktree_id, branch, status,
+         conversation_id, model, agent_label, agent_icon, worktree_id, branch, status,
          cost_usd, turn_count, files_changed, started_at, updated_at
        ) VALUES (
-         @conversationId, @agentLabel, @agentIcon, @worktreeId, @branch, @status,
+         @conversationId, @model, @agentLabel, @agentIcon, @worktreeId, @branch, @status,
          @costUsd, @turnCount, @filesChanged, @startedAt, @updatedAt
        )
-       ON CONFLICT(conversation_id) DO UPDATE SET
+       ON CONFLICT(conversation_id, model) DO UPDATE SET
          agent_label   = excluded.agent_label,
          agent_icon    = excluded.agent_icon,
          worktree_id   = excluded.worktree_id,
@@ -465,6 +468,7 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
          updated_at    = excluded.updated_at`
     ).run({
       conversationId: input.conversationId,
+      model: input.model,
       agentLabel: input.agentLabel,
       agentIcon: input.agentIcon ?? null,
       worktreeId: input.worktreeId ?? null,

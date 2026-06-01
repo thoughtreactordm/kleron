@@ -31,6 +31,13 @@ export interface AgentRun {
   terminalId: string
   /** Human-readable agent label (e.g. "Claude", "Cursor"). */
   agentLabel: string
+  /**
+   * Exact model id/version the agent ran (e.g. "claude-opus-4-8", "gpt-5.4",
+   * "composer-2", or an Ollama model name). Part of the run's identity together
+   * with `conversationId` — switching model mid-conversation starts a new run.
+   * Empty string when unknown (legacy pre-model rows).
+   */
+  model: string
   /** Agent icon key, when known (from the conversation row). */
   agentIcon?: string
   /** Conversation title, for the card heading. */
