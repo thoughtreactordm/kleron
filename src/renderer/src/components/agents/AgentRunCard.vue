@@ -1,6 +1,10 @@
 <template>
   <div
-    class="rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors"
+    class="rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors cursor-pointer hover:border-primary/50 hover:bg-elevated/70"
+    role="button"
+    tabindex="0"
+    @click="focusConversation"
+    @keydown.enter="focusConversation"
   >
     <!-- Heading: agent + title, status badge -->
     <div class="flex items-start justify-between gap-2">
@@ -86,7 +90,8 @@
     </div>
 
     <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs
-         have none). Reaches the live worktree via byConversationId. -->
+         have none). Reaches the live worktree via byConversationId. `.stop` keeps
+         these clicks from bubbling to the card's focus handler. -->
     <div
       v-if="worktree"
       class="flex items-center gap-1.5 pt-0.5"
@@ -98,7 +103,7 @@
         icon="i-lucide-play"
         label="Preview"
         :disabled="worktree.status === 'discarding'"
-        @click="previewWorktree(worktree)"
+        @click.stop="previewWorktree(worktree)"
       />
       <UButton
         size="xs"
@@ -107,7 +112,7 @@
         icon="i-lucide-git-merge"
         label="Merge"
         :disabled="worktree.status === 'discarding'"
-        @click="mergeWorktree(worktree)"
+        @click.stop="mergeWorktree(worktree)"
       />
       <UButton
         size="xs"
@@ -117,7 +122,7 @@
         label="Delete"
         :loading="worktree.status === 'discarding'"
         :disabled="worktree.status === 'discarding'"
-        @click="openDiscardDialog(worktree)"
+        @click.stop="openDiscardDialog(worktree)"
       />
     </div>
 
@@ -136,11 +141,21 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import { formatCost, formatDuration } from './runFormat'
+import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from './runStatusStyle'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
+import { useChatStore } from '@renderer/stores/chat'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ run: AgentRun }>()
+
+// Clicking the card body focuses its conversation in chat — focus only; never
+// starts or stops a stream (D-PANEL). Action buttons stop propagation so they
+// don't also trigger this.
+const chatStore = useChatStore()
+function focusConversation(): void {
+  chatStore.currentConversationId = props.run.conversationId
+}
 
 // The live worktree owning this run, if any. FAFO/main runs have none, so the
 // action row is hidden; a merged/discarded worktree also resolves to undefined.
@@ -192,37 +207,6 @@ const STATUS_LABELS: Record<AgentRunStatus, string> = {
 }
 const statusLabel = computed(() => STATUS_LABELS[props.run.status])
 
-const statusDotClass = computed(() => {
-  switch (props.run.status) {
-    case 'running':
-      return 'bg-primary animate-pulse'
-    case 'idle':
-      return 'bg-info'
-    case 'done':
-      return 'bg-success'
-    case 'error':
-      return 'bg-error'
-    case 'timed-out':
-      return 'bg-warning'
-    default:
-      return 'bg-muted'
-  }
-})
-
-const statusChipClass = computed(() => {
-  switch (props.run.status) {
-    case 'running':
-      return 'bg-primary/10 text-primary'
-    case 'idle':
-      return 'bg-info/10 text-info'
-    case 'done':
-      return 'bg-success/10 text-success'
-    case 'error':
-      return 'bg-error/10 text-error'
-    case 'timed-out':
-      return 'bg-warning/10 text-warning'
-    default:
-      return 'bg-elevated text-muted'
-  }
-})
+const statusDotClass = computed(() => dotClassFor(props.run.status))
+const statusChipClass = computed(() => chipClassFor(props.run.status))
 </script>
