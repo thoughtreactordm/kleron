@@ -571,9 +571,11 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function abortOllama(): void {
-    const state = readState(_currentConvId.value)
-    if (state.ollamaSessionId) {
+  /** Abort the ollama turn for a conversation (defaults to the focused one). */
+  function abortOllama(convId?: string): void {
+    const state =
+      convId !== undefined ? convStates.get(keyFor(convId)) : readState(_currentConvId.value)
+    if (state?.ollamaSessionId) {
       window.api.ollamaChatAbort(state.ollamaSessionId)
       completeAgentMessage(state.ollamaSessionId)
       state.ollamaSessionId = null
@@ -581,13 +583,27 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Stop the focused conversation's streaming agent turn and return the original
-   * prompt so the caller can offer to reinstate it.
+   * Stop a conversation's streaming agent turn and return the original prompt so
+   * the caller can offer to reinstate it. Targets the conversation identified by
+   * `convId`, defaulting to the focused conversation — so a background turn can
+   * be stopped independently of UI focus (B6).
+   *
+   * STOP is interrupt-not-kill: the persistent stream session stays alive (only
+   * the in-flight turn is SIGINT'd), so a follow-up turn resumes the same agent.
    */
-  function stopCurrentTurn(): string {
-    const state = readState(_currentConvId.value)
+  function stopCurrentTurn(convId?: string): string {
+    const key = convId !== undefined ? keyFor(convId) : keyFor(_currentConvId.value)
+    const state = convStates.get(key)
+    if (!state) return ''
+
+    // Capture the prompt BEFORE any completeAgentMessage call: for the focused
+    // conversation, completeAgentMessage clears lastSubmittedPrompt, so reading
+    // it afterwards would always return '' (the latent quirk B1 locked, fixed
+    // here in B6 so the "reinstate the prompt into the input box" path works).
+    const prompt = state.lastSubmittedPrompt
+
     if (state.ollamaSessionId) {
-      abortOllama()
+      abortOllama(convId)
     } else if (state.streamingTurnTerminalId) {
       // Interrupt the agent (SIGINT) so it actually stops working.
       // Also set the soft-stop discard flag — if the process survives
@@ -596,8 +612,8 @@ export const useChatStore = defineStore('chat', () => {
       // streamSessionKickoff detects !isAlive and injects full
       // conversation history into the first prompt.
       state.softStopTerminal = state.streamingTurnTerminalId
-      const convId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
-      window.api.claudeStreamInterrupt(convId)
+      const streamConvId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
+      window.api.claudeStreamInterrupt(streamConvId)
       completeAgentMessage(state.streamingTurnTerminalId, false)
     } else if (state.activeTerminalId) {
       const termId = state.activeTerminalId
@@ -607,7 +623,6 @@ export const useChatStore = defineStore('chat', () => {
       return ''
     }
 
-    const prompt = state.lastSubmittedPrompt
     state.lastSubmittedPrompt = ''
     return prompt
   }

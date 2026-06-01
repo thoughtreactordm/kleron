@@ -196,14 +196,13 @@ describe('chat store — stop semantics', () => {
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
     expect(chat.streamingTurnTerminalId).toBeNull()
     expect(chat.lastSubmittedPrompt).toBe('')
-    // KNOWN QUIRK (latent, owned by B6): the inner completeAgentMessage clears
-    // lastSubmittedPrompt before stopCurrentTurn reads it, so the "reinstate the
-    // prompt into the input box" path returns empty today. Locked here so any
-    // B6 fix is a visible, intentional change rather than a silent regression.
-    expect(prompt).toBe('')
+    // B6 FIX: stopCurrentTurn now captures lastSubmittedPrompt BEFORE the inner
+    // completeAgentMessage clears it, so the prompt is reinstated into the input
+    // box. (Previously this returned '' — the latent quirk B1 locked.)
+    expect(prompt).toBe('do the thing')
   })
 
-  it('stopping a one-shot turn interrupts the terminal', () => {
+  it('stopping a one-shot turn interrupts the terminal and reinstates the prompt', () => {
     chat.activeTerminalId = 'term-oneshot'
     chat.startAgentMessage('term-oneshot', 'Cursor')
     chat.lastSubmittedPrompt = 'one shot prompt'
@@ -212,12 +211,42 @@ describe('chat store — stop semantics', () => {
 
     expect(h.api.terminalInterrupt).toHaveBeenCalledWith({ id: 'term-oneshot' })
     expect(chat.activeTerminalId).toBeNull()
-    // Same known quirk as the stream case — prompt is cleared before return.
-    expect(prompt).toBe('')
+    expect(prompt).toBe('one shot prompt')
   })
 
   it('returns an empty string when nothing is streaming', () => {
     expect(chat.stopCurrentTurn()).toBe('')
+  })
+
+  it('stops a BACKGROUND conversation independently of focus, without touching the focused one (B6)', () => {
+    const bg = 'conv-bg'
+    const fg = 'conv-fg'
+
+    // Background conversation: start a turn, then refocus elsewhere so it is no
+    // longer the focused conversation.
+    chat.currentConversationId = bg
+    chat.startAgentMessage(streamTerminal(bg), 'Claude')
+    chat.lastSubmittedPrompt = 'background prompt'
+
+    chat.currentConversationId = fg
+    chat.startAgentMessage(streamTerminal(fg), 'Claude')
+    chat.lastSubmittedPrompt = 'foreground prompt'
+
+    // Stop the background conversation by id while fg is focused.
+    const prompt = chat.stopCurrentTurn(bg)
+
+    // Interrupted the background stream's backend session, not the focused one.
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(bg)
+    expect(h.api.claudeStreamInterrupt).not.toHaveBeenCalledWith(fg)
+    expect(prompt).toBe('background prompt')
+    // Foreground turn is untouched and still streaming.
+    expect(chat.streamingTurnTerminalId).toBe(streamTerminal(fg))
+    expect(chat.lastSubmittedPrompt).toBe('foreground prompt')
+    expect(chat.getSessionStatus(bg)).not.toBe('streaming')
+  })
+
+  it('returns empty when targeting a conversation with no live state', () => {
+    expect(chat.stopCurrentTurn('never-existed')).toBe('')
   })
 })
 
