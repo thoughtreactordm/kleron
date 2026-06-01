@@ -1,0 +1,172 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
+import { useChatStore } from '../chat'
+import { useUsageStore } from '../usage'
+import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
+
+// ---------------------------------------------------------------------------
+// Characterization: StreamEvent ingestion through the real stdoutParser into
+// the chat store. Locks the *single-stream / foreground* behavior that the
+// per-conversation refactor (B2) must preserve. Multi-stream concurrency
+// correctness is intentionally NOT asserted here — that's the bug B2 fixes,
+// and its guards land as new tests in that card.
+// ---------------------------------------------------------------------------
+
+describe('stdoutParser → chat ingestion (single foreground stream)', () => {
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+    // stdoutParser binds to the active pinia stores at init time.
+    initStdoutParser()
+  })
+
+  afterEach(() => {
+    destroyStdoutParser()
+  })
+
+  it('registers exactly one parser listener and tears it down on destroy', () => {
+    expect(h.parserListenerCount()).toBe(1)
+    destroyStdoutParser()
+    expect(h.parserListenerCount()).toBe(0)
+    // re-init so afterEach's destroy is a no-op-safe double call
+    initStdoutParser()
+  })
+
+  it('send → stream → tool-use → complete builds the part sequence in order', async () => {
+    const convId = 'conv-A'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    // Chat.vue kicks off a turn by creating the streaming agent message.
+    const msgId = chat.startAgentMessage(term, 'Claude', 'simple-icons:claude')
+    expect(chat.streamingTurnTerminalId).toBe(term)
+    expect(chat.isStreaming).toBe(true)
+
+    // turn:start carries the CLI session id.
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'sess-123' }))
+    expect(chat.chatSession.claudeSessionId).toBe('sess-123')
+
+    // reasoning deltas coalesce into a single text part.
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'Hello ' }))
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'world' }))
+    h.emitParserEvent(streamEvent('agent:thinking', term, { content: 'pondering' }))
+    h.emitParserEvent(
+      streamEvent('agent:tool-use', term, { toolName: 'Read', callId: 't1', message: 'Read file' })
+    )
+    h.emitParserEvent(
+      streamEvent('agent:tool-result', term, { callId: 't1', content: 'file contents' })
+    )
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.parts?.map((p) => p.type)).toEqual(['text', 'thinking', 'tool-use', 'tool-result'])
+    expect((msg.parts![0] as { text: string }).text).toBe('Hello world')
+
+    // agent:complete finalizes the message and ends the session.
+    h.emitParserEvent(streamEvent('agent:complete', term))
+    expect(msg.streaming).toBe(false)
+    expect(chat.streamingTurnTerminalId).toBeNull()
+    expect(chat.isStreaming).toBe(false)
+    expect(chat.getSessionStatus(convId)).toBe('closed')
+
+    // The completed message is persisted to the owning conversation.
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
+    expect((h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls[0][0]).toBe(convId)
+  })
+
+  it('turn:end finalizes the message but leaves a persistent session idle, not closed', () => {
+    const convId = 'conv-B'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.persistentStreamConvIds.add(convId)
+    const msgId = chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'done' }))
+    h.emitParserEvent(streamEvent('turn:end', term))
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.streaming).toBe(false)
+    expect(chat.streamingTurnTerminalId).toBeNull()
+    // turn:end does NOT record a session-end reason — the process stays alive.
+    expect(chat.persistentStreamConvIds.has(convId)).toBe(true)
+    expect(chat.getSessionStatus(convId)).toBe('idle')
+  })
+
+  it('agent:error finalizes with an error session-end state', () => {
+    const convId = 'conv-C'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'oops' }))
+    h.emitParserEvent(streamEvent('agent:error', term, { message: 'boom' }))
+    expect(chat.getSessionStatus(convId)).toBe('error')
+  })
+
+  it('completion with no content parts gets a fallback content string', () => {
+    const convId = 'conv-D'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('agent:complete', term))
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.content).toBe('Agent completed with no text output.')
+  })
+
+  it('lifecycle events always route even when the terminal is no longer active', () => {
+    // A backgrounded conversation's turn must still be able to finish (alwaysRoute
+    // path), even though its content events would not stream live. This partial
+    // mitigation is current behavior and must survive B2.
+    const convId = 'conv-bg'
+    const term = streamTerminal(convId)
+    const msgId = chat.startAgentMessage(term, 'Claude')
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    // Simulate focus moving away: clear the foreground streaming pointer but
+    // keep the streaming message + a background mapping for this terminal.
+    chat.streamingTurnTerminalId = null
+    expect(chat.hasActiveTerminal(term)).toBe(false)
+
+    // content event is gated out (terminal not active), but complete is alwaysRoute.
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'late token' }))
+    expect(msg.parts ?? []).toHaveLength(0)
+
+    h.emitParserEvent(streamEvent('agent:complete', term))
+    expect(msg.streaming).toBe(false)
+  })
+
+  it('agent:usage routes to the usage store, not the chat transcript', () => {
+    const usage = useUsageStore()
+    const convId = 'conv-U'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(
+      streamEvent('agent:usage', term, {
+        contextUsedTokens: 1234,
+        contextLimit: 200_000
+      })
+    )
+    expect(usage.get(term)?.contextUsedTokens).toBe(1234)
+    // No usage part leaks into the message.
+    const msg = chat.messages.at(-1)!
+    expect(msg.parts ?? []).toHaveLength(0)
+  })
+
+  it('an MCQ at the end of the response is injected as a multiple-choice part on completion', () => {
+    const convId = 'conv-MCQ'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(
+      streamEvent('agent:reasoning', term, {
+        content: 'Which option do you prefer?\nA) First\nB) Second\nC) Third'
+      })
+    )
+    h.emitParserEvent(streamEvent('agent:complete', term))
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    const mcq = msg.parts?.find((p) => p.type === 'multiple-choice')
+    expect(mcq).toBeTruthy()
+    expect((mcq as { choices: unknown[] }).choices).toHaveLength(3)
+  })
+})

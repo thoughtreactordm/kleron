@@ -1,0 +1,154 @@
+import { vi } from 'vitest'
+import { createPinia, setActivePinia } from 'pinia'
+import type { StreamEvent, StreamEventType, AgentCostData } from '@shared/streamEvents'
+
+// ---------------------------------------------------------------------------
+// Test harness for chat-store + stdoutParser characterization
+// ---------------------------------------------------------------------------
+//
+// The renderer is a plain Vue 3 SPA whose only runtime boundary is `window.api`
+// (the contextBridge IPC surface). These tests stub that boundary with vi.fn()s
+// and drive the *real* chat store and the *real* `stdoutParser` ingestion path,
+// so the suite locks observable behavior — not an approximation of it.
+//
+// Event-style IPC methods (`onParserEvent`, `onStreamIdleEnd`, …) capture their
+// callbacks; the returned `emit*` helpers invoke them, simulating main-process
+// stream events arriving in the renderer.
+
+type Handler<T> = (payload: T) => void
+
+export interface OllamaTokenPayload {
+  sessionId: string
+  token?: string
+  done?: boolean
+}
+
+export interface ApiMock {
+  api: Record<string, ReturnType<typeof vi.fn> | string>
+  emitParserEvent(event: StreamEvent): void
+  emitParserCost(cost: AgentCostData): void
+  emitParserHandoff(handoff: unknown): void
+  emitOllamaToken(payload: OllamaTokenPayload): void
+  emitStreamIdleEnd(payload: { conversationId: string; terminalId: string }): void
+  emitTerminalData(payload: { id: string; data: string }): void
+  /** Number of currently-registered parser-event listeners (0 once destroyed). */
+  parserListenerCount(): number
+}
+
+export function createApiMock(): ApiMock {
+  const parser: Handler<StreamEvent>[] = []
+  const cost: Handler<AgentCostData>[] = []
+  const handoff: Handler<unknown>[] = []
+  const ollamaToken: Handler<OllamaTokenPayload>[] = []
+  const streamIdle: Handler<{ conversationId: string; terminalId: string }>[] = []
+  const terminalData: Handler<{ id: string; data: string }>[] = []
+
+  const register = <T>(arr: Handler<T>[]): ReturnType<typeof vi.fn> =>
+    vi.fn((cb: Handler<T>) => {
+      arr.push(cb)
+      return () => {
+        const i = arr.indexOf(cb)
+        if (i >= 0) arr.splice(i, 1)
+      }
+    })
+
+  const api = {
+    platform: 'linux',
+
+    // ── event subscriptions (capture callbacks) ──
+    onParserEvent: register(parser),
+    onParserCost: register(cost),
+    onParserHandoff: register(handoff),
+    onOllamaChatToken: register(ollamaToken),
+    onStreamIdleEnd: register(streamIdle),
+    onTerminalData: register(terminalData),
+
+    // ── chat DB ──
+    chatCreateConversation: vi.fn(async () => {}),
+    chatUpdateConversation: vi.fn(async () => {}),
+    chatAddMessage: vi.fn(async () => {}),
+    chatGetMessages: vi.fn(async () => [] as unknown[]),
+    chatGetConversation: vi.fn(async () => null as unknown),
+    chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
+    chatPruneConversations: vi.fn(async () => 0),
+    chatDeleteConversation: vi.fn(async () => {}),
+    chatDeleteMessage: vi.fn(async () => {}),
+
+    // ── electron-store ──
+    storeGet: vi.fn(async () => null as unknown),
+    storeSet: vi.fn(async () => {}),
+    storeSetSync: vi.fn(() => {}),
+
+    // ── claude stream session ──
+    claudeStreamIsAlive: vi.fn(async () => false),
+    claudeStreamEnd: vi.fn(),
+    claudeStreamInterrupt: vi.fn(),
+
+    // ── terminals ──
+    terminalKill: vi.fn(),
+    terminalInterrupt: vi.fn(),
+    terminalListShells: vi.fn(async () => [] as unknown[]),
+
+    // ── ollama ──
+    ollamaListModels: vi.fn(async () => ({ ok: true, result: [] as unknown[] })),
+    ollamaChatStream: vi.fn(async () => ({ ok: true })),
+    ollamaChatAbort: vi.fn(),
+    ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
+
+    // ── misc ──
+    listSlashCommands: vi.fn(async () => [] as unknown[]),
+    gitDiffPatch: vi.fn(async () => [] as unknown[]),
+    fsReadFile: vi.fn(async () => ''),
+    settingsGetAll: vi.fn(async () => ({})),
+    settingsSet: vi.fn(async () => {}),
+    settingsReset: vi.fn(async () => {})
+  }
+
+  const emit = <T>(arr: Handler<T>[], payload: T): void => arr.slice().forEach((h) => h(payload))
+
+  return {
+    api,
+    emitParserEvent: (e) => emit(parser, e),
+    emitParserCost: (c) => emit(cost, c),
+    emitParserHandoff: (h) => emit(handoff, h),
+    emitOllamaToken: (p) => emit(ollamaToken, p),
+    emitStreamIdleEnd: (p) => emit(streamIdle, p),
+    emitTerminalData: (p) => emit(terminalData, p),
+    parserListenerCount: () => parser.length
+  }
+}
+
+/** Install the mock as the global `window.api`. */
+export function installApi(mock: ApiMock): void {
+  ;(globalThis as unknown as { window: { api: unknown } }).window.api = mock.api
+}
+
+/** Fresh pinia + installed api mock for each test. Returns the harness. */
+export function setupHarness(): ApiMock {
+  setActivePinia(createPinia())
+  const mock = createApiMock()
+  installApi(mock)
+  return mock
+}
+
+let _seq = 0
+
+/** Build a StreamEvent with sensible defaults; `agentId` is the routing key. */
+export function streamEvent(
+  type: StreamEventType,
+  agentId: string,
+  overrides: Partial<StreamEvent> = {}
+): StreamEvent {
+  return {
+    type,
+    agentId,
+    timestamp: 1_000 + _seq++,
+    message: overrides.message ?? `${type} event`,
+    ...overrides
+  }
+}
+
+/** `stream:{convId}` terminal id convention used by ClaudeStreamSession. */
+export function streamTerminal(convId: string): string {
+  return `stream:${convId}`
+}
