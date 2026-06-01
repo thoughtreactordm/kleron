@@ -62,69 +62,17 @@
       </div>
 
       <!-- Commit input: below header, above file lists -->
-      <div class="shrink-0 border-b border-default px-3 py-2 space-y-2">
-        <UTextarea
-          v-model="commitMessage"
-          placeholder="feat: describe your change"
-          :rows="2"
-          :ui="{ root: 'w-full', base: 'text-sm' }"
-        >
-          <template #trailing>
-            <UButton
-              size="xs"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-sparkles"
-              :label="draftLoading ? 'Drafting...' : 'Draft'"
-              :loading="draftLoading"
-              loading-icon="i-lucide-loader-circle"
-              :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
-              :title="
-                gitStore.stagedFiles.length === 0
-                  ? 'Stage files to enable'
-                  : 'Draft commit message with Ollama'
-              "
-              @click="draftCommitMessage"
-            />
-          </template>
-        </UTextarea>
-        <div class="flex items-center gap-2">
-          <UDropdownMenu
-            v-if="commitDropdownItems.length > 0"
-            :items="commitDropdownItems"
-            :content="{ align: 'start' }"
-          >
-            <UButton
-              :label="primaryLabel"
-              size="sm"
-              :disabled="primaryDisabled"
-              :loading="primaryLoading"
-              trailing-icon="i-lucide-chevron-down"
-              @click.stop="primaryAction"
-            />
-          </UDropdownMenu>
-          <UButton
-            v-else
-            :label="primaryLabel"
-            size="sm"
-            :disabled="primaryDisabled"
-            :loading="primaryLoading"
-            @click="primaryAction"
-          />
-        </div>
-        <p
-          v-if="errors.commit"
-          class="text-xs text-error"
-        >
-          {{ errors.commit }}
-        </p>
-        <p
-          v-if="errors.push"
-          class="text-xs text-error"
-        >
-          {{ errors.push }}
-        </p>
-      </div>
+      <GitCommitBox
+        v-model="commitMessage"
+        :draft-loading="draftLoading"
+        :loading="loading"
+        :errors="errors"
+        @draft="draftCommitMessage"
+        @commit="commit"
+        @commit-and-push="commitAndPush"
+        @push="push"
+        @primary-action="primaryAction"
+      />
 
       <!-- Main layout: stacked narrow, side-by-side wide -->
       <div class="flex flex-1 min-h-0 flex-col overflow-y-auto @md:overflow-hidden @md:flex-row">
@@ -438,6 +386,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
 import HistoryPane from '@renderer/components/git/HistoryPane.vue'
 import GitChangesList from '@renderer/components/git/GitChangesList.vue'
+import GitCommitBox from '@renderer/components/git/GitCommitBox.vue'
 import { useGitActions } from '@renderer/composables/useGitActions'
 
 const gitStore = useGitStore()
@@ -490,65 +439,6 @@ const branchOpen = ref(false)
 
 const allBranches = computed(() => [...gitStore.branches.local, ...gitStore.branches.remote])
 const mergeBranches = computed(() => allBranches.value.filter((b) => b !== gitStore.branch))
-
-// Smart primary button logic
-const primaryLabel = computed<string>(() => {
-  if (gitStore.unpushedCount > 0 && gitStore.stagedFiles.length === 0) {
-    return gitStore.hasUpstream ? `Push (${gitStore.unpushedCount})` : 'Publish Branch'
-  }
-  if (gitStore.stagedFiles.length > 0) return 'Commit'
-  if (gitStore.unpushedCount > 0) return `Push (${gitStore.unpushedCount})`
-  return 'Commit'
-})
-
-const primaryDisabled = computed(() => {
-  if (gitStore.unpushedCount > 0 && gitStore.stagedFiles.length === 0) return false
-  if (gitStore.stagedFiles.length > 0) return commitMessage.value.trim().length === 0
-  return true
-})
-
-const primaryLoading = computed(() => {
-  if (gitStore.unpushedCount > 0 && gitStore.stagedFiles.length === 0) return loading.value.push
-  return loading.value.commit
-})
-
-const commitDropdownItems = computed<ContextMenuItem[][]>(() => {
-  const items: ContextMenuItem[] = []
-
-  if (gitStore.stagedFiles.length > 0) {
-    items.push({
-      label: 'Commit',
-      icon: 'i-lucide-check',
-      disabled: commitMessage.value.trim().length === 0,
-      onSelect: () => commit()
-    })
-    if (gitStore.hasUpstream) {
-      items.push({
-        label: 'Commit & Push',
-        icon: 'i-lucide-upload',
-        disabled: commitMessage.value.trim().length === 0,
-        onSelect: () => commitAndPush()
-      })
-    } else {
-      items.push({
-        label: 'Commit & Publish',
-        icon: 'i-lucide-globe',
-        disabled: commitMessage.value.trim().length === 0,
-        onSelect: () => commitAndPush()
-      })
-    }
-  }
-
-  if (gitStore.unpushedCount > 0) {
-    items.push({
-      label: gitStore.hasUpstream ? 'Push' : 'Publish Branch',
-      icon: 'i-lucide-upload',
-      onSelect: () => push()
-    })
-  }
-
-  return items.length > 0 ? [items] : []
-})
 
 const overflowItems = computed<ContextMenuItem[][]>(() => [
   [
