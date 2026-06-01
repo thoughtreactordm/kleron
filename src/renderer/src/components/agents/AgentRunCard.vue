@@ -16,10 +16,15 @@
         <div class="min-w-0">
           <p class="text-sm font-medium text-highlighted truncate">{{ run.title }}</p>
           <p
-            v-if="run.agentLabel"
+            v-if="run.agentLabel || run.model"
             class="text-xs text-muted truncate"
           >
-            {{ run.agentLabel }}
+            <span v-if="run.agentLabel">{{ run.agentLabel }}</span>
+            <span
+              v-if="run.model && run.model !== run.agentLabel"
+              class="text-dimmed font-mono"
+              >{{ run.agentLabel ? ' · ' : '' }}{{ run.model }}</span
+            >
           </p>
         </div>
       </div>
@@ -154,7 +159,11 @@ const props = defineProps<{ run: AgentRun }>()
 // don't also trigger this.
 const chatStore = useChatStore()
 function focusConversation(): void {
-  chatStore.currentConversationId = props.run.conversationId
+  // Use switchConversation (not the currentConversationId setter) so a cold
+  // conversation reloads its messages from SQLite. The bare setter only ensures
+  // an empty in-memory state, which left cleared conversations blank until an
+  // app relaunch.
+  void chatStore.switchConversation(props.run.conversationId)
 }
 
 // The live worktree owning this run, if any. FAFO/main runs have none, so the
