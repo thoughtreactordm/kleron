@@ -1,0 +1,245 @@
+import { computed, type ComputedRef, type Ref } from 'vue'
+import { renderMarkdown } from '@renderer/utils/markdown'
+import type { ChatMessage, ChatMessagePart } from '../types'
+import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
+
+export type TextPart = Extract<ChatMessagePart, { type: 'text' }>
+export type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
+export type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' }>
+export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
+export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
+export type RoundInnerPart = Extract<
+  ChatMessagePart,
+  { type: 'thinking' | 'tool-use' | 'tool-result' }
+> & { count?: number }
+
+export type Segment =
+  | { kind: 'text'; part: TextPart }
+  | { kind: 'choice'; part: ChoicePart }
+  | { kind: 'binary-choice'; part: BinaryChoicePart }
+  | { kind: 'plan'; part: PlanPart }
+  | { kind: 'diff'; part: DiffPart }
+  | { kind: 'round'; parts: RoundInnerPart[] }
+
+export interface UseMessageSegmentsReturn {
+  segments: ComputedRef<Segment[]>
+  renderedTextHtml: ComputedRef<Map<TextPart, string>>
+  fallbackContentHtml: ComputedRef<string>
+  isRoundCollapsed: ComputedRef<boolean>
+  rotationTick: ComputedRef<number>
+  progressState: ComputedRef<ProgressState>
+  roundSummary: (parts: RoundInnerPart[]) => string
+}
+
+/**
+ * Derive renderable segments and streaming-progress signals from a chat
+ * message's raw `parts` list. Extracted verbatim from ChatMessageItem.vue —
+ * grouping, markdown caching, round collapse, rotation tick, and progress
+ * classification are unchanged.
+ */
+export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsReturn {
+  /**
+   * Group the message parts into segments suitable for rendering.
+   *
+   * - `text` / `multiple-choice` parts pass through as their own segments.
+   * - Consecutive `thinking` / `tool-use` / `tool-result` parts collapse into
+   *   a single `round` segment. Consecutive identical tool-use calls inside a
+   *   round are condensed with a `count` for a cleaner badge display.
+   *
+   * The round segment is what lets the template hide the full reasoning/tool
+   * activity behind a single disclosure once the message stops streaming.
+   */
+  const segments = computed<Segment[]>(() => {
+    const parts = msg.value.parts
+    if (!parts || parts.length === 0) return []
+    const out: Segment[] = []
+    let currentRound: RoundInnerPart[] | null = null
+
+    const flushRound = (): void => {
+      if (currentRound && currentRound.length > 0) {
+        out.push({ kind: 'round', parts: currentRound })
+      }
+      currentRound = null
+    }
+
+    for (const part of parts) {
+      if (part.type === 'text') {
+        flushRound()
+        out.push({ kind: 'text', part })
+        continue
+      }
+      if (part.type === 'multiple-choice') {
+        flushRound()
+        out.push({ kind: 'choice', part })
+        continue
+      }
+      if (part.type === 'binary-choice') {
+        flushRound()
+        out.push({ kind: 'binary-choice', part })
+        continue
+      }
+      if (part.type === 'plan') {
+        flushRound()
+        out.push({ kind: 'plan', part })
+        continue
+      }
+      if (part.type === 'diff-card') {
+        flushRound()
+        out.push({ kind: 'diff', part })
+        continue
+      }
+      if (!currentRound) currentRound = []
+      if (part.type === 'tool-use') {
+        const prev = currentRound[currentRound.length - 1]
+        if (prev?.type === 'tool-use' && prev.toolName === part.toolName) {
+          prev.count = (prev.count ?? 1) + 1
+          prev.summary = part.summary
+          continue
+        }
+        currentRound.push({ ...part, count: 1 })
+        continue
+      }
+      currentRound.push(part)
+    }
+    flushRound()
+    return out
+  })
+
+  /**
+   * Cache rendered markdown HTML keyed by the text part object identity. Rebuilt
+   * only when `segments` recomputes (i.e. when the message's parts actually
+   * change). Within a rebuild we look up by source text so unchanged text parts
+   * reuse their previous HTML without re-parsing through markdown-it.
+   */
+  const renderedTextHtml = computed(() => {
+    const map = new Map<TextPart, string>()
+    const byText = new Map<string, string>()
+    for (const seg of segments.value) {
+      if (seg.kind !== 'text') continue
+      let html = byText.get(seg.part.text)
+      if (html === undefined) {
+        html = renderMarkdown(seg.part.text)
+        byText.set(seg.part.text, html)
+      }
+      map.set(seg.part, html)
+    }
+    return map
+  })
+
+  const fallbackContentHtml = computed(() =>
+    msg.value.content ? renderMarkdown(msg.value.content) : ''
+  )
+
+  /**
+   * Rounds collapse once the message finishes streaming AND the message has at
+   * least one text part (i.e. we have a final response to show). Messages that
+   * are pure reasoning/tool activity with no text response stay expanded so
+   * they don't vanish into an opaque collapsed blob.
+   */
+  const isRoundCollapsed = computed(() => {
+    if (msg.value.streaming) return false
+    return segments.value.some((s) => s.kind === 'text')
+  })
+
+  /**
+   * Counts distinct tool-name transitions in the raw parts list. Back-to-back
+   * tool-use entries for the same tool (e.g. Read, Read, Read) don't advance
+   * the counter — only a change to a different tool (Read → Write) does. The
+   * GeneratingIndicator watches this and rolls a new quip on each bump.
+   */
+  const rotationTick = computed(() => {
+    const parts = msg.value.parts
+    if (!parts) return 0
+    let tick = 0
+    let lastToolName: string | null = null
+    for (const p of parts) {
+      if (p.type !== 'tool-use') continue
+      if (p.toolName !== lastToolName) {
+        tick++
+        lastToolName = p.toolName
+      }
+    }
+    return tick
+  })
+
+  /**
+   * Derives structured progress from the streaming message's tool-use parts.
+   * Returns { kind: null } when no pending tool call is active (falls back to
+   * the animated random phrase in GeneratingIndicator).
+   */
+  const progressState = computed<ProgressState>(() => {
+    if (!msg.value.streaming) return { kind: null, total: 0, done: 0 }
+    const parts = msg.value.parts ?? []
+
+    const resultCallIds = new Set<string>()
+    for (const p of parts) {
+      if (p.type === 'tool-result' && p.callId) resultCallIds.add(p.callId)
+    }
+
+    type TU = Extract<ChatMessagePart, { type: 'tool-use' }>
+    const toolUses = parts.filter((p): p is TU => p.type === 'tool-use')
+
+    // Find the latest tool-use that has no matching result yet (currently active).
+    let latestPending: TU | null = null
+    for (let i = toolUses.length - 1; i >= 0; i--) {
+      const tu = toolUses[i]
+      if (!tu.callId || !resultCallIds.has(tu.callId)) {
+        latestPending = tu
+        break
+      }
+    }
+
+    if (!latestPending) return { kind: null, total: 0, done: 0 }
+
+    const pendingKind = classifyToolUse(latestPending.toolName, latestPending.filePath)
+
+    if (pendingKind === 'file-edit') {
+      const fileEdits = toolUses.filter(
+        (p) => classifyToolUse(p.toolName, p.filePath) === 'file-edit'
+      )
+      const done = fileEdits.filter((p) => p.callId && resultCallIds.has(p.callId)).length
+      return { kind: 'file-edits', total: fileEdits.length, done }
+    }
+
+    if (pendingKind === 'shell-cmd') return { kind: 'shell-cmd', total: 0, done: 0 }
+    return { kind: 'file-reads', total: 0, done: 0 }
+  })
+
+  return {
+    segments,
+    renderedTextHtml,
+    fallbackContentHtml,
+    isRoundCollapsed,
+    rotationTick,
+    progressState,
+    roundSummary
+  }
+}
+
+/**
+ * Classify a tool-use part into one of three progress categories:
+ * - file-edit: part has a filePath (came from agent:file-edit events)
+ * - shell-cmd: toolName matches bash/shell patterns (from agent:shell-cmd)
+ * - file-reads: everything else (Read, Glob, Grep, etc.)
+ */
+function classifyToolUse(
+  toolName: string,
+  filePath: string | undefined
+): 'file-edit' | 'shell-cmd' | 'file-reads' {
+  if (filePath !== undefined) return 'file-edit'
+  if (/bash|shell|execute|run/i.test(toolName)) return 'shell-cmd'
+  return 'file-reads'
+}
+
+export function roundSummary(parts: RoundInnerPart[]): string {
+  let thinkingCount = 0
+  let toolCount = 0
+  for (const p of parts) {
+    if (p.type === 'thinking') thinkingCount++
+    else if (p.type === 'tool-use') toolCount += p.count ?? 1
+  }
+  const bits: string[] = []
+  if (thinkingCount > 0) bits.push('Reasoning')
+  if (toolCount > 0) bits.push(`${toolCount} tool call${toolCount === 1 ? '' : 's'}`)
+  return bits.join(' · ') || 'Details'
+}

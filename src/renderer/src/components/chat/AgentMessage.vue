@@ -1,0 +1,146 @@
+<template>
+  <UChatMessage
+    :id="msg.id"
+    role="assistant"
+    :parts="[]"
+    side="left"
+    variant="ghost"
+  >
+    <template #content>
+      <div class="group/msg space-y-2">
+        <UBadge
+          v-if="msg.agentLabel"
+          :label="msg.agentLabel"
+          :icon="msg.agentIcon"
+          size="md"
+          variant="subtle"
+          color="secondary"
+          class="w-fit"
+        />
+
+        <!-- Structured parts grouped into segments (text | choice | round) -->
+        <MessageParts
+          v-if="segments.length > 0"
+          :segments="segments"
+          :rendered-text-html="renderedTextHtml"
+          :is-round-collapsed="isRoundCollapsed"
+          :streaming="msg.streaming === true"
+          :round-summary="roundSummary"
+          :on-markdown-click="onMarkdownClick"
+          @select-choice="(part, key) => emit('selectChoice', part, key)"
+          @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+          @approve-plan="(part) => emit('approvePlan', part)"
+          @reject-plan="(part) => emit('rejectPlan', part)"
+          @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+        />
+
+        <!-- Fallback: plain content -->
+        <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+        <div
+          v-else-if="msg.content"
+          class="chat-markdown text-base leading-relaxed"
+          @click="onMarkdownClick"
+          v-html="fallbackContentHtml"
+        />
+
+        <!-- Streaming indicator — playful animated phrase -->
+        <GeneratingIndicator
+          v-if="msg.streaming"
+          :rotation="rotationTick"
+          :progress="progressState"
+          class="pt-1"
+        />
+
+        <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
+        <div
+          v-if="!msg.streaming"
+          class="pointer-events-none flex items-center gap-0.5 opacity-0 transition-opacity group-hover/msg:pointer-events-auto group-hover/msg:opacity-100"
+        >
+          <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
+            <UButton
+              :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="copyMessage"
+            />
+          </UTooltip>
+          <UTooltip
+            v-if="isLastAssistantMessage"
+            text="Retry"
+          >
+            <UButton
+              icon="i-lucide-rotate-ccw"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="chatStore.isStreaming"
+              @click="emit('retry')"
+            />
+          </UTooltip>
+        </div>
+      </div>
+    </template>
+  </UChatMessage>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, toRef } from 'vue'
+import { useChatStore } from '@renderer/stores/chat'
+import {
+  useMessageSegments,
+  type ChoicePart,
+  type BinaryChoicePart,
+  type PlanPart
+} from '@renderer/composables/useMessageSegments'
+import MessageParts from './MessageParts.vue'
+import GeneratingIndicator from './GeneratingIndicator.vue'
+import type { ChatMessage } from '../../types'
+
+const props = defineProps<{
+  msg: ChatMessage
+  /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
+  onMarkdownClick: (event: MouseEvent) => void
+}>()
+
+const emit = defineEmits<{
+  (e: 'selectChoice', part: ChoicePart, key: string): void
+  (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
+  (e: 'approvePlan', part: PlanPart): void
+  (e: 'rejectPlan', part: PlanPart): void
+  (e: 'openPlanMarkdown', part: PlanPart): void
+  (e: 'retry'): void
+}>()
+
+const chatStore = useChatStore()
+
+const {
+  segments,
+  renderedTextHtml,
+  fallbackContentHtml,
+  isRoundCollapsed,
+  rotationTick,
+  progressState,
+  roundSummary
+} = useMessageSegments(toRef(props, 'msg'))
+
+// ── Message copy ──────────────────────────────────────────────────────────────
+
+const isMsgCopied = ref(false)
+let msgCopyTimeout: ReturnType<typeof setTimeout> | null = null
+
+function copyMessage(): void {
+  navigator.clipboard.writeText(props.msg.content)
+  isMsgCopied.value = true
+  if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
+  msgCopyTimeout = setTimeout(() => {
+    isMsgCopied.value = false
+  }, 2000)
+}
+
+const isLastAssistantMessage = computed(() => {
+  if (props.msg.role !== 'agent') return false
+  const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
+  return agentMsgs[agentMsgs.length - 1]?.id === props.msg.id
+})
+</script>

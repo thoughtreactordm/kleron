@@ -1,0 +1,181 @@
+<template>
+  <template
+    v-for="(seg, idx) in segments"
+    :key="idx"
+  >
+    <!-- Text (markdown) -->
+    <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
+    <div
+      v-if="seg.kind === 'text'"
+      class="chat-markdown text-base leading-relaxed"
+      @click="onMarkdownClick"
+      v-html="renderedTextHtml.get(seg.part)"
+    />
+
+    <!-- Multiple choice -->
+    <div
+      v-else-if="seg.kind === 'choice'"
+      class="flex flex-col gap-1.5 pt-1"
+    >
+      <button
+        v-for="choice in seg.part.choices"
+        :key="choice.key"
+        class="flex items-start gap-3 rounded-lg border px-3 py-2.5 text-left transition-all duration-200"
+        :class="[
+          seg.part.selectedKey === choice.key
+            ? 'border-primary bg-primary/10'
+            : seg.part.selectedKey
+              ? 'border-default bg-default opacity-40'
+              : 'border-default bg-default hover:bg-elevated'
+        ]"
+        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        @click="emit('selectChoice', seg.part, choice.key)"
+      >
+        <UBadge
+          :label="choice.key"
+          size="sm"
+          :variant="seg.part.selectedKey === choice.key ? 'solid' : 'soft'"
+          color="primary"
+          class="mt-px shrink-0 font-mono"
+        />
+        <span class="flex-1 text-sm leading-relaxed text-default">{{ choice.text }}</span>
+        <UIcon
+          v-if="seg.part.selectedKey === choice.key"
+          name="i-lucide-check"
+          class="mt-0.5 size-4 shrink-0 text-primary"
+        />
+      </button>
+    </div>
+
+    <!-- Binary choice (Yes / No) -->
+    <div
+      v-else-if="seg.kind === 'binary-choice'"
+      class="flex gap-2 pt-1"
+    >
+      <button
+        class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+        :class="[
+          seg.part.selectedKey === 'yes'
+            ? 'border-primary bg-primary/10 text-primary'
+            : seg.part.selectedKey
+              ? 'border-default bg-default text-muted opacity-40'
+              : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
+        ]"
+        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        @click="emit('selectBinaryChoice', seg.part, 'yes')"
+      >
+        Yes
+      </button>
+      <button
+        class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+        :class="[
+          seg.part.selectedKey === 'no'
+            ? 'border-primary bg-primary/10 text-primary'
+            : seg.part.selectedKey
+              ? 'border-default bg-default text-muted opacity-40'
+              : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
+        ]"
+        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        @click="emit('selectBinaryChoice', seg.part, 'no')"
+      >
+        No
+      </button>
+    </div>
+
+    <!-- Plan card -->
+    <ChatPlanCard
+      v-else-if="seg.kind === 'plan'"
+      :content="seg.part.content"
+      :status="seg.part.status"
+      :file-path="seg.part.filePath"
+      :disabled="chatStore.isStreaming || seg.part.status !== 'pending'"
+      @approve="emit('approvePlan', seg.part)"
+      @reject="emit('rejectPlan', seg.part)"
+      @open-markdown="emit('openPlanMarkdown', seg.part)"
+    />
+
+    <!-- Diff card -->
+    <ChatDiffCard
+      v-else-if="seg.kind === 'diff'"
+      :baseline-sha="seg.part.baselineSha"
+      :cwd="seg.part.cwd"
+      :files="seg.part.files"
+    />
+
+    <!-- Round: reasoning + tool activity between text chunks.
+         Renders flat while streaming, collapses behind a single
+         disclosure once the message has finished streaming. -->
+    <template v-else-if="seg.kind === 'round'">
+      <UCollapsible
+        v-if="isRoundCollapsed"
+        class="group"
+      >
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="sm"
+          icon="i-lucide-sparkles"
+          trailing-icon="i-lucide-chevron-right"
+          :label="roundSummary(seg.parts)"
+          :ui="{
+            trailingIcon: 'transition-transform group-data-[state=open]:rotate-90'
+          }"
+        />
+        <template #content>
+          <div class="ml-2 mt-1 space-y-2 border-l-2 border-default pl-3">
+            <RoundPart
+              v-for="(rp, rIdx) in seg.parts"
+              :key="rIdx"
+              :part="rp"
+              :streaming="false"
+            />
+          </div>
+        </template>
+      </UCollapsible>
+      <template v-else>
+        <RoundPart
+          v-for="(rp, rIdx) in seg.parts"
+          :key="rIdx"
+          :part="rp"
+          :streaming="streaming"
+        />
+      </template>
+    </template>
+  </template>
+</template>
+
+<script setup lang="ts">
+import { useChatStore } from '@renderer/stores/chat'
+import RoundPart from './RoundPart.vue'
+import ChatDiffCard from './ChatDiffCard.vue'
+import ChatPlanCard from './ChatPlanCard.vue'
+import type {
+  Segment,
+  TextPart,
+  ChoicePart,
+  BinaryChoicePart,
+  PlanPart,
+  RoundInnerPart
+} from '@renderer/composables/useMessageSegments'
+
+defineProps<{
+  segments: Segment[]
+  renderedTextHtml: Map<TextPart, string>
+  isRoundCollapsed: boolean
+  /** Whether the parent message is still streaming (controls round rendering). */
+  streaming: boolean
+  roundSummary: (parts: RoundInnerPart[]) => string
+  /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
+  onMarkdownClick: (event: MouseEvent) => void
+}>()
+
+const emit = defineEmits<{
+  (e: 'selectChoice', part: ChoicePart, key: string): void
+  (e: 'selectBinaryChoice', part: BinaryChoicePart, key: 'yes' | 'no'): void
+  (e: 'approvePlan', part: PlanPart): void
+  (e: 'rejectPlan', part: PlanPart): void
+  (e: 'openPlanMarkdown', part: PlanPart): void
+}>()
+
+const chatStore = useChatStore()
+</script>
