@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — InsightsBridge (WS-E)
+// Phase X — Preview Mode — InsightsBridge (WS-E)
 // =============================================================================
 // Main-process module that enables the required CDP domains against an active
 // preview session, subscribes to Runtime and Network events, normalizes them
@@ -28,7 +28,7 @@ import {
   type NetworkDetail,
   type ConsoleDetail,
   type ErrorDetail
-} from '@shared/builder/insights'
+} from '@shared/preview/insights'
 
 // -----------------------------------------------------------------------------
 // Constants

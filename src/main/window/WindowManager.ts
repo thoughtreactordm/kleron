@@ -13,7 +13,7 @@ import { menuSchema } from '@shared/menuSchema'
 import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
-import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import icon from '../../../resources/icon.png?asset'
 
 let mainWindow: BrowserWindow | null = null

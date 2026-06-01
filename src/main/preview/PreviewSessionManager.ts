@@ -1,9 +1,9 @@
 // =============================================================================
-// Phase X — Builder Mode — PreviewSessionManager
+// Phase X — Preview Mode — PreviewSessionManager
 // =============================================================================
 // The single authority for preview-session lifecycle across all worktrees.
-// Per WS-A spec (resolved OQ#1, 2026-04-09) all Builder Mode main-process
-// code lives under src/main/builder/.
+// Per WS-A spec (resolved OQ#1, 2026-04-09) all Preview Mode main-process
+// code lives under src/main/preview/.
 //
 // This file lands two bundled kanban cards together:
 //
@@ -23,7 +23,7 @@
 // Methods that belong to OTHER workstream cards are present here as stubs
 // so the interface compiles end-to-end and downstream PRs can land.
 //
-// **The spike at src/main/spike/builderSpike.ts is left in place for now.**
+// **The spike at src/main/spike/previewSpike.ts is left in place for now.**
 // Its replacement is gated on the "Mount WebContentsView + wire CDP" and
 // "Wire cleanup ordering" cards landing — both of which depend on this
 // skeleton being in main first. Once those merge, the spike + its IPC
@@ -47,7 +47,7 @@ import type {
   CreatePreviewSessionOptions,
   PreviewFailure,
   HmrSignal
-} from '@shared/builder/preview'
+} from '@shared/preview/preview'
 
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
 const URL_DETECTION_TIMEOUT_MS = 30_000
@@ -244,7 +244,7 @@ export class PreviewSessionManager extends EventEmitter {
       this.failSession(record, {
         reason: 'no-dev-command',
         message:
-          'No dev command resolved for this project. Configure builder.devCommand or rely on supported-project detection (not yet implemented).'
+          'No dev command resolved for this project. Configure preview.devCommand or rely on supported-project detection (not yet implemented).'
       })
       return session
     }
@@ -649,7 +649,7 @@ export class PreviewSessionManager extends EventEmitter {
 
   /**
    * Raw passthrough to `webContents.debugger.sendCommand`. WS-C will build
-   * typed wrappers (`builder:inspect:*`) on top; WS-A only owns the primitive.
+   * typed wrappers (`preview:inspect:*`) on top; WS-A only owns the primitive.
    *
    * Throws if the session has no view, the view has been destroyed, or the
    * debugger isn't attached. The renderer is expected to wait for
@@ -688,7 +688,7 @@ export class PreviewSessionManager extends EventEmitter {
    *
    * Throws if the session has no view or the debugger isn't attached — the
    * IPC layer surfaces this to the renderer as a `no_session` / `detached`
-   * BuilderError, and the user is expected to wait for `status === 'ready'`.
+   * PreviewError, and the user is expected to wait for `status === 'ready'`.
    */
   onCdpEvent(sessionId: string, listener: (method: string, params: unknown) => void): () => void {
     const record = this.records.get(sessionId)

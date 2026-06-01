@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — Element Picker (WS-C)
+// Phase X — Preview Mode — Element Picker (WS-C)
 // =============================================================================
 // Drives CDP's built-in `Overlay.setInspectMode` so the user can point at any
 // element in the embedded preview and pick it. The ENTIRE hover+pick UI is
@@ -45,7 +45,7 @@
 // =============================================================================
 
 import type { PreviewSessionManager } from './PreviewSessionManager'
-import type { BuilderError } from '@shared/builder/types'
+import type { PreviewError } from '@shared/preview/types'
 
 // -----------------------------------------------------------------------------
 // Narrow CDP event payload shapes — we only care about the two Overlay methods
@@ -75,7 +75,7 @@ interface DomDescribeNodeResult {
 /**
  * Callback surface the IPC layer implements. The picker controller doesn't
  * care *how* events reach the renderer (the IPC layer owns the
- * `window.webContents.send(BUILDER_CHANNELS.PICKER_HOVER, …)` plumbing); it
+ * `window.webContents.send(PREVIEW_CHANNELS.PICKER_HOVER, …)` plumbing); it
  * only needs a way to push hover / pick events out.
  */
 export interface PickerEventSink {
@@ -84,10 +84,10 @@ export interface PickerEventSink {
 }
 
 export class PickerError extends Error {
-  readonly builderError: BuilderError
-  constructor(code: BuilderError['code'], message: string) {
+  readonly previewError: PreviewError
+  constructor(code: PreviewError['code'], message: string) {
     super(`[picker] ${code}: ${message}`)
-    this.builderError = { code, message }
+    this.previewError = { code, message }
   }
 }
 
@@ -283,7 +283,7 @@ export class PickerController {
 // Error wrapping
 // -----------------------------------------------------------------------------
 
-function wrapCdpError(err: unknown, code: BuilderError['code'], prefix: string): PickerError {
+function wrapCdpError(err: unknown, code: PreviewError['code'], prefix: string): PickerError {
   const message = err instanceof Error ? err.message : String(err)
   return new PickerError(code, `${prefix}: ${message}`)
 }

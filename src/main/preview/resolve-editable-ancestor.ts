@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — resolveEditableAncestor (WS-C)
+// Phase X — Preview Mode — resolveEditableAncestor (WS-C)
 // =============================================================================
 // Implements the charter §V3 two-element selection rule: given the element the
 // user visually pointed at, walk up the DOM tree to the nearest ancestor that
@@ -47,7 +47,7 @@
 //     element (inspect remains usable), but source jump and downstream edits
 //     are blocked. The `depth: 0 / converged: true` collapse matches the
 //     WS-C spec verbatim — do not "fix" it to report the actual walk length.
-//   - **Hard cap** (>50 ancestors walked): throws a tagged `BuilderError` with
+//   - **Hard cap** (>50 ancestors walked): throws a tagged `PreviewError` with
 //     code `'node_gone'`. Pathological trees are treated as transient — the
 //     user can re-pick.
 //   - **Text-node click** (rare but possible through picker): normalised to
@@ -59,7 +59,7 @@
 // =============================================================================
 
 import type { CdpSession } from './cdp-wrappers'
-import { toBuilderError } from './cdp-wrappers'
+import { toPreviewError } from './cdp-wrappers'
 
 /**
  * Hard cap on ancestor walk depth. Typical walks are 0–4; library-internal
@@ -174,12 +174,12 @@ const DEFAULT_WALK_META: WalkMetadata = {
  * `data-allurbase-source` attribute. See the file header for the full
  * algorithm and edge-case table.
  *
- * Throws a `BuilderTaggedError` with:
+ * Throws a `PreviewTaggedError` with:
  *   - `'node_gone'` — the pointed node could not be resolved to a JS handle,
  *     or the walk exceeded the 50-ancestor cap.
  *   - `'cdp_error'` — any other CDP failure along the way.
  *
- * The caller (IPC layer) unwraps `.builderError` into a `BuilderIpcResult`
+ * The caller (IPC layer) unwraps `.previewError` into a `PreviewIpcResult`
  * before crossing the main→renderer boundary.
  */
 export async function resolveEditableAncestor(
@@ -189,13 +189,13 @@ export async function resolveEditableAncestor(
   try {
     // 1. Resolve the pointed node to a JS object handle in the page context.
     //    DOM.resolveNode returns an Error on detached / destroyed nodes; that
-    //    classifies as 'node_gone' via toBuilderError's string heuristics.
+    //    classifies as 'node_gone' via toPreviewError's string heuristics.
     const resolved = await session.sendCommand<DomResolveNodeResult>('DOM.resolveNode', {
       backendNodeId: pointedBackendNodeId
     })
     const pointedObjectId = resolved.object?.objectId
     if (!pointedObjectId) {
-      throw toBuilderError(
+      throw toPreviewError(
         new Error(`DOM.resolveNode returned no objectId for backendNodeId=${pointedBackendNodeId}`),
         'node_gone'
       )
@@ -214,7 +214,7 @@ export async function resolveEditableAncestor(
         call.exceptionDetails.exception?.description ??
         call.exceptionDetails.text ??
         'walk threw inside the page context'
-      throw toBuilderError(new Error(`resolveEditableAncestor: ${exMessage}`), 'cdp_error')
+      throw toPreviewError(new Error(`resolveEditableAncestor: ${exMessage}`), 'cdp_error')
     }
 
     // 3. Fetch walk metadata from the window slot by value.
@@ -225,7 +225,7 @@ export async function resolveEditableAncestor(
     // a pathological DOM (detached chain, shadow root oddity, measurement
     // bug) rather than a legitimate authored structure.
     if (walkMeta.overCap) {
-      throw toBuilderError(
+      throw toPreviewError(
         new Error(
           `resolveEditableAncestor exceeded hard cap of ${MAX_ANCESTOR_WALK_DEPTH} ancestors`
         ),
@@ -254,7 +254,7 @@ export async function resolveEditableAncestor(
     //     path fails with "Could not find node with given id".
     const foundObjectId = call.result?.objectId
     if (!foundObjectId) {
-      throw toBuilderError(
+      throw toPreviewError(
         new Error('resolveEditableAncestor: walk reported hadAnyBinding but returned no objectId'),
         'cdp_error'
       )
@@ -275,8 +275,8 @@ export async function resolveEditableAncestor(
   } catch (e) {
     // Anything not already tagged gets re-classified as 'cdp_error'. Tagged
     // errors (from the explicit throws above) pass through unchanged — see
-    // `toBuilderError` for the preservation logic.
-    throw toBuilderError(e, 'cdp_error')
+    // `toPreviewError` for the preservation logic.
+    throw toPreviewError(e, 'cdp_error')
   }
 }
 

@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — CDP Wrappers (WS-C)
+// Phase X — Preview Mode — CDP Wrappers (WS-C)
 // =============================================================================
 // Five thin, typed wrappers over Chrome DevTools Protocol — the full surface
 // area that main-process code is allowed to use when talking to a preview
@@ -12,15 +12,15 @@
 //   highlight   — Overlay.highlightNode / hideHighlight
 //   raw         — honest passthrough; caller owns the shape
 //
-// Every wrapper routes failures through `toBuilderError` and throws an Error
-// tagged with `.builderError: BuilderError`. The IPC layer (separate card)
-// unwraps that tag into a `BuilderIpcResult<T>` with `ok: false` before it
+// Every wrapper routes failures through `toPreviewError` and throws an Error
+// tagged with `.previewError: PreviewError`. The IPC layer (separate card)
+// unwraps that tag into a `PreviewIpcResult<T>` with `ok: false` before it
 // crosses the main→renderer boundary. **Wrappers MUST NOT throw a plain
 // Error across the IPC bus.**
 //
 // # PreviewSession shape gap
 //
-// The WS-A `PreviewSession` in `@shared/builder/preview` is a data bag: it
+// The WS-A `PreviewSession` in `@shared/preview/preview` is a data bag: it
 // carries lifecycle metadata (`debuggerAttached`, `url`, `status`, …) but
 // does not expose the live `webContents.debugger` handle. The real handle
 // lives on the private `InternalPreviewSessionRecord.view` inside
@@ -38,13 +38,13 @@
 //            §Error handling, OQ#4 (shallow a11y), OQ#5 (matchedTokens).
 // =============================================================================
 
-import type { PreviewSession } from '@shared/builder/preview'
+import type { PreviewSession } from '@shared/preview/preview'
 import type {
   A11ySnapshot,
-  BuilderError,
-  BuilderErrorCode,
+  PreviewError,
+  PreviewErrorCode,
   SelectedElement
-} from '@shared/builder/types'
+} from '@shared/preview/types'
 import { parseSourceBinding, type Rect } from './source-binding'
 
 // -----------------------------------------------------------------------------
@@ -163,34 +163,34 @@ interface MaybeCdpError {
 }
 
 /**
- * Error carrying a pre-mapped `BuilderError`. Wrappers throw these so the
- * IPC layer can unwrap `.builderError` into a `BuilderIpcResult<T>` without
+ * Error carrying a pre-mapped `PreviewError`. Wrappers throw these so the
+ * IPC layer can unwrap `.previewError` into a `PreviewIpcResult<T>` without
  * re-classifying.
  */
-export interface BuilderTaggedError extends Error {
-  builderError: BuilderError
+export interface PreviewTaggedError extends Error {
+  previewError: PreviewError
 }
 
-function isBuilderTaggedError(e: unknown): e is BuilderTaggedError {
+function isPreviewTaggedError(e: unknown): e is PreviewTaggedError {
   return (
     e instanceof Error &&
-    typeof (e as { builderError?: unknown }).builderError === 'object' &&
-    (e as { builderError?: unknown }).builderError !== null
+    typeof (e as { previewError?: unknown }).previewError === 'object' &&
+    (e as { previewError?: unknown }).previewError !== null
   )
 }
 
 /**
- * Map an arbitrary thrown value onto a `BuilderError` and wrap it in a
+ * Map an arbitrary thrown value onto a `PreviewError` and wrap it in a
  * tagged Error that can cross the `await` boundary unchanged. If the value
  * is already tagged, it is returned as-is so the original classification
  * (e.g. `'detached'` from a pre-flight check) is never clobbered by an
  * outer catch that defaults to `'internal'`.
  */
-export function toBuilderError(
+export function toPreviewError(
   e: unknown,
-  fallbackCode: BuilderErrorCode = 'internal'
-): BuilderTaggedError {
-  if (isBuilderTaggedError(e)) return e
+  fallbackCode: PreviewErrorCode = 'internal'
+): PreviewTaggedError {
+  if (isPreviewTaggedError(e)) return e
 
   const raw = (e ?? {}) as MaybeCdpError
   const rawMessage =
@@ -202,7 +202,7 @@ export function toBuilderError(
 
   // Heuristic: classify well-known CDP / Electron debugger error strings.
   // Anything we don't recognise falls through to the caller-supplied fallback.
-  let code: BuilderErrorCode = fallbackCode
+  let code: PreviewErrorCode = fallbackCode
   const lower = String(rawMessage).toLowerCase()
   if (
     lower.includes('debugger is not attached') ||
@@ -228,15 +228,15 @@ export function toBuilderError(
     code = fallbackCode === 'internal' ? 'cdp_error' : fallbackCode
   }
 
-  const builderError: BuilderError = {
+  const previewError: PreviewError = {
     code,
     message: String(rawMessage)
   }
-  if (typeof rawCode === 'number') builderError.cdpCode = rawCode
-  if (raw.data?.message) builderError.cdpMessage = raw.data.message
+  if (typeof rawCode === 'number') previewError.cdpCode = rawCode
+  if (raw.data?.message) previewError.cdpMessage = raw.data.message
 
-  const tagged = new Error(builderError.message) as BuilderTaggedError
-  tagged.builderError = builderError
+  const tagged = new Error(previewError.message) as PreviewTaggedError
+  tagged.previewError = previewError
   // Preserve stack where possible for main-process logs.
   if (e instanceof Error && e.stack) tagged.stack = e.stack
   return tagged
@@ -250,10 +250,10 @@ export function toBuilderError(
  */
 function assertLive(session: CdpSession | null | undefined): asserts session is CdpSession {
   if (!session) {
-    throw toBuilderError(new Error('no_session: null or undefined session'), 'no_session')
+    throw toPreviewError(new Error('no_session: null or undefined session'), 'no_session')
   }
   if (!session.debuggerAttached || session.status !== 'ready') {
-    throw toBuilderError(
+    throw toPreviewError(
       new Error(
         `detached: session ${session.id} is not ready (status=${session.status}, debuggerAttached=${session.debuggerAttached})`
       ),
@@ -471,7 +471,7 @@ export async function inspect(
     if (screenshotDataUri) result.screenshotDataUri = screenshotDataUri
     return result
   } catch (e) {
-    throw toBuilderError(e, 'cdp_error')
+    throw toPreviewError(e, 'cdp_error')
   }
 }
 
@@ -513,7 +513,7 @@ export async function screenshot(
     })
     return { dataUri: `data:image/png;base64,${result.data}` }
   } catch (e) {
-    throw toBuilderError(e, 'cdp_error')
+    throw toPreviewError(e, 'cdp_error')
   }
 }
 
@@ -546,11 +546,11 @@ export async function evaluate<T = unknown>(
       const details = response.exceptionDetails
       const exMessage =
         (details.exception?.description as string | undefined) ?? details.text ?? 'evaluate failed'
-      throw toBuilderError(new Error(`evaluate: ${exMessage}`), 'cdp_error')
+      throw toPreviewError(new Error(`evaluate: ${exMessage}`), 'cdp_error')
     }
     return { result: response.result.value as T }
   } catch (e) {
-    throw toBuilderError(e, 'cdp_error')
+    throw toPreviewError(e, 'cdp_error')
   }
 }
 
@@ -605,7 +605,7 @@ export async function highlight(session: CdpSession, backendNodeId: number | nul
     // Release the remote object reference
     await send<void>(session, 'Runtime.releaseObject', { objectId: object.objectId })
   } catch (e) {
-    throw toBuilderError(e, 'cdp_error')
+    throw toPreviewError(e, 'cdp_error')
   }
 }
 
@@ -632,6 +632,6 @@ export async function raw<T = unknown>(
     const fullMethod = `${domain}.${method}`
     return await send<T>(session, fullMethod, params as object | undefined)
   } catch (e) {
-    throw toBuilderError(e, 'cdp_error')
+    throw toPreviewError(e, 'cdp_error')
   }
 }

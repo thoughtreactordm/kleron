@@ -10,9 +10,9 @@ import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerPiHandlers } from './ipc/piHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
-import { registerBuilderPreviewHandlers } from './ipc/builderPreviewIpc'
-import { registerBuilderInspectorHandlers } from './ipc/builderInspectorIpc'
-import { registerBuilderInsightsHandlers } from './ipc/builderInsightsIpc'
+import { registerPreviewSessionHandlers } from './ipc/previewSessionIpc'
+import { registerPreviewInspectorHandlers } from './ipc/previewInspectorIpc'
+import { registerPreviewInsightsHandlers } from './ipc/previewInsightsIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
@@ -22,8 +22,8 @@ import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { initInsightsBridge } from './builder/InsightsBridge'
-import { getPreviewSessionManager } from './builder/PreviewSessionManager'
+import { initInsightsBridge } from './preview/InsightsBridge'
+import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { streamParserService } from './services/StreamParserService'
@@ -87,10 +87,10 @@ app.whenReady().then(() => {
   registerOllamaHandlers()
   registerPiHandlers()
   registerSlashCommandHandlers()
-  registerBuilderPreviewHandlers(() => getMainWindow())
-  registerBuilderInspectorHandlers(() => getMainWindow())
+  registerPreviewSessionHandlers(() => getMainWindow())
+  registerPreviewInspectorHandlers(() => getMainWindow())
   initInsightsBridge(() => getMainWindow())
-  registerBuilderInsightsHandlers()
+  registerPreviewInsightsHandlers()
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()
   registerChatDbHandlers(() => getCurrentProjectPath())

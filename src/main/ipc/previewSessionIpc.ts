@@ -1,23 +1,23 @@
 // =============================================================================
-// Phase X — Builder Mode — Preview IPC handlers (WS-A slice)
+// Phase X — Preview Mode — Preview IPC handlers (WS-A slice)
 // =============================================================================
-// Registers `builder:preview:*` channels that delegate to the
+// Registers `preview:*` channels that delegate to the
 // PreviewSessionManager singleton. HMR push lands with its owning card.
 //
 // Reference: WS-A — Preview Session Layer §IPC channels.
 // =============================================================================
 
 import { ipcMain, BrowserWindow } from 'electron'
-import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import type {
   CreatePreviewSessionOptions,
   PreviewFailure,
   PreviewSession
-} from '@shared/builder/preview'
+} from '@shared/preview/preview'
 
 /**
  * Wire the manager's lifecycle EventEmitter to a renderer push channel.
- * Renderer subscribes to `builder:preview:event` and discriminates on `.type`.
+ * Renderer subscribes to `preview:event` and discriminates on `.type`.
  *
  * Forwarding listeners are installed exactly once per call (idempotent guard
  * via the `forwardingInstalled` flag) so re-registering during tests / HMR
@@ -25,44 +25,44 @@ import type {
  */
 let forwardingInstalled = false
 
-export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindow | null): void {
+export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindow | null): void {
   const manager = getPreviewSessionManager()
 
-  ipcMain.handle('builder:preview:detectSupport', async (_event, projectRoot: string) => {
+  ipcMain.handle('preview:detectSupport', async (_event, projectRoot: string) => {
     return manager.detectSupport(projectRoot)
   })
 
   ipcMain.handle(
-    'builder:preview:create',
+    'preview:create',
     (_event, opts: CreatePreviewSessionOptions): PreviewSession => {
       return manager.create(opts)
     }
   )
 
-  ipcMain.handle('builder:preview:start', async (_event, sessionId: string) => {
+  ipcMain.handle('preview:start', async (_event, sessionId: string) => {
     return manager.start(sessionId)
   })
 
-  ipcMain.handle('builder:preview:stop', async (_event, sessionId: string) => {
+  ipcMain.handle('preview:stop', async (_event, sessionId: string) => {
     await manager.stop(sessionId)
   })
 
-  ipcMain.handle('builder:preview:restart', async (_event, sessionId: string) => {
+  ipcMain.handle('preview:restart', async (_event, sessionId: string) => {
     return manager.restart(sessionId)
   })
 
-  ipcMain.handle('builder:preview:sleep', async (_event, sessionId: string) => {
+  ipcMain.handle('preview:sleep', async (_event, sessionId: string) => {
     await manager.sleep(sessionId)
   })
 
-  ipcMain.handle('builder:preview:wake', async (_event, sessionId: string) => {
+  ipcMain.handle('preview:wake', async (_event, sessionId: string) => {
     return manager.wake(sessionId)
   })
 
-  ipcMain.handle('builder:preview:list', () => manager.list())
+  ipcMain.handle('preview:list', () => manager.list())
 
   ipcMain.on(
-    'builder:preview:setBounds',
+    'preview:setBounds',
     (
       _event,
       payload: {
@@ -75,14 +75,14 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
   )
 
   ipcMain.on(
-    'builder:preview:setVisible',
+    'preview:setVisible',
     (_event, payload: { sessionId: string; visible: boolean }) => {
       manager.setVisible(payload.sessionId, payload.visible)
     }
   )
 
   ipcMain.handle(
-    'builder:preview:sendCommand',
+    'preview:sendCommand',
     async (
       _event,
       payload: { sessionId: string; method: string; params?: object }
@@ -92,7 +92,7 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
   )
 
   ipcMain.handle(
-    'builder:preview:capturePage',
+    'preview:capturePage',
     async (_event, sessionId: string): Promise<string | null> => {
       return manager.capturePage(sessionId)
     }
@@ -105,7 +105,7 @@ export function registerBuilderPreviewHandlers(getMainWindow: () => BrowserWindo
   function push(type: EventType, payload: unknown): void {
     const window = getMainWindow()
     if (!window || window.isDestroyed()) return
-    window.webContents.send('builder:preview:event', { type, payload })
+    window.webContents.send('preview:event', { type, payload })
   }
 
   manager.on('session:changed', (session: PreviewSession) => push('changed', session))

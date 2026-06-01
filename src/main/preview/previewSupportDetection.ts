@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — Supported-project detection
+// Phase X — Preview Mode — Supported-project detection
 // =============================================================================
 // Pure function over a worktree root. Reads package.json + vite.config.* and
 // classifies the project into one of the ProjectMode buckets per WS-A §6.4 /
@@ -10,7 +10,7 @@
 //   - 'beta'         for other Vite-based frameworks (react-vite, astro)
 //   - 'preview-only' for anything else with a runnable dev/start command
 //
-// Run is never blocked by mode. Mode controls which Builder Mode features
+// Run is never blocked by mode. Mode controls which Preview Mode features
 // light up once the preview is mounted. Silent failure is forbidden — every
 // non-`full` outcome carries a human-readable `reason` and a clear list of
 // disabled capabilities so the renderer can explain what the user is losing.
@@ -26,7 +26,7 @@ import type {
   ProjectCapabilities,
   ProjectMode,
   ProjectSupport
-} from '@shared/builder/preview'
+} from '@shared/preview/preview'
 
 interface PackageJsonShape {
   name?: string
@@ -155,7 +155,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
       bundler: 'none',
       reason: hasIndexHtml
         ? 'No package.json found, but index.html is present — preview only.'
-        : 'No package.json or index.html found. Builder Mode features are disabled; use manual URL entry to point at a running server.',
+        : 'No package.json or index.html found. Preview Mode features are disabled; use manual URL entry to point at a running server.',
       devCommand: null,
       capabilities: capabilitiesFor('preview-only'),
       tailwindPresent
@@ -171,7 +171,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
   if (isVite) {
     const bundler: ProjectBundler = 'vite'
 
-    // Vue + Vite → full Builder Mode (only path that returns 'full' in v1.0).
+    // Vue + Vite → full Preview Mode (only path that returns 'full' in v1.0).
     const hasVueDep = depPresent(pkg, 'vue')
     const hasVuePlugin = depPresent(pkg, '@vitejs/plugin-vue')
     if (hasVueDep || hasVuePlugin) {
@@ -179,7 +179,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
         mode: 'full',
         framework: 'vue-vite',
         bundler,
-        reason: 'Vite + Vue 3 detected. Full Builder Mode features available.',
+        reason: 'Vite + Vue 3 detected. Full Preview Mode features available.',
         devCommand,
         capabilities: capabilitiesFor('full'),
         tailwindPresent
@@ -194,7 +194,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
         framework: 'react-vite',
         bundler,
         reason:
-          'Vite + React detected. Builder Mode runs in beta — preview, insights, and verification work, but the picker and live edit require a React source-mapping adapter (planned for v1.5).',
+          'Vite + React detected. Preview Mode runs in beta — preview, insights, and verification work, but the picker and live edit require a React source-mapping adapter (planned for v1.5).',
         devCommand,
         capabilities: capabilitiesFor('beta'),
         tailwindPresent
@@ -209,7 +209,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
         framework: 'astro',
         bundler,
         reason:
-          'Astro (Vite) detected. Builder Mode runs in beta — preview, insights, and verification work, but the picker and live edit require an Astro source-mapping adapter (planned for v1.5).',
+          'Astro (Vite) detected. Preview Mode runs in beta — preview, insights, and verification work, but the picker and live edit require an Astro source-mapping adapter (planned for v1.5).',
         devCommand,
         capabilities: capabilitiesFor('beta'),
         tailwindPresent
@@ -224,7 +224,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
         framework: 'svelte-kit',
         bundler,
         reason:
-          'Vite + Svelte detected. Builder Mode features (picker, live edit) require a Svelte source-mapping adapter — not available in v1.0. Preview, insights, and verification still work.',
+          'Vite + Svelte detected. Preview Mode features (picker, live edit) require a Svelte source-mapping adapter — not available in v1.0. Preview, insights, and verification still work.',
         devCommand,
         capabilities: capabilitiesFor('preview-only'),
         tailwindPresent
@@ -236,14 +236,14 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
       framework: 'unknown',
       bundler,
       reason:
-        'Vite detected without a known framework adapter. Preview, insights, and verification still work. Builder Mode features (picker, live edit) require a framework adapter.',
+        'Vite detected without a known framework adapter. Preview, insights, and verification still work. Preview Mode features (picker, live edit) require a framework adapter.',
       devCommand,
       capabilities: capabilitiesFor('preview-only'),
       tailwindPresent
     }
   }
 
-  // Non-Vite frameworks — runnable as preview, no Builder Mode features.
+  // Non-Vite frameworks — runnable as preview, no Preview Mode features.
   const hasNext = depPresent(pkg, 'next')
   if (hasNext) {
     return {
@@ -251,7 +251,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
       framework: 'next',
       bundler: 'turbopack',
       reason:
-        'Next.js detected. Preview, insights, and verification work, but Builder Mode features (picker, live edit) require Vite + a framework adapter — not available in v1.0.',
+        'Next.js detected. Preview, insights, and verification work, but Preview Mode features (picker, live edit) require Vite + a framework adapter — not available in v1.0.',
       devCommand,
       capabilities: capabilitiesFor('preview-only'),
       tailwindPresent
@@ -265,7 +265,7 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
       framework: 'nuxt',
       bundler: 'vite', // Nuxt 3 is Vite under the hood, but we don't expose its Vite plugins
       reason:
-        'Nuxt detected. Preview, insights, and verification work, but Builder Mode picker and live edit require the Vue/Vite plugin chain — Nuxt adapter is planned for v1.5.',
+        'Nuxt detected. Preview, insights, and verification work, but Preview Mode picker and live edit require the Vue/Vite plugin chain — Nuxt adapter is planned for v1.5.',
       devCommand,
       capabilities: capabilitiesFor('preview-only'),
       tailwindPresent
@@ -273,13 +273,13 @@ function detectSupportSync(projectRoot: string): ProjectSupport {
   }
 
   // Generic Node-served project (express, fastify, plain http, etc.) or
-  // anything we don't recognize. Preview-only, no Builder Mode features.
+  // anything we don't recognize. Preview-only, no Preview Mode features.
   return {
     mode: 'preview-only',
     framework: devCommand ? 'node-server' : 'unknown',
     bundler: 'unknown',
     reason: devCommand
-      ? `Unrecognized project type. Preview, insights, and verification work via "${devCommand}", but Builder Mode features (picker, live edit) require Vite + a supported framework.`
+      ? `Unrecognized project type. Preview, insights, and verification work via "${devCommand}", but Preview Mode features (picker, live edit) require Vite + a supported framework.`
       : 'Unrecognized project type and no dev/start/serve script found. Use manual URL entry to point at a running server.',
     devCommand,
     capabilities: capabilitiesFor('preview-only'),

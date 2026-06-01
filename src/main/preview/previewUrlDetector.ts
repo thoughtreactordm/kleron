@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — Preview URL Detector
+// Phase X — Preview Mode — Preview URL Detector
 // =============================================================================
 // Stateful parser over PTY stdout chunks. Emits the first http(s)://localhost
 // (or 127.0.0.1 / 0.0.0.0) URL it sees and then stops scanning. Designed to

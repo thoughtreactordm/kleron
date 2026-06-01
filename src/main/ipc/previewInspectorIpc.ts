@@ -1,38 +1,38 @@
 // =============================================================================
-// Phase X — Builder Mode — Inspector IPC handlers (WS-C)
+// Phase X — Preview Mode — Inspector IPC handlers (WS-C)
 // =============================================================================
-// Registers the envelope-based `builder:*` channels that make the element
+// Registers the envelope-based `preview:*` channels that make the element
 // picker and selection resolution work end-to-end:
 //
-//   builder:picker:enter           — request → void
-//   builder:picker:exit            — request → void
-//   builder:inspect:node           — request → SelectedElement
-//   builder:inspect:resolveEditable — request → ResolveEditableResponse
+//   preview:picker:enter           — request → void
+//   preview:picker:exit            — request → void
+//   preview:inspect:node           — request → SelectedElement
+//   preview:inspect:resolveEditable — request → ResolveEditableResponse
 //
 // And these push events (main → renderer):
 //
-//   builder:picker:hover           — { backendNodeId, boundingBox }
-//   builder:picker:pick            — { backendNodeId }
+//   preview:picker:hover           — { backendNodeId, boundingBox }
+//   preview:picker:pick            — { backendNodeId }
 //
-// Every request is wrapped in a BuilderIpcEnvelope and unwrapped into a
-// BuilderIpcResult<T> with a correlationId echo. Errors never throw across
-// the IPC boundary — they are classified into a `BuilderError` code by the
-// `toBuilderError` helper from the CDP wrappers and returned as `ok: false`.
+// Every request is wrapped in a PreviewIpcEnvelope and unwrapped into a
+// PreviewIpcResult<T> with a correlationId echo. Errors never throw across
+// the IPC boundary — they are classified into a `PreviewError` code by the
+// `toPreviewError` helper from the CDP wrappers and returned as `ok: false`.
 //
 // The raw CDP wrappers (screenshot, evaluate, highlight, raw) are owned by
 // a follow-up card and land in a sibling file when the consumers for them
 // start mattering. Keeping them out of here means this file is exactly the
 // "what the picker needs to work" slice of the WS-C IPC surface.
 //
-// Reference: WS-C — CDP Bridge & Selection Store §builder:* IPC channel taxonomy.
+// Reference: WS-C — CDP Bridge & Selection Store §preview:* IPC channel taxonomy.
 // =============================================================================
 
 import { readFile } from 'node:fs/promises'
 import { BrowserWindow, ipcMain } from 'electron'
 import {
-  BUILDER_CHANNELS,
-  type BuilderIpcEnvelope,
-  type BuilderIpcResult,
+  PREVIEW_CHANNELS,
+  type PreviewIpcEnvelope,
+  type PreviewIpcResult,
   type EmptyPayload,
   type EvaluateRequest,
   type EvaluateResponse,
@@ -47,19 +47,19 @@ import {
   type ResolveEditableResponse,
   type ScreenshotRequest,
   type ScreenshotResponse
-} from '@shared/builder/types'
-import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+} from '@shared/preview/types'
+import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import {
   evaluate as cdpEvaluate,
   highlight as cdpHighlight,
   inspect as cdpInspect,
   raw as cdpRaw,
   screenshot as cdpScreenshot,
-  toBuilderError,
+  toPreviewError,
   type CdpSession
-} from '../builder/cdp-wrappers'
-import { resolveEditableAncestor } from '../builder/resolve-editable-ancestor'
-import { PickerController, type PickerEventSink } from '../builder/picker'
+} from '../preview/cdp-wrappers'
+import { resolveEditableAncestor } from '../preview/resolve-editable-ancestor'
+import { PickerController, type PickerEventSink } from '../preview/picker'
 
 // -----------------------------------------------------------------------------
 // Envelope helpers
@@ -67,33 +67,33 @@ import { PickerController, type PickerEventSink } from '../builder/picker'
 
 /**
  * Run a typed envelope handler and pack the result (or a classified error)
- * into a `BuilderIpcResult<T>`. The outer IPC boundary MUST always resolve
+ * into a `PreviewIpcResult<T>`. The outer IPC boundary MUST always resolve
  * with a result object — never reject — so the preload bridge can unwrap
  * `ok: false` into a thrown tagged Error and the store sees a discriminated
  * value either way.
  */
 async function runEnvelope<TReq, TRes>(
   channel: string,
-  envelope: BuilderIpcEnvelope<TReq>,
+  envelope: PreviewIpcEnvelope<TReq>,
   handler: (sessionId: string, payload: TReq) => Promise<TRes>
-): Promise<BuilderIpcResult<TRes>> {
+): Promise<PreviewIpcResult<TRes>> {
   try {
     const value = await handler(envelope.sessionId, envelope.payload)
     return { correlationId: envelope.correlationId, ok: true, value }
   } catch (e) {
     // Log the full error (stack + nested detail) in the main-process console
     // so failures don't vanish into the IPC ok:false envelope. The renderer
-    // store only receives the short `.message` via BuilderError.
+    // store only receives the short `.message` via PreviewError.
 
     console.error(
-      `[builderInspectorIpc] ${channel} failed (session=${envelope.sessionId}, correlationId=${envelope.correlationId}):`,
+      `[previewInspectorIpc] ${channel} failed (session=${envelope.sessionId}, correlationId=${envelope.correlationId}):`,
       e
     )
-    const tagged = toBuilderError(e, 'internal')
+    const tagged = toPreviewError(e, 'internal')
     return {
       correlationId: envelope.correlationId,
       ok: false,
-      error: tagged.builderError
+      error: tagged.previewError
     }
   }
 }
@@ -106,7 +106,7 @@ async function runEnvelope<TReq, TRes>(
  * "PreviewSession shape gap" note.
  *
  * Throws if the session isn't known to the manager — callers surface that
- * as a `no_session` BuilderError via toBuilderError's string heuristics.
+ * as a `no_session` PreviewError via toPreviewError's string heuristics.
  */
 function buildCdpSession(sessionId: string): CdpSession {
   const manager = getPreviewSessionManager()
@@ -127,15 +127,15 @@ function buildCdpSession(sessionId: string): CdpSession {
 
 let registered = false
 
-export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWindow | null): void {
+export function registerPreviewInspectorHandlers(getMainWindow: () => BrowserWindow | null): void {
   if (registered) return
   registered = true
 
   const manager = getPreviewSessionManager()
 
   // Push-event sink: the picker controller calls these when Overlay events
-  // fire; we forward them to the renderer as `builder:picker:hover` /
-  // `builder:picker:pick`. Guarded against a closed main window.
+  // fire; we forward them to the renderer as `preview:picker:hover` /
+  // `preview:picker:pick`. Guarded against a closed main window.
   const sink: PickerEventSink = {
     onHover(payload) {
       const window = getMainWindow()
@@ -150,13 +150,13 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
         backendNodeId: payload.backendNodeId,
         boundingBox: { x: 0, y: 0, width: 0, height: 0 }
       }
-      window.webContents.send(BUILDER_CHANNELS.PICKER_HOVER, event)
+      window.webContents.send(PREVIEW_CHANNELS.PICKER_HOVER, event)
     },
     onPick(payload) {
       const window = getMainWindow()
       if (!window || window.isDestroyed()) return
       const event: PickerPickEvent = { backendNodeId: payload.backendNodeId }
-      window.webContents.send(BUILDER_CHANNELS.PICKER_PICK, event)
+      window.webContents.send(PREVIEW_CHANNELS.PICKER_PICK, event)
     }
   }
 
@@ -168,12 +168,12 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
     picker.forget(data.session.id)
   })
 
-  // ---- builder:picker:enter ------------------------------------------------
+  // ---- preview:picker:enter ------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.PICKER_ENTER,
-    (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
+    PREVIEW_CHANNELS.PICKER_ENTER,
+    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
       runEnvelope<EmptyPayload, void>(
-        BUILDER_CHANNELS.PICKER_ENTER,
+        PREVIEW_CHANNELS.PICKER_ENTER,
         envelope,
         async (sessionId) => {
           await picker.enterPicker(sessionId)
@@ -181,21 +181,21 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:picker:exit -------------------------------------------------
+  // ---- preview:picker:exit -------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.PICKER_EXIT,
-    (_event, envelope: BuilderIpcEnvelope<EmptyPayload>) =>
-      runEnvelope<EmptyPayload, void>(BUILDER_CHANNELS.PICKER_EXIT, envelope, async (sessionId) => {
+    PREVIEW_CHANNELS.PICKER_EXIT,
+    (_event, envelope: PreviewIpcEnvelope<EmptyPayload>) =>
+      runEnvelope<EmptyPayload, void>(PREVIEW_CHANNELS.PICKER_EXIT, envelope, async (sessionId) => {
         await picker.exitPicker(sessionId)
       })
   )
 
-  // ---- builder:inspect:node ------------------------------------------------
+  // ---- preview:inspect:node ------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.INSPECT_NODE,
-    (_event, envelope: BuilderIpcEnvelope<InspectNodeRequest>) =>
+    PREVIEW_CHANNELS.INSPECT_NODE,
+    (_event, envelope: PreviewIpcEnvelope<InspectNodeRequest>) =>
       runEnvelope<InspectNodeRequest, InspectNodeResponse>(
-        BUILDER_CHANNELS.INSPECT_NODE,
+        PREVIEW_CHANNELS.INSPECT_NODE,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
@@ -230,12 +230,12 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:inspect:resolveEditable ------------------------------------
+  // ---- preview:inspect:resolveEditable ------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.INSPECT_RESOLVE_EDITABLE,
-    (_event, envelope: BuilderIpcEnvelope<ResolveEditableRequest>) =>
+    PREVIEW_CHANNELS.INSPECT_RESOLVE_EDITABLE,
+    (_event, envelope: PreviewIpcEnvelope<ResolveEditableRequest>) =>
       runEnvelope<ResolveEditableRequest, ResolveEditableResponse>(
-        BUILDER_CHANNELS.INSPECT_RESOLVE_EDITABLE,
+        PREVIEW_CHANNELS.INSPECT_RESOLVE_EDITABLE,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
@@ -244,12 +244,12 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:highlight ---------------------------------------------------
+  // ---- preview:highlight ---------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.HIGHLIGHT,
-    (_event, envelope: BuilderIpcEnvelope<HighlightRequest>) =>
+    PREVIEW_CHANNELS.HIGHLIGHT,
+    (_event, envelope: PreviewIpcEnvelope<HighlightRequest>) =>
       runEnvelope<HighlightRequest, void>(
-        BUILDER_CHANNELS.HIGHLIGHT,
+        PREVIEW_CHANNELS.HIGHLIGHT,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
@@ -258,12 +258,12 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:evaluate ---------------------------------------------------
+  // ---- preview:evaluate ---------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.EVALUATE,
-    (_event, envelope: BuilderIpcEnvelope<EvaluateRequest>) =>
+    PREVIEW_CHANNELS.EVALUATE,
+    (_event, envelope: PreviewIpcEnvelope<EvaluateRequest>) =>
       runEnvelope<EvaluateRequest, EvaluateResponse>(
-        BUILDER_CHANNELS.EVALUATE,
+        PREVIEW_CHANNELS.EVALUATE,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
@@ -272,12 +272,12 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:screenshot -------------------------------------------------
+  // ---- preview:screenshot -------------------------------------------------
   ipcMain.handle(
-    BUILDER_CHANNELS.SCREENSHOT,
-    (_event, envelope: BuilderIpcEnvelope<ScreenshotRequest>) =>
+    PREVIEW_CHANNELS.SCREENSHOT,
+    (_event, envelope: PreviewIpcEnvelope<ScreenshotRequest>) =>
       runEnvelope<ScreenshotRequest, ScreenshotResponse>(
-        BUILDER_CHANNELS.SCREENSHOT,
+        PREVIEW_CHANNELS.SCREENSHOT,
         envelope,
         async (sessionId, req) => {
           const session = buildCdpSession(sessionId)
@@ -286,9 +286,9 @@ export function registerBuilderInspectorHandlers(getMainWindow: () => BrowserWin
       )
   )
 
-  // ---- builder:raw --------------------------------------------------------
-  ipcMain.handle(BUILDER_CHANNELS.RAW, (_event, envelope: BuilderIpcEnvelope<RawRequest>) =>
-    runEnvelope<RawRequest, RawResponse>(BUILDER_CHANNELS.RAW, envelope, async (sessionId, req) => {
+  // ---- preview:raw --------------------------------------------------------
+  ipcMain.handle(PREVIEW_CHANNELS.RAW, (_event, envelope: PreviewIpcEnvelope<RawRequest>) =>
+    runEnvelope<RawRequest, RawResponse>(PREVIEW_CHANNELS.RAW, envelope, async (sessionId, req) => {
       const result = await cdpRaw(buildCdpSession(sessionId), req.domain, req.method, req.params)
       return { result }
     })

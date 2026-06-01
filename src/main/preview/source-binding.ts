@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — Source Binding Helpers (WS-C)
+// Phase X — Preview Mode — Source Binding Helpers (WS-C)
 // =============================================================================
 // Tiny shared helpers used by the CDP wrappers. Scoped deliberately small:
 //
@@ -16,7 +16,7 @@
 // Reference: WS-C — CDP Bridge & Selection Store §CDP wrapper functions.
 // =============================================================================
 
-import { BUILDER_SOURCE_BINDING_VERSION, type SelectedElement } from '@shared/builder/types'
+import { PREVIEW_SOURCE_BINDING_VERSION, type SelectedElement } from '@shared/preview/types'
 
 /**
  * Axis-aligned bounding box in CSS pixels, (x, y) = top-left. Matches the
@@ -36,7 +36,7 @@ export interface Rect {
  *   data-allurbase-source="<version>:<absPath>:<line>:<column>[:<componentName>]"
  *
  * The leading version is bumped in lockstep with
- * `BUILDER_SOURCE_BINDING_VERSION` (resolved OQ#6 — one format version at a
+ * `PREVIEW_SOURCE_BINDING_VERSION` (resolved OQ#6 — one format version at a
  * time, no per-attribute tag). Unknown versions are treated as "no binding"
  * so a half-upgraded project surfaces as unbindable rather than crashing.
  *
@@ -58,7 +58,7 @@ export function parseSourceBinding(
   const versionRaw = raw.slice(0, firstColon)
   const rest = raw.slice(firstColon + 1)
   const version = Number(versionRaw)
-  if (!Number.isFinite(version) || version !== BUILDER_SOURCE_BINDING_VERSION) {
+  if (!Number.isFinite(version) || version !== PREVIEW_SOURCE_BINDING_VERSION) {
     return null
   }
 

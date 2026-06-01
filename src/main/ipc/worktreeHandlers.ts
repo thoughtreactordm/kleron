@@ -1,6 +1,6 @@
 import { ipcMain } from 'electron'
 import * as WorktreeService from '../git/WorktreeService'
-import { getPreviewSessionManager } from '../builder/PreviewSessionManager'
+import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 
 export function registerWorktreeHandlers(): void {
   ipcMain.handle(
