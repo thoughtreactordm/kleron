@@ -151,9 +151,11 @@ Delete all 14 orphaned keys (11 orphaned + 3 dead insights) from the schema, def
 </regression-guard>
 </card>
 
-<card id="A3" status="ready" depends-on="" risk="low">
+<card id="A3" status="closed-invalidated" depends-on="" risk="low">
 <scope>
 Audit `services/builder-adapters/` for any live caller; confirm `initBuilderAdapters()` is never invoked, then remove.
+
+**RESOLUTION (2026-06-01): premise invalidated — NO deletion.** The audit was point-in-time stale. On current `main` the adapters are LIVE on the picker path: `useBuilder.ts:194` calls `initBuilderAdapters()`, and `enrichSelectedElement` runs inside the picker's `inspectNode` (`useBuilder.ts:124,133-134`) to fill `componentName`, which is rendered in `PreviewPanel.vue`. The call site predates the audit (added on `phasex/wsc-framework-adapter-vue-resolver`). Deleting the two files would break the build and drop the picker's component-name display. The genuine debt here — the unused multi-framework registry scaffolding (Astro/React contract built for a pivot-killed Builder) — is folded into **D9**, which rewrites these exact files during the `builder/`→`preview/` rename. No standalone work; card closed.
 </scope>
 <files>
 - `src/renderer/src/services/builder-adapters/index.ts` — delete after audit
