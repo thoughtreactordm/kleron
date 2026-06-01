@@ -38,7 +38,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'left'
   },
   terminal: { id: 'terminal', title: 'Terminal', icon: 'i-lucide-terminal', defaultSlot: 'bottom' },
-  timeline: { id: 'timeline', title: 'Timeline', icon: 'i-lucide-activity', defaultSlot: 'right' },
   agents: { id: 'agents', title: 'Agents', icon: 'i-lucide-bot', defaultSlot: 'right' },
   git: { id: 'git', title: 'Git', icon: 'i-lucide-git-branch', defaultSlot: 'right' },
   markdown: { id: 'markdown', title: 'Markdown', icon: 'i-lucide-file-text', defaultSlot: 'right' },

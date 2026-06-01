@@ -59,9 +59,9 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
-        id: 'timeline',
-        component: 'timelinePanel',
-        title: 'Timeline',
+        id: 'agents',
+        component: 'agentsPanel',
+        title: 'Agents',
         tabComponent: 'panelTab',
         position: { referencePanel: 'markdown' },
         inactive: true
@@ -92,9 +92,9 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
-        id: 'timeline',
-        component: 'timelinePanel',
-        title: 'Timeline',
+        id: 'agents',
+        component: 'agentsPanel',
+        title: 'Agents',
         tabComponent: 'panelTab',
         position: { referencePanel: 'terminal' },
         inactive: true
@@ -126,9 +126,9 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
-        id: 'timeline',
-        component: 'timelinePanel',
-        title: 'Timeline',
+        id: 'agents',
+        component: 'agentsPanel',
+        title: 'Agents',
         tabComponent: 'panelTab',
         position: { direction: 'below', referencePanel: 'chat' }
       })
@@ -137,7 +137,7 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         component: 'insightsPanel',
         title: 'Insights',
         tabComponent: 'panelTab',
-        position: { referencePanel: 'timeline' },
+        position: { referencePanel: 'agents' },
         inactive: true
       })
       break
@@ -151,9 +151,9 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
-        id: 'timeline',
-        component: 'timelinePanel',
-        title: 'Timeline',
+        id: 'agents',
+        component: 'agentsPanel',
+        title: 'Agents',
         tabComponent: 'panelTab',
         position: { referencePanel: 'git' },
         inactive: true

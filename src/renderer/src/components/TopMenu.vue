@@ -359,7 +359,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'edit:copy': () => {},
   'edit:paste': () => {},
   'view:explorer': () => toggleDockviewPanel('explorer'),
-  'view:timeline': () => toggleDockviewPanel('timeline'),
+  'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),
   'view:chat': () => toggleDockviewPanel('chat'),
   'view:markdown': () => toggleDockviewPanel('markdown'),
@@ -403,7 +403,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
   const panelToggleActions: Record<string, string> = {
     'view:explorer': 'explorer',
-    'view:timeline': 'timeline',
+    'view:agents': 'agents',
     'view:terminal': 'terminal',
     'view:chat': 'chat',
     'view:markdown': 'markdown',

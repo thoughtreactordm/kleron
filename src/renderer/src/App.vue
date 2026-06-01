@@ -481,10 +481,10 @@ defineShortcuts(
         }
       }
 
-    const tlToggle = resolve('timeline.toggle')
-    if (tlToggle)
-      map[tlToggle] = () => {
-        layoutStore.togglePanel('timeline')
+    const agentsToggle = resolve('agents.toggle')
+    if (agentsToggle)
+      map[agentsToggle] = () => {
+        layoutStore.togglePanel('agents')
       }
 
     const feToggle = resolve('fileExplorer.toggle')

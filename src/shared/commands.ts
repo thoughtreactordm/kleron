@@ -71,7 +71,7 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'edit:copy': 'Editor',
   'edit:paste': 'Editor',
   'view:explorer': 'Panels',
-  'view:timeline': 'Panels',
+  'view:agents': 'Panels',
   'view:terminal': 'Panels',
   'view:chat': 'Panels',
   'view:markdown': 'Panels',
@@ -101,7 +101,7 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'edit:copy': 'i-heroicons-document-duplicate',
   'edit:paste': 'i-heroicons-clipboard',
   'view:explorer': 'i-lucide-folder-tree',
-  'view:timeline': 'i-lucide-activity',
+  'view:agents': 'i-lucide-bot',
   'view:terminal': 'i-lucide-terminal',
   'view:markdown': 'i-lucide-file-text',
   'view:git': 'i-lucide-git-branch',
@@ -320,7 +320,7 @@ export const COMMAND_SEED: CommandSeed[] = [
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Panel toggles (View menu)
   'view:explorer': 'fileExplorer.toggle',
-  'view:timeline': 'timeline.toggle',
+  'view:agents': 'agents.toggle',
   'view:terminal': 'terminal.toggle',
   'view:markdown': 'markdown.toggle',
   'view:git': 'git.toggle',
