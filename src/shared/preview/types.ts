@@ -1,8 +1,8 @@
 // =============================================================================
-// Phase X — Builder Mode — shared CDP/selection types
+// Phase X — Preview Mode — shared CDP/selection types
 // =============================================================================
 // Imported by main, preload, and renderer. Source of truth for the
-// SelectedElement, BuilderSelection, BuilderError, IPC envelope and channel
+// SelectedElement, PreviewSelection, PreviewError, IPC envelope and channel
 // taxonomy used by WS-C and every downstream workstream.
 //
 // SelectedElement is charter §3.4 VERBATIM. Renaming, removing, or changing
@@ -18,7 +18,7 @@
  * Bumped in lockstep with @allurbase/vite-plugin-source-map. Resolved OQ#6:
  * one source-binding format version at a time, no per-attribute version tag.
  */
-export const BUILDER_SOURCE_BINDING_VERSION = 1 as const
+export const PREVIEW_SOURCE_BINDING_VERSION = 1 as const
 
 // -----------------------------------------------------------------------------
 // SelectedElement (charter §3.4 — VERBATIM)
@@ -75,7 +75,7 @@ export interface SelectedElement {
 export type PermissionTier = SelectedElement['permissionTier']
 
 // -----------------------------------------------------------------------------
-// BuilderSelection — two-element wrapper (WS-C §Architecture)
+// PreviewSelection — two-element wrapper (WS-C §Architecture)
 // -----------------------------------------------------------------------------
 
 /**
@@ -86,7 +86,7 @@ export type PermissionTier = SelectedElement['permissionTier']
  * The `selectionId` + `sessionEpoch` pair binds the selection to a single
  * preview-session document lifetime — bumped on navigation, HMR, crash, swap.
  */
-export interface BuilderSelection {
+export interface PreviewSelection {
   /** What the user clicked. Used for highlight, screenshot crop, computed styles, a11y. */
   pointed: SelectedElement
   /** Nearest ancestor with a source binding. Used for diff target, source jump, capability enforcement. */
@@ -104,16 +104,16 @@ export interface BuilderSelection {
 // -----------------------------------------------------------------------------
 
 /**
- * Every `builder:*` request rides an envelope. Correlation IDs are
+ * Every `preview:*` request rides an envelope. Correlation IDs are
  * renderer-generated so the renderer can time out without main-side state.
  */
-export interface BuilderIpcEnvelope<P> {
+export interface PreviewIpcEnvelope<P> {
   correlationId: string
   sessionId: string
   payload: P
 }
 
-export type BuilderErrorCode =
+export type PreviewErrorCode =
   | 'no_session'
   | 'detached'
   | 'cdp_error'
@@ -123,8 +123,8 @@ export type BuilderErrorCode =
   | 'unsupported'
   | 'internal'
 
-export interface BuilderError {
-  code: BuilderErrorCode
+export interface PreviewError {
+  code: PreviewErrorCode
   message: string
   cdpCode?: number
   cdpMessage?: string
@@ -133,11 +133,11 @@ export interface BuilderError {
 /**
  * Discriminated result. Errors never throw across the IPC boundary; the
  * preload bridge unwraps `ok: false` into a thrown Error tagged with
- * `builderError` for consumers that want to inspect the code.
+ * `previewError` for consumers that want to inspect the code.
  */
-export type BuilderIpcResult<T> =
+export type PreviewIpcResult<T> =
   | { correlationId: string; ok: true; value: T }
-  | { correlationId: string; ok: false; error: BuilderError }
+  | { correlationId: string; ok: false; error: PreviewError }
 
 // -----------------------------------------------------------------------------
 // Channel taxonomy
@@ -147,34 +147,34 @@ export type BuilderIpcResult<T> =
  * Frozen channel-name registry. Use these constants instead of string
  * literals so renames are a single edit and the union type narrows correctly.
  */
-export const BUILDER_CHANNELS = {
+export const PREVIEW_CHANNELS = {
   // Picker mode (request/response)
-  PICKER_ENTER: 'builder:picker:enter',
-  PICKER_EXIT: 'builder:picker:exit',
+  PICKER_ENTER: 'preview:picker:enter',
+  PICKER_EXIT: 'preview:picker:exit',
   // Picker mode (push events from main → renderer)
-  PICKER_HOVER: 'builder:picker:hover',
-  PICKER_PICK: 'builder:picker:pick',
+  PICKER_HOVER: 'preview:picker:hover',
+  PICKER_PICK: 'preview:picker:pick',
 
   // Selection resolution
-  INSPECT_NODE: 'builder:inspect:node',
-  INSPECT_RESOLVE_EDITABLE: 'builder:inspect:resolveEditable',
+  INSPECT_NODE: 'preview:inspect:node',
+  INSPECT_RESOLVE_EDITABLE: 'preview:inspect:resolveEditable',
 
   // Thin CDP wrappers
-  SCREENSHOT: 'builder:screenshot',
-  EVALUATE: 'builder:evaluate',
-  HIGHLIGHT: 'builder:highlight',
+  SCREENSHOT: 'preview:screenshot',
+  EVALUATE: 'preview:evaluate',
+  HIGHLIGHT: 'preview:highlight',
 
   // Lifecycle (push events from main → renderer)
-  SESSION_NAVIGATED: 'builder:session:navigated',
-  SESSION_HMR: 'builder:session:hmr',
-  SESSION_CRASHED: 'builder:session:crashed',
-  SESSION_SWAPPED: 'builder:session:swapped',
+  SESSION_NAVIGATED: 'preview:session:navigated',
+  SESSION_HMR: 'preview:session:hmr',
+  SESSION_CRASHED: 'preview:session:crashed',
+  SESSION_SWAPPED: 'preview:session:swapped',
 
   // Raw escape hatch — callers own the payload contract
-  RAW: 'builder:raw'
+  RAW: 'preview:raw'
 } as const
 
-export type BuilderChannel = (typeof BUILDER_CHANNELS)[keyof typeof BUILDER_CHANNELS]
+export type PreviewChannel = (typeof PREVIEW_CHANNELS)[keyof typeof PREVIEW_CHANNELS]
 
 // -----------------------------------------------------------------------------
 // Per-channel request/response payload contracts
@@ -261,11 +261,11 @@ export interface SessionSwappedEvent {
 }
 
 /** Map from push-event channel constant → payload shape. */
-export interface BuilderEventPayloads {
-  [BUILDER_CHANNELS.PICKER_HOVER]: PickerHoverEvent
-  [BUILDER_CHANNELS.PICKER_PICK]: PickerPickEvent
-  [BUILDER_CHANNELS.SESSION_NAVIGATED]: SessionNavigatedEvent
-  [BUILDER_CHANNELS.SESSION_HMR]: SessionHmrEvent
-  [BUILDER_CHANNELS.SESSION_CRASHED]: SessionCrashedEvent
-  [BUILDER_CHANNELS.SESSION_SWAPPED]: SessionSwappedEvent
+export interface PreviewEventPayloads {
+  [PREVIEW_CHANNELS.PICKER_HOVER]: PickerHoverEvent
+  [PREVIEW_CHANNELS.PICKER_PICK]: PickerPickEvent
+  [PREVIEW_CHANNELS.SESSION_NAVIGATED]: SessionNavigatedEvent
+  [PREVIEW_CHANNELS.SESSION_HMR]: SessionHmrEvent
+  [PREVIEW_CHANNELS.SESSION_CRASHED]: SessionCrashedEvent
+  [PREVIEW_CHANNELS.SESSION_SWAPPED]: SessionSwappedEvent
 }

@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — shared Insights types (WS-E)
+// Phase X — Preview Mode — shared Insights types (WS-E)
 // =============================================================================
 // Imported by main, preload, and renderer. Source of truth for the InsightEvent
 // shape and the CDP → InsightEvent normalization contract.
@@ -110,18 +110,18 @@ export interface InsightEvent {
 }
 
 // -----------------------------------------------------------------------------
-// IPC channel constants & payload contracts (builder:insights:*)
+// IPC channel constants & payload contracts (preview:insights:*)
 // -----------------------------------------------------------------------------
 
 export const INSIGHTS_CHANNELS = {
   /** Push: main → renderer, new or updated InsightEvent. */
-  EVENT: 'builder:insights:event',
+  EVENT: 'preview:insights:event',
   /** Push: main → renderer, existing event updated in place (network lifecycle). */
-  EVENT_UPDATE: 'builder:insights:event:update',
+  EVENT_UPDATE: 'preview:insights:event:update',
   /** Request: renderer → main, enable CDP domains for insights. */
-  ENABLE: 'builder:insights:enable',
+  ENABLE: 'preview:insights:enable',
   /** Request: renderer → main, disable CDP domains for insights. */
-  DISABLE: 'builder:insights:disable'
+  DISABLE: 'preview:insights:disable'
 } as const
 
 export type InsightsChannel = (typeof INSIGHTS_CHANNELS)[keyof typeof INSIGHTS_CHANNELS]

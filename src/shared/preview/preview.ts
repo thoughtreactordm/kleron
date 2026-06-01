@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — shared preview-session types
+// Phase X — Preview Mode — shared preview-session types
 // =============================================================================
 // Imported by main, preload, and renderer. Source of truth for the
 // PreviewSession shape and the lifecycle status state machine.
@@ -21,12 +21,12 @@ export type PreviewStatus =
   | 'stopped' // cleanly torn down by the user
 
 /**
- * Capability descriptor for a project — drives which Builder Mode features
+ * Capability descriptor for a project — drives which Preview Mode features
  * light up. Resolved 2026-04-09 (OQ#2): capability-based, not gate-based.
  * Run is never blocked by mode; mode controls feature exposure.
  */
 export type ProjectMode =
-  | 'full' // Vite + supported framework adapter — full Builder Mode
+  | 'full' // Vite + supported framework adapter — full Preview Mode
   | 'beta' // Vite + adapter that exists but isn't validated end-to-end
   | 'preview-only' // Runnable dev server but no source-mapping support
 

@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — SelectedElement drift guard (charter §3.4)
+// Phase X — Preview Mode — SelectedElement drift guard (charter §3.4)
 // =============================================================================
 // This is a TYPE-LEVEL test. It is type-checked by `tsc --noEmit` (run in
 // `npm run typecheck`). It produces no runtime artifacts.
