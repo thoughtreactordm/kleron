@@ -12,6 +12,7 @@
 // =============================================================================
 
 import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
 import type {
   InsightCategory,
   InsightEvent,
@@ -43,165 +44,176 @@ function getSearchableDetailText(event: InsightEvent): string {
 
 export type InsightsTab = 'console' | 'network' | 'storage'
 
-interface State {
-  events: InsightEvent[]
-  activeTab: InsightsTab
-  activeCategories: Set<InsightCategory>
-  severityFloor: InsightSeverity
-  searchQuery: string
-  retentionCap: number
-  selectedEventId: string | null
-}
+export const useInsightsFeedStore = defineStore('insightsFeed', () => {
+  const events = ref<InsightEvent[]>([])
+  const activeTab = ref<InsightsTab>('console')
+  const activeCategories = ref<Set<InsightCategory>>(new Set<InsightCategory>())
+  const severityFloor = ref<InsightSeverity>('info')
+  const searchQuery = ref('')
+  const retentionCap = ref(1000)
+  const selectedEventId = ref<string | null>(null)
 
-export const useInsightsFeedStore = defineStore('insightsFeed', {
-  state: (): State => ({
-    events: [],
-    activeTab: 'console',
-    activeCategories: new Set<InsightCategory>(),
-    severityFloor: 'info',
-    searchQuery: '',
-    retentionCap: 1000,
-    selectedEventId: null
-  }),
+  const consoleEvents = computed<InsightEvent[]>(() =>
+    events.value.filter((e) => e.category === 'console' || e.category === 'error')
+  )
 
-  getters: {
-    consoleEvents(state): InsightEvent[] {
-      return state.events.filter((e) => e.category === 'console' || e.category === 'error')
-    },
+  const networkEvents = computed<InsightEvent[]>(() =>
+    events.value.filter((e) => e.category === 'network')
+  )
 
-    networkEvents(state): InsightEvent[] {
-      return state.events.filter((e) => e.category === 'network')
-    },
+  const filteredEvents = computed<InsightEvent[]>(() => {
+    const floorOrd = SEVERITY_ORDER[severityFloor.value]
+    const query = searchQuery.value.toLowerCase()
 
-    filteredEvents(state): InsightEvent[] {
-      const floorOrd = SEVERITY_ORDER[state.severityFloor]
-      const query = state.searchQuery.toLowerCase()
+    const base =
+      activeTab.value === 'console'
+        ? consoleEvents.value
+        : activeTab.value === 'network'
+          ? networkEvents.value
+          : []
 
-      const base =
-        state.activeTab === 'console'
-          ? this.consoleEvents
-          : state.activeTab === 'network'
-            ? this.networkEvents
-            : []
-
-      return base.filter((e) => {
-        if (SEVERITY_ORDER[e.severity] < floorOrd) return false
-        if (query) {
-          const haystack = (e.summary + ' ' + getSearchableDetailText(e)).toLowerCase()
-          if (!haystack.includes(query)) return false
-        }
-        return true
-      })
-    },
-
-    consoleEventCount(state): number {
-      return state.events.filter((e) => e.category === 'console' || e.category === 'error').length
-    },
-
-    networkEventCount(state): number {
-      return state.events.filter((e) => e.category === 'network').length
-    },
-
-    categoryCounts(state): Record<InsightCategory, number> {
-      const counts: Record<InsightCategory, number> = { error: 0, network: 0, console: 0, a11y: 0 }
-      for (const e of state.events) {
-        counts[e.category]++
+    return base.filter((e) => {
+      if (SEVERITY_ORDER[e.severity] < floorOrd) return false
+      if (query) {
+        const haystack = (e.summary + ' ' + getSearchableDetailText(e)).toLowerCase()
+        if (!haystack.includes(query)) return false
       }
-      return counts
-    },
+      return true
+    })
+  })
 
-    selectedEvent(state): InsightEvent | null {
-      if (!state.selectedEventId) return null
-      return state.events.find((e) => e.id === state.selectedEventId) ?? null
+  const consoleEventCount = computed<number>(
+    () => events.value.filter((e) => e.category === 'console' || e.category === 'error').length
+  )
+
+  const networkEventCount = computed<number>(
+    () => events.value.filter((e) => e.category === 'network').length
+  )
+
+  const categoryCounts = computed<Record<InsightCategory, number>>(() => {
+    const counts: Record<InsightCategory, number> = { error: 0, network: 0, console: 0, a11y: 0 }
+    for (const e of events.value) {
+      counts[e.category]++
     }
-  },
+    return counts
+  })
 
-  actions: {
-    ingest(event: InsightEvent): void {
-      // Insert in timestamp order (events usually arrive in order, so
-      // appending is the common case). Binary search only if out of order.
-      if (
-        this.events.length === 0 ||
-        event.timestamp >= this.events[this.events.length - 1].timestamp
-      ) {
-        this.events.push(event)
-      } else {
-        // Out-of-order: find insertion point
-        let lo = 0
-        let hi = this.events.length
-        while (lo < hi) {
-          const mid = (lo + hi) >>> 1
-          if (this.events[mid].timestamp <= event.timestamp) lo = mid + 1
-          else hi = mid
-        }
-        this.events.splice(lo, 0, event)
+  const selectedEvent = computed<InsightEvent | null>(() => {
+    if (!selectedEventId.value) return null
+    return events.value.find((e) => e.id === selectedEventId.value) ?? null
+  })
+
+  function ingest(event: InsightEvent): void {
+    // Insert in timestamp order (events usually arrive in order, so
+    // appending is the common case). Binary search only if out of order.
+    if (
+      events.value.length === 0 ||
+      event.timestamp >= events.value[events.value.length - 1].timestamp
+    ) {
+      events.value.push(event)
+    } else {
+      // Out-of-order: find insertion point
+      let lo = 0
+      let hi = events.value.length
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1
+        if (events.value[mid].timestamp <= event.timestamp) lo = mid + 1
+        else hi = mid
       }
-
-      // FIFO eviction
-      while (this.events.length > this.retentionCap) {
-        this.events.shift()
-      }
-    },
-
-    update(id: string, patch: InsightEventUpdate['patch']): void {
-      const idx = this.events.findIndex((e) => e.id === id)
-      if (idx === -1) return
-      const event = this.events[idx]
-
-      // Apply top-level patches
-      if (patch.severity !== undefined) event.severity = patch.severity
-      if (patch.summary !== undefined) event.summary = patch.summary
-
-      // Merge detail patches (for network lifecycle updates)
-      if (patch.detail && event.detail.category === 'network') {
-        Object.assign(event.detail, patch.detail)
-      }
-    },
-
-    resetForSession(sessionId: string): void {
-      void sessionId
-      this.events = []
-      this.selectedEventId = null
-    },
-
-    setActiveTab(tab: InsightsTab): void {
-      this.activeTab = tab
-      this.selectedEventId = null
-    },
-
-    setSearchQuery(query: string): void {
-      this.searchQuery = query
-    },
-
-    setSeverityFloor(severity: InsightSeverity): void {
-      this.severityFloor = severity
-    },
-
-    select(id: string | null): void {
-      // Toggle off if re-selecting the same event
-      this.selectedEventId = this.selectedEventId === id ? null : id
-    },
-
-    setRetentionCap(n: number): void {
-      this.retentionCap = n
-      // Enforce cap immediately
-      while (this.events.length > this.retentionCap) {
-        this.events.shift()
-      }
-    },
-
-    toggleCategory(category: InsightCategory): void {
-      if (this.activeCategories.has(category)) {
-        this.activeCategories.delete(category)
-      } else {
-        this.activeCategories.add(category)
-      }
-    },
-
-    clearAll(): void {
-      this.events = []
-      this.selectedEventId = null
+      events.value.splice(lo, 0, event)
     }
+
+    // FIFO eviction
+    while (events.value.length > retentionCap.value) {
+      events.value.shift()
+    }
+  }
+
+  function update(id: string, patch: InsightEventUpdate['patch']): void {
+    const idx = events.value.findIndex((e) => e.id === id)
+    if (idx === -1) return
+    const event = events.value[idx]
+
+    // Apply top-level patches
+    if (patch.severity !== undefined) event.severity = patch.severity
+    if (patch.summary !== undefined) event.summary = patch.summary
+
+    // Merge detail patches (for network lifecycle updates)
+    if (patch.detail && event.detail.category === 'network') {
+      Object.assign(event.detail, patch.detail)
+    }
+  }
+
+  function resetForSession(sessionId: string): void {
+    void sessionId
+    events.value = []
+    selectedEventId.value = null
+  }
+
+  function setActiveTab(tab: InsightsTab): void {
+    activeTab.value = tab
+    selectedEventId.value = null
+  }
+
+  function setSearchQuery(query: string): void {
+    searchQuery.value = query
+  }
+
+  function setSeverityFloor(severity: InsightSeverity): void {
+    severityFloor.value = severity
+  }
+
+  function select(id: string | null): void {
+    // Toggle off if re-selecting the same event
+    selectedEventId.value = selectedEventId.value === id ? null : id
+  }
+
+  function setRetentionCap(n: number): void {
+    retentionCap.value = n
+    // Enforce cap immediately
+    while (events.value.length > retentionCap.value) {
+      events.value.shift()
+    }
+  }
+
+  function toggleCategory(category: InsightCategory): void {
+    if (activeCategories.value.has(category)) {
+      activeCategories.value.delete(category)
+    } else {
+      activeCategories.value.add(category)
+    }
+  }
+
+  function clearAll(): void {
+    events.value = []
+    selectedEventId.value = null
+  }
+
+  return {
+    events,
+    activeTab,
+    activeCategories,
+    severityFloor,
+    searchQuery,
+    retentionCap,
+    selectedEventId,
+    consoleEvents,
+    networkEvents,
+    filteredEvents,
+    consoleEventCount,
+    networkEventCount,
+    categoryCounts,
+    selectedEvent,
+    ingest,
+    update,
+    resetForSession,
+    setActiveTab,
+    setSearchQuery,
+    setSeverityFloor,
+    select,
+    setRetentionCap,
+    toggleCategory,
+    clearAll
   }
 })
 
