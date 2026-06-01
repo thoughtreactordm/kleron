@@ -1,4 +1,4 @@
-import { ref, shallowRef } from 'vue'
+import { ref, shallowRef, computed } from 'vue'
 import { defineStore } from 'pinia'
 import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { useSettingsStore } from './settings'
@@ -181,155 +181,167 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
 
 // ── Store ─────────────────────────────────────────────────────────────────
 
-export const useLayoutStore = defineStore('layout', {
-  state: () => ({
-    activePreset: 'Building' as string,
-    savedState: null as SerializedDockview | null
-  }),
+export const useLayoutStore = defineStore('layout', () => {
+  const activePreset = ref<string>('Building')
+  const savedState = ref<SerializedDockview | null>(null)
 
-  getters: {
-    isBuiltInPreset(): boolean {
-      return BUILT_IN_PRESETS.includes(this.activePreset as LayoutPresetName)
-    },
+  const isBuiltInPreset = computed<boolean>(() =>
+    BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)
+  )
 
-    customPresetNames(): string[] {
-      const settings = useSettingsStore()
-      const customs = settings.get('layout.customLayouts') as Record<string, unknown>
-      return Object.keys(customs ?? {})
+  const customPresetNames = computed<string[]>(() => {
+    const settings = useSettingsStore()
+    const customs = settings.get('layout.customLayouts') as Record<string, unknown>
+    return Object.keys(customs ?? {})
+  })
+
+  async function hydrate(): Promise<void> {
+    const settings = useSettingsStore()
+    const preset = settings.get(PRESET_SETTINGS_KEY) as string
+    if (preset) {
+      activePreset.value = preset
     }
-  },
-
-  actions: {
-    async hydrate(): Promise<void> {
-      const settings = useSettingsStore()
-      const preset = settings.get(PRESET_SETTINGS_KEY) as string
-      if (preset) {
-        this.activePreset = preset
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) {
+      try {
+        savedState.value = JSON.parse(raw) as SerializedDockview
+      } catch {
+        localStorage.removeItem(STORAGE_KEY)
       }
-      const raw = localStorage.getItem(STORAGE_KEY)
-      if (raw) {
-        try {
-          this.savedState = JSON.parse(raw) as SerializedDockview
-        } catch {
-          localStorage.removeItem(STORAGE_KEY)
-        }
-      }
-    },
-
-    buildDefaultLayout(api: DockviewApi): void {
-      if (BUILT_IN_PRESETS.includes(this.activePreset as LayoutPresetName)) {
-        buildPreset(api, this.activePreset as LayoutPresetName)
-      } else {
-        this.applyCustomPreset(this.activePreset)
-      }
-    },
-
-    async applyPreset(name: LayoutPresetName): Promise<void> {
-      const api = dockviewApi.value
-      if (!api) return
-      this.activePreset = name
-      buildPreset(api, name)
-      this.persistLayout()
-      const settings = useSettingsStore()
-      await settings.set(PRESET_SETTINGS_KEY, name)
-    },
-
-    async applyCustomPreset(name: string): Promise<void> {
-      const api = dockviewApi.value
-      if (!api) return
-      const settings = useSettingsStore()
-      const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
-      const layout = customs?.[name]
-      if (!layout) return
-      this.activePreset = name
-      api.fromJSON(layout)
-      lockChatGroup(api)
-      this.persistLayout()
-      await settings.set(PRESET_SETTINGS_KEY, name)
-    },
-
-    async saveCustomPreset(name: string): Promise<void> {
-      const api = dockviewApi.value
-      if (!api) return
-      const settings = useSettingsStore()
-      const existing = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
-      const customs = JSON.parse(
-        JSON.stringify({ ...(existing ?? {}), [name]: api.toJSON() })
-      ) as Record<string, SerializedDockview>
-      await settings.set('layout.customLayouts', customs)
-      this.activePreset = name
-      await settings.set(PRESET_SETTINGS_KEY, name)
-    },
-
-    async deleteCustomPreset(name: string): Promise<void> {
-      const settings = useSettingsStore()
-      const customs = {
-        ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
-      }
-      delete customs[name]
-      await settings.set('layout.customLayouts', customs)
-      if (this.activePreset === name) {
-        await this.applyPreset('Building')
-      }
-    },
-
-    togglePanel(panelId: string): void {
-      const api = dockviewApi.value
-      if (!api) return
-      const existing = api.getPanel(panelId)
-      if (existing) {
-        api.removePanel(existing)
-      } else {
-        const meta = PANEL_METADATA[panelId]
-        if (meta) {
-          api.addPanel({
-            id: panelId,
-            component: panelId + 'Panel',
-            title: meta.title,
-            tabComponent: 'panelTab'
-          })
-        }
-      }
-    },
-
-    focusPanel(panelId: string): void {
-      const api = dockviewApi.value
-      if (!api) return
-      const panel = api.getPanel(panelId)
-      if (panel) {
-        panel.api.setActive()
-      }
-    },
-
-    ensurePanel(panelId: string): void {
-      const api = dockviewApi.value
-      if (!api) return
-      const existing = api.getPanel(panelId)
-      if (existing) {
-        existing.api.setActive()
-      } else {
-        const meta = PANEL_METADATA[panelId]
-        if (meta) {
-          api.addPanel({
-            id: panelId,
-            component: panelId + 'Panel',
-            title: meta.title,
-            tabComponent: 'panelTab'
-          })
-        }
-      }
-    },
-
-    isPanelOpen(panelId: string): boolean {
-      return !!dockviewApi.value?.getPanel(panelId)
-    },
-
-    persistLayout(): void {
-      const api = dockviewApi.value
-      if (!api) return
-      const state = api.toJSON()
-      this.savedState = state
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
     }
+  }
+
+  function buildDefaultLayout(api: DockviewApi): void {
+    if (BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)) {
+      buildPreset(api, activePreset.value as LayoutPresetName)
+    } else {
+      applyCustomPreset(activePreset.value)
+    }
+  }
+
+  async function applyPreset(name: LayoutPresetName): Promise<void> {
+    const api = dockviewApi.value
+    if (!api) return
+    activePreset.value = name
+    buildPreset(api, name)
+    persistLayout()
+    const settings = useSettingsStore()
+    await settings.set(PRESET_SETTINGS_KEY, name)
+  }
+
+  async function applyCustomPreset(name: string): Promise<void> {
+    const api = dockviewApi.value
+    if (!api) return
+    const settings = useSettingsStore()
+    const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+    const layout = customs?.[name]
+    if (!layout) return
+    activePreset.value = name
+    api.fromJSON(layout)
+    lockChatGroup(api)
+    persistLayout()
+    await settings.set(PRESET_SETTINGS_KEY, name)
+  }
+
+  async function saveCustomPreset(name: string): Promise<void> {
+    const api = dockviewApi.value
+    if (!api) return
+    const settings = useSettingsStore()
+    const existing = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+    const customs = JSON.parse(
+      JSON.stringify({ ...(existing ?? {}), [name]: api.toJSON() })
+    ) as Record<string, SerializedDockview>
+    await settings.set('layout.customLayouts', customs)
+    activePreset.value = name
+    await settings.set(PRESET_SETTINGS_KEY, name)
+  }
+
+  async function deleteCustomPreset(name: string): Promise<void> {
+    const settings = useSettingsStore()
+    const customs = {
+      ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
+    }
+    delete customs[name]
+    await settings.set('layout.customLayouts', customs)
+    if (activePreset.value === name) {
+      await applyPreset('Building')
+    }
+  }
+
+  function togglePanel(panelId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const existing = api.getPanel(panelId)
+    if (existing) {
+      api.removePanel(existing)
+    } else {
+      const meta = PANEL_METADATA[panelId]
+      if (meta) {
+        api.addPanel({
+          id: panelId,
+          component: panelId + 'Panel',
+          title: meta.title,
+          tabComponent: 'panelTab'
+        })
+      }
+    }
+  }
+
+  function focusPanel(panelId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const panel = api.getPanel(panelId)
+    if (panel) {
+      panel.api.setActive()
+    }
+  }
+
+  function ensurePanel(panelId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const existing = api.getPanel(panelId)
+    if (existing) {
+      existing.api.setActive()
+    } else {
+      const meta = PANEL_METADATA[panelId]
+      if (meta) {
+        api.addPanel({
+          id: panelId,
+          component: panelId + 'Panel',
+          title: meta.title,
+          tabComponent: 'panelTab'
+        })
+      }
+    }
+  }
+
+  function isPanelOpen(panelId: string): boolean {
+    return !!dockviewApi.value?.getPanel(panelId)
+  }
+
+  function persistLayout(): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const state = api.toJSON()
+    savedState.value = state
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  }
+
+  return {
+    activePreset,
+    savedState,
+    isBuiltInPreset,
+    customPresetNames,
+    hydrate,
+    buildDefaultLayout,
+    applyPreset,
+    applyCustomPreset,
+    saveCustomPreset,
+    deleteCustomPreset,
+    togglePanel,
+    focusPanel,
+    ensurePanel,
+    isPanelOpen,
+    persistLayout
   }
 })
