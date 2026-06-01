@@ -130,6 +130,41 @@ describe('chat store — Fresh (start new chat)', () => {
     expect(chat.streamingTurnTerminalId).toBeNull()
     expect(h.api.storeSet).toHaveBeenCalledWith('chat.lastConversationId', null)
   })
+
+  // B4: post-B2 the outgoing stream is no longer orphaned by Fresh — it's
+  // tracked per-conversation and finalizes on its own. The decision is to keep
+  // it running in the background (reachable via sidebar / future Agents panel),
+  // NOT to kill it. These guards lock that intent.
+  it('keeps the outgoing stream alive in the background on Fresh — does not kill it (B4)', () => {
+    const c1 = 'conv-out'
+    chat.currentConversationId = c1
+    chat.startAgentMessage(streamTerminal(c1), 'Claude')
+    chat.persistentStreamConvIds.add(c1)
+
+    chat.startNewChat()
+
+    expect(chat.currentConversationId).toBeNull()
+    // Outgoing session is NOT ended — no orphaned-vs-killed dilemma; it simply
+    // keeps streaming in the background.
+    expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
+    expect(chat.getSessionStatus(c1)).toBe('streaming')
+    expect([...chat.streamingConversationIds]).toContain(c1)
+  })
+
+  it('a backgrounded outgoing stream still finalizes via idle-timeout (no stuck spinner) (B4)', async () => {
+    await chat.init() // registers the onStreamIdleEnd handler
+    const c1 = 'conv-out2'
+    chat.currentConversationId = c1
+    chat.startAgentMessage(streamTerminal(c1), 'Claude')
+    chat.persistentStreamConvIds.add(c1)
+
+    chat.startNewChat()
+    h.emitStreamIdleEnd({ conversationId: c1, terminalId: streamTerminal(c1) })
+
+    // Finalized despite never being refocused — reachable + self-cleaning.
+    expect(chat.getSessionStatus(c1)).toBe('timed-out')
+    expect([...chat.streamingConversationIds]).not.toContain(c1)
+  })
 })
 
 describe('chat store — retry / replay', () => {
