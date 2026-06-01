@@ -2,6 +2,7 @@ import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAppStore } from './app'
 import type { GitFileStatus, GitFileStatusValue } from '@renderer/types'
+import { swallowTransient } from '@shared/errorStrategy'
 
 // Priority order: lower index = higher priority
 const STATUS_PRIORITY: GitFileStatusValue[] = [
@@ -39,13 +40,18 @@ export const useGitStore = defineStore('git', () => {
   async function refreshPanel(): Promise<void> {
     if (!appStore.currentProject) return
 
+    // Transient git polling (errorStrategy bucket 2): on failure keep a safe
+    // fallback and do NOT flash the UI — `swallowTransient` documents that the
+    // silence is intentional, not an accidental empty catch.
     const [fileStatus, log, count, upstream, ab, branchList] = await Promise.all([
       window.api.gitFileStatus(),
       window.api.gitLog(20),
-      window.api.gitUnpushedCount().catch(() => 0),
-      window.api.gitHasUpstream().catch(() => false),
-      window.api.gitAheadBehind().catch(() => ({ ahead: 0, behind: 0 })),
-      window.api.gitBranches().catch(() => ({ local: [], remote: [] }))
+      window.api.gitUnpushedCount().catch(swallowTransient(0, 'git unpushed count')),
+      window.api.gitHasUpstream().catch(swallowTransient(false, 'git has-upstream')),
+      window.api
+        .gitAheadBehind()
+        .catch(swallowTransient({ ahead: 0, behind: 0 }, 'git ahead/behind')),
+      window.api.gitBranches().catch(swallowTransient({ local: [], remote: [] }, 'git branches'))
     ])
 
     const untrackedEntries = (fileStatus.untracked || []).map((p) => ({ path: p, status: '?' }))
