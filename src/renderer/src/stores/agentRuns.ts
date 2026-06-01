@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { reactive, computed } from 'vue'
+import { reactive, computed, watch, nextTick } from 'vue'
 import type { AgentCostData, HandoffData, StreamEvent } from '@shared/streamEvents'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
@@ -8,6 +8,9 @@ import { useChatStore } from './chat'
 import { useWorktreesStore } from './worktrees'
 
 const STREAM_PREFIX = 'stream:'
+
+/** Debounce window for flushing changed run snapshots to SQLite. */
+const PERSIST_DEBOUNCE_MS = 1500
 
 /**
  * Mutable metrics accumulated from the stream parser feed for a single run,
@@ -23,6 +26,14 @@ interface RunMetrics {
   filesChanged: number
   startedAt: string
   updatedAt: string
+  /**
+   * Worktree id / branch carried over from a persisted run, used as a fallback
+   * when no live worktree binding exists for the conversation (e.g. a run
+   * restored on project open whose worktree was never rehydrated). A live
+   * worktree binding always takes precedence in the `runs` join.
+   */
+  worktreeId?: string
+  branch?: string
 }
 
 /**
@@ -153,8 +164,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
         agentIcon: summary?.agentIcon,
         title: summary?.title ?? 'Untitled',
         status: statusForConv(convId),
-        worktreeId: wt?.id,
-        branch: wt?.branch ?? MAIN_BRANCH_LABEL,
+        // A live worktree binding wins; otherwise fall back to the worktree the
+        // persisted run recorded (restored on open, never rehydrated).
+        worktreeId: wt?.id ?? m?.worktreeId,
+        branch: wt?.branch ?? m?.branch ?? MAIN_BRANCH_LABEL,
         costUsd: m?.costUsd ?? 0,
         turnCount: m?.turnCount ?? 0,
         filesChanged: m?.filesChanged ?? 0,
@@ -181,6 +194,88 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return runs.value.find((r) => r.conversationId === convId)
   }
 
+  // ── SQLite persistence (C2) ───────────────────────────────────────────────
+  //
+  // The metrics ledger is otherwise wiped on restart. We persist each run's
+  // derived snapshot to the M3 conversation DB (keyed by conversationId) when it
+  // changes, and reload persisted runs into the ledger on project open so the
+  // panel shows history immediately — without any live parser feed.
+
+  let persistTimer: ReturnType<typeof setTimeout> | null = null
+  let stopWatch: (() => void) | null = null
+
+  /** Whether load-on-open is in flight — suppresses the persist watcher so a
+   *  freshly-loaded ledger doesn't immediately re-persist what it just read. */
+  let loading = false
+
+  /** Persist a single run's snapshot to SQLite (fire-and-forget). */
+  function persistRun(run: AgentRun): void {
+    window.api
+      .chatUpsertAgentRun({
+        conversationId: run.conversationId,
+        agentLabel: run.agentLabel,
+        agentIcon: run.agentIcon ?? null,
+        worktreeId: run.worktreeId ?? null,
+        branch: run.branch,
+        status: run.status,
+        costUsd: run.costUsd,
+        turnCount: run.turnCount,
+        filesChanged: run.filesChanged,
+        startedAt: run.startedAt ?? null,
+        updatedAt: run.updatedAt ?? null
+      })
+      .catch((err) => console.error('[agentRuns] persist failed:', err))
+  }
+
+  /** Flush every current run snapshot to SQLite. */
+  function flushPersist(): void {
+    for (const run of runs.value) persistRun(run)
+  }
+
+  /** Debounced persist of all current runs — coalesces rapid metric updates. */
+  function schedulePersist(): void {
+    if (loading) return
+    if (persistTimer) clearTimeout(persistTimer)
+    persistTimer = setTimeout(() => {
+      persistTimer = null
+      flushPersist()
+    }, PERSIST_DEBOUNCE_MS)
+  }
+
+  /**
+   * Load persisted runs back into the metrics ledger. Each row seeds a
+   * RunMetrics entry so the conversation surfaces in `runs` immediately; its
+   * status re-derives via `statusForConv` (no live session ⇒ 'done', which is
+   * correct for a restored run). Worktree id/branch are carried as fallbacks.
+   */
+  async function loadPersisted(): Promise<void> {
+    loading = true
+    try {
+      const rows = await window.api.chatListAgentRuns()
+      for (const row of rows) {
+        const now = new Date().toISOString()
+        metrics.set(row.conversationId, {
+          agentLabel: row.agentLabel,
+          costUsd: row.costUsd,
+          turnCount: row.turnCount,
+          filesChanged: row.filesChanged,
+          startedAt: row.startedAt ?? now,
+          updatedAt: row.updatedAt ?? now,
+          worktreeId: row.worktreeId ?? undefined,
+          branch: row.branch || undefined
+        })
+      }
+    } catch (err) {
+      console.error('[agentRuns] load failed:', err)
+    } finally {
+      // The `runs` watcher fires post-flush (after this synchronous block), so
+      // hold the suppression flag until the next tick — otherwise the load would
+      // trigger an immediate write-back of the rows it just read.
+      await nextTick()
+      loading = false
+    }
+  }
+
   // ── Lifecycle ──────────────────────────────────────────────────────────────
 
   let unsubs: Array<() => void> = []
@@ -191,16 +286,32 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     unsubs.push(window.api.onParserEvent(ingestEvent))
     unsubs.push(window.api.onParserCost(ingestCost))
     unsubs.push(window.api.onParserHandoff(ingestHandoff))
+    // Persist whenever a run's derived snapshot changes (cost/turn/handoff/status).
+    if (!stopWatch) {
+      stopWatch = watch(runs, () => schedulePersist(), { deep: true })
+    }
   }
 
   /** Tear down parser subscriptions. */
   function destroy(): void {
     unsubs.forEach((u) => u())
     unsubs = []
+    if (stopWatch) {
+      stopWatch()
+      stopWatch = null
+    }
+    if (persistTimer) {
+      clearTimeout(persistTimer)
+      persistTimer = null
+    }
   }
 
   /** Drop all in-memory run metrics (e.g. on project close). */
   function clear(): void {
+    if (persistTimer) {
+      clearTimeout(persistTimer)
+      persistTimer = null
+    }
     metrics.clear()
   }
 
@@ -213,14 +324,20 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     ingestEvent,
     ingestCost,
     ingestHandoff,
+    // persistence (exposed for tests / explicit wiring)
+    loadPersisted,
+    flushPersist,
     init,
     destroy,
     clear
   }
 })
 
-// Reset run metrics on project close so runs don't leak across projects.
+// Project lifecycle: clear in-memory metrics on close; load persisted runs on open.
 const lifecycle = useProjectLifecycle()
 lifecycle.onProjectClose(() => {
   useAgentRunsStore().clear()
+})
+lifecycle.onProjectOpen(() => {
+  return useAgentRunsStore().loadPersisted()
 })
