@@ -1,6 +1,8 @@
-<orchestration milestone="pre-0.9-hardening" status="scoping" created="2026-06-01">
+<orchestration milestone="pre-0.9-hardening" status="complete" created="2026-06-01" completed="2026-06-01">
 
 # Pre-0.9 Hardening
+
+> **STATUS: COMPLETE (2026-06-01).** All workstreams landed on `main`. A (A1✅ A2✅ A3-closed-invalidated A4✅), B (keystone, merged), C (Agents panel, merged), D (D1–D9 all merged). A3 was closed as premise-invalidated — the `builder-adapters` are live on the picker path, not dead code (see card note); its only real debt, the misleading name, was resolved by the D9 rename. Final gate on `main`: `npm run typecheck` clean · `npx vitest run` 111 passing (up from 87) · `npm run lint` 42-problem baseline held (37 errors/5 warnings, all pre-existing; `.claude/worktrees` added to eslint ignores). Headless-gap items (D1 providers, D3 view-moves, D4 main-process decomposition, D8 chat/git splits, D9 rename) still want a manual smoke run before tagging v0.9 — tests can't confirm panel mount / PTY spawn / live render / picker+CDP.
 
 A consolidation pass before tagging **v0.9**. Not a feature milestone — its job is to pay down the debt and broken features that accumulated through the pivot and the JSON stream-session transport migration, and to land one keystone refactor that simultaneously fixes multi-chat concurrency, restores worktrees/FAFO/Fresh, and produces the data model for a new **Agents panel** that replaces Timeline.
 
