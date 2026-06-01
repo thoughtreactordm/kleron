@@ -475,13 +475,12 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
-import type { SlashCommand } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
-import { useTypeaheadMenu } from '@renderer/composables/useTypeaheadMenu'
+import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useAppStore } from '@renderer/stores/app'
 import { useMarkdownStore } from '@renderer/stores/markdown'
@@ -664,66 +663,20 @@ const selectedAgentLabel = computed(() => {
   return chatStore.selectedAgent?.label ?? 'Select agent'
 })
 
-// ── Slash command typeahead ──────────────────────────────────────────────
+// ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
-function resolveDisplayContent(text: string): string | undefined {
-  const match = text.match(/^\/(\S+)/)
-  if (!match) return undefined
-  const cmd = chatStore.slashCommands.find((c: SlashCommand) => c.name === match[1])
-  return cmd?.displayText
-}
-
-const slashMenu = useTypeaheadMenu<SlashCommand>({
-  input,
-  trigger: '/',
-  items: computed(() => chatStore.slashCommands),
-  filter: (cmd, q) => cmd.name.includes(q) || cmd.description.toLowerCase().includes(q),
-  extractQuery: (val) => {
-    if (!val.startsWith('/')) return null
-    const m = val.match(/^\/(\S*)$/)
-    return m ? m[1].toLowerCase() : null
-  }
-})
-
-slashMenu.onSelect((cmd) => {
-  input.value = `/${cmd.name} `
-})
+const {
+  slashMenu,
+  fileMenu,
+  resolveDisplayContent,
+  commandIcon,
+  fileDisplayName,
+  fileDisplayDir,
+  onTypeaheadKeydown
+} = useChatTypeaheads({ input, projectFiles })
 
 function scrollItemIntoView(el: HTMLElement | null): void {
   el?.scrollIntoView({ block: 'nearest' })
-}
-
-function commandIcon(cmd: SlashCommand): string {
-  if (cmd.source.includes('skill')) return 'i-lucide-sparkles'
-  if (cmd.name.includes(':')) return 'i-lucide-workflow'
-  return 'i-lucide-slash'
-}
-
-// ── @ File mention typeahead ────────────────────────────────────────────
-
-const fileMenu = useTypeaheadMenu<string>({
-  input,
-  trigger: '@',
-  items: projectFiles,
-  filter: (filePath, q) => filePath.toLowerCase().includes(q.toLowerCase()),
-  extractQuery: (val) => {
-    const m = val.match(/(?:^|\s)@(\S*)$/)
-    return m ? m[1] : null
-  }
-})
-
-fileMenu.onSelect((filePath) => {
-  input.value = input.value.replace(/@\S*$/, `@${filePath} `)
-})
-
-function fileDisplayName(filePath: string): string {
-  const parts = filePath.split('/')
-  return parts[parts.length - 1]
-}
-
-function fileDisplayDir(filePath: string): string {
-  const idx = filePath.lastIndexOf('/')
-  return idx >= 0 ? filePath.slice(0, idx) : ''
 }
 
 async function loadProjectFiles(): Promise<void> {
@@ -742,22 +695,7 @@ async function loadProjectFiles(): Promise<void> {
 // ── Prompt keydown handling ─────────────────────────────────────────────
 
 function onPromptKeydown(e: KeyboardEvent): void {
-  if (e.key === 'Escape' && fileMenu.isOpen.value) {
-    e.preventDefault()
-    input.value = input.value.replace(/@\S*$/, '')
-    return
-  }
-
-  if (slashMenu.onKeydown(e)) {
-    e.preventDefault()
-    e.stopPropagation()
-    return
-  }
-  if (fileMenu.onKeydown(e)) {
-    e.preventDefault()
-    e.stopPropagation()
-    return
-  }
+  if (onTypeaheadKeydown(e)) return
 
   if (e.key === 'ArrowUp' && !e.shiftKey) {
     if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
