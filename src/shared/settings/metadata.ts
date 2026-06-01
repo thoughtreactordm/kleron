@@ -1,0 +1,890 @@
+// ---------------------------------------------------------------------------
+// Shared Settings Metadata — per-key metadata driving validation + UI generation
+// ---------------------------------------------------------------------------
+
+import type { SettingMetadata } from './types'
+
+export const SETTINGS_METADATA: readonly SettingMetadata[] = [
+  // ── Startup ──────────────────────────────────────────────────────────────
+  {
+    key: 'startup.reopenLastProject',
+    valueType: 'boolean',
+    default: true,
+    description: 'Reopen the last active project on app launch',
+    group: 'startup'
+  },
+  {
+    key: 'startup.openAgents',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically open the Agents panel when a project is opened',
+    group: 'startup'
+  },
+
+  // ── General ──────────────────────────────────────────────────────────────
+  {
+    key: 'general.skipDeleteConfirm',
+    valueType: 'boolean',
+    default: false,
+    description: 'Delete files immediately without confirmation dialog',
+    group: 'general'
+  },
+  {
+    key: 'general.confirmBeforeCheckout',
+    valueType: 'boolean',
+    default: true,
+    description: 'Warn before checkout when working directory is dirty',
+    group: 'general'
+  },
+
+  // ── Editor ───────────────────────────────────────────────────────────────
+  {
+    key: 'editor.fontFamily',
+    valueType: 'string',
+    default: 'Menlo, Monaco, Courier New, monospace',
+    description: 'Font stack for the code editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.fontSize',
+    valueType: 'number',
+    default: 14,
+    description: 'Editor font size in pixels',
+    group: 'editor',
+    min: 8,
+    max: 32
+  },
+  {
+    key: 'editor.theme',
+    valueType: 'string',
+    default: 'vs-dark',
+    description: 'Monaco color theme ID (from built-in or community themes)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.minimap',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the minimap in the code editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.wordWrap',
+    valueType: 'string',
+    default: 'off',
+    description: 'How lines wrap in the editor',
+    group: 'editor',
+    enum: ['off', 'on', 'bounded']
+  },
+  {
+    key: 'editor.lineNumbers',
+    valueType: 'string',
+    default: 'on',
+    description: 'Line number display mode',
+    group: 'editor',
+    enum: ['on', 'off', 'relative']
+  },
+  {
+    key: 'editor.tabSize',
+    valueType: 'number',
+    default: 2,
+    description: 'Number of spaces per tab stop',
+    group: 'editor',
+    min: 1,
+    max: 8
+  },
+  {
+    key: 'editor.insertSpaces',
+    valueType: 'boolean',
+    default: true,
+    description: 'Insert spaces when pressing Tab',
+    group: 'editor'
+  },
+  {
+    key: 'editor.bracketPairColorization',
+    valueType: 'boolean',
+    default: true,
+    description: 'Colorize matching bracket pairs',
+    group: 'editor'
+  },
+  {
+    key: 'editor.fontLigatures',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable font ligatures (requires a ligature-capable font)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.renderWhitespace',
+    valueType: 'string',
+    default: 'none',
+    description: 'When to render whitespace characters',
+    group: 'editor',
+    enum: ['none', 'boundary', 'all']
+  },
+  {
+    key: 'editor.cursorBlinking',
+    valueType: 'string',
+    default: 'blink',
+    description: 'Editor cursor animation style',
+    group: 'editor',
+    enum: ['blink', 'smooth', 'phase', 'expand', 'solid']
+  },
+  {
+    key: 'editor.cursorStyle',
+    valueType: 'string',
+    default: 'line',
+    description: 'Editor cursor shape',
+    group: 'editor',
+    enum: ['line', 'block', 'underline']
+  },
+  {
+    key: 'editor.smoothScrolling',
+    valueType: 'boolean',
+    default: false,
+    description: 'Animate scrolling in the editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.stickyScroll',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show sticky scroll context headers (class/function scopes)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.guides.indentation',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show indentation guides',
+    group: 'editor'
+  },
+  {
+    key: 'editor.guides.bracketPairs',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show bracket pair guides',
+    group: 'editor'
+  },
+  {
+    key: 'editor.folding',
+    valueType: 'boolean',
+    default: true,
+    description: 'Enable code folding',
+    group: 'editor'
+  },
+  {
+    key: 'editor.linkedEditing',
+    valueType: 'boolean',
+    default: false,
+    description: 'Edit matching HTML tags simultaneously',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatOnSave',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-format files on save (requires language formatter)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatOnPaste',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-format content when pasting into the editor',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatter',
+    valueType: 'string',
+    default: 'prettier',
+    description: 'Code formatter engine used by the editor (Prettier or Biome)',
+    group: 'editor',
+    enum: ['prettier', 'biome']
+  },
+  {
+    key: 'editor.autoSave',
+    valueType: 'string',
+    default: 'off',
+    description: 'When to auto-save dirty files',
+    group: 'editor',
+    enum: ['off', 'afterDelay', 'onFocusChange']
+  },
+  {
+    key: 'editor.autoSaveDelay',
+    valueType: 'number',
+    default: 1000,
+    description: 'Delay in ms before auto-save triggers (when afterDelay)',
+    group: 'editor',
+    min: 100,
+    max: 60000
+  },
+  {
+    key: 'editor.externalCommand',
+    valueType: 'string',
+    default: '',
+    description:
+      'Command used to open files in an external editor (e.g. "code", "cursor", "subl"). Leave blank to use the system default via shell.openPath.',
+    group: 'editor'
+  },
+  {
+    key: 'editor.externalArgs',
+    valueType: 'string',
+    default: '-g {file}:{line}',
+    description:
+      'Argument template for opening a file at a specific line. Use {file} for the file path and {line} for the line number.',
+    group: 'editor'
+  },
+
+  // ── Terminal ─────────────────────────────────────────────────────────────
+  {
+    key: 'terminal.fontFamily',
+    valueType: 'string',
+    default: 'Menlo, Monaco, Courier New, monospace',
+    description: 'Font stack for the terminal (separate from editor)',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.fontSize',
+    valueType: 'number',
+    default: 14,
+    description: 'Terminal font size in pixels',
+    group: 'terminal',
+    min: 8,
+    max: 24
+  },
+  {
+    key: 'terminal.defaultShell',
+    valueType: 'string',
+    default: 'auto',
+    description: 'Shell to use for new terminals (auto detects platform default)',
+    group: 'terminal',
+    enum: ['auto', 'pwsh', 'powershell', 'zsh', 'bash', 'fish', 'sh']
+  },
+  {
+    key: 'terminal.cursorBlink',
+    valueType: 'boolean',
+    default: true,
+    description: 'Blink the terminal cursor',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.cursorStyle',
+    valueType: 'string',
+    default: 'block',
+    description: 'Terminal cursor shape',
+    group: 'terminal',
+    enum: ['block', 'underline', 'bar']
+  },
+  {
+    key: 'terminal.scrollback',
+    valueType: 'number',
+    default: 5000,
+    description: 'Maximum number of lines in the terminal scrollback buffer',
+    group: 'terminal',
+    min: 100,
+    max: 100000
+  },
+  {
+    key: 'terminal.copyOnSelect',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically copy selected text to clipboard',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.rightClickPaste',
+    valueType: 'boolean',
+    default: true,
+    description: 'Paste from clipboard on right-click',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.shiftEnterNewline',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Send Shift+Enter as a newline escape sequence (for Claude Code and similar CLI apps)',
+    group: 'terminal'
+  },
+  {
+    key: 'terminal.padding',
+    valueType: 'number',
+    default: 4,
+    description: 'Padding in pixels around the terminal content',
+    group: 'terminal',
+    min: 0,
+    max: 32
+  },
+
+  // ── Appearance ───────────────────────────────────────────────────────────
+  {
+    key: 'appearance.primaryColor',
+    valueType: 'string',
+    default: 'amber',
+    description: 'Primary accent color (buttons, active states, links)',
+    group: 'appearance',
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
+    ]
+  },
+  {
+    key: 'appearance.secondaryColor',
+    valueType: 'string',
+    default: 'sky',
+    description: 'Secondary accent color (alternative actions, badges)',
+    group: 'appearance',
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
+    ]
+  },
+  {
+    key: 'appearance.neutralColor',
+    valueType: 'string',
+    default: 'stone',
+    description: 'Neutral base color (backgrounds, text, borders)',
+    group: 'appearance',
+    enum: [
+      'red',
+      'orange',
+      'amber',
+      'yellow',
+      'lime',
+      'green',
+      'emerald',
+      'teal',
+      'cyan',
+      'sky',
+      'blue',
+      'indigo',
+      'violet',
+      'purple',
+      'fuchsia',
+      'pink',
+      'rose',
+      'slate',
+      'gray',
+      'zinc',
+      'neutral',
+      'stone',
+      'mist',
+      'mauve',
+      'taupe',
+      'olive'
+    ]
+  },
+  {
+    key: 'appearance.uiFont',
+    valueType: 'string',
+    default: '',
+    description: 'Override the default UI font (Nunito Sans) with a custom system font',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.oledMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Use true-black backgrounds for OLED displays',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.dimMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Deepen all neutral backgrounds one shade (overrides OLED while active)',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.editorMatchUI',
+    valueType: 'boolean',
+    default: false,
+    description: 'Auto-derive Monaco editor colors from the UI palette',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.terminalAnsiPalette',
+    valueType: 'string',
+    default: 'default',
+    description: 'Curated ANSI color palette for the terminal',
+    group: 'appearance'
+  },
+  {
+    key: 'appearance.uiScale',
+    valueType: 'number',
+    default: 1.0,
+    description: 'UI zoom level',
+    group: 'appearance',
+    enum: ['0.8', '0.9', '1.0', '1.1', '1.2']
+  },
+  {
+    key: 'appearance.uiFontScale',
+    valueType: 'number',
+    default: 1,
+    description: 'Scale multiplier for UI text sizes (1x = default Tailwind sizes)',
+    group: 'appearance',
+    enum: ['1', '1.1', '1.15', '1.25', '1.5', '2', '3', '4']
+  },
+  {
+    key: 'appearance.uiRadius',
+    valueType: 'number',
+    default: 0.25,
+    description: 'Base border radius in rem (maps to --ui-radius)',
+    group: 'appearance',
+    min: 0,
+    max: 1
+  },
+  {
+    key: 'appearance.visualStyle',
+    valueType: 'string',
+    default: 'default',
+    description: 'App-wide visual dressing layered on top of the selected colors',
+    group: 'appearance',
+    enum: ['default', 'glass', 'gradient', 'cyberpunk']
+  },
+
+  // ── Version Control ──────────────────────────────────────────────────────
+  {
+    key: 'git.history.maxCommits',
+    valueType: 'number',
+    default: 200,
+    description: 'Maximum commits loaded in the Git panel history graph',
+    group: 'git',
+    min: 50,
+    max: 1000
+  },
+  {
+    key: 'git.history.scope',
+    valueType: 'string',
+    default: 'all',
+    description: 'Default scope for the Git history graph',
+    group: 'git',
+    enum: ['all', 'current', 'local']
+  },
+  {
+    key: 'git.history.showRemoteRefs',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show origin/* branch decorations in the Git history graph',
+    group: 'git'
+  },
+
+  // ── Preview ─────────────────────────────────────────────────────────────
+  {
+    key: 'preview.configs',
+    valueType: 'record',
+    default: [{ name: 'Dev Server', command: 'npm run dev' }],
+    description: 'Named build configurations for the preview dev server',
+    group: 'preview'
+  },
+  {
+    key: 'preview.activeConfig',
+    valueType: 'string',
+    default: 'Dev Server',
+    description: 'Name of the currently active preview build config',
+    group: 'preview'
+  },
+  {
+    key: 'preview.captureScreenshots',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically capture element screenshots during inspection',
+    group: 'preview'
+  },
+  {
+    key: 'preview.autoStartOnProjectOpen',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically start the preview dev server when a project is opened',
+    group: 'preview'
+  },
+
+  // ── Context Cards ──────────────────────────────────────────────────────
+  {
+    key: 'contextCards.maxPinned',
+    valueType: 'number',
+    default: 5,
+    description: 'Maximum number of pinned context cards',
+    group: 'contextCards',
+    min: 1,
+    max: 20
+  },
+  {
+    key: 'contextCards.autoDismissOnSend',
+    valueType: 'boolean',
+    default: true,
+    description: 'Automatically dismiss context cards after sending a message',
+    group: 'contextCards'
+  },
+  {
+    key: 'contextCards.defaultPreviewExpanded',
+    valueType: 'boolean',
+    default: false,
+    description: 'Expand the preview pane inside context cards by default',
+    group: 'contextCards'
+  },
+
+  // ── Panel Defaults ─────────────────────────────────────────────────────
+  {
+    key: 'panels.defaultVisible.explorer',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the File Explorer panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.terminal',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the Terminal panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.agents',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Agents panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.git',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Git panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.editor',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Editor panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.markdown',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Markdown panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+  {
+    key: 'panels.defaultVisible.preview',
+    valueType: 'boolean',
+    default: false,
+    description: 'Show the Preview panel on launch when no saved layout exists',
+    group: 'panels'
+  },
+
+  // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
+  {
+    key: 'shortcuts',
+    valueType: 'record',
+    default: {},
+    description: 'User shortcut overrides keyed by action ID',
+    group: 'shortcuts'
+  },
+
+  // ── Layout ───────────────────────────────────────────────────────────────────
+  {
+    key: 'layout.activePreset',
+    valueType: 'string',
+    default: 'Building',
+    description: 'Active layout preset name (built-in or custom)',
+    group: 'layout'
+  },
+  {
+    key: 'layout.customLayouts',
+    valueType: 'record',
+    default: {},
+    description: 'User-saved custom layout snapshots keyed by name',
+    group: 'layout'
+  },
+  {
+    key: 'layout.rememberPerProject',
+    valueType: 'boolean',
+    default: true,
+    description: 'Remember the active layout preset separately for each project',
+    group: 'layout'
+  },
+
+  // ── Chat ─────────────────────────────────────────────────────────────────────
+  {
+    key: 'chat.defaultModel',
+    valueType: 'string',
+    default: 'claude-sonnet',
+    description: 'Default agent used when opening a new chat session',
+    group: 'chat'
+  },
+  {
+    key: 'chat.showThinkingBlocks',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show agent thinking / reasoning blocks in the chat transcript',
+    group: 'chat'
+  },
+  {
+    key: 'chat.giphyApiKey',
+    valueType: 'string',
+    default: '',
+    description: 'Optional GIPHY API key used for transcript-only gag GIF search',
+    group: 'chat'
+  },
+  {
+    key: 'chat.freshMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Every send creates a new conversation (Fresh Mode)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.maxConversations',
+    valueType: 'number',
+    default: 50,
+    description: 'Maximum conversations retained in the sidebar (oldest pruned first)',
+    group: 'chat',
+    min: 5,
+    max: 500
+  },
+  {
+    key: 'chat.warnOnAgentSwitch',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show a warning when switching agents would break an active resume session',
+    group: 'chat'
+  },
+  {
+    key: 'chat.claudeStreamInput',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Pass prompts to Claude Code via --input-format stream-json (experimental — keep off until billing P0 is confirmed)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.claudeSessionIdleTimeoutMinutes',
+    valueType: 'number',
+    default: 30,
+    description:
+      'Minutes of inactivity before a Claude session is considered idle and a new session ID is issued on the next send',
+    group: 'chat',
+    min: 1,
+    max: 480
+  },
+
+  // ── Pi Agent ─────────────────────────────────────────────────────────────
+  {
+    key: 'pi.models',
+    valueType: 'record',
+    default: [],
+    description:
+      'Pi agent model registry — models available as Pi agent entries in the chat model picker',
+    group: 'ai'
+  },
+
+  // ── AI / Local Models ─────────────────────────────────────────────────────
+  {
+    key: 'ollama.baseUrl',
+    valueType: 'string',
+    default: 'http://localhost:11434',
+    description: 'Base URL for the Ollama API',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.model',
+    valueType: 'string',
+    default: 'llama3.2',
+    description: 'Default Ollama model for all features',
+    group: 'ai'
+  },
+  {
+    key: 'ollama.models',
+    valueType: 'record',
+    default: {},
+    description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
+    group: 'ai'
+  },
+
+  // ── Wellbeing ───────────────────────────────────────────────────────────────
+  {
+    key: 'wellbeing.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable wellbeing features (reminders, alerts, timers)',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.hydration.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable hydration reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.hydration.intervalMinutes',
+    valueType: 'number',
+    default: 30,
+    description: 'Hydration reminder interval in minutes',
+    group: 'wellbeing',
+    min: 10,
+    max: 90
+  },
+  {
+    key: 'wellbeing.hydration.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when hydration reminder fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.posture.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable posture check reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.posture.intervalMinutes',
+    valueType: 'number',
+    default: 30,
+    description: 'Posture check interval in minutes',
+    group: 'wellbeing',
+    min: 5,
+    max: 120
+  },
+  {
+    key: 'wellbeing.posture.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when posture check fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.getUp.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable get-up and move reminders',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.getUp.intervalMinutes',
+    valueType: 'number',
+    default: 60,
+    description: 'Get-up reminder interval in minutes',
+    group: 'wellbeing',
+    min: 15,
+    max: 240
+  },
+  {
+    key: 'wellbeing.getUp.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when get-up reminder fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.extremeUsage.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Alert after cumulative hours of daily usage',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.extremeUsage.maxHours',
+    valueType: 'number',
+    default: 8,
+    description: 'Hours of cumulative daily usage before alert fires',
+    group: 'wellbeing',
+    min: 2,
+    max: 16
+  },
+  {
+    key: 'wellbeing.extremeUsage.brutalMode',
+    valueType: 'boolean',
+    default: false,
+    description: 'Soft-lock the app when extreme usage alert fires',
+    group: 'wellbeing'
+  },
+  {
+    key: 'wellbeing.toastPosition',
+    valueType: 'string',
+    default: 'bottom-right',
+    description: 'Screen position for wellbeing toast notifications',
+    group: 'wellbeing',
+    enum: ['top-left', 'top-center', 'top-right', 'bottom-left', 'bottom-center', 'bottom-right']
+  },
+  {
+    key: 'wellbeing.dynamicTimers',
+    valueType: 'record',
+    default: {},
+    description: 'User-defined custom wellbeing timers (max 5)',
+    group: 'wellbeing'
+  },
+
+  // ── Insights ───────────────────────────────────────────────────────────────
+  {
+    key: 'insights.defaultTab',
+    valueType: 'string',
+    default: 'console',
+    description: 'Which tab opens by default in the Insights panel',
+    group: 'insights',
+    enum: ['console', 'network', 'storage']
+  },
+
+  // ── Widgets ────────────────────────────────────────────────────────────────
+  {
+    key: 'widgets.enabled',
+    valueType: 'record',
+    default: {},
+    description: 'Per-widget enabled/disabled state. Widgets not listed here default to enabled.',
+    group: 'widgets'
+  }
+] as const

@@ -1,0 +1,155 @@
+// ---------------------------------------------------------------------------
+// Shared Settings Defaults — the authoritative default value for every key
+// ---------------------------------------------------------------------------
+
+import type { SettingsSchema } from './types'
+
+export const SETTINGS_DEFAULTS: SettingsSchema = {
+  // Startup
+  'startup.reopenLastProject': true,
+  'startup.openAgents': false,
+
+  // General
+  'general.skipDeleteConfirm': false,
+  'general.confirmBeforeCheckout': true,
+
+  // Editor
+  'editor.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'editor.fontSize': 14,
+  'editor.theme': 'vs-dark',
+  'editor.minimap': true,
+  'editor.wordWrap': 'off',
+  'editor.lineNumbers': 'on',
+  'editor.tabSize': 2,
+  'editor.insertSpaces': true,
+  'editor.bracketPairColorization': true,
+  'editor.fontLigatures': false,
+  'editor.renderWhitespace': 'none',
+  'editor.cursorBlinking': 'blink',
+  'editor.cursorStyle': 'line',
+  'editor.smoothScrolling': false,
+  'editor.stickyScroll': true,
+  'editor.guides.indentation': true,
+  'editor.guides.bracketPairs': true,
+  'editor.folding': true,
+  'editor.linkedEditing': false,
+  'editor.formatOnSave': false,
+  'editor.formatOnPaste': false,
+  'editor.formatter': 'prettier',
+  'editor.autoSave': 'off',
+  'editor.autoSaveDelay': 1000,
+  'editor.externalCommand': '',
+  'editor.externalArgs': '-g {file}:{line}',
+
+  // Terminal
+  'terminal.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'terminal.fontSize': 14,
+  'terminal.defaultShell': 'auto',
+  'terminal.cursorBlink': true,
+  'terminal.cursorStyle': 'block',
+  'terminal.scrollback': 5000,
+  'terminal.copyOnSelect': false,
+  'terminal.rightClickPaste': true,
+  'terminal.shiftEnterNewline': true,
+  'terminal.padding': 4,
+
+  // Appearance
+  'appearance.primaryColor': 'amber',
+  'appearance.secondaryColor': 'sky',
+  'appearance.neutralColor': 'stone',
+  'appearance.uiFont': '',
+  'appearance.oledMode': false,
+  'appearance.dimMode': false,
+  'appearance.editorMatchUI': false,
+  'appearance.terminalAnsiPalette': 'default',
+  'appearance.uiScale': 1.0,
+  'appearance.uiFontScale': 1,
+  'appearance.uiRadius': 0.25,
+  'appearance.visualStyle': 'default',
+
+  // Version Control
+  'git.history.maxCommits': 200,
+  'git.history.scope': 'all',
+  'git.history.showRemoteRefs': true,
+
+  // Preview
+  'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
+  'preview.activeConfig': 'Dev Server',
+  'preview.captureScreenshots': false,
+  'preview.autoStartOnProjectOpen': false,
+
+  // Context Cards
+  'contextCards.maxPinned': 5,
+  'contextCards.autoDismissOnSend': true,
+  'contextCards.defaultPreviewExpanded': false,
+
+  // Panel Defaults
+  'panels.defaultVisible.explorer': true,
+  'panels.defaultVisible.terminal': true,
+  'panels.defaultVisible.agents': false,
+  'panels.defaultVisible.git': false,
+  'panels.defaultVisible.editor': false,
+  'panels.defaultVisible.markdown': false,
+  'panels.defaultVisible.preview': false,
+
+  // Shortcuts
+  shortcuts: {},
+
+  // Layout
+  'layout.activePreset': 'Building',
+  'layout.customLayouts': {} as Record<string, object>,
+  'layout.rememberPerProject': true,
+
+  // Chat
+  'chat.defaultModel': 'claude-sonnet',
+  'chat.showThinkingBlocks': true,
+  'chat.giphyApiKey': '',
+  'chat.freshMode': false,
+  'chat.maxConversations': 50,
+  'chat.warnOnAgentSwitch': true,
+  'chat.claudeStreamInput': false,
+  'chat.claudeSessionIdleTimeoutMinutes': 30,
+
+  // Pi Agent
+  'pi.models': [
+    { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', enabled: true },
+    { id: 'anthropic/claude-opus-4-7', label: 'Claude Opus 4.7', enabled: true },
+    { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6', enabled: true },
+    { id: 'anthropic/claude-haiku-4-5', label: 'Claude Haiku 4.5', enabled: true },
+    { id: 'openai/gpt-5.5', label: 'GPT 5.5', enabled: true },
+    { id: 'openai/gpt-5.4-pro', label: 'GPT 5.4 Pro', enabled: true },
+    { id: 'openai/gpt-5.4', label: 'GPT 5.4', enabled: true },
+    { id: 'openai/chat-latest', label: 'ChatGPT Latest (floating)', enabled: false },
+    { id: 'openai/o4-mini', label: 'o4-mini', enabled: true },
+    { id: 'google-gemini-cli/gemini-3-pro-preview', label: 'Gemini 3 Pro', enabled: true },
+    { id: 'google-gemini-cli/gemini-2.5-flash', label: 'Gemini 2.5 Flash', enabled: true }
+  ],
+
+  // AI / Local Models
+  'ollama.baseUrl': 'http://localhost:11434',
+  'ollama.model': 'llama3.2',
+  'ollama.models': {},
+
+  // Wellbeing
+  'wellbeing.enabled': false,
+  'wellbeing.hydration.enabled': false,
+  'wellbeing.hydration.intervalMinutes': 30,
+  'wellbeing.hydration.brutalMode': false,
+  'wellbeing.posture.enabled': false,
+  'wellbeing.posture.intervalMinutes': 30,
+  'wellbeing.posture.brutalMode': false,
+  'wellbeing.getUp.enabled': false,
+  'wellbeing.getUp.intervalMinutes': 60,
+  'wellbeing.getUp.brutalMode': false,
+  'wellbeing.extremeUsage.enabled': false,
+  'wellbeing.extremeUsage.maxHours': 8,
+  'wellbeing.extremeUsage.brutalMode': false,
+  'wellbeing.toastPosition': 'bottom-right',
+  'wellbeing.dynamicTimers': {},
+
+  // Insights
+  'insights.defaultTab': 'console',
+
+  // Widgets
+  'widgets.enabled': {}
+}
