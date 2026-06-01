@@ -550,21 +550,16 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { useOllama, OllamaCallError } from '@renderer/composables/useOllama'
-import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
-import { useReviewStore } from '@renderer/stores/reviewStore'
-import { languageFromExt } from '@renderer/utils/languageFromExt'
-import { basename, dirname, join } from 'path-browserify'
+import { basename, dirname } from 'path-browserify'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
 import HistoryPane from '@renderer/components/git/HistoryPane.vue'
+import { useGitActions } from '@renderer/composables/useGitActions'
 
-const store = useAppStore()
 const gitStore = useGitStore()
-const reviewStore = useReviewStore()
 const contextCardsStore = useContextCardsStore()
 
 interface CommitEntry {
@@ -575,30 +570,42 @@ interface CommitEntry {
   refs: string
 }
 
-const { generate: ollamaGenerate } = useOllama()
-const draftLoading = ref(false)
-const refreshing = ref(false)
-const gitError = ref(false)
-
-const commitMessage = ref('')
-const mergeTarget = ref<string | undefined>(undefined)
-const rebaseTarget = ref<string | undefined>(undefined)
+const {
+  commitMessage,
+  draftLoading,
+  refreshing,
+  gitError,
+  loading,
+  errors,
+  mergeTarget,
+  rebaseTarget,
+  commitUrl,
+  clearError,
+  refreshAll,
+  manualRefresh,
+  loadGithubBase,
+  handleFileClick,
+  discardFile,
+  stage,
+  unstage,
+  stageAll,
+  unstageAll,
+  commit,
+  push,
+  commitAndPush,
+  pull,
+  fetch,
+  primaryAction,
+  merge,
+  rebase,
+  stash,
+  stashPop,
+  discardAll,
+  draftCommitMessage
+} = useGitActions()
 
 const remoteOpen = ref(false)
 const branchOpen = ref(false)
-
-const loading = ref<Record<string, boolean>>({
-  commit: false,
-  push: false,
-  pull: false,
-  fetch: false,
-  merge: false,
-  rebase: false
-})
-
-const errors = ref<Record<string, string>>({})
-
-const githubBase = ref<string | null>(null)
 
 const allBranches = computed(() => [...gitStore.branches.local, ...gitStore.branches.remote])
 const mergeBranches = computed(() => allBranches.value.filter((b) => b !== gitStore.branch))
@@ -725,27 +732,6 @@ function statusColorFromCode(code: string): string {
   }
 }
 
-function parseGithubBase(remoteUrl: string): string | null {
-  const ssh = remoteUrl.match(/git@github\.com:([^/]+\/.+?)(?:\.git)?$/)
-  if (ssh) return `https://github.com/${ssh[1]}`
-  const https = remoteUrl.match(/https?:\/\/github\.com\/([^/]+\/.+?)(?:\.git)?$/)
-  if (https) return `https://github.com/${https[1]}`
-  return null
-}
-
-async function loadGithubBase(): Promise<void> {
-  try {
-    const url = await window.api.gitRemoteUrl()
-    githubBase.value = url ? parseGithubBase(url) : null
-  } catch {
-    githubBase.value = null
-  }
-}
-
-function commitUrl(fullHash: string): string | null {
-  return githubBase.value ? `${githubBase.value}/commit/${fullHash}` : null
-}
-
 function relativeTime(dateStr: string): string {
   const diff = Date.now() - new Date(dateStr).getTime()
   const m = Math.floor(diff / 60000)
@@ -760,20 +746,6 @@ function relativeTime(dateStr: string): string {
 
 function openExternal(url: string): void {
   window.open(url, '_blank')
-}
-
-function showError(action: string, msg: string): void {
-  errors.value = { ...errors.value, [action]: msg }
-}
-
-function clearError(action: string): void {
-  const next = { ...errors.value }
-  delete next[action]
-  errors.value = next
-}
-
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e)
 }
 
 // --- Context cards ---
@@ -880,276 +852,5 @@ function handleFileDrag(file: string, section: 'staged' | 'unstaged', event: Dra
   event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
   event.dataTransfer.setData('text/plain', file)
   event.dataTransfer.effectAllowed = 'copy'
-}
-
-// --- Git actions ---
-
-async function refreshAll(): Promise<void> {
-  try {
-    gitError.value = false
-    await gitStore.refreshPanel()
-    queueAllForReview()
-  } catch {
-    gitError.value = true
-  }
-}
-
-async function manualRefresh(): Promise<void> {
-  refreshing.value = true
-  try {
-    await gitStore.refresh()
-    await loadGithubBase()
-    queueAllForReview()
-    gitError.value = false
-  } catch {
-    gitError.value = true
-  } finally {
-    refreshing.value = false
-  }
-}
-
-function queueAllForReview(): void {
-  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
-  if (!projectPath) return
-  const paths = gitStore.unstagedFiles.map((e) => e.path)
-  if (paths.length === 0) return
-
-  const keepPaths = new Set(paths.map((rel) => join(projectPath, rel)))
-  reviewStore.pruneExcept(keepPaths)
-
-  paths.forEach((rel) => {
-    const abs = join(projectPath, rel)
-    Promise.all([
-      window.api.gitGetFileAtRef('HEAD', rel).catch(() => ''),
-      window.api.fsReadFile(abs).catch(() => '')
-    ]).then(([originalContent, modifiedContent]) => {
-      reviewStore.openDiff({
-        filepath: abs,
-        title: basename(rel),
-        language: languageFromExt(rel),
-        originalContent,
-        modifiedContent
-      })
-    })
-  })
-}
-
-async function handleFileClick(relativePath: string): Promise<void> {
-  const projectPath = store.currentProject?.path.replace(/\\/g, '/')
-  if (!projectPath) return
-  const absolutePath = `${projectPath}/${relativePath}`
-
-  const [originalContent, modifiedContent] = await Promise.all([
-    window.api.gitGetFileAtRef('HEAD', relativePath).catch(() => ''),
-    window.api.fsReadFile(absolutePath).catch(() => '')
-  ])
-
-  reviewStore.openDiff({
-    filepath: absolutePath,
-    title: basename(relativePath),
-    language: languageFromExt(relativePath),
-    originalContent,
-    modifiedContent
-  })
-}
-
-async function discardFile(filepath: string): Promise<void> {
-  try {
-    await window.api.gitDiscardFile(filepath)
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('commit', errorMessage(e))
-  }
-}
-
-async function stage(filepath: string): Promise<void> {
-  try {
-    await window.api.gitStage(filepath)
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('stage', errorMessage(e))
-  }
-}
-
-async function unstage(filepath: string): Promise<void> {
-  try {
-    await window.api.gitUnstage(filepath)
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('unstage', errorMessage(e))
-  }
-}
-
-async function stageAll(): Promise<void> {
-  for (const entry of [...gitStore.unstagedFiles]) {
-    await window.api.gitStage(entry.path)
-  }
-  await gitStore.refreshPanel()
-}
-
-async function unstageAll(): Promise<void> {
-  for (const entry of [...gitStore.stagedFiles]) {
-    await window.api.gitUnstage(entry.path)
-  }
-  await gitStore.refreshPanel()
-}
-
-async function commit(): Promise<void> {
-  loading.value.commit = true
-  try {
-    await window.api.gitCommit(commitMessage.value.trim())
-    commitMessage.value = ''
-    clearError('commit')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('commit', errorMessage(e))
-  } finally {
-    loading.value.commit = false
-  }
-}
-
-async function push(): Promise<void> {
-  loading.value.push = true
-  try {
-    await window.api.gitPush()
-    clearError('push')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('push', errorMessage(e))
-  } finally {
-    loading.value.push = false
-  }
-}
-
-async function commitAndPush(): Promise<void> {
-  loading.value.commit = true
-  try {
-    await window.api.gitCommit(commitMessage.value.trim())
-    commitMessage.value = ''
-    clearError('commit')
-    loading.value.commit = false
-    loading.value.push = true
-    await window.api.gitPush()
-    clearError('push')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    const action = loading.value.commit ? 'commit' : 'push'
-    showError(action, errorMessage(e))
-  } finally {
-    loading.value.commit = false
-    loading.value.push = false
-  }
-}
-
-async function pull(): Promise<void> {
-  loading.value.pull = true
-  try {
-    await window.api.gitPull()
-    clearError('pull')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('pull', errorMessage(e))
-  } finally {
-    loading.value.pull = false
-  }
-}
-
-async function fetch(): Promise<void> {
-  loading.value.fetch = true
-  try {
-    await window.api.gitFetch()
-    clearError('fetch')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('fetch', errorMessage(e))
-  } finally {
-    loading.value.fetch = false
-  }
-}
-
-async function primaryAction(): Promise<void> {
-  if (gitStore.unpushedCount > 0 && gitStore.stagedFiles.length === 0) {
-    await push()
-  } else {
-    await commit()
-  }
-}
-
-async function merge(branch?: string): Promise<void> {
-  const target = branch ?? mergeTarget.value
-  if (!target) return
-  loading.value.merge = true
-  try {
-    await window.api.gitMerge(target)
-    clearError('merge')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('merge', errorMessage(e))
-  } finally {
-    loading.value.merge = false
-  }
-}
-
-async function rebase(branch?: string): Promise<void> {
-  const target = branch ?? rebaseTarget.value
-  if (!target) return
-  loading.value.rebase = true
-  try {
-    await window.api.gitRebase(target)
-    clearError('rebase')
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('rebase', errorMessage(e))
-  } finally {
-    loading.value.rebase = false
-  }
-}
-
-async function stash(): Promise<void> {
-  try {
-    await window.api.gitStash()
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('commit', errorMessage(e))
-  }
-}
-
-async function stashPop(): Promise<void> {
-  try {
-    await window.api.gitStashPop()
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('commit', errorMessage(e))
-  }
-}
-
-async function discardAll(): Promise<void> {
-  try {
-    await window.api.gitDiscardAll()
-    await gitStore.refreshPanel()
-  } catch (e) {
-    showError('commit', errorMessage(e))
-  }
-}
-
-async function draftCommitMessage(): Promise<void> {
-  if (gitStore.stagedFiles.length === 0) return
-  draftLoading.value = true
-  try {
-    const diff = await window.api.gitStagedDiff()
-    const truncatedDiff = diff.length > 8000 ? diff.slice(0, 8000) + '\n... (truncated)' : diff
-    const prompt = `You are a commit message generator. Based on the following staged git diff, write a single conventional commit message.\n\nRules:\n- Use the format: type(scope): description\n- Types: feat, fix, refactor, docs, test, chore, build, ci, style, perf\n- Scope is optional but preferred\n- Description should be concise (under 72 characters)\n- Output ONLY the commit message, nothing else\n\nStaged diff:\n${truncatedDiff}`
-    const result = await ollamaGenerate(prompt, 'commitDraft')
-    commitMessage.value = result.trim().replace(/^["']|["']$/g, '')
-  } catch (err) {
-    const toast = useToast()
-    const description =
-      err instanceof OllamaCallError && err.type === 'MODEL_NOT_FOUND'
-        ? `Model not found. Update the model in Settings > AI.`
-        : 'Could not reach Ollama. Check Settings > AI.'
-    toast.add({ title: 'Draft failed', description, color: 'error', icon: 'i-lucide-alert-circle' })
-  } finally {
-    draftLoading.value = false
-  }
 }
 </script>
