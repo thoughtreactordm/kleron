@@ -84,6 +84,50 @@
         {{ run.filesChanged }}
       </span>
     </div>
+
+    <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs
+         have none). Reaches the live worktree via byConversationId. -->
+    <div
+      v-if="worktree"
+      class="flex items-center gap-1.5 pt-0.5"
+    >
+      <UButton
+        size="xs"
+        variant="soft"
+        color="neutral"
+        icon="i-lucide-play"
+        label="Preview"
+        :disabled="worktree.status === 'discarding'"
+        @click="previewWorktree(worktree)"
+      />
+      <UButton
+        size="xs"
+        variant="soft"
+        color="neutral"
+        icon="i-lucide-git-merge"
+        label="Merge"
+        :disabled="worktree.status === 'discarding'"
+        @click="mergeWorktree(worktree)"
+      />
+      <UButton
+        size="xs"
+        variant="soft"
+        color="error"
+        icon="i-lucide-trash-2"
+        label="Delete"
+        :loading="worktree.status === 'discarding'"
+        :disabled="worktree.status === 'discarding'"
+        @click="openDiscardDialog(worktree)"
+      />
+    </div>
+
+    <WorktreeDiscardDialog
+      :open="discardDialogOpen"
+      :branch-name="discardTarget?.branch ?? ''"
+      @confirm="confirmDiscard"
+      @cancel="cancelDiscard"
+      @update:open="discardDialogOpen = $event"
+    />
   </div>
 </template>
 
@@ -92,8 +136,26 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
 import { isActiveRunStatus } from '@shared/agents/run'
 import { formatCost, formatDuration } from './runFormat'
+import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
+import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ run: AgentRun }>()
+
+// The live worktree owning this run, if any. FAFO/main runs have none, so the
+// action row is hidden; a merged/discarded worktree also resolves to undefined.
+const worktreesStore = useWorktreesStore()
+const worktree = computed(() => worktreesStore.byConversationId(props.run.conversationId)[0])
+
+const {
+  discardDialogOpen,
+  discardTarget,
+  previewWorktree,
+  mergeWorktree,
+  openDiscardDialog,
+  confirmDiscard,
+  cancelDiscard
+} = useWorktreeActions()
 
 // Live clock so a still-running run's duration ticks without store churn. Only
 // running/idle runs need it; terminal runs have a fixed end timestamp.
