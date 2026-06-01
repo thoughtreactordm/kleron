@@ -192,143 +192,23 @@
             </UCollapsible>
 
             <!-- Recent Commits — narrow only; wide mode renders <HistoryPane /> below -->
-            <div>
-              <p class="text-xs font-medium uppercase tracking-widest text-muted mb-1">
-                Recent Commits
-              </p>
-              <div class="space-y-0">
-                <div
-                  v-if="gitStore.commitLog.length === 0"
-                  class="text-xs text-muted italic"
-                >
-                  No commits yet
-                </div>
-                <UContextMenu
-                  v-for="entry in gitStore.commitLog"
-                  :key="entry.hash"
-                  :items="getCommitContextItems(entry)"
-                >
-                  <div
-                    class="flex items-baseline gap-2 py-0.5 group rounded px-1 hover:bg-elevated/50"
-                  >
-                    <a
-                      v-if="commitUrl(entry.fullHash)"
-                      :href="commitUrl(entry.fullHash)!"
-                      target="_blank"
-                      class="text-primary shrink-0 font-mono text-xs hover:underline cursor-grab"
-                      draggable="true"
-                      @click.prevent="openExternal(commitUrl(entry.fullHash)!)"
-                      @dragstart="handleCommitDrag(entry, $event)"
-                      >{{ entry.hash }}</a
-                    >
-                    <span
-                      v-else
-                      class="text-primary shrink-0 font-mono text-xs cursor-grab"
-                      draggable="true"
-                      @dragstart="handleCommitDrag(entry, $event)"
-                      >{{ entry.hash }}</span
-                    >
-                    <span
-                      class="flex-1 text-xs truncate"
-                      :title="entry.message"
-                      >{{ entry.message }}</span
-                    >
-                    <span
-                      v-if="entry.refs"
-                      class="text-xs text-warning truncate max-w-24 shrink-0"
-                      :title="entry.refs"
-                      >{{ entry.refs }}</span
-                    >
-                    <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
-                      relativeTime(entry.date)
-                    }}</span>
-                  </div>
-                </UContextMenu>
-              </div>
-            </div>
+            <GitRecentCommits :commit-url="commitUrl" />
           </div>
 
           <!-- Wide-mode toolbar + swimlane graph (Phase B) -->
           <div class="hidden @md:flex @md:flex-1 @md:min-h-0 @md:flex-col">
-            <!-- Action toolbar: Pull, Fetch, Merge ▾, Rebase ▾ -->
-            <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0 min-h-8">
-              <UButton
-                label="Pull"
-                icon="i-lucide-arrow-down-to-line"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                :loading="loading.pull"
-                @click="pull"
-              />
-              <UButton
-                label="Fetch"
-                icon="i-lucide-cloud-download"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                :loading="loading.fetch"
-                @click="fetch"
-              />
-              <span class="mx-1 h-4 border-l border-default" />
-              <USelectMenu
-                :model-value="undefined"
-                :items="mergeBranches"
-                placeholder="Merge"
-                icon="i-lucide-git-merge"
-                trailing-icon="i-lucide-chevron-down"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                :loading="loading.merge"
-                :disabled="allBranches.length === 0"
-                :ui="{ content: 'w-72', viewport: 'max-h-64' }"
-                class="w-28"
-                @update:model-value="merge($event)"
-              />
-              <USelectMenu
-                :model-value="undefined"
-                :items="mergeBranches"
-                placeholder="Rebase"
-                icon="i-lucide-git-pull-request-arrow"
-                trailing-icon="i-lucide-chevron-down"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                :loading="loading.rebase"
-                :disabled="allBranches.length === 0"
-                :ui="{ content: 'w-72', viewport: 'max-h-64' }"
-                class="w-28"
-                @update:model-value="rebase($event)"
-              />
-            </div>
-
-            <!-- Inline toolbar errors (Pull / Fetch / Merge / Rebase) -->
-            <div
-              v-if="errors.pull || errors.fetch || errors.merge || errors.rebase"
-              class="px-3 py-1.5 border-b border-default shrink-0 space-y-0.5"
-            >
-              <div
-                v-for="key in ['pull', 'fetch', 'merge', 'rebase'] as const"
-                :key="key"
-              >
-                <div
-                  v-if="errors[key]"
-                  class="flex items-start gap-1.5 text-xs text-error"
-                >
-                  <span class="font-medium capitalize shrink-0">{{ key }}:</span>
-                  <span class="flex-1 break-words">{{ errors[key] }}</span>
-                  <UButton
-                    icon="i-lucide-x"
-                    size="2xs"
-                    variant="ghost"
-                    color="neutral"
-                    :title="`Dismiss ${key} error`"
-                    @click="clearError(key)"
-                  />
-                </div>
-              </div>
-            </div>
+            <!-- Action toolbar + inline errors -->
+            <GitBranchToolbar
+              :loading="loading"
+              :errors="errors"
+              :all-branches="allBranches"
+              :merge-branches="mergeBranches"
+              @pull="pull"
+              @fetch="fetch"
+              @merge="merge"
+              @rebase="rebase"
+              @clear-error="clearError"
+            />
 
             <!-- HistoryPane (owns scope chips + refresh) -->
             <div class="flex-1 min-h-0">
@@ -344,26 +224,15 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
-import type { ContextCard } from '@shared/contextCards'
-import { CONTEXT_CARD_MIME } from '@shared/contextCards'
-import { useContextCardsStore } from '@renderer/stores/contextCards'
-import type { ContextMenuItem } from '@nuxt/ui'
 import HistoryPane from '@renderer/components/git/HistoryPane.vue'
 import GitChangesList from '@renderer/components/git/GitChangesList.vue'
 import GitCommitBox from '@renderer/components/git/GitCommitBox.vue'
 import GitBranchBar from '@renderer/components/git/GitBranchBar.vue'
+import GitRecentCommits from '@renderer/components/git/GitRecentCommits.vue'
+import GitBranchToolbar from '@renderer/components/git/GitBranchToolbar.vue'
 import { useGitActions } from '@renderer/composables/useGitActions'
 
 const gitStore = useGitStore()
-const contextCardsStore = useContextCardsStore()
-
-interface CommitEntry {
-  hash: string
-  fullHash: string
-  message: string
-  date: string
-  refs: string
-}
 
 const {
   commitMessage,
@@ -418,75 +287,4 @@ onMounted(() => {
 onUnmounted(() => {
   unsubGitChanged?.()
 })
-
-// --- Helpers ---
-
-function relativeTime(dateStr: string): string {
-  const diff = Date.now() - new Date(dateStr).getTime()
-  const m = Math.floor(diff / 60000)
-  if (m < 1) return 'just now'
-  if (m < 60) return `${m}m ago`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h ago`
-  const d = Math.floor(h / 24)
-  if (d < 30) return `${d}d ago`
-  return `${Math.floor(d / 30)}mo ago`
-}
-
-function openExternal(url: string): void {
-  window.open(url, '_blank')
-}
-
-// --- Context cards ---
-
-function pinCommitToChat(entry: CommitEntry): void {
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'git-diff',
-    title: `${entry.hash} — ${entry.message}`,
-    summary: `Commit ${entry.fullHash}`,
-    content: `${entry.hash} ${entry.message}`,
-    source: {
-      panelId: 'git-panel',
-      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  contextCardsStore.add(card)
-}
-
-function getCommitContextItems(entry: CommitEntry): ContextMenuItem[][] {
-  return [
-    [
-      {
-        label: 'Pin to Chat',
-        icon: 'i-lucide-pin',
-        onSelect: () => pinCommitToChat(entry)
-      }
-    ]
-  ]
-}
-
-// --- Drag and drop ---
-
-function handleCommitDrag(entry: CommitEntry, event: DragEvent): void {
-  if (!event.dataTransfer) return
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'git-diff',
-    title: `${entry.hash} — ${entry.message}`,
-    summary: `Commit ${entry.fullHash}`,
-    content: `${entry.hash} ${entry.message}`,
-    source: {
-      panelId: 'git-panel',
-      metadata: { commitHash: entry.fullHash, commitMessage: entry.message, date: entry.date }
-    },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  event.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
-  event.dataTransfer.setData('text/plain', `${entry.hash} ${entry.message}`)
-  event.dataTransfer.effectAllowed = 'copy'
-}
 </script>
