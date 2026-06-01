@@ -1,0 +1,226 @@
+import { defineStore } from 'pinia'
+import { reactive, computed } from 'vue'
+import type { AgentCostData, HandoffData, StreamEvent } from '@shared/streamEvents'
+import type { AgentRun, AgentRunStatus } from '@shared/agents/run'
+import { MAIN_BRANCH_LABEL, isActiveRunStatus } from '@shared/agents/run'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useChatStore } from './chat'
+import { useWorktreesStore } from './worktrees'
+
+const STREAM_PREFIX = 'stream:'
+
+/**
+ * Mutable metrics accumulated from the stream parser feed for a single run,
+ * keyed by conversation id. This is the ONE piece of run state agentRuns owns:
+ * cost / turns / files-changed have no home in the chat or worktree stores, so
+ * the panel needs its own ledger. Everything else about a run (status, worktree,
+ * title) is derived live from those stores — never duplicated here.
+ */
+interface RunMetrics {
+  agentLabel: string
+  costUsd: number
+  turnCount: number
+  filesChanged: number
+  startedAt: string
+  updatedAt: string
+}
+
+/**
+ * Run-centric store backing the Agents panel (Workstream C). A "run" is one
+ * agent's work inside one conversation; its identity is the conversation id and
+ * its worktree is a *property*, not a separate section (D-PANEL).
+ *
+ * The store derives the run list by joining three reactive sources:
+ *  - its own metrics ledger (cost/turns/files), fed by the parser IPC feed;
+ *  - the chat store's per-conversation session status (`getSessionStatus`);
+ *  - the worktrees store's `byConversationId` (worktree id + branch).
+ *
+ * It owns its OWN parser subscriptions rather than piggy-backing on
+ * `stdoutParser`/`timeline`, so it is self-sufficient the day Timeline is
+ * retired (C5) — that deletion requires no change here. Each `onParser*` call
+ * registers an independent ipcRenderer listener, so coexisting with the timeline
+ * fork until C5 is safe.
+ */
+export const useAgentRunsStore = defineStore('agentRuns', () => {
+  const chatStore = useChatStore()
+  const worktreesStore = useWorktreesStore()
+
+  /** Per-conversation metrics ingested from the parser feed. */
+  const metrics = reactive(new Map<string, RunMetrics>())
+
+  /** Owning conversation id for a stream terminal, or null for non-stream ids. */
+  function convIdOf(terminalId: string): string | null {
+    if (!terminalId.startsWith(STREAM_PREFIX)) return null
+    return terminalId.slice(STREAM_PREFIX.length)
+  }
+
+  /** Get-or-create the metrics ledger for a conversation; stamps activity time. */
+  function ensureMetrics(convId: string, agentLabel: string, tsMs: number): RunMetrics {
+    const iso = new Date(tsMs).toISOString()
+    let m = metrics.get(convId)
+    if (!m) {
+      m = {
+        agentLabel,
+        costUsd: 0,
+        turnCount: 0,
+        filesChanged: 0,
+        startedAt: iso,
+        updatedAt: iso
+      }
+      metrics.set(convId, m)
+    }
+    if (agentLabel) m.agentLabel = agentLabel
+    if (iso > m.updatedAt) m.updatedAt = iso
+    return m
+  }
+
+  // ── Parser-feed ingestion (own subscriptions; see store doc) ──────────────
+
+  /**
+   * Every stream event is a "this agent is/was running" signal — so any stream
+   * event materializes a run. We only read metrics off the events that carry
+   * them; one-shot/ollama terminals (no `stream:` prefix) are ignored.
+   */
+  function ingestEvent(event: StreamEvent): void {
+    const convId = convIdOf(event.agentId)
+    if (!convId) return
+    const m = ensureMetrics(convId, event.agentLabel ?? '', event.timestamp)
+    // Prefer the CLI's authoritative turn count; fall back to counting turn:end.
+    if (event.turnCount != null) m.turnCount = event.turnCount
+    else if (event.type === 'turn:end') m.turnCount += 1
+    if (event.costUsd != null) m.costUsd = event.costUsd
+  }
+
+  function ingestCost(cost: AgentCostData): void {
+    const convId = convIdOf(cost.agentId)
+    if (!convId) return
+    const m = ensureMetrics(convId, '', Date.now())
+    m.costUsd = cost.costUsd
+  }
+
+  function ingestHandoff(handoff: HandoffData): void {
+    const convId = convIdOf(handoff.agentId)
+    if (!convId) return
+    const m = ensureMetrics(convId, handoff.agentLabel, handoff.completedAt)
+    m.filesChanged = handoff.filesChanged.length
+    m.costUsd = handoff.cost.costUsd
+  }
+
+  /** Map the chat store's session status onto the run lifecycle. */
+  function statusForConv(convId: string): AgentRunStatus {
+    switch (chatStore.getSessionStatus(convId)) {
+      case 'streaming':
+        return 'running'
+      case 'idle':
+        return 'idle'
+      case 'error':
+        return 'error'
+      case 'timed-out':
+        return 'timed-out'
+      case 'closed':
+        return 'done'
+      default:
+        // No live session and no recorded end — it ran earlier this session or
+        // is a rehydrated worktree binding. Treat as a completed run.
+        return 'done'
+    }
+  }
+
+  // ── Derived run list ──────────────────────────────────────────────────────
+
+  /**
+   * All runs, newest activity first. The run set is the union of conversations
+   * seen in the parser feed and conversations that own a worktree (so a worktree
+   * rehydrated from a prior session still surfaces as a run — its worktree is a
+   * property of the run, never an orphaned section).
+   */
+  const runs = computed<AgentRun[]>(() => {
+    const convIds = new Set<string>(metrics.keys())
+    for (const w of worktreesStore.worktrees) {
+      if (w.conversationId) convIds.add(w.conversationId)
+    }
+
+    const summaries = chatStore.conversations
+    const result: AgentRun[] = []
+    for (const convId of convIds) {
+      const m = metrics.get(convId)
+      const wt = worktreesStore.byConversationId(convId)[0]
+      const summary = summaries.find((c) => c.id === convId)
+      result.push({
+        conversationId: convId,
+        terminalId: `${STREAM_PREFIX}${convId}`,
+        agentLabel: m?.agentLabel || wt?.agentLabel || '',
+        agentIcon: summary?.agentIcon,
+        title: summary?.title ?? 'Untitled',
+        status: statusForConv(convId),
+        worktreeId: wt?.id,
+        branch: wt?.branch ?? MAIN_BRANCH_LABEL,
+        costUsd: m?.costUsd ?? 0,
+        turnCount: m?.turnCount ?? 0,
+        filesChanged: m?.filesChanged ?? 0,
+        startedAt: m?.startedAt,
+        updatedAt: m?.updatedAt
+      })
+    }
+    result.sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''))
+    return result
+  })
+
+  /** Live runs (running/idle) — rendered on top of the panel. */
+  const runningRuns = computed<AgentRun[]>(() =>
+    runs.value.filter((r) => isActiveRunStatus(r.status))
+  )
+
+  /** Terminal runs (done/error/timed-out) — the history section below. */
+  const historyRuns = computed<AgentRun[]>(() =>
+    runs.value.filter((r) => !isActiveRunStatus(r.status))
+  )
+
+  /** The run owning a conversation, if any — the bridge for sidebar badges (C6). */
+  function byConversationId(convId: string): AgentRun | undefined {
+    return runs.value.find((r) => r.conversationId === convId)
+  }
+
+  // ── Lifecycle ──────────────────────────────────────────────────────────────
+
+  let unsubs: Array<() => void> = []
+
+  /** Subscribe to the parser feed. Idempotent; call once from App.vue. */
+  function init(): void {
+    if (unsubs.length) return
+    unsubs.push(window.api.onParserEvent(ingestEvent))
+    unsubs.push(window.api.onParserCost(ingestCost))
+    unsubs.push(window.api.onParserHandoff(ingestHandoff))
+  }
+
+  /** Tear down parser subscriptions. */
+  function destroy(): void {
+    unsubs.forEach((u) => u())
+    unsubs = []
+  }
+
+  /** Drop all in-memory run metrics (e.g. on project close). */
+  function clear(): void {
+    metrics.clear()
+  }
+
+  return {
+    runs,
+    runningRuns,
+    historyRuns,
+    byConversationId,
+    // ingestion (exposed for tests / explicit wiring)
+    ingestEvent,
+    ingestCost,
+    ingestHandoff,
+    init,
+    destroy,
+    clear
+  }
+})
+
+// Reset run metrics on project close so runs don't leak across projects.
+const lifecycle = useProjectLifecycle()
+lifecycle.onProjectClose(() => {
+  useAgentRunsStore().clear()
+})

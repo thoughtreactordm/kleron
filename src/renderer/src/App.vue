@@ -45,6 +45,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useTimelineStore } from '@renderer/stores/timeline'
@@ -184,6 +185,7 @@ onMounted(async () => {
   initSettingsListener()
   useThemeSync()
   chatStore.init()
+  useAgentRunsStore().init()
   registerBuiltinWidgets()
   useWidgetStore().loadExternalWidgets()
   usePanelCommands()
@@ -199,6 +201,7 @@ onUnmounted(() => {
   document.removeEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
+  useAgentRunsStore().destroy()
   wellbeingStore.dispose()
   unsubscribeProjectReopen?.()
   unsubscribeGitChanged?.()
