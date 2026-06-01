@@ -1,44 +1,30 @@
-import type { TimelineEventType } from '../types/timeline'
-import type { StreamEvent, AgentCostData, HandoffData } from '@shared/streamEvents'
-import { useTimelineStore } from '../stores/timeline'
+import type { StreamEvent } from '@shared/streamEvents'
 import { useTerminalStore } from '../stores/terminal'
 import { useChatStore } from '../stores/chat'
 import { useUsageStore } from '../stores/usage'
 
-// ---------------------------------------------------------------------------
-// Confirm-mode: regex heuristics for interactive TUI banners
-// ---------------------------------------------------------------------------
-
-const AGENT_START_PATTERNS: RegExp[] = [
-  /Welcome to Claude Code/i,
-  /claude\s+v?\d+\.\d+/i,
-  /Composer\s+v?\d+\.\d+/i
-]
-
-// ---------------------------------------------------------------------------
-// Map StreamEvent types → TimelineEventType
-// ---------------------------------------------------------------------------
-
-const STREAM_TO_TIMELINE: Record<string, TimelineEventType> = {
-  'agent:started': 'agent:started',
-  'agent:reasoning': 'agent:reasoning',
-  'agent:tool-use': 'agent:tool-use',
-  'agent:tool-result': 'agent:tool-result',
-  'agent:thinking': 'agent:thinking',
-  'agent:file-edit': 'agent:file-edit',
-  'agent:shell-cmd': 'agent:shell-cmd',
-  'agent:cost-update': 'agent:cost-update',
-  'agent:complete': 'agent:complete',
-  'agent:error': 'agent:error',
-  'agent:handoff': 'agent:handoff',
-  'turn:start': 'turn:start',
-  'turn:end': 'turn:end'
-}
-
-/** Event types too noisy for the timeline — raw unparseable PTY output, plus
- * usage snapshots which are routed to the usage store instead.
+/** Event types whose chat routing is meaningless — raw unparseable PTY output,
+ * plus usage snapshots which are routed to the usage store instead.
  */
-const TIMELINE_SUPPRESSED = new Set(['agent:raw', 'agent:usage'])
+const NON_CHAT_EVENTS = new Set(['agent:raw', 'agent:usage'])
+
+/** Stream event types that carry chat-relevant content. Other types (e.g.
+ * `agent:cost-update`) are handled by their own store subscriptions.
+ */
+const CHAT_ROUTED_EVENTS = new Set([
+  'agent:started',
+  'agent:reasoning',
+  'agent:tool-use',
+  'agent:tool-result',
+  'agent:thinking',
+  'agent:file-edit',
+  'agent:shell-cmd',
+  'agent:complete',
+  'agent:error',
+  'agent:handoff',
+  'turn:start',
+  'turn:end'
+])
 
 // ---------------------------------------------------------------------------
 // Chat store event routing
@@ -115,40 +101,28 @@ let cleanupFn: (() => void) | null = null
  * Initialize the stdout parser. Call once from App.vue on mount.
  *
  * - Listens for typed StreamEvents from the main-process StreamParserService
- *   via the `parser:event` IPC channel and maps them to timeline events.
+ *   via the `parser:event` IPC channel and routes them to the chat store.
  * - Buffers raw terminal data for the terminal output display.
- * - Confirm-mode terminals: regex heuristic for agent start banners.
+ * - Routes usage snapshots / replay costs to the usage store for the cost HUD.
+ *
+ * Run-level aggregation (the Agents panel) subscribes to the same parser IPC
+ * channels independently in `stores/agentRuns.ts`.
  */
 export function initStdoutParser(): void {
   if (cleanupFn) return
 
-  const timelineStore = useTimelineStore()
   const terminalStore = useTerminalStore()
   const chatStore = useChatStore()
   const usageStore = useUsageStore()
 
-  // Single listener for raw terminal data — buffers output and checks confirm-mode heuristics
+  // Single listener for raw terminal data — buffers output for the terminal display.
   const unsubBuffer = window.api.onTerminalData(({ id, data }) => {
     terminalStore.appendOutput(id, data)
-
-    // Confirm-mode heuristic — detect agent start banners in interactive terminals
-    const tab = terminalStore.allTabs.find((t) => t.id === id)
-    if (tab?.agentId && tab.executionMode === 'confirm') {
-      const matched = AGENT_START_PATTERNS.some((pattern) => pattern.test(data))
-      if (matched) {
-        timelineStore.addEvent({
-          type: 'agent:output',
-          terminalId: id,
-          agentLabel: tab.agentId,
-          message: data.trim().slice(0, 200)
-        })
-      }
-    }
   })
 
   // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
-    // Usage snapshots feed the chat HUD, not the timeline.
+    // Usage snapshots feed the chat HUD only.
     if (event.type === 'agent:usage') {
       usageStore.ingest(event)
       return
@@ -164,24 +138,9 @@ export function initStdoutParser(): void {
       }
     }
 
-    // Skip noisy event types that would spam the timeline
-    if (TIMELINE_SUPPRESSED.has(event.type)) return
-
-    const timelineType = STREAM_TO_TIMELINE[event.type]
-    if (!timelineType) return
-
-    const tab = terminalStore.allTabs.find((t) => t.id === event.agentId)
-
-    timelineStore.addEvent({
-      type: timelineType,
-      terminalId: event.agentId,
-      agentLabel: event.agentLabel ?? tab?.agentId,
-      message: event.message,
-      worktreeId: tab?.worktreeId,
-      ...(event.costUsd != null && { costUsd: event.costUsd }),
-      ...(event.inputTokens != null && { inputTokens: event.inputTokens }),
-      ...(event.outputTokens != null && { outputTokens: event.outputTokens })
-    })
+    // Skip event types with no chat-relevant content.
+    if (NON_CHAT_EVENTS.has(event.type)) return
+    if (!CHAT_ROUTED_EVENTS.has(event.type)) return
 
     // Route events to chat store for streaming agent messages.
     // Completion/error/turn-lifecycle events must always be routed so that
@@ -198,25 +157,18 @@ export function initStdoutParser(): void {
     }
   })
 
-  // Per-agent cost updates from main process
-  const unsubCost = window.api.onParserCost((cost: AgentCostData) => {
-    timelineStore.updateAgentCost(cost)
-    // Route replay costs to the usage store so the HUD can show a summary (E2)
+  // Per-agent cost updates: route replay costs to the usage store so the HUD
+  // can show a summary (E2). Run-level cost aggregation lives in agentRuns.
+  const unsubCost = window.api.onParserCost((cost) => {
     if (chatStore.isReplayingHistory && cost.agentId === chatStore.replayTerminalId) {
       usageStore.ingestReplayCost(cost.agentId, cost.costUsd)
     }
-  })
-
-  // Structured handoff data on agent completion
-  const unsubHandoff = window.api.onParserHandoff((handoff: HandoffData) => {
-    timelineStore.storeHandoff(handoff)
   })
 
   cleanupFn = () => {
     unsubBuffer()
     unsubParser()
     unsubCost()
-    unsubHandoff()
   }
 }
 
