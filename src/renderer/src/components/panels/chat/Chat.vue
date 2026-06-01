@@ -510,6 +510,16 @@ function onAgentChange(id: string): void {
 }
 
 function applyAgentSwitch(id: string): void {
+  // Switching to a different model mid-conversation ends the previous agent's
+  // live session — its run finalizes to 'done' and the new model starts a fresh
+  // run on its next turn (see the agentRuns store). No-op when nothing changed
+  // or the conversation has no live session.
+  const currentId = chatStore.selectedOllamaId ?? chatStore.selectedAgent?.id ?? null
+  const convId = chatStore.currentConversationId
+  if (convId && id !== currentId) {
+    chatStore.endSession(convId)
+  }
+
   if (chatStore.isOllamaSelection(id)) {
     chatStore.setSelectedAgent(null)
     chatStore.selectedOllamaId = id
@@ -749,7 +759,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
     .persistMessage(convId, newUserMsg)
     .catch((err: unknown) => console.error('[chat-persist] retry user message:', err))
 
-  chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
   const sent = await window.api.claudeStreamSendUser(convId, retryContent)
   if (!sent) {
     chatStore.completeAgentMessage(terminalId, true, 'error')
@@ -1029,7 +1039,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     }
   }
 
-  chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
   await window.api.claudeStreamSendUser(convId, effectivePrompt)
 }
 </script>

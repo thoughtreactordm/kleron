@@ -478,7 +478,7 @@ export function useKickoff() {
             .catch((err: unknown) => console.error('[chat-persist] spec user message:', err))
         }
 
-        chatStore.startAgentMessage(terminalId, agent.label, agent.icon)
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
         await window.api.claudeStreamSendUser(convId, text)
       }
 
@@ -629,7 +629,7 @@ export function useKickoff() {
     }
 
     if (source === 'chat') {
-      chatStore.startAgentMessage(tabId, agent.label, agent.icon)
+      chatStore.startAgentMessage(tabId, agent.label, agent.icon, agent.model ?? '')
     }
 
     return tabId
