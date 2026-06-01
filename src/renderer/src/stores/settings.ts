@@ -1,56 +1,59 @@
 import { defineStore } from 'pinia'
+import { ref } from 'vue'
 import { SETTINGS_DEFAULTS, type SettingsSchema } from '@shared/settings/schema'
-
-// ── Types ──────────────────────────────────────────────────────────────────
-
-type SettingsState = {
-  _data: SettingsSchema
-}
 
 // ── Store ──────────────────────────────────────────────────────────────────
 
-export const useSettingsStore = defineStore('settings', {
-  state: (): SettingsState => ({
-    _data: { ...SETTINGS_DEFAULTS }
-  }),
+export const useSettingsStore = defineStore('settings', () => {
+  const _data = ref<SettingsSchema>({ ...SETTINGS_DEFAULTS })
 
-  actions: {
-    /** Hydrate the store from main process on app init. */
-    async hydrate(): Promise<void> {
-      const all = await window.api.settingsGetAll()
-      this.$patch({ _data: { ...SETTINGS_DEFAULTS, ...(all as Partial<SettingsSchema>) } })
-    },
+  /** Hydrate the store from main process on app init. */
+  async function hydrate(): Promise<void> {
+    const all = await window.api.settingsGetAll()
+    _data.value = { ...SETTINGS_DEFAULTS, ...(all as Partial<SettingsSchema>) }
+  }
 
-    /** Type-safe getter — returns the resolved value for a key. */
-    get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
-      return this._data[key]
-    },
+  /** Type-safe getter — returns the resolved value for a key. */
+  function get<K extends keyof SettingsSchema>(key: K): SettingsSchema[K] {
+    return _data.value[key]
+  }
 
-    /**
-     * Optimistically update local state, then persist via IPC.
-     * Reverts to the previous value if IPC rejects.
-     */
-    async set<K extends keyof SettingsSchema>(key: K, value: SettingsSchema[K]): Promise<void> {
-      const previous = this._data[key]
-      this._data[key] = value
-      try {
-        await window.api.settingsSet(key, value)
-      } catch (err) {
-        this._data[key] = previous
-        throw err
-      }
-    },
-
-    /** Reset a key to its default value. */
-    async reset<K extends keyof SettingsSchema>(key: K): Promise<void> {
-      await window.api.settingsReset(key)
-      this._data[key] = SETTINGS_DEFAULTS[key]
-    },
-
-    /** Apply a full settings snapshot from a settings:changed IPC event. */
-    _applyChanged(incoming: Record<string, unknown>): void {
-      this.$patch({ _data: { ...SETTINGS_DEFAULTS, ...(incoming as Partial<SettingsSchema>) } })
+  /**
+   * Optimistically update local state, then persist via IPC.
+   * Reverts to the previous value if IPC rejects.
+   */
+  async function set<K extends keyof SettingsSchema>(
+    key: K,
+    value: SettingsSchema[K]
+  ): Promise<void> {
+    const previous = _data.value[key]
+    _data.value[key] = value
+    try {
+      await window.api.settingsSet(key, value)
+    } catch (err) {
+      _data.value[key] = previous
+      throw err
     }
+  }
+
+  /** Reset a key to its default value. */
+  async function reset<K extends keyof SettingsSchema>(key: K): Promise<void> {
+    await window.api.settingsReset(key)
+    _data.value[key] = SETTINGS_DEFAULTS[key]
+  }
+
+  /** Apply a full settings snapshot from a settings:changed IPC event. */
+  function _applyChanged(incoming: Record<string, unknown>): void {
+    _data.value = { ...SETTINGS_DEFAULTS, ...(incoming as Partial<SettingsSchema>) }
+  }
+
+  return {
+    _data,
+    hydrate,
+    get,
+    set,
+    reset,
+    _applyChanged
   }
 })
 
