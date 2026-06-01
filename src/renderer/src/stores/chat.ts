@@ -10,6 +10,7 @@ import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
+import { reportCritical } from '@shared/errorStrategy'
 
 export interface SlashCommand {
   name: string
@@ -37,6 +38,25 @@ export const useChatStore = defineStore('chat', () => {
 
   const savedModelId = settingsStore.get('chat.defaultModel') as string
   const initialAgent = agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
+
+  /**
+   * Critical-write failure handler (errorStrategy bucket 3). Chat persistence
+   * is a CRITICAL state write — a silently-dropped DB write loses the user's
+   * conversation. Log + normalize via `reportCritical`, then surface a toast so
+   * the user actually learns their message/session may not have been saved.
+   * Usable directly as a `.catch()` handler.
+   */
+  function reportPersistFailure(context: string): (err: unknown) => void {
+    return (err: unknown): void => {
+      const { message } = reportCritical(`chat-persist: ${context}`, err)
+      useToast().add({
+        title: 'Failed to save chat',
+        description: `${context} could not be persisted — your data may be lost. ${message}`,
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+    }
+  }
 
   // ── Per-conversation state (B2) ─────────────────────────────────────────
   //
@@ -389,7 +409,7 @@ export const useChatStore = defineStore('chat', () => {
             maybeAutoTitle(realConvId)
             checkMultiAgentIcon(realConvId)
           })
-          .catch((err) => console.error('[chat-persist] agent message:', err))
+          .catch(reportPersistFailure('agent message'))
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
       }
@@ -474,7 +494,7 @@ export const useChatStore = defineStore('chat', () => {
       if (agentId) ids.claudeAgentId = agentId
       window.api
         .chatUpdateConversation(convKey, { sessionIds: ids })
-        .catch((err) => console.error('[chat-persist] sessionIds:', err))
+        .catch(reportPersistFailure('session ids'))
     }
   }
 
@@ -534,11 +554,11 @@ export const useChatStore = defineStore('chat', () => {
     if (cleanupConversationId) {
       window.api
         .chatDeleteMessage(agentMsg.id)
-        .catch((err) => console.error('[chat-persist] retry cleanup agent:', err))
+        .catch(reportPersistFailure('retry cleanup (agent message)'))
       if (userMsg) {
         window.api
           .chatDeleteMessage(userMsg.id)
-          .catch((err) => console.error('[chat-persist] retry cleanup user:', err))
+          .catch(reportPersistFailure('retry cleanup (user message)'))
       }
     }
 
