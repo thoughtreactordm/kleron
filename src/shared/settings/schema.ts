@@ -163,41 +163,13 @@ export interface SettingsSchema {
   /** App-wide visual dressing layered on top of the selected colors */
   'appearance.visualStyle': AppearanceVisualStyle
 
-  // File Explorer
-  /** Glob patterns to hide from the file tree */
-  'explorer.excludePatterns': string[]
-  /** File sort order (directories always sort first) */
-  'explorer.sortOrder': 'name' | 'type' | 'modified'
-  /** Collapse single-child folder chains */
-  'explorer.compactFolders': boolean
-
   // Version Control
-  /** Diff viewer layout in the review panel */
-  'git.diffLayout': 'side-by-side' | 'inline'
-  /** Default strategy for git pull */
-  'git.defaultPullMode': 'merge' | 'rebase'
-  /** Auto-fetch remote branches when opening a project */
-  'git.fetchOnOpen': boolean
-  /** Automatically stage file changes on save */
-  'git.autoStageOnSave': boolean
   /** Maximum commits loaded in the Git panel history graph */
   'git.history.maxCommits': number
   /** Default scope for the Git history graph */
   'git.history.scope': 'all' | 'current' | 'local'
   /** Show origin/* branch decorations in the Git history graph */
   'git.history.showRemoteRefs': boolean
-
-  // Timeline
-  /** Whether the Timeline right-side panel is open */
-  'timeline.panelOpen': boolean
-  /** Width of the Timeline panel in pixels */
-  'timeline.panelWidth': number
-
-  // Command Palette
-  /** Maximum number of results shown in the command palette */
-  'commandPalette.maxResults': number
-  /** Show command icons in the palette list */
-  'commandPalette.showIcons': boolean
 
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
@@ -315,12 +287,6 @@ export interface SettingsSchema {
   // Insights
   /** Which tab opens by default in the Insights panel */
   'insights.defaultTab': 'console' | 'network' | 'storage'
-  /** Show timestamps on console entries */
-  'insights.console.showTimestamps': boolean
-  /** Keep console entries across navigations */
-  'insights.console.preserveLog': boolean
-  /** Keep network entries across navigations */
-  'insights.network.preserveLog': boolean
 
   // Widgets
   /** Per-widget enabled state. Widgets default to enabled unless explicitly set to false. */
@@ -393,27 +359,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.uiRadius': 0.25,
   'appearance.visualStyle': 'default',
 
-  // File Explorer
-  'explorer.excludePatterns': ['node_modules', '.git'],
-  'explorer.sortOrder': 'name',
-  'explorer.compactFolders': true,
-
   // Version Control
-  'git.diffLayout': 'side-by-side',
-  'git.defaultPullMode': 'merge',
-  'git.fetchOnOpen': true,
-  'git.autoStageOnSave': false,
   'git.history.maxCommits': 200,
   'git.history.scope': 'all',
   'git.history.showRemoteRefs': true,
-
-  // Timeline
-  'timeline.panelOpen': false,
-  'timeline.panelWidth': 320,
-
-  // Command Palette
-  'commandPalette.maxResults': 10,
-  'commandPalette.showIcons': true,
 
   // Preview
   'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
@@ -492,9 +441,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Insights
   'insights.defaultTab': 'console',
-  'insights.console.showTimestamps': true,
-  'insights.console.preserveLog': false,
-  'insights.network.preserveLog': false,
 
   // Widgets
   'widgets.enabled': {}
@@ -508,7 +454,6 @@ export type SettingsGroup =
   | 'editor'
   | 'terminal'
   | 'appearance'
-  | 'explorer'
   | 'git'
   | 'layout'
   | 'preview'
@@ -1032,61 +977,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['default', 'glass', 'gradient', 'cyberpunk']
   },
 
-  // ── File Explorer ────────────────────────────────────────────────────────
-  {
-    key: 'explorer.excludePatterns',
-    valueType: 'string[]',
-    default: ['node_modules', '.git'],
-    description: 'Glob patterns to hide from the file tree',
-    group: 'explorer'
-  },
-  {
-    key: 'explorer.sortOrder',
-    valueType: 'string',
-    default: 'name',
-    description: 'File sort order (directories always sort first)',
-    group: 'explorer',
-    enum: ['name', 'type', 'modified']
-  },
-  {
-    key: 'explorer.compactFolders',
-    valueType: 'boolean',
-    default: true,
-    description: 'Collapse single-child folder chains',
-    group: 'explorer'
-  },
-
   // ── Version Control ──────────────────────────────────────────────────────
-  {
-    key: 'git.diffLayout',
-    valueType: 'string',
-    default: 'side-by-side',
-    description: 'Diff viewer layout in the review panel',
-    group: 'git',
-    enum: ['side-by-side', 'inline']
-  },
-  {
-    key: 'git.defaultPullMode',
-    valueType: 'string',
-    default: 'merge',
-    description: 'Default strategy for git pull',
-    group: 'git',
-    enum: ['merge', 'rebase']
-  },
-  {
-    key: 'git.fetchOnOpen',
-    valueType: 'boolean',
-    default: true,
-    description: 'Auto-fetch remote branches when opening a project',
-    group: 'git'
-  },
-  {
-    key: 'git.autoStageOnSave',
-    valueType: 'boolean',
-    default: false,
-    description: 'Automatically stage file changes on save',
-    group: 'git'
-  },
   {
     key: 'git.history.maxCommits',
     valueType: 'number',
@@ -1110,42 +1001,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show origin/* branch decorations in the Git history graph',
     group: 'git'
-  },
-
-  // ── Timeline ────────────────────────────────────────────────────────────
-  {
-    key: 'timeline.panelOpen',
-    valueType: 'boolean',
-    default: false,
-    description: 'Whether the Timeline right-side panel is open',
-    group: 'general'
-  },
-  {
-    key: 'timeline.panelWidth',
-    valueType: 'number',
-    default: 320,
-    description: 'Width of the Timeline panel in pixels',
-    group: 'general',
-    min: 200,
-    max: 600
-  },
-
-  // ── Command Palette ──────────────────────────────────────────────────────
-  {
-    key: 'commandPalette.maxResults',
-    valueType: 'number',
-    default: 10,
-    description: 'Maximum number of results shown in the command palette',
-    group: 'general',
-    min: 5,
-    max: 50
-  },
-  {
-    key: 'commandPalette.showIcons',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show command icons in the palette list',
-    group: 'general'
   },
 
   // ── Preview ─────────────────────────────────────────────────────────────
@@ -1507,27 +1362,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Which tab opens by default in the Insights panel',
     group: 'insights',
     enum: ['console', 'network', 'storage']
-  },
-  {
-    key: 'insights.console.showTimestamps',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show timestamps on console entries',
-    group: 'insights'
-  },
-  {
-    key: 'insights.console.preserveLog',
-    valueType: 'boolean',
-    default: false,
-    description: 'Keep console entries across navigations',
-    group: 'insights'
-  },
-  {
-    key: 'insights.network.preserveLog',
-    valueType: 'boolean',
-    default: false,
-    description: 'Keep network entries across navigations',
-    group: 'insights'
   },
 
   // ── Widgets ────────────────────────────────────────────────────────────────
