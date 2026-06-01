@@ -287,9 +287,10 @@ describe('chat store — stop semantics', () => {
 
 describe('chat store — session status & streaming ids', () => {
   let chat: ReturnType<typeof useChatStore>
+  let h: ApiMock
 
   beforeEach(() => {
-    setupHarness()
+    h = setupHarness()
     chat = useChatStore()
   })
 
@@ -316,6 +317,25 @@ describe('chat store — session status & streaming ids', () => {
     chat.currentConversationId = convId
     chat.startAgentMessage(streamTerminal(convId), 'Claude')
     expect([...chat.streamingConversationIds]).toContain(convId)
+  })
+
+  it('endSession terminates a live session (model switch) and finalizes it as closed', () => {
+    const convId = 'conv-switch'
+    chat.persistentStreamConvIds.add(convId)
+    chat.startAgentMessage(streamTerminal(convId), 'Claude')
+    expect(chat.getSessionStatus(convId)).toBe('streaming')
+
+    chat.endSession(convId)
+
+    // The CLI process is ended, the idle marker dropped, and the run finalizes.
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(chat.persistentStreamConvIds.has(convId)).toBe(false)
+    expect(chat.getSessionStatus(convId)).toBe('closed')
+  })
+
+  it('endSession is a no-op for a conversation with no live session', () => {
+    chat.endSession('conv-idle')
+    expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
   })
 })
 

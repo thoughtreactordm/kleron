@@ -18,6 +18,7 @@ function project(path: string): Project {
 function persistedRun(overrides: Partial<PersistedAgentRun> = {}): PersistedAgentRun {
   return {
     conversationId: 'conv-hist',
+    model: 'claude-opus-4-8',
     agentLabel: 'Claude',
     agentIcon: null,
     worktreeId: null,
@@ -54,6 +55,7 @@ describe('agentRuns store — persistence (C2)', () => {
     expect(runs.runs).toHaveLength(1)
     const run = runs.byConversationId('conv-hist')!
     expect(run).toBeDefined()
+    expect(run.model).toBe('claude-opus-4-8')
     expect(run.costUsd).toBe(2.5)
     expect(run.turnCount).toBe(4)
     expect(run.filesChanged).toBe(7)
@@ -103,6 +105,7 @@ describe('agentRuns store — persistence (C2)', () => {
       expect(upsert).toHaveBeenCalled()
       const payload = upsert.mock.calls.at(-1)![0]
       expect(payload.conversationId).toBe('conv-a')
+      expect(payload).toHaveProperty('model')
       expect(payload.agentLabel).toBe('Claude')
       expect(payload.costUsd).toBe(1.75)
     } finally {

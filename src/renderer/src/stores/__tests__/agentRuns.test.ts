@@ -74,11 +74,54 @@ describe('agentRuns store — run derivation', () => {
     expect(run.agentLabel).toBe('Claude')
   })
 
-  it('ignores one-shot / ollama terminals (no stream: prefix)', () => {
+  it('materializes a run for a registered one-shot (non-stream) agent', () => {
     const runs = useAgentRunsStore()
-    mock.emitParserEvent(streamEvent('agent:started', 'term-1', { agentLabel: 'Cursor' }))
-    mock.emitParserEvent(streamEvent('agent:started', 'ollama:abc', { agentLabel: 'Ollama' }))
+    const chat = useChatStore()
+    // Focus a real conversation, then register a one-shot terminal under it the
+    // way a kickoff does (this records the terminal→conversation owner + model).
+    chat.currentConversationId = 'conv-oneshot'
+    chat.startAgentMessage('term-cursor', 'Cursor', 'simple-icons:cursor', 'composer-2')
+
+    mock.emitParserEvent(streamEvent('agent:started', 'term-cursor', { agentLabel: 'Cursor' }))
+
+    const run = runs.byConversationId('conv-oneshot')
+    expect(run).toBeDefined()
+    expect(run!.agentLabel).toBe('Cursor')
+    expect(run!.model).toBe('composer-2')
+  })
+
+  it('ignores an unregistered non-stream terminal (cannot attribute to a conversation)', () => {
+    const runs = useAgentRunsStore()
+    mock.emitParserEvent(streamEvent('agent:started', 'term-unknown', { agentLabel: 'Cursor' }))
     expect(runs.runs).toHaveLength(0)
+  })
+
+  it('starts a new run when the model changes mid-conversation; the prior run is frozen done', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('multi')
+
+    // First model: opus — accrues some cost.
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+    mock.emitParserCost(cost(term, 0.4))
+
+    // Switch to a different model (the next turn registers the new model).
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+
+    const forConv = runs.runs.filter((r) => r.conversationId === 'multi')
+    expect(forConv.map((r) => r.model).sort()).toEqual(['claude-opus-4-8', 'claude-sonnet-4-6'])
+
+    const opus = forConv.find((r) => r.model === 'claude-opus-4-8')!
+    const sonnet = forConv.find((r) => r.model === 'claude-sonnet-4-6')!
+    // Prior model's run keeps its metrics but is frozen done; only the current
+    // model can be live.
+    expect(opus.status).toBe('done')
+    expect(opus.costUsd).toBe(0.4)
+    expect(sonnet.status).toBe('running')
+    // byConversationId prefers the live (current-model) run for the sidebar badge.
+    expect(runs.byConversationId('multi')!.model).toBe('claude-sonnet-4-6')
   })
 
   it('FAFO run reports (main) with no worktree id', () => {
