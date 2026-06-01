@@ -20,6 +20,16 @@ export interface SlashCommand {
 }
 
 const OLLAMA_PREFIX = 'ollama:'
+const STREAM_PREFIX = 'stream:'
+
+/**
+ * Sentinel key for the "draft" conversation — the in-memory thread that exists
+ * before a conversation row is created in SQLite (a user can type and send
+ * before `ensureConversation` assigns a real id). On id assignment the draft
+ * state is re-keyed to the new conversation id, preserving the messages already
+ * added, and a fresh draft is created for the next new chat.
+ */
+const DRAFT_KEY = '__draft__'
 
 export const useChatStore = defineStore('chat', () => {
   const { agents, defaultAgent } = useAgentConfig()
@@ -28,7 +38,152 @@ export const useChatStore = defineStore('chat', () => {
   const savedModelId = settingsStore.get('chat.defaultModel') as string
   const initialAgent = agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
 
-  const messages = ref<ChatMessage[]>([])
+  // ── Per-conversation state (B2) ─────────────────────────────────────────
+  //
+  // The main process is already fully per-conversation (ClaudeStreamSession
+  // keys by conversationId, a parser per terminalId, events stamped with
+  // `stream:{convId}`). This store mirrors that: every conversation owns its
+  // own messages, session, and live terminal pointers, keyed by conversation
+  // id. `currentConversationId` is *pure UI focus* — it selects which
+  // conversation the foreground accessors below project, and is fully
+  // decoupled from stream/session routing. Ingestion events route to the
+  // conversation that OWNS the emitting terminal, never to whatever is focused,
+  // so N conversations can stream concurrently and correctly.
+
+  /**
+   * Per-thread CLI session state. A chat thread binds to a single worktree the
+   * first time an agent runs in it, so subsequent turns share the same filesystem
+   * (the agent can `ls`, run tests, and edit files the prior turn produced).
+   * `claudeSessionId` is captured from the CLI's stream-json `system/init` event
+   * and replayed via `--resume` on the next turn so the agent itself stays
+   * conversationally stateful — provided the agent's id hasn't changed.
+   */
+  interface ChatSession {
+    worktreeId?: string
+    worktreePath?: string
+    /** Agent id at session creation. Resume only applies when the agent matches. */
+    agentId?: string
+    /** Most recent CLI session id seen via stream-json init. */
+    claudeSessionId?: string
+  }
+
+  interface ConversationState {
+    messages: ChatMessage[]
+    chatSession: ChatSession
+    ollamaSessionId: string | null
+    /** Terminal tab ID of a streaming one-shot agent response in this conversation. */
+    activeTerminalId: string | null
+    /** Terminal ID of the active turn within this conversation's stream-session. */
+    streamingTurnTerminalId: string | null
+    /** Terminal ID whose output should be discarded after a soft stop in this conversation. */
+    softStopTerminal: string | null
+    /** The last user-submitted prompt text — cleared on natural completion. */
+    lastSubmittedPrompt: string
+  }
+
+  function newConversationState(): ConversationState {
+    return {
+      messages: [],
+      chatSession: {},
+      ollamaSessionId: null,
+      activeTerminalId: null,
+      streamingTurnTerminalId: null,
+      softStopTerminal: null,
+      lastSubmittedPrompt: ''
+    }
+  }
+
+  /** Live per-conversation state, keyed by conversation id (+ DRAFT_KEY). */
+  const convStates = reactive(new Map<string, ConversationState>())
+  convStates.set(DRAFT_KEY, newConversationState())
+
+  /** Terminal id → owning conversation key. The authoritative routing map. */
+  const terminalOwner = new Map<string, string>()
+
+  function ensureConvState(key: string): ConversationState {
+    let s = convStates.get(key)
+    if (!s) {
+      s = newConversationState()
+      convStates.set(key, s)
+    }
+    return s
+  }
+
+  /** Resolve focus key (null focus → the draft thread). */
+  function keyFor(convId: string | null): string {
+    return convId ?? DRAFT_KEY
+  }
+
+  /** Read the state for a focus id without mutating the map. Always defined. */
+  function readState(convId: string | null): ConversationState {
+    return convStates.get(keyFor(convId)) ?? convStates.get(DRAFT_KEY)!
+  }
+
+  /**
+   * Owning conversation key for a terminal. Prefers the recorded owner, falls
+   * back to the `stream:{convId}` convention so reattached/streamed sessions
+   * resolve even if the owner map was never populated (e.g. after restart).
+   * Returns null only for an unknown non-stream terminal.
+   */
+  function ownerKeyOf(terminalId: string): string | null {
+    const owner = terminalOwner.get(terminalId)
+    if (owner) return owner
+    if (terminalId.startsWith(STREAM_PREFIX)) return terminalId.slice(STREAM_PREFIX.length)
+    return null
+  }
+
+  // ── UI focus (decoupled from stream/session state) ──────────────────────
+  const _currentConvId = ref<string | null>(null)
+  /** Currently focused conversation. Assigning ensures a live state exists. */
+  const currentConversationId = computed<string | null>({
+    get: () => _currentConvId.value,
+    set: (id) => {
+      if (id !== null) ensureConvState(id)
+      _currentConvId.value = id
+    }
+  })
+
+  // ── Foreground projections of the focused conversation's state ──────────
+  // These preserve the historic public API (`chatStore.messages`,
+  // `chatStore.chatSession`, …) so views/components need no changes; each is a
+  // writable view over `readState(currentConversationId)`.
+  const messages = computed<ChatMessage[]>({
+    get: () => readState(_currentConvId.value).messages,
+    set: (v) => {
+      readState(_currentConvId.value).messages = v
+    }
+  })
+  const chatSession = computed<ChatSession>({
+    get: () => readState(_currentConvId.value).chatSession,
+    set: (v) => {
+      readState(_currentConvId.value).chatSession = v
+    }
+  })
+  const ollamaSessionId = computed<string | null>({
+    get: () => readState(_currentConvId.value).ollamaSessionId,
+    set: (v) => {
+      readState(_currentConvId.value).ollamaSessionId = v
+    }
+  })
+  const activeTerminalId = computed<string | null>({
+    get: () => readState(_currentConvId.value).activeTerminalId,
+    set: (v) => {
+      readState(_currentConvId.value).activeTerminalId = v
+    }
+  })
+  const streamingTurnTerminalId = computed<string | null>({
+    get: () => readState(_currentConvId.value).streamingTurnTerminalId,
+    set: (v) => {
+      readState(_currentConvId.value).streamingTurnTerminalId = v
+    }
+  })
+  const lastSubmittedPrompt = computed<string>({
+    get: () => readState(_currentConvId.value).lastSubmittedPrompt,
+    set: (v) => {
+      readState(_currentConvId.value).lastSubmittedPrompt = v
+    }
+  })
+
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
   const selectedEffort = ref<EffortLevel | null>(null)
   /**
@@ -49,51 +204,11 @@ export const useChatStore = defineStore('chat', () => {
     scrollGeneration.value++
   }
 
-  /**
-   * Per-thread CLI session state. A chat thread binds to a single worktree the
-   * first time an agent runs in it, so subsequent turns share the same filesystem
-   * (the agent can `ls`, run tests, and edit files the prior turn produced).
-   * `claudeSessionId` is captured from the CLI's stream-json `system/init` event
-   * and replayed via `--resume` on the next turn so the agent itself stays
-   * conversationally stateful — provided the agent's id hasn't changed.
-   */
-  interface ChatSession {
-    worktreeId?: string
-    worktreePath?: string
-    /** Agent id at session creation. Resume only applies when the agent matches. */
-    agentId?: string
-    /** Most recent CLI session id seen via stream-json init. */
-    providerSessionId?: string
-    /** @deprecated Back-compat alias for older persisted Claude/Codex session code. */
-    claudeSessionId?: string
-  }
-  const chatSession = ref<ChatSession>({})
-
-  /** Terminal tab ID of the currently streaming one-shot agent response. */
-  const activeTerminalId = ref<string | null>(null)
-
-  /**
-   * Terminal ID of the active turn within a persistent stream-session.
-   * Set when a turn starts, cleared on turn:end. Null between turns and
-   * for one-shot conversations. The terminal ID follows the `stream:{convId}`
-   * convention from ClaudeStreamSession.
-   */
-  const streamingTurnTerminalId = ref<string | null>(null)
-
-  /**
-   * Terminal ID whose output should be silently discarded after a soft stop.
-   * Set when the user stops a stream-session turn without signalling the
-   * process. Cleared when the natural turn:end arrives.
-   */
-  const _softStopTerminal = ref<string | null>(null)
-
-  /** Whether an agent response is currently streaming (one-shot or stream-session turn). */
-  const isStreaming = computed(
-    () => activeTerminalId.value !== null || streamingTurnTerminalId.value !== null
-  )
-
-  /** Background streaming terminals: terminalId → conversationId */
-  const backgroundTerminals = reactive(new Map<string, string>())
+  /** Whether the focused conversation has a streaming agent response. */
+  const isStreaming = computed(() => {
+    const s = readState(_currentConvId.value)
+    return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
+  })
 
   /** Conversation IDs with active persistent stream-session processes. */
   const persistentStreamConvIds = reactive(new Set<string>())
@@ -109,10 +224,8 @@ export const useChatStore = defineStore('chat', () => {
 
   type SessionStatus = 'streaming' | 'idle' | 'error' | 'timed-out' | 'closed' | null
   function getSessionStatus(convId: string): SessionStatus {
-    const streamTerminalId = `stream:${convId}`
-    if (streamingTurnTerminalId.value === streamTerminalId) return 'streaming'
-    if (activeTerminalId.value && currentConversationId.value === convId) return 'streaming'
-    if ([...backgroundTerminals.values()].includes(convId)) return 'streaming'
+    const s = convStates.get(convId)
+    if (s && (s.streamingTurnTerminalId !== null || s.activeTerminalId !== null)) return 'streaming'
     if (persistentStreamConvIds.has(convId)) return 'idle'
     const endState = sessionEndStates.get(convId)
     if (endState === 'error') return 'error'
@@ -129,52 +242,66 @@ export const useChatStore = defineStore('chat', () => {
     sessionEndStates.delete(convId)
   }
 
-  interface ConversationBackgroundState {
-    messages: ChatMessage[]
-    chatSession: ChatSession
-    ollamaSessionId: string | null
-  }
-  const backgroundStates = new Map<string, ConversationBackgroundState>()
-
   function isStreamTerminal(terminalId: string): boolean {
-    return terminalId.startsWith('stream:')
+    return terminalId.startsWith(STREAM_PREFIX)
   }
 
+  /** True if any conversation is actively streaming the given terminal. */
   function hasActiveTerminal(terminalId: string): boolean {
-    return (
-      activeTerminalId.value === terminalId ||
-      streamingTurnTerminalId.value === terminalId ||
-      backgroundTerminals.has(terminalId)
-    )
+    for (const s of convStates.values()) {
+      if (s.activeTerminalId === terminalId || s.streamingTurnTerminalId === terminalId) return true
+    }
+    return false
   }
 
+  /** Locate the streaming agent message for a terminal across all conversations. */
   function findStreamingMessage(
     terminalId: string
-  ): { msg: ChatMessage; background?: string } | null {
-    const msg = messages.value.find((m) => m.terminalId === terminalId && m.streaming)
-    if (msg) return { msg }
-    for (const [convId, state] of backgroundStates) {
-      const bgMsg = state.messages.find((m) => m.terminalId === terminalId && m.streaming)
-      if (bgMsg) return { msg: bgMsg, background: convId }
+  ): { state: ConversationState; msg: ChatMessage; convKey: string } | null {
+    const tryKey = (
+      key: string
+    ): { state: ConversationState; msg: ChatMessage; convKey: string } | null => {
+      const state = convStates.get(key)
+      if (!state) return null
+      const msg = state.messages.find((m) => m.terminalId === terminalId && m.streaming)
+      return msg ? { state, msg, convKey: key } : null
+    }
+    const owner = ownerKeyOf(terminalId)
+    if (owner) {
+      const hit = tryKey(owner)
+      if (hit) return hit
+    }
+    // Fallback scan — covers any terminal whose owner wasn't recorded.
+    for (const [key, state] of convStates) {
+      const msg = state.messages.find((m) => m.terminalId === terminalId && m.streaming)
+      if (msg) return { state, msg, convKey: key }
     }
     return null
   }
 
-  /** The last user-submitted prompt text — set by Chat.vue, cleared on natural completion. */
-  const lastSubmittedPrompt = ref('')
-
   function addMessage(message: ChatMessage): void {
     if (message.role === 'user' && !_preserveSkillSuggestions) clearSkillSuggestions()
     _preserveSkillSuggestions = false
-    messages.value.push(message)
+    readState(_currentConvId.value).messages.push(message)
     notifyScroll()
   }
 
   /**
    * Create a new agent message linked to a terminal tab and mark it as streaming.
+   * The message is routed to the conversation that OWNS the terminal: stream
+   * terminals derive their owner from `stream:{convId}`; one-shot/ollama
+   * terminals are owned by the focused conversation at kickoff time (and the
+   * mapping is recorded so later events route correctly regardless of focus).
    * Returns the message ID.
    */
   function startAgentMessage(terminalId: string, agentLabel: string, agentIcon?: string): string {
+    const streamTerminal = isStreamTerminal(terminalId)
+    const convKey = streamTerminal
+      ? terminalId.slice(STREAM_PREFIX.length)
+      : keyFor(_currentConvId.value)
+    terminalOwner.set(terminalId, convKey)
+    const state = ensureConvState(convKey)
+
     const id = crypto.randomUUID()
     const message: ChatMessage = {
       id,
@@ -187,11 +314,11 @@ export const useChatStore = defineStore('chat', () => {
       parts: [],
       streaming: true
     }
-    messages.value.push(message)
-    if (isStreamTerminal(terminalId)) {
-      streamingTurnTerminalId.value = terminalId
+    state.messages.push(message)
+    if (streamTerminal) {
+      state.streamingTurnTerminalId = terminalId
     } else {
-      activeTerminalId.value = terminalId
+      state.activeTerminalId = terminalId
     }
     notifyScroll()
     return id
@@ -199,12 +326,13 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
-    if (_softStopTerminal.value === terminalId) return
     const found = findStreamingMessage(terminalId)
     if (!found) return
-    const { msg, background } = found
+    const { state, msg, convKey } = found
+    if (state.softStopTerminal === terminalId) return
 
     if (!msg.parts) msg.parts = []
+    const isForeground = convKey === keyFor(_currentConvId.value)
 
     // Merge consecutive text or thinking blocks so streaming deltas coalesce
     if (part.type === 'text' || part.type === 'thinking') {
@@ -212,14 +340,14 @@ export const useChatStore = defineStore('chat', () => {
       if (last?.type === part.type) {
         last.text += part.text
         msg.content = buildFlatContent(msg.parts)
-        if (!background) notifyScroll()
+        if (isForeground) notifyScroll()
         return
       }
     }
 
     msg.parts.push(part)
     msg.content = buildFlatContent(msg.parts)
-    if (!background) notifyScroll()
+    if (isForeground) notifyScroll()
   }
 
   /**
@@ -233,22 +361,13 @@ export const useChatStore = defineStore('chat', () => {
   function completeAgentMessage(
     terminalId: string,
     sessionEnd = true,
-    endReason?: 'completed' | 'error'
+    endReason?: SessionEndReason
   ): void {
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
 
-    console.debug('[MCQ] completeAgentMessage', {
-      terminalId,
-      sessionEnd,
-      streamTerminal,
-      foundStreamingMsg: !!found,
-      isBackground: !!found?.background,
-      partsLen: found?.msg?.parts?.length ?? 0,
-      partTypes: found?.msg?.parts?.map((p) => p.type) ?? []
-    })
     if (found) {
-      const { msg, background } = found
+      const { state, msg, convKey } = found
       msg.streaming = false
       if (!msg.parts?.length) {
         msg.content = 'Agent completed with no text output.'
@@ -257,60 +376,51 @@ export const useChatStore = defineStore('chat', () => {
         injectMCQPart(msg)
         injectBinaryChoicePart(msg)
       }
-      if (!background) updateSkillSuggestions(msg)
+      const isForeground = convKey === keyFor(_currentConvId.value)
+      if (isForeground) updateSkillSuggestions(msg)
 
-      const convId = background ?? currentConversationId.value
-      if (convId) {
+      // Persist only to a real conversation row — the draft has no SQLite id yet.
+      const realConvId = convKey !== DRAFT_KEY ? convKey : null
+      if (realConvId) {
         enhancePlanContent(msg)
-          .then(() => injectDiffCard(terminalId, msg, messages.value))
-          .then(() => persistMessage(convId, msg))
+          .then(() => injectDiffCard(terminalId, msg, state.messages))
+          .then(() => persistMessage(realConvId, msg))
           .then(() => {
-            maybeAutoTitle(convId)
-            checkMultiAgentIcon(convId)
+            maybeAutoTitle(realConvId)
+            checkMultiAgentIcon(realConvId)
           })
           .catch((err) => console.error('[chat-persist] agent message:', err))
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
       }
+
+      if (isForeground) {
+        state.lastSubmittedPrompt = ''
+        notifyScroll()
+      }
     }
+
+    // Terminal/turn cleanup — always on the OWNING conversation's state.
+    const ownerKey = found?.convKey ?? ownerKeyOf(terminalId)
+    const ownerState = ownerKey ? convStates.get(ownerKey) : undefined
 
     if (streamTerminal && !sessionEnd) {
       // Turn completed but stream session is still alive — only clear per-turn state
-      if (streamingTurnTerminalId.value === terminalId) {
-        streamingTurnTerminalId.value = null
-      }
-      if (_softStopTerminal.value === terminalId) {
-        _softStopTerminal.value = null
-      }
+      if (ownerState?.streamingTurnTerminalId === terminalId)
+        ownerState.streamingTurnTerminalId = null
+      if (ownerState?.softStopTerminal === terminalId) ownerState.softStopTerminal = null
     } else {
       // One-shot terminal completed OR stream session ended — full cleanup
-      if (activeTerminalId.value === terminalId) {
-        activeTerminalId.value = null
-      }
-      if (streamingTurnTerminalId.value === terminalId) {
-        streamingTurnTerminalId.value = null
-      }
-      backgroundTerminals.delete(terminalId)
+      if (ownerState?.activeTerminalId === terminalId) ownerState.activeTerminalId = null
+      if (ownerState?.streamingTurnTerminalId === terminalId)
+        ownerState.streamingTurnTerminalId = null
+      terminalOwner.delete(terminalId)
 
       if (streamTerminal) {
-        const convId = terminalId.slice('stream:'.length)
+        const convId = terminalId.slice(STREAM_PREFIX.length)
         persistentStreamConvIds.delete(convId)
         recordSessionEnd(convId, endReason ?? 'completed')
       }
-
-      // Clean up background state if no more streams for this conversation
-      if (found?.background) {
-        const bgConvId = found.background
-        const hasMore = [...backgroundTerminals.values()].some((c) => c === bgConvId)
-        if (!hasMore) {
-          backgroundStates.delete(bgConvId)
-        }
-      }
-    }
-
-    if (!found?.background) {
-      lastSubmittedPrompt.value = ''
-      notifyScroll()
     }
   }
 
@@ -321,8 +431,10 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function checkMultiAgentIcon(conversationId: string): Promise<void> {
+    const state = convStates.get(conversationId)
+    if (!state) return
     const agentIcons = new Set<string>()
-    for (const msg of messages.value) {
+    for (const msg of state.messages) {
       if (msg.role === 'agent' && msg.agentIcon) {
         agentIcons.add(msg.agentIcon)
       }
@@ -336,47 +448,48 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  /** Bind a worktree to this chat thread (called from useKickoff on the first turn). */
+  /** Bind a worktree to the focused chat thread (called from useKickoff on the first turn). */
   function bindChatWorktree(worktreeId: string, worktreePath: string, agentId: string): void {
-    chatSession.value.worktreeId = worktreeId
-    chatSession.value.worktreePath = worktreePath
-    chatSession.value.agentId = agentId
+    const session = readState(_currentConvId.value).chatSession
+    session.worktreeId = worktreeId
+    session.worktreePath = worktreePath
+    session.agentId = agentId
   }
 
-  /** Update the most recent provider session id and persist it. */
-  function setAgentSessionId(
-    sessionId: string,
-    provider = selectedAgent.value?.brand ?? 'agent'
-  ): void {
-    chatSession.value.providerSessionId = sessionId
-    chatSession.value.claudeSessionId = sessionId
-    const convId = currentConversationId.value
-    if (convId) {
-      const agentId = chatSession.value.agentId
-      const ids: Record<string, string> = { [provider]: sessionId }
-      if (provider === 'claude' || provider === 'openai') ids.claude = sessionId
-      if (agentId) {
-        ids[`${provider}AgentId`] = agentId
-        ids.claudeAgentId = agentId
-      }
+  /**
+   * Update the most recent CLI session id (from stream-json init) and persist it.
+   * Attributes to the conversation that OWNS the emitting terminal when one is
+   * provided, falling back to focus only when called without a terminal.
+   */
+  function setClaudeSessionId(sessionId: string, terminalId?: string): void {
+    const convKey = terminalId
+      ? (ownerKeyOf(terminalId) ?? keyFor(_currentConvId.value))
+      : keyFor(_currentConvId.value)
+    const state = ensureConvState(convKey)
+    state.chatSession.claudeSessionId = sessionId
+
+    if (convKey !== DRAFT_KEY) {
+      const agentId = state.chatSession.agentId
+      const ids: Record<string, string> = { claude: sessionId }
+      if (agentId) ids.claudeAgentId = agentId
       window.api
-        .chatUpdateConversation(convId, { sessionIds: ids })
+        .chatUpdateConversation(convKey, { sessionIds: ids })
         .catch((err) => console.error('[chat-persist] sessionIds:', err))
     }
   }
 
-  /** @deprecated Use setAgentSessionId. */
-  function setClaudeSessionId(sessionId: string): void {
-    setAgentSessionId(sessionId, 'claude')
-  }
-
   function clearChat(): void {
-    messages.value = []
-    activeTerminalId.value = null
-    streamingTurnTerminalId.value = null
-    chatSession.value = {}
-    ollamaSessionId.value = null
-    currentConversationId.value = null
+    // Drop the focused conversation's live state and return to a fresh draft.
+    // SQLite data is untouched — switching back reloads the persisted thread.
+    const id = _currentConvId.value
+    if (id) {
+      convStates.delete(id)
+      for (const [term, key] of terminalOwner) {
+        if (key === id) terminalOwner.delete(term)
+      }
+    }
+    convStates.set(DRAFT_KEY, newConversationState())
+    _currentConvId.value = null
   }
 
   interface RemovedTurn {
@@ -385,15 +498,16 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Remove the last agent message and the user message that preceded it.
-   * Clears the CLI session ID so the next turn starts fresh rather than
-   * resuming the session that included the now-removed response.
+   * Remove the last agent message and the user message that preceded it from the
+   * focused conversation. Clears the CLI session ID so the next turn starts fresh
+   * rather than resuming the session that included the now-removed response.
    *
    * @param cleanupConversationId — when provided, also deletes the removed
    *   messages from SQLite (used by stream-session retry to keep DB in sync).
    */
   function removeLastTurn(cleanupConversationId?: string): RemovedTurn {
-    const msgs = messages.value
+    const state = readState(_currentConvId.value)
+    const msgs = state.messages
 
     let agentIdx = -1
     for (let i = msgs.length - 1; i >= 0; i--) {
@@ -428,15 +542,13 @@ export const useChatStore = defineStore('chat', () => {
       }
     }
 
-    chatSession.value.providerSessionId = undefined
-    chatSession.value.claudeSessionId = undefined
+    state.chatSession.claudeSessionId = undefined
     notifyScroll()
     return { userMsg, agentMsg }
   }
 
   // ── Ollama state (persists across ChatPanel remounts) ───────────────────
   const ollamaModels = ref<Array<{ name: string }>>([])
-  const ollamaSessionId = ref<string | null>(null)
   const selectedOllamaId = ref<string | null>(null)
   const ollamaContextSize = ref<number | null>(null)
 
@@ -460,49 +572,52 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function abortOllama(): void {
-    if (ollamaSessionId.value) {
-      window.api.ollamaChatAbort(ollamaSessionId.value)
-      completeAgentMessage(ollamaSessionId.value)
-      ollamaSessionId.value = null
+    const state = readState(_currentConvId.value)
+    if (state.ollamaSessionId) {
+      window.api.ollamaChatAbort(state.ollamaSessionId)
+      completeAgentMessage(state.ollamaSessionId)
+      state.ollamaSessionId = null
     }
   }
 
   /**
-   * Stop the currently streaming agent turn and return the original prompt
-   * so the caller can offer to reinstate it.
+   * Stop the focused conversation's streaming agent turn and return the original
+   * prompt so the caller can offer to reinstate it.
    */
   function stopCurrentTurn(): string {
-    if (ollamaSessionId.value) {
+    const state = readState(_currentConvId.value)
+    if (state.ollamaSessionId) {
       abortOllama()
-    } else if (streamingTurnTerminalId.value) {
+    } else if (state.streamingTurnTerminalId) {
       // Interrupt the agent (SIGINT) so it actually stops working.
       // Also set the soft-stop discard flag — if the process survives
       // the signal, remaining output is silently dropped until the
       // natural turn:end arrives. If the process dies, the next
       // streamSessionKickoff detects !isAlive and injects full
       // conversation history into the first prompt.
-      _softStopTerminal.value = streamingTurnTerminalId.value
-      const convId = streamingTurnTerminalId.value.slice('stream:'.length)
+      state.softStopTerminal = state.streamingTurnTerminalId
+      const convId = state.streamingTurnTerminalId.slice(STREAM_PREFIX.length)
       window.api.claudeStreamInterrupt(convId)
-      completeAgentMessage(streamingTurnTerminalId.value, false)
-    } else if (activeTerminalId.value) {
-      const termId = activeTerminalId.value
+      completeAgentMessage(state.streamingTurnTerminalId, false)
+    } else if (state.activeTerminalId) {
+      const termId = state.activeTerminalId
       window.api.terminalInterrupt({ id: termId })
       completeAgentMessage(termId)
     } else {
       return ''
     }
 
-    const prompt = lastSubmittedPrompt.value
-    lastSubmittedPrompt.value = ''
+    const prompt = state.lastSubmittedPrompt
+    state.lastSubmittedPrompt = ''
     return prompt
   }
 
   async function submitOllamaChat(model: string): Promise<void> {
     const sessionId = crypto.randomUUID()
-    ollamaSessionId.value = sessionId
+    const state = readState(_currentConvId.value)
+    state.ollamaSessionId = sessionId
 
-    const history: Array<{ role: string; content: string }> = messages.value
+    const history: Array<{ role: string; content: string }> = state.messages
       .filter((m) => (m.role === 'user' || m.role === 'agent') && m.content.trim())
       .map((m) => ({
         role: m.role === 'user' ? 'user' : 'assistant',
@@ -520,7 +635,7 @@ export const useChatStore = defineStore('chat', () => {
 
     if (!res.ok) {
       completeAgentMessage(sessionId)
-      ollamaSessionId.value = null
+      state.ollamaSessionId = null
       _lastOllamaError.value =
         res.error.type === 'MODEL_NOT_FOUND'
           ? `Model '${res.error.model}' not found. Run \`ollama pull ${res.error.model}\` first.`
@@ -572,31 +687,35 @@ export const useChatStore = defineStore('chat', () => {
     _preserveSkillSuggestions = value
   }
 
-  // ── Conversation persistence ────────────────────────���──────────────────
-  const currentConversationId = ref<string | null>(null)
-
+  // ── Conversation persistence ────────────────────────────────────────────
   async function ensureConversation(firstMessageText: string): Promise<string> {
-    if (currentConversationId.value) return currentConversationId.value
+    if (_currentConvId.value) return _currentConvId.value
 
     const id = crypto.randomUUID()
     const title = firstMessageText.slice(0, 80) || 'New conversation'
     const agentIcon = selectedAgent.value?.icon ?? ''
 
     await window.api.chatCreateConversation({ id, title, agentIcon })
-    currentConversationId.value = id
+
+    // Adopt the draft thread (any messages already sent) as this conversation's
+    // state by re-keying it, then start a fresh draft for the next new chat.
+    const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
+    convStates.set(id, draft)
+    convStates.set(DRAFT_KEY, newConversationState())
+    for (const [term, key] of terminalOwner) {
+      if (key === DRAFT_KEY) terminalOwner.set(term, id)
+    }
+    _currentConvId.value = id
+
     window.api.storeSet('chat.lastConversationId', id).catch(() => {})
     await loadConversations()
     return id
   }
 
   function resolveMessageIndex(conversationId: string, msg: ChatMessage): number {
-    if (conversationId === currentConversationId.value) {
-      const idx = messages.value.indexOf(msg)
-      if (idx !== -1) return idx
-    }
-    const bg = backgroundStates.get(conversationId)
-    if (bg) {
-      const idx = bg.messages.indexOf(msg)
+    const state = convStates.get(conversationId)
+    if (state) {
+      const idx = state.messages.indexOf(msg)
       if (idx !== -1) return idx
     }
     return Date.now()
@@ -619,15 +738,6 @@ export const useChatStore = defineStore('chat', () => {
       sortOrder: resolveMessageIndex(conversationId, msg),
       parts: rawParts
     }
-    console.debug(
-      '[chat-persist] saving',
-      rawMsg.role,
-      rawMsg.id.slice(0, 8),
-      'to',
-      conversationId.slice(0, 8),
-      'parts:',
-      rawParts?.length ?? 0
-    )
     await window.api.chatAddMessage(conversationId, input)
     await loadConversations()
   }
@@ -642,8 +752,10 @@ export const useChatStore = defineStore('chat', () => {
     const conv = conversations.value.find((c) => c.id === conversationId)
     if (conv?.titleManuallySet) return
 
-    const userMessages = messages.value.filter((m) => m.role === 'user')
-    const agentMessages = messages.value.filter((m) => m.role === 'agent')
+    const state = convStates.get(conversationId)
+    if (!state) return
+    const userMessages = state.messages.filter((m) => m.role === 'user')
+    const agentMessages = state.messages.filter((m) => m.role === 'agent')
     if (userMessages.length !== 1 || agentMessages.length !== 1) return
 
     const userText = userMessages[0].displayContent || userMessages[0].content
@@ -741,51 +853,45 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function deleteConversation(conversationId: string): Promise<void> {
-    if (conversationId === currentConversationId.value) {
-      if (streamingTurnTerminalId.value) {
-        const convId = streamingTurnTerminalId.value.slice('stream:'.length)
-        window.api.claudeStreamEnd(convId)
-        streamingTurnTerminalId.value = null
+    // Tear down any live stream/terminal/ollama session for this conversation.
+    const state = convStates.get(conversationId)
+    if (state) {
+      if (state.streamingTurnTerminalId) {
+        window.api.claudeStreamEnd(conversationId)
       }
-      if (activeTerminalId.value) {
-        window.api.terminalKill({ id: activeTerminalId.value })
-        activeTerminalId.value = null
+      if (state.activeTerminalId) {
+        window.api.terminalKill({ id: state.activeTerminalId })
       }
-      if (ollamaSessionId.value) {
-        abortOllama()
+      if (state.ollamaSessionId) {
+        window.api.ollamaChatAbort(state.ollamaSessionId)
       }
-      clearChat()
-      window.api.storeSet('chat.lastConversationId', null).catch(() => {})
     }
-    // Tear down persistent stream session if alive
     if (persistentStreamConvIds.has(conversationId)) {
       window.api.claudeStreamEnd(conversationId)
       persistentStreamConvIds.delete(conversationId)
     }
-    for (const [termId, convId] of backgroundTerminals) {
-      if (convId === conversationId) {
-        if (isStreamTerminal(termId)) {
-          // Already handled by claudeStreamEnd above
-        } else {
-          window.api.terminalKill({ id: termId })
-        }
-        backgroundTerminals.delete(termId)
-      }
+    for (const [term, key] of terminalOwner) {
+      if (key === conversationId) terminalOwner.delete(term)
     }
-    backgroundStates.delete(conversationId)
+    convStates.delete(conversationId)
     sessionEndStates.delete(conversationId)
+
+    if (conversationId === _currentConvId.value) {
+      convStates.set(DRAFT_KEY, newConversationState())
+      _currentConvId.value = null
+      window.api.storeSet('chat.lastConversationId', null).catch(() => {})
+    }
+
     await window.api.chatDeleteConversation(conversationId)
     await loadConversations()
   }
 
   /** Set of conversation IDs that currently have active streams or persistent sessions. */
   const streamingConversationIds = computed(() => {
-    const ids = new Set(backgroundTerminals.values())
-    if (activeTerminalId.value && currentConversationId.value) {
-      ids.add(currentConversationId.value)
-    }
-    if (streamingTurnTerminalId.value && currentConversationId.value) {
-      ids.add(currentConversationId.value)
+    const ids = new Set<string>()
+    for (const [key, state] of convStates) {
+      if (key === DRAFT_KEY) continue
+      if (state.activeTerminalId !== null || state.streamingTurnTerminalId !== null) ids.add(key)
     }
     for (const convId of persistentStreamConvIds) {
       ids.add(convId)
@@ -793,131 +899,47 @@ export const useChatStore = defineStore('chat', () => {
     return ids
   })
 
-  /**
-   * Save the current conversation's state to background maps before switching
-   * away. Handles one-shot streams, active stream-session turns, and idle
-   * persistent stream sessions.
-   */
-  function backgroundCurrentConversation(currentConvId: string): void {
-    const hasOneShot = !!activeTerminalId.value
-    const hasStreamTurn = !!streamingTurnTerminalId.value
-    const hasPersistent = persistentStreamConvIds.has(currentConvId)
-
-    if (hasOneShot || hasStreamTurn || hasPersistent) {
-      const termId =
-        activeTerminalId.value ?? streamingTurnTerminalId.value ?? `stream:${currentConvId}`
-
-      backgroundTerminals.set(termId, currentConvId)
-      backgroundStates.set(currentConvId, {
-        messages: messages.value,
-        chatSession: { ...chatSession.value },
-        ollamaSessionId: ollamaSessionId.value
-      })
-      activeTerminalId.value = null
-      streamingTurnTerminalId.value = null
-    }
-  }
-
   async function switchConversation(conversationId: string): Promise<void> {
-    if (conversationId === currentConversationId.value) return
+    if (conversationId === _currentConvId.value) return
 
-    // Save current conversation to background
-    const currentConvId = currentConversationId.value
-    if (currentConvId) {
-      backgroundCurrentConversation(currentConvId)
-    }
-
-    // Restore from background if target has state there
-    const bgState = backgroundStates.get(conversationId)
-    if (bgState) {
-      messages.value = bgState.messages
-      chatSession.value = bgState.chatSession
-      ollamaSessionId.value = bgState.ollamaSessionId
-
-      // For persistent stream sessions, keep the background state entry so
-      // turn:end events don't orphan it. Only delete for non-persistent.
-      const isPersistent = persistentStreamConvIds.has(conversationId)
-      if (!isPersistent) {
-        backgroundStates.delete(conversationId)
-      }
-
-      for (const [termId, convId] of backgroundTerminals) {
-        if (convId === conversationId) {
-          if (isStreamTerminal(termId)) {
-            // Persistent stream terminal — remove from background map but
-            // don't set activeTerminalId (stream turns use streamingTurnTerminalId).
-            // If a turn is actively streaming, the message will still have
-            // streaming=true and events will route via hasActiveTerminal.
-            backgroundTerminals.delete(termId)
-          } else {
-            activeTerminalId.value = termId
-            backgroundTerminals.delete(termId)
-          }
-          break
-        }
-      }
-
-      // For persistent streams restored from background, clear the stale
-      // backgroundStates entry now that we've restored the data.
-      if (isPersistent) {
-        backgroundStates.delete(conversationId)
-      }
-    } else {
-      // Load from SQLite — check if a persistent stream session is still alive
+    // If the target already has live state (it was open / streaming in the
+    // background) just refocus it — its messages and stream pointers are intact.
+    if (!convStates.has(conversationId)) {
+      // Cold conversation — load from SQLite. Check whether a persistent stream
+      // session is still alive so we can reattach rather than orphan it.
       const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
-
       const [persisted, conv] = await Promise.all([
         window.api.chatGetMessages(conversationId),
         window.api.chatGetConversation(conversationId)
       ])
-      console.debug(
-        '[chat-persist] loaded',
-        persisted.length,
-        'messages for',
-        conversationId.slice(0, 8),
-        persisted.map((m) => `${m.role}[${m.parts.length}p]`),
-        alive ? '(stream alive)' : ''
-      )
-      messages.value = persisted.map(toRuntimeMessage)
 
-      const sessionProvider = selectedAgent.value?.brand ?? 'claude'
-      const persistedSessionId = conv?.sessionIds?.[sessionProvider] ?? conv?.sessionIds?.claude
-      const persistedAgentId =
-        conv?.sessionIds?.[`${sessionProvider}AgentId`] ?? conv?.sessionIds?.claudeAgentId
-
-      if (alive && persistedSessionId) {
+      const state = ensureConvState(conversationId)
+      state.messages = persisted.map(toRuntimeMessage)
+      if (alive && conv?.sessionIds?.claude) {
         // Stream process is still running — preserve chatSession for reattach.
-        // worktreeId/worktreePath aren't in SQLite, but the session can still
-        // accept new turns via claudeStreamSendUser without them.
-        chatSession.value = {
-          providerSessionId: persistedSessionId,
-          claudeSessionId: persistedSessionId,
-          agentId: persistedAgentId
+        state.chatSession = {
+          claudeSessionId: conv.sessionIds.claude,
+          agentId: conv.sessionIds.claudeAgentId
         }
         persistentStreamConvIds.add(conversationId)
       } else {
-        chatSession.value = persistedSessionId
-          ? {
-              providerSessionId: persistedSessionId,
-              claudeSessionId: persistedSessionId,
-              agentId: persistedAgentId
-            }
+        state.chatSession = conv?.sessionIds?.claude
+          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
           : {}
       }
-      ollamaSessionId.value = null
+      state.ollamaSessionId = null
     }
 
-    currentConversationId.value = conversationId
+    _currentConvId.value = conversationId
     notifyScroll()
     window.api.storeSet('chat.lastConversationId', conversationId).catch(() => {})
   }
 
   function startNewChat(): void {
-    const currentConvId = currentConversationId.value
-    if (currentConvId) {
-      backgroundCurrentConversation(currentConvId)
-    }
-    clearChat()
+    // Focus a fresh draft. Background conversations keep their live state (and
+    // any in-flight stream) in `convStates` — Fresh is pure focus change.
+    convStates.set(DRAFT_KEY, newConversationState())
+    _currentConvId.value = null
     window.api.storeSet('chat.lastConversationId', null).catch(() => {})
   }
 
@@ -932,47 +954,32 @@ export const useChatStore = defineStore('chat', () => {
     loadSlashCommands()
 
     window.api.onOllamaChatToken((payload) => {
-      // Route to current conversation
-      if (ollamaSessionId.value && payload.sessionId === ollamaSessionId.value) {
-        if (payload.done) {
-          completeAgentMessage(ollamaSessionId.value)
-          ollamaSessionId.value = null
-          return
-        }
-        if (payload.token) {
-          appendPart(payload.sessionId, { type: 'text', text: payload.token })
-        }
+      // Route to the conversation that owns this ollama session.
+      const key = ownerKeyOf(payload.sessionId)
+      const state = key ? convStates.get(key) : undefined
+      if (!state || state.ollamaSessionId !== payload.sessionId) return
+
+      if (payload.done) {
+        state.ollamaSessionId = null
+        completeAgentMessage(payload.sessionId)
         return
       }
-
-      // Route to background conversations
-      for (const [, state] of backgroundStates) {
-        if (state.ollamaSessionId === payload.sessionId) {
-          if (payload.done) {
-            state.ollamaSessionId = null
-            completeAgentMessage(payload.sessionId)
-            return
-          }
-          if (payload.token) {
-            appendPart(payload.sessionId, { type: 'text', text: payload.token })
-          }
-          return
-        }
+      if (payload.token) {
+        appendPart(payload.sessionId, { type: 'text', text: payload.token })
       }
     })
 
-    // Clean up persistent stream state when a session ends via idle timeout
+    // Clean up persistent stream state when a session ends via idle timeout.
+    // Finalize the turn regardless of focus so a backgrounded stream can't leave
+    // a stuck spinner.
     window.api.onStreamIdleEnd((payload) => {
       const { conversationId, terminalId } = payload
-      persistentStreamConvIds.delete(conversationId)
-      recordSessionEnd(conversationId, 'idle-timeout')
-      backgroundTerminals.delete(terminalId)
-      // If this was the foreground conversation's stream, clear turn state
-      if (
-        currentConversationId.value === conversationId &&
-        streamingTurnTerminalId.value === terminalId
-      ) {
-        completeAgentMessage(terminalId, true)
+      const state = convStates.get(conversationId)
+      if (state && state.streamingTurnTerminalId === terminalId) {
+        completeAgentMessage(terminalId, true, 'idle-timeout')
+      } else {
+        persistentStreamConvIds.delete(conversationId)
+        recordSessionEnd(conversationId, 'idle-timeout')
       }
     })
 
@@ -996,7 +1003,12 @@ export const useChatStore = defineStore('chat', () => {
   // Register project lifecycle cleanup
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
-    clearChat()
+    convStates.clear()
+    convStates.set(DRAFT_KEY, newConversationState())
+    terminalOwner.clear()
+    persistentStreamConvIds.clear()
+    sessionEndStates.clear()
+    _currentConvId.value = null
     conversations.value = []
     sidebarOpen.value = false
   })
@@ -1443,12 +1455,6 @@ function injectMCQPart(msg: import('../types').ChatMessage): void {
 
   const mcq = extractMCQ(joined)
 
-  console.debug('[MCQ] check', {
-    textPartCount: textParts.length,
-    joinedLength: joined.length,
-    matched: !!mcq,
-    preview: joined.slice(-200)
-  })
   if (!mcq) return
 
   // Preserve all non-text parts in their original order, then append the

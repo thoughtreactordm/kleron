@@ -113,25 +113,30 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.content).toBe('Agent completed with no text output.')
   })
 
-  it('lifecycle events always route even when the terminal is no longer active', () => {
-    // A backgrounded conversation's turn must still be able to finish (alwaysRoute
-    // path), even though its content events would not stream live. This partial
-    // mitigation is current behavior and must survive B2.
-    const convId = 'conv-bg'
-    const term = streamTerminal(convId)
-    const msgId = chat.startAgentMessage(term, 'Claude')
-    const msg = chat.messages.find((m) => m.id === msgId)!
-    // Simulate focus moving away: clear the foreground streaming pointer but
-    // keep the streaming message + a background mapping for this terminal.
-    chat.streamingTurnTerminalId = null
-    expect(chat.hasActiveTerminal(term)).toBe(false)
+  it('a stream turn in a non-focused conversation streams live and finalizes by terminal', () => {
+    // A stream terminal is owned by the conversation encoded in `stream:{convId}`,
+    // independent of UI focus. So a turn in a background conversation both streams
+    // content live into its own message AND finalizes on completion — the events
+    // route by the emitting terminal, never by `currentConversationId`.
+    const fg = 'conv-foreground'
+    chat.currentConversationId = fg
+    chat.startAgentMessage(streamTerminal(fg), 'Claude')
+    const fgParts = chat.messages.at(-1)!.parts!.length
 
-    // content event is gated out (terminal not active), but complete is alwaysRoute.
-    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'late token' }))
-    expect(msg.parts ?? []).toHaveLength(0)
+    const bg = 'conv-background'
+    const term = streamTerminal(bg)
+    const bgMsgId = chat.startAgentMessage(term, 'Claude')
+    // The background message is owned by `bg`, not the focused thread.
+    expect(chat.hasActiveTerminal(term)).toBe(true)
+    expect(chat.messages.some((m) => m.id === bgMsgId)).toBe(false)
+
+    // Content for the background terminal lands in the background message, and
+    // does not leak into the focused conversation's transcript.
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'background token' }))
+    expect(chat.messages.at(-1)!.parts!.length).toBe(fgParts)
 
     h.emitParserEvent(streamEvent('agent:complete', term))
-    expect(msg.streaming).toBe(false)
+    expect(chat.getSessionStatus(bg)).toBe('closed')
   })
 
   it('agent:usage routes to the usage store, not the chat transcript', () => {
