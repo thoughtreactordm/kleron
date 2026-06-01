@@ -40,13 +40,6 @@ import {
   type SessionNavigatedEvent,
   type SessionSwappedEvent
 } from '../shared/builder/types'
-import type {
-  ApplyResult,
-  CapabilityTier,
-  ProposeEditInput,
-  ProposeEditResult,
-  UndoResult
-} from '../shared/builder/types/proposeEdit'
 import {
   INSIGHTS_CHANNELS,
   type InsightsChannel,
@@ -134,24 +127,6 @@ export interface BuilderApi {
   // Raw escape hatch — payload contract owned by the caller
   raw<T = unknown>(sessionId: string, req: RawRequest): Promise<RawResponse<T>>
 
-  // Proposal lifecycle (WS-D — Live Edit Engine & Diff Gate)
-  proposeEdit(
-    sessionId: string,
-    input: ProposeEditInput,
-    selectionId: string,
-    activeTier: CapabilityTier
-  ): Promise<ProposeEditResult>
-  applyProposal(sessionId: string, proposalId: string): Promise<ApplyResult>
-  discardProposal(sessionId: string, proposalId: string): Promise<void>
-  refineProposal(sessionId: string, proposalId: string): Promise<void>
-  undoLastProposal(sessionId: string, proposalId: string): Promise<UndoResult>
-  upgradeTier(
-    sessionId: string,
-    proposalId: string,
-    newTier: CapabilityTier,
-    selectionId: string
-  ): Promise<void>
-
   // Insights (WS-E)
   insightsEnable(sessionId: string): Promise<void>
   insightsDisable(sessionId: string): Promise<void>
@@ -191,35 +166,6 @@ export const builderApi: BuilderApi = {
 
   raw: <T = unknown>(sessionId: string, req: RawRequest) =>
     request<RawRequest, RawResponse<T>>(BUILDER_CHANNELS.RAW, sessionId, req),
-
-  // Proposal lifecycle (WS-D)
-  proposeEdit: (sessionId, input, selectionId, activeTier) =>
-    request<
-      { input: ProposeEditInput; selectionId: string; activeTier: CapabilityTier },
-      ProposeEditResult
-    >(BUILDER_CHANNELS.PROPOSE_EDIT, sessionId, { input, selectionId, activeTier }),
-  applyProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, ApplyResult>(BUILDER_CHANNELS.APPLY_PROPOSAL, sessionId, {
-      proposalId
-    }),
-  discardProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, void>(BUILDER_CHANNELS.DISCARD_PROPOSAL, sessionId, {
-      proposalId
-    }),
-  refineProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, void>(BUILDER_CHANNELS.REFINE_PROPOSAL, sessionId, {
-      proposalId
-    }),
-  undoLastProposal: (sessionId, proposalId) =>
-    request<{ proposalId: string }, UndoResult>(BUILDER_CHANNELS.UNDO_LAST_PROPOSAL, sessionId, {
-      proposalId
-    }),
-  upgradeTier: (sessionId, proposalId, newTier, selectionId) =>
-    request<{ proposalId: string; newTier: CapabilityTier; selectionId: string }, void>(
-      BUILDER_CHANNELS.UPGRADE_TIER,
-      sessionId,
-      { proposalId, newTier, selectionId }
-    ),
 
   // Insights (WS-E)
   insightsEnable: (sessionId) =>

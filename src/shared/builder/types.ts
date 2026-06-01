@@ -171,15 +171,7 @@ export const BUILDER_CHANNELS = {
   SESSION_SWAPPED: 'builder:session:swapped',
 
   // Raw escape hatch — callers own the payload contract
-  RAW: 'builder:raw',
-
-  // Proposal lifecycle (WS-D — Live Edit Engine & Diff Gate)
-  PROPOSE_EDIT: 'builder:proposeEdit',
-  APPLY_PROPOSAL: 'builder:applyProposal',
-  DISCARD_PROPOSAL: 'builder:discardProposal',
-  REFINE_PROPOSAL: 'builder:refineProposal',
-  UNDO_LAST_PROPOSAL: 'builder:undoLastProposal',
-  UPGRADE_TIER: 'builder:upgradeTier'
+  RAW: 'builder:raw'
 } as const
 
 export type BuilderChannel = (typeof BUILDER_CHANNELS)[keyof typeof BUILDER_CHANNELS]
