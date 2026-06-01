@@ -17,49 +17,13 @@
 
     <template v-else>
       <!-- Header bar: branch + ahead/behind + refresh + overflow -->
-      <div class="flex items-center gap-2 px-3 py-1.5 border-b border-default shrink-0">
-        <UIcon
-          name="i-lucide-git-branch"
-          class="size-3.5 text-muted shrink-0"
-        />
-        <span class="text-xs font-medium truncate">{{ gitStore.branch ?? 'HEAD' }}</span>
-        <span
-          v-if="gitStore.ahead > 0 || gitStore.behind > 0"
-          class="text-xs text-muted shrink-0"
-        >
-          <span
-            v-if="gitStore.ahead > 0"
-            title="Commits ahead of remote"
-            >&uarr;{{ gitStore.ahead }}</span
-          >
-          <span
-            v-if="gitStore.behind > 0"
-            title="Commits behind remote"
-            >&darr;{{ gitStore.behind }}</span
-          >
-        </span>
-        <span class="flex-1" />
-        <UButton
-          icon="i-lucide-refresh-cw"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          title="Refresh"
-          :loading="refreshing"
-          @click="manualRefresh"
-        />
-        <UDropdownMenu
-          :items="overflowItems"
-          :content="{ align: 'end' }"
-        >
-          <UButton
-            icon="i-lucide-ellipsis"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-          />
-        </UDropdownMenu>
-      </div>
+      <GitBranchBar
+        :refreshing="refreshing"
+        @refresh="manualRefresh"
+        @stash="stash"
+        @stash-pop="stashPop"
+        @discard-all="discardAll"
+      />
 
       <!-- Commit input: below header, above file lists -->
       <GitCommitBox
@@ -387,6 +351,7 @@ import type { ContextMenuItem } from '@nuxt/ui'
 import HistoryPane from '@renderer/components/git/HistoryPane.vue'
 import GitChangesList from '@renderer/components/git/GitChangesList.vue'
 import GitCommitBox from '@renderer/components/git/GitCommitBox.vue'
+import GitBranchBar from '@renderer/components/git/GitBranchBar.vue'
 import { useGitActions } from '@renderer/composables/useGitActions'
 
 const gitStore = useGitStore()
@@ -439,29 +404,6 @@ const branchOpen = ref(false)
 
 const allBranches = computed(() => [...gitStore.branches.local, ...gitStore.branches.remote])
 const mergeBranches = computed(() => allBranches.value.filter((b) => b !== gitStore.branch))
-
-const overflowItems = computed<ContextMenuItem[][]>(() => [
-  [
-    {
-      label: 'Stash',
-      icon: 'i-lucide-archive',
-      onSelect: () => stash()
-    },
-    {
-      label: 'Stash Pop',
-      icon: 'i-lucide-archive-restore',
-      onSelect: () => stashPop()
-    }
-  ],
-  [
-    {
-      label: 'Discard All Changes',
-      icon: 'i-lucide-trash-2',
-      color: 'error' as const,
-      onSelect: () => discardAll()
-    }
-  ]
-])
 
 // --- Event subscription ---
 let unsubGitChanged: (() => void) | null = null
