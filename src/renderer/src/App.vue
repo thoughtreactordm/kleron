@@ -48,7 +48,6 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { useTimelineStore } from '@renderer/stores/timeline'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
@@ -79,7 +78,6 @@ const store = useAppStore()
 const chatStore = useChatStore()
 const gitStore = useGitStore()
 const terminalStore = useTerminalStore()
-const timelineStore = useTimelineStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
@@ -141,7 +139,6 @@ let unsubscribeRemoteControlUrl: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
-  timelineStore.flushPersist()
   wellbeingStore.flushPersist()
 }
 

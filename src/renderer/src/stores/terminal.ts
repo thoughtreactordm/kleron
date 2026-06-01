@@ -165,8 +165,6 @@ export const useTerminalStore = defineStore('terminal', {
                 const worktreesStore = useWorktreesStore()
                 worktreesStore.updateStatus(t.worktreeId, exitCode === 0 ? 'done' : 'error')
               }
-              // Persist timeline run to electron-store
-              timeline.persistCurrentRun(t.id, t.agentId!, t.worktreeId)
               handleAgentTerminalExit(payload.id)
               // Auto-dispose agent tabs after review bridge has had time to process
               setTimeout(() => this.closeTab(t.id), 2000)
