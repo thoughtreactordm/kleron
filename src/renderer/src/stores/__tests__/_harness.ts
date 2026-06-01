@@ -83,6 +83,20 @@ export function createApiMock(): ApiMock {
     claudeStreamIsAlive: vi.fn(async () => false),
     claudeStreamEnd: vi.fn(),
     claudeStreamInterrupt: vi.fn(),
+    claudeStreamStart: vi.fn(async () => {}),
+    claudeStreamSendUser: vi.fn(async () => true),
+
+    // ── worktrees ──
+    worktreeList: vi.fn(async () => [] as unknown[]),
+    worktreeCreate: vi.fn(async () => ({
+      id: 'wt-x',
+      branch: 'wt/x',
+      path: '/tmp/wt-x',
+      status: 'running',
+      agentLabel: '',
+      terminalId: '',
+      createdAt: '2026-06-01T00:00:00Z'
+    })),
 
     // ── terminals ──
     terminalKill: vi.fn(),

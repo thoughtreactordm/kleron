@@ -348,6 +348,7 @@ export function useKickoff() {
               status: 'running',
               agentLabel: agent.label,
               terminalId,
+              conversationId: convId,
               createdAt: wtInfo.createdAt
             })
             chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
@@ -511,6 +512,8 @@ export function useKickoff() {
           status: 'running',
           agentLabel: agent.label,
           terminalId: tempTabId,
+          conversationId:
+            source === 'chat' ? (chatStore.currentConversationId ?? undefined) : undefined,
           createdAt: wtInfo.createdAt
         })
         // Bind this worktree to the chat thread so the next turn reuses it.

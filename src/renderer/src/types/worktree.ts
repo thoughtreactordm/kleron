@@ -13,6 +13,13 @@ export interface WorktreeInfo {
   agentLabel: string
   /** Terminal tab ID associated with this worktree */
   terminalId: string
+  /**
+   * Conversation that owns this worktree, when it was created from the chat /
+   * stream-session path. Lets the store group worktrees by the chat that owns
+   * them (`byConversationId`) — the bridge the Agents panel (Workstream C) needs.
+   * Undefined for worktrees rehydrated from git that predate a binding.
+   */
+  conversationId?: string
   /** ISO 8601 creation timestamp */
   createdAt: string
 }
