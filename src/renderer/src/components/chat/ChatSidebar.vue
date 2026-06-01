@@ -103,6 +103,14 @@
                     name="i-lucide-pin"
                     class="size-3 shrink-0 text-primary"
                   />
+                  <!-- Lightweight agent-run status badge (C6) — fed by the same
+                       AgentRun store as the Agents panel; absent when no run. -->
+                  <span
+                    v-if="runStatus(conv.id)"
+                    class="size-2 shrink-0 rounded-full"
+                    :class="statusDotClass(runStatus(conv.id)!)"
+                    :title="`Agent run: ${runStatus(conv.id)}`"
+                  />
                   <UIcon
                     v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
                     name="i-lucide-brain"
@@ -197,6 +205,9 @@
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { statusDotClass } from '@renderer/components/agents/runStatusStyle'
+import type { AgentRunStatus } from '@shared/agents/run'
 import type { ConversationSummary } from '@shared/chatDb'
 
 const emit = defineEmits<{
@@ -206,6 +217,14 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const agentRunsStore = useAgentRunsStore()
+
+// ── Agent-run status badge (C6) ──────────────────────────────────────
+// Reactive read off the AgentRun store — the single source for run status
+// (D-PANEL). Undefined when the conversation has no run, so no badge renders.
+function runStatus(conversationId: string): AgentRunStatus | undefined {
+  return agentRunsStore.byConversationId(conversationId)?.status
+}
 
 // ── Delete confirmation ──────────────────────────────────────────────
 const confirmDeleteId = ref<string | null>(null)
