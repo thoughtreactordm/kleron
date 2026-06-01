@@ -46,10 +46,10 @@
             <USwitch v-model="panelTerminal" />
           </UFormField>
           <UFormField
-            v-show="vis('panels.defaultVisible.timeline')"
-            label="Timeline"
+            v-show="vis('panels.defaultVisible.agents')"
+            label="Agents"
           >
-            <USwitch v-model="panelTimeline" />
+            <USwitch v-model="panelAgents" />
           </UFormField>
           <UFormField
             v-show="vis('panels.defaultVisible.git')"
@@ -115,7 +115,7 @@ const panelDefaultsVisible = computed(
   () =>
     vis('panels.defaultVisible.explorer') ||
     vis('panels.defaultVisible.terminal') ||
-    vis('panels.defaultVisible.timeline') ||
+    vis('panels.defaultVisible.agents') ||
     vis('panels.defaultVisible.git') ||
     vis('panels.defaultVisible.editor') ||
     vis('panels.defaultVisible.markdown') ||
@@ -132,9 +132,9 @@ const panelTerminal = computed({
   set: (v: boolean) => settingsStore.set('panels.defaultVisible.terminal', v)
 })
 
-const panelTimeline = computed({
-  get: () => settingsStore.get('panels.defaultVisible.timeline') as boolean,
-  set: (v: boolean) => settingsStore.set('panels.defaultVisible.timeline', v)
+const panelAgents = computed({
+  get: () => settingsStore.get('panels.defaultVisible.agents') as boolean,
+  set: (v: boolean) => settingsStore.set('panels.defaultVisible.agents', v)
 })
 
 const panelGit = computed({

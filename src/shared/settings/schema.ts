@@ -50,8 +50,8 @@ export interface SettingsSchema {
   // Startup
   /** Reopen the last active project on app launch */
   'startup.reopenLastProject': boolean
-  /** Automatically open the Timeline panel when a project is opened */
-  'startup.openTimeline': boolean
+  /** Automatically open the Agents panel when a project is opened */
+  'startup.openAgents': boolean
 
   // General
   /** Delete files immediately without confirmation dialog */
@@ -195,8 +195,8 @@ export interface SettingsSchema {
   'panels.defaultVisible.explorer': boolean
   /** Show the Terminal panel on launch */
   'panels.defaultVisible.terminal': boolean
-  /** Show the Timeline panel on launch */
-  'panels.defaultVisible.timeline': boolean
+  /** Show the Agents panel on launch */
+  'panels.defaultVisible.agents': boolean
   /** Show the Git panel on launch */
   'panels.defaultVisible.git': boolean
   /** Show the Editor panel on launch */
@@ -296,7 +296,7 @@ export interface SettingsSchema {
 export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Startup
   'startup.reopenLastProject': true,
-  'startup.openTimeline': false,
+  'startup.openAgents': false,
 
   // General
   'general.skipDeleteConfirm': false,
@@ -375,7 +375,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Panel Defaults
   'panels.defaultVisible.explorer': true,
   'panels.defaultVisible.terminal': true,
-  'panels.defaultVisible.timeline': false,
+  'panels.defaultVisible.agents': false,
   'panels.defaultVisible.git': false,
   'panels.defaultVisible.editor': false,
   'panels.defaultVisible.markdown': false,
@@ -488,10 +488,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'startup'
   },
   {
-    key: 'startup.openTimeline',
+    key: 'startup.openAgents',
     valueType: 'boolean',
     default: false,
-    description: 'Automatically open the Timeline panel when a project is opened',
+    description: 'Automatically open the Agents panel when a project is opened',
     group: 'startup'
   },
 
@@ -1063,10 +1063,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'panels'
   },
   {
-    key: 'panels.defaultVisible.timeline',
+    key: 'panels.defaultVisible.agents',
     valueType: 'boolean',
     default: false,
-    description: 'Show the Timeline panel on launch when no saved layout exists',
+    description: 'Show the Agents panel on launch when no saved layout exists',
     group: 'panels'
   },
   {

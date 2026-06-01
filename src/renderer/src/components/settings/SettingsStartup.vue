@@ -12,11 +12,11 @@
         <USwitch v-model="reopenLastProject" />
       </UFormField>
       <UFormField
-        v-show="vis('startup.openTimeline')"
-        label="Open Timeline on project open"
-        description="Automatically open the Timeline panel whenever a project is opened."
+        v-show="vis('startup.openAgents')"
+        label="Open Agents on project open"
+        description="Automatically open the Agents panel whenever a project is opened."
       >
-        <USwitch v-model="openTimeline" />
+        <USwitch v-model="openAgents" />
       </UFormField>
     </div>
   </SettingsSection>
@@ -40,8 +40,8 @@ const reopenLastProject = computed({
   set: (v: boolean) => settingsStore.set('startup.reopenLastProject', v)
 })
 
-const openTimeline = computed({
-  get: () => settingsStore.get('startup.openTimeline'),
-  set: (v: boolean) => settingsStore.set('startup.openTimeline', v)
+const openAgents = computed({
+  get: () => settingsStore.get('startup.openAgents'),
+  set: (v: boolean) => settingsStore.set('startup.openAgents', v)
 })
 </script>

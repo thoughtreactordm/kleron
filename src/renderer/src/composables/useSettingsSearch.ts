@@ -35,10 +35,10 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'When enabled the last opened project reopens automatically on app launch'
   },
   {
-    id: 'startup.openTimeline',
+    id: 'startup.openAgents',
     section: 'startup',
-    label: 'Open Timeline on project open',
-    description: 'Automatically open the Timeline panel whenever a project is opened'
+    label: 'Open Agents on project open',
+    description: 'Automatically open the Agents panel whenever a project is opened'
   },
 
   // General
@@ -452,10 +452,10 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Show the Terminal panel on launch when no saved layout exists'
   },
   {
-    id: 'panels.defaultVisible.timeline',
+    id: 'panels.defaultVisible.agents',
     section: 'panels',
-    label: 'Timeline',
-    description: 'Show the Timeline panel on launch when no saved layout exists'
+    label: 'Agents',
+    description: 'Show the Agents panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.git',
