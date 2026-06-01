@@ -2,9 +2,8 @@
   <DockviewProviders>
     <div class="flex h-full min-h-0 flex-col">
       <!-- Header -->
-      <div class="flex items-center justify-between border-b border-default px-4 py-2 shrink-0">
-        <p class="text-sm font-medium">Settings</p>
-        <div class="flex items-center gap-1">
+      <PanelHeader title="Settings">
+        <template #actions>
           <UButton
             icon="i-lucide-file-json"
             size="xs"
@@ -21,8 +20,8 @@
             title="Close"
             @click="layoutStore.togglePanel('settings')"
           />
-        </div>
-      </div>
+        </template>
+      </PanelHeader>
 
       <!-- Search -->
       <div class="border-b border-default px-4 py-2 shrink-0">
@@ -110,19 +109,14 @@
       <!-- Search results (search mode) -->
       <div
         v-else
-        class="flex-1 overflow-auto"
+        class="flex flex-col flex-1 overflow-auto"
       >
-        <div
+        <PanelEmpty
           v-if="matchCount === 0"
-          class="flex flex-col items-center justify-center h-full text-muted"
-        >
-          <UIcon
-            name="i-lucide-search-x"
-            class="size-8 mb-2"
-          />
-          <p class="text-sm">No settings found for "{{ searchQuery }}"</p>
-          <p class="text-xs mt-1">Try a different search term</p>
-        </div>
+          icon="i-lucide-search-x"
+          :title="noResultsTitle"
+          description="Try a different search term"
+        />
         <div
           v-else
           class="p-8 space-y-10"
@@ -197,6 +191,8 @@ import { setSettingsFilePath } from '@renderer/stores/settings'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelHeader from './_shared/PanelHeader.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import SettingsStartup from '../settings/SettingsStartup.vue'
 import SettingsGeneral from '../settings/SettingsGeneral.vue'
 import SettingsEditor from '../settings/SettingsEditor.vue'
@@ -255,6 +251,8 @@ const currentSection = computed(() => sections.find((s) => s.id === activeSectio
 const searchQuery = ref('')
 const searchInputRef = ref<{ inputRef: HTMLInputElement } | null>(null)
 const { hasQuery, matchedEntries, matchedSections, matchCount } = useSettingsSearch(searchQuery)
+
+const noResultsTitle = computed(() => `No settings found for "${searchQuery.value}"`)
 
 function clearSearch(): void {
   searchQuery.value = ''

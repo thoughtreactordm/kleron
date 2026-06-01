@@ -2,18 +2,12 @@
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden">
       <!-- Disabled state -->
-      <div
+      <PanelEmpty
         v-if="!wellbeingStore.isEnabled"
-        class="flex-1 flex flex-col items-center justify-center gap-3 p-6"
-      >
-        <UIcon
-          name="i-lucide-heart-off"
-          class="text-4xl text-muted"
-        />
-        <p class="text-sm text-muted text-center">
-          Wellbeing features are disabled. Enable them in Settings.
-        </p>
-      </div>
+        icon="i-lucide-heart-off"
+        title="Wellbeing features are disabled"
+        description="Enable them in Settings."
+      />
 
       <!-- Enabled content -->
       <div
@@ -28,7 +22,7 @@
             </h3>
             <span
               v-if="wellbeingStore.activeTimerCount > 0"
-              class="text-[10px] font-bold bg-neutral-700 text-neutral-300 rounded-full px-1.5 py-0.5 leading-none"
+              class="text-[10px] font-bold bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
             >
               {{ wellbeingStore.activeTimerCount }}
             </span>
@@ -47,13 +41,13 @@
             <div
               v-for="timer in activeTimers"
               :key="timer.id"
-              class="flex items-center gap-2 px-2 py-1.5 rounded-md bg-neutral-800/50"
+              class="flex items-center gap-2 px-2 py-1.5 rounded-md bg-elevated/50"
             >
               <UIcon
                 :name="timer.icon"
                 class="text-base text-muted shrink-0"
               />
-              <span class="text-sm text-white truncate flex-1">{{ timer.name }}</span>
+              <span class="text-sm text-highlighted truncate flex-1">{{ timer.name }}</span>
               <span class="text-xs font-mono text-muted tabular-nums">
                 {{ formatCountdown(timer.seconds) }}
               </span>
@@ -78,48 +72,48 @@
             </h3>
 
             <div class="grid grid-cols-2 gap-2">
-              <div class="flex flex-col items-center p-3 rounded-lg bg-neutral-800/50">
+              <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
                   name="i-lucide-droplets"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-white">{{ stats.hydrationCount }}</span>
+                <span class="text-2xl font-bold text-highlighted">{{ stats.hydrationCount }}</span>
                 <span class="text-xs text-muted">Hydrations</span>
               </div>
 
-              <div class="flex flex-col items-center p-3 rounded-lg bg-neutral-800/50">
+              <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
                   name="i-lucide-bone"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-white">{{ stats.postureChecks }}</span>
+                <span class="text-2xl font-bold text-highlighted">{{ stats.postureChecks }}</span>
                 <span class="text-xs text-muted">Posture Checks</span>
               </div>
 
-              <div class="flex flex-col items-center p-3 rounded-lg bg-neutral-800/50">
+              <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
                   name="i-lucide-footprints"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-white">{{ stats.getUpsDismissed }}</span>
+                <span class="text-2xl font-bold text-highlighted">{{ stats.getUpsDismissed }}</span>
                 <span class="text-xs text-muted">Get Ups</span>
               </div>
 
-              <div class="flex flex-col items-center p-3 rounded-lg bg-neutral-800/50">
+              <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
                 <UIcon
                   name="i-lucide-shield-alert"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-white">{{ stats.brutalTriggers }}</span>
+                <span class="text-2xl font-bold text-highlighted">{{ stats.brutalTriggers }}</span>
                 <span class="text-xs text-muted">Brutal Triggers</span>
               </div>
 
-              <div class="flex flex-col items-center p-3 rounded-lg bg-neutral-800/50 col-span-2">
+              <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50 col-span-2">
                 <UIcon
                   name="i-lucide-clock"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-white">
+                <span class="text-2xl font-bold text-highlighted">
                   {{ formatActiveTime(stats.activeMinutesToday) }}
                 </span>
                 <span class="text-xs text-muted">Active Time</span>
@@ -135,6 +129,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'

@@ -90,18 +90,11 @@
           </template>
         </UTabs>
 
-        <div
+        <PanelEmpty
           v-else
-          class="flex flex-1 items-center justify-center"
-        >
-          <div class="text-center text-muted">
-            <UIcon
-              name="i-lucide-file-text"
-              class="mx-auto mb-3 size-10 text-muted"
-            />
-            <p class="text-sm">Open a markdown file from the file explorer</p>
-          </div>
-        </div>
+          icon="i-lucide-file-text"
+          title="Open a markdown file from the file explorer"
+        />
       </div>
 
       <UModal
@@ -140,6 +133,7 @@ import SpecToolbar from '@renderer/components/SpecToolbar.vue'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'

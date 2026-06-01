@@ -93,18 +93,22 @@
           v-if="!activeSession"
           class="preview-overlay"
         >
-          <UIcon
-            name="i-lucide-monitor"
-            class="mx-auto mb-3 size-10 text-muted"
-          />
-          <p class="text-sm text-muted mb-3">No preview session</p>
-          <UButton
-            v-if="hasProject"
-            label="Start Preview"
-            icon="i-lucide-play"
-            size="sm"
-            @click="startSession"
-          />
+          <PanelEmpty
+            icon="i-lucide-monitor"
+            title="No preview session"
+          >
+            <template
+              v-if="hasProject"
+              #action
+            >
+              <UButton
+                label="Start Preview"
+                icon="i-lucide-play"
+                size="sm"
+                @click="startSession"
+              />
+            </template>
+          </PanelEmpty>
         </div>
 
         <div
@@ -176,6 +180,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useBuilderStore } from '@renderer/stores/builder'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -603,8 +608,8 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 4px;
   padding: 4px 8px;
-  border-bottom: 1px solid var(--color-neutral-800);
-  background: var(--color-neutral-950);
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg-muted);
   flex-shrink: 0;
 }
 

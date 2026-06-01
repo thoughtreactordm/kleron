@@ -51,18 +51,11 @@
           </template>
         </UTabs>
 
-        <div
+        <PanelEmpty
           v-else
-          class="flex flex-1 items-center justify-center"
-        >
-          <div class="text-center text-muted">
-            <UIcon
-              name="i-lucide-code-2"
-              class="mx-auto mb-3 size-10 text-muted"
-            />
-            <p class="text-sm">Open a file to start editing</p>
-          </div>
-        </div>
+          icon="i-lucide-code-2"
+          title="Open a file to start editing"
+        />
       </div>
 
       <UModal
@@ -100,6 +93,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 
 const codeStore = useCodeStore()
 

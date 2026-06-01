@@ -2,24 +2,17 @@
   <DockviewProviders>
     <div class="h-full flex flex-col overflow-hidden">
       <!-- Empty state: no active session -->
-      <div
+      <PanelEmpty
         v-if="!activeSessionId"
-        class="flex-1 flex flex-col items-center justify-center gap-3 text-center px-6"
-      >
-        <UIcon
-          name="i-lucide-activity"
-          class="size-10 text-neutral-600"
-        />
-        <div>
-          <p class="text-sm font-medium text-neutral-400">No active preview session</p>
-          <p class="text-xs text-neutral-600 mt-1">Start a preview session to see insights</p>
-        </div>
-      </div>
+        icon="i-lucide-activity"
+        title="No active preview session"
+        description="Start a preview session to see insights"
+      />
 
       <!-- Active session layout -->
       <template v-else>
         <!-- Toolbar -->
-        <div class="shrink-0 border-b border-neutral-800 px-3 py-2">
+        <div class="shrink-0 border-b border-default px-3 py-2">
           <div class="flex items-center gap-2">
             <!-- Severity floor -->
             <USelect
@@ -55,7 +48,7 @@
         </div>
 
         <!-- Tab bar -->
-        <div class="shrink-0 flex items-center gap-0.5 px-2 pt-1 pb-0 border-b border-neutral-800">
+        <div class="shrink-0 flex items-center gap-0.5 px-2 pt-1 pb-0 border-b border-default">
           <button
             v-for="tab in TABS"
             :key="tab.id"
@@ -73,8 +66,8 @@
               class="ml-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold"
               :class="
                 feedStore.activeTab === tab.id
-                  ? 'bg-primary-500/20 text-primary-300'
-                  : 'bg-neutral-700 text-neutral-400'
+                  ? 'bg-primary/15 text-primary'
+                  : 'bg-elevated text-muted'
               "
             >
               {{ tab.count }}
@@ -102,6 +95,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
+import PanelEmpty from './_shared/PanelEmpty.vue'
 import { useAppStore } from '@renderer/stores/app'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
@@ -173,9 +167,9 @@ const TABS = computed<TabDef[]>(() => [
 
 function tabClass(tabId: InsightsTab): string {
   if (feedStore.activeTab === tabId) {
-    return 'text-neutral-200 border-b-2 border-b-primary-500 bg-neutral-800/40'
+    return 'text-highlighted border-b-2 border-b-primary bg-elevated/40'
   }
-  return 'text-neutral-500 hover:text-neutral-300 border-b-2 border-b-transparent hover:bg-neutral-800/30'
+  return 'text-muted hover:text-default border-b-2 border-b-transparent hover:bg-elevated/30'
 }
 
 // Severity filter model
