@@ -1,13 +1,13 @@
 // =============================================================================
-// Phase X — Builder Mode — Preview sessions store (renderer side)
+// Phase X — Preview Mode — Preview sessions store (renderer side)
 // =============================================================================
 // Thin Pinia store mirroring PreviewSessionManager state into the renderer.
 // Tracks per-project ProjectSupport plus the list of live preview sessions
-// pushed from main via the `builder:preview:event` channel. The store does
+// pushed from main via the `preview:event` channel. The store does
 // not own lifecycle decisions — it forwards them to the manager via IPC and
 // re-renders when the manager echoes back changed sessions.
 //
-// **Not** `useBuilderStore` (that's WS-C / SelectedElement). This store is
+// **Not** `usePreviewStore` (that's WS-C / SelectedElement). This store is
 // session bookkeeping only.
 //
 // Reference: WS-A — Preview Session Layer §Deliverables (previewSessions.ts).
@@ -19,7 +19,7 @@ import type {
   CreatePreviewSessionOptions,
   PreviewSession,
   ProjectSupport
-} from '@shared/builder/preview'
+} from '@shared/preview/preview'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useSettingsStore } from './settings'
 
@@ -50,13 +50,13 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   function subscribeEvents(): void {
     if (eventsSubscribed.value) return
     eventsSubscribed.value = true
-    window.api.onBuilderPreviewEvent((event) => {
+    window.api.onPreviewEvent((event) => {
       applyEvent(event.type, event.payload)
     })
     // Snapshot whatever sessions already exist in main (e.g. after a renderer
     // reload while main kept running) so the UI starts in a consistent state.
     window.api
-      .builderPreviewList()
+      .previewList()
       .then((list) => {
         sessions.value = list
       })
@@ -109,9 +109,9 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     // reactive proxies do not survive Electron's structured clone, which
     // surfaces as "An object could not be cloned" at the IPC boundary.
     const plainOpts = JSON.parse(JSON.stringify(opts)) as CreatePreviewSessionOptions
-    const session = await window.api.builderPreviewCreate(plainOpts)
+    const session = await window.api.previewCreate(plainOpts)
     upsertSession(session)
-    const started = await window.api.builderPreviewStart(session.id)
+    const started = await window.api.previewStart(session.id)
     upsertSession(started)
     return started
   }
@@ -144,7 +144,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   }
 
   async function stop(sessionId: string): Promise<void> {
-    await window.api.builderPreviewStop(sessionId)
+    await window.api.previewStop(sessionId)
   }
 
   /**
@@ -155,7 +155,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
    */
   async function restart(sessionId: string): Promise<void> {
     lastFailure.value = null
-    const session = await window.api.builderPreviewRestart(sessionId)
+    const session = await window.api.previewRestart(sessionId)
     upsertSession(session)
   }
 
@@ -171,7 +171,7 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     }
     isDetecting.value = true
     try {
-      currentProjectSupport.value = await window.api.builderPreviewDetectSupport(projectRoot)
+      currentProjectSupport.value = await window.api.previewDetectSupport(projectRoot)
     } catch (err) {
       // Detection should never throw — but if it does, surface a preview-only
       // descriptor with the error reason rather than silently failing.

@@ -21,11 +21,11 @@ export function useWebviewScreenSwap(sessionId: Ref<string | null>) {
     if (!id) return
 
     if (swap) {
-      const uri = await window.api.builderPreviewCapturePage(id)
+      const uri = await window.api.previewCapturePage(id)
       if (uri) screenshotUri.value = uri
-      window.api.builderPreviewSetVisible(id, false)
+      window.api.previewSetVisible(id, false)
     } else {
-      window.api.builderPreviewSetVisible(id, true)
+      window.api.previewSetVisible(id, true)
       screenshotUri.value = null
     }
   })

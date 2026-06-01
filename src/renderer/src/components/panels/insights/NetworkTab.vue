@@ -218,7 +218,7 @@
 import { ref, computed } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import type { InsightEvent, NetworkDetail } from '@shared/builder/insights'
+import type { InsightEvent, NetworkDetail } from '@shared/preview/insights'
 import type { ContextCard } from '@shared/contextCards'
 
 type StatusFilter = 'all' | '2xx' | '3xx' | '4xx' | '5xx' | 'failed'

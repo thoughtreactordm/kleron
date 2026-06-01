@@ -57,8 +57,8 @@
         <UButton
           icon="i-lucide-crosshair"
           size="xs"
-          :variant="builderStore.pickerActive ? 'solid' : 'ghost'"
-          :color="builderStore.pickerActive ? 'primary' : 'neutral'"
+          :variant="previewStore.pickerActive ? 'solid' : 'ghost'"
+          :color="previewStore.pickerActive ? 'primary' : 'neutral'"
           :disabled="!hasActiveSession"
           @click="togglePicker"
         />
@@ -182,20 +182,20 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useBuilderStore } from '@renderer/stores/builder'
+import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useBuilder } from '@renderer/composables/useBuilder'
+import { usePreview } from '@renderer/composables/usePreview'
 import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
-import type { PreviewSession } from '@shared/builder/preview'
+import type { PreviewSession } from '@shared/preview/preview'
 import type { ContextCard } from '@shared/contextCards'
-import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
+import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 
 // ── Stores ────────────────────────────────────────────────────────────────
 
 const previewSessionsStore = usePreviewSessionsStore()
-const builderStore = useBuilderStore()
+const previewStore = usePreviewStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
 const contextCardsStore = useContextCardsStore()
@@ -239,13 +239,13 @@ const selectedConfigName = computed({
 
 const { screenshotUri } = useWebviewScreenSwap(computed(() => activeSession.value?.id ?? null))
 
-// ── Builder composable (picker event subscription + CDP bridge wiring) ───
+// ── Preview composable (picker event subscription + CDP bridge wiring) ───
 
-// Wire the useBuilder composable so picker hover/pick events are properly
+// Wire the usePreview composable so picker hover/pick events are properly
 // subscribed with epoch checks. This replaces the need for manual
 // setActiveSession calls — the composable watches activeSessionId and
 // syncs it to the store automatically.
-const { captureScreenshot } = useBuilder({
+const { captureScreenshot } = usePreview({
   activeSessionId: computed(() => activeSession.value?.id ?? null)
 })
 
@@ -315,11 +315,11 @@ function buildPreviewText(pointed: SelectedElement, editable: SelectedElement): 
 }
 
 /**
- * Create a ContextCard from a BuilderSelection. Uses the pointed element
+ * Create a ContextCard from a PreviewSelection. Uses the pointed element
  * for visual data (screenshot, styles, a11y) and the editable element for
  * source binding.
  */
-function selectionToContextCard(sel: BuilderSelection): ContextCard {
+function selectionToContextCard(sel: PreviewSelection): ContextCard {
   const { pointed, editable } = sel
 
   // Title: use the DOM path of the pointed element
@@ -369,7 +369,7 @@ function selectionToContextCard(sel: BuilderSelection): ContextCard {
 let lastCardSelectionId: string | null = null
 
 watch(
-  () => builderStore.selection,
+  () => previewStore.selection,
   async (sel) => {
     if (!sel) return
     if (sel.selectionId === lastCardSelectionId) return
@@ -422,21 +422,21 @@ async function switchConfig(): Promise<void> {
 
 async function goBack(): Promise<void> {
   if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
+  await window.api.previewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
     expression: 'history.back()'
   })
 }
 
 async function goForward(): Promise<void> {
   if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
+  await window.api.previewSendCommand(activeSession.value.id, 'Runtime.evaluate', {
     expression: 'history.forward()'
   })
 }
 
 async function reload(): Promise<void> {
   if (!activeSession.value) return
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.reload')
+  await window.api.previewSendCommand(activeSession.value.id, 'Page.reload')
 }
 
 async function navigateToUrl(): Promise<void> {
@@ -446,7 +446,7 @@ async function navigateToUrl(): Promise<void> {
   if (!/^https?:\/\//i.test(url)) {
     url = `http://${url}`
   }
-  await window.api.builderPreviewSendCommand(activeSession.value.id, 'Page.navigate', { url })
+  await window.api.previewSendCommand(activeSession.value.id, 'Page.navigate', { url })
 }
 
 // ── URL bar focus (invoked via 'preview:focus-url-bar' window event) ──────
@@ -460,7 +460,7 @@ function focusUrlBar(): void {
 // ── On-demand screenshot capture ─────────────────────────────────────────
 
 async function handleCaptureScreenshot(): Promise<void> {
-  const sel = builderStore.selection
+  const sel = previewStore.selection
   if (!sel) return
 
   const dataUri = await captureScreenshot(sel.pointed.backendNodeId)
@@ -485,13 +485,13 @@ async function handleCaptureScreenshot(): Promise<void> {
 // ── Picker ────────────────────────────────────────────────────────────────
 
 async function togglePicker(): Promise<void> {
-  if (builderStore.pickerActive) {
-    await builderStore.exitPickerMode()
+  if (previewStore.pickerActive) {
+    await previewStore.exitPickerMode()
   } else {
     if (activeSession.value) {
-      builderStore.setActiveSession(activeSession.value.id)
+      previewStore.setActiveSession(activeSession.value.id)
     }
-    await builderStore.enterPickerMode()
+    await previewStore.enterPickerMode()
   }
 }
 
@@ -507,7 +507,7 @@ function reportBounds(): void {
   const rect = el.getBoundingClientRect()
   // Account for devicePixelRatio — Electron expects screen-space pixels
   const dpr = window.devicePixelRatio ?? 1
-  window.api.builderPreviewSetBounds(session.id, {
+  window.api.previewSetBounds(session.id, {
     x: Math.round(rect.left * dpr),
     y: Math.round(rect.top * dpr),
     width: Math.round(rect.width * dpr),
@@ -518,7 +518,7 @@ function reportBounds(): void {
 function reportVisibility(visible: boolean): void {
   const session = activeSession.value
   if (!session) return
-  window.api.builderPreviewSetVisible(session.id, visible)
+  window.api.previewSetVisible(session.id, visible)
 }
 
 // ── URL sync ──────────────────────────────────────────────────────────────

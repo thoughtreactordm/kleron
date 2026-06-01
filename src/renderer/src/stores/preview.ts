@@ -1,15 +1,15 @@
 // =============================================================================
-// Phase X — Builder Mode — WS-C — useBuilderStore
+// Phase X — Preview Mode — WS-C — usePreviewStore
 // =============================================================================
-// Single Pinia store owning the renderer-side selection lifecycle for Builder
-// Mode. Tracks picker mode, the active BuilderSelection (pointed + editable),
+// Single Pinia store owning the renderer-side selection lifecycle for Preview
+// Mode. Tracks picker mode, the active PreviewSelection (pointed + editable),
 // and the (activeSessionId, sessionEpoch) pair that scopes every CDP response
 // to one preview-session document lifetime.
 //
-// Lifecycle rules (WS-C §useBuilderStore):
+// Lifecycle rules (WS-C §usePreviewStore):
 //   - Selection is bound to (activeSessionId, sessionEpoch). Any response or
 //     event against a mismatched epoch is silently dropped by the consumer
-//     (useBuilder composable) before it reaches store actions.
+//     (usePreview composable) before it reaches store actions.
 //   - Navigation bumps sessionEpoch and triggers a re-resolve against the
 //     stored source key.
 //   - HMR only triggers a re-resolve when the current selection's editable
@@ -25,22 +25,22 @@
 //
 // References:
 //   - Phase X Charter §3.4 (SelectedElement), §V3 (selection identity rules)
-//   - WS-C — CDP Bridge & Selection Store §useBuilderStore
+//   - WS-C — CDP Bridge & Selection Store §usePreviewStore
 // =============================================================================
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { BuilderSelection, SelectedElement } from '@shared/builder/types'
+import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 /**
  * Minimal error shape the store surfaces for picker / selection failures.
- * Mirrors a subset of BuilderError — we keep it local rather than reusing
- * BuilderError because some failure codes originate in the store itself
+ * Mirrors a subset of PreviewError — we keep it local rather than reusing
+ * PreviewError because some failure codes originate in the store itself
  * (e.g. `ambiguous_rebind`, `rebind_failed`, `session_crashed`) and are not
- * part of the IPC-level BuilderErrorCode union.
+ * part of the IPC-level PreviewErrorCode union.
  */
-export interface BuilderStorePickerError {
+export interface PreviewStorePickerError {
   code: string
   message: string
 }
@@ -48,9 +48,9 @@ export interface BuilderStorePickerError {
 /**
  * Bridge surface the store calls into for picker mode + selection resolution.
  * Injected via `setBridge()` so the composable (which owns the
- * window.allurbase.builder seam) can wire it up once on mount.
+ * window.allurbase.preview seam) can wire it up once on mount.
  */
-export interface BuilderStoreBridge {
+export interface PreviewStoreBridge {
   enterPickerMode(sessionId: string): Promise<void>
   exitPickerMode(sessionId: string): Promise<void>
   inspectNode(
@@ -74,19 +74,19 @@ export interface BuilderStoreBridge {
 // Module-scope bridge slot. Stays null until the composable wires one in;
 // actions that need it throw a clear error when unset so missing main-side
 // wiring surfaces loudly rather than as a silent no-op.
-let bridge: BuilderStoreBridge | null = null
+let bridge: PreviewStoreBridge | null = null
 
 function generateSelectionId(): string {
   return crypto.randomUUID()
 }
 
-export const useBuilderStore = defineStore('builder', () => {
+export const usePreviewStore = defineStore('preview', () => {
   const pickerActive = ref(false)
   const pickerHoverNodeId = ref<number | null>(null)
-  const selection = ref<BuilderSelection | null>(null)
+  const selection = ref<PreviewSelection | null>(null)
   const activeSessionId = ref<string | null>(null)
   const sessionEpoch = ref(0)
-  const lastPickerError = ref<BuilderStorePickerError | null>(null)
+  const lastPickerError = ref<PreviewStorePickerError | null>(null)
 
   const hasSelection = computed<boolean>(() => selection.value !== null)
   const divergedSelection = computed<boolean>(
@@ -101,19 +101,19 @@ export const useBuilderStore = defineStore('builder', () => {
   const canJumpToSource = computed<boolean>(() => selection.value?.editable.source != null)
 
   /**
-   * Wire the bridge surface. Called once by `useBuilder()` on mount. Safe to
+   * Wire the bridge surface. Called once by `usePreview()` on mount. Safe to
    * call repeatedly — the most recent bridge wins, which is what we want for
    * HMR re-mounts of the composable.
    */
-  function setBridge(next: BuilderStoreBridge | null): void {
+  function setBridge(next: PreviewStoreBridge | null): void {
     bridge = next
   }
 
   /** Current bridge, throws if the composable hasn't wired one yet. */
-  function _requireBridge(): BuilderStoreBridge {
+  function _requireBridge(): PreviewStoreBridge {
     if (!bridge) {
       throw new Error(
-        '[useBuilderStore] BuilderStoreBridge is not wired. Mount useBuilder() before calling picker/selection actions.'
+        '[usePreviewStore] PreviewStoreBridge is not wired. Mount usePreview() before calling picker/selection actions.'
       )
     }
     return bridge
@@ -146,7 +146,7 @@ export const useBuilderStore = defineStore('builder', () => {
       await b.enterPickerMode(activeSessionId.value)
       pickerActive.value = true
     } catch (err) {
-      console.error('[useBuilderStore] enterPickerMode failed:', err)
+      console.error('[usePreviewStore] enterPickerMode failed:', err)
       pickerActive.value = false
       lastPickerError.value = {
         code: 'picker_enter_failed',
@@ -164,7 +164,7 @@ export const useBuilderStore = defineStore('builder', () => {
       const b = _requireBridge()
       await b.exitPickerMode(sessionId)
     } catch (err) {
-      console.error('[useBuilderStore] exitPickerMode failed:', err)
+      console.error('[usePreviewStore] exitPickerMode failed:', err)
       lastPickerError.value = {
         code: 'picker_exit_failed',
         message: (err as Error).message
@@ -208,9 +208,9 @@ export const useBuilderStore = defineStore('builder', () => {
       lastPickerError.value = null
     } catch (err) {
       // Log the full error (not just .message) so stack + nested
-      // builderError fields land in the DevTools console. The PickerHud
+      // previewError fields land in the DevTools console. The PickerHud
       // surfaces the short .message to the user.
-      console.error('[useBuilderStore] selectNode failed:', err)
+      console.error('[usePreviewStore] selectNode failed:', err)
       lastPickerError.value = {
         code: 'inspect_failed',
         message: (err as Error).message
@@ -277,7 +277,7 @@ export const useBuilderStore = defineStore('builder', () => {
       }
       lastPickerError.value = null
     } catch (err) {
-      console.error('[useBuilderStore] refreshSelection failed:', err)
+      console.error('[usePreviewStore] refreshSelection failed:', err)
       clearSelection()
       lastPickerError.value = {
         code: 'rebind_failed',
@@ -299,7 +299,7 @@ export const useBuilderStore = defineStore('builder', () => {
     jumpToSourceHandler(source)
   }
 
-  // --- Lifecycle event handlers (called by useBuilder composable) ----------
+  // --- Lifecycle event handlers (called by usePreview composable) ----------
 
   function handleNavigation(url: string): void {
     // `url` is accepted for future use (URL-scoped heuristics / telemetry);
@@ -370,7 +370,7 @@ export const useBuilderStore = defineStore('builder', () => {
 // ---------------------------------------------------------------------------
 // The store cannot import `useRouter` directly (Pinia stores may be
 // instantiated outside a component setup scope). The composable installs a
-// handler during `useBuilder()` setup — see `useBuilder.ts` — which wires the
+// handler during `usePreview()` setup — see `usePreview.ts` — which wires the
 // existing `useFileOpen` path. Default is a no-op so unit tests and
 // router-less contexts don't blow up.
 
@@ -387,7 +387,7 @@ export function setJumpToSourceHandler(handler: JumpToSourceHandler | null): voi
 // Register project lifecycle cleanup
 const lifecycle = useProjectLifecycle()
 lifecycle.onProjectClose(() => {
-  const store = useBuilderStore()
+  const store = usePreviewStore()
   store.clearSelection()
   store.pickerActive = false
   store.pickerHoverNodeId = null

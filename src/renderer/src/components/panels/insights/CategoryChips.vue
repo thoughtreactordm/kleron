@@ -25,7 +25,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
-import type { InsightCategory } from '@shared/builder/insights'
+import type { InsightCategory } from '@shared/preview/insights'
 
 const feedStore = useInsightsFeedStore()
 

@@ -229,7 +229,7 @@
 import { ref, computed, nextTick, watch } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/builder/insights'
+import type { InsightEvent, ConsoleDetail, ErrorDetail } from '@shared/preview/insights'
 import type { ContextCard } from '@shared/contextCards'
 import StackTrace from './StackTrace.vue'
 
@@ -586,7 +586,7 @@ async function evaluate(): Promise<void> {
 
   const sessionId = props.activeSessionId
   try {
-    const response = await window.allurbase.builder.evaluate(sessionId, { expression: expr })
+    const response = await window.allurbase.preview.evaluate(sessionId, { expression: expr })
     const value = response.result
 
     feedStore.ingest({

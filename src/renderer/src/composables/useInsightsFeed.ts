@@ -1,7 +1,7 @@
 // =============================================================================
 // Phase X — WS-E — useInsightsFeed composable
 // =============================================================================
-// Subscribes to `builder:insights:*` push events from the preload bridge and
+// Subscribes to `preview:insights:*` push events from the preload bridge and
 // routes them into `useInsightsFeedStore`. Manages CDP domain enable/disable
 // lifecycle tied to the active preview session.
 //
@@ -13,12 +13,12 @@
 
 import { watch, onScopeDispose, type Ref } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
-import type { InsightEvent, InsightEventUpdate } from '@shared/builder/insights'
+import type { InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
 
 export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   const store = useInsightsFeedStore()
 
-  const api = window.allurbase?.builder
+  const api = window.allurbase?.preview
   if (!api) return
 
   // -- Push-event subscriptions (always active while mounted) ----------------

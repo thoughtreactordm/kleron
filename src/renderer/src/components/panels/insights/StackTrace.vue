@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import type { CdpStackTrace } from '@shared/builder/insights'
+import type { CdpStackTrace } from '@shared/preview/insights'
 
 defineProps<{ trace: CdpStackTrace }>()
 

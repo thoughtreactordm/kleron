@@ -127,7 +127,7 @@ export const useCodeStore = defineStore('code', () => {
    * the position is stashed on `pendingReveal` and consumed by
    * `onEditorMount` when the editor mounts.
    *
-   * Used by the source-jump path from Builder Mode (WS-C) so clicking an
+   * Used by the source-jump path from Preview Mode (WS-C) so clicking an
    * editable target in the picker lands the cursor on the right line.
    */
   function revealIn(tabId: string, line: number, column: number): void {

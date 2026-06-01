@@ -60,7 +60,7 @@ import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import { useBuilderStore } from '@renderer/stores/builder'
+import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from './components/CommandPalette.vue'
@@ -294,9 +294,9 @@ function getChordMap(): Map<string, Map<string, ShortcutAction>> {
 
 const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   'preview.togglePicker': () => {
-    const builderStore = useBuilderStore()
-    if (builderStore.pickerActive) builderStore.exitPickerMode()
-    else builderStore.enterPickerMode()
+    const previewStore = usePreviewStore()
+    if (previewStore.pickerActive) previewStore.exitPickerMode()
+    else previewStore.enterPickerMode()
   },
   'preview.toggleCapture': () => {
     const current = settingsStore.get('preview.captureScreenshots') as boolean
@@ -397,7 +397,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     if (projectRoot) {
       const session = previewSessionsStore.sessionForProject(projectRoot)
       if (session?.status === 'ready') {
-        window.api.builderPreviewSendCommand(session.id, 'Page.reload')
+        window.api.previewSendCommand(session.id, 'Page.reload')
       }
     }
     return

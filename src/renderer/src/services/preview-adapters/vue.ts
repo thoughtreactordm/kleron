@@ -1,9 +1,9 @@
 // =============================================================================
-// Phase X — Builder Mode — Vue framework adapter (WS-C)
+// Phase X — Preview Mode — Vue framework adapter (WS-C)
 // =============================================================================
 // The ONLY place Vue-specific resolution logic lives on the renderer side.
 // If you're tempted to add Vue knowledge anywhere else in the renderer
-// builder path — the store, the composable, the IPC layer, the PickerHud —
+// preview path — the store, the composable, the IPC layer, the PickerHud —
 // stop and put it here instead. This is a hard review rule from charter
 // §6.4 and the WS-C spec §Framework-agnostic from day one.
 //
@@ -44,7 +44,7 @@
 //   - Phase X Charter §6.4
 // =============================================================================
 
-import type { BuilderFrameworkAdapter, SourceBinding } from './index'
+import type { PreviewFrameworkAdapter, SourceBinding } from './index'
 
 const VUE_EXT = /\.vue$/i
 
@@ -112,11 +112,11 @@ function deriveComponentNameFromPath(file: string): string | null {
 }
 
 /**
- * The Vue adapter. Registered by `initBuilderAdapters()` in `./index.ts`.
+ * The Vue adapter. Registered by `initPreviewAdapters()` in `./index.ts`.
  * Only claims `.vue` files — TSX/JSX in a mixed project should fall
  * through to a future React adapter rather than being mis-classified here.
  */
-export const vueBuilderAdapter: BuilderFrameworkAdapter = {
+export const vuePreviewAdapter: PreviewFrameworkAdapter = {
   framework: 'vue',
 
   canHandle(source: SourceBinding): boolean {
@@ -136,7 +136,7 @@ export const vueBuilderAdapter: BuilderFrameworkAdapter = {
 // Test exports — not part of the public adapter contract.
 // -----------------------------------------------------------------------------
 // Exported purely so future unit tests (or the type-level drift guards in
-// `@shared/builder/types.test-d.ts` style) can exercise the pure path-
+// `@shared/preview/types.test-d.ts` style) can exercise the pure path-
 // parsing logic without needing a full SelectedElement fixture. Kept named
 // with a leading underscore to make the "internal" intent obvious at
 // every call site.

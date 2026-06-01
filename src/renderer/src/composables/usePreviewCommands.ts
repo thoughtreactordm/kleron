@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { useCommandRegistry } from './useCommandRegistry'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
-import { useBuilderStore } from '@renderer/stores/builder'
+import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -36,7 +36,7 @@ export function usePreviewCommands(): void {
     if (!projectRoot) return
     const session = usePreviewSessionsStore().sessionForProject(projectRoot)
     if (!session || session.status !== 'ready') return
-    await window.api.builderPreviewSendCommand(session.id, 'Page.reload')
+    await window.api.previewSendCommand(session.id, 'Page.reload')
   })
 
   registerAction('preview:switch-config', async () => {
@@ -62,11 +62,11 @@ export function usePreviewCommands(): void {
   })
 
   registerAction('preview:toggle-picker', async () => {
-    const builderStore = useBuilderStore()
-    if (builderStore.pickerActive) {
-      await builderStore.exitPickerMode()
+    const previewStore = usePreviewStore()
+    if (previewStore.pickerActive) {
+      await previewStore.exitPickerMode()
     } else {
-      await builderStore.enterPickerMode()
+      await previewStore.enterPickerMode()
     }
   })
 

@@ -1,8 +1,8 @@
 // =============================================================================
-// Phase X — Builder Mode — WS-C — useBuilder composable
+// Phase X — Preview Mode — WS-C — usePreview composable
 // =============================================================================
-// Wires `builder:session:*` and `builder:picker:*` push events from the
-// preload bridge (`window.allurbase.builder`) into `useBuilderStore` actions,
+// Wires `preview:session:*` and `preview:picker:*` push events from the
+// preload bridge (`window.allurbase.preview`) into `usePreviewStore` actions,
 // and installs the `jumpToSource` handler that routes to the CODE view via
 // the existing `useFileOpen` helper.
 //
@@ -17,8 +17,8 @@
 // called inside a component setup.
 //
 // References:
-//   - WS-C — CDP Bridge & Selection Store §useBuilder composable
-//   - src/preload/builder.ts (BuilderApi, exposed at window.allurbase.builder)
+//   - WS-C — CDP Bridge & Selection Store §usePreview composable
+//   - src/preload/preview.ts (PreviewApi, exposed at window.allurbase.preview)
 // =============================================================================
 
 import {
@@ -32,16 +32,16 @@ import {
 import { storeToRefs } from 'pinia'
 
 import {
-  useBuilderStore,
+  usePreviewStore,
   setJumpToSourceHandler,
-  type BuilderStoreBridge,
-  type BuilderStorePickerError
-} from '@renderer/stores/builder'
+  type PreviewStoreBridge,
+  type PreviewStorePickerError
+} from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
-import { enrichSelectedElement, initBuilderAdapters } from '@renderer/services/builder-adapters'
+import { enrichSelectedElement, initPreviewAdapters } from '@renderer/services/preview-adapters'
 import type {
-  BuilderSelection,
+  PreviewSelection,
   PickerHoverEvent,
   PickerPickEvent,
   SessionCrashedEvent,
@@ -49,19 +49,19 @@ import type {
   SessionNavigatedEvent,
   SessionSwappedEvent,
   SelectedElement
-} from '@shared/builder/types'
+} from '@shared/preview/types'
 
 // ---------------------------------------------------------------------------
-// Typed seam for window.allurbase.builder
+// Typed seam for window.allurbase.preview
 // ---------------------------------------------------------------------------
-// The real preload surface is defined in `src/preload/builder.ts` and exposed
-// at `window.allurbase.builder`. We re-declare the minimum shape we use here
+// The real preload surface is defined in `src/preload/preview.ts` and exposed
+// at `window.allurbase.preview`. We re-declare the minimum shape we use here
 // so this module stays decoupled from the preload package and compiles even
 // if the preload types drift ahead of us.
 //
-// If the preload export is ever unregistered, `getBuilderBridge()` throws a
+// If the preload export is ever unregistered, `getPreviewBridge()` throws a
 // loud error instead of letting calls silently no-op.
-interface BuilderBridgeRaw {
+interface PreviewBridgeRaw {
   enterPickerMode(sessionId: string): Promise<void>
   exitPickerMode(sessionId: string): Promise<void>
   inspectNode(
@@ -87,24 +87,24 @@ interface BuilderBridgeRaw {
   onSessionSwapped(callback: (event: SessionSwappedEvent) => void): () => void
 }
 
-function getBuilderBridge(): BuilderBridgeRaw {
-  const w = window as unknown as { allurbase?: { builder?: BuilderBridgeRaw } }
-  const bridge = w.allurbase?.builder
+function getPreviewBridge(): PreviewBridgeRaw {
+  const w = window as unknown as { allurbase?: { preview?: PreviewBridgeRaw } }
+  const bridge = w.allurbase?.preview
   if (!bridge) {
     throw new Error(
-      '[useBuilder] window.allurbase.builder is not registered. Preload bridge missing — see src/preload/builder.ts.'
+      '[usePreview] window.allurbase.preview is not registered. Preload bridge missing — see src/preload/preview.ts.'
     )
   }
   return bridge
 }
 
 /**
- * Build the BuilderStoreBridge the store consumes, implemented on top of the
+ * Build the PreviewStoreBridge the store consumes, implemented on top of the
  * raw preload surface. This is where we fuse `inspectNode` +
  * `resolveEditableAncestor` into a single pointed+editable pair the store can
- * store as a BuilderSelection.
+ * store as a PreviewSelection.
  */
-function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
+function buildStoreBridge(raw: PreviewBridgeRaw): PreviewStoreBridge {
   const settingsStore = useSettingsStore()
   return {
     enterPickerMode: (sessionId) => raw.enterPickerMode(sessionId),
@@ -155,12 +155,12 @@ function buildStoreBridge(raw: BuilderBridgeRaw): BuilderStoreBridge {
 // Composable return shape
 // ---------------------------------------------------------------------------
 
-export interface UseBuilderReturn {
-  selection: ComputedRef<BuilderSelection | null>
+export interface UsePreviewReturn {
+  selection: ComputedRef<PreviewSelection | null>
   hasSelection: ComputedRef<boolean>
   pickerActive: ComputedRef<boolean>
   divergedSelection: ComputedRef<boolean>
-  lastPickerError: ComputedRef<BuilderStorePickerError | null>
+  lastPickerError: ComputedRef<PreviewStorePickerError | null>
   enterPicker: () => Promise<void>
   exitPicker: () => Promise<void>
   jumpToSource: (target?: 'editable' | 'pointed') => void
@@ -175,26 +175,26 @@ export interface UseBuilderReturn {
  * Epoch mismatches are dropped silently — that is the documented WS-C rule.
  */
 /**
- * Options for `useBuilder()`. The `activeSessionId` getter lets callers bind
- * the builder store's active session to whatever the BUILD view is currently
+ * Options for `usePreview()`. The `activeSessionId` getter lets callers bind
+ * the preview store's active session to whatever the BUILD view is currently
  * rendering (usually the current project's preview session). When the value
  * changes, the store re-binds via `setActiveSession` — clearing selection,
  * resetting epoch, exiting picker mode — per the WS-C lifecycle rules.
  */
-export interface UseBuilderOptions {
+export interface UsePreviewOptions {
   activeSessionId?: MaybeRefOrGetter<string | null>
 }
 
-export function useBuilder(options: UseBuilderOptions = {}): UseBuilderReturn {
-  const store = useBuilderStore()
+export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
+  const store = usePreviewStore()
   const { openFile } = useFileOpen()
 
   // Register the v1.0 framework adapters (Vue only). Safe to call on every
   // mount — registration dedupes by reference inside the seam.
-  initBuilderAdapters()
+  initPreviewAdapters()
 
   // Wire the store bridge from the real preload surface.
-  const raw = getBuilderBridge()
+  const raw = getPreviewBridge()
   store.setBridge(buildStoreBridge(raw))
 
   // Source jump lands on the exact (line, column) from

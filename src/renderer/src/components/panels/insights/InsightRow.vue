@@ -51,7 +51,7 @@
 import { computed } from 'vue'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import type { InsightEvent, InsightCategory, InsightSeverity } from '@shared/builder/insights'
+import type { InsightEvent, InsightCategory, InsightSeverity } from '@shared/preview/insights'
 import type { ContextCard } from '@shared/contextCards'
 
 const props = defineProps<{ event: InsightEvent }>()

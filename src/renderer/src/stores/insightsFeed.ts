@@ -18,7 +18,7 @@ import type {
   InsightEvent,
   InsightEventUpdate,
   InsightSeverity
-} from '@shared/builder/insights'
+} from '@shared/preview/insights'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = {

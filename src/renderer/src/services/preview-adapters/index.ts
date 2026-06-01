@@ -1,5 +1,5 @@
 // =============================================================================
-// Phase X — Builder Mode — Framework adapter seam (WS-C)
+// Phase X — Preview Mode — Framework adapter seam (WS-C)
 // =============================================================================
 // The only place Vue-specific (or Astro-specific, or React-specific) logic
 // is permitted to live on the renderer side of WS-C. The store, the
@@ -30,8 +30,8 @@
 //
 // # Registration
 //
-// Adapters register themselves via `registerBuilderAdapter()`. The Vue
-// adapter in `./vue.ts` is registered explicitly by `initBuilderAdapters()`
+// Adapters register themselves via `registerPreviewAdapter()`. The Vue
+// adapter in `./vue.ts` is registered explicitly by `initPreviewAdapters()`
 // — we don't rely on module-side-effect registration because bundlers may
 // tree-shake unused modules and we want registration to be a deliberate,
 // greppable call site.
@@ -41,8 +41,8 @@
 //   - Phase X Charter §6.4, §8c (framework-agnostic plugin contract)
 // =============================================================================
 
-import type { SelectedElement } from '@shared/builder/types'
-import { vueBuilderAdapter } from './vue'
+import type { SelectedElement } from '@shared/preview/types'
+import { vuePreviewAdapter } from './vue'
 
 /**
  * A source binding's non-null shape — the `| null` is peeled at the seam
@@ -60,7 +60,7 @@ export type SourceBinding = NonNullable<SelectedElement['source']>
  * so future adapters that need to read an SFC / JSX file off disk can
  * slot in without a contract bump.
  */
-export interface BuilderFrameworkAdapter {
+export interface PreviewFrameworkAdapter {
   /** Stable identifier. Used only for logging and adapter-registry debugging. */
   readonly framework: 'vue' | 'astro' | 'react'
 
@@ -85,14 +85,14 @@ export interface BuilderFrameworkAdapter {
 // have no reactive state and this avoids coupling the seam to Vue.
 // -----------------------------------------------------------------------------
 
-const adapters: BuilderFrameworkAdapter[] = []
+const adapters: PreviewFrameworkAdapter[] = []
 
 /**
  * Register an adapter. Safe to call multiple times with the same adapter —
  * duplicate entries are deduped by reference so hot-reload re-runs don't
  * multiply the registry.
  */
-export function registerBuilderAdapter(adapter: BuilderFrameworkAdapter): void {
+export function registerPreviewAdapter(adapter: PreviewFrameworkAdapter): void {
   if (adapters.includes(adapter)) return
   adapters.push(adapter)
 }
@@ -101,7 +101,7 @@ export function registerBuilderAdapter(adapter: BuilderFrameworkAdapter): void {
  * Clear the registry. Exposed for tests and HMR; production code should
  * never call this.
  */
-export function clearBuilderAdapters(): void {
+export function clearPreviewAdapters(): void {
   adapters.length = 0
 }
 
@@ -109,7 +109,7 @@ export function clearBuilderAdapters(): void {
  * Snapshot of currently registered adapters. Useful for diagnostics /
  * the "no adapter claimed this source" UI state.
  */
-export function listBuilderAdapters(): readonly BuilderFrameworkAdapter[] {
+export function listPreviewAdapters(): readonly PreviewFrameworkAdapter[] {
   return adapters
 }
 
@@ -140,7 +140,7 @@ export async function resolveComponentName(source: SourceBinding): Promise<strin
 /**
  * Convenience: clone a `SelectedElement` with its `source.componentName`
  * filled in by the adapter seam. Used by the store bridge in
- * `useBuilder.ts` so the rest of the renderer never has to think about
+ * `usePreview.ts` so the rest of the renderer never has to think about
  * adapter lookup.
  *
  * Returns the original element unchanged if `source` is null or the
@@ -163,13 +163,13 @@ export async function enrichSelectedElement(element: SelectedElement): Promise<S
 
 /**
  * Register the v1.0 adapter set (Vue only). Call once during renderer
- * bootstrap — `main.ts` or the `useBuilder()` composable are the natural
+ * bootstrap — `main.ts` or the `usePreview()` composable are the natural
  * spots. Calling multiple times is a no-op thanks to the dedupe in
- * `registerBuilderAdapter`.
+ * `registerPreviewAdapter`.
  *
  * Astro / React adapters at v1.5 land here as additional registrations;
  * the rest of this file does not change.
  */
-export function initBuilderAdapters(): void {
-  registerBuilderAdapter(vueBuilderAdapter)
+export function initPreviewAdapters(): void {
+  registerPreviewAdapter(vuePreviewAdapter)
 }
