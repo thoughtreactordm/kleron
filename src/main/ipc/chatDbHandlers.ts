@@ -10,12 +10,15 @@ import {
   createMessage,
   getMessagesByConversation,
   deleteMessage,
-  searchMessages
+  searchMessages,
+  upsertAgentRun,
+  getAllAgentRuns
 } from '../services/ChatDatabase'
 import type {
   CreateConversationInput,
   UpdateConversationInput,
-  CreateMessageInput
+  CreateMessageInput,
+  UpsertAgentRunInput
 } from '../../shared/chatDb'
 
 export function registerChatDbHandlers(getProjectPath: () => string | null): void {
@@ -73,5 +76,13 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
 
   ipcMain.handle('chat:pruneConversations', (_event, maxCount: number) => {
     return pruneConversations(requireProject(), maxCount)
+  })
+
+  ipcMain.handle('chat:upsertAgentRun', (_event, input: UpsertAgentRunInput) => {
+    upsertAgentRun(requireProject(), input)
+  })
+
+  ipcMain.handle('chat:listAgentRuns', () => {
+    return getAllAgentRuns(requireProject())
   })
 }

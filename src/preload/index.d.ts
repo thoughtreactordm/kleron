@@ -290,6 +290,8 @@ declare global {
       chatDeleteMessage: (messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>
+      chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
+      chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       // Claude stream session IPC (M3 — B3)
       claudeStreamStart: (opts: {
         conversationId: string

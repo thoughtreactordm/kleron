@@ -12,7 +12,9 @@ import type {
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
-  PersistedChatMessage
+  PersistedChatMessage,
+  UpsertAgentRunInput,
+  PersistedAgentRun
 } from '../../shared/chatDb'
 import type { ChatMessagePart } from '../../renderer/src/types/chat'
 
@@ -398,4 +400,94 @@ export function searchMessages(projectPath: string, query: string): ChatSearchRe
     .all(query) as ChatSearchResult[]
 
   return rows
+}
+
+// --- Agent runs (C2) ---
+
+interface AgentRunRow {
+  conversation_id: string
+  agent_label: string
+  agent_icon: string | null
+  worktree_id: string | null
+  branch: string
+  status: string
+  cost_usd: number
+  turn_count: number
+  files_changed: number
+  started_at: string | null
+  updated_at: string | null
+}
+
+function rowToAgentRun(row: AgentRunRow): PersistedAgentRun {
+  return {
+    conversationId: row.conversation_id,
+    agentLabel: row.agent_label,
+    agentIcon: row.agent_icon,
+    worktreeId: row.worktree_id,
+    branch: row.branch,
+    status: row.status,
+    costUsd: row.cost_usd,
+    turnCount: row.turn_count,
+    filesChanged: row.files_changed,
+    startedAt: row.started_at,
+    updatedAt: row.updated_at
+  }
+}
+
+/**
+ * Insert or update the run aggregate for a conversation. Keyed by
+ * conversation_id (one run per conversation), so this is an upsert. The FK
+ * guards against runs for conversations that aren't persisted yet — the renderer
+ * always persists the conversation row before its run, but we ignore the rare
+ * FK miss rather than throw so a transient ordering race never surfaces.
+ */
+export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput): void {
+  const db = getChatDatabase(projectPath)
+  try {
+    db.prepare(
+      `INSERT INTO agent_runs (
+         conversation_id, agent_label, agent_icon, worktree_id, branch, status,
+         cost_usd, turn_count, files_changed, started_at, updated_at
+       ) VALUES (
+         @conversationId, @agentLabel, @agentIcon, @worktreeId, @branch, @status,
+         @costUsd, @turnCount, @filesChanged, @startedAt, @updatedAt
+       )
+       ON CONFLICT(conversation_id) DO UPDATE SET
+         agent_label   = excluded.agent_label,
+         agent_icon    = excluded.agent_icon,
+         worktree_id   = excluded.worktree_id,
+         branch        = excluded.branch,
+         status        = excluded.status,
+         cost_usd      = excluded.cost_usd,
+         turn_count    = excluded.turn_count,
+         files_changed = excluded.files_changed,
+         started_at    = excluded.started_at,
+         updated_at    = excluded.updated_at`
+    ).run({
+      conversationId: input.conversationId,
+      agentLabel: input.agentLabel,
+      agentIcon: input.agentIcon ?? null,
+      worktreeId: input.worktreeId ?? null,
+      branch: input.branch,
+      status: input.status,
+      costUsd: input.costUsd,
+      turnCount: input.turnCount,
+      filesChanged: input.filesChanged,
+      startedAt: input.startedAt ?? null,
+      updatedAt: input.updatedAt ?? null
+    })
+  } catch (err) {
+    // A FK miss (conversation not yet persisted) is non-fatal — the run will be
+    // re-upserted on its next metric change once the conversation row exists.
+    if (!(err instanceof Error) || !err.message.includes('FOREIGN KEY')) throw err
+  }
+}
+
+/** All persisted run aggregates for the project, newest activity first. */
+export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare('SELECT * FROM agent_runs ORDER BY updated_at DESC')
+    .all() as AgentRunRow[]
+  return rows.map(rowToAgentRun)
 }

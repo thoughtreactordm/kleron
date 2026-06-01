@@ -497,6 +497,12 @@ const api = {
     >,
   chatPruneConversations: (maxCount: number) =>
     ipcRenderer.invoke('chat:pruneConversations', maxCount) as Promise<number>,
+  chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) =>
+    ipcRenderer.invoke('chat:upsertAgentRun', input) as Promise<void>,
+  chatListAgentRuns: () =>
+    ipcRenderer.invoke('chat:listAgentRuns') as Promise<
+      import('../shared/chatDb').PersistedAgentRun[]
+    >,
 
   // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {

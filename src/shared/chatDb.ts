@@ -76,3 +76,40 @@ export interface PersistedChatMessage {
   sortOrder: number
   parts: ChatMessagePart[]
 }
+
+// --- Agent runs (C2) ---
+//
+// One persisted run aggregate per conversation (the run's identity IS its
+// conversation — see `shared/agents/run.ts`). The renderer's `agentRuns` store
+// upserts this snapshot when a run's metrics change and reloads it on project
+// open so historical runs survive restart. Status is stored as the last-known
+// snapshot, but a restored run with no live session re-derives to `done` in the
+// store; cost/turns/files/worktree are the load-bearing persisted fields.
+
+export interface UpsertAgentRunInput {
+  conversationId: string
+  agentLabel: string
+  agentIcon?: string | null
+  worktreeId?: string | null
+  branch: string
+  status: string
+  costUsd: number
+  turnCount: number
+  filesChanged: number
+  startedAt?: string | null
+  updatedAt?: string | null
+}
+
+export interface PersistedAgentRun {
+  conversationId: string
+  agentLabel: string
+  agentIcon: string | null
+  worktreeId: string | null
+  branch: string
+  status: string
+  costUsd: number
+  turnCount: number
+  filesChanged: number
+  startedAt: string | null
+  updatedAt: string | null
+}
