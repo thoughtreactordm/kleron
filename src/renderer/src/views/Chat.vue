@@ -508,7 +508,7 @@ const freshMode = computed({
 })
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
-const { kickoff } = useKickoff()
+const { kickoff, resolveStreamCwd } = useKickoff()
 const toast = useToast()
 const promptHistory = usePromptHistory()
 
@@ -1551,15 +1551,25 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
     const effort = chatStore.selectedEffort
     const session = chatStore.chatSession
-    let streamCwd = cwd
-    if (session.worktreePath) streamCwd = session.worktreePath
 
+    // Capture resume eligibility BEFORE resolving the worktree — creating a
+    // fresh worktree binds the agent id into chatSession, and we don't want
+    // that to retroactively change this turn's resume decision.
     const resumeSessionId =
       agent.supportsResume &&
       (session.providerSessionId ?? session.claudeSessionId) &&
       session.agentId === agent.id
         ? (session.providerSessionId ?? session.claudeSessionId)
         : undefined
+
+    // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
+    // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
+    const streamCwd = await resolveStreamCwd({
+      agent,
+      conversationId: convId,
+      terminalId,
+      fafo: chatStore.fafoMode
+    })
 
     const hasHistory = chatStore.messages.some(
       (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()

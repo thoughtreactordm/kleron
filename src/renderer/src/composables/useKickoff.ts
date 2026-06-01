@@ -233,6 +233,73 @@ export function useKickoff() {
   const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
 
+  /**
+   * Resolve the working directory for a stream-session turn, creating and
+   * binding a worktree when isolation is on. Shared by the chat send handler
+   * (`streamSessionKickoff` in Chat.vue) and mirrors the one-shot worktree
+   * logic below.
+   *
+   * - `fafo` → run in the project root on the live branch (no worktree, and
+   *   chatSession is left untouched so toggling FAFO off next turn reuses or
+   *   creates cleanly).
+   * - already bound → reuse the conversation's worktree.
+   * - otherwise → create a fresh worktree, register it in the store (tagged
+   *   with `conversationId`), and bind it to the chat thread so later turns
+   *   reuse it.
+   *
+   * Never throws: worktree-creation failures fall back to the project root
+   * with a warning toast, matching the one-shot path's behavior.
+   */
+  async function resolveStreamCwd(opts: {
+    agent: AgentConfig
+    conversationId: string
+    terminalId: string
+    fafo: boolean
+  }): Promise<string> {
+    const project = appStore.currentProject
+    if (!project) return ''
+    const cwd = project.path
+
+    if (opts.fafo) return cwd
+
+    const session = chatStore.chatSession
+    if (session.worktreeId && session.worktreePath) return session.worktreePath
+
+    try {
+      const wtInfo = await window.api.worktreeCreate({
+        projectPath: project.path,
+        agentLabel: opts.agent.label,
+        terminalId: opts.terminalId
+      })
+      worktreesStore.add({
+        id: wtInfo.id,
+        branch: wtInfo.branch,
+        path: wtInfo.path,
+        status: 'running',
+        agentLabel: opts.agent.label,
+        terminalId: opts.terminalId,
+        conversationId: opts.conversationId,
+        createdAt: wtInfo.createdAt
+      })
+      chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, opts.agent.id)
+      return wtInfo.path
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' && err !== null && 'message' in err
+            ? String((err as { message: unknown }).message)
+            : String(err)
+      toast.add({
+        title: 'Worktree creation failed',
+        description: `${msg} — agent will run in project root.`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return cwd
+    }
+  }
+
   async function kickoff(opts: KickoffOptions): Promise<string | null>
   /** @deprecated Use the options-object overload. */
   async function kickoff(
@@ -568,5 +635,5 @@ export function useKickoff() {
     return tabId
   }
 
-  return { kickoff }
+  return { kickoff, resolveStreamCwd }
 }
