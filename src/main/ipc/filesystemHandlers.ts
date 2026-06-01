@@ -1,0 +1,193 @@
+// =============================================================================
+// Filesystem IPC — fs:* handlers (directory listing, read/write, create,
+// rename, duplicate, delete, watch teardown) plus screenshot:saveTempFile.
+// =============================================================================
+// Extracted verbatim from src/main/index.ts. Project-root containment via
+// assertWithinProject is preserved; the handlers that intentionally bypass it
+// (fs:readDirectory, fs:listAllFiles) still do. Channel strings and argument
+// shapes are unchanged.
+// =============================================================================
+
+import { ipcMain } from 'electron'
+import crypto from 'crypto'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { assertWithinProject } from '../services/projectState'
+import type { FileWatcherService } from '../services/FileWatcherService'
+
+export function registerFilesystemHandlers(fileWatcherService: FileWatcherService): void {
+  ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
+    const entries = fs.readdirSync(dirPath, { withFileTypes: true })
+    return entries
+      .map((e) => ({
+        name: e.name,
+        path: path.join(dirPath, e.name),
+        type: (e.isDirectory() ? 'directory' : 'file') as 'directory' | 'file',
+        ext: e.isFile() ? path.extname(e.name).slice(1) || undefined : undefined,
+        children: undefined
+      }))
+      .sort((a, b) => {
+        if (a.type !== b.type) return a.type === 'directory' ? -1 : 1
+        return a.name.localeCompare(b.name)
+      })
+  })
+
+  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => {
+    // Prefer git ls-files — it respects .gitignore automatically
+    try {
+      const { execFile } = await import('child_process')
+      const { promisify } = await import('util')
+      const execFileAsync = promisify(execFile)
+      const { stdout } = await execFileAsync(
+        'git',
+        ['ls-files', '--cached', '--others', '--exclude-standard'],
+        { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
+      )
+      const files = stdout.split('\n').filter(Boolean)
+      if (files.length > 0) return files
+    } catch {
+      // Not a git repo or git not available — fall through to manual walk
+    }
+
+    // Fallback: manual walk with common build/tool dirs excluded
+    const IGNORE_DIRS = new Set([
+      'node_modules',
+      'dist',
+      'out',
+      'build',
+      '.cache',
+      '.turbo',
+      '__pycache__',
+      '.venv',
+      'venv',
+      'target',
+      '.gradle',
+      'vendor',
+      'coverage',
+      '.nyc_output',
+      '.parcel-cache',
+      '.next',
+      '.nuxt',
+      '.svelte-kit',
+      'storybook-static',
+      '.expo',
+      '.angular'
+    ])
+    const results: string[] = []
+    async function walk(dir: string): Promise<void> {
+      let entries: fs.Dirent[]
+      try {
+        entries = await fs.promises.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (entry.name.startsWith('.') || IGNORE_DIRS.has(entry.name)) continue
+        const fullPath = path.join(dir, entry.name)
+        if (entry.isDirectory()) {
+          await walk(fullPath)
+        } else if (entry.isFile()) {
+          results.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'))
+        }
+      }
+    }
+    await walk(rootDir)
+    return results
+  })
+
+  // -----------------------------------------------------------------------
+  // File IPC handlers (WS-2)
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle('fs:readFile', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    return fs.readFileSync(resolved, 'utf-8')
+  })
+
+  ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
+    const resolved = assertWithinProject(filePath)
+    fs.mkdirSync(path.dirname(resolved), { recursive: true })
+    fs.writeFileSync(resolved, content, 'utf-8')
+  })
+
+  ipcMain.handle('screenshot:saveTempFile', (_event, dataUri: string) => {
+    const match = dataUri.match(/^data:image\/(\w+);base64,(.+)$/)
+    if (!match) throw new Error('Invalid data URI')
+    const ext = match[1]
+    const buffer = Buffer.from(match[2], 'base64')
+    const dir = path.join(os.tmpdir(), 'allurbase-screenshots')
+    fs.mkdirSync(dir, { recursive: true })
+    const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
+    fs.writeFileSync(filePath, buffer)
+    return filePath
+  })
+
+  ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
+    const resolved = assertWithinProject(dirPath)
+    fs.mkdirSync(resolved, { recursive: true })
+  })
+
+  ipcMain.handle('fs:exists', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    return fs.existsSync(resolved)
+  })
+
+  ipcMain.handle('fs:deleteFile', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    fs.rmSync(resolved, { recursive: false })
+  })
+
+  ipcMain.handle('fs:deleteDir', (_event, dirPath: string) => {
+    const resolved = assertWithinProject(dirPath)
+    fs.rmSync(resolved, { recursive: true })
+  })
+
+  ipcMain.handle(
+    'fs:createFile',
+    (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+      const resolved = assertWithinProject(path.join(dirPath, name))
+      fs.mkdirSync(path.dirname(resolved), { recursive: true })
+      fs.writeFileSync(resolved, '', 'utf-8')
+      return resolved
+    }
+  )
+
+  ipcMain.handle('fs:createDir', (_event, { dirPath, name }: { dirPath: string; name: string }) => {
+    const resolved = assertWithinProject(path.join(dirPath, name))
+    fs.mkdirSync(resolved, { recursive: true })
+    return resolved
+  })
+
+  ipcMain.handle(
+    'fs:rename',
+    (_event, { oldPath, newPath }: { oldPath: string; newPath: string }) => {
+      const resolvedOld = assertWithinProject(oldPath)
+      const resolvedNew = assertWithinProject(newPath)
+      fs.renameSync(resolvedOld, resolvedNew)
+    }
+  )
+
+  ipcMain.handle('fs:duplicate', (_event, { filepath }: { filepath: string }) => {
+    const resolved = assertWithinProject(filepath)
+    const ext = path.extname(resolved)
+    const base = path.basename(resolved, ext)
+    const dir = path.dirname(resolved)
+    let suffix = 1
+    let newPath: string
+    do {
+      newPath = path.join(dir, `${base}_${String(suffix).padStart(3, '0')}${ext}`)
+      suffix++
+    } while (fs.existsSync(newPath))
+    fs.copyFileSync(resolved, newPath)
+    return newPath
+  })
+
+  // -----------------------------------------------------------------------
+  // File watcher IPC (fs:watch / fs:changed)
+  // -----------------------------------------------------------------------
+
+  ipcMain.handle('fs:unwatch', () => {
+    fileWatcherService.stop()
+  })
+}
