@@ -120,6 +120,32 @@ export const useChatStore = defineStore('chat', () => {
   /** Terminal id → owning conversation key. The authoritative routing map. */
   const terminalOwner = new Map<string, string>()
 
+  /**
+   * Latest agent identity per conversation — label, icon, and the *exact* model
+   * id. Populated by `startAgentMessage` (the single chokepoint hit by every
+   * brand: stream, one-shot, and ollama), so the Agents panel can surface a run
+   * for every brand and key runs by conversation + model. The `model` here is
+   * the conversation's *current* model; when it changes, the agentRuns store
+   * treats the previous model's run as completed and opens a new one.
+   */
+  interface AgentActivity {
+    agentLabel: string
+    agentIcon?: string
+    model: string
+  }
+  const agentActivity = reactive(new Map<string, AgentActivity>())
+
+  /**
+   * Owning conversation id for a terminal, for cross-store routing (agentRuns).
+   * Resolves stream terminals via the `stream:{convId}` convention and one-shot/
+   * ollama terminals via the recorded owner map. Returns null for the draft
+   * thread or an unknown terminal.
+   */
+  function convIdForTerminal(terminalId: string): string | null {
+    const key = ownerKeyOf(terminalId)
+    return key && key !== DRAFT_KEY ? key : null
+  }
+
   function ensureConvState(key: string): ConversationState {
     let s = convStates.get(key)
     if (!s) {
@@ -262,6 +288,24 @@ export const useChatStore = defineStore('chat', () => {
     sessionEndStates.delete(convId)
   }
 
+  /**
+   * End the live stream session for a conversation without deleting the
+   * conversation or its messages. Used when the user switches model mid-thread:
+   * the previous agent is terminated (its run finalizes to 'done') and the next
+   * turn with the new model starts a fresh session — a new run. No-op when the
+   * conversation has no live session.
+   */
+  function endSession(convId: string): void {
+    const state = convStates.get(convId)
+    const hasLiveSession =
+      persistentStreamConvIds.has(convId) || state?.streamingTurnTerminalId != null
+    if (!hasLiveSession) return
+    window.api.claudeStreamEnd(convId)
+    persistentStreamConvIds.delete(convId)
+    if (state) state.streamingTurnTerminalId = null
+    recordSessionEnd(convId, 'completed')
+  }
+
   function isStreamTerminal(terminalId: string): boolean {
     return terminalId.startsWith(STREAM_PREFIX)
   }
@@ -314,12 +358,22 @@ export const useChatStore = defineStore('chat', () => {
    * mapping is recorded so later events route correctly regardless of focus).
    * Returns the message ID.
    */
-  function startAgentMessage(terminalId: string, agentLabel: string, agentIcon?: string): string {
+  function startAgentMessage(
+    terminalId: string,
+    agentLabel: string,
+    agentIcon?: string,
+    model = ''
+  ): string {
     const streamTerminal = isStreamTerminal(terminalId)
     const convKey = streamTerminal
       ? terminalId.slice(STREAM_PREFIX.length)
       : keyFor(_currentConvId.value)
     terminalOwner.set(terminalId, convKey)
+    // Record the conversation's current agent + model so the Agents panel can
+    // surface a run for every brand and segment runs by model (see agentRuns).
+    if (convKey !== DRAFT_KEY) {
+      agentActivity.set(convKey, { agentLabel, agentIcon, model })
+    }
     const state = ensureConvState(convKey)
 
     const id = crypto.randomUUID()
@@ -659,7 +713,7 @@ export const useChatStore = defineStore('chat', () => {
         content: m.content
       }))
 
-    startAgentMessage(sessionId, model, 'simple-icons:ollama')
+    startAgentMessage(sessionId, model, 'simple-icons:ollama', model)
 
     const res = await window.api.ollamaChatStream(
       sessionId,
@@ -910,6 +964,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     convStates.delete(conversationId)
     sessionEndStates.delete(conversationId)
+    agentActivity.delete(conversationId)
 
     if (conversationId === _currentConvId.value) {
       convStates.set(DRAFT_KEY, newConversationState())
@@ -1043,6 +1098,7 @@ export const useChatStore = defineStore('chat', () => {
     terminalOwner.clear()
     persistentStreamConvIds.clear()
     sessionEndStates.clear()
+    agentActivity.clear()
     _currentConvId.value = null
     conversations.value = []
     sidebarOpen.value = false
@@ -1103,7 +1159,10 @@ export const useChatStore = defineStore('chat', () => {
     streamingConversationIds,
     getSessionStatus,
     clearSessionEndState,
+    endSession,
     hasActiveTerminal,
+    convIdForTerminal,
+    agentActivity,
     switchConversation,
     startNewChat,
     init
