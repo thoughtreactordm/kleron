@@ -220,14 +220,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Argument template for opening at a specific line file path line number'
   },
 
-  // Terminal — Layout
-  {
-    id: 'terminal.panelLayout',
-    section: 'terminal',
-    label: 'Panel Layout',
-    description:
-      'How the terminal panel is positioned relative to the Explorer and Timeline side panels'
-  },
   // Terminal — Font
   {
     id: 'terminal.fontFamily',

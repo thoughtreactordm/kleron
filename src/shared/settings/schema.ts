@@ -134,8 +134,6 @@ export interface SettingsSchema {
   'terminal.shiftEnterNewline': boolean
   /** Padding in pixels around the terminal content */
   'terminal.padding': number
-  /** Terminal panel position relative to side panels */
-  'terminal.panelLayout': 'contain' | 'full-bottom' | 'push-explorer' | 'push-timeline'
 
   // Appearance
   /** Primary accent color (buttons, active states, links) */
@@ -343,7 +341,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.rightClickPaste': true,
   'terminal.shiftEnterNewline': true,
   'terminal.padding': 4,
-  'terminal.panelLayout': 'full-bottom',
 
   // Appearance
   'appearance.primaryColor': 'amber',
@@ -792,14 +789,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'terminal',
     min: 0,
     max: 32
-  },
-  {
-    key: 'terminal.panelLayout',
-    valueType: 'string',
-    default: 'full-bottom',
-    description: 'Terminal panel position relative to side panels',
-    group: 'terminal',
-    enum: ['contain', 'full-bottom', 'push-explorer', 'push-timeline']
   },
 
   // ── Appearance ───────────────────────────────────────────────────────────

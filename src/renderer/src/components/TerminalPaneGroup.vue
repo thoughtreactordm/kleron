@@ -11,15 +11,6 @@
         :disabled="terminalStore.panes.length >= 3"
         @click="handleSplit"
       />
-      <UDropdownMenu :items="layoutMenuItems">
-        <UButton
-          icon="i-lucide-panel-bottom"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          title="Terminal panel layout"
-        />
-      </UDropdownMenu>
       <UButton
         :icon="appStore.terminalFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
         size="xs"
@@ -95,36 +86,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import { ref, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
-import { useSettingsStore } from '@renderer/stores/settings'
-import type { SettingsSchema } from '@shared/settings/schema'
 import TerminalPanel from './TerminalPanel.vue'
 
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
-const settingsStore = useSettingsStore()
-
-const LAYOUT_OPTIONS: { label: string; value: SettingsSchema['terminal.panelLayout'] }[] = [
-  { label: 'Full Bottom', value: 'full-bottom' },
-  { label: 'Contain', value: 'contain' },
-  { label: 'Push Explorer', value: 'push-explorer' },
-  { label: 'Push Timeline', value: 'push-timeline' }
-]
-
-const layoutMenuItems = computed<DropdownMenuItem[]>(() => {
-  const current = settingsStore.get('terminal.panelLayout')
-  return LAYOUT_OPTIONS.map((opt) => ({
-    label: opt.label,
-    type: 'checkbox' as const,
-    checked: current === opt.value,
-    onUpdateChecked() {
-      settingsStore.set('terminal.panelLayout', opt.value)
-    }
-  }))
-})
 
 // Pane widths as percentages — recalculated when pane count changes
 const paneWidths = ref<number[]>([100])
