@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
-import { builderApi } from './builder'
+import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
@@ -392,63 +392,63 @@ const api = {
       error?: string
     }>,
 
-  // Builder Mode (Phase X — WS-A) — preview session lifecycle.
+  // Preview Mode (Phase X — WS-A) — preview session lifecycle.
   // detectSupport, create/start/stop/sleep/wake/list, mount surface
   // (setBounds/setVisible), and the raw CDP escape hatch are wired here.
-  builderPreviewDetectSupport: (projectRoot: string) =>
-    ipcRenderer.invoke('builder:preview:detectSupport', projectRoot) as Promise<
-      import('@shared/builder/preview').ProjectSupport
+  previewDetectSupport: (projectRoot: string) =>
+    ipcRenderer.invoke('preview:detectSupport', projectRoot) as Promise<
+      import('@shared/preview/preview').ProjectSupport
     >,
-  builderPreviewCreate: (opts: import('@shared/builder/preview').CreatePreviewSessionOptions) =>
-    ipcRenderer.invoke('builder:preview:create', opts) as Promise<
-      import('@shared/builder/preview').PreviewSession
+  previewCreate: (opts: import('@shared/preview/preview').CreatePreviewSessionOptions) =>
+    ipcRenderer.invoke('preview:create', opts) as Promise<
+      import('@shared/preview/preview').PreviewSession
     >,
-  builderPreviewStart: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:start', sessionId) as Promise<
-      import('@shared/builder/preview').PreviewSession
+  previewStart: (sessionId: string) =>
+    ipcRenderer.invoke('preview:start', sessionId) as Promise<
+      import('@shared/preview/preview').PreviewSession
     >,
-  builderPreviewStop: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:stop', sessionId) as Promise<void>,
-  builderPreviewSleep: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:sleep', sessionId) as Promise<void>,
-  builderPreviewWake: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:wake', sessionId) as Promise<
-      import('@shared/builder/preview').PreviewSession
+  previewStop: (sessionId: string) =>
+    ipcRenderer.invoke('preview:stop', sessionId) as Promise<void>,
+  previewSleep: (sessionId: string) =>
+    ipcRenderer.invoke('preview:sleep', sessionId) as Promise<void>,
+  previewWake: (sessionId: string) =>
+    ipcRenderer.invoke('preview:wake', sessionId) as Promise<
+      import('@shared/preview/preview').PreviewSession
     >,
-  builderPreviewRestart: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:restart', sessionId) as Promise<
-      import('@shared/builder/preview').PreviewSession
+  previewRestart: (sessionId: string) =>
+    ipcRenderer.invoke('preview:restart', sessionId) as Promise<
+      import('@shared/preview/preview').PreviewSession
     >,
-  builderPreviewList: () =>
-    ipcRenderer.invoke('builder:preview:list') as Promise<
-      Array<import('@shared/builder/preview').PreviewSession>
+  previewList: () =>
+    ipcRenderer.invoke('preview:list') as Promise<
+      Array<import('@shared/preview/preview').PreviewSession>
     >,
-  builderPreviewSetBounds: (
+  previewSetBounds: (
     sessionId: string,
     bounds: { x: number; y: number; width: number; height: number }
-  ) => ipcRenderer.send('builder:preview:setBounds', { sessionId, bounds }),
-  builderPreviewSetVisible: (sessionId: string, visible: boolean) =>
-    ipcRenderer.send('builder:preview:setVisible', { sessionId, visible }),
-  builderPreviewSendCommand: <T = unknown>(sessionId: string, method: string, params?: object) =>
-    ipcRenderer.invoke('builder:preview:sendCommand', {
+  ) => ipcRenderer.send('preview:setBounds', { sessionId, bounds }),
+  previewSetVisible: (sessionId: string, visible: boolean) =>
+    ipcRenderer.send('preview:setVisible', { sessionId, visible }),
+  previewSendCommand: <T = unknown>(sessionId: string, method: string, params?: object) =>
+    ipcRenderer.invoke('preview:sendCommand', {
       sessionId,
       method,
       params
     }) as Promise<T>,
-  builderPreviewCapturePage: (sessionId: string) =>
-    ipcRenderer.invoke('builder:preview:capturePage', sessionId) as Promise<string | null>,
+  previewCapturePage: (sessionId: string) =>
+    ipcRenderer.invoke('preview:capturePage', sessionId) as Promise<string | null>,
   /**
    * Subscribe to lifecycle events pushed from the manager. Discriminate on
-   * `payload.type` — see PreviewSessionEvents in @shared/builder/preview for
+   * `payload.type` — see PreviewSessionEvents in @shared/preview/preview for
    * the per-event payload shape.
    */
-  onBuilderPreviewEvent: (
+  onPreviewEvent: (
     callback: (event: { type: string; payload: unknown }) => void
   ): (() => void) => {
     const handler = (_: unknown, event: { type: string; payload: unknown }): void => callback(event)
-    ipcRenderer.on('builder:preview:event', handler)
+    ipcRenderer.on('preview:event', handler)
     return () => {
-      ipcRenderer.removeListener('builder:preview:event', handler)
+      ipcRenderer.removeListener('preview:event', handler)
     }
   },
 
@@ -535,11 +535,11 @@ const api = {
 // Use `contextBridge` APIs to expose Electron APIs to
 // renderer only if context isolation is enabled, otherwise
 // just add to the DOM global.
-// Phase X — Builder Mode (WS-C). Exposed as a separate world key per the
+// Phase X — Preview Mode (WS-C). Exposed as a separate world key per the
 // spec; modern Electron contextBridge supports nested objects with functions,
-// so the picker/inspect/CDP-wrapper surface lives under `window.allurbase.builder`.
+// so the picker/inspect/CDP-wrapper surface lives under `window.allurbase.preview`.
 const allurbase = {
-  builder: builderApi
+  preview: previewApi
 }
 
 if (process.contextIsolated) {

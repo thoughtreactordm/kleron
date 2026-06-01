@@ -1,12 +1,12 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
-import type { BuilderApi } from './builder'
+import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 
 declare global {
   interface Window {
     electron: ElectronAPI
     allurbase: {
-      builder: BuilderApi
+      preview: PreviewApi
     }
     api: {
       platform: NodeJS.Platform
@@ -230,37 +230,37 @@ declare global {
         filePath: string,
         line?: number
       ) => Promise<{ ok: boolean; error?: string }>
-      // Builder Mode (Phase X — WS-A)
-      builderPreviewDetectSupport: (
+      // Preview Mode (Phase X — WS-A)
+      previewDetectSupport: (
         projectRoot: string
-      ) => Promise<import('../shared/builder/preview').ProjectSupport>
-      builderPreviewCreate: (
-        opts: import('../shared/builder/preview').CreatePreviewSessionOptions
-      ) => Promise<import('../shared/builder/preview').PreviewSession>
-      builderPreviewStart: (
+      ) => Promise<import('../shared/preview/preview').ProjectSupport>
+      previewCreate: (
+        opts: import('../shared/preview/preview').CreatePreviewSessionOptions
+      ) => Promise<import('../shared/preview/preview').PreviewSession>
+      previewStart: (
         sessionId: string
-      ) => Promise<import('../shared/builder/preview').PreviewSession>
-      builderPreviewStop: (sessionId: string) => Promise<void>
-      builderPreviewSleep: (sessionId: string) => Promise<void>
-      builderPreviewWake: (
+      ) => Promise<import('../shared/preview/preview').PreviewSession>
+      previewStop: (sessionId: string) => Promise<void>
+      previewSleep: (sessionId: string) => Promise<void>
+      previewWake: (
         sessionId: string
-      ) => Promise<import('../shared/builder/preview').PreviewSession>
-      builderPreviewRestart: (
+      ) => Promise<import('../shared/preview/preview').PreviewSession>
+      previewRestart: (
         sessionId: string
-      ) => Promise<import('../shared/builder/preview').PreviewSession>
-      builderPreviewList: () => Promise<Array<import('../shared/builder/preview').PreviewSession>>
-      builderPreviewSetBounds: (
+      ) => Promise<import('../shared/preview/preview').PreviewSession>
+      previewList: () => Promise<Array<import('../shared/preview/preview').PreviewSession>>
+      previewSetBounds: (
         sessionId: string,
         bounds: { x: number; y: number; width: number; height: number }
       ) => void
-      builderPreviewSetVisible: (sessionId: string, visible: boolean) => void
-      builderPreviewSendCommand: <T = unknown>(
+      previewSetVisible: (sessionId: string, visible: boolean) => void
+      previewSendCommand: <T = unknown>(
         sessionId: string,
         method: string,
         params?: object
       ) => Promise<T>
-      builderPreviewCapturePage: (sessionId: string) => Promise<string | null>
-      onBuilderPreviewEvent: (
+      previewCapturePage: (sessionId: string) => Promise<string | null>
+      onPreviewEvent: (
         callback: (event: { type: string; payload: unknown }) => void
       ) => () => void
       // Widget plugin IPC
