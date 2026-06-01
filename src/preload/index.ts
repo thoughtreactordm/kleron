@@ -442,9 +442,7 @@ const api = {
    * `payload.type` — see PreviewSessionEvents in @shared/preview/preview for
    * the per-event payload shape.
    */
-  onPreviewEvent: (
-    callback: (event: { type: string; payload: unknown }) => void
-  ): (() => void) => {
+  onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void): (() => void) => {
     const handler = (_: unknown, event: { type: string; payload: unknown }): void => callback(event)
     ipcRenderer.on('preview:event', handler)
     return () => {

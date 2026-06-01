@@ -32,12 +32,9 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     return manager.detectSupport(projectRoot)
   })
 
-  ipcMain.handle(
-    'preview:create',
-    (_event, opts: CreatePreviewSessionOptions): PreviewSession => {
-      return manager.create(opts)
-    }
-  )
+  ipcMain.handle('preview:create', (_event, opts: CreatePreviewSessionOptions): PreviewSession => {
+    return manager.create(opts)
+  })
 
   ipcMain.handle('preview:start', async (_event, sessionId: string) => {
     return manager.start(sessionId)
@@ -74,12 +71,9 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     }
   )
 
-  ipcMain.on(
-    'preview:setVisible',
-    (_event, payload: { sessionId: string; visible: boolean }) => {
-      manager.setVisible(payload.sessionId, payload.visible)
-    }
-  )
+  ipcMain.on('preview:setVisible', (_event, payload: { sessionId: string; visible: boolean }) => {
+    manager.setVisible(payload.sessionId, payload.visible)
+  })
 
   ipcMain.handle(
     'preview:sendCommand',

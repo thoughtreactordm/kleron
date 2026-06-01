@@ -260,9 +260,7 @@ declare global {
         params?: object
       ) => Promise<T>
       previewCapturePage: (sessionId: string) => Promise<string | null>
-      onPreviewEvent: (
-        callback: (event: { type: string; payload: unknown }) => void
-      ) => () => void
+      onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void) => () => void
       // Widget plugin IPC
       widgetsDiscover: () => Promise<
         Array<{ manifest: Record<string, unknown>; code: string | null }>
