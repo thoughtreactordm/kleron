@@ -1,0 +1,538 @@
+/**
+ * Prose styling for rendered markdown in chat messages.
+ *
+ * These rules live in a global stylesheet (rather than a component's
+ * `<style scoped>`) because the `.chat-markdown` wrapper is rendered via
+ * `v-html` across several components — AgentMessage, MessageParts,
+ * UserMessage, ChatPlanCard. Scoped styles only match elements carrying the
+ * declaring component's `data-v-*` attribute, so they cannot reach v-html
+ * output owned by sibling/child components.
+ */
+
+/* ─── Base ───────────────────────────────────────────────────────────────── */
+.chat-markdown {
+  font-size: 1rem;
+  line-height: 1.65;
+  color: var(--ui-text-muted);
+}
+
+.chat-markdown > :first-child {
+  margin-top: 0;
+}
+
+.chat-markdown > :last-child {
+  margin-bottom: 0;
+}
+
+/* ─── Paragraphs & inline ────────────────────────────────────────────────── */
+.chat-markdown p {
+  margin: 0.85em 0;
+  color: var(--ui-text-muted);
+}
+
+.chat-markdown strong,
+.chat-markdown b {
+  font-weight: 700;
+  color: var(--ui-text-highlighted);
+}
+
+.chat-markdown em,
+.chat-markdown i {
+  font-style: italic;
+}
+
+.chat-markdown del,
+.chat-markdown s {
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.chat-markdown mark {
+  background: var(--ui-primary);
+  color: var(--ui-bg);
+  padding: 0 0.2em;
+  border-radius: 2px;
+}
+
+.chat-markdown sub,
+.chat-markdown sup {
+  font-size: 0.75em;
+  line-height: 0;
+  position: relative;
+  vertical-align: baseline;
+}
+.chat-markdown sup {
+  top: -0.5em;
+}
+.chat-markdown sub {
+  bottom: -0.25em;
+}
+
+.chat-markdown abbr {
+  text-decoration: underline dotted;
+  cursor: help;
+}
+
+.chat-markdown kbd {
+  font-family: 'Space Mono', monospace;
+  font-size: 0.85em;
+  padding: 0.1em 0.45em;
+  border: 1px solid var(--ui-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-highlighted);
+}
+
+/* ─── Links & images ─────────────────────────────────────────────────────── */
+.chat-markdown a {
+  color: var(--ui-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+  word-break: break-word;
+}
+
+.chat-markdown a:hover {
+  text-decoration-thickness: 2px;
+}
+
+.chat-markdown a:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.chat-markdown img {
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--ui-border-muted);
+  margin: 0.5em 0;
+}
+
+/* ─── Horizontal rule ────────────────────────────────────────────────────── */
+.chat-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--ui-border-muted);
+  margin: 2em 0;
+}
+
+/* ─── Code (inline + block) ──────────────────────────────────────────────── */
+.chat-markdown code {
+  background: var(--ui-bg-elevated);
+  border-radius: var(--ui-radius);
+  padding: 0.15em 0.4em;
+  font-weight: 500;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.9em;
+  word-break: break-word;
+}
+
+.chat-markdown pre {
+  background: var(--ui-bg-elevated);
+  border-radius: var(--ui-radius);
+  padding: 1.25em 1.5em;
+  overflow-x: auto;
+  margin: 1em 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+  font-family: 'Space Mono', monospace;
+}
+
+/* Reset inline-code styles when nested inside <pre> so they don't double up */
+.chat-markdown pre code {
+  background: transparent;
+  padding: 0;
+  border-radius: 0;
+  font-weight: inherit;
+  font-size: inherit;
+}
+
+/* Inline code inside headings inherits heading size */
+.chat-markdown h1 code,
+.chat-markdown h2 code,
+.chat-markdown h3 code,
+.chat-markdown h4 code,
+.chat-markdown h5 code,
+.chat-markdown h6 code {
+  font-size: 0.85em;
+}
+
+/* Inline code inside links shares the link color */
+.chat-markdown a code {
+  color: var(--ui-primary);
+}
+
+/* ─── Headings ───────────────────────────────────────────────────────────── */
+.chat-markdown h1,
+.chat-markdown h2,
+.chat-markdown h3,
+.chat-markdown h4,
+.chat-markdown h5,
+.chat-markdown h6 {
+  margin: 1.5em 0 0.5em;
+  font-weight: 700;
+  color: var(--ui-text-highlighted);
+  line-height: 1.25;
+}
+
+.chat-markdown h1 {
+  font-size: var(--text-3xl);
+}
+.chat-markdown h2 {
+  font-size: var(--text-2xl);
+}
+.chat-markdown h3 {
+  font-size: var(--text-xl);
+}
+.chat-markdown h4 {
+  font-size: var(--text-lg);
+}
+.chat-markdown h5 {
+  font-size: var(--text-base);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.chat-markdown h6 {
+  font-size: var(--text-sm);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-text-muted);
+}
+
+/* ─── Lists ──────────────────────────────────────────────────────────────── */
+.chat-markdown ul,
+.chat-markdown ol {
+  margin: 0.85em 0;
+  padding-left: 1.75em;
+}
+
+.chat-markdown ul {
+  list-style: disc;
+}
+.chat-markdown ul ul {
+  list-style: circle;
+}
+.chat-markdown ul ul ul {
+  list-style: square;
+}
+
+.chat-markdown ol {
+  list-style: decimal;
+  padding-left: 2em;
+}
+.chat-markdown ol ol {
+  list-style: lower-alpha;
+}
+.chat-markdown ol ol ol {
+  list-style: lower-roman;
+}
+
+.chat-markdown li {
+  margin: 0.2em 0;
+  color: var(--ui-text-muted);
+}
+
+.chat-markdown ul > li::marker {
+  color: var(--ui-primary);
+}
+
+.chat-markdown ol > li::marker {
+  color: var(--ui-text-muted);
+  font-family: 'Space Mono', monospace;
+}
+
+/* Nested lists: tighten spacing inside parent <li> */
+.chat-markdown li > ul,
+.chat-markdown li > ol {
+  margin: 0.25em 0 0.4em;
+}
+
+/* Block elements inside list items — restore sensible margins */
+.chat-markdown li > p {
+  margin: 0.35em 0;
+}
+
+.chat-markdown li > p:first-child {
+  margin-top: 0;
+}
+.chat-markdown li > p:last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown li > pre,
+.chat-markdown li > blockquote {
+  margin: 0.5em 0;
+}
+
+/* GFM task lists */
+.chat-markdown li.task-list-item {
+  list-style: none;
+  margin-left: -1.5em;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5em;
+}
+
+.chat-markdown li.task-list-item > input[type='checkbox'] {
+  margin-top: 0.35em;
+  width: 0.95em;
+  height: 0.95em;
+  accent-color: var(--ui-primary);
+  flex-shrink: 0;
+}
+
+/* ─── Blockquotes ────────────────────────────────────────────────────────── */
+.chat-markdown blockquote {
+  border-left: 3px solid var(--ui-primary);
+  padding: 0.25em 0 0.25em 1em;
+  margin: 1em 0;
+  color: var(--ui-text-muted);
+  font-style: italic;
+}
+
+.chat-markdown blockquote > :first-child {
+  margin-top: 0;
+}
+.chat-markdown blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.chat-markdown blockquote blockquote {
+  border-left-color: var(--ui-border);
+  margin: 0.5em 0;
+}
+
+/* ─── Tables ─────────────────────────────────────────────────────────────── */
+.chat-markdown table {
+  width: 100%;
+  max-width: 100%;
+  margin: 1.25em 0;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 0.95rem;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  table-layout: auto;
+}
+
+.chat-markdown thead {
+  background: var(--ui-bg-elevated);
+}
+
+.chat-markdown th {
+  padding: 0.55em 0.85em;
+  text-align: left;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  border-bottom: 1px solid var(--ui-border);
+  white-space: nowrap;
+}
+
+.chat-markdown td {
+  padding: 0.55em 0.85em;
+  color: var(--ui-text-muted);
+  border-bottom: 1px solid var(--ui-border-muted);
+  vertical-align: top;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+}
+
+.chat-markdown tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.chat-markdown tbody tr:nth-child(even) {
+  background: color-mix(in oklab, var(--ui-bg-elevated) 35%, transparent);
+}
+
+.chat-markdown tbody tr:hover {
+  background: var(--ui-bg-muted);
+}
+
+.chat-markdown th + th,
+.chat-markdown td + td {
+  border-left: 1px solid var(--ui-border-muted);
+}
+
+/* GFM column alignment */
+.chat-markdown th[align='center'],
+.chat-markdown td[align='center'] {
+  text-align: center;
+}
+.chat-markdown th[align='right'],
+.chat-markdown td[align='right'] {
+  text-align: right;
+}
+.chat-markdown th[align='left'],
+.chat-markdown td[align='left'] {
+  text-align: left;
+}
+
+.chat-markdown caption {
+  caption-side: bottom;
+  padding-top: 0.5em;
+  font-size: 0.85em;
+  color: var(--ui-text-muted);
+  text-align: left;
+}
+
+/* ─── Definition lists ───────────────────────────────────────────────────── */
+.chat-markdown dl {
+  margin: 1em 0;
+}
+
+.chat-markdown dt {
+  font-weight: 700;
+  color: var(--ui-text-highlighted);
+  margin-top: 0.75em;
+}
+
+.chat-markdown dd {
+  margin: 0.25em 0 0 1.25em;
+}
+
+/* ─── details / summary ──────────────────────────────────────────────────── */
+.chat-markdown details {
+  margin: 1em 0;
+  padding: 0.5em 0.85em;
+  border: 1px solid var(--ui-border-muted);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-elevated);
+}
+
+.chat-markdown details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ui-text-highlighted);
+  list-style: revert;
+}
+
+.chat-markdown details[open] > summary {
+  margin-bottom: 0.5em;
+}
+
+/* ─── Footnotes (marked-footnote extension, when enabled) ────────────────── */
+.chat-markdown sup.footnote-ref a,
+.chat-markdown a.footnote-ref {
+  text-decoration: none;
+  font-weight: 600;
+}
+
+.chat-markdown .footnotes {
+  margin-top: 2em;
+  padding-top: 1em;
+  border-top: 1px solid var(--ui-border-muted);
+  font-size: 0.9rem;
+}
+
+.chat-markdown .footnotes ol {
+  padding-left: 1.5em;
+}
+
+.chat-markdown .footnote-backref {
+  text-decoration: none;
+  margin-left: 0.35em;
+}
+
+/* ─── Code block copy button ─────────────────────────────────────────────── */
+
+.chat-markdown .code-block-wrapper {
+  position: relative;
+  margin: 1em 0;
+}
+
+/* Remove the margin from <pre> itself since the wrapper carries it */
+.chat-markdown .code-block-wrapper > pre {
+  margin: 0;
+}
+
+.chat-markdown .code-copy-btn {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: var(--ui-radius);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ui-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s,
+    background 0.12s,
+    color 0.12s;
+}
+
+.chat-markdown .code-block-wrapper:hover .code-copy-btn {
+  opacity: 1;
+}
+
+.chat-markdown .code-copy-btn:hover {
+  background: var(--ui-bg-muted);
+  color: var(--ui-text-highlighted);
+  border-color: var(--ui-border-muted);
+}
+
+/* Icon swap: show copy icon by default, check icon when copied */
+.chat-markdown .code-copy-btn .icon-check {
+  display: none;
+}
+
+.chat-markdown .code-copy-btn--copied .icon-copy {
+  display: none;
+}
+
+.chat-markdown .code-copy-btn--copied .icon-check {
+  display: block;
+  color: var(--ui-color-success-500, #22c55e);
+}
+
+/* ─── File references ────────────────────────────────────────────────────── */
+
+/**
+ * Styles for `.chat-file-ref` elements emitted by the markdownFileRef plugin.
+ * These are plain <code> or <span> tags that receive interactive styling and
+ * a distinct visual treatment to signal "this is a clickable file path".
+ *
+ * Left ~75% of the element opens the file in the editor.
+ * Right ~25% (cursor: pointer cue) triggers the preview overlay.
+ */
+.chat-markdown .chat-file-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2em;
+  padding: 0.1em 0.5em;
+  border-radius: 4px;
+  font-family: 'Space Mono', monospace;
+  font-size: 0.85em;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  background: color-mix(in oklab, var(--ui-primary) 10%, var(--ui-bg));
+  color: var(--ui-primary);
+  border: 1px solid color-mix(in oklab, var(--ui-primary) 22%, transparent);
+  text-decoration: none;
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+  vertical-align: middle;
+  /* Override the generic code background */
+  background-image: none;
+}
+
+.chat-markdown .chat-file-ref:hover {
+  background: color-mix(in oklab, var(--ui-primary) 18%, var(--ui-bg));
+  border-color: color-mix(in oklab, var(--ui-primary) 40%, transparent);
+}
+
+.chat-markdown .chat-file-ref:focus-visible {
+  outline: 2px solid var(--ui-primary);
+  outline-offset: 2px;
+}

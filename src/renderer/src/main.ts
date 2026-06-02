@@ -1,4 +1,5 @@
 import './assets/main.css'
+import './assets/chat-markdown.css'
 import './monaco-env'
 import './monaco'
 import { registerSettingsJsonSchema } from './monaco'
