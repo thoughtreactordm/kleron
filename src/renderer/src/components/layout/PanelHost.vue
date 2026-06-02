@@ -362,53 +362,6 @@ onBeforeUnmount(() => {
 .dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover::after {
   background-color: var(--ui-secondary);
 }
-
-html.theme-glass .dockview-theme-allurbase {
-  --dv-group-view-background-color: color-mix(in oklab, var(--ui-bg) 82%, transparent);
-  --dv-tabs-and-actions-container-background-color: color-mix(
-    in oklab,
-    var(--ui-bg) 84%,
-    transparent
-  );
-  --dv-activegroup-visiblepanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg) 78%,
-    transparent
-  );
-  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-inactivegroup-visiblepanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg) 78%,
-    transparent
-  );
-  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
-}
-
-html.theme-gradient .dockview-theme-allurbase {
-  --dv-activegroup-visiblepanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg) 88%,
-    var(--ui-primary) 8%
-  );
-  --dv-activegroup-hiddenpanel-tab-background-color: transparent;
-  --dv-inactivegroup-visiblepanel-tab-background-color: color-mix(
-    in oklab,
-    var(--ui-bg) 88%,
-    var(--ui-primary) 8%
-  );
-  --dv-inactivegroup-hiddenpanel-tab-background-color: transparent;
-}
-
-html.theme-cyberpunk .dockview-theme-allurbase {
-  --dv-active-sash-color: var(--ui-primary);
-  --dv-paneview-active-outline-color: color-mix(in oklab, var(--ui-primary) 72%, transparent);
-  --dv-drag-over-background-color: color-mix(in oklab, var(--ui-primary) 14%, transparent);
-  --dv-drag-over-border-color: var(--ui-primary);
-}
-
-html.theme-cyberpunk .dockview-theme-allurbase .dv-tab.dv-active-tab {
-  text-shadow: 0 0 12px var(--app-cyber-glow);
-}
 </style>
 
 <style scoped>

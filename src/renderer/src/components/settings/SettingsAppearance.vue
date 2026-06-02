@@ -16,19 +16,6 @@
         />
       </UFormField>
 
-      <UFormField
-        v-show="vis('appearance.visualStyle')"
-        label="Visual Style"
-        description="App-wide surface dressing layered on top of the selected colors."
-      >
-        <USelect
-          v-model="visualStyle"
-          :items="VISUAL_STYLE_ITEMS"
-          value-key="value"
-          class="w-48"
-        />
-      </UFormField>
-
       <div v-show="vis('appearance.primaryColor')">
         <p class="text-sm font-medium text-default mb-2">Primary Color</p>
         <p class="text-xs text-muted mb-2">Accent color for buttons, active states, and links.</p>
@@ -212,8 +199,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { AppearanceVisualStyle, TailwindColor, TailwindNeutral } from '@shared/settings/schema'
-import { VISUAL_STYLE_ITEMS } from '@renderer/theme/appearanceDressings'
+import type { TailwindColor, TailwindNeutral } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -332,11 +318,6 @@ const secondaryMatchesNeutral = computed(() => secondaryColor.value === neutralC
 const uiFont = computed({
   get: () => settingsStore.get('appearance.uiFont'),
   set: (v: string) => settingsStore.set('appearance.uiFont', v)
-})
-
-const visualStyle = computed({
-  get: () => settingsStore.get('appearance.visualStyle'),
-  set: (v: AppearanceVisualStyle) => settingsStore.set('appearance.visualStyle', v)
 })
 
 const oledMode = computed({

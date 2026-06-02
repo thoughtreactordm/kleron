@@ -1,6 +1,6 @@
 <template>
   <UApp :toaster="toasterConfig">
-    <UTheme :ui="appearanceTheme">
+    <UTheme>
       <template v-if="appReady">
         <TopMenu />
 
@@ -69,7 +69,6 @@ import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
 import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
-import { UI_DRESSINGS } from './theme/appearanceDressings'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
 
@@ -90,8 +89,6 @@ const contentStyle = computed(() => ({
   top: 'var(--ui-header-height)',
   bottom: store.currentProject ? '1.5rem' : '0px'
 }))
-
-const appearanceTheme = computed(() => UI_DRESSINGS[settingsStore.get('appearance.visualStyle')])
 
 const toasterConfig = computed(() => ({
   position: settingsStore.get('wellbeing.toastPosition')

@@ -40,9 +40,6 @@ export type TailwindColor =
 /** Tailwind 4.2 color names available for the neutral base. */
 export type TailwindNeutral = TailwindColor
 
-/** App-wide visual dressing layered on top of the authoritative color palette. */
-export type AppearanceVisualStyle = 'default' | 'glass' | 'gradient' | 'cyberpunk'
-
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
 /** Every user-configurable setting, keyed by flat dot-notation path. */
@@ -158,9 +155,6 @@ export interface SettingsSchema {
   'appearance.uiFontScale': number
   /** Base border radius in rem (maps to --ui-radius) */
   'appearance.uiRadius': number
-  /** App-wide visual dressing layered on top of the selected colors */
-  'appearance.visualStyle': AppearanceVisualStyle
-
   // Version Control
   /** Maximum commits loaded in the Git panel history graph */
   'git.history.maxCommits': number

@@ -286,12 +286,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Override the default UI font Nunito Sans with a system font'
   },
   {
-    id: 'appearance.visualStyle',
-    section: 'appearance',
-    label: 'Visual Style',
-    description: 'App-wide surface dressing layered on top of the selected colors'
-  },
-  {
     id: 'appearance.primaryColor',
     section: 'appearance',
     label: 'Primary Color',

@@ -483,15 +483,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     max: 1
   },
-  {
-    key: 'appearance.visualStyle',
-    valueType: 'string',
-    default: 'default',
-    description: 'App-wide visual dressing layered on top of the selected colors',
-    group: 'appearance',
-    enum: ['default', 'glass', 'gradient', 'cyberpunk']
-  },
-
   // ── Version Control ──────────────────────────────────────────────────────
   {
     key: 'git.history.maxCommits',

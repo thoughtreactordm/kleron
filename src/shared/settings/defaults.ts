@@ -65,7 +65,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.uiScale': 1.0,
   'appearance.uiFontScale': 1,
   'appearance.uiRadius': 0.25,
-  'appearance.visualStyle': 'default',
 
   // Version Control
   'git.history.maxCommits': 200,
