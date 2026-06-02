@@ -443,10 +443,8 @@ export function useKickoff() {
 
         const session = chatStore.chatSession
         const resumeSessionId =
-          agent.supportsResume &&
-          (session.providerSessionId ?? session.claudeSessionId) &&
-          session.agentId === agent.id
-            ? (session.providerSessionId ?? session.claudeSessionId)
+          agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+            ? session.claudeSessionId
             : undefined
 
         await window.api.claudeStreamStart({
@@ -501,7 +499,7 @@ export function useKickoff() {
       source === 'chat' &&
       mode === 'auto' &&
       !!agent.supportsResume &&
-      !!(session.providerSessionId ?? session.claudeSessionId) &&
+      !!session.claudeSessionId &&
       session.agentId === agent.id
 
     // When resuming, the CLI carries its own conversation state, so don't
@@ -518,7 +516,7 @@ export function useKickoff() {
       effectivePrompt,
       mode,
       remoteControl,
-      canResumeChat ? (session.providerSessionId ?? session.claudeSessionId) : undefined,
+      canResumeChat ? session.claudeSessionId : undefined,
       effort
     )
 

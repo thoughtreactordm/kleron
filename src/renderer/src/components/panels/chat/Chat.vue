@@ -496,9 +496,7 @@ function onAgentChange(id: string): void {
   const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
   const session = chatStore.chatSession
   const hasResumeSession =
-    session.agentId &&
-    (session.providerSessionId ?? session.claudeSessionId) &&
-    chatStore.selectedAgent?.supportsResume
+    session.agentId && session.claudeSessionId && chatStore.selectedAgent?.supportsResume
 
   if (warnEnabled && hasResumeSession && id !== session.agentId) {
     pendingAgentSwitch.value = id
@@ -986,10 +984,8 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     // fresh worktree binds the agent id into chatSession, and we don't want
     // that to retroactively change this turn's resume decision.
     const resumeSessionId =
-      agent.supportsResume &&
-      (session.providerSessionId ?? session.claudeSessionId) &&
-      session.agentId === agent.id
-        ? (session.providerSessionId ?? session.claudeSessionId)
+      agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+        ? session.claudeSessionId
         : undefined
 
     // Restore worktree-create + FAFO on the stream path (B3): FAFO off →

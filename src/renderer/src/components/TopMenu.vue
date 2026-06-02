@@ -48,7 +48,7 @@
       v-if="hasProject"
       #default
     >
-      <span>{{ appStore.currentProject.name }}</span>
+      <span>{{ appStore.currentProject?.name }}</span>
     </template>
 
     <template #right>
@@ -236,8 +236,6 @@ import { useAppStore } from '@renderer/stores/app'
 import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
-import { useTerminalStore } from '@renderer/stores/terminal'
-
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
@@ -248,7 +246,6 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 const appStore = useAppStore()
 const codeStore = useCodeStore()
 const layoutStore = useLayoutStore()
-const terminalStore = useTerminalStore()
 const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
@@ -257,7 +254,7 @@ const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 const isMac = computed(() => window.api.platform === 'darwin')
-const isLinux = computed(() => window.api.platform.includes(['windows']) === false && !isMac.value)
+const isLinux = computed(() => window.api.platform !== 'win32' && !isMac.value)
 
 const openSourcePackages = [
   {
