@@ -9,7 +9,7 @@
         v-if="!isMac"
         class="flex items-center gap-2"
       >
-        <span class="font-mono text-lg font-medium">aUB</span>
+        <span class="font-mono text-lg font-medium text-primary"> aUB </span>
         <div class="flex items-center">
           <template
             v-for="menu in menuBar"
@@ -48,30 +48,32 @@
       v-if="hasProject"
       #default
     >
-      <UDropdownMenu
-        :items="presetItems"
-        size="sm"
-        :modal="false"
-        :content="{ align: 'center' }"
-        :ui="{ content: 'w-48' }"
-      >
-        <UButton
-          :label="layoutStore.activePreset"
-          :icon="
-            presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'
-          "
-          variant="soft"
-          color="neutral"
-          size="sm"
-          trailing-icon="i-lucide-chevron-down"
-        />
-      </UDropdownMenu>
+      <span>{{ appStore.currentProject.name }}</span>
     </template>
+
     <template #right>
       <section
         class="flex items-center gap-2 justify-end w-full"
-        :class="{ 'pr-[138px]': !isMac }"
+        :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
       >
+        <UDropdownMenu
+          :items="presetItems"
+          size="sm"
+          :modal="false"
+          :content="{ align: 'center' }"
+          :ui="{ content: 'w-48' }"
+        >
+          <UButton
+            :label="layoutStore.activePreset"
+            :icon="
+              presetIcons[layoutStore.activePreset as LayoutPresetName] ?? 'i-lucide-layout-grid'
+            "
+            variant="soft"
+            color="neutral"
+            size="sm"
+            trailing-icon="i-lucide-chevron-down"
+          />
+        </UDropdownMenu>
         <UButton
           icon="i-lucide-settings"
           :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
@@ -79,7 +81,7 @@
           title="Settings (Ctrl+,)"
           @click="toggleDockviewPanel('settings')"
         />
-        <UButton
+        <!-- <UButton
           icon="i-lucide-git-branch"
           :variant="isPanelOpen('git') ? 'soft' : 'ghost'"
           size="sm"
@@ -104,7 +106,7 @@
               size="sm"
             />
           </template>
-        </UButton>
+        </UButton> -->
       </section>
     </template>
 
@@ -255,6 +257,7 @@ const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
 const isMac = computed(() => window.api.platform === 'darwin')
+const isLinux = computed(() => window.api.platform.includes(['windows']) === false && !isMac.value)
 
 const openSourcePackages = [
   {
@@ -475,26 +478,7 @@ const presetItems = computed<DropdownMenuItem[][]>(() => {
   const custom: DropdownMenuItem[] = customNames.map((name) => ({
     label: name,
     icon: layoutStore.activePreset === name ? 'i-lucide-check' : 'i-lucide-layout-grid',
-    children: [
-      [
-        {
-          label: 'Use',
-          icon: 'i-lucide-layout-grid',
-          onSelect: () => layoutStore.applyCustomPreset(name)
-        },
-        {
-          label: 'Overwrite with current',
-          icon: 'i-lucide-save',
-          onSelect: () => layoutStore.saveCustomPreset(name)
-        },
-        {
-          label: 'Delete',
-          icon: 'i-lucide-trash-2',
-          color: 'error' as const,
-          onSelect: () => layoutStore.deleteCustomPreset(name)
-        }
-      ]
-    ]
+    onSelect: () => layoutStore.applyCustomPreset(name)
   }))
 
   const actions: DropdownMenuItem[] = [
@@ -502,7 +486,13 @@ const presetItems = computed<DropdownMenuItem[][]>(() => {
       label: 'Save current layout…',
       icon: 'i-lucide-plus',
       onSelect: promptSavePreset
-    }
+    },
+    ...customNames.map((name) => ({
+      label: `Delete "${name}"`,
+      icon: 'i-lucide-trash-2',
+      color: 'error' as const,
+      onSelect: () => layoutStore.deleteCustomPreset(name)
+    }))
   ]
 
   if (custom.length > 0) {

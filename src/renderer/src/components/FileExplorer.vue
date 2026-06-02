@@ -34,9 +34,9 @@
             >
               <div>
                 <div class="text-xs font-medium truncate">{{ projectFolderName }}</div>
-                <div class="text-xs font-light font-mono text-muted truncate mt-0.5">
+                <!-- <div class="text-xs font-light font-mono text-muted truncate mt-0.5">
                   {{ store.currentProject.path }}
-                </div>
+                </div> -->
               </div>
 
               <InsightsPopover v-model="isInsightsOpen">
