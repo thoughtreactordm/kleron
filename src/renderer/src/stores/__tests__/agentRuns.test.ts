@@ -237,3 +237,71 @@ describe('agentRuns store — metric attribution', () => {
     expect(runs.runs).toHaveLength(0)
   })
 })
+
+describe('agentRuns store — deletion', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useAgentRunsStore().init()
+  })
+
+  it('deleteRun removes a single run from the panel and SQLite, keeping the conversation', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('conv-d')
+
+    // A finished (terminal) run.
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+    chat.completeAgentMessage(term, true, 'error')
+    expect(runs.byConversationId('conv-d')).toBeDefined()
+
+    runs.deleteRun('conv-d', 'claude-opus-4-8')
+
+    expect(runs.byConversationId('conv-d')).toBeUndefined()
+    expect(mock.api.chatDeleteAgentRun).toHaveBeenCalledWith('conv-d', 'claude-opus-4-8')
+  })
+
+  it('clearHistory deletes terminal runs but keeps active ones', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+
+    // One live run, one finished run.
+    const live = streamTerminal('live')
+    chat.startAgentMessage(live, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', live, { agentLabel: 'Claude' }))
+
+    const done = streamTerminal('done')
+    chat.startAgentMessage(done, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(streamEvent('agent:started', done, { agentLabel: 'Claude' }))
+    chat.completeAgentMessage(done, true, 'error')
+
+    expect(runs.runningRuns).toHaveLength(1)
+    expect(runs.historyRuns).toHaveLength(1)
+
+    runs.clearHistory()
+
+    expect(runs.historyRuns).toHaveLength(0)
+    expect(runs.runningRuns.map((r) => r.conversationId)).toEqual(['live'])
+  })
+
+  it('dropConversation prunes all of a conversation’s runs (ghost fix on delete)', () => {
+    const runs = useAgentRunsStore()
+    const chat = useChatStore()
+    const term = streamTerminal('gone')
+
+    // Two models used in one conversation → two runs.
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-opus-4-8')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'claude-sonnet-4-6')
+    mock.emitParserEvent(streamEvent('agent:started', term, { agentLabel: 'Claude' }))
+    expect(runs.runs.filter((r) => r.conversationId === 'gone')).toHaveLength(2)
+
+    // Simulate conversation deletion: chat store forgets it, store prunes metrics.
+    chat.deleteConversation('gone')
+    runs.dropConversation('gone')
+
+    expect(runs.runs.filter((r) => r.conversationId === 'gone')).toHaveLength(0)
+  })
+})

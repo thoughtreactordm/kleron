@@ -12,6 +12,7 @@ import {
   deleteMessage,
   searchMessages,
   upsertAgentRun,
+  deleteAgentRun,
   getAllAgentRuns
 } from '../services/ChatDatabase'
 import type {
@@ -84,5 +85,9 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
 
   ipcMain.handle('chat:listAgentRuns', () => {
     return getAllAgentRuns(requireProject())
+  })
+
+  ipcMain.handle('chat:deleteAgentRun', (_event, conversationId: string, model: string) => {
+    deleteAgentRun(requireProject(), conversationId, model)
   })
 }

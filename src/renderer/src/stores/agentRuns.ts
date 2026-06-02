@@ -250,6 +250,43 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     return forConv.find((r) => isActiveRunStatus(r.status)) ?? forConv[0]
   }
 
+  // ── Deletion ──────────────────────────────────────────────────────────────
+
+  /**
+   * Delete a single run (one conversation + model) from the panel and SQLite.
+   * The conversation and its chat messages are left intact — a run is a record
+   * *about* a conversation, not the conversation. If the deleted run is the
+   * conversation's current agent, its activity entry is forgotten too so the run
+   * doesn't immediately re-derive (the next turn repopulates it).
+   */
+  function deleteRun(convId: string, model: string): void {
+    metrics.delete(runKey(convId, model))
+    if (chatStore.agentActivity.get(convId)?.model === model) {
+      chatStore.agentActivity.delete(convId)
+    }
+    void window.api
+      .chatDeleteAgentRun(convId, model)
+      .catch((err) => console.error('[agentRuns] delete run failed:', err))
+  }
+
+  /** Delete every terminal (done/error/timed-out) run — the History section. */
+  function clearHistory(): void {
+    const targets = historyRuns.value.map((r) => ({ convId: r.conversationId, model: r.model }))
+    for (const t of targets) deleteRun(t.convId, t.model)
+  }
+
+  /**
+   * Prune all in-memory run metrics for a conversation. Called when the
+   * conversation itself is deleted (its persisted runs cascade-delete in SQLite
+   * via the FK) so the panel updates live instead of leaving a ghost run until
+   * the next project open.
+   */
+  function dropConversation(convId: string): void {
+    for (const key of [...metrics.keys()]) {
+      if (parseKey(key).convId === convId) metrics.delete(key)
+    }
+  }
+
   // ── SQLite persistence (C2) ───────────────────────────────────────────────
   //
   // The metrics ledger is otherwise wiped on restart. We persist each run's
@@ -378,6 +415,10 @@ export const useAgentRunsStore = defineStore('agentRuns', () => {
     runningRuns,
     historyRuns,
     byConversationId,
+    // deletion
+    deleteRun,
+    clearHistory,
+    dropConversation,
     // ingestion (exposed for tests / explicit wiring)
     ingestEvent,
     ingestCost,

@@ -1,6 +1,6 @@
 <template>
   <div
-    class="rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors cursor-pointer hover:border-primary/50 hover:bg-elevated/70"
+    class="group rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors cursor-pointer hover:border-primary/50 hover:bg-elevated/70"
     role="button"
     tabindex="0"
     @click="focusConversation"
@@ -29,16 +29,32 @@
         </div>
       </div>
 
-      <span
-        class="shrink-0 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium"
-        :class="statusChipClass"
-      >
+      <div class="shrink-0 flex items-center gap-1.5">
         <span
-          class="size-1.5 rounded-full"
-          :class="statusDotClass"
-        />
-        {{ statusLabel }}
-      </span>
+          class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium"
+          :class="statusChipClass"
+        >
+          <span
+            class="size-1.5 rounded-full"
+            :class="statusDotClass"
+          />
+          {{ statusLabel }}
+        </span>
+        <button
+          v-if="!isActiveRun"
+          type="button"
+          class="opacity-0 group-hover:opacity-100 focus:opacity-100 rounded p-0.5 text-dimmed hover:text-error transition-opacity"
+          title="Delete this run from history"
+          aria-label="Delete run"
+          @click.stop="removeRun"
+          @keydown.enter.stop="removeRun"
+        >
+          <UIcon
+            name="i-lucide-trash-2"
+            class="size-3.5"
+          />
+        </button>
+      </div>
     </div>
 
     <!-- Branch -->
@@ -150,6 +166,7 @@ import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from '
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useChatStore } from '@renderer/stores/chat'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ run: AgentRun }>()
@@ -164,6 +181,15 @@ function focusConversation(): void {
   // an empty in-memory state, which left cleared conversations blank until an
   // app relaunch.
   void chatStore.switchConversation(props.run.conversationId)
+}
+
+// A run is deletable from history only once it's terminal — never while live.
+const isActiveRun = computed(() => isActiveRunStatus(props.run.status))
+
+// Remove just this run record (panel + SQLite); the chat conversation stays.
+const agentRunsStore = useAgentRunsStore()
+function removeRun(): void {
+  agentRunsStore.deleteRun(props.run.conversationId, props.run.model)
 }
 
 // The live worktree owning this run, if any. FAFO/main runs have none, so the

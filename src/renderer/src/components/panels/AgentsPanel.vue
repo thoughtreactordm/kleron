@@ -62,12 +62,22 @@
         v-if="historyRuns.length > 0"
         class="flex flex-col gap-2"
       >
-        <h3
-          class="text-[11px] font-semibold uppercase tracking-wide text-dimmed flex items-center gap-1.5"
-        >
-          History
-          <span class="text-muted tabular-nums">{{ historyRuns.length }}</span>
-        </h3>
+        <div class="flex items-center justify-between gap-2">
+          <h3
+            class="text-[11px] font-semibold uppercase tracking-wide text-dimmed flex items-center gap-1.5"
+          >
+            History
+            <span class="text-muted tabular-nums">{{ historyRuns.length }}</span>
+          </h3>
+          <button
+            type="button"
+            class="text-[11px] font-medium text-dimmed hover:text-error transition-colors"
+            title="Delete all runs in history"
+            @click="agentRunsStore.clearHistory()"
+          >
+            Clear
+          </button>
+        </div>
         <AgentRunCard
           v-for="run in historyRuns"
           :key="run.conversationId"

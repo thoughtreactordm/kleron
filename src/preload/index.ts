@@ -501,6 +501,8 @@ const api = {
     ipcRenderer.invoke('chat:listAgentRuns') as Promise<
       import('../shared/chatDb').PersistedAgentRun[]
     >,
+  chatDeleteAgentRun: (conversationId: string, model: string) =>
+    ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void>,
 
   // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {

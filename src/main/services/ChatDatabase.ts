@@ -487,6 +487,18 @@ export function upsertAgentRun(projectPath: string, input: UpsertAgentRunInput):
   }
 }
 
+/**
+ * Delete a single run aggregate, identified by its (conversation, model) key.
+ * Removes only the run record — the conversation and its messages are untouched.
+ */
+export function deleteAgentRun(projectPath: string, conversationId: string, model: string): void {
+  const db = getChatDatabase(projectPath)
+  db.prepare('DELETE FROM agent_runs WHERE conversation_id = ? AND model = ?').run(
+    conversationId,
+    model
+  )
+}
+
 /** All persisted run aggregates for the project, newest activity first. */
 export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
   const db = getChatDatabase(projectPath)

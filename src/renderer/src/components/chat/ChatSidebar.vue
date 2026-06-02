@@ -242,6 +242,9 @@ watch(confirmDeleteId, (id) => {
 function onDelete(conversationId: string): void {
   confirmDeleteId.value = null
   chatStore.deleteConversation(conversationId)
+  // Prune the conversation's runs from the Agents panel live (its persisted runs
+  // cascade-delete in SQLite); otherwise a ghost run lingers until project reopen.
+  agentRunsStore.dropConversation(conversationId)
 }
 
 // ── Inline title editing ─────────────────────────────────────────────
