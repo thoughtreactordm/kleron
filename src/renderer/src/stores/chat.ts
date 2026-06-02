@@ -1132,7 +1132,6 @@ export const useChatStore = defineStore('chat', () => {
     completeAgentMessage,
     setSelectedAgent,
     bindChatWorktree,
-    setAgentSessionId,
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
