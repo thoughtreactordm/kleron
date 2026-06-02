@@ -107,9 +107,11 @@ const api = {
     }
   },
 
-  // Git watcher (git:changed push) — fires when .git/HEAD or .git/index changes
-  onGitChanged: (callback: () => void): (() => void) => {
-    const handler = (): void => callback()
+  // Git watcher (git:changed push) — payload flags what changed: `refs` (commit
+  // graph / ref pointers) and/or `status` (working tree / index).
+  onGitChanged: (callback: (payload: { refs: boolean; status: boolean }) => void): (() => void) => {
+    const handler = (_: unknown, payload?: { refs: boolean; status: boolean }): void =>
+      callback(payload ?? { refs: true, status: true })
     ipcRenderer.on('git:changed', handler)
     return () => {
       ipcRenderer.removeListener('git:changed', handler)

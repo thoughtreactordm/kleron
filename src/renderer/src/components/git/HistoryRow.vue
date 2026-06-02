@@ -1,8 +1,11 @@
 <template>
   <UContextMenu :items="contextItems">
     <div
-      class="flex items-baseline gap-2 py-0.5 group rounded px-1 cursor-default hover:bg-elevated/50 focus:outline-none focus-visible:bg-elevated/50 border-l-2 border-transparent"
-      :style="isOnHoveredLane ? { borderLeftColor: commit.color } : undefined"
+      class="flex items-center gap-2 group rounded px-1 cursor-default overflow-hidden hover:bg-elevated/50 focus:outline-none focus-visible:bg-elevated/50 border-l-2 border-transparent"
+      :style="[
+        { height: rowHeight + 'px' },
+        isOnHoveredLane ? { borderLeftColor: commit.color } : {}
+      ]"
       :data-lane="commit.lane"
       tabindex="0"
       @mouseenter="onEnter"

@@ -159,26 +159,71 @@ function recomputeLayout(): void {
   laidOut.value = computeLanes(filtered, (refs, tip) => laneColor(refs, tip, dark))
 }
 
-async function load(isRefetch = false): Promise<void> {
-  if (isRefetch) refetching.value = true
-  else loading.value = true
+/**
+ * Cheap identity of a graph log: commit count + ordered hashes + ref pointers.
+ * A commit's hash is content-derived, so this captures every graph-affecting
+ * change (new/amended commits, reordering) plus mutable ref moves — without
+ * comparing subjects/authors, which can't change without the hash changing.
+ */
+function logSignature(commits: RawGraphCommit[]): string {
+  let sig = String(commits.length)
+  for (const c of commits) {
+    sig += '|' + c.hash
+    if (c.refs.length) sig += '@' + c.refs.map((r) => r.type + ':' + r.name).join(',')
+  }
+  return sig
+}
+
+let lastSignature = ''
+let loadInFlight = false
+let reloadQueued = false
+
+/**
+ * @param silent  Background reload (git:changed): no dim, diff-guarded.
+ * @param force   Recompute layout even if the fetched log is unchanged — needed
+ *                when a view setting (scope filter) changes the layout without
+ *                changing the underlying log.
+ */
+async function load({ silent = false, force = false } = {}): Promise<void> {
+  // Coalesce concurrent reloads: remember the request and re-run once the
+  // in-flight load settles, so event bursts can't stack refetches.
+  if (loadInFlight) {
+    reloadQueued = true
+    return
+  }
+  loadInFlight = true
+  if (!silent) {
+    if (laidOut.value.length === 0) loading.value = true
+    else refetching.value = true
+  }
   try {
-    rawCommits.value = await window.api.gitGraphLog({
+    const next = await window.api.gitGraphLog({
       maxCount: maxCommits.value,
       allBranches: scope.value !== 'current'
     })
-    recomputeLayout()
+    const nextSig = logSignature(next)
+    if (force || nextSig !== lastSignature) {
+      lastSignature = nextSig
+      rawCommits.value = next
+      recomputeLayout()
+    }
   } catch {
+    lastSignature = ''
     rawCommits.value = []
     laidOut.value = []
   } finally {
     loading.value = false
     refetching.value = false
+    loadInFlight = false
+    if (reloadQueued) {
+      reloadQueued = false
+      void load({ silent: true })
+    }
   }
 }
 
 async function refresh(): Promise<void> {
-  await load(true)
+  await load({ force: true })
 }
 
 defineExpose({ refresh })
@@ -186,7 +231,7 @@ defineExpose({ refresh })
 function setScope(next: Scope): void {
   if (next === scope.value) return
   settingsStore.set('git.history.scope', next)
-  load(true)
+  load({ force: true })
 }
 
 async function loadGithubBase(): Promise<void> {
@@ -231,7 +276,7 @@ async function handleCheckoutRequest(req: CheckoutRequest): Promise<void> {
       await window.api.gitCheckoutBranch(req.localBranch)
     }
     await gitStore.refreshPanel()
-    await load(true)
+    await load({ force: true })
   } catch (e) {
     toast.add({
       title: 'Checkout failed',
@@ -244,10 +289,10 @@ async function handleCheckoutRequest(req: CheckoutRequest): Promise<void> {
 
 // ── Re-fetch on settings changes ──────────────────────────────────────────
 watch(scope, () => {
-  load(true)
+  load({ force: true })
 })
 watch(maxCommits, () => {
-  load(true)
+  load({ force: true })
 })
 
 let unsubGitChanged: (() => void) | null = null
@@ -255,8 +300,11 @@ let unsubGitChanged: (() => void) | null = null
 onMounted(() => {
   load()
   loadGithubBase()
-  unsubGitChanged = window.api.onGitChanged(() => {
-    load(true)
+  // Only the commit graph cares about git:changed, and only when refs move.
+  // Working-tree (status-only) churn is handled by the git store, not here —
+  // this is what stops agent file-saves from flickering the whole log.
+  unsubGitChanged = window.api.onGitChanged((payload) => {
+    if (payload.refs) load({ silent: true })
   })
 })
 

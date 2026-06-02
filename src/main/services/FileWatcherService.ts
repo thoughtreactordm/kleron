@@ -3,6 +3,18 @@ import chokidar, { type FSWatcher } from 'chokidar'
 import type { BrowserWindow } from 'electron'
 
 const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|index|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
+// Commit-graph–affecting changes: branch tip moves (HEAD) and any ref update
+// (local/remote branches, tags). Index/MERGE_HEAD/etc. change working-tree
+// status but not the set or ordering of commits, so they are status-only.
+const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
+
+/** What a `git:changed` event invalidates. */
+export interface GitChangedPayload {
+  /** The commit graph (set/order of commits or ref pointers) changed. */
+  refs: boolean
+  /** Working-tree / index status changed. */
+  status: boolean
+}
 
 export class FileWatcherService {
   private watcher: FSWatcher | null = null
@@ -13,6 +25,10 @@ export class FileWatcherService {
   private fsPendingDirs = new Set<string>()
   private fsDebounceTimer: ReturnType<typeof setTimeout> | null = null
   private gitDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  // Coalesced flags for the next debounced git:changed emission.
+  private pendingRefs = false
+  private pendingStatus = false
 
   constructor(getWindow: () => BrowserWindow | null) {
     this.getWindow = getWindow
@@ -43,6 +59,8 @@ export class FileWatcherService {
       this.gitDebounceTimer = null
     }
     this.fsPendingDirs.clear()
+    this.pendingRefs = false
+    this.pendingStatus = false
   }
 
   private startFileWatcher(projectPath: string): void {
@@ -79,7 +97,8 @@ export class FileWatcherService {
         }
         this.fsPendingDirs.clear()
         this.fsDebounceTimer = null
-        this.emitGitChanged()
+        // Working-tree edits change git status, never the commit graph.
+        this.emitGitChanged({ status: true })
       }, 150)
     })
 
@@ -103,7 +122,9 @@ export class FileWatcherService {
     this.gitWatcher.on('all', (_event, filePath) => {
       const relative = path.relative(projectPath, filePath).replace(/\\/g, '/')
       if (!GIT_RELEVANT_PATTERN.test(relative)) return
-      this.emitGitChanged()
+      // HEAD/refs moves invalidate the graph; index/MERGE_HEAD/etc. are
+      // status-only. A commit moves HEAD, so refs implies status too.
+      this.emitGitChanged({ refs: GIT_REFS_PATTERN.test(relative), status: true })
     })
 
     this.gitWatcher.on('error', (err) => {
@@ -114,18 +135,25 @@ export class FileWatcherService {
   }
 
   private startGitPolling(): void {
+    // Safety net for any event the watchers miss. Refetches are guarded by a
+    // log-signature diff in the renderer, so an unchanged graph never re-renders.
     this.gitPollTimer = setInterval(() => {
-      this.emitGitChanged()
+      this.emitGitChanged({ refs: true, status: true })
     }, 5_000)
   }
 
-  private emitGitChanged(): void {
+  private emitGitChanged(flags: { refs?: boolean; status?: boolean }): void {
+    if (flags.refs) this.pendingRefs = true
+    if (flags.status) this.pendingStatus = true
     if (this.gitDebounceTimer) clearTimeout(this.gitDebounceTimer)
     this.gitDebounceTimer = setTimeout(() => {
       this.gitDebounceTimer = null
+      const payload: GitChangedPayload = { refs: this.pendingRefs, status: this.pendingStatus }
+      this.pendingRefs = false
+      this.pendingStatus = false
       const win = this.getWindow()
       if (win && !win.isDestroyed()) {
-        win.webContents.send('git:changed')
+        win.webContents.send('git:changed', payload)
       }
     }, 150)
   }
