@@ -1,6 +1,6 @@
 <template>
   <UApp :toaster="toasterConfig">
-    <UTheme>
+    <UTheme :ui="{}">
       <template v-if="appReady">
         <TopMenu />
 
