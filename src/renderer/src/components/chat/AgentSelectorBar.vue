@@ -1,6 +1,6 @@
 <template>
   <div class="flex w-full items-center justify-between">
-    <div class="flex items-center gap-1">
+    <div class="flex items-center gap-1 flex-wrap">
       <UButton
         :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
         variant="ghost"
@@ -32,7 +32,7 @@
         :content="{ align: 'start' }"
       >
         <UButton
-          icon="i-lucide-gauge"
+          icon="i-lucide-brain"
           :label="effortLabel"
           trailing-icon="i-lucide-chevron-down"
           variant="ghost"

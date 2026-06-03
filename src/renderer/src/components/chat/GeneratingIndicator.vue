@@ -37,7 +37,6 @@ const props = defineProps<{
 
 const PHRASES = [
   'Getting it in the oven...',
-  'Baking pizza...',
   'Turning dials...',
   'Brewing coffee...',
   'Summoning electrons...',
@@ -51,19 +50,15 @@ const PHRASES = [
   'Polishing pixels...',
   'Stirring the pot...',
   'Cooking up ideas...',
-  'Rolling the dice...',
   'Winding the spring...',
   'Kindling sparks...',
   'Greasing the gears...',
   'Reticulating splines...',
-  'Caffeinating...',
   'Scribbling notes...',
   'Chasing tangents...',
   'Plotting the course...',
   'Weaving threads...',
   'Sharpening pencils...',
-  'Feeding the hamster...',
-  'Cranking the handle...',
   'Lighting the fuse...',
   'Spinning up the engine...'
 ]
