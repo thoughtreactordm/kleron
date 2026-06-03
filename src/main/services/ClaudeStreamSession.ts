@@ -83,7 +83,16 @@ const STREAM_INPUT_FLAGS = [
   'stream-json',
   '--output-format',
   'stream-json',
-  '--dangerously-skip-permissions'
+  // Route permission decisions over the stream-json control protocol instead of
+  // bypassing them. The CLI emits a `can_use_tool` control_request per gated
+  // tool (and for AskUserQuestion / ExitPlanMode), which we forward to the
+  // renderer and answer with a `control_response`. Verified on claude 2.1.156:
+  // this is the only flag needed — no `--permission-mode` (acceptEdits /
+  // bypassPermissions never emit system/init over this transport) and no
+  // initialize handshake. The session starts in `default` mode; the renderer
+  // drives auto-approve (Auto), prompt (Default), or `set_permission_mode plan`.
+  '--permission-prompt-tool',
+  'stdio'
 ]
 
 function makeTerminalId(conversationId: string): string {
@@ -109,9 +118,31 @@ function buildEnv(): Record<string, string> {
 // ClaudeStreamSessionService
 // ---------------------------------------------------------------------------
 
+/** Permission modes the Claude CLI accepts via a `set_permission_mode` control request. */
+export type ClaudePermissionMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+
+/**
+ * Host decision answering a `can_use_tool` control_request.
+ *
+ * - `allow` runs the tool. `updatedInput` overrides the tool's input — for
+ *   AskUserQuestion this is how the user's selection is injected (an `answers`
+ *   map keyed by question text → chosen label, plus optional `annotations`).
+ * - `deny` blocks the tool. `message` is shown to the agent (e.g. plan-mode
+ *   rejection feedback). `interrupt: true` also halts the current turn.
+ */
+export interface PermissionDecision {
+  requestId: string
+  behavior: 'allow' | 'deny'
+  updatedInput?: Record<string, unknown>
+  message?: string
+  interrupt?: boolean
+}
+
 export class ClaudeStreamSessionService {
   private sessions = new Map<string, SessionEntry>()
   private window: BrowserWindow | null = null
+  /** Monotonic id source for outbound control requests (no time/random needed). */
+  private controlReqSeq = 0
 
   setWindow(win: BrowserWindow): void {
     this.window = win
@@ -278,6 +309,74 @@ export class ClaudeStreamSessionService {
       message: { role: 'user', content: text }
     })
 
+    entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
+    this.resetIdleTimer(conversationId)
+    return true
+  }
+
+  /**
+   * Switch the live session's permission mode via the stream-json control
+   * protocol. This is how plan mode is driven: send `plan` to gate the agent
+   * (it researches read-only, writes a plan file, then calls ExitPlanMode and
+   * yields), and `acceptEdits` / `default` to release it once the plan is
+   * approved. Verified to override `--dangerously-skip-permissions` on a
+   * running session.
+   */
+  setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead) {
+      slog('setPermissionMode', conversationId, { status: 'rejected', mode })
+      return false
+    }
+
+    const requestId = `req_pm_${++this.controlReqSeq}`
+    const ndjson = JSON.stringify({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'set_permission_mode', mode }
+    })
+    slog('setPermissionMode', conversationId, { mode, requestId })
+    entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
+    this.resetIdleTimer(conversationId)
+    return true
+  }
+
+  /**
+   * Answer a `can_use_tool` control_request the CLI emitted (forwarded to the
+   * renderer as an `agent:permission-request` event). Writes the matching
+   * `control_response` to stdin. `request_id` MUST echo the CLI's request id.
+   */
+  respondToPermission(conversationId: string, decision: PermissionDecision): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry || entry.dead) {
+      slog('respondToPermission', conversationId, {
+        status: 'rejected',
+        requestId: decision.requestId
+      })
+      return false
+    }
+
+    const response =
+      decision.behavior === 'allow'
+        ? { behavior: 'allow', updatedInput: decision.updatedInput ?? {} }
+        : {
+            behavior: 'deny',
+            message: decision.message ?? 'The user declined this action.',
+            ...(decision.interrupt && { interrupt: true })
+          }
+
+    const ndjson = JSON.stringify({
+      type: 'control_response',
+      response: {
+        subtype: 'success',
+        request_id: decision.requestId,
+        response
+      }
+    })
+    slog('respondToPermission', conversationId, {
+      requestId: decision.requestId,
+      behavior: decision.behavior
+    })
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
     this.resetIdleTimer(conversationId)
     return true

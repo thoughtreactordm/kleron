@@ -518,6 +518,26 @@ const api = {
     ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<boolean>,
   claudeStreamInterrupt: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
+  claudeStreamSetPermissionMode: (
+    conversationId: string,
+    mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+  ) =>
+    ipcRenderer.invoke('claudeStream:setPermissionMode', conversationId, mode) as Promise<boolean>,
+  claudeStreamRespondToPermission: (
+    conversationId: string,
+    decision: {
+      requestId: string
+      behavior: 'allow' | 'deny'
+      updatedInput?: Record<string, unknown>
+      message?: string
+      interrupt?: boolean
+    }
+  ) =>
+    ipcRenderer.invoke(
+      'claudeStream:respondToPermission',
+      conversationId,
+      decision
+    ) as Promise<boolean>,
   claudeStreamEnd: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>

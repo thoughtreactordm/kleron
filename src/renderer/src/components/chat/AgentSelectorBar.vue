@@ -41,6 +41,23 @@
           :disabled="chatStore.isStreaming"
         />
       </UDropdownMenu>
+      <UDropdownMenu
+        v-if="showPermissionMode"
+        :items="permissionMenuItems"
+        :modal="false"
+        :content="{ align: 'start' }"
+      >
+        <UButton
+          :icon="activePermissionMode.icon"
+          :label="activePermissionMode.label"
+          trailing-icon="i-lucide-chevron-down"
+          :variant="permissionMode === 'default' ? 'ghost' : 'soft'"
+          :color="activePermissionMode.color"
+          size="xs"
+          :disabled="chatStore.isStreaming"
+          :title="activePermissionMode.hint"
+        />
+      </UDropdownMenu>
       <div
         class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
         :class="
@@ -263,6 +280,67 @@ const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
     }))
   ]
 })
+
+// ── Permission mode (Claude stream agents only) ──────────────────────────
+// Maps to the CLI's `set_permission_mode` control protocol:
+//   Default → prompt per gated tool · Auto → acceptEdits/auto-allow · Plan → plan mode.
+// Gated to Claude agents on the stream-json transport, the only place the
+// control protocol (and AskUserQuestion / ExitPlanMode prompts) is live.
+type PermissionMode = 'default' | 'auto' | 'plan'
+
+const PERMISSION_MODES: {
+  value: PermissionMode
+  label: string
+  icon: string
+  color: 'neutral' | 'primary' | 'warning'
+  hint: string
+}[] = [
+  {
+    value: 'default',
+    label: 'Default',
+    icon: 'i-lucide-shield-check',
+    color: 'neutral',
+    hint: 'Default — ask before each file edit, command, or tool use.'
+  },
+  {
+    value: 'auto',
+    label: 'Auto',
+    icon: 'i-lucide-zap',
+    color: 'primary',
+    hint: 'Auto — let the agent run tools without prompting (questions still surface).'
+  },
+  {
+    value: 'plan',
+    label: 'Plan',
+    icon: 'i-lucide-clipboard-list',
+    color: 'warning',
+    hint: 'Plan — the agent researches and presents a plan for approval before executing.'
+  }
+]
+
+const showPermissionMode = computed(
+  () =>
+    chatStore.selectedAgent?.brand === 'claude' &&
+    !!chatStore.selectedAgent?.supportsStreamInput &&
+    !chatStore.selectedOllamaId &&
+    (settingsStore.get('chat.claudeStreamInput') as boolean)
+)
+
+const permissionMode = computed(() => chatStore.focusedPermissionMode)
+
+const activePermissionMode = computed(
+  () => PERMISSION_MODES.find((m) => m.value === permissionMode.value) ?? PERMISSION_MODES[0]
+)
+
+const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
+  PERMISSION_MODES.map((m) => ({
+    label: m.label,
+    icon: permissionMode.value === m.value ? 'i-lucide-check' : m.icon,
+    onSelect: () => {
+      chatStore.focusedPermissionMode = m.value
+    }
+  }))
+])
 
 // ── Ollama context size slider ───────────────────────────────────────────
 

@@ -301,6 +301,20 @@ declare global {
       }) => Promise<string>
       claudeStreamSendUser: (conversationId: string, text: string) => Promise<boolean>
       claudeStreamInterrupt: (conversationId: string) => Promise<void>
+      claudeStreamSetPermissionMode: (
+        conversationId: string,
+        mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+      ) => Promise<boolean>
+      claudeStreamRespondToPermission: (
+        conversationId: string,
+        decision: {
+          requestId: string
+          behavior: 'allow' | 'deny'
+          updatedInput?: Record<string, unknown>
+          message?: string
+          interrupt?: boolean
+        }
+      ) => Promise<boolean>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
       onStreamIdleEnd: (

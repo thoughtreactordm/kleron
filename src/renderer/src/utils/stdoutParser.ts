@@ -58,6 +58,25 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
     case 'agent:file-edit':
     case 'agent:shell-cmd': {
       const input = event.toolInput as Record<string, unknown> | undefined
+      // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
+      // queries) drive the live checklist above the composer rather than inline
+      // chips. Ingest the state-changing ones and suppress every Task* chip.
+      if (event.toolName?.startsWith('Task')) {
+        if (event.toolName === 'TaskCreate') {
+          chatStore.ingestTaskCreate(terminalId, {
+            subject: String(input?.subject ?? ''),
+            activeForm: input?.activeForm as string | undefined
+          })
+        } else if (event.toolName === 'TaskUpdate') {
+          chatStore.ingestTaskUpdate(terminalId, {
+            taskId: String(input?.taskId ?? ''),
+            status: input?.status as 'pending' | 'in_progress' | 'completed' | undefined,
+            subject: input?.subject as string | undefined,
+            activeForm: input?.activeForm as string | undefined
+          })
+        }
+        break
+      }
       const filePath =
         event.type === 'agent:file-edit' && input
           ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as string | undefined)
@@ -67,7 +86,8 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
         toolName: event.toolName ?? 'unknown',
         callId: event.callId,
         summary: event.message,
-        ...(filePath && { filePath })
+        ...(filePath && { filePath }),
+        ...(input && { toolInput: input })
       })
       break
     }
@@ -136,6 +156,14 @@ export function initStdoutParser(): void {
       } else if (event.type === 'turn:end') {
         usageStore.incrementReplayTurnCount(event.agentId)
       }
+    }
+
+    // Permission requests (can_use_tool) — route to the owning conversation's
+    // queue regardless of focus so concurrent sessions each surface their own
+    // prompts. The CLI blocks the turn until we answer.
+    if (event.type === 'agent:permission-request') {
+      if (event.permission) chatStore.ingestPermissionRequest(event.agentId, event.permission)
+      return
     }
 
     // Skip event types with no chat-relevant content.

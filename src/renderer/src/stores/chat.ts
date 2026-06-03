@@ -6,10 +6,11 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import type { AgentConfig, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
+import type { PermissionRequest } from '@shared/streamEvents'
 import { reportCritical } from '@shared/errorStrategy'
 
 export interface SlashCommand {
@@ -318,6 +319,227 @@ export const useChatStore = defineStore('chat', () => {
     return false
   }
 
+  // ── Permission requests (can_use_tool control protocol) ────────────────
+  //
+  // When a Claude stream session is launched with `--permission-prompt-tool
+  // stdio`, the CLI emits a `can_use_tool` control_request per gated tool —
+  // including AskUserQuestion and ExitPlanMode. The parser forwards these as
+  // `agent:permission-request` events; we hold the pending ones per conversation
+  // and answer via `claudeStreamRespondToPermission`. The CLI blocks the turn
+  // until answered, so there is at most a small queue per conversation.
+  const pendingPermissions = reactive(new Map<string, PermissionRequest[]>())
+
+  /** Pending permission requests for the focused conversation (for the UI). */
+  const focusedPermissions = computed<PermissionRequest[]>(
+    () => pendingPermissions.get(keyFor(_currentConvId.value)) ?? []
+  )
+
+  // ── Agent task list (TaskCreate / TaskUpdate tool tracking) ─────────────
+  //
+  // The agent's task-tracking tools are regular (non-gated) calls that arrive
+  // via the normal tool-use event stream — not the can_use_tool control
+  // protocol. We mirror the permission-queue shape: the task list is held per
+  // OWNING conversation (so N conversations track independently) and the focused
+  // view drives a live checklist above the composer. The list is built
+  // incrementally — TaskCreate appends, TaskUpdate mutates one task by id. The
+  // CLI numbers tasks sequentially in creation order, so the Nth create is id
+  // "N"; we derive the same id from the current list length, which keeps us in
+  // sync without needing the tool result (Claude tool results aren't emitted as
+  // events). Append-only within a live session; lost on reattach (in-memory).
+  const conversationTasks = reactive(new Map<string, AgentTask[]>())
+
+  /** Task list for the focused conversation (for the checklist UI). */
+  const focusedTasks = computed<AgentTask[]>(
+    () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
+  )
+
+  /** Append a task from a TaskCreate tool call (id derived from creation order). */
+  function ingestTaskCreate(
+    terminalId: string,
+    task: { subject: string; activeForm?: string }
+  ): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    const list = conversationTasks.get(convKey) ?? []
+    conversationTasks.set(convKey, [
+      ...list,
+      {
+        id: String(list.length + 1),
+        subject: task.subject,
+        activeForm: task.activeForm,
+        status: 'pending'
+      }
+    ])
+  }
+
+  /** Mutate a single task from a TaskUpdate tool call (matched by id). */
+  function ingestTaskUpdate(
+    terminalId: string,
+    update: { taskId: string; status?: AgentTask['status']; subject?: string; activeForm?: string }
+  ): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    const list = conversationTasks.get(convKey)
+    if (!list) return
+    conversationTasks.set(
+      convKey,
+      list.map((t) =>
+        t.id === update.taskId
+          ? {
+              ...t,
+              status: update.status ?? t.status,
+              subject: update.subject ?? t.subject,
+              activeForm: update.activeForm ?? t.activeForm
+            }
+          : t
+      )
+    )
+  }
+
+  // ── Permission mode (per-conversation) ─────────────────────────────────
+  //
+  // The composer's Auto / Plan / Default toggle (Claude stream agents only).
+  // - `default`: every gated tool surfaces a permission card.
+  // - `auto`: generic tool requests are auto-allowed; AskUserQuestion and
+  //   ExitPlanMode still surface (they need the user). Also pushes the CLI to
+  //   `acceptEdits` so edits don't even round-trip.
+  // - `plan`: the live session is switched to `plan` mode so the agent presents
+  //   a plan via ExitPlanMode instead of executing.
+  // The choice is applied to the live session as a `set_permission_mode` control
+  // request; it is re-applied on session (re)start by `syncPermissionMode`.
+  type PermissionMode = 'default' | 'auto' | 'plan'
+  type ClaudeCliMode = 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
+  const CLI_MODE: Record<PermissionMode, ClaudeCliMode> = {
+    default: 'default',
+    auto: 'acceptEdits',
+    plan: 'plan'
+  }
+  const permissionModes = reactive(new Map<string, PermissionMode>())
+
+  function getPermissionMode(convKey: string): PermissionMode {
+    return permissionModes.get(convKey) ?? 'default'
+  }
+
+  /** Push a conversation's permission mode to its live CLI session (no-op if none). */
+  function syncPermissionMode(convKey: string): void {
+    if (convKey === DRAFT_KEY) return
+    void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
+  }
+
+  /** Focused conversation's permission mode (writable view for the composer). */
+  const focusedPermissionMode = computed<PermissionMode>({
+    get: () => getPermissionMode(keyFor(_currentConvId.value)),
+    set: (mode) => {
+      const convKey = keyFor(_currentConvId.value)
+      permissionModes.set(convKey, mode)
+      syncPermissionMode(convKey)
+    }
+  })
+
+  /** Route an incoming permission request to its owning conversation's queue. */
+  function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey) return
+    // Auto mode: silently allow generic gated tools. Questions and plan exits
+    // still need a human, so they always surface as cards.
+    if (
+      getPermissionMode(convKey) === 'auto' &&
+      req.toolName !== 'AskUserQuestion' &&
+      req.toolName !== 'ExitPlanMode'
+    ) {
+      respondToPermission(convKey, {
+        requestId: req.requestId,
+        behavior: 'allow',
+        updatedInput: req.toolInput
+      })
+      return
+    }
+    const list = pendingPermissions.get(convKey) ?? []
+    if (list.some((r) => r.requestId === req.requestId)) return // de-dupe
+    pendingPermissions.set(convKey, [...list, req])
+  }
+
+  /** Remove a resolved/cancelled request from a conversation's queue. */
+  function dropPermission(convKey: string, requestId: string): void {
+    const list = pendingPermissions.get(convKey)
+    if (!list) return
+    const next = list.filter((r) => r.requestId !== requestId)
+    if (next.length) pendingPermissions.set(convKey, next)
+    else pendingPermissions.delete(convKey)
+  }
+
+  /** Discard all pending requests for a conversation (e.g. on interrupt/stop). */
+  function clearPermissions(convKey: string): void {
+    pendingPermissions.delete(convKey)
+  }
+
+  /**
+   * Answer a pending permission request and write the decision to the CLI.
+   * `convKey` is the conversation id (which is also the stream conversationId).
+   */
+  function respondToPermission(
+    convKey: string,
+    decision: {
+      requestId: string
+      behavior: 'allow' | 'deny'
+      updatedInput?: Record<string, unknown>
+      message?: string
+      interrupt?: boolean
+    }
+  ): void {
+    dropPermission(convKey, decision.requestId)
+    if (convKey === DRAFT_KEY) return // no live session backs the draft thread
+    // Strip any Vue reactive Proxies from updatedInput before IPC serialization.
+    // Reactive Proxies stored in a reactive Map are lazily wrapped — spreading
+    // them produces nested Proxies that fail Electron's structured-clone step.
+    const safeDecision = decision.updatedInput
+      ? { ...decision, updatedInput: JSON.parse(JSON.stringify(toRaw(decision.updatedInput))) }
+      : decision
+    window.api.claudeStreamRespondToPermission(convKey, safeDecision).catch((err) => {
+      console.error('[chat] respondToPermission IPC error:', err, { convKey, decision })
+    })
+  }
+
+  /** Allow a gated tool to run with its original (or overridden) input. */
+  function allowPermission(
+    convKey: string,
+    requestId: string,
+    updatedInput?: Record<string, unknown>
+  ): void {
+    const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
+    respondToPermission(convKey, {
+      requestId,
+      behavior: 'allow',
+      updatedInput: updatedInput ?? req?.toolInput ?? {}
+    })
+  }
+
+  /** Deny a gated tool, optionally with feedback shown to the agent. */
+  function denyPermission(convKey: string, requestId: string, message?: string): void {
+    respondToPermission(convKey, { requestId, behavior: 'deny', message })
+  }
+
+  /**
+   * Answer an AskUserQuestion request. The CLI reads the user's selection from
+   * the tool input's `answers` map (question text → chosen label); `annotations`
+   * carries optional free-text notes per question. We merge them onto the
+   * original input and allow the tool to run.
+   */
+  function answerQuestions(
+    convKey: string,
+    requestId: string,
+    answers: Record<string, string>,
+    annotations?: Record<string, { notes?: string }>
+  ): void {
+    const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
+    if (!req) return
+    allowPermission(convKey, requestId, {
+      ...req.toolInput,
+      answers,
+      ...(annotations && { annotations })
+    })
+  }
+
   /** Locate the streaming agent message for a terminal across all conversations. */
   function findStreamingMessage(
     terminalId: string
@@ -446,7 +668,10 @@ export const useChatStore = defineStore('chat', () => {
       if (!msg.parts?.length) {
         msg.content = 'Agent completed with no text output.'
       } else {
-        injectPlanPart(msg)
+        const planHandledLive = (pendingPermissions.get(convKey) ?? []).some(
+          (r) => r.toolName === 'ExitPlanMode'
+        )
+        injectPlanPart(msg, planHandledLive)
         injectMCQPart(msg)
         injectBinaryChoicePart(msg)
       }
@@ -558,6 +783,7 @@ export const useChatStore = defineStore('chat', () => {
     const id = _currentConvId.value
     if (id) {
       convStates.delete(id)
+      conversationTasks.delete(id)
       for (const [term, key] of terminalOwner) {
         if (key === id) terminalOwner.delete(term)
       }
@@ -794,6 +1020,12 @@ export const useChatStore = defineStore('chat', () => {
     for (const [term, key] of terminalOwner) {
       if (key === DRAFT_KEY) terminalOwner.set(term, id)
     }
+    // Carry the permission mode chosen on the draft (e.g. Plan) onto the real
+    // conversation, otherwise it strands on DRAFT_KEY and the session launches
+    // in 'default' — the toggle would visibly snap back on send.
+    const draftMode = permissionModes.get(DRAFT_KEY)
+    if (draftMode && draftMode !== 'default') permissionModes.set(id, draftMode)
+    permissionModes.delete(DRAFT_KEY)
     _currentConvId.value = id
 
     window.api.storeSet('chat.lastConversationId', id).catch(() => {})
@@ -965,6 +1197,7 @@ export const useChatStore = defineStore('chat', () => {
     convStates.delete(conversationId)
     sessionEndStates.delete(conversationId)
     agentActivity.delete(conversationId)
+    conversationTasks.delete(conversationId)
 
     if (conversationId === _currentConvId.value) {
       convStates.set(DRAFT_KEY, newConversationState())
@@ -1099,6 +1332,7 @@ export const useChatStore = defineStore('chat', () => {
     persistentStreamConvIds.clear()
     sessionEndStates.clear()
     agentActivity.clear()
+    conversationTasks.clear()
     _currentConvId.value = null
     conversations.value = []
     sidebarOpen.value = false
@@ -1164,6 +1398,19 @@ export const useChatStore = defineStore('chat', () => {
     agentActivity,
     switchConversation,
     startNewChat,
+    // Permission requests (can_use_tool)
+    focusedPermissions,
+    focusedTasks,
+    ingestTaskCreate,
+    ingestTaskUpdate,
+    ingestPermissionRequest,
+    respondToPermission,
+    allowPermission,
+    denyPermission,
+    answerQuestions,
+    clearPermissions,
+    focusedPermissionMode,
+    syncPermissionMode,
     init
   }
 })
@@ -1249,55 +1496,72 @@ async function injectDiffCard(
 }
 
 /**
- * If a completed message contains EnterPlanMode / ExitPlanMode tool-use
- * boundaries, collapses the span (inclusive) into a single `plan` part.
- * Text parts between the boundaries become the plan content. Parts outside
- * the span are preserved.
+ * If a completed message contains an `ExitPlanMode` tool-use part, collapses it
+ * into a single `plan` card.
+ *
+ * Claude Code plan mode is the source of truth here: when the agent finishes
+ * planning it calls `ExitPlanMode`, whose `plan` argument is the full planning
+ * markdown and whose `planFilePath` argument points at the plan file the agent
+ * wrote under `~/.claude/plans/`. We read the plan from `toolInput.plan` and
+ * keep `planFilePath` so "Open in Markdown" / `enhancePlanContent` can load the
+ * on-disk document.
+ *
+ * Crucially this keys on `ExitPlanMode` ALONE — it does NOT require a matching
+ * `EnterPlanMode`. Plan mode spans multiple turns (enter + research in one turn,
+ * `ExitPlanMode` in a later turn), and each turn is a separate message, so the
+ * boundaries never co-occur in one message. The old Enter→Exit pairing could
+ * therefore never match, which is why the card fell back to stitching the
+ * agent's reasoning text — the "thought spam" that wasn't a real plan.
  */
-function injectPlanPart(msg: import('../types').ChatMessage): void {
+function injectPlanPart(msg: import('../types').ChatMessage, handledLive = false): void {
   if (!msg.parts) return
   if (msg.parts.some((p) => p.type === 'plan')) return
 
-  const enterIdx = msg.parts.findIndex(
-    (p) => p.type === 'tool-use' && p.toolName === 'EnterPlanMode'
-  )
-  if (enterIdx === -1) return
+  const exitIdx = msg.parts.findIndex((p) => p.type === 'tool-use' && p.toolName === 'ExitPlanMode')
+  if (exitIdx === -1) return
 
-  const exitIdx = msg.parts.findIndex(
-    (p, i) => i > enterIdx && p.type === 'tool-use' && p.toolName === 'ExitPlanMode'
-  )
+  const exitPart = msg.parts[exitIdx]
+  const toolInput = exitPart.type === 'tool-use' ? exitPart.toolInput : undefined
+  const planFromTool = typeof toolInput?.plan === 'string' ? (toolInput.plan as string).trim() : ''
+  const planFilePath =
+    typeof toolInput?.planFilePath === 'string' ? (toolInput.planFilePath as string) : undefined
 
-  const spanEnd = exitIdx !== -1 ? exitIdx : msg.parts.length
+  // The ExitPlanMode tool part (plus an EnterPlanMode part if one happens to share
+  // this message, and the Write that produced the plan file) collapse together —
+  // collect their indices for removal.
+  const removed = new Set<number>([exitIdx])
+  msg.parts.forEach((p, i) => {
+    if (p.type !== 'tool-use') return
+    if (p.toolName === 'EnterPlanMode') removed.add(i)
+    if (planFilePath && p.toolName === 'Write' && p.filePath === planFilePath) removed.add(i)
+  })
 
-  const planSpan = msg.parts.slice(enterIdx + 1, spanEnd)
+  // When plan mode is engaged, ExitPlanMode arrives as a `can_use_tool` request and
+  // the live permission card above the composer is the sole approval surface. Strip
+  // the raw plan tool parts so the plan does NOT also appear as a duplicate chat
+  // item, and append no card. (Preamble/other text in the message is preserved.)
+  if (handledLive) {
+    msg.parts = msg.parts.filter((_, i) => !removed.has(i))
+    msg.content = buildFlatContent(msg.parts)
+    return
+  }
 
-  // Find the last Write/Edit tool-use that wrote a file during plan mode —
-  // that file IS the plan document the agent produced.
-  const writeToolPart = [...planSpan]
-    .reverse()
-    .find(
-      (p): p is Extract<ChatMessagePart, { type: 'tool-use' }> =>
-        p.type === 'tool-use' && (p.toolName === 'Write' || p.toolName === 'Edit') && !!p.filePath
-    )
-
-  // Text parts between Enter and Exit are agent commentary — use as fallback summary.
-  const summaryText = planSpan
-    .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
-    .map((p) => p.text)
-    .join('\n')
+  // Legacy fallback (plan mode never engaged, so no can_use_tool fired): there is
+  // no live card, so render an approvable plan card inline. Without an authoritative
+  // plan (tool input) or a file to read it from there is nothing real to show.
+  if (!planFromTool && !planFilePath) return
 
   const planPart: ChatMessagePart = {
     type: 'plan',
-    content: summaryText,
-    filePath: writeToolPart?.filePath,
+    content: planFromTool,
+    // The on-disk plan file is the same document; keep it so the card can open
+    // it in Markdown and enhancePlanContent can backfill if `plan` was empty.
+    filePath: planFilePath,
     status: 'pending'
   }
 
-  // Remove the Enter→Exit span and place the plan card at the END so the
-  // agent's pre-plan preamble and post-plan text render above it.
-  const before = msg.parts.slice(0, enterIdx)
-  const after = exitIdx !== -1 ? msg.parts.slice(exitIdx + 1) : []
-  msg.parts = [...before, ...after, planPart]
+  // Append the plan card at the end so preamble/post-plan text renders above it.
+  msg.parts = [...msg.parts.filter((_, i) => !removed.has(i)), planPart]
   msg.content = buildFlatContent(msg.parts)
 }
 

@@ -562,7 +562,47 @@ class AgentParser {
         return [this.makeUsageEvent()]
       }
 
+      case 'control_request': {
+        // The CLI asks the host to authorize a tool when launched with
+        // `--permission-prompt-tool stdio`. We surface `can_use_tool` to the
+        // renderer as a permission card; the renderer replies via
+        // `claudeStream:respondToPermission`, which writes the control_response.
+        const req = obj.request as
+          | {
+              subtype?: string
+              tool_name?: string
+              display_name?: string
+              input?: Record<string, unknown>
+              description?: string
+              tool_use_id?: string
+              permission_suggestions?: Array<Record<string, unknown>>
+            }
+          | undefined
+        const requestId = obj.request_id as string | undefined
+        if (req?.subtype !== 'can_use_tool' || !requestId || !req.tool_name) return []
+        return [
+          this.makeEvent(
+            'agent:permission-request',
+            `Permission requested: ${req.display_name ?? req.tool_name}`,
+            {
+              toolName: req.tool_name,
+              permission: {
+                requestId,
+                toolName: req.tool_name,
+                toolInput: req.input ?? {},
+                description: req.description,
+                toolUseId: req.tool_use_id,
+                permissionSuggestions: req.permission_suggestions as
+                  | import('../../shared/streamEvents').PermissionSuggestion[]
+                  | undefined
+              }
+            }
+          )
+        ]
+      }
+
       // Known event types we intentionally ignore (no stream value)
+      case 'control_response': // ack of a host→CLI control_request (set_permission_mode, etc.)
       case 'direct': // CLI direct output (non-agent text)
       case 'text': // Raw text content block
       case 'message': // Anthropic API message wrapper
@@ -743,6 +783,12 @@ export class StreamParserService {
     this.pendingEvents = []
     if (this.window && !this.window.isDestroyed()) {
       this.window.webContents.send('parser:event', batch)
+    } else {
+      console.warn(
+        '[StreamParser] flushEvents: window missing/destroyed, dropping',
+        batch.length,
+        'events'
+      )
     }
   }
 

@@ -106,7 +106,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.freshMode': false,
   'chat.maxConversations': 50,
   'chat.warnOnAgentSwitch': true,
-  'chat.claudeStreamInput': false,
+  'chat.claudeStreamInput': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
 
   // Pi Agent

@@ -69,7 +69,14 @@ export function registerGitHandlers(): void {
   ipcMain.handle(
     'git:getFileAtRef',
     async (_e, { ref, filepath }: { ref: string; filepath: string }) => {
-      return getGit().show([`${assertSafeRef(ref)}:${filepath}`])
+      // A path that doesn't exist at this ref (untracked or newly-added file) has
+      // no previous version — that's an empty diff base, not an error. `git show`
+      // exits non-zero for those, so swallow it instead of throwing per poll.
+      try {
+        return await getGit().show([`${assertSafeRef(ref)}:${filepath}`])
+      } catch {
+        return ''
+      }
     }
   )
 

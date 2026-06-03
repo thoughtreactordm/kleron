@@ -16,7 +16,16 @@ export interface ChatGagGif {
 export type ChatMessagePart =
   | { type: 'text'; text: string }
   | { type: 'thinking'; text: string }
-  | { type: 'tool-use'; toolName: string; callId?: string; summary: string; filePath?: string }
+  | {
+      type: 'tool-use'
+      toolName: string
+      callId?: string
+      summary: string
+      filePath?: string
+      /** Raw tool input arguments — preserved so payloads like ExitPlanMode's
+       * `plan` markdown survive into plan-card extraction. */
+      toolInput?: Record<string, unknown>
+    }
   | { type: 'tool-result'; callId?: string; content: string; isError?: boolean }
   | {
       type: 'multiple-choice'
@@ -49,6 +58,21 @@ export interface DiffCardFile {
   patch: string
   additions: number
   deletions: number
+}
+
+/**
+ * A single item from the agent's task-tracking tools (Claude `TaskCreate` /
+ * `TaskUpdate`, verified on claude 2.1.156). Unlike a snapshot tool, these are
+ * incremental: `TaskCreate` adds one task and `TaskUpdate` mutates one by id.
+ * The CLI assigns ids sequentially in creation order (#1, #2, …), so the Nth
+ * `TaskCreate` we observe is task id "N".
+ */
+export interface AgentTask {
+  id: string
+  subject: string
+  status: 'pending' | 'in_progress' | 'completed'
+  /** Present-tense form the agent shows while the task is in progress. */
+  activeForm?: string
 }
 
 export interface ChatMessage {

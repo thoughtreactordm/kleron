@@ -16,10 +16,36 @@ export type StreamEventType =
   | 'agent:thinking'
   | 'agent:handoff'
   | 'agent:usage'
+  | 'agent:permission-request'
   | 'turn:start'
   | 'turn:end'
 
 export type TransportMode = 'one-shot' | 'stream-session'
+
+/** A permission suggestion the CLI attaches to a `can_use_tool` request — e.g.
+ *  `{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }`. The host
+ *  may surface these as "always allow" affordances. */
+export interface PermissionSuggestion {
+  type: string
+  mode?: string
+  destination?: string
+  [key: string]: unknown
+}
+
+/** Payload carried by an `agent:permission-request` StreamEvent — the renderer's
+ *  contract for rendering a permission / AskUserQuestion / plan-approval card and
+ *  replying via `claudeStream:respondToPermission`. */
+export interface PermissionRequest {
+  /** Correlates the eventual `control_response` back to the CLI's request. */
+  requestId: string
+  toolName: string
+  toolInput: Record<string, unknown>
+  /** Short human description the CLI provides (e.g. the target file path). */
+  description?: string
+  /** Anthropic tool_use id the permission gates. */
+  toolUseId?: string
+  permissionSuggestions?: PermissionSuggestion[]
+}
 
 export interface StreamEvent {
   type: StreamEventType
@@ -84,6 +110,8 @@ export interface StreamEvent {
   rateLimitStatus?: string
   /** Reason the prompt cache was missed (e.g. "tools_changed"). */
   cacheMissReason?: string
+  /** Permission request payload — present only on `agent:permission-request`. */
+  permission?: PermissionRequest
 }
 
 export interface AgentCostData {

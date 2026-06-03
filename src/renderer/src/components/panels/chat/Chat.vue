@@ -269,6 +269,13 @@
           </div>
         </Transition>
 
+        <ChatTaskChecklist :tasks="chatStore.focusedTasks" />
+
+        <ChatPermissionPrompt
+          :requests="chatStore.focusedPermissions"
+          :conversation-id="chatStore.currentConversationId"
+        />
+
         <SkillSuggestionBar
           :suggestions="chatStore.activeSkillSuggestions"
           @run="onSkillSuggestionRun"
@@ -345,6 +352,8 @@ import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
 import ChatSidebar from '@renderer/components/chat/ChatSidebar.vue'
 import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarningDialog.vue'
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
+import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
+import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -574,14 +583,23 @@ async function submitBinaryChoice(
 async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   if (chatStore.isStreaming) return
   part.status = 'approved'
-  input.value = 'yes'
+  // Plain "yes" while the session is still in plan mode just makes the agent
+  // re-plan. Release it from plan mode first (verified to execute), then tell
+  // it to proceed. Routing through the store toggle keeps the composer's
+  // permission-mode indicator in sync; the control request is written to stdin
+  // before the user message that onSubmit sends, so ordering is preserved.
+  chatStore.focusedPermissionMode = 'auto'
+  input.value = 'Approved — proceed with the plan.'
   await onSubmit()
 }
 
 async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
   if (chatStore.isStreaming) return
   part.status = 'rejected'
-  input.value = 'no'
+  // Keep the session in plan mode so the agent revises and re-presents a plan
+  // rather than executing.
+  chatStore.focusedPermissionMode = 'plan'
+  input.value = 'Rejected — please revise the plan. Do not execute yet.'
   await onSubmit()
 }
 
@@ -702,6 +720,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
 
   chatStore.persistentStreamConvIds.add(convId)
   chatStore.clearSessionEndState(convId)
+  chatStore.syncPermissionMode(convId)
 
   // 4. Replay all prior user turns so the fresh CLI has context.
   //    Send immediately — don't wait for system/init. The CLI emits init on
@@ -1016,6 +1035,10 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
     chatStore.persistentStreamConvIds.add(convId)
     chatStore.clearSessionEndState(convId)
+    // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
+    // session before its first turn. Written to stdin ahead of the user message
+    // below, so the CLI is in the right mode when the turn is processed.
+    chatStore.syncPermissionMode(convId)
 
     let needsContextInjection = false
 
