@@ -260,6 +260,37 @@ const AGENT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Chat permission command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const CHAT_SEEDS: CommandSeed[] = [
+  {
+    id: 'chat:permission-allow',
+    label: 'Chat: Allow Pending Tool',
+    category: 'Chat',
+    icon: 'i-lucide-check'
+  },
+  {
+    id: 'chat:permission-allow-always',
+    label: 'Chat: Always Allow (Auto Mode)',
+    category: 'Chat',
+    icon: 'i-lucide-check-check'
+  },
+  {
+    id: 'chat:permission-deny',
+    label: 'Chat: Deny Pending Tool',
+    category: 'Chat',
+    icon: 'i-lucide-x'
+  },
+  {
+    id: 'chat:permission-cycle-mode',
+    label: 'Chat: Cycle Permission Mode',
+    category: 'Chat',
+    icon: 'i-lucide-shield-check'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Insights command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -307,6 +338,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...CONTEXT_SEEDS,
   ...PREVIEW_SEEDS,
   ...AGENT_SEEDS,
+  ...CHAT_SEEDS,
   ...INSIGHTS_SEEDS
 ]
 
@@ -344,5 +376,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Preview
   'preview:reload': 'preview.reload',
   'preview:toggle-picker': 'preview.togglePicker',
-  'preview:toggle-screenshot-capture': 'preview.toggleCapture'
+  'preview:toggle-screenshot-capture': 'preview.toggleCapture',
+  // Chat permissions
+  'chat:permission-allow': 'chat.permission.allow',
+  'chat:permission-allow-always': 'chat.permission.allowAlways',
+  'chat:permission-deny': 'chat.permission.deny',
+  'chat:permission-cycle-mode': 'chat.permissionMode.cycle'
 }

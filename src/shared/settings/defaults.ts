@@ -108,6 +108,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.warnOnAgentSwitch': true,
   'chat.claudeStreamInput': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
+  'chat.permissionMode': 'default',
 
   // Pi Agent
   'pi.models': [

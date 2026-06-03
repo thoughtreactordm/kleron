@@ -34,6 +34,10 @@ export type ShortcutAction =
   | 'preset.building'
   | 'preset.debugging'
   | 'preset.review'
+  | 'chat.permission.allow'
+  | 'chat.permission.allowAlways'
+  | 'chat.permission.deny'
+  | 'chat.permissionMode.cycle'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -70,5 +74,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'preset.planning': 'ctrl_alt_1',
   'preset.building': 'ctrl_alt_2',
   'preset.debugging': 'ctrl_alt_3',
-  'preset.review': 'ctrl_alt_4'
+  'preset.review': 'ctrl_alt_4',
+  'chat.permission.allow': 'ctrl_alt_a',
+  'chat.permission.allowAlways': 'ctrl_alt_shift_a',
+  'chat.permission.deny': 'ctrl_alt_d',
+  'chat.permissionMode.cycle': 'ctrl_alt_m'
 }

@@ -82,6 +82,7 @@ const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
+const toast = useToast()
 const router = useRouter()
 const { openFolder } = useDialog()
 
@@ -301,6 +302,13 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   }
 }
 
+const PERMISSION_MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> =
+  {
+    default: { label: 'Permission mode: Default — prompt per tool', icon: 'i-lucide-shield-check' },
+    auto: { label: 'Permission mode: Auto — tools run without prompting', icon: 'i-lucide-zap' },
+    plan: { label: 'Permission mode: Plan — present a plan first', icon: 'i-lucide-clipboard-list' }
+  }
+
 function handleCaptureKeydown(e: KeyboardEvent): void {
   const binding = eventToBinding(e)
   if (!binding) return
@@ -383,6 +391,49 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
+    return
+  }
+
+  // Chat tool-permission decisions — capture phase so a quick allow/deny works
+  // even while focus is in the composer, Monaco, or a terminal. Allow/Deny only
+  // swallow the keystroke when a gated request was actually pending.
+  const permAllowKey = resolve('chat.permission.allow')
+  if (permAllowKey && matchesNuxtShortcut(e, permAllowKey)) {
+    const tool = chatStore.allowFocusedPermission()
+    if (tool) {
+      e.preventDefault()
+      e.stopPropagation()
+      toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
+      return
+    }
+  }
+
+  const permDenyKey = resolve('chat.permission.deny')
+  if (permDenyKey && matchesNuxtShortcut(e, permDenyKey)) {
+    const tool = chatStore.denyFocusedPermission()
+    if (tool) {
+      e.preventDefault()
+      e.stopPropagation()
+      toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
+      return
+    }
+  }
+
+  const permAlwaysKey = resolve('chat.permission.allowAlways')
+  if (permAlwaysKey && matchesNuxtShortcut(e, permAlwaysKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.allowFocusedAlways()
+    toast.add({ title: PERMISSION_MODE_TOAST.auto.label, icon: PERMISSION_MODE_TOAST.auto.icon })
+    return
+  }
+
+  const permCycleKey = resolve('chat.permissionMode.cycle')
+  if (permCycleKey && matchesNuxtShortcut(e, permCycleKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const mode = chatStore.cyclePermissionMode()
+    toast.add({ title: PERMISSION_MODE_TOAST[mode].label, icon: PERMISSION_MODE_TOAST[mode].icon })
     return
   }
 

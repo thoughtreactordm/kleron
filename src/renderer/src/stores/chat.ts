@@ -417,7 +417,12 @@ export const useChatStore = defineStore('chat', () => {
   const permissionModes = reactive(new Map<string, PermissionMode>())
 
   function getPermissionMode(convKey: string): PermissionMode {
-    return permissionModes.get(convKey) ?? 'default'
+    // Fall back to the persisted default (chat.permissionMode) so the mode the
+    // user last left the composer in survives app restarts and seeds any
+    // conversation without its own override.
+    return (
+      permissionModes.get(convKey) ?? (settingsStore.get('chat.permissionMode') as PermissionMode)
+    )
   }
 
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
@@ -432,9 +437,72 @@ export const useChatStore = defineStore('chat', () => {
     set: (mode) => {
       const convKey = keyFor(_currentConvId.value)
       permissionModes.set(convKey, mode)
+      // Persist as the sticky default so the choice survives app restarts.
+      void settingsStore.set('chat.permissionMode', mode)
       syncPermissionMode(convKey)
+      // Short-circuit: switching to Auto mid-turn should also clear any card
+      // already on screen, not just future requests. Questions / plan exits still
+      // need a human, so they stay queued.
+      if (mode === 'auto') autoAllowPending(convKey)
     }
   })
+
+  /** Auto-allow a conversation's queued generic tool requests (Auto-mode drain). */
+  function autoAllowPending(convKey: string): void {
+    const list = pendingPermissions.get(convKey)
+    if (!list) return
+    for (const req of list) {
+      if (req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode') continue
+      respondToPermission(convKey, {
+        requestId: req.requestId,
+        behavior: 'allow',
+        updatedInput: req.toolInput
+      })
+    }
+  }
+
+  // Cycle order for the keyboard-shortcut / command-palette mode toggle.
+  const PERMISSION_MODE_CYCLE: PermissionMode[] = ['default', 'auto', 'plan']
+
+  /** Advance the focused conversation's permission mode to the next in the cycle. */
+  function cyclePermissionMode(): PermissionMode {
+    const i = PERMISSION_MODE_CYCLE.indexOf(focusedPermissionMode.value)
+    const next = PERMISSION_MODE_CYCLE[(i + 1) % PERMISSION_MODE_CYCLE.length]
+    focusedPermissionMode.value = next
+    return next
+  }
+
+  /**
+   * First pending generic gated-tool request for the focused conversation.
+   * AskUserQuestion / ExitPlanMode are excluded — they need the richer card
+   * (answers / plan review), not a blanket allow/deny.
+   */
+  function firstFocusedGatedRequest(): PermissionRequest | undefined {
+    return focusedPermissions.value.find(
+      (r) => r.toolName !== 'AskUserQuestion' && r.toolName !== 'ExitPlanMode'
+    )
+  }
+
+  /** Allow the focused conversation's first pending gated tool. Returns its name, or null. */
+  function allowFocusedPermission(): string | null {
+    const req = firstFocusedGatedRequest()
+    if (!req) return null
+    allowPermission(keyFor(_currentConvId.value), req.requestId)
+    return req.toolName
+  }
+
+  /** Deny the focused conversation's first pending gated tool. Returns its name, or null. */
+  function denyFocusedPermission(): string | null {
+    const req = firstFocusedGatedRequest()
+    if (!req) return null
+    denyPermission(keyFor(_currentConvId.value), req.requestId)
+    return req.toolName
+  }
+
+  /** "Always allow": switch the focused thread to Auto, which also drains queued cards. */
+  function allowFocusedAlways(): void {
+    focusedPermissionMode.value = 'auto'
+  }
 
   /** Route an incoming permission request to its owning conversation's queue. */
   function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
@@ -1411,6 +1479,10 @@ export const useChatStore = defineStore('chat', () => {
     clearPermissions,
     focusedPermissionMode,
     syncPermissionMode,
+    cyclePermissionMode,
+    allowFocusedPermission,
+    denyFocusedPermission,
+    allowFocusedAlways,
     init
   }
 })

@@ -124,12 +124,12 @@
             @click="store.allowPermission(convKey, req.requestId)"
           />
           <UButton
-            v-if="alwaysAllowMode(req)"
             icon="i-lucide-check-check"
-            label="Allow & don't ask again"
+            label="Always allow"
             size="sm"
-            color="neutral"
-            variant="soft"
+            color="primary"
+            variant="ghost"
+            title="Allow this and switch the thread to Auto — future tools run without prompting."
             @click="allowAlways(req)"
           />
           <UButton
@@ -341,9 +341,6 @@ function inputPreview(req: PermissionRequest): string {
   } catch {
     return ''
   }
-}
-function alwaysAllowMode(req: PermissionRequest): boolean {
-  return !!req.permissionSuggestions?.some((s) => s.type === 'setMode' && s.mode === 'acceptEdits')
 }
 function allowAlways(req: PermissionRequest): void {
   store.allowPermission(convKey.value, req.requestId)

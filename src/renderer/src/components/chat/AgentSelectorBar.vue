@@ -54,7 +54,6 @@
           :variant="permissionMode === 'default' ? 'ghost' : 'soft'"
           :color="activePermissionMode.color"
           size="xs"
-          :disabled="chatStore.isStreaming"
           :title="activePermissionMode.hint"
         />
       </UDropdownMenu>

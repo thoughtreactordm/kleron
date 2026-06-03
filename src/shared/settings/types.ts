@@ -225,6 +225,8 @@ export interface SettingsSchema {
   'chat.claudeStreamInput': boolean
   /** Minutes of inactivity before a Claude session is considered idle and a new session ID is issued */
   'chat.claudeSessionIdleTimeoutMinutes': number
+  /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
+  'chat.permissionMode': 'default' | 'auto' | 'plan'
 
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */

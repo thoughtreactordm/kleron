@@ -82,6 +82,18 @@
           class="w-32"
         />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.permissionMode')"
+        label="Default Permission Mode"
+        description="How the agent handles gated tools in new Claude stream chats. Default prompts per tool; Auto runs tools without prompting (questions still surface); Plan presents a plan for approval first. The composer toggle persists here."
+      >
+        <USelect
+          v-model="chatPermissionMode"
+          :items="permissionModeItems"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
     </div>
   </SettingsSection>
 </template>
@@ -141,5 +153,16 @@ const chatClaudeStreamInput = computed({
 const chatClaudeSessionIdleTimeoutMinutes = computed({
   get: () => settingsStore.get('chat.claudeSessionIdleTimeoutMinutes') as number,
   set: (v: number) => settingsStore.set('chat.claudeSessionIdleTimeoutMinutes', v)
+})
+
+const permissionModeItems = [
+  { label: 'Default', value: 'default' },
+  { label: 'Auto', value: 'auto' },
+  { label: 'Plan', value: 'plan' }
+]
+
+const chatPermissionMode = computed({
+  get: () => settingsStore.get('chat.permissionMode'),
+  set: (v: 'default' | 'auto' | 'plan') => settingsStore.set('chat.permissionMode', v)
 })
 </script>

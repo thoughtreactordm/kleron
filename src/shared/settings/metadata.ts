@@ -710,6 +710,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 1,
     max: 480
   },
+  {
+    key: 'chat.permissionMode',
+    valueType: 'string',
+    default: 'default',
+    description:
+      'Default permission mode for Claude stream chats — Default (prompt per tool), Auto (run tools without prompting), or Plan (present a plan first). The composer toggle persists here.',
+    group: 'chat',
+    enum: ['default', 'auto', 'plan']
+  },
 
   // ── Pi Agent ─────────────────────────────────────────────────────────────
   {
