@@ -14,7 +14,9 @@ import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
-import icon from '../../../resources/icon.png?asset'
+const icon = app.isPackaged
+  ? path.join(process.resourcesPath, 'icon.png')
+  : path.join(__dirname, '../../resources/icon.png')
 
 let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null

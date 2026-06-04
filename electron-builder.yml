@@ -16,6 +16,9 @@ files:
   # node-pty prebuilds are arch-specific and conflict when merging universal builds.
   # @electron/rebuild already compiles the correct binary into build/Release/ for each arch.
   - '!**/node_modules/node-pty/prebuilds/**'
+extraResources:
+  - from: resources/icon.png
+    to: icon.png
 asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'
@@ -47,6 +50,7 @@ linux:
     - AppImage
     - snap
     - deb
+  icon: resources/icons
   maintainer: electronjs.org
   category: Utility
 appImage:
