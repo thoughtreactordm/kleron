@@ -149,7 +149,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import type { PermissionRequest } from '@shared/streamEvents'
-import type { ChatMessage } from '@renderer/types'
 import { useChatStore } from '@renderer/stores/chat'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
@@ -186,10 +185,11 @@ function planFilePath(req: PermissionRequest): string | undefined {
   return req.toolInput.planFilePath as string | undefined
 }
 function approvePlan(req: PermissionRequest): void {
-  // Echo before resolving so the decision sits above the spinner (the plan parts
-  // are stripped from the completed message on live approval, so this echo is the
-  // only transcript record that a plan was approved).
-  recordUserMessage('Approved — proceed with the plan.')
+  // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the
+  // plan into a locked Approved card), echo the decision, and open a fresh bubble
+  // so execution streams below the echo instead of above it. Runs while the
+  // permission is still pending so the plan is treated as handled-live.
+  store.recordPermissionDecision(convKey.value, 'Approved — proceed with the plan.', 'approved')
   // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
   // from prompting on every edit.
@@ -197,7 +197,11 @@ function approvePlan(req: PermissionRequest): void {
   store.focusedPermissionMode = 'auto'
 }
 function rejectPlan(req: PermissionRequest): void {
-  recordUserMessage('Rejected — please revise the plan. Do not execute yet.')
+  store.recordPermissionDecision(
+    convKey.value,
+    'Rejected — please revise the plan. Do not execute yet.',
+    'rejected'
+  )
   // Deny keeps the session in plan mode so the agent revises and re-presents.
   store.denyPermission(
     convKey.value,
@@ -306,32 +310,16 @@ function answerSummary(req: PermissionRequest): string {
     .join('\n\n')
 }
 
-/** Insert the submitted answer as a user message (and persist it to a real conversation). */
-function recordAnswerInTranscript(req: PermissionRequest): void {
-  recordUserMessage(answerSummary(req))
-}
-
 /**
- * Echo a user-side permission decision into the transcript so it survives as
- * visible feedback. The live card resolves over the control protocol (not the
- * normal send path), so without this the action would leave no trace and the UI
- * falls back to the prior loading line — appearing to hang. A live permission
- * request only originates from a real (non-draft) session, so convKey is a
- * persistable conversation id.
+ * Echo the submitted answer into the transcript and split the turn so the
+ * agent's continued response renders below it. The live card resolves over the
+ * control protocol (not the normal send path), so without this echo the action
+ * would leave no trace and the UI falls back to the prior loading line —
+ * appearing to hang. A live permission request only originates from a real
+ * (non-draft) session, so convKey is a persistable conversation id.
  */
-function recordUserMessage(content: string): void {
-  const msg: ChatMessage = {
-    id: crypto.randomUUID(),
-    role: 'user',
-    content,
-    timestamp: new Date().toISOString()
-  }
-  store.addMessage(msg)
-  if (convKey.value) {
-    store
-      .persistMessage(convKey.value, msg)
-      .catch((err) => console.error('[PermissionPrompt] persist decision message error:', err))
-  }
+function recordAnswerInTranscript(req: PermissionRequest): void {
+  store.recordPermissionDecision(convKey.value, answerSummary(req))
 }
 
 // ── Generic tools ──────────────────────────────────────────────────────

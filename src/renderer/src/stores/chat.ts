@@ -725,7 +725,8 @@ export const useChatStore = defineStore('chat', () => {
   function completeAgentMessage(
     terminalId: string,
     sessionEnd = true,
-    endReason?: SessionEndReason
+    endReason?: SessionEndReason,
+    planDecision?: 'approved' | 'rejected'
   ): void {
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
@@ -739,7 +740,7 @@ export const useChatStore = defineStore('chat', () => {
         const planHandledLive = (pendingPermissions.get(convKey) ?? []).some(
           (r) => r.toolName === 'ExitPlanMode'
         )
-        injectPlanPart(msg, planHandledLive)
+        injectPlanPart(msg, planHandledLive, planDecision)
         injectMCQPart(msg)
         injectBinaryChoicePart(msg)
       }
@@ -789,6 +790,62 @@ export const useChatStore = defineStore('chat', () => {
         recordSessionEnd(convId, endReason ?? 'completed')
       }
     }
+  }
+
+  /**
+   * Record a live permission decision (plan approve/reject, AskUserQuestion
+   * answer) into the transcript. These decisions are made MID-TURN — the agent
+   * is still streaming when the user clicks — so this splits the turn:
+   *
+   *  1. Freeze the in-flight agent bubble so the agent's continued response can't
+   *     keep appending to it. When `planDecision` is given, the bubble's
+   *     ExitPlanMode parts collapse into a single LOCKED plan card (so the
+   *     approved/rejected plan stays visible but can never be re-approved).
+   *  2. Echo the user's decision as a user message AFTER the frozen bubble.
+   *  3. Open a fresh agent bubble so the continuation renders BELOW the echo
+   *     instead of above it.
+   *
+   * Must run BEFORE the permission is resolved (allow/deny), so the frozen
+   * bubble still sees ExitPlanMode as pending and treats the plan as handled
+   * live. Falls back to a plain echo if there is no active streaming turn.
+   */
+  function recordPermissionDecision(
+    convKey: string,
+    echoContent: string,
+    planDecision?: 'approved' | 'rejected'
+  ): void {
+    const state = convStates.get(convKey)
+    const termId = state?.streamingTurnTerminalId ?? null
+    const streamingMsg =
+      termId && state ? state.messages.find((m) => m.terminalId === termId && m.streaming) : null
+    const agentLabel = streamingMsg?.agentLabel ?? ''
+    const agentIcon = streamingMsg?.agentIcon
+    const model = agentActivity.get(convKey)?.model ?? ''
+
+    // 1. Freeze the in-flight bubble (collapses the plan into a locked card).
+    if (termId) completeAgentMessage(termId, false, undefined, planDecision)
+
+    // 2. Echo the decision as a user message after the frozen bubble.
+    const echo: ChatMessage = {
+      id: crypto.randomUUID(),
+      role: 'user',
+      content: echoContent,
+      timestamp: new Date().toISOString()
+    }
+    if (state) {
+      state.messages.push(echo)
+      notifyScroll()
+    } else {
+      addMessage(echo)
+    }
+    if (convKey !== DRAFT_KEY) {
+      persistMessage(convKey, echo).catch((err) =>
+        console.error('[chat] persist permission decision echo failed:', err)
+      )
+    }
+
+    // 3. Open a fresh agent bubble so the continuation renders below the echo.
+    if (termId) startAgentMessage(termId, agentLabel, agentIcon, model)
   }
 
   const MULTI_AGENT_ICON = 'i-lucide-layers'
@@ -1432,6 +1489,7 @@ export const useChatStore = defineStore('chat', () => {
     startAgentMessage,
     appendPart,
     completeAgentMessage,
+    recordPermissionDecision,
     setSelectedAgent,
     bindChatWorktree,
     setClaudeSessionId,
@@ -1585,7 +1643,11 @@ async function injectDiffCard(
  * therefore never match, which is why the card fell back to stitching the
  * agent's reasoning text — the "thought spam" that wasn't a real plan.
  */
-function injectPlanPart(msg: import('../types').ChatMessage, handledLive = false): void {
+function injectPlanPart(
+  msg: import('../types').ChatMessage,
+  handledLive = false,
+  decision?: 'approved' | 'rejected'
+): void {
   if (!msg.parts) return
   if (msg.parts.some((p) => p.type === 'plan')) return
 
@@ -1609,11 +1671,24 @@ function injectPlanPart(msg: import('../types').ChatMessage, handledLive = false
   })
 
   // When plan mode is engaged, ExitPlanMode arrives as a `can_use_tool` request and
-  // the live permission card above the composer is the sole approval surface. Strip
-  // the raw plan tool parts so the plan does NOT also appear as a duplicate chat
-  // item, and append no card. (Preamble/other text in the message is preserved.)
+  // the live permission card above the composer is the approval surface. Once the
+  // user decides, collapse the raw plan tool parts into a single LOCKED plan card
+  // recording that decision: it stays visible as a transcript record but is
+  // non-interactive (status != 'pending' hides the Approve/Reject buttons), so it
+  // can never be re-approved when this bubble is frozen mid-turn. Without a
+  // decision (pending live card still owns approval) append no card and just strip
+  // the raw parts. (Preamble/other text in the message is preserved either way.)
   if (handledLive) {
-    msg.parts = msg.parts.filter((_, i) => !removed.has(i))
+    const kept = msg.parts.filter((_, i) => !removed.has(i))
+    if (decision && (planFromTool || planFilePath)) {
+      kept.push({
+        type: 'plan',
+        content: planFromTool,
+        filePath: planFilePath,
+        status: decision
+      })
+    }
+    msg.parts = kept
     msg.content = buildFlatContent(msg.parts)
     return
   }
