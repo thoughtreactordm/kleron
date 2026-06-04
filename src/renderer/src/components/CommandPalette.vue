@@ -10,12 +10,40 @@
         @keydown="onKeydown"
       >
         <div
-          v-if="isCommandMode || isTerminalMode || isChatMode"
+          v-if="isCommandMode || isTerminalMode || isChatMode || isGitMode"
           ref="badgeContainer"
           class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
         >
           <UBadge
-            v-if="isCommandMode"
+            v-if="isGitMode"
+            color="neutral"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                name="i-lucide-git-branch"
+                class="size-3"
+              />
+            </template>
+            Git
+          </UBadge>
+          <UBadge
+            v-if="gitOpMeta"
+            :color="gitOp === 'discard-all' ? 'error' : 'primary'"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                :name="gitOpMeta.icon"
+                class="size-3"
+              />
+            </template>
+            {{ gitOpMeta.label }}
+          </UBadge>
+          <UBadge
+            v-if="isCommandMode && !isGitMode"
             color="primary"
             variant="subtle"
             size="md"
@@ -65,11 +93,13 @@
             <div class="flex flex-col items-center justify-center py-6 gap-2 text-muted">
               <UIcon
                 :name="
-                  isChatMode
-                    ? 'i-lucide-message-square'
-                    : isTerminalMode
-                      ? 'i-lucide-terminal'
-                      : 'i-lucide-search'
+                  isGitMode
+                    ? 'i-lucide-git-branch'
+                    : isChatMode
+                      ? 'i-lucide-message-square'
+                      : isTerminalMode
+                        ? 'i-lucide-terminal'
+                        : 'i-lucide-search'
                 "
                 class="size-6"
               />
@@ -83,6 +113,11 @@
                 v-if="isChatMode && chatPhase === 'prompt' && searchTerm.trim()"
                 class="text-xs text-dimmed"
                 >Press Enter to send</span
+              >
+              <span
+                v-if="isGitMode && gitPhase === 'text' && searchTerm.trim()"
+                class="text-xs text-dimmed"
+                >Press Enter to {{ gitOp === 'commit' ? 'commit' : 'create' }}</span
               >
             </div>
           </template>
@@ -103,8 +138,17 @@ import { useCodeStore } from '../stores/code'
 import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
+import { useGitStore } from '../stores/git'
+import {
+  runCheckout,
+  runMerge,
+  runRebase,
+  runCreateBranch,
+  runCommit,
+  runDiscardAll
+} from '../composables/useGitCommands'
 import { join } from 'path-browserify'
-import { CATEGORY_ORDER, type CommandCategory } from '@shared/commands'
+import { CATEGORY_ORDER, type CommandCategory, type Command } from '@shared/commands'
 import type { AgentConfig } from '@renderer/types'
 
 // ---------------------------------------------------------------------------
@@ -218,6 +262,7 @@ const codeStore = useCodeStore()
 const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
+const gitStore = useGitStore()
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
@@ -225,6 +270,37 @@ const isTerminalMode = ref(false)
 const isChatMode = ref(false)
 const chatPhase = ref<'agent' | 'prompt'>('agent')
 const chatSelectedAgent = ref<AgentConfig | null>(null)
+
+// ── Git sub-phase state ──────────────────────────────────────────────────────
+// Reached only from command mode: selecting an input/confirm git command enters
+// a sub-phase that collects a branch pick, free text, or a confirmation before
+// running the op. Mirrors the chat agent→prompt two-phase pattern.
+type GitPhase = 'none' | 'branch' | 'text' | 'confirm'
+type GitOp = 'checkout' | 'merge' | 'rebase' | 'create-branch' | 'commit' | 'discard-all'
+
+const gitPhase = ref<GitPhase>('none')
+const gitOp = ref<GitOp | null>(null)
+const isGitMode = computed(() => gitPhase.value !== 'none')
+const gitOpMeta = computed(() => (gitOp.value ? GIT_OP_META[gitOp.value] : null))
+
+/** Git command ids that need input/confirmation — intercepted into the sub-phase. */
+const GIT_INPUT_OPS: Record<string, GitOp> = {
+  'git:checkout-branch': 'checkout',
+  'git:merge': 'merge',
+  'git:rebase': 'rebase',
+  'git:create-branch': 'create-branch',
+  'git:commit': 'commit',
+  'git:discard-all': 'discard-all'
+}
+
+const GIT_OP_META: Record<GitOp, { label: string; icon: string }> = {
+  checkout: { label: 'Checkout', icon: 'i-lucide-git-branch' },
+  merge: { label: 'Merge', icon: 'i-lucide-git-merge' },
+  rebase: { label: 'Rebase', icon: 'i-lucide-git-pull-request-arrow' },
+  'create-branch': { label: 'New Branch', icon: 'i-lucide-git-branch-plus' },
+  commit: { label: 'Commit', icon: 'i-lucide-git-commit-horizontal' },
+  'discard-all': { label: 'Discard', icon: 'i-lucide-trash-2' }
+}
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
 const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
@@ -276,7 +352,8 @@ watchEffect(
 
 // ── Mode resolution ────────────────────────────────────────────────────────
 
-const currentMode = computed<PaletteMode>(() => {
+const currentMode = computed<PaletteMode | 'git'>(() => {
+  if (isGitMode.value) return 'git'
   if (isChatMode.value) return 'chat'
   if (isTerminalMode.value) return 'terminal'
   return isCommandMode.value ? 'command' : 'file'
@@ -285,6 +362,13 @@ const currentMode = computed<PaletteMode>(() => {
 const effectiveQuery = computed(() => searchTerm.value)
 
 const placeholder = computed(() => {
+  if (currentMode.value === 'git') {
+    if (gitPhase.value === 'branch') return 'Select branch…'
+    if (gitPhase.value === 'text') {
+      return gitOp.value === 'commit' ? 'Commit message…' : 'New branch name…'
+    }
+    return 'Discard ALL changes? Enter to confirm'
+  }
   if (currentMode.value === 'chat') {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
@@ -293,6 +377,13 @@ const placeholder = computed(() => {
 })
 
 const emptyLabel = computed(() => {
+  if (currentMode.value === 'git') {
+    if (gitPhase.value === 'branch') return 'No branches found'
+    if (gitPhase.value === 'text') {
+      return gitOp.value === 'commit' ? 'Type a commit message' : 'Type a branch name'
+    }
+    return ''
+  }
   if (currentMode.value === 'chat') {
     return chatPhase.value === 'agent' ? 'Type to filter models' : 'Type a prompt for the agent'
   }
@@ -307,6 +398,9 @@ const paletteUi = computed(() => {
 // ── Mode switching ─────────────────────────────────────────────────────────
 
 watch(searchTerm, (val) => {
+  // Prefix mode-switches are disabled inside the git sub-phase — a commit
+  // message or branch name may legitimately start with > ! or @.
+  if (isGitMode.value) return
   if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
@@ -328,7 +422,9 @@ watch(searchTerm, (val) => {
 
 function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Backspace' && searchTerm.value === '') {
-    if (isChatMode.value) {
+    if (isGitMode.value) {
+      exitGitPhase()
+    } else if (isChatMode.value) {
       if (chatPhase.value === 'prompt') {
         unchipAgent()
       } else {
@@ -339,6 +435,21 @@ function onKeydown(e: KeyboardEvent): void {
     } else if (isCommandMode.value) {
       isCommandMode.value = false
     }
+  }
+  if (
+    e.key === 'Enter' &&
+    isGitMode.value &&
+    gitPhase.value === 'text' &&
+    searchTerm.value.trim()
+  ) {
+    e.preventDefault()
+    e.stopPropagation()
+    submitGitText(searchTerm.value.trim())
+  }
+  if (e.key === 'Enter' && isGitMode.value && gitPhase.value === 'confirm') {
+    e.preventDefault()
+    e.stopPropagation()
+    submitGitConfirm()
   }
   if (e.key === 'Enter' && isTerminalMode.value && searchTerm.value.trim()) {
     e.preventDefault()
@@ -375,6 +486,8 @@ watch(
       chatPhase.value = 'agent'
       chatSelectedAgent.value = null
     }
+    gitPhase.value = 'none'
+    gitOp.value = null
     searchTerm.value = ''
   },
   { immediate: false }
@@ -396,6 +509,8 @@ watch(
       chatPhase.value = 'agent'
       chatSelectedAgent.value = null
     }
+    gitPhase.value = 'none'
+    gitOp.value = null
     searchTerm.value = ''
 
     // Snapshot Monaco actions before focus shifts to the palette input
@@ -512,10 +627,134 @@ async function runChatCommand(prompt: string): Promise<void> {
   layoutStore.ensurePanel('terminal')
 }
 
+// ── Git sub-phase — branch pick / text entry / confirm ──────────────────────
+
+function enterGitPhase(id: string): void {
+  const op = GIT_INPUT_OPS[id]
+  if (!op) return
+  gitOp.value = op
+  gitPhase.value =
+    op === 'discard-all' ? 'confirm' : op === 'create-branch' || op === 'commit' ? 'text' : 'branch'
+  searchTerm.value = ''
+  // Refresh branch data so the picker reflects branches created elsewhere.
+  if (gitPhase.value === 'branch') void gitStore.refreshPanel()
+  nextTick(measureBadgePad)
+}
+
+function exitGitPhase(): void {
+  gitPhase.value = 'none'
+  gitOp.value = null
+  searchTerm.value = ''
+  nextTick(measureBadgePad)
+}
+
+function submitGitBranch(branch: string): void {
+  const op = gitOp.value
+  emit('update:modelValue', false)
+  if (op === 'checkout') void runCheckout(branch)
+  else if (op === 'merge') void runMerge(branch)
+  else if (op === 'rebase') void runRebase(branch)
+}
+
+function submitGitText(value: string): void {
+  const op = gitOp.value
+  emit('update:modelValue', false)
+  if (op === 'create-branch') void runCreateBranch(value)
+  else if (op === 'commit') void runCommit(value)
+}
+
+function submitGitConfirm(): void {
+  emit('update:modelValue', false)
+  void runDiscardAll()
+}
+
+// ── Command selection ────────────────────────────────────────────────────────
+// Git commands that need input/confirmation enter the in-palette sub-phase and
+// keep the palette open; everything else runs its action and closes.
+
+function runCommand(cmd: Command): void {
+  pushRecent(store.currentProject?.path, 'command', cmd.id)
+  if (GIT_INPUT_OPS[cmd.id]) {
+    enterGitPhase(cmd.id)
+    return
+  }
+  cmd.action()
+  emit('update:modelValue', false)
+}
+
 // ── Groups ─────────────────────────────────────────────────────────────────
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const groups = computed((): any[] => {
+  if (currentMode.value === 'git') {
+    const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
+
+    if (gitPhase.value === 'branch') {
+      const current = gitStore.branch
+      const query = effectiveQuery.value.trim()
+
+      const filterAndScore = (names: string[]): string[] =>
+        names
+          .filter((n) => n !== current)
+          .map((n) => ({ n, score: fuzzyScore(query, n) }))
+          .filter(({ score }) => score > 0)
+          .sort((a, b) => b.score - a.score)
+          .map(({ n }) => n)
+
+      const local = filterAndScore(gitStore.branches.local)
+      const remote = filterAndScore(gitStore.branches.remote)
+
+      if (local.length) {
+        result.push({
+          id: 'git-branches-local',
+          label: 'Local Branches',
+          ignoreFilter: true,
+          items: local.map((n) => ({
+            id: `git-branch-local-${n}`,
+            label: n,
+            icon: 'i-lucide-git-branch',
+            onSelect: () => submitGitBranch(n)
+          }))
+        })
+      }
+      if (remote.length) {
+        result.push({
+          id: 'git-branches-remote',
+          label: 'Remote Branches',
+          ignoreFilter: true,
+          items: remote.map((n) => ({
+            id: `git-branch-remote-${n}`,
+            label: n,
+            icon: 'i-lucide-cloud',
+            onSelect: () => submitGitBranch(n)
+          }))
+        })
+      }
+      return result
+    }
+
+    if (gitPhase.value === 'confirm') {
+      return [
+        {
+          id: 'git-confirm',
+          label: 'Confirm',
+          ignoreFilter: true,
+          items: [
+            {
+              id: 'git-discard-confirm',
+              label: 'Discard ALL changes — this cannot be undone',
+              icon: 'i-lucide-trash-2',
+              onSelect: () => submitGitConfirm()
+            }
+          ]
+        }
+      ]
+    }
+
+    // text phase — no list; Enter submits via onKeydown
+    return result
+  }
+
   if (currentMode.value === 'terminal') {
     const projectPath = store.currentProject?.path
     const query = effectiveQuery.value.trim()
@@ -634,11 +873,7 @@ const groups = computed((): any[] => {
               label: cmd.label,
               icon: cmd.icon,
               kbds: cmd.shortcut ? bindingToKbds(cmd.shortcut) : undefined,
-              onSelect: () => {
-                pushRecent(projectPath, 'command', cmd.id)
-                cmd.action()
-                emit('update:modelValue', false)
-              }
+              onSelect: () => runCommand(cmd)
             }))
           })
         }
@@ -657,11 +892,7 @@ const groups = computed((): any[] => {
           label: cmd.label,
           icon: cmd.icon,
           kbds: cmd.shortcut ? bindingToKbds(cmd.shortcut) : undefined,
-          onSelect: () => {
-            pushRecent(projectPath, 'command', cmd.id)
-            cmd.action()
-            emit('update:modelValue', false)
-          }
+          onSelect: () => runCommand(cmd)
         }))
       })
     }

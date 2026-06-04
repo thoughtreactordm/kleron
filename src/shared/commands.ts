@@ -23,6 +23,7 @@ export type CommandCategory =
   | 'Preview'
   | 'Editor'
   | 'Terminal'
+  | 'Git'
   | 'Agent'
   | 'Chat'
 
@@ -35,6 +36,7 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Preview',
   'Editor',
   'Terminal',
+  'Git',
   'Agent',
   'Chat'
 ]
@@ -291,6 +293,60 @@ const CHAT_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Git command seeds — palette-only
+//
+// Zero-arg ops (pull/push/fetch/stash/stash-pop) run through the normal
+// registerAction path. The input/confirm ops (checkout/merge/rebase/
+// create-branch/commit/discard-all) are intercepted by id inside
+// CommandPalette.vue, which collects input via an in-palette sub-phase and
+// calls the run* helpers from useGitCommands.ts — they never call cmd.action().
+// ---------------------------------------------------------------------------
+
+const GIT_SEEDS: CommandSeed[] = [
+  { id: 'git:pull', label: 'Git: Pull', category: 'Git', icon: 'i-lucide-arrow-down' },
+  { id: 'git:push', label: 'Git: Push', category: 'Git', icon: 'i-lucide-arrow-up' },
+  { id: 'git:fetch', label: 'Git: Fetch', category: 'Git', icon: 'i-lucide-refresh-cw' },
+  {
+    id: 'git:commit',
+    label: 'Git: Commit',
+    category: 'Git',
+    icon: 'i-lucide-git-commit-horizontal'
+  },
+  {
+    id: 'git:create-branch',
+    label: 'Git: Create Branch',
+    category: 'Git',
+    icon: 'i-lucide-git-branch-plus'
+  },
+  {
+    id: 'git:checkout-branch',
+    label: 'Git: Checkout Branch',
+    category: 'Git',
+    icon: 'i-lucide-git-branch'
+  },
+  { id: 'git:merge', label: 'Git: Merge Branch', category: 'Git', icon: 'i-lucide-git-merge' },
+  {
+    id: 'git:rebase',
+    label: 'Git: Rebase onto Branch',
+    category: 'Git',
+    icon: 'i-lucide-git-pull-request-arrow'
+  },
+  { id: 'git:stash', label: 'Git: Stash Changes', category: 'Git', icon: 'i-lucide-archive' },
+  {
+    id: 'git:stash-pop',
+    label: 'Git: Stash Pop',
+    category: 'Git',
+    icon: 'i-lucide-archive-restore'
+  },
+  {
+    id: 'git:discard-all',
+    label: 'Git: Discard All Changes',
+    category: 'Git',
+    icon: 'i-lucide-trash-2'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Insights command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -339,7 +395,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...PREVIEW_SEEDS,
   ...AGENT_SEEDS,
   ...CHAT_SEEDS,
-  ...INSIGHTS_SEEDS
+  ...INSIGHTS_SEEDS,
+  ...GIT_SEEDS
 ]
 
 // ---------------------------------------------------------------------------
@@ -381,5 +438,17 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-allow': 'chat.permission.allow',
   'chat:permission-allow-always': 'chat.permission.allowAlways',
   'chat:permission-deny': 'chat.permission.deny',
-  'chat:permission-cycle-mode': 'chat.permissionMode.cycle'
+  'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
+  // Git
+  'git:pull': 'git.pull',
+  'git:push': 'git.push',
+  'git:fetch': 'git.fetch',
+  'git:commit': 'git.commit',
+  'git:create-branch': 'git.createBranch',
+  'git:checkout-branch': 'git.checkoutBranch',
+  'git:merge': 'git.merge',
+  'git:rebase': 'git.rebase',
+  'git:stash': 'git.stash',
+  'git:stash-pop': 'git.stashPop',
+  'git:discard-all': 'git.discardAll'
 }

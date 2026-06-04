@@ -38,6 +38,17 @@ export type ShortcutAction =
   | 'chat.permission.allowAlways'
   | 'chat.permission.deny'
   | 'chat.permissionMode.cycle'
+  | 'git.pull'
+  | 'git.push'
+  | 'git.fetch'
+  | 'git.commit'
+  | 'git.createBranch'
+  | 'git.checkoutBranch'
+  | 'git.merge'
+  | 'git.rebase'
+  | 'git.stash'
+  | 'git.stashPop'
+  | 'git.discardAll'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -78,5 +89,17 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'chat.permission.allow': 'ctrl_alt_a',
   'chat.permission.allowAlways': 'ctrl_alt_shift_a',
   'chat.permission.deny': 'ctrl_alt_d',
-  'chat.permissionMode.cycle': 'ctrl_alt_m'
+  'chat.permissionMode.cycle': 'ctrl_alt_m',
+  // Git — bindable but unbound by default (see KeyboardShortcutsSettings.vue)
+  'git.pull': '',
+  'git.push': '',
+  'git.fetch': '',
+  'git.commit': '',
+  'git.createBranch': '',
+  'git.checkoutBranch': '',
+  'git.merge': '',
+  'git.rebase': '',
+  'git.stash': '',
+  'git.stashPop': '',
+  'git.discardAll': ''
 }
