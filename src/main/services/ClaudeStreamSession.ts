@@ -169,7 +169,7 @@ export class ClaudeStreamSessionService {
     }
     slog('spawn', conversationId, { terminalId, model, effort, resumeSessionId })
 
-    streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session')
+    streamParserService.attach(terminalId, 'claude', 'claude', 'stream-session', model)
 
     const proc = spawn('claude', args, {
       cwd,

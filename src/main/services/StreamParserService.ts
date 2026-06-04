@@ -28,6 +28,13 @@ const STREAM_DEBUG = process.env.ALLURBASE_STREAM_DEBUG === '1'
 
 // Fallback context-window limits per model family. Used until the CLI's
 // `result` event reports an authoritative `modelUsage.<model>.contextWindow`.
+//
+// The `[1m]` marker only survives on the *configured* model id (the value
+// passed to `--model`, e.g. "claude-opus-4-6[1m]"). The model name echoed in
+// the stream's `system/init` / `assistant` events is the bare API name with
+// the marker stripped, so a 1M-window session would otherwise be scored
+// against the 200k fallback until the `result` event arrives — inflating the
+// HUD percentage past 100% mid-turn. Prefer the configured id when known.
 function fallbackContextLimit(model: string | undefined): number {
   if (!model) return 200_000
   if (/\[1m\]/.test(model)) return 1_000_000
@@ -58,6 +65,11 @@ class AgentParser {
   private gotResultEvent = false
   /** Most recent model name (from system/init or assistant messages). */
   private model: string | undefined
+  /**
+   * Configured model id from `--model` (retains the `[1m]` marker the stream
+   * strips). Seeds the fallback context limit before the `result` event.
+   */
+  private configuredModel: string | undefined
   /** Authoritative model context window — overridden by `result.modelUsage`. */
   private contextLimit: number | undefined
   /** Tokens occupying context on the most recent assistant turn. */
@@ -85,9 +97,18 @@ class AgentParser {
     private emitFn: (event: StreamEvent) => void,
     private emitCostFn: (cost: AgentCostData) => void,
     private emitHandoffFn: (handoff: HandoffData) => void,
-    transportMode: TransportMode = 'one-shot'
+    transportMode: TransportMode = 'one-shot',
+    configuredModel?: string
   ) {
     this.transportMode = transportMode
+    // Seed the context limit from the configured model id so the HUD
+    // percentage is correct from the first usage event, not just after the
+    // end-of-turn `result` event. `result.modelUsage` still overrides this
+    // with the authoritative window when it arrives.
+    if (configuredModel) {
+      this.configuredModel = configuredModel
+      this.contextLimit = fallbackContextLimit(configuredModel)
+    }
     this.cost = {
       agentId: tabId,
       inputTokens: 0,
@@ -268,7 +289,8 @@ class AgentParser {
           const sessionId = obj.session_id as string | undefined
           this.model = model
           this.turn = emptyTurn()
-          if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(model)
+          if (this.contextLimit == null)
+            this.contextLimit = fallbackContextLimit(this.configuredModel ?? model)
           this.initCount++
           if (this.initCount === 1) this.sessionStartedAt = Date.now()
 
@@ -320,7 +342,8 @@ class AgentParser {
 
         if (msg.model) {
           this.model = msg.model
-          if (this.contextLimit == null) this.contextLimit = fallbackContextLimit(msg.model)
+          if (this.contextLimit == null)
+            this.contextLimit = fallbackContextLimit(this.configuredModel ?? msg.model)
         }
 
         const results: StreamEvent[] = []
@@ -796,7 +819,8 @@ export class StreamParserService {
     tabId: string,
     agentLabel: string,
     agentBrand?: string,
-    transportMode?: TransportMode
+    transportMode?: TransportMode,
+    configuredModel?: string
   ): void {
     const emitFn = (event: StreamEvent): void => {
       this.pendingEvents.push(event)
@@ -834,7 +858,15 @@ export class StreamParserService {
 
     this.parsers.set(
       tabId,
-      new AgentParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn, transportMode)
+      new AgentParser(
+        tabId,
+        agentLabel,
+        emitFn,
+        emitCostFn,
+        emitHandoffFn,
+        transportMode,
+        configuredModel
+      )
     )
   }
 
