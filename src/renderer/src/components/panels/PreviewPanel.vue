@@ -184,6 +184,7 @@ import PanelEmpty from './_shared/PanelEmpty.vue'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
@@ -197,6 +198,7 @@ import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 const previewSessionsStore = usePreviewSessionsStore()
 const previewStore = usePreviewStore()
 const settingsStore = useSettingsStore()
+const previewConfigStore = usePreviewConfigStore()
 const appStore = useAppStore()
 const contextCardsStore = useContextCardsStore()
 
@@ -223,14 +225,12 @@ const hasActiveSession = computed(
 
 const isLoading = computed(() => activeSession.value?.status === 'starting')
 
-const configs = computed(() => settingsStore.get('preview.configs'))
-const configNames = computed(() => configs.value.map((c) => c.name))
+const configNames = computed(() => previewConfigStore.configNames)
 
 const selectedConfigName = computed({
-  get: () => settingsStore.get('preview.activeConfig'),
+  get: () => previewConfigStore.activeConfig,
   set: async (name: string) => {
-    await settingsStore.set('preview.activeConfig', name)
-    // Config changed — stop and restart with the new config's command
+    await previewConfigStore.setActive(name)
     await switchConfig()
   }
 })

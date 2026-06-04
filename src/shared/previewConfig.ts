@@ -4,3 +4,8 @@ export interface PreviewBuildConfig {
   cwd?: string
   env?: Record<string, string>
 }
+
+export interface ProjectPreviewConfig {
+  configs: PreviewBuildConfig[]
+  activeConfig: string
+}

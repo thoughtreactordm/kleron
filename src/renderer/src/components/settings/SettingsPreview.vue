@@ -13,11 +13,20 @@
             label="Active Config"
             description="Select which build configuration to use in the Preview panel"
           >
-            <USelect
-              v-model="previewActiveConfig"
-              :items="previewConfigs.map((c) => c.name)"
-              class="w-48"
-            />
+            <template v-if="previewConfigStore.hasProject">
+              <USelect
+                :model-value="previewConfigStore.activeConfig"
+                :items="previewConfigStore.configNames"
+                class="w-48"
+                @update:model-value="previewConfigStore.setActive($event)"
+              />
+            </template>
+            <p
+              v-else
+              class="text-sm text-muted italic"
+            >
+              Open a project to configure build settings.
+            </p>
           </UFormField>
         </div>
       </div>
@@ -51,14 +60,24 @@
             size="xs"
             variant="soft"
             icon="i-lucide-plus"
-            @click="addPreviewConfig"
+            :disabled="!previewConfigStore.hasProject"
+            @click="previewConfigStore.addConfig()"
           >
             Add Config
           </UButton>
         </div>
-        <div class="space-y-6">
+        <div
+          v-if="!previewConfigStore.hasProject"
+          class="text-sm text-muted italic"
+        >
+          Open a project to configure build settings.
+        </div>
+        <div
+          v-else
+          class="space-y-6"
+        >
           <div
-            v-for="(config, idx) in previewConfigs"
+            v-for="(config, idx) in previewConfigStore.configs"
             :key="idx"
             class="rounded-lg border border-default p-4 space-y-3"
           >
@@ -70,16 +89,16 @@
                 <UInput
                   :model-value="config.name"
                   class="w-full"
-                  @update:model-value="updatePreviewConfig(idx, 'name', $event)"
+                  @update:model-value="previewConfigStore.updateConfig(idx, 'name', $event)"
                 />
               </UFormField>
               <UButton
-                v-if="previewConfigs.length > 1"
+                v-if="previewConfigStore.configs.length > 1"
                 size="xs"
                 color="error"
                 variant="ghost"
                 icon="i-lucide-x"
-                @click="removePreviewConfig(idx)"
+                @click="previewConfigStore.removeConfig(idx)"
               />
             </div>
             <UFormField
@@ -89,7 +108,7 @@
               <UInput
                 :model-value="config.command"
                 class="w-full font-mono"
-                @update:model-value="updatePreviewConfig(idx, 'command', $event)"
+                @update:model-value="previewConfigStore.updateConfig(idx, 'command', $event)"
               />
             </UFormField>
             <UFormField
@@ -100,7 +119,9 @@
                 :model-value="config.cwd || ''"
                 class="w-full font-mono"
                 placeholder="(project root)"
-                @update:model-value="updatePreviewConfig(idx, 'cwd', $event || undefined)"
+                @update:model-value="
+                  previewConfigStore.updateConfig(idx, 'cwd', $event || undefined)
+                "
               />
             </UFormField>
           </div>
@@ -113,7 +134,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { PreviewBuildConfig } from '@shared/previewConfig'
+import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -123,49 +144,15 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
+const previewConfigStore = usePreviewConfigStore()
 
 const previewAutoStart = computed({
   get: () => settingsStore.get('preview.autoStartOnProjectOpen') as boolean,
   set: (v: boolean) => settingsStore.set('preview.autoStartOnProjectOpen', v)
 })
 
-const previewConfigs = computed({
-  get: () => settingsStore.get('preview.configs') as PreviewBuildConfig[],
-  set: (v: PreviewBuildConfig[]) => settingsStore.set('preview.configs', v)
-})
-
-const previewActiveConfig = computed({
-  get: () => settingsStore.get('preview.activeConfig') as string,
-  set: (v: string) => settingsStore.set('preview.activeConfig', v)
-})
-
 const previewCaptureScreenshots = computed({
   get: () => settingsStore.get('preview.captureScreenshots') as boolean,
   set: (v: boolean) => settingsStore.set('preview.captureScreenshots', v)
 })
-
-function addPreviewConfig(): void {
-  const configs = [...previewConfigs.value]
-  configs.push({ name: `Config ${configs.length + 1}`, command: '' })
-  previewConfigs.value = configs
-}
-
-function removePreviewConfig(idx: number): void {
-  const configs = [...previewConfigs.value]
-  const removed = configs.splice(idx, 1)[0]
-  previewConfigs.value = configs
-  if (previewActiveConfig.value === removed.name && configs.length > 0) {
-    previewActiveConfig.value = configs[0].name
-  }
-}
-
-function updatePreviewConfig(
-  idx: number,
-  field: keyof PreviewBuildConfig,
-  value: string | undefined
-): void {
-  const configs = [...previewConfigs.value]
-  configs[idx] = { ...configs[idx], [field]: value }
-  previewConfigs.value = configs
-}
 </script>

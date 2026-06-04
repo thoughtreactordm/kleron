@@ -452,6 +452,28 @@ const api = {
     }
   },
 
+  // Preview build config IPC (per-project)
+  previewConfigGet: () =>
+    ipcRenderer.invoke('preview-config:get') as Promise<
+      import('../shared/previewConfig').ProjectPreviewConfig
+    >,
+  previewConfigSetConfigs: (configs: import('../shared/previewConfig').PreviewBuildConfig[]) =>
+    ipcRenderer.invoke('preview-config:setConfigs', configs) as Promise<void>,
+  previewConfigSetActive: (name: string) =>
+    ipcRenderer.invoke('preview-config:setActive', name) as Promise<void>,
+  onPreviewConfigChanged: (
+    callback: (config: import('../shared/previewConfig').ProjectPreviewConfig) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      config: import('../shared/previewConfig').ProjectPreviewConfig
+    ): void => callback(config)
+    ipcRenderer.on('preview-config:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('preview-config:changed', handler)
+    }
+  },
+
   // Widget plugin IPC
   widgetsDiscover: () =>
     ipcRenderer.invoke('widgets:discover') as Promise<

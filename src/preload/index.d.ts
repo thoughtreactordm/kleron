@@ -261,6 +261,15 @@ declare global {
       ) => Promise<T>
       previewCapturePage: (sessionId: string) => Promise<string | null>
       onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void) => () => void
+      // Preview build config IPC (per-project)
+      previewConfigGet: () => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
+      previewConfigSetConfigs: (
+        configs: import('../shared/previewConfig').PreviewBuildConfig[]
+      ) => Promise<void>
+      previewConfigSetActive: (name: string) => Promise<void>
+      onPreviewConfigChanged: (
+        callback: (config: import('../shared/previewConfig').ProjectPreviewConfig) => void
+      ) => () => void
       // Widget plugin IPC
       widgetsDiscover: () => Promise<
         Array<{ manifest: Record<string, unknown>; code: string | null }>

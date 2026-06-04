@@ -2,6 +2,7 @@ import { nextTick } from 'vue'
 import { useCommandRegistry } from './useCommandRegistry'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
+import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -40,16 +41,15 @@ export function usePreviewCommands(): void {
   })
 
   registerAction('preview:switch-config', async () => {
-    const settingsStore = useSettingsStore()
+    const configStore = usePreviewConfigStore()
     const projectRoot = useAppStore().currentProject?.path
     const previewStore = usePreviewSessionsStore()
 
-    const configs = settingsStore.get('preview.configs')
+    const configs = configStore.configs
     if (configs.length < 2) return
-    const currentName = settingsStore.get('preview.activeConfig')
-    const currentIdx = configs.findIndex((c) => c.name === currentName)
+    const currentIdx = configs.findIndex((c) => c.name === configStore.activeConfig)
     const next = configs[(currentIdx + 1) % configs.length]
-    await settingsStore.set('preview.activeConfig', next.name)
+    await configStore.setActive(next.name)
 
     if (projectRoot) {
       const session = previewStore.sessionForProject(projectRoot)

@@ -16,6 +16,7 @@ import { registerPreviewInsightsHandlers } from './ipc/previewInsightsIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
+import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -94,6 +95,10 @@ app.whenReady().then(() => {
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()
   registerChatDbHandlers(() => getCurrentProjectPath())
+  registerPreviewConfigHandlers(
+    () => getCurrentProjectPath(),
+    () => getMainWindow()
+  )
   registerClaudeStreamHandlers()
 
   registerProjectHandlers(fileWatcherService)
