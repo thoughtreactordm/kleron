@@ -52,7 +52,7 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
-import { usePreviewConfigStore, initPreviewConfigListener } from '@renderer/stores/previewConfig'
+import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
@@ -80,7 +80,6 @@ const gitStore = useGitStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
-const previewConfigStore = usePreviewConfigStore()
 const settingsStore = useSettingsStore()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
