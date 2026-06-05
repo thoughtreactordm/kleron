@@ -61,6 +61,8 @@ const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'b
 const DOCUMENT_EXTENSIONS = new Set(['pdf'])
 const MAX_TEXT_BYTES = 512 * 1024
 const MAX_BINARY_BYTES = 10 * 1024 * 1024
+const PASTE_COMPRESS_CHARS = 500
+const PASTE_COMPRESS_LINES = 10
 
 type FileCategory = 'text' | 'image' | 'document'
 
@@ -269,6 +271,47 @@ export function useFileDrop(): UseFileDropReturn {
       reader.readAsDataURL(file)
       return
     }
+
+    const text = e.clipboardData?.getData('text/plain')
+    if (!text) return
+
+    const byteLen = new TextEncoder().encode(text).byteLength
+    if (byteLen > MAX_TEXT_BYTES) {
+      e.preventDefault()
+      toast.add({
+        title: 'Pasted text too large',
+        description: `${humanSize(byteLen)} exceeds ${humanSize(MAX_TEXT_BYTES)} limit`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return
+    }
+
+    const lines = text.split('\n')
+    if (text.length < PASTE_COMPRESS_CHARS && lines.length < PASTE_COMPRESS_LINES) return
+
+    e.preventDefault()
+
+    const firstLine = lines.find((l) => l.trim().length > 0)?.trim() ?? 'Pasted text'
+    const title = firstLine.length > 60 ? firstLine.slice(0, 57) + '...' : firstLine
+
+    const card: ContextCard = {
+      id: crypto.randomUUID(),
+      type: 'pasted-text',
+      title,
+      summary: `${lines.length} lines · ${humanSize(byteLen)}`,
+      content: text,
+      source: {
+        panelId: 'clipboard-paste',
+        metadata: {
+          lineCount: lines.length,
+          byteSize: byteLen
+        }
+      },
+      pinned: true,
+      createdAt: Date.now()
+    }
+    contextCardsStore.add(card)
   }
 
   onMounted(() => {

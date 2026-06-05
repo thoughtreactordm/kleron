@@ -104,7 +104,8 @@ const ICON_MAP: Record<ContextCardType, string> = {
   'git-diff': 'i-lucide-git-branch',
   'kanban-card': 'i-lucide-kanban',
   'widget-output': 'i-lucide-layout-grid',
-  image: 'i-lucide-image'
+  image: 'i-lucide-image',
+  'pasted-text': 'i-lucide-clipboard-paste'
 }
 
 const typeIcon = computed(() => ICON_MAP[props.card.type] ?? 'i-lucide-file')

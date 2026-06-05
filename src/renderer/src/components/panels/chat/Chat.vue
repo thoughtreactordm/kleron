@@ -283,6 +283,7 @@
 
         <UChatPrompt
           v-model="input"
+          :maxrows="12"
           :placeholder="
             chatStore.isReplayingHistory
               ? 'Reconstructing conversation history...'

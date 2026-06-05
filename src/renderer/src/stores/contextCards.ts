@@ -17,7 +17,8 @@ const LABEL_MAP: Record<string, string> = {
   'git-diff': 'git diff',
   'kanban-card': 'card',
   'widget-output': 'widget',
-  image: 'image'
+  image: 'image',
+  'pasted-text': 'pasted text'
 }
 
 function formatCard(card: ContextCard, supportsVision?: boolean): string {

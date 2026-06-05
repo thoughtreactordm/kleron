@@ -10,6 +10,7 @@ export type ContextCardType =
   | 'kanban-card'
   | 'widget-output'
   | 'image'
+  | 'pasted-text'
 
 export interface ContextCardSource {
   panelId: string
