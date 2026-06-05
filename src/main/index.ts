@@ -7,6 +7,8 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
+import { registerSpeechHandlers } from './ipc/speechHandlers'
+import { SpeechService } from './services/speech/SpeechService'
 import { registerPiHandlers } from './ipc/piHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
@@ -64,6 +66,9 @@ app.whenReady().then(() => {
   const screenshotDir = path.join(os.tmpdir(), 'allurbase-screenshots')
   fs.rm(screenshotDir, { recursive: true, force: true }, () => {})
 
+  // Clean up leftover speech (TTS/STT) temp audio from previous sessions
+  SpeechService.sweepTempFiles()
+
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
@@ -86,6 +91,7 @@ app.whenReady().then(() => {
   settingsService.watchFile()
   registerSettingsHandlers(() => getMainWindow())
   registerOllamaHandlers()
+  registerSpeechHandlers()
   registerPiHandlers()
   registerSlashCommandHandlers()
   registerPreviewSessionHandlers(() => getMainWindow())

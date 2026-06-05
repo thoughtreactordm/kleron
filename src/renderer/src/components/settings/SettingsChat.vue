@@ -94,14 +94,71 @@
           class="w-48"
         />
       </UFormField>
+
+      <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
+      <UFormField
+        v-show="vis('chat.speech.enabled')"
+        label="Speech"
+        description="Voice input and output for chat. Local providers keep audio on-device; nothing is sent to the cloud."
+      >
+        <USwitch v-model="chatSpeechEnabled" />
+      </UFormField>
+
+      <div
+        v-show="vis('chat.speech.tts.enabled')"
+        :class="{ 'opacity-40 pointer-events-none': !chatSpeechEnabled }"
+        class="space-y-6"
+      >
+        <UFormField
+          label="Read Messages Aloud"
+          description="Show a Speak control on assistant messages to play them with the selected voice."
+        >
+          <USwitch v-model="chatSpeechTtsEnabled" />
+        </UFormField>
+        <UFormField
+          label="Voice Engine"
+          description="Piper is bundled, offline, and consistent across platforms. System uses your OS voices (quality varies, weakest on Linux)."
+        >
+          <USelect
+            v-model="chatSpeechTtsProvider"
+            :items="ttsProviderItems"
+            value-key="value"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          label="Voice"
+          description="Voice used for spoken messages. Leave on Default to use the engine's built-in voice."
+        >
+          <USelect
+            v-model="chatSpeechTtsVoice"
+            :items="voiceItems"
+            value-key="value"
+            class="w-64"
+          />
+        </UFormField>
+        <UFormField
+          label="Rate"
+          :description="`Playback speed (${chatSpeechTtsRate.toFixed(2)}×).`"
+        >
+          <USlider
+            v-model="chatSpeechTtsRate"
+            :min="0.5"
+            :max="2"
+            :step="0.05"
+            class="w-64"
+          />
+        </UFormField>
+      </div>
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useSpeech } from '@renderer/composables/useSpeech'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -165,4 +222,65 @@ const chatPermissionMode = computed({
   get: () => settingsStore.get('chat.permissionMode'),
   set: (v: 'default' | 'auto' | 'plan') => settingsStore.set('chat.permissionMode', v)
 })
+
+// ── Speech (TTS) ──────────────────────────────────────────────────────────────
+
+const chatSpeechEnabled = computed({
+  get: () => settingsStore.get('chat.speech.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.speech.enabled', v)
+})
+
+const chatSpeechTtsEnabled = computed({
+  get: () => settingsStore.get('chat.speech.tts.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.speech.tts.enabled', v)
+})
+
+const chatSpeechTtsProvider = computed({
+  get: () => settingsStore.get('chat.speech.tts.provider') as 'system' | 'piper',
+  set: (v: 'system' | 'piper') => settingsStore.set('chat.speech.tts.provider', v)
+})
+
+// reka-ui's SelectItem forbids an empty-string value (it's reserved for "cleared"),
+// so the "Default" option uses this sentinel and maps to/from the stored empty string.
+const DEFAULT_VOICE = '__default__'
+
+const chatSpeechTtsVoice = computed({
+  get: () => {
+    const stored = settingsStore.get('chat.speech.tts.voice') as string
+    return stored === '' ? DEFAULT_VOICE : stored
+  },
+  set: (v: string) => settingsStore.set('chat.speech.tts.voice', v === DEFAULT_VOICE ? '' : v)
+})
+
+const chatSpeechTtsRate = computed({
+  get: () => settingsStore.get('chat.speech.tts.rate') as number,
+  // USlider emits the value as a single-element array ([0.85]); unwrap to a scalar
+  // before persisting so the schema's number validator accepts it.
+  set: (v: number | number[]) =>
+    settingsStore.set('chat.speech.tts.rate', Array.isArray(v) ? v[0] : v)
+})
+
+const ttsProviderItems = [
+  { label: 'Piper (offline, bundled)', value: 'piper' },
+  { label: 'System (OS voices)', value: 'system' }
+]
+
+const { listVoices } = useSpeech()
+const voiceItems = ref<Array<{ label: string; value: string }>>([
+  { label: 'Default', value: DEFAULT_VOICE }
+])
+
+async function refreshVoices(): Promise<void> {
+  try {
+    const voices = await listVoices()
+    voiceItems.value = [
+      { label: 'Default', value: DEFAULT_VOICE },
+      ...voices.map((v) => ({ label: v.lang ? `${v.label} (${v.lang})` : v.label, value: v.id }))
+    ]
+  } catch {
+    voiceItems.value = [{ label: 'Default', value: DEFAULT_VOICE }]
+  }
+}
+
+watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
 </script>

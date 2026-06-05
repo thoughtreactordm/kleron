@@ -228,6 +228,20 @@ export interface SettingsSchema {
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
   'chat.permissionMode': 'default' | 'auto' | 'plan'
 
+  // Chat — Speech (TTS/STT)
+  /** Master toggle — all chat speech features are disabled when false */
+  'chat.speech.enabled': boolean
+  /** Enable reading assistant messages aloud */
+  'chat.speech.tts.enabled': boolean
+  /** Text-to-speech provider (`system` = Web Speech, `piper` = bundled offline engine) */
+  'chat.speech.tts.provider': 'system' | 'piper'
+  /** Selected voice id (provider-native; empty = provider default) */
+  'chat.speech.tts.voice': string
+  /** Normalized speech playback rate (0.5–2.0) */
+  'chat.speech.tts.rate': number
+  /** Automatically speak new assistant messages as they complete */
+  'chat.speech.tts.autoSpeak': boolean
+
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */
   'pi.models': Array<{ id: string; label: string; enabled: boolean }>

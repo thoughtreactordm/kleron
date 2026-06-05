@@ -215,6 +215,22 @@ declare global {
         | { ok: true; result: Array<{ provider: string; model: string }> }
         | { ok: false; error: string }
       >
+      // Speech IPC (SPEECH-P1)
+      speechSynthesize: (
+        id: string,
+        provider: 'system' | 'piper',
+        opts: { text: string; voice?: string; rate?: number }
+      ) => Promise<
+        | { ok: true; result: { audio: Uint8Array; mime: 'audio/wav' } }
+        | { ok: false; error: { type: string; message: string } }
+      >
+      speechSynthesizeAbort: (id: string, provider: 'system' | 'piper') => void
+      speechListVoices: (
+        provider: 'system' | 'piper'
+      ) => Promise<
+        | { ok: true; result: Array<{ id: string; label: string; lang: string }> }
+        | { ok: false; error: { type: string; message: string } }
+      >
       // Formatter config IPC
       formatterResolveConfig: () => Promise<{
         prettier: Record<string, unknown> | null

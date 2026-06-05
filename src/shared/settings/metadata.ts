@@ -720,6 +720,54 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['default', 'auto', 'plan']
   },
 
+  // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
+  {
+    key: 'chat.speech.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Master toggle — all chat speech (voice in/out) features are disabled when off',
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.tts.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable reading assistant messages aloud (Speak/Stop on each message)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.tts.provider',
+    valueType: 'string',
+    default: 'piper',
+    description:
+      'Text-to-speech engine — Piper (bundled, offline, uniform across platforms) or System (OS Web Speech voices, quality varies by platform)',
+    group: 'chat',
+    enum: ['system', 'piper']
+  },
+  {
+    key: 'chat.speech.tts.voice',
+    valueType: 'string',
+    default: '',
+    description: 'Selected voice id (provider-native). Empty uses the provider default.',
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.tts.rate',
+    valueType: 'number',
+    default: 1.0,
+    description: 'Speech playback rate (0.5 = slower, 2.0 = faster)',
+    group: 'chat',
+    min: 0.5,
+    max: 2
+  },
+  {
+    key: 'chat.speech.tts.autoSpeak',
+    valueType: 'boolean',
+    default: false,
+    description: 'Automatically speak new assistant messages as they complete',
+    group: 'chat'
+  },
+
   // ── Pi Agent ─────────────────────────────────────────────────────────────
   {
     key: 'pi.models',

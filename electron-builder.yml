@@ -25,6 +25,13 @@ asarUnpack:
   - '**/node_modules/better-sqlite3/**'
 win:
   executableName: allurbase
+  # Bundle the Windows Piper binary + default voice (offline TTS). Each
+  # installer carries only its own platform binary; voices are shared.
+  extraResources:
+    - from: resources/piper/win32-x64
+      to: piper
+    - from: resources/voices
+      to: voices
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -35,6 +42,12 @@ mac:
     - target: dmg
       arch:
         - arm64
+  # Bundle the macOS (arm64) Piper binary + default voice for offline TTS.
+  extraResources:
+    - from: resources/piper/darwin-arm64
+      to: piper
+    - from: resources/voices
+      to: voices
   hardenedRuntime: false
   identity: null
   extendInfo:
@@ -53,6 +66,12 @@ linux:
   icon: resources/icons
   maintainer: electronjs.org
   category: Utility
+  # Bundle the Linux (x64) Piper binary + default voice for offline TTS.
+  extraResources:
+    - from: resources/piper/linux-x64
+      to: piper
+    - from: resources/voices
+      to: voices
 appImage:
   artifactName: ${name}-${version}.${ext}
 publish:
