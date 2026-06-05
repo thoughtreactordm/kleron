@@ -52,6 +52,7 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
@@ -82,6 +83,7 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
+const speech = useSpeech()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const toast = useToast()
@@ -442,6 +444,33 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: PERMISSION_MODE_TOAST[mode].label, icon: PERMISSION_MODE_TOAST[mode].icon })
     return
+  }
+
+  const speakKey = resolve('chat.speech.speakMessage')
+  if (speakKey && matchesNuxtShortcut(e, speakKey)) {
+    const speechOn =
+      (settingsStore.get('chat.speech.enabled') as boolean) &&
+      (settingsStore.get('chat.speech.tts.enabled') as boolean)
+    if (speechOn) {
+      const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
+      const last = agentMsgs[agentMsgs.length - 1]
+      if (last) {
+        e.preventDefault()
+        e.stopPropagation()
+        void speech.speak(speakableText(last.content), last.id)
+        return
+      }
+    }
+  }
+
+  const stopSpeechKey = resolve('chat.speech.stop')
+  if (stopSpeechKey && matchesNuxtShortcut(e, stopSpeechKey)) {
+    if (speech.isSpeaking()) {
+      e.preventDefault()
+      e.stopPropagation()
+      speech.stop()
+      return
+    }
   }
 
   const previewReloadKey = resolve('preview.reload')

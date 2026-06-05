@@ -66,6 +66,19 @@
             />
           </UTooltip>
           <UTooltip
+            v-if="speechEnabled"
+            :text="isThisSpeaking ? 'Stop' : 'Speak'"
+          >
+            <UButton
+              :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+              :loading="isThisBusy"
+              size="xs"
+              variant="ghost"
+              :color="isThisSpeaking ? 'primary' : 'neutral'"
+              @click="toggleSpeak"
+            />
+          </UTooltip>
+          <UTooltip
             v-if="isLastAssistantMessage"
             text="Retry"
           >
@@ -87,6 +100,8 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import {
   useMessageSegments,
   type ChoicePart,
@@ -143,4 +158,25 @@ const isLastAssistantMessage = computed(() => {
   const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
   return agentMsgs[agentMsgs.length - 1]?.id === props.msg.id
 })
+
+// ── Speak / Stop ──────────────────────────────────────────────────────────────
+
+const settingsStore = useSettingsStore()
+const { state: speechState, speak, stop } = useSpeech()
+
+const speechEnabled = computed(
+  () =>
+    (settingsStore.get('chat.speech.enabled') as boolean) &&
+    (settingsStore.get('chat.speech.tts.enabled') as boolean)
+)
+const isThisSpeaking = computed(() => speechState.speakingId === props.msg.id)
+const isThisBusy = computed(() => speechState.busy && speechState.speakingId === props.msg.id)
+
+function toggleSpeak(): void {
+  if (isThisSpeaking.value) {
+    stop()
+    return
+  }
+  void speak(speakableText(props.msg.content), props.msg.id)
+}
 </script>

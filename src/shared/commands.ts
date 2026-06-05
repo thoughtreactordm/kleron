@@ -289,6 +289,18 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Cycle Permission Mode',
     category: 'Chat',
     icon: 'i-lucide-shield-check'
+  },
+  {
+    id: 'chat:speak-last',
+    label: 'Chat: Speak Last Assistant Message',
+    category: 'Chat',
+    icon: 'i-lucide-volume-2'
+  },
+  {
+    id: 'chat:stop-speech',
+    label: 'Chat: Stop Speech',
+    category: 'Chat',
+    icon: 'i-lucide-square'
   }
 ]
 
@@ -455,6 +467,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-allow-always': 'chat.permission.allowAlways',
   'chat:permission-deny': 'chat.permission.deny',
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
+  'chat:speak-last': 'chat.speech.speakMessage',
+  'chat:stop-speech': 'chat.speech.stop',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

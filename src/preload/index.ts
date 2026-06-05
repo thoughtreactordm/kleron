@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
+import type { TtsProviderId as SpeechTtsProvider } from '@shared/speech/types'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -374,6 +375,24 @@ const api = {
     ipcRenderer.invoke('pi:listModels') as Promise<
       | { ok: true; result: Array<{ provider: string; model: string }> }
       | { ok: false; error: string }
+    >,
+
+  // Speech IPC (SPEECH-P1) — main-process providers only (system runs renderer-side)
+  speechSynthesize: (
+    id: string,
+    provider: SpeechTtsProvider,
+    opts: { text: string; voice?: string; rate?: number }
+  ) =>
+    ipcRenderer.invoke('speech:synthesize', { id, provider, opts }) as Promise<
+      | { ok: true; result: { audio: Uint8Array; mime: 'audio/wav' } }
+      | { ok: false; error: { type: string; message: string } }
+    >,
+  speechSynthesizeAbort: (id: string, provider: SpeechTtsProvider) =>
+    ipcRenderer.send('speech:synthesizeAbort', { id, provider }),
+  speechListVoices: (provider: SpeechTtsProvider) =>
+    ipcRenderer.invoke('speech:listVoices', { provider }) as Promise<
+      | { ok: true; result: Array<{ id: string; label: string; lang: string }> }
+      | { ok: false; error: { type: string; message: string } }
     >,
 
   // Formatter config IPC

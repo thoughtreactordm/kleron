@@ -110,6 +110,14 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.claudeSessionIdleTimeoutMinutes': 30,
   'chat.permissionMode': 'default',
 
+  // Chat — Speech (TTS/STT)
+  'chat.speech.enabled': false,
+  'chat.speech.tts.enabled': false,
+  'chat.speech.tts.provider': 'piper',
+  'chat.speech.tts.voice': '',
+  'chat.speech.tts.rate': 1.0,
+  'chat.speech.tts.autoSpeak': false,
+
   // Pi Agent
   'pi.models': [
     { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', enabled: true },

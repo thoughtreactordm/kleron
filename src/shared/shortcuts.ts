@@ -39,6 +39,8 @@ export type ShortcutAction =
   | 'chat.permission.allowAlways'
   | 'chat.permission.deny'
   | 'chat.permissionMode.cycle'
+  | 'chat.speech.speakMessage'
+  | 'chat.speech.stop'
   | 'git.pull'
   | 'git.push'
   | 'git.fetch'
@@ -92,6 +94,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'chat.permission.allowAlways': 'ctrl_alt_shift_a',
   'chat.permission.deny': 'ctrl_alt_d',
   'chat.permissionMode.cycle': 'ctrl_alt_m',
+  'chat.speech.speakMessage': 'ctrl_alt_s',
+  'chat.speech.stop': 'ctrl_alt_shift_s',
   // Git — bindable but unbound by default (see KeyboardShortcutsSettings.vue)
   'git.pull': '',
   'git.push': '',

@@ -1,11 +1,15 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useAgentConfig } from './useAgentConfig'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { useSpeech, speakableText } from './useSpeech'
 
 export function useAgentCommands(): void {
   const { registerAction } = useCommandRegistry()
   const { agents } = useAgentConfig()
   const chatStore = useChatStore()
+  const settingsStore = useSettingsStore()
+  const { speak, stop } = useSpeech()
   const toast = useToast()
 
   registerAction('pi:cycle-model', () => {
@@ -52,5 +56,27 @@ export function useAgentCommands(): void {
   registerAction('chat:permission-cycle-mode', () => {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
+  })
+
+  // ── Chat speech (TTS) ────────────────────────────────────────────────────
+  registerAction('chat:speak-last', () => {
+    const enabled =
+      (settingsStore.get('chat.speech.enabled') as boolean) &&
+      (settingsStore.get('chat.speech.tts.enabled') as boolean)
+    if (!enabled) {
+      toast.add({ title: 'Speech is disabled in Settings → Chat', icon: 'i-lucide-volume-x' })
+      return
+    }
+    const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
+    const last = agentMsgs[agentMsgs.length - 1]
+    if (!last) {
+      toast.add({ title: 'No assistant message to speak', icon: 'i-lucide-info' })
+      return
+    }
+    void speak(speakableText(last.content), last.id)
+  })
+
+  registerAction('chat:stop-speech', () => {
+    stop()
   })
 }

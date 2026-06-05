@@ -20,10 +20,11 @@
     "dev": "electron-vite dev",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",
-    "build:unpack": "npm run build && electron-builder --dir",
-    "build:win": "npm run build && electron-builder --win",
-    "build:mac": "npm run build && electron-builder --mac",
-    "build:linux": "npm run build && electron-builder --linux",
+    "fetch:piper": "node scripts/fetch-piper.cjs",
+    "build:unpack": "npm run build && npm run fetch:piper && electron-builder --dir",
+    "build:win": "npm run build && node scripts/fetch-piper.cjs --platform win32 --arch x64 && electron-builder --win",
+    "build:mac": "npm run build && node scripts/fetch-piper.cjs --platform darwin --arch arm64 && electron-builder --mac",
+    "build:linux": "npm run build && node scripts/fetch-piper.cjs --platform linux --arch x64 && electron-builder --linux",
     "postinstall": "electron-rebuild --only better-sqlite3"
   },
   "dependencies": {
