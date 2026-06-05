@@ -1,7 +1,9 @@
 import { ref, shallowRef, computed } from 'vue'
 import { defineStore } from 'pinia'
-import type { DockviewApi, SerializedDockview } from 'dockview-core'
+import type { DockviewApi, SerializedDockview, DockviewGroupPanel, Direction } from 'dockview-core'
 import { useSettingsStore } from './settings'
+import { useAppStore } from './app'
+import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
 import { PANEL_METADATA } from '@shared/panels'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
@@ -287,6 +289,63 @@ export const useLayoutStore = defineStore('layout', () => {
     }
   }
 
+  /**
+   * Create a new (duplicated) terminal Dockview panel docked to the right of a
+   * reference panel, and open its first terminal so it isn't empty. The new
+   * panel's id (`terminal-2`, `terminal-3`, …) doubles as its terminal group id.
+   * Returns the new id, or '' if Dockview isn't ready.
+   */
+  function addTerminalGroupPanel(opts?: {
+    referenceId?: string
+    referenceGroup?: DockviewGroupPanel
+    direction?: Direction
+    /** Open a first terminal tab. Skipped when a dragged-out tab will be moved in. */
+    openInitialTab?: boolean
+  }): string {
+    const api = dockviewApi.value
+    if (!api) return ''
+
+    let n = 2
+    while (api.getPanel(`${PRIMARY_TERMINAL_GROUP_ID}-${n}`)) n++
+    const id = `${PRIMARY_TERMINAL_GROUP_ID}-${n}`
+
+    let position: Parameters<typeof api.addPanel>[0]['position']
+    if (opts?.referenceGroup) {
+      position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
+    } else {
+      const referenceId = opts?.referenceId ?? PRIMARY_TERMINAL_GROUP_ID
+      position = api.getPanel(referenceId)
+        ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
+        : undefined
+    }
+
+    api.addPanel({
+      id,
+      component: 'terminalPanel',
+      title: 'Terminal',
+      tabComponent: 'panelTab',
+      params: { groupId: id },
+      position
+    })
+
+    // Open the group's first terminal so the new panel isn't blank
+    if (opts?.openInitialTab !== false) {
+      useTerminalStore().openTab({
+        cwd: useAppStore().currentProject?.path ?? '',
+        groupId: id
+      })
+    }
+    return id
+  }
+
+  /** Close a duplicated terminal Dockview panel by id (used for auto-close on empty). */
+  function closeTerminalGroupPanel(id: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const panel = api.getPanel(id)
+    if (panel) api.removePanel(panel)
+  }
+
   function focusPanel(panelId: string): void {
     const api = dockviewApi.value
     if (!api) return
@@ -339,6 +398,8 @@ export const useLayoutStore = defineStore('layout', () => {
     saveCustomPreset,
     deleteCustomPreset,
     togglePanel,
+    addTerminalGroupPanel,
+    closeTerminalGroupPanel,
     focusPanel,
     ensurePanel,
     isPanelOpen,

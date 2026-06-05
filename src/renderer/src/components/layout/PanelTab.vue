@@ -38,9 +38,12 @@ const props = defineProps<{
 }>()
 
 const panelId = computed(() => props.params?.api?.id ?? '')
-const meta = computed(() => PANEL_METADATA[panelId.value])
+// Duplicated terminal panels (terminal-2, terminal-3, …) reuse the primary
+// terminal's metadata for icon/title/closeable.
+const metaId = computed(() => (/^terminal-\d+$/.test(panelId.value) ? 'terminal' : panelId.value))
+const meta = computed(() => PANEL_METADATA[metaId.value])
 const icon = computed(() => meta.value?.icon)
-const title = computed(() => props.params?.api?.title ?? meta.value?.title ?? 'Panel')
+const title = computed(() => meta.value?.title ?? props.params?.api?.title ?? 'Panel')
 const closeable = computed(() => meta.value?.closeable !== false)
 
 function close(): void {

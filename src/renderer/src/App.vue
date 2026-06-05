@@ -295,6 +295,9 @@ function getChordMap(): Map<string, Map<string, ShortcutAction>> {
 }
 
 const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
+  'terminal.newPanel': () => {
+    layoutStore.addTerminalGroupPanel()
+  },
   'preview.togglePicker': () => {
     const previewStore = usePreviewStore()
     if (previewStore.pickerActive) previewStore.exitPickerMode()

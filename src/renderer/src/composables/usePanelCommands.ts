@@ -16,6 +16,9 @@ export function usePanelCommands(): void {
     registerAction(`panel:focus-${id}`, () => layoutStore.focusPanel(id))
   }
 
+  // Terminal panel duplication
+  registerAction('terminal:new-panel', () => layoutStore.addTerminalGroupPanel())
+
   // Preset switching commands
   const presets: LayoutPresetName[] = ['Planning', 'Building', 'Debugging', 'Review']
   for (const name of presets) {

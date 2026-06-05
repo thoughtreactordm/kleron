@@ -55,7 +55,10 @@ export default {
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
 import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import { positionToDirection } from 'dockview-core'
 import { useLayoutStore, dockviewApi, isPanelDragging } from '@renderer/stores/layout'
+import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
+import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 
 const layout = useLayoutStore()
 
@@ -131,6 +134,54 @@ function onReady(event: DockviewReadyEvent): void {
       })
       lockChatGroup(event.api)
     }
+    // Tear down a *duplicated* terminal group (kill its PTYs) when its Dockview
+    // panel closes. The primary `terminal` panel is exempt: toggling it closed
+    // (Ctrl+`) must preserve its PTYs/tabs so reopening replays them.
+    if (removed.id.startsWith(PRIMARY_TERMINAL_GROUP_ID + '-')) {
+      useTerminalStore().removeGroup(removed.id)
+    }
+  })
+
+  // External (HTML5) DnD for terminal tabs: accept our foreign drag so Dockview
+  // renders its positional overlay, then handle the drop. A drop on a pane's tab
+  // bar is handled by that pane (stops propagation); anything reaching here is an
+  // edge/center drop on the dock itself.
+  event.api.onUnhandledDragOverEvent((e) => {
+    if (e.nativeEvent.dataTransfer?.types.includes(TERMINAL_TAB_MIME)) {
+      e.accept()
+    }
+  })
+
+  event.api.onDidDrop((e) => {
+    const raw = e.nativeEvent.dataTransfer?.getData(TERMINAL_TAB_MIME)
+    if (!raw) return
+    let payload: TerminalTabDragPayload
+    try {
+      payload = JSON.parse(raw) as TerminalTabDragPayload
+    } catch {
+      return
+    }
+    const terminalStore = useTerminalStore()
+
+    // Center drop onto an existing terminal group → merge the tab into it
+    const targetPanelId = e.group?.activePanel?.id
+    const isTerminalTarget =
+      !!targetPanelId &&
+      (targetPanelId === PRIMARY_TERMINAL_GROUP_ID ||
+        targetPanelId.startsWith(PRIMARY_TERMINAL_GROUP_ID + '-'))
+    if (e.position === 'center' && isTerminalTarget) {
+      terminalStore.moveTab(payload.tabId, targetPanelId, null)
+      return
+    }
+
+    // Otherwise spawn a new terminal panel at the drop edge and move the tab in
+    const direction = e.position === 'center' ? 'right' : positionToDirection(e.position)
+    const newId = layout.addTerminalGroupPanel({
+      referenceGroup: e.group ?? undefined,
+      direction,
+      openInitialTab: false
+    })
+    if (newId) terminalStore.moveTab(payload.tabId, newId, null)
   })
 
   event.api.onDidLayoutChange(debouncedPersist)

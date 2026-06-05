@@ -39,6 +39,7 @@ import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { PANEL_METADATA } from '@shared/panels'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useLayoutStore } from '@renderer/stores/layout'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 
@@ -94,9 +95,8 @@ const availableDynamicTimers = computed(() => {
     .map(([id, t]) => ({ id, name: t.name }))
 })
 
-const hasAddableItems = computed(
-  () => closedPanels.value.length > 0 || availableDynamicTimers.value.length > 0
-)
+// Always addable: "New Terminal Panel" is offered from every group's + menu.
+const hasAddableItems = computed(() => true)
 
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const groups: DropdownMenuItem[][] = []
@@ -118,6 +118,13 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       }))
     )
   }
+  groups.push([
+    {
+      label: 'New Terminal Panel',
+      icon: 'i-lucide-terminal',
+      onSelect: () => addTerminalPanel()
+    }
+  ])
   return groups
 })
 
@@ -147,6 +154,11 @@ function addPanelSplit(panelId: string): void {
       position: { referencePanel: activePanel.id, direction: 'within' }
     })
   })
+}
+
+function addTerminalPanel(): void {
+  // Dock a new terminal panel near the active panel of this group.
+  useLayoutStore().addTerminalGroupPanel({ referenceId: props.params.activePanel?.id })
 }
 
 function addDynamicTimerPanel(timerId: string, name: string): void {

@@ -384,6 +384,19 @@ const INSIGHTS_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Terminal command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const TERMINAL_SEEDS: CommandSeed[] = [
+  {
+    id: 'terminal:new-panel',
+    label: 'New Terminal Panel',
+    category: 'Terminal',
+    icon: 'i-lucide-terminal'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -396,7 +409,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...AGENT_SEEDS,
   ...CHAT_SEEDS,
   ...INSIGHTS_SEEDS,
-  ...GIT_SEEDS
+  ...GIT_SEEDS,
+  ...TERMINAL_SEEDS
 ]
 
 // ---------------------------------------------------------------------------
@@ -407,6 +421,8 @@ export const COMMAND_SEED: CommandSeed[] = [
 // ---------------------------------------------------------------------------
 
 export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
+  // Terminal
+  'terminal:new-panel': 'terminal.newPanel',
   // Panel toggles (View menu)
   'view:explorer': 'fileExplorer.toggle',
   'view:agents': 'agents.toggle',

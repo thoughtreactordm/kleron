@@ -8,6 +8,17 @@ export interface TerminalPane {
   activeTabId: string | null
 }
 
+/**
+ * A terminal group maps 1:1 to a Dockview terminal panel (its `id` mirrors the
+ * panel id — `terminal` for the primary, `terminal-2`/`terminal-3`/… for
+ * duplicates). Each group owns its own split panes + tabs.
+ */
+export interface TerminalGroup {
+  id: string
+  panes: TerminalPane[]
+  activePaneId: string | null
+}
+
 export type TerminalTabStatus = 'running' | 'exited'
 
 export type ExecutionMode = 'auto' | 'confirm'

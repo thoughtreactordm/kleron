@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { TerminalTab, TerminalPane } from '../types/terminal'
+import type { TerminalTab, TerminalPane, TerminalGroup } from '../types/terminal'
 import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
 import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
@@ -11,6 +11,9 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 const platform = typeof window !== 'undefined' ? window.api.platform : 'linux'
 const isWin = platform === 'win32'
 const isMac = platform === 'darwin'
+
+/** Id of the primary terminal group — mirrors the preset-built `terminal` Dockview panel. */
+export const PRIMARY_TERMINAL_GROUP_ID = 'terminal'
 
 let exitListenerUnsub: (() => void) | null = null
 const ollamaTimers = new Map<string, ReturnType<typeof setTimeout>>()
@@ -75,15 +78,59 @@ function getShellLabel(shell: Exclude<TerminalShellId, 'auto'>): string {
 }
 
 export const useTerminalStore = defineStore('terminal', () => {
-  const panes = ref<TerminalPane[]>([])
+  const groups = ref<TerminalGroup[]>([])
   const shells = ref<TerminalShellInfo[]>([])
-  const activePaneId = ref<string | null>(null)
+  const activeGroupId = ref<string | null>(null)
   const pendingFocusTabId = ref<string | null>(null)
   const _pendingRemoteControlUrl = ref<string | null>(null)
 
+  // ── Group helpers ───────────────────────────────────────────────────────
+  function getGroup(id: string): TerminalGroup | undefined {
+    return groups.value.find((g) => g.id === id)
+  }
+
+  /**
+   * Get-or-create a group by id (its id mirrors the Dockview panel id). Always
+   * returns the reactive proxy (re-read via getGroup after push) — mutating the
+   * raw pushed object would bypass Vue's reactivity.
+   */
+  function ensureGroup(id: string): TerminalGroup {
+    let group = getGroup(id)
+    if (!group) {
+      groups.value.push({ id, panes: [], activePaneId: null })
+      group = getGroup(id)!
+    }
+    return group
+  }
+
+  function findGroupOfTab(tabId: string): TerminalGroup | undefined {
+    return groups.value.find((g) => g.panes.some((p) => p.tabs.some((t) => t.id === tabId)))
+  }
+
+  /**
+   * Drop empty panes from a group and repair its active pane. Returns true when
+   * the group has no panes left — callers use this to auto-close non-primary
+   * Dockview panels (the primary group keeps its empty-state placeholder).
+   */
+  function pruneEmpty(group: TerminalGroup): boolean {
+    group.panes = group.panes.filter((p) => p.tabs.length > 0)
+    if (!group.panes.some((p) => p.id === group.activePaneId)) {
+      const last = group.panes[group.panes.length - 1] ?? null
+      group.activePaneId = last ? last.id : null
+    }
+    return group.panes.length === 0
+  }
+
+  // ── Active-state computeds ──────────────────────────────────────────────
+  const activeGroup = computed<TerminalGroup | null>(() => {
+    if (!activeGroupId.value) return null
+    return getGroup(activeGroupId.value) ?? null
+  })
+
   const activePane = computed<TerminalPane | null>(() => {
-    if (!activePaneId.value) return null
-    return panes.value.find((p) => p.id === activePaneId.value) ?? null
+    const group = activeGroup.value
+    if (!group || !group.activePaneId) return null
+    return group.panes.find((p) => p.id === group.activePaneId) ?? null
   })
 
   const activeTab = computed<TerminalTab | null>(() => {
@@ -95,8 +142,10 @@ export const useTerminalStore = defineStore('terminal', () => {
   /** Compat getter — returns active pane's activeTabId */
   const activeTabId = computed<string | null>(() => activePane.value?.activeTabId ?? null)
 
-  /** Flat list of all tabs across all panes */
-  const allTabs = computed<TerminalTab[]>(() => panes.value.flatMap((p) => p.tabs))
+  /** Flat list of all tabs across every group/pane */
+  const allTabs = computed<TerminalTab[]>(() =>
+    groups.value.flatMap((g) => g.panes.flatMap((p) => p.tabs))
+  )
 
   const runningAgentCount = computed<number>(
     () => allTabs.value.filter((t) => t.agentId && t.status === 'running').length
@@ -114,6 +163,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     executionMode?: 'auto' | 'confirm'
     worktreeId?: string
     userMsgId?: string
+    /** Target terminal group. Defaults to the active group, else the primary group. */
+    groupId?: string
   }): string {
     if (!exitListenerUnsub) {
       exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -146,11 +197,16 @@ export const useTerminalStore = defineStore('terminal', () => {
       })
     }
 
-    // Ensure at least one pane exists
-    if (panes.value.length === 0) {
+    // Resolve the target group, creating it if needed
+    const groupId = opts.groupId ?? activeGroupId.value ?? PRIMARY_TERMINAL_GROUP_ID
+    const group = ensureGroup(groupId)
+    activeGroupId.value = group.id
+
+    // Ensure at least one pane exists in the group
+    if (group.panes.length === 0) {
       const paneId = generateId()
-      panes.value.push({ id: paneId, tabs: [], activeTabId: null })
-      activePaneId.value = paneId
+      group.panes.push({ id: paneId, tabs: [], activeTabId: null })
+      group.activePaneId = paneId
     }
 
     const settingsStore = useSettingsStore()
@@ -178,11 +234,11 @@ export const useTerminalStore = defineStore('terminal', () => {
       userMsgId: opts.userMsgId
     }
 
-    // Add to active pane (or first pane if no active)
-    const targetPane = panes.value.find((p) => p.id === activePaneId.value) ?? panes.value[0]
+    // Add to the group's active pane (or its first pane)
+    const targetPane = group.panes.find((p) => p.id === group.activePaneId) ?? group.panes[0]
     targetPane.tabs.push(tab)
     targetPane.activeTabId = id
-    activePaneId.value = targetPane.id
+    group.activePaneId = targetPane.id
     pendingFocusTabId.value = id
 
     if (shells.value.length === 0) {
@@ -241,8 +297,9 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   function closeTab(id: string): void {
-    // Find the pane containing this tab
-    const pane = panes.value.find((p) => p.tabs.some((t) => t.id === id))
+    const group = findGroupOfTab(id)
+    if (!group) return
+    const pane = group.panes.find((p) => p.tabs.some((t) => t.id === id))
     if (!pane) return
 
     const idx = pane.tabs.findIndex((t) => t.id === id)
@@ -256,40 +313,46 @@ export const useTerminalStore = defineStore('terminal', () => {
       pane.activeTabId = last ? last.id : null
     }
 
-    // Remove empty pane
-    if (pane.tabs.length === 0) {
-      const paneIdx = panes.value.findIndex((p) => p.id === pane.id)
-      if (paneIdx !== -1) panes.value.splice(paneIdx, 1)
-      if (activePaneId.value === pane.id) {
-        const lastPane = panes.value[panes.value.length - 1] ?? null
-        activePaneId.value = lastPane ? lastPane.id : null
-      }
-    }
+    // Drop the pane if it's now empty (and repair the group's active pane)
+    pruneEmpty(group)
   }
 
   function setActive(id: string): void {
-    const pane = panes.value.find((p) => p.tabs.some((t) => t.id === id))
+    const group = findGroupOfTab(id)
+    if (!group) return
+    const pane = group.panes.find((p) => p.tabs.some((t) => t.id === id))
     if (pane) {
       pane.activeTabId = id
-      activePaneId.value = pane.id
+      group.activePaneId = pane.id
+      activeGroupId.value = group.id
     }
   }
 
-  function setActivePane(paneId: string): void {
-    if (panes.value.some((p) => p.id === paneId)) {
-      activePaneId.value = paneId
+  function setActivePane(groupId: string, paneId: string): void {
+    const group = getGroup(groupId)
+    if (group && group.panes.some((p) => p.id === paneId)) {
+      group.activePaneId = paneId
+      activeGroupId.value = groupId
     }
   }
 
-  function addPane(): void {
-    if (panes.value.length >= 3) return
+  function setActiveGroup(id: string): void {
+    if (getGroup(id)) activeGroupId.value = id
+  }
+
+  function addPane(groupId: string): void {
+    const group = ensureGroup(groupId)
+    if (group.panes.length >= 3) return
     const paneId = generateId()
-    panes.value.push({ id: paneId, tabs: [], activeTabId: null })
-    activePaneId.value = paneId
+    group.panes.push({ id: paneId, tabs: [], activeTabId: null })
+    group.activePaneId = paneId
+    activeGroupId.value = groupId
   }
 
-  function closePane(paneId: string): void {
-    const pane = panes.value.find((p) => p.id === paneId)
+  function closePane(groupId: string, paneId: string): void {
+    const group = getGroup(groupId)
+    if (!group) return
+    const pane = group.panes.find((p) => p.id === paneId)
     if (!pane) return
 
     // Kill all running tabs in the pane
@@ -299,25 +362,92 @@ export const useTerminalStore = defineStore('terminal', () => {
       }
     }
 
-    const paneIdx = panes.value.findIndex((p) => p.id === paneId)
-    if (paneIdx !== -1) panes.value.splice(paneIdx, 1)
+    const paneIdx = group.panes.findIndex((p) => p.id === paneId)
+    if (paneIdx !== -1) group.panes.splice(paneIdx, 1)
 
-    if (activePaneId.value === paneId) {
-      const lastPane = panes.value[panes.value.length - 1] ?? null
-      activePaneId.value = lastPane ? lastPane.id : null
+    if (group.activePaneId === paneId) {
+      const lastPane = group.panes[group.panes.length - 1] ?? null
+      group.activePaneId = lastPane ? lastPane.id : null
     }
   }
 
-  function killAll(): void {
-    for (const pane of panes.value) {
+  /** Kill all of a group's PTYs and remove it. Triggered when its Dockview panel closes. */
+  function removeGroup(id: string): void {
+    const group = getGroup(id)
+    if (!group) return
+    for (const pane of group.panes) {
       for (const tab of pane.tabs) {
         if (tab.status === 'running') {
           window.api.terminalKill({ id: tab.id })
         }
       }
     }
-    panes.value = []
-    activePaneId.value = null
+    const idx = groups.value.findIndex((g) => g.id === id)
+    if (idx !== -1) groups.value.splice(idx, 1)
+    if (activeGroupId.value === id) {
+      const last = groups.value[groups.value.length - 1] ?? null
+      activeGroupId.value = last ? last.id : null
+    }
+  }
+
+  /**
+   * Relocate a tab into another group/pane WITHOUT killing its PTY. The tab
+   * object (and its outputBuffer) is spliced across panes; the remounted
+   * TerminalTab replays the buffer and re-subscribes by id. `toPaneId` may be
+   * null to target the group's active/first pane (creating one if needed).
+   */
+  function moveTab(tabId: string, toGroupId: string, toPaneId: string | null): void {
+    const fromGroup = findGroupOfTab(tabId)
+    if (!fromGroup) return
+    const fromPane = fromGroup.panes.find((p) => p.tabs.some((t) => t.id === tabId))
+    if (!fromPane) return
+    const idx = fromPane.tabs.findIndex((t) => t.id === tabId)
+    if (idx === -1) return
+
+    const toGroup = ensureGroup(toGroupId)
+    let toPane =
+      (toPaneId ? toGroup.panes.find((p) => p.id === toPaneId) : undefined) ??
+      toGroup.panes.find((p) => p.id === toGroup.activePaneId) ??
+      toGroup.panes[0]
+    if (!toPane) {
+      const paneId = generateId()
+      toGroup.panes.push({ id: paneId, tabs: [], activeTabId: null })
+      toPane = toGroup.panes[toGroup.panes.length - 1]
+    }
+
+    // No-op if it would land in the same pane
+    if (toPane.id === fromPane.id) return
+
+    // Move the tab object — PTY stays alive (no terminalKill)
+    const [tab] = fromPane.tabs.splice(idx, 1)
+    toPane.tabs.push(tab)
+
+    if (fromPane.activeTabId === tabId) {
+      const last = fromPane.tabs[fromPane.tabs.length - 1] ?? null
+      fromPane.activeTabId = last ? last.id : null
+    }
+
+    toPane.activeTabId = tabId
+    toGroup.activePaneId = toPane.id
+    activeGroupId.value = toGroup.id
+    pendingFocusTabId.value = tabId
+
+    // Drop the now-empty source pane (and signal empty source group for auto-close)
+    pruneEmpty(fromGroup)
+  }
+
+  function killAll(): void {
+    for (const group of groups.value) {
+      for (const pane of group.panes) {
+        for (const tab of pane.tabs) {
+          if (tab.status === 'running') {
+            window.api.terminalKill({ id: tab.id })
+          }
+        }
+      }
+    }
+    groups.value = []
+    activeGroupId.value = null
   }
 
   /**
@@ -430,11 +560,14 @@ export const useTerminalStore = defineStore('terminal', () => {
   }
 
   return {
-    panes,
+    groups,
     shells,
-    activePaneId,
+    activeGroupId,
     pendingFocusTabId,
     _pendingRemoteControlUrl,
+    getGroup,
+    ensureGroup,
+    activeGroup,
     activePane,
     activeTab,
     activeTabId,
@@ -446,8 +579,11 @@ export const useTerminalStore = defineStore('terminal', () => {
     closeTab,
     setActive,
     setActivePane,
+    setActiveGroup,
     addPane,
     closePane,
+    removeGroup,
+    moveTab,
     killAll,
     appendOutput,
     _flushOutput,

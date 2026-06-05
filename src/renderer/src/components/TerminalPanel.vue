@@ -7,17 +7,15 @@
       v-if="pane && pane.tabs.length > 0"
       :items="tabItems"
       :model-value="pane.activeTabId ?? undefined"
-      :unmount-on-hide="false"
+      :content="false"
       color="neutral"
       variant="link"
       size="xs"
-      class="h-full min-h-0"
-      :ui="{
-        root: 'items-stretch',
-        list: 'shrink-0 px-2',
-        content: 'flex-1 min-h-0 relative'
-      }"
+      class="shrink-0"
+      :ui="{ list: 'px-2' }"
       @update:model-value="onTabSelect"
+      @dragover="onTabBarDragOver"
+      @drop="onTabBarDrop"
     >
       <template #leading="{ item }">
         <template v-if="item.value !== 'add_tab'">
@@ -35,6 +33,8 @@
           <span
             v-else
             class="cursor-text select-none"
+            draggable="true"
+            @dragstart="onTabDragStart($event, String(item.value))"
             @dblclick.stop="startRename(String(item.value))"
             >{{ getTab(item.value)?.title ?? item.label }}</span
           >
@@ -72,22 +72,6 @@
         />
       </template>
 
-      <template
-        v-for="tab in pane.tabs"
-        #[tab.id]
-        :key="tab.id"
-      >
-        <div
-          class="absolute inset-0 w-full h-full"
-          :class="{ 'opacity-60': tab.status === 'exited' }"
-        >
-          <TerminalTab
-            :ref="(el) => setTabRef(tab.id, el)"
-            :tab-id="tab.id"
-          />
-        </div>
-      </template>
-
       <template #list-trailing>
         <UButton
           class="ml-auto"
@@ -100,6 +84,29 @@
         />
       </template>
     </UTabs>
+
+    <!-- Persistent terminal containers — rendered OUTSIDE UTabs (content=false)
+         so each xterm container is always a normal element in this component's
+         DOM, never subject to how UTabs lazily mounts per-item content slots
+         (which left every tab after the first with no container). Only the
+         pane's active tab is shown; the rest stay mounted but display:none. -->
+    <div
+      v-if="pane && pane.tabs.length > 0"
+      class="flex-1 min-h-0 relative"
+    >
+      <div
+        v-for="tab in pane.tabs"
+        v-show="tab.id === pane.activeTabId"
+        :key="tab.id"
+        class="absolute inset-0 w-full h-full"
+        :class="{ 'opacity-60': tab.status === 'exited' }"
+      >
+        <TerminalTab
+          :ref="(el) => setTabRef(tab.id, el)"
+          :tab-id="tab.id"
+        />
+      </div>
+    </div>
 
     <div
       v-else
@@ -135,9 +142,11 @@ import type { TabsItem } from '@nuxt/ui'
 import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
 import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
 
 const props = defineProps<{
+  groupId: string
   paneId: string
 }>()
 
@@ -148,7 +157,9 @@ const emit = defineEmits<{
 const appStore = useAppStore()
 const terminalStore = useTerminalStore()
 
-const pane = computed(() => terminalStore.panes.find((p) => p.id === props.paneId))
+const pane = computed(() =>
+  terminalStore.getGroup(props.groupId)?.panes.find((p) => p.id === props.paneId)
+)
 
 const tabRefs = ref<Map<string, { focus: () => void }>>(new Map())
 const renamingTabId = ref<string | null>(null)
@@ -180,8 +191,8 @@ const tabItems = computed<TabsItem[]>(() => [
 function handleNewTerminal(): void {
   const cwd = appStore.currentProject?.path ?? ''
   // Ensure the new tab opens in this pane by activating it first
-  terminalStore.setActivePane(props.paneId)
-  const id = terminalStore.openTab({ cwd })
+  terminalStore.setActivePane(props.groupId, props.paneId)
+  const id = terminalStore.openTab({ cwd, groupId: props.groupId })
   setTimeout(() => tabRefs.value.get(id)?.focus(), 0)
 }
 
@@ -223,5 +234,41 @@ function onTabSelect(value: string | number): void {
     return
   }
   terminalStore.setActive(String(value))
+}
+
+// ── Tab drag-and-drop (move a tab between panes/panels, PTY kept alive) ──────
+
+function onTabDragStart(e: DragEvent, tabId: string): void {
+  if (!e.dataTransfer) return
+  const payload: TerminalTabDragPayload = {
+    tabId,
+    fromGroupId: props.groupId,
+    fromPaneId: props.paneId
+  }
+  e.dataTransfer.setData(TERMINAL_TAB_MIME, JSON.stringify(payload))
+  e.dataTransfer.effectAllowed = 'move'
+}
+
+function onTabBarDragOver(e: DragEvent): void {
+  if (e.dataTransfer?.types.includes(TERMINAL_TAB_MIME)) {
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+  }
+}
+
+function onTabBarDrop(e: DragEvent): void {
+  const raw = e.dataTransfer?.getData(TERMINAL_TAB_MIME)
+  if (!raw) return
+  e.preventDefault()
+  // Stop Dockview's own drop handler from also firing for this tab-bar drop
+  e.stopPropagation()
+  let payload: TerminalTabDragPayload
+  try {
+    payload = JSON.parse(raw) as TerminalTabDragPayload
+  } catch {
+    return
+  }
+  if (payload.fromGroupId === props.groupId && payload.fromPaneId === props.paneId) return
+  terminalStore.moveTab(payload.tabId, props.groupId, props.paneId)
 }
 </script>

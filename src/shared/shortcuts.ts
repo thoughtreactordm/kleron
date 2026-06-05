@@ -5,6 +5,7 @@
 /** Union of all registered shortcut action IDs. */
 export type ShortcutAction =
   | 'terminal.toggle'
+  | 'terminal.newPanel'
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
   | 'agents.toggle'
@@ -57,6 +58,7 @@ export type ShortcutAction =
  */
 export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'terminal.toggle': 'ctrl_`',
+  'terminal.newPanel': 'ctrl_k ctrl_t',
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
   'agents.toggle': 'ctrl_shift_t',
