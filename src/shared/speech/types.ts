@@ -63,8 +63,31 @@ export interface TranscribeOptions {
   wav: Uint8Array
   /** `auto` or a BCP-47 / ISO language code. */
   language?: string
-  /** Provider-native model id. */
+  /** Provider-native model id (e.g. `base`, `small.en`). */
   model?: string
+  /** Escape hatch: user-provided whisper-cli path, bypassing the bundled one. */
+  binaryPath?: string
+  /** Escape hatch: user-provided model file path, bypassing on-demand download. */
+  modelPath?: string
+}
+
+/** Options for ensuring the STT model is installed (main-process only). */
+export interface EnsureSttOptions {
+  /** Model id to ensure (e.g. `base`). */
+  model: string
+  /** Escape hatch: user-provided model file path (skips download). */
+  modelPath?: string
+  /** Escape hatch: user-provided whisper-cli path. */
+  binaryPath?: string
+}
+
+/** Download-progress payload streamed to the renderer during model install. */
+export interface WhisperInstallProgress {
+  model: string
+  received: number
+  total: number
+  /** 0–1, or -1 when total is unknown. */
+  fraction: number
 }
 
 export interface TranscribeResult {
@@ -106,8 +129,15 @@ export interface MainTtsProvider {
 export interface MainSttProvider {
   readonly id: SttProviderId
   capabilities(): SttCapabilities
-  /** Gate: ensure binary + model are present before transcribing. */
-  ensureReady(): Promise<void>
+  /**
+   * Ensure binary + selected model are present (downloading the model if
+   * needed). `onProgress` is a main-process callback the IPC handler wires to
+   * the renderer; it is not part of the serializable IPC payload.
+   */
+  ensureReady(
+    opts: EnsureSttOptions,
+    onProgress?: (p: WhisperInstallProgress) => void
+  ): Promise<void>
   transcribe(id: string, opts: TranscribeOptions): Promise<TranscribeResult>
   abort(id: string): void
 }

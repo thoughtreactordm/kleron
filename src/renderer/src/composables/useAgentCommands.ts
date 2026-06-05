@@ -3,6 +3,7 @@ import { useAgentConfig } from './useAgentConfig'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSpeech, speakableText } from './useSpeech'
+import { useSpeechToText } from './useSpeechToText'
 
 export function useAgentCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -10,6 +11,7 @@ export function useAgentCommands(): void {
   const chatStore = useChatStore()
   const settingsStore = useSettingsStore()
   const { speak, stop } = useSpeech()
+  const dictation = useSpeechToText()
   const toast = useToast()
 
   registerAction('pi:cycle-model', () => {
@@ -78,5 +80,36 @@ export function useAgentCommands(): void {
 
   registerAction('chat:stop-speech', () => {
     stop()
+  })
+
+  // ── Chat dictation (STT) ─────────────────────────────────────────────────
+  registerAction('chat:toggle-dictation', () => {
+    if (!dictation.isEnabled()) {
+      toast.add({ title: 'Dictation is disabled in Settings → Chat', icon: 'i-lucide-mic-off' })
+      return
+    }
+    void dictation.toggle()
+  })
+
+  registerAction('chat:download-stt-model', () => {
+    const sttOn = settingsStore.get('chat.speech.stt.provider') === 'whisper'
+    if (!sttOn) {
+      toast.add({ title: 'Whisper engine is not selected', icon: 'i-lucide-info' })
+      return
+    }
+    toast.add({ title: 'Downloading speech-to-text model…', icon: 'i-lucide-download' })
+    void dictation
+      .ensureModelInstalled()
+      .then(() =>
+        toast.add({ title: 'Speech-to-text model ready', icon: 'i-lucide-check', color: 'success' })
+      )
+      .catch((e) =>
+        toast.add({
+          title: 'Model download failed',
+          description: e instanceof Error ? e.message : String(e),
+          color: 'error',
+          icon: 'i-lucide-alert-triangle'
+        })
+      )
   })
 }

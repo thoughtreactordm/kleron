@@ -301,6 +301,18 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Stop Speech',
     category: 'Chat',
     icon: 'i-lucide-square'
+  },
+  {
+    id: 'chat:toggle-dictation',
+    label: 'Chat: Start/Stop Dictation',
+    category: 'Chat',
+    icon: 'i-lucide-mic'
+  },
+  {
+    id: 'chat:download-stt-model',
+    label: 'Chat: Download Speech-to-Text Model',
+    category: 'Chat',
+    icon: 'i-lucide-download'
   }
 ]
 
@@ -469,6 +481,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
   'chat:speak-last': 'chat.speech.speakMessage',
   'chat:stop-speech': 'chat.speech.stop',
+  'chat:toggle-dictation': 'chat.speech.dictate',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

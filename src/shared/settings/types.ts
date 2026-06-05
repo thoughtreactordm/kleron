@@ -241,6 +241,18 @@ export interface SettingsSchema {
   'chat.speech.tts.rate': number
   /** Automatically speak new assistant messages as they complete */
   'chat.speech.tts.autoSpeak': boolean
+  /** Enable dictating chat prompts via speech-to-text */
+  'chat.speech.stt.enabled': boolean
+  /** Speech-to-text provider (`system` = Web Speech, `whisper` = bundled offline engine) */
+  'chat.speech.stt.provider': 'system' | 'whisper'
+  /** Spoken language for transcription (`auto` or a language code like `en`) */
+  'chat.speech.stt.language': string
+  /** Whisper model id (e.g. `tiny`, `base`, `small.en`) */
+  'chat.speech.stt.model': string
+  /** Escape hatch: path to a user-provided whisper-cli binary (empty = bundled) */
+  'chat.speech.stt.binaryPath': string
+  /** Escape hatch: path to a user-provided GGML model file (empty = managed download) */
+  'chat.speech.stt.modelPath': string
 
   // Pi Agent
   /** User-managed list of Pi model entries in provider/model format */

@@ -32,6 +32,10 @@ win:
       to: piper
     - from: resources/voices
       to: voices
+    # Bundle the Windows whisper-cli + GGML DLLs (offline STT). Models download
+    # on demand at runtime.
+    - from: resources/whisper/win32-x64
+      to: whisper
 nsis:
   artifactName: ${name}-${version}-setup.${ext}
   shortcutName: ${productName}
@@ -48,6 +52,9 @@ mac:
       to: piper
     - from: resources/voices
       to: voices
+    # Bundle the macOS (arm64) whisper-cli for offline STT.
+    - from: resources/whisper/darwin-arm64
+      to: whisper
   hardenedRuntime: false
   identity: null
   extendInfo:
@@ -72,6 +79,9 @@ linux:
       to: piper
     - from: resources/voices
       to: voices
+    # Bundle the Linux (x64) whisper-cli for offline STT.
+    - from: resources/whisper/linux-x64
+      to: whisper
 appImage:
   artifactName: ${name}-${version}.${ext}
 publish:
