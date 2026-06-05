@@ -117,6 +117,12 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.speech.tts.voice': '',
   'chat.speech.tts.rate': 1.0,
   'chat.speech.tts.autoSpeak': false,
+  'chat.speech.stt.enabled': false,
+  'chat.speech.stt.provider': 'whisper',
+  'chat.speech.stt.language': 'auto',
+  'chat.speech.stt.model': 'base',
+  'chat.speech.stt.binaryPath': '',
+  'chat.speech.stt.modelPath': '',
 
   // Pi Agent
   'pi.models': [

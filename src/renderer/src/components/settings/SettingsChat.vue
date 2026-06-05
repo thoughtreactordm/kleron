@@ -150,6 +150,94 @@
           />
         </UFormField>
       </div>
+
+      <!-- ── Speech-to-text (dictation) ───────────────────────────────────── -->
+      <div
+        v-show="vis('chat.speech.stt.enabled')"
+        :class="{ 'opacity-40 pointer-events-none': !chatSpeechEnabled }"
+        class="space-y-6"
+      >
+        <UFormField
+          label="Dictate Prompts"
+          description="Show a mic button in the chat prompt to dictate messages. Transcripts are inserted for review — never sent automatically."
+        >
+          <USwitch v-model="chatSpeechSttEnabled" />
+        </UFormField>
+        <UFormField
+          label="Recognition Engine"
+          description="Whisper is bundled, offline, and consistent across platforms; it downloads a model on first use. System uses the browser's recognition (experimental, may use a network service)."
+        >
+          <USelect
+            v-model="chatSpeechSttProvider"
+            :items="sttProviderItems"
+            value-key="value"
+            class="w-48"
+          />
+        </UFormField>
+        <template v-if="chatSpeechSttProvider === 'whisper'">
+          <UFormField
+            label="Model"
+            description="Larger models are more accurate but slower and bigger to download."
+          >
+            <div class="flex items-center gap-3">
+              <USelect
+                v-model="chatSpeechSttModel"
+                :items="sttModelItems"
+                value-key="value"
+                class="w-64"
+              />
+              <UButton
+                :loading="stt.state.status === 'installing'"
+                :disabled="stt.isActive()"
+                color="neutral"
+                variant="subtle"
+                size="sm"
+                icon="i-lucide-download"
+                label="Download"
+                @click="downloadModel"
+              />
+            </div>
+          </UFormField>
+          <p
+            v-if="modelStatusText"
+            class="text-xs text-muted -mt-4"
+          >
+            {{ modelStatusText }}
+          </p>
+        </template>
+        <UFormField
+          label="Language"
+          description="Spoken language. Use 'auto' to detect, or a code like 'en', 'es', 'fr'."
+        >
+          <UInput
+            v-model="chatSpeechSttLanguage"
+            placeholder="auto"
+            class="w-32"
+          />
+        </UFormField>
+        <UFormField
+          v-if="chatSpeechSttProvider === 'whisper'"
+          label="Custom whisper-cli path"
+          description="Optional. Point at your own whisper-cli binary instead of the bundled one."
+        >
+          <UInput
+            v-model="chatSpeechSttBinaryPath"
+            placeholder="(bundled)"
+            class="w-full"
+          />
+        </UFormField>
+        <UFormField
+          v-if="chatSpeechSttProvider === 'whisper'"
+          label="Custom model path"
+          description="Optional. Point at your own GGML model file to skip the managed download."
+        >
+          <UInput
+            v-model="chatSpeechSttModelPath"
+            placeholder="(managed download)"
+            class="w-full"
+          />
+        </UFormField>
+      </div>
     </div>
   </SettingsSection>
 </template>
@@ -159,6 +247,7 @@ import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech } from '@renderer/composables/useSpeech'
+import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -283,4 +372,73 @@ async function refreshVoices(): Promise<void> {
 }
 
 watch(chatSpeechTtsProvider, refreshVoices, { immediate: true })
+
+// ── Speech (STT / dictation) ────────────────────────────────────────────────
+
+const chatSpeechSttEnabled = computed({
+  get: () => settingsStore.get('chat.speech.stt.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.speech.stt.enabled', v)
+})
+
+const chatSpeechSttProvider = computed({
+  get: () => settingsStore.get('chat.speech.stt.provider') as 'system' | 'whisper',
+  set: (v: 'system' | 'whisper') => settingsStore.set('chat.speech.stt.provider', v)
+})
+
+const chatSpeechSttModel = computed({
+  get: () => settingsStore.get('chat.speech.stt.model') as string,
+  set: (v: string) => settingsStore.set('chat.speech.stt.model', v)
+})
+
+const chatSpeechSttLanguage = computed({
+  get: () => settingsStore.get('chat.speech.stt.language') as string,
+  set: (v: string) => settingsStore.set('chat.speech.stt.language', v || 'auto')
+})
+
+const chatSpeechSttBinaryPath = computed({
+  get: () => settingsStore.get('chat.speech.stt.binaryPath') as string,
+  set: (v: string) => settingsStore.set('chat.speech.stt.binaryPath', v)
+})
+
+const chatSpeechSttModelPath = computed({
+  get: () => settingsStore.get('chat.speech.stt.modelPath') as string,
+  set: (v: string) => settingsStore.set('chat.speech.stt.modelPath', v)
+})
+
+const sttProviderItems = [
+  { label: 'Whisper (offline, bundled)', value: 'whisper' },
+  { label: 'System (experimental)', value: 'system' }
+]
+
+const sttModelItems = [
+  { label: 'Tiny (multilingual, ~78 MB)', value: 'tiny' },
+  { label: 'Tiny — English (~78 MB)', value: 'tiny.en' },
+  { label: 'Base (multilingual, ~148 MB)', value: 'base' },
+  { label: 'Base — English (~148 MB)', value: 'base.en' },
+  { label: 'Small (multilingual, ~488 MB)', value: 'small' },
+  { label: 'Small — English (~488 MB)', value: 'small.en' }
+]
+
+const stt = useSpeechToText()
+
+const modelStatusText = computed(() => {
+  if (stt.state.status === 'installing' && stt.state.install) {
+    const { received, total, fraction } = stt.state.install
+    if (fraction >= 0) {
+      const mb = (n: number): string => (n / 1024 / 1024).toFixed(0)
+      return `Downloading model… ${mb(received)} / ${mb(total)} MB (${Math.round(fraction * 100)}%)`
+    }
+    return 'Downloading model…'
+  }
+  if (stt.state.status === 'error' && stt.state.error) return stt.state.error
+  return ''
+})
+
+async function downloadModel(): Promise<void> {
+  try {
+    await stt.ensureModelInstalled()
+  } catch {
+    /* surfaced via modelStatusText */
+  }
+}
 </script>

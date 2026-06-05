@@ -53,6 +53,7 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
+import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
@@ -84,6 +85,7 @@ const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
 const speech = useSpeech()
+const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const toast = useToast()
@@ -469,6 +471,16 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       e.preventDefault()
       e.stopPropagation()
       speech.stop()
+      return
+    }
+  }
+
+  const dictateKey = resolve('chat.speech.dictate')
+  if (dictateKey && matchesNuxtShortcut(e, dictateKey)) {
+    if (dictation.isEnabled()) {
+      e.preventDefault()
+      e.stopPropagation()
+      void dictation.toggle()
       return
     }
   }

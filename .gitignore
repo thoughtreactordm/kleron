@@ -24,3 +24,5 @@ components.d.ts
 # Fetched Piper binaries + voices (populated by scripts/fetch-piper.cjs at build)
 resources/piper/
 resources/voices/
+# Built/fetched whisper.cpp binaries (populated by scripts/fetch-whisper.cjs at build)
+resources/whisper/

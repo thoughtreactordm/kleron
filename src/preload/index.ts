@@ -2,7 +2,13 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
-import type { TtsProviderId as SpeechTtsProvider } from '@shared/speech/types'
+import type {
+  TtsProviderId as SpeechTtsProvider,
+  SttProviderId as SpeechSttProvider,
+  EnsureSttOptions,
+  TranscribeOptions,
+  WhisperInstallProgress
+} from '@shared/speech/types'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -394,6 +400,24 @@ const api = {
       | { ok: true; result: Array<{ id: string; label: string; lang: string }> }
       | { ok: false; error: { type: string; message: string } }
     >,
+  speechTranscribe: (id: string, provider: SpeechSttProvider, opts: TranscribeOptions) =>
+    ipcRenderer.invoke('speech:transcribe', { id, provider, opts }) as Promise<
+      | { ok: true; result: { text: string } }
+      | { ok: false; error: { type: string; message: string } }
+    >,
+  speechTranscribeAbort: (id: string, provider: SpeechSttProvider) =>
+    ipcRenderer.send('speech:transcribeAbort', { id, provider }),
+  speechEnsureWhisper: (opts: EnsureSttOptions) =>
+    ipcRenderer.invoke('speech:ensureWhisper', { opts }) as Promise<
+      { ok: true } | { ok: false; error: { type: string; message: string } }
+    >,
+  onWhisperInstallProgress: (callback: (payload: WhisperInstallProgress) => void): (() => void) => {
+    const handler = (_: unknown, payload: WhisperInstallProgress): void => callback(payload)
+    ipcRenderer.on('speech:whisperInstallProgress', handler)
+    return () => {
+      ipcRenderer.removeListener('speech:whisperInstallProgress', handler)
+    }
+  },
 
   // Formatter config IPC
   formatterResolveConfig: () =>

@@ -132,6 +132,18 @@ export function createWindow(): void {
     ptyRegistry.clear()
   })
 
+  // Allow microphone access for the app's own dictation (speech-to-text); deny
+  // everything else by default. getUserMedia triggers both a request and a
+  // synchronous check, so both handlers must approve 'media' or it is blocked.
+  const isMediaPermission = (permission: string): boolean =>
+    permission === 'media' || permission === 'microphone' || permission === 'audioCapture'
+  mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
+    callback(isMediaPermission(permission))
+  })
+  mainWindow.webContents.session.setPermissionCheckHandler((_wc, permission) =>
+    isMediaPermission(permission)
+  )
+
   mainWindow.webContents.setWindowOpenHandler((details) => {
     try {
       const parsed = new URL(details.url)

@@ -767,6 +767,53 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Automatically speak new assistant messages as they complete',
     group: 'chat'
   },
+  {
+    key: 'chat.speech.stt.enabled',
+    valueType: 'boolean',
+    default: false,
+    description: 'Enable dictating chat prompts with a mic button (speech-to-text)',
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.stt.provider',
+    valueType: 'string',
+    default: 'whisper',
+    description:
+      'Speech-to-text engine — Whisper (bundled, offline, uniform across platforms; downloads a model on first use) or System (browser SpeechRecognition, may use a network service)',
+    group: 'chat',
+    enum: ['system', 'whisper']
+  },
+  {
+    key: 'chat.speech.stt.language',
+    valueType: 'string',
+    default: 'auto',
+    description: "Spoken language for transcription — 'auto' to detect, or a code like 'en'",
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.stt.model',
+    valueType: 'string',
+    default: 'base',
+    description:
+      'Whisper model — larger is more accurate but slower and bigger to download (tiny ~78 MB → small ~488 MB)',
+    group: 'chat',
+    enum: ['tiny', 'tiny.en', 'base', 'base.en', 'small', 'small.en']
+  },
+  {
+    key: 'chat.speech.stt.binaryPath',
+    valueType: 'string',
+    default: '',
+    description: 'Path to a custom whisper-cli binary. Empty uses the bundled one.',
+    group: 'chat'
+  },
+  {
+    key: 'chat.speech.stt.modelPath',
+    valueType: 'string',
+    default: '',
+    description:
+      'Path to a custom GGML model file. Empty downloads and manages the selected model automatically.',
+    group: 'chat'
+  },
 
   // ── Pi Agent ─────────────────────────────────────────────────────────────
   {

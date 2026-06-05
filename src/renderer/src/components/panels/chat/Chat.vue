@@ -298,16 +298,54 @@
           @keydown="onPromptKeydown"
         >
           <template #trailing>
-            <UButton
-              v-if="chatStore.isStreaming"
-              icon="i-lucide-square"
-              color="error"
-              variant="ghost"
-              size="xs"
-              aria-label="Stop generation"
-              @click="onStopTurn"
-            />
-            <UChatPromptSubmit v-else />
+            <div class="flex items-center gap-1">
+              <UButton
+                v-if="dictation.isEnabled()"
+                :icon="
+                  dictation.state.status === 'recording'
+                    ? 'i-lucide-mic'
+                    : dictation.state.status === 'transcribing' ||
+                        dictation.state.status === 'installing'
+                      ? 'i-lucide-loader-circle'
+                      : dictation.state.status === 'error'
+                        ? 'i-lucide-mic-off'
+                        : 'i-lucide-mic'
+                "
+                :color="
+                  dictation.state.status === 'recording'
+                    ? 'error'
+                    : dictation.state.status === 'error'
+                      ? 'warning'
+                      : 'neutral'
+                "
+                :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                :class="{
+                  'animate-pulse': dictation.state.status === 'recording',
+                  'animate-spin':
+                    dictation.state.status === 'transcribing' ||
+                    dictation.state.status === 'installing'
+                }"
+                :disabled="
+                  chatStore.isStreaming ||
+                  dictation.state.status === 'transcribing' ||
+                  dictation.state.status === 'installing'
+                "
+                size="xs"
+                :title="micTitle"
+                :aria-label="micTitle"
+                @click="dictation.toggle()"
+              />
+              <UButton
+                v-if="chatStore.isStreaming"
+                icon="i-lucide-square"
+                color="error"
+                variant="ghost"
+                size="xs"
+                aria-label="Stop generation"
+                @click="onStopTurn"
+              />
+              <UChatPromptSubmit v-else />
+            </div>
           </template>
           <template #footer>
             <AgentSelectorBar
@@ -343,6 +381,7 @@ import { useKickoff } from '@renderer/composables/useKickoff'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
+import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
@@ -390,6 +429,33 @@ const currentSessionStatus = computed(() =>
 // Agent switch warning
 const agentSwitchWarningOpen = ref(false)
 const pendingAgentSwitch = ref<string | null>(null)
+
+// ── Dictation (speech-to-text) ──────────────────────────────────────────
+const dictation = useSpeechToText()
+let unregisterDictation: (() => void) | null = null
+
+/** Append a transcript to the prompt (never auto-sent — user reviews first). */
+function insertTranscript(text: string): void {
+  const cur = input.value.trimEnd()
+  input.value = cur ? `${cur} ${text}` : text
+}
+
+const micTitle = computed(() => {
+  switch (dictation.state.status) {
+    case 'recording':
+      return 'Stop dictation'
+    case 'transcribing':
+      return 'Transcribing…'
+    case 'installing':
+      return dictation.state.install && dictation.state.install.fraction >= 0
+        ? `Downloading model… ${Math.round(dictation.state.install.fraction * 100)}%`
+        : 'Downloading model…'
+    case 'error':
+      return dictation.state.error ?? 'Dictation error'
+    default:
+      return 'Dictate a message'
+  }
+})
 
 function onSidebarResize(width: number): void {
   sidebarWidth.value = Math.min(360, Math.max(180, width))
@@ -481,10 +547,12 @@ onMounted(() => {
   scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
   nextTick(scrollToBottom)
   loadProjectFiles()
+  unregisterDictation = dictation.registerSink(insertTranscript)
 })
 
 onUnmounted(() => {
   scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+  unregisterDictation?.()
 })
 
 watch(

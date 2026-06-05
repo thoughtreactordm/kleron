@@ -38,6 +38,40 @@ export class VoiceNotFoundError extends SpeechError {
   }
 }
 
+export class WhisperBinaryNotFoundError extends SpeechError {
+  constructor(searched: string) {
+    super(
+      'WHISPER_NOT_INSTALLED',
+      `whisper-cli binary not found at ${searched} — set chat.speech.stt.binaryPath or reinstall`
+    )
+    this.name = 'WhisperBinaryNotFoundError'
+  }
+}
+
+export class WhisperModelNotFoundError extends SpeechError {
+  constructor(model: string) {
+    super('MODEL_NOT_FOUND', `Unknown whisper model '${model}'`)
+    this.name = 'WhisperModelNotFoundError'
+  }
+}
+
+export class ModelDownloadError extends SpeechError {
+  constructor(message: string) {
+    super('DOWNLOAD_FAILED', message)
+    this.name = 'ModelDownloadError'
+  }
+}
+
+export class ModelChecksumMismatchError extends SpeechError {
+  constructor(model: string, expected: string, got: string) {
+    super(
+      'CHECKSUM_MISMATCH',
+      `Checksum mismatch for whisper model '${model}': expected ${expected}, got ${got}`
+    )
+    this.name = 'ModelChecksumMismatchError'
+  }
+}
+
 /** Map any thrown value to the `{ type, message }` payload sent over IPC. */
 export function errorToPayload(err: unknown): SpeechErrorPayload {
   if (err instanceof SpeechError) {

@@ -231,6 +231,34 @@ declare global {
         | { ok: true; result: Array<{ id: string; label: string; lang: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      speechTranscribe: (
+        id: string,
+        provider: 'system' | 'whisper',
+        opts: {
+          wav: Uint8Array
+          language?: string
+          model?: string
+          binaryPath?: string
+          modelPath?: string
+        }
+      ) => Promise<
+        | { ok: true; result: { text: string } }
+        | { ok: false; error: { type: string; message: string } }
+      >
+      speechTranscribeAbort: (id: string, provider: 'system' | 'whisper') => void
+      speechEnsureWhisper: (opts: {
+        model: string
+        modelPath?: string
+        binaryPath?: string
+      }) => Promise<{ ok: true } | { ok: false; error: { type: string; message: string } }>
+      onWhisperInstallProgress: (
+        callback: (payload: {
+          model: string
+          received: number
+          total: number
+          fraction: number
+        }) => void
+      ) => () => void
       // Formatter config IPC
       formatterResolveConfig: () => Promise<{
         prettier: Record<string, unknown> | null
