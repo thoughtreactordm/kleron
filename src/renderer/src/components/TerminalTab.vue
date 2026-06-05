@@ -5,22 +5,29 @@
     :data-terminal-tab="tabId"
     :style="{ padding: termPadding + 'px' }"
   >
-    <div
-      ref="containerRef"
-      class="h-full w-full min-h-0"
-    />
-    <!-- Drag-to-chat handle: appears when terminal text is selected -->
-    <div
-      v-if="hasSelection"
-      draggable="true"
-      class="terminal-drag-handle"
-      @dragstart="onDragStart"
-    >
-      <UIcon
-        name="i-lucide-grip-horizontal"
-        class="text-xs"
+    <!-- Single wrapper = the ContextMenuTrigger as-child target. Reka clones this
+         vnode and injects its OWN ref onto it; a template ref placed directly here
+         gets merged into that clone and fails to re-resolve on incremental (added-
+         tab) mount, which left every terminal after the first with a null container.
+         Keep containerRef on a plain nested div Vue renders normally. -->
+    <div class="relative h-full w-full min-h-0">
+      <div
+        ref="containerRef"
+        class="h-full w-full min-h-0"
       />
-      <span class="text-xs">Drag to chat</span>
+      <!-- Drag-to-chat handle: appears when terminal text is selected -->
+      <div
+        v-if="hasSelection"
+        draggable="true"
+        class="terminal-drag-handle"
+        @dragstart="onDragStart"
+      >
+        <UIcon
+          name="i-lucide-grip-horizontal"
+          class="text-xs"
+        />
+        <span class="text-xs">Drag to chat</span>
+      </div>
     </div>
   </UContextMenu>
 </template>
