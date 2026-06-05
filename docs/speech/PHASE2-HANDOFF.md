@@ -2,6 +2,53 @@
 
 > Continuation doc for a fresh session. Phase 1 (Piper TTS) is **complete and verified**, including real audio playback in the running dev app. This doc captures exactly where things stand and what Phase 2 entails.
 
+## Phase 2 — shipped (branch `m3/speech-stt-whisper`, commit `09f40c2`)
+
+**Key plan divergence (decided this session):** whisper.cpp publishes a prebuilt
+CLI only for Windows; Linux/macOS have none. Combined with `publish.url` still
+being the placeholder `example.com` (no real host to serve a binary manifest),
+the "download the binary on demand" plan was not buildable-to-working. Decision
+(user-approved): **bundle whisper-cli like Piper** — the on-demand download is
+the *model* (Hugging Face GGML), not the binary.
+
+- `scripts/fetch-whisper.cjs` — builds a static whisper-cli from pinned source
+  (CMake, `BUILD_SHARED_LIBS=OFF`, `GGML_OPENMP=OFF`) on linux/darwin; uses the
+  official prebuilt zip on win32. Output → `resources/whisper/<platform>-<arch>/`
+  (gitignored). Pinned `v1.8.6`. **macOS/Windows must be built on a host of that
+  OS (CI matrix item, same as Piper).** Linux binary verified building + end-to-
+  end transcribing the JFK sample.
+- Backend: `whisperModels.ts` (6 models tiny/base/small ±`.en`, SHA256-pinned),
+  `whisperPaths.ts`, `WhisperModelInstaller.ts` (atomic temp→rename, SHA-verify,
+  progress, in-flight dedup, modelPath escape hatch), `WhisperSttProvider.ts`.
+- IPC/preload: `speech:transcribe` / `transcribeAbort` / `ensureWhisper` +
+  `speech:whisperInstallProgress`; preload `speechTranscribe`/`speechTranscribeAbort`/
+  `speechEnsureWhisper`/`onWhisperInstallProgress`.
+- Settings: STT keys **were added** (NOT pre-existing as the original draft
+  assumed) — `stt.enabled/provider/language/model/binaryPath/modelPath`. No
+  `installStatus` key — install state is derived at runtime (file on disk is the
+  source of truth). Full STT UI in `SettingsChat.vue` incl. model download button.
+- Renderer: `utils/wavEncoder.ts` (Web Audio → 16k mono 16-bit WAV),
+  `useAudioRecorder.ts`, `useSpeechToText.ts` (module singleton, sink pattern).
+  Mic button in `Chat.vue` `#trailing`; transcript inserted, never auto-sent.
+- Commands/shortcuts: `chat:toggle-dictation` (ctrl+alt+d), `chat:download-stt-model`.
+- Packaging: `extraResources` per OS, afterPack chmod, `fetch:whisper` build hook.
+- **Microphone permission handler** added to the main window session
+  (`WindowManager.ts`) — without it Electron silently blocks getUserMedia.
+
+**Note:** dictation is **click-to-toggle** (button + ctrl+alt+d), not literal
+press-and-hold — explicit start/stop, no always-listening, which satisfies the
+charter's intent more ergonomically than key-hold.
+
+**Verified:** typecheck clean; lint at exact baseline (37/5, zero added);
+`electron-vite build` bundles all targets; whisper-cli builds + transcribes the
+JFK sample with the provider's exact args.
+
+**Not yet verified (carry forward):** live mic→transcript round-trip in the
+running dev app (needs a human at the mic); macOS/Windows binaries (CI matrix).
+
+---
+*Original Phase 2 plan (below) — kept for reference.*
+
 ## TL;DR
 
 - **Plan of record:** multiplatform-first speech (TTS + STT). Phase 1 = Piper TTS (done). **Phase 2 = whisper.cpp download + mic + dictation.** Phase 3 = polish/auto-speak/voice enumeration UI.
