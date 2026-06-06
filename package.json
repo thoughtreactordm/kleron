@@ -1,6 +1,6 @@
 {
   "name": "kleron",
-  "version": "0.8.15",
+  "version": "0.8.16",
   "description": "Bespoke AI-centric code editor for solo projects",
   "main": "./out/main/index.js",
   "workspaces": [

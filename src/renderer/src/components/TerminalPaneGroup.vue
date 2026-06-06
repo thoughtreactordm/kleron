@@ -23,6 +23,25 @@
 
     <!-- Pane container -->
     <div class="flex flex-1 min-h-0 overflow-hidden">
+      <!-- Empty state -->
+      <PanelEmpty
+        v-if="panes.length === 0"
+        icon="i-lucide-terminal"
+        title="No terminal open"
+        description="Open a terminal to run commands in your project."
+      >
+        <template #action>
+          <UButton
+            label="New terminal"
+            icon="i-lucide-plus"
+            size="sm"
+            variant="soft"
+            color="neutral"
+            @click="handleSplit"
+          />
+        </template>
+      </PanelEmpty>
+
       <template
         v-for="(pane, index) in panes"
         :key="pane.id"
@@ -84,6 +103,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import TerminalPanel from './TerminalPanel.vue'
+import PanelEmpty from './panels/_shared/PanelEmpty.vue'
 
 const props = defineProps<{
   groupId: string
