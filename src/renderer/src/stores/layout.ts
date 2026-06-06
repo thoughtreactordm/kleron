@@ -27,7 +27,8 @@ export const isPanelDragging = ref(false)
 export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
 export const BUILT_IN_PRESETS: LayoutPresetName[] = ['Planning', 'Building', 'Debugging', 'Review']
 
-const STORAGE_KEY = 'layout-state-v1'
+const STORAGE_KEY = 'layout-state-v2'
+const LEGACY_STORAGE_KEY = 'layout-state-v1'
 const PRESET_SETTINGS_KEY = 'layout.activePreset'
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -245,12 +246,15 @@ export const useLayoutStore = defineStore('layout', () => {
     if (preset) {
       activePreset.value = preset
     }
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
     if (raw) {
       try {
         savedState.value = JSON.parse(raw) as SerializedDockview
+        localStorage.setItem(STORAGE_KEY, raw)
+        localStorage.removeItem(LEGACY_STORAGE_KEY)
       } catch {
         localStorage.removeItem(STORAGE_KEY)
+        localStorage.removeItem(LEGACY_STORAGE_KEY)
       }
     }
   }

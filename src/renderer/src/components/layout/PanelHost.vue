@@ -184,13 +184,15 @@ function onReady(event: DockviewReadyEvent): void {
   // bar is handled by that pane (stops propagation); anything reaching here is an
   // edge/center drop on the dock itself.
   event.api.onUnhandledDragOverEvent((e) => {
-    if (e.nativeEvent.dataTransfer?.types.includes(TERMINAL_TAB_MIME)) {
+    const dt = 'dataTransfer' in e.nativeEvent ? e.nativeEvent.dataTransfer : null
+    if (dt?.types.includes(TERMINAL_TAB_MIME)) {
       e.accept()
     }
   })
 
   event.api.onDidDrop((e) => {
-    const raw = e.nativeEvent.dataTransfer?.getData(TERMINAL_TAB_MIME)
+    const dt = 'dataTransfer' in e.nativeEvent ? e.nativeEvent.dataTransfer : null
+    const raw = dt?.getData(TERMINAL_TAB_MIME)
     if (!raw) return
     let payload: TerminalTabDragPayload
     try {
