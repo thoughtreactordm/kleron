@@ -66,7 +66,6 @@ const settingsStore = useSettingsStore()
 
 const isMaximized = ref(false)
 const isSizeLocked = ref(false)
-let lockedSize: { width: number; height: number } | null = null
 let disposable: { dispose(): void } | null = null
 
 onMounted(() => {
@@ -161,36 +160,33 @@ function toggleMaximize(): void {
   }
 }
 
-function toggleSizeLock(): void {
+function findGroupSashes(): HTMLElement[] {
   const api = props.params?.containerApi as any
-  if (!api) return
+  if (!api?.groups) return []
+  const group = (api.groups as Array<{ id: string; element: HTMLElement }>).find(
+    (g) => g.id === props.params.group.id
+  )
+  if (!group) return []
+  const view = group.element.closest('.dv-view')
+  const container = view?.parentElement
+  if (!view || !container) return []
+  const views = Array.from(container.querySelectorAll<HTMLElement>(':scope > .dv-view'))
+  const sashes = Array.from(
+    container.querySelectorAll<HTMLElement>(':scope > .dv-sash-container > .dv-sash')
+  )
+  const idx = views.indexOf(view as HTMLElement)
+  if (idx < 0) return []
+  const result: HTMLElement[] = []
+  if (idx > 0 && sashes[idx - 1]) result.push(sashes[idx - 1])
+  if (sashes[idx]) result.push(sashes[idx])
+  return result
+}
 
-  const group = (
-    api.groups as Array<{
-      id: string
-      api: { setConstraints: Function; width: number; height: number }
-    }>
-  )?.find((g) => g.id === props.params.group.id)
-  if (!group) return
-
-  if (isSizeLocked.value) {
-    isSizeLocked.value = false
-    group.api.setConstraints({
-      minimumWidth: undefined,
-      maximumWidth: undefined,
-      minimumHeight: undefined,
-      maximumHeight: undefined
-    })
-    lockedSize = null
-  } else {
-    isSizeLocked.value = true
-    lockedSize = { width: group.api.width, height: group.api.height }
-    group.api.setConstraints({
-      minimumWidth: lockedSize.width,
-      maximumWidth: lockedSize.width,
-      minimumHeight: lockedSize.height,
-      maximumHeight: lockedSize.height
-    })
+function toggleSizeLock(): void {
+  isSizeLocked.value = !isSizeLocked.value
+  const sashes = findGroupSashes()
+  for (const sash of sashes) {
+    sash.style.pointerEvents = isSizeLocked.value ? 'none' : ''
   }
 }
 
