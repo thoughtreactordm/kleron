@@ -241,6 +241,7 @@ function onReady(event: DockviewReadyEvent): void {
   const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
   let hoveredEdge: EdgeGroupPosition | null = null
   let collapseTimer: ReturnType<typeof setTimeout> | null = null
+  let sashDragging = false
 
   function edgePositionFromEl(el: HTMLElement): EdgeGroupPosition | null {
     const edgeEl = el.closest<HTMLElement>('.dv-edge-group')
@@ -260,8 +261,10 @@ function onReady(event: DockviewReadyEvent): void {
   }
 
   function scheduleCollapse(pos: EdgeGroupPosition): void {
+    if (sashDragging) return
     cancelCollapse()
     collapseTimer = setTimeout(() => {
+      if (sashDragging) return
       const edgeApi = event.api.getEdgeGroup(pos)
       if (edgeApi && !edgeApi.isCollapsed() && autoHideEdges.value.has(pos)) {
         edgeApi.collapse()
@@ -269,6 +272,30 @@ function onReady(event: DockviewReadyEvent): void {
       collapseTimer = null
     }, 600)
   }
+
+  document.addEventListener(
+    'mousedown',
+    (ev: MouseEvent) => {
+      if ((ev.target as HTMLElement).closest('.dv-sash')) {
+        sashDragging = true
+        cancelCollapse()
+      }
+    },
+    true
+  )
+
+  document.addEventListener(
+    'mouseup',
+    () => {
+      if (sashDragging) {
+        sashDragging = false
+        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+          scheduleCollapse(hoveredEdge)
+        }
+      }
+    },
+    true
+  )
 
   const dockEl = document.querySelector('.panel-host')
   if (dockEl) {
