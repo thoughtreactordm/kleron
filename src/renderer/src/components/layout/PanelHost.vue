@@ -453,6 +453,60 @@ onBeforeUnmount(() => {
 .dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover::after {
   background-color: var(--ui-secondary);
 }
+
+/* ── Edge group tab overrides ────────────────────────────────────────── */
+/* Left edge: flush left border, rounded right corners only */
+[data-testid='dv-edge-group-edge-left'] .dv-tab {
+  border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
+}
+[data-testid='dv-edge-group-edge-left']
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-left: none !important;
+}
+
+/* Right edge: flush right border, rounded left corners only */
+[data-testid='dv-edge-group-edge-right'] .dv-tab {
+  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
+}
+[data-testid='dv-edge-group-edge-right']
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-right: none !important;
+}
+
+/* Bottom edge: flush bottom border, rounded top corners only */
+[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
+}
+[data-testid='dv-edge-group-edge-bottom']
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-bottom: none !important;
+}
+
+/* Top edge: flush top border, rounded bottom corners only */
+[data-testid='dv-edge-group-edge-top'] .dv-tab {
+  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
+}
+[data-testid='dv-edge-group-edge-top']
+  .dv-groupview
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-top: none !important;
+}
+
+/* Edge group tabs sit flush — no left margin on first tab */
+.dv-edge-group .dv-tab:first-child {
+  margin-left: 0 !important;
+}
 </style>
 
 <style scoped>
