@@ -1,6 +1,6 @@
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
-import type { BrowserWindow } from 'electron'
+import { broadcast } from './windowBroadcast'
 
 const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|index|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
 // Commit-graph–affecting changes: branch tip moves (HEAD) and any ref update
@@ -20,7 +20,6 @@ export class FileWatcherService {
   private watcher: FSWatcher | null = null
   private gitWatcher: FSWatcher | null = null
   private gitPollTimer: ReturnType<typeof setInterval> | null = null
-  private getWindow: () => BrowserWindow | null
 
   private fsPendingDirs = new Set<string>()
   private fsDebounceTimer: ReturnType<typeof setTimeout> | null = null
@@ -29,10 +28,6 @@ export class FileWatcherService {
   // Coalesced flags for the next debounced git:changed emission.
   private pendingRefs = false
   private pendingStatus = false
-
-  constructor(getWindow: () => BrowserWindow | null) {
-    this.getWindow = getWindow
-  }
 
   start(projectPath: string): void {
     this.stop()
@@ -84,16 +79,11 @@ export class FileWatcherService {
     })
 
     this.watcher.on('all', (_event, filePath) => {
-      const win = this.getWindow()
-      if (!win || win.isDestroyed()) return
-
       this.fsPendingDirs.add(path.dirname(filePath))
       if (this.fsDebounceTimer) clearTimeout(this.fsDebounceTimer)
       this.fsDebounceTimer = setTimeout(() => {
-        const win = this.getWindow()
-        if (!win || win.isDestroyed()) return
         for (const dir of this.fsPendingDirs) {
-          win.webContents.send('fs:changed', { dir })
+          broadcast('fs:changed', { dir })
         }
         this.fsPendingDirs.clear()
         this.fsDebounceTimer = null
@@ -151,10 +141,7 @@ export class FileWatcherService {
       const payload: GitChangedPayload = { refs: this.pendingRefs, status: this.pendingStatus }
       this.pendingRefs = false
       this.pendingStatus = false
-      const win = this.getWindow()
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('git:changed', payload)
-      }
+      broadcast('git:changed', payload)
     }, 150)
   }
 }

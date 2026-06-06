@@ -1,6 +1,7 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import fs from 'fs'
 import { settingsService } from '../services/SettingsService'
+import { broadcast } from '../services/windowBroadcast'
 import type { SettingsSchema } from '@shared/settings'
 
 export function registerSettingsHandlers(getWindow: () => BrowserWindow | null): void {
@@ -28,10 +29,7 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   // ── Push events → renderer ───────────────────────────────────────────────
 
   settingsService.on('changed', (settings: SettingsSchema) => {
-    const win = getWindow()
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('settings:changed', settings)
-    }
+    broadcast('settings:changed', settings)
   })
 
   settingsService.on('openFile', (filePath: string) => {

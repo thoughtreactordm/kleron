@@ -2,7 +2,7 @@
 // StreamParserService — main-process stream-json parser for agent PTY output
 // ---------------------------------------------------------------------------
 
-import { BrowserWindow } from 'electron'
+import { broadcast } from './windowBroadcast'
 import { stripAnsi } from '../../shared/stripAnsi'
 import type {
   StreamEvent,
@@ -779,7 +779,6 @@ interface StreamParserAdapter {
 
 export class StreamParserService {
   private parsers = new Map<string, StreamParserAdapter>()
-  private window: BrowserWindow | null = null
 
   // Coalesce parser events into one IPC message per event-loop turn. During a
   // high-throughput turn the parser emits many events per stdout chunk; sending
@@ -788,10 +787,6 @@ export class StreamParserService {
   // preload unpacks the array and invokes the renderer callback per event.
   private pendingEvents: StreamEvent[] = []
   private flushScheduled = false
-
-  setWindow(win: BrowserWindow): void {
-    this.window = win
-  }
 
   private scheduleEventFlush(): void {
     if (this.flushScheduled) return
@@ -804,15 +799,7 @@ export class StreamParserService {
     if (this.pendingEvents.length === 0) return
     const batch = this.pendingEvents
     this.pendingEvents = []
-    if (this.window && !this.window.isDestroyed()) {
-      this.window.webContents.send('parser:event', batch)
-    } else {
-      console.warn(
-        '[StreamParser] flushEvents: window missing/destroyed, dropping',
-        batch.length,
-        'events'
-      )
-    }
+    broadcast('parser:event', batch)
   }
 
   attach(
@@ -827,15 +814,11 @@ export class StreamParserService {
       this.scheduleEventFlush()
     }
     const emitCostFn = (cost: AgentCostData): void => {
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('parser:cost', cost)
-      }
+      broadcast('parser:cost', cost)
     }
 
     const emitHandoffFn = (handoff: HandoffData): void => {
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('parser:handoff', handoff)
-      }
+      broadcast('parser:handoff', handoff)
     }
 
     if (agentBrand === 'openai') {

@@ -2,11 +2,11 @@
 // keyed by conversationId. Spawns `claude` with streamInputFlags, attaches
 // StreamParserService, and keeps stdin open for multi-turn NDJSON input.
 
-import { BrowserWindow } from 'electron'
 import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { settingsService } from './SettingsService'
 import { resolveLoginShellPATH } from './shells'
+import { broadcast } from './windowBroadcast'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -15,25 +15,19 @@ import { resolveLoginShellPATH } from './shells'
 
 const _pendingStreamData = new Map<string, string>()
 let _streamFlushScheduled = false
-let _streamFlushWindow: BrowserWindow | null = null
 
 function _flushStreamData(): void {
   _streamFlushScheduled = false
-  const win = _streamFlushWindow
-  if (!win || win.isDestroyed()) {
-    _pendingStreamData.clear()
-    return
-  }
+  if (_pendingStreamData.size === 0) return
   for (const [id, data] of _pendingStreamData) {
-    win.webContents.send('terminal:data', { id, data })
+    broadcast('terminal:data', { id, data })
   }
   _pendingStreamData.clear()
 }
 
-function _sendStreamTerminalData(win: BrowserWindow, id: string, data: string): void {
+function _sendStreamTerminalData(id: string, data: string): void {
   const existing = _pendingStreamData.get(id)
   _pendingStreamData.set(id, existing ? existing + data : data)
-  _streamFlushWindow = win
   if (!_streamFlushScheduled) {
     _streamFlushScheduled = true
     setImmediate(_flushStreamData)
@@ -140,13 +134,8 @@ export interface PermissionDecision {
 
 export class ClaudeStreamSessionService {
   private sessions = new Map<string, SessionEntry>()
-  private window: BrowserWindow | null = null
   /** Monotonic id source for outbound control requests (no time/random needed). */
   private controlReqSeq = 0
-
-  setWindow(win: BrowserWindow): void {
-    this.window = win
-  }
 
   start(opts: StreamSessionStartOpts): string {
     const { conversationId, cwd, model, effort, resumeSessionId } = opts
@@ -195,9 +184,7 @@ export class ClaudeStreamSessionService {
     proc.stdout?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      if (this.window && !this.window.isDestroyed()) {
-        _sendStreamTerminalData(this.window, terminalId, data)
-      }
+      _sendStreamTerminalData(terminalId, data)
       streamParserService.feed(terminalId, data)
 
       // Extract session_id from system/init events in the raw stream
@@ -236,9 +223,7 @@ export class ClaudeStreamSessionService {
     proc.stderr?.on('data', (chunk: Buffer) => {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
-      if (this.window && !this.window.isDestroyed()) {
-        _sendStreamTerminalData(this.window, terminalId, data)
-      }
+      _sendStreamTerminalData(terminalId, data)
     })
 
     proc.on('error', (err) => {
@@ -283,9 +268,7 @@ export class ClaudeStreamSessionService {
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
         this.sessions.delete(conversationId)
-        if (this.window && !this.window.isDestroyed()) {
-          this.window.webContents.send('terminal:exit', { id: terminalId, exitCode })
-        }
+        broadcast('terminal:exit', { id: terminalId, exitCode })
       }
     })
 
@@ -447,12 +430,10 @@ export class ClaudeStreamSessionService {
         lifetimeMs: Date.now() - entry.startedAt
       })
 
-      if (this.window && !this.window.isDestroyed()) {
-        this.window.webContents.send('stream:idle-end', {
-          conversationId,
-          terminalId: entry.terminalId
-        })
-      }
+      broadcast('stream:idle-end', {
+        conversationId,
+        terminalId: entry.terminalId
+      })
 
       this.stop(conversationId)
     }, timeoutMs)

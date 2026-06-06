@@ -19,7 +19,7 @@ import { ptyRegistry } from '../services/ptyRegistry'
 import { streamParserService } from '../services/StreamParserService'
 import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from '../services/shells'
 import { getCurrentProjectPath } from '../services/projectState'
-import { getMainWindow } from '../window/WindowManager'
+import { broadcast } from '../services/windowBroadcast'
 
 const nodeRequire = createRequire(__filename)
 
@@ -235,13 +235,9 @@ let _terminalFlushScheduled = false
 
 function _flushTerminalData(): void {
   _terminalFlushScheduled = false
-  const win = getMainWindow()
-  if (!win || win.isDestroyed()) {
-    _pendingTerminalData.clear()
-    return
-  }
+  if (_pendingTerminalData.size === 0) return
   for (const [id, data] of _pendingTerminalData) {
-    win.webContents.send('terminal:data', { id, data })
+    broadcast('terminal:data', { id, data })
   }
   _pendingTerminalData.clear()
 }
@@ -281,8 +277,6 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const spawnArgs = shellConfig.args
   const { cwd, warning: cwdWarning } = resolveTerminalCwd(opts.cwd, !opts.agentId && !opts.command)
   const env = buildTerminalEnv(shell, opts.env)
-
-  const mainWindow = getMainWindow()
 
   // Headless agent mode: bypass PTY entirely to avoid ConPTY character
   // duplication on Windows. Use child_process.spawn for clean stdout.
@@ -334,10 +328,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     proc.on('exit', (code) => {
       ptyRegistry.delete(opts.id)
       streamParserService.detach(opts.id)
-      const win = getMainWindow()
-      if (win && !win.isDestroyed()) {
-        win.webContents.send('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
-      }
+      broadcast('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
     })
 
     return opts.id
@@ -358,24 +349,22 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     console.error(
       `[terminal:spawn] Failed for tabId="${opts.id}" shell="${shell}" cwd="${cwd}": ${detailedMessage}`
     )
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      _sendTerminalData(
-        opts.id,
-        [
-          '\x1b[31mFailed to open terminal.\x1b[0m',
-          `Shell: ${shell}`,
-          `Cwd: ${cwd}`,
-          detailedMessage.replace(/\n/g, '\r\n'),
-          ''
-        ].join('\r\n')
-      )
-      mainWindow.webContents.send('terminal:exit', { id: opts.id, exitCode: 1 })
-    }
+    _sendTerminalData(
+      opts.id,
+      [
+        '\x1b[31mFailed to open terminal.\x1b[0m',
+        `Shell: ${shell}`,
+        `Cwd: ${cwd}`,
+        detailedMessage.replace(/\n/g, '\r\n'),
+        ''
+      ].join('\r\n')
+    )
+    broadcast('terminal:exit', { id: opts.id, exitCode: 1 })
     return opts.id
   }
 
   ptyRegistry.set(opts.id, term)
-  if (cwdWarning && mainWindow && !mainWindow.isDestroyed()) {
+  if (cwdWarning) {
     _sendTerminalData(opts.id, cwdWarning)
   }
 
@@ -388,19 +377,14 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
   }
 
   term.onData((data) => {
-    const win = getMainWindow()
-    if (win && !win.isDestroyed()) {
-      _sendTerminalData(opts.id, data)
+    _sendTerminalData(opts.id, data)
 
-      // Detect Claude remote-control session URL
-      const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)
-      if (rcMatch) {
-        win.webContents.send('terminal:remote-control-url', {
-          id: opts.id,
-          url: rcMatch[0]
-        })
-      }
+    // Detect Claude remote-control session URL
+    const rcMatch = data.match(/https:\/\/claude\.ai\/code\/[A-Za-z0-9/_-]+/)
+    if (rcMatch) {
+      broadcast('terminal:remote-control-url', { id: opts.id, url: rcMatch[0] })
     }
+
     if (opts.agentId) {
       streamParserService.feed(opts.id, data)
     }
@@ -411,10 +395,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     if (opts.agentId) {
       streamParserService.detach(opts.id)
     }
-    const win = getMainWindow()
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('terminal:exit', { id: opts.id, exitCode })
-    }
+    broadcast('terminal:exit', { id: opts.id, exitCode })
   })
 
   return opts.id
