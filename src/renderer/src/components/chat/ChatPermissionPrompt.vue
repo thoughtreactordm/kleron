@@ -32,33 +32,70 @@
           <span class="text-sm font-medium text-highlighted">The agent needs your input</span>
         </div>
         <div class="flex flex-col gap-3 px-3 pb-3">
+          <!-- Progress indicator (multi-step only) -->
           <div
-            v-for="(q, qi) in questions(req)"
-            :key="qi"
+            v-if="isMultiStep(req)"
+            class="flex items-center justify-between"
+          >
+            <span class="text-xs text-muted">
+              {{ stepFor(req.requestId) + 1 }} of {{ questions(req).length }}
+            </span>
+            <div class="flex gap-1">
+              <button
+                v-for="(_, di) in questions(req)"
+                :key="di"
+                type="button"
+                class="size-1.5 rounded-full transition-colors"
+                :class="
+                  di === stepFor(req.requestId)
+                    ? 'bg-primary'
+                    : di < stepFor(req.requestId)
+                      ? 'bg-primary/40 cursor-pointer'
+                      : 'bg-muted/30'
+                "
+                :tabindex="di <= stepFor(req.requestId) ? 0 : -1"
+                :aria-label="`Go to question ${di + 1}`"
+                @click="di <= stepFor(req.requestId) ? (stepIndex[req.requestId] = di) : undefined"
+              />
+            </div>
+          </div>
+
+          <!-- Single visible question -->
+          <div
+            :key="currentQuestionIndex(req)"
             class="flex flex-col gap-1.5"
           >
             <div class="flex items-baseline gap-2">
               <UBadge
-                v-if="q.header"
-                :label="q.header"
+                v-if="currentQuestion(req).header"
+                :label="currentQuestion(req).header!"
                 size="sm"
                 variant="subtle"
                 color="neutral"
               />
-              <span class="text-sm font-medium text-default">{{ q.question }}</span>
+              <span class="text-sm font-medium text-default">{{
+                currentQuestion(req).question
+              }}</span>
             </div>
             <div class="flex flex-col gap-1">
               <button
-                v-for="opt in q.options"
+                v-for="opt in currentQuestion(req).options"
                 :key="opt.label"
                 type="button"
                 class="flex flex-col items-start gap-0.5 rounded-md border px-2.5 py-1.5 text-left transition-colors"
                 :class="
-                  isSelected(req.requestId, qi, opt.label)
+                  isSelected(req.requestId, currentQuestionIndex(req), opt.label)
                     ? 'border-primary bg-primary/10 text-highlighted'
                     : 'border-default hover:bg-elevated/60 text-default'
                 "
-                @click="toggleOption(req, qi, opt.label, q.multiSelect)"
+                @click="
+                  toggleOption(
+                    req,
+                    currentQuestionIndex(req),
+                    opt.label,
+                    currentQuestion(req).multiSelect
+                  )
+                "
               >
                 <span class="text-sm font-medium">{{ opt.label }}</span>
                 <span
@@ -69,14 +106,37 @@
               </button>
             </div>
             <textarea
-              v-model="notesFor(req.requestId)[qi]"
+              v-model="notesFor(req.requestId)[currentQuestionIndex(req)]"
               rows="1"
               placeholder="Add a note (optional)…"
               class="mt-0.5 w-full resize-y rounded-md border border-default bg-default px-2 py-1 text-xs text-default placeholder:text-muted/60 focus:border-primary focus:outline-none"
             />
           </div>
-          <div class="flex gap-2 pt-0.5">
+
+          <!-- Navigation -->
+          <div class="flex items-center gap-2 pt-0.5">
             <UButton
+              v-if="isMultiStep(req) && stepFor(req.requestId) > 0"
+              icon="i-lucide-arrow-left"
+              label="Back"
+              size="sm"
+              color="neutral"
+              variant="ghost"
+              @click="prevStep(req)"
+            />
+            <div class="flex-1" />
+            <UButton
+              v-if="isMultiStep(req) && !isLastStep(req)"
+              icon="i-lucide-arrow-right"
+              label="Next"
+              size="sm"
+              color="primary"
+              variant="soft"
+              :disabled="!currentStepAnswered(req)"
+              @click="nextStep(req)"
+            />
+            <UButton
+              v-else
               icon="i-lucide-check"
               label="Submit"
               size="sm"
@@ -229,6 +289,44 @@ function openPlanMarkdown(req: PermissionRequest): void {
 // Selections keyed by requestId → (questionIndex → chosen label(s)).
 const selections = reactive<Record<string, Record<number, string[]>>>({})
 const notes = reactive<Record<string, Record<number, string>>>({})
+const stepIndex = reactive<Record<string, number>>({})
+
+function stepFor(requestId: string): number {
+  return stepIndex[requestId] ?? 0
+}
+
+function isMultiStep(req: PermissionRequest): boolean {
+  return questions(req).length > 1
+}
+
+function currentQuestionIndex(req: PermissionRequest): number {
+  return isMultiStep(req) ? stepFor(req.requestId) : 0
+}
+
+function currentQuestion(req: PermissionRequest): QuestionShape {
+  return questions(req)[currentQuestionIndex(req)]
+}
+
+function currentStepAnswered(req: PermissionRequest): boolean {
+  const qi = stepFor(req.requestId)
+  const sel = selFor(req.requestId)
+  const reqNotes = notesFor(req.requestId)
+  return (sel[qi]?.length ?? 0) > 0 || !!reqNotes[qi]?.trim()
+}
+
+function nextStep(req: PermissionRequest): void {
+  const i = stepFor(req.requestId)
+  if (i < questions(req).length - 1) stepIndex[req.requestId] = i + 1
+}
+
+function prevStep(req: PermissionRequest): void {
+  const i = stepFor(req.requestId)
+  if (i > 0) stepIndex[req.requestId] = i - 1
+}
+
+function isLastStep(req: PermissionRequest): boolean {
+  return stepFor(req.requestId) >= questions(req).length - 1
+}
 
 function selFor(requestId: string): Record<number, string[]> {
   return (selections[requestId] ??= {})
@@ -287,6 +385,7 @@ function submitAnswers(req: PermissionRequest): void {
     )
     delete selections[req.requestId]
     delete notes[req.requestId]
+    delete stepIndex[req.requestId]
   } catch (err) {
     console.error('[PermissionPrompt] submitAnswers error:', err)
   }
