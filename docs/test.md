@@ -1,1 +1,0 @@
-This is just a test of an auto kickoff. Just give me a breakdown of this apps tech stack
