@@ -1,12 +1,17 @@
 <template>
   <DockviewProviders>
-    <div class="flex items-center justify-between select-none group/tab">
-      <UIcon
-        v-if="icon"
-        :name="icon"
-        class="panel-tab-icon size-3.5 shrink-0 mr-2 transition-colors duration-120"
-      />
-      <span class="truncate text-inherit">{{ title }}</span>
+    <UContextMenu
+      :items="contextItems"
+      class="flex items-center justify-between select-none group/tab"
+    >
+      <div class="flex items-center gap-0 w-full">
+        <UIcon
+          v-if="icon"
+          :name="icon"
+          class="panel-tab-icon size-3.5 shrink-0 mr-2 transition-colors duration-120"
+        />
+        <span class="truncate text-inherit">{{ title }}</span>
+      </div>
       <UButton
         v-if="closeable"
         icon="i-lucide-x"
@@ -20,31 +25,125 @@
         @click.stop="close"
         @mousedown.stop
       />
-    </div>
+    </UContextMenu>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
+import { useLayoutStore } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'
+import type { ContextMenuItem } from '@nuxt/ui'
 
 const props = defineProps<{
   params: {
-    api: { id: string; title: string; close: () => void }
+    api: DockviewPanelApi
     params: Record<string, unknown>
-    containerApi: unknown
+    containerApi: DockviewApi
   }
 }>()
 
+const layout = useLayoutStore()
+
 const panelId = computed(() => props.params?.api?.id ?? '')
-// Duplicated terminal panels (terminal-2, terminal-3, …) reuse the primary
-// terminal's metadata for icon/title/closeable.
 const metaId = computed(() => (/^terminal-\d+$/.test(panelId.value) ? 'terminal' : panelId.value))
 const meta = computed(() => PANEL_METADATA[metaId.value])
 const icon = computed(() => meta.value?.icon)
 const title = computed(() => meta.value?.title ?? props.params?.api?.title ?? 'Panel')
 const closeable = computed(() => meta.value?.closeable !== false)
+
+const isChat = computed(() => panelId.value === 'chat')
+const isEdge = computed(() => props.params?.api?.group?.api?.location?.type === 'edge')
+
+const contextItems = computed<ContextMenuItem[][]>(() => {
+  const api = props.params?.containerApi
+  const panelApi = props.params?.api
+  if (!api || !panelApi) return []
+
+  const groups: ContextMenuItem[][] = []
+
+  // Close actions
+  const closeGroup: ContextMenuItem[] = []
+  if (!isChat.value) {
+    closeGroup.push({ label: 'Close', icon: 'i-lucide-x', onSelect: close })
+  }
+  closeGroup.push({
+    label: 'Close Others',
+    icon: 'i-lucide-minus',
+    onSelect: () => {
+      const group = panelApi.group
+      for (const p of [...group.panels]) {
+        if (p.id !== panelApi.id) api.removePanel(p)
+      }
+    }
+  })
+  if (closeGroup.length) groups.push(closeGroup)
+
+  // Move actions
+  groups.push([
+    {
+      label: 'Move Right',
+      icon: 'i-lucide-arrow-right',
+      onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'right' })
+    },
+    {
+      label: 'Move Below',
+      icon: 'i-lucide-arrow-down',
+      onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'bottom' })
+    }
+  ])
+
+  // Edge group actions
+  if (!isChat.value) {
+    if (isEdge.value) {
+      groups.push([
+        {
+          label: 'Unpin from Sidebar',
+          icon: 'i-lucide-pin-off',
+          onSelect: () => layout.unpinFromEdge(panelId.value)
+        }
+      ])
+    } else {
+      groups.push([
+        {
+          label: 'Pin Left',
+          icon: 'i-lucide-panel-left',
+          onSelect: () => layout.pinToEdge(panelId.value, 'left')
+        },
+        {
+          label: 'Pin Right',
+          icon: 'i-lucide-panel-right',
+          onSelect: () => layout.pinToEdge(panelId.value, 'right')
+        },
+        {
+          label: 'Pin Bottom',
+          icon: 'i-lucide-panel-bottom',
+          onSelect: () => layout.pinToEdge(panelId.value, 'bottom')
+        }
+      ])
+    }
+  }
+
+  // Maximize action
+  const isMaximized = api.hasMaximizedGroup()
+  groups.push([
+    {
+      label: isMaximized ? 'Restore' : 'Maximize',
+      icon: isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2',
+      onSelect: () => {
+        if (isMaximized) api.exitMaximizedGroup()
+        else {
+          const panel = api.getPanel(panelId.value)
+          if (panel) api.maximizeGroup(panel)
+        }
+      }
+    }
+  ])
+
+  return groups
+})
 
 function close(): void {
   props.params.api.close()
