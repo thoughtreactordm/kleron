@@ -467,6 +467,11 @@ export const useLayoutStore = defineStore('layout', () => {
       tabComponent: 'panelTab',
       position: { referenceGroup: edgeId, direction: 'within' }
     })
+
+    const edgeGroupApi = api.getEdgeGroup(position)
+    if (edgeGroupApi && !edgeGroupApi.isCollapsed()) {
+      edgeGroupApi.collapse()
+    }
   }
 
   function unpinFromEdge(panelId: string): void {

@@ -103,7 +103,16 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
 
   if (!isChatPanel) {
     if (isEdge) {
+      const isCollapsed = panelApi.group?.api?.isCollapsed?.() ?? false
       groups.push([
+        {
+          label: isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
+          icon: isCollapsed ? 'i-lucide-maximize-2' : 'i-lucide-minimize-2',
+          onSelect: () => {
+            if (isCollapsed) panelApi.group?.api?.expand()
+            else panelApi.group?.api?.collapse()
+          }
+        },
         {
           label: 'Unpin from Sidebar',
           icon: 'i-lucide-pin-off',
