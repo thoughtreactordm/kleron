@@ -234,7 +234,10 @@ function onReady(event: DockviewReadyEvent): void {
     if (newId) terminalStore.moveTab(payload.tabId, newId, null)
   })
 
-  event.api.onDidLayoutChange(debouncedPersist)
+  event.api.onDidLayoutChange(() => {
+    debouncedPersist()
+    queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
+  })
 
   // ── Edge group hover expand/collapse ──────────────────────────────────
   // Sashes (resize handles) are siblings of edge groups in the splitview,
