@@ -1,8 +1,9 @@
 <template>
   <DockviewProviders>
     <UContextMenu
-      :items="getContextItems()"
+      :items="contextItems"
       class="flex items-center justify-between select-none group/tab"
+      @contextmenu.capture="refreshContextKey"
     >
       <div class="flex items-center gap-0 w-full">
         <UIcon
@@ -30,7 +31,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import { useLayoutStore } from '@renderer/stores/layout'
@@ -54,7 +55,13 @@ const icon = computed(() => meta.value?.icon)
 const title = computed(() => meta.value?.title ?? props.params?.api?.title ?? 'Panel')
 const closeable = computed(() => meta.value?.closeable !== false)
 
-function getContextItems(): ContextMenuItem[][] {
+const contextKey = ref(0)
+function refreshContextKey(): void {
+  contextKey.value++
+}
+
+const contextItems = computed<ContextMenuItem[][]>(() => {
+  void contextKey.value
   const api = props.params?.containerApi
   const panelApi = props.params?.api
   if (!api || !panelApi) return []
@@ -139,7 +146,7 @@ function getContextItems(): ContextMenuItem[][] {
   ])
 
   return groups
-}
+})
 
 function close(): void {
   props.params.api.close()

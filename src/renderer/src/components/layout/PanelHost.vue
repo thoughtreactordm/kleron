@@ -457,13 +457,36 @@ onBeforeUnmount(() => {
 }
 
 /* ── Edge group tab overrides ────────────────────────────────────────── */
+/* Must beat the general active-tab rules' specificity (0,7,0) by
+   including .dockview-theme-allurbase and the group activity class. */
 
-/* Left edge: rounded right corners, flush left border, keep bottom */
-[data-testid='dv-edge-group-edge-left'] .dv-tab {
+/* Radius overrides (low specificity is fine — no competing rule) */
+.dockview-theme-allurbase [data-testid='dv-edge-group-edge-left'] .dv-tab {
   border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
 }
-[data-testid='dv-edge-group-edge-left']
-  .dv-groupview
+.dockview-theme-allurbase [data-testid='dv-edge-group-edge-right'] .dv-tab {
+  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
+}
+.dockview-theme-allurbase [data-testid='dv-edge-group-edge-bottom'] .dv-tab {
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
+}
+.dockview-theme-allurbase [data-testid='dv-edge-group-edge-top'] .dv-tab {
+  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
+}
+
+/* Left edge active tab — no left border, restore bottom */
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-left']
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-left: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
+}
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-left']
+  .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
@@ -471,12 +494,19 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--color-neutral-800) !important;
 }
 
-/* Right edge: rounded left corners, flush right border, keep bottom */
-[data-testid='dv-edge-group-edge-right'] .dv-tab {
-  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
+/* Right edge active tab — no right border, restore bottom */
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-right']
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-right: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
 }
-[data-testid='dv-edge-group-edge-right']
-  .dv-groupview
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-right']
+  .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
@@ -484,24 +514,29 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--color-neutral-800) !important;
 }
 
-/* Bottom edge: rounded top corners, flush bottom border */
-[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
-}
-[data-testid='dv-edge-group-edge-bottom']
-  .dv-groupview
+/* Bottom edge active tab — no bottom border */
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-bottom']
+  .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-bottom: none !important;
 }
 
-/* Top edge: rounded bottom corners, flush top border, keep bottom */
-[data-testid='dv-edge-group-edge-top'] .dv-tab {
-  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
+/* Top edge active tab — no top border, restore bottom */
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-top']
+  .dv-groupview.dv-active-group
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-active-tab {
+  border-top: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
 }
-[data-testid='dv-edge-group-edge-top']
-  .dv-groupview
+.dockview-theme-allurbase
+  [data-testid='dv-edge-group-edge-top']
+  .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
@@ -510,7 +545,7 @@ onBeforeUnmount(() => {
 }
 
 /* Edge group tabs sit flush — no left margin on first tab */
-.dv-edge-group .dv-tab:first-child {
+.dockview-theme-allurbase .dv-edge-group .dv-tab:first-child {
   margin-left: 0 !important;
 }
 </style>
