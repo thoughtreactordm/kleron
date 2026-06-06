@@ -5,6 +5,7 @@
       class="flex items-center h-full gap-0.5 px-1"
     >
       <UButton
+        v-if="!isEdgeGroup"
         :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
         :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
         size="xs"
@@ -18,7 +19,7 @@
         :items="menuItems"
         size="sm"
         :modal="false"
-        :content="{ align: 'end' }"
+        :content="{ align: 'end', side: isEdgeGroup ? 'top' : 'bottom' }"
         :ui="{ content: 'min-w-36' }"
       >
         <UButton
@@ -75,6 +76,15 @@ const isChatGroup = computed(() => {
   if (!api) return false
   const chatPanel = (api as any).getPanel?.('chat')
   return chatPanel && chatPanel.group?.id === props.params.group.id
+})
+
+const isEdgeGroup = computed(() => {
+  const api = props.params?.containerApi as any
+  if (!api?.groups) return false
+  const group = (api.groups as Array<{ id: string; api: { location: { type: string } } }>).find(
+    (g) => g.id === props.params.group.id
+  )
+  return group?.api?.location?.type === 'edge'
 })
 
 const closedPanels = computed(() => {
