@@ -499,7 +499,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
-  // Panel navigation — capture phase so Monaco/xterm don't consume these
+  // Panel navigation & toggles — capture phase so they work inside Monaco/xterm/inputs
   const api = dockviewApi.value
   if (api) {
     const nextTabKey = resolve('panel.nextTab')
@@ -541,6 +541,43 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       api.moveToPrevious()
       return
     }
+
+    // Panel toggle shortcuts
+    const terminalToggle = resolve('terminal.toggle')
+    if (terminalToggle && matchesNuxtShortcut(e, terminalToggle)) {
+      e.preventDefault()
+      e.stopPropagation()
+      const opening = !layoutStore.isPanelOpen('terminal')
+      layoutStore.togglePanel('terminal')
+      if (opening) {
+        if (terminalStore.allTabs.length === 0) {
+          terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
+        } else {
+          terminalStore.pendingFocusTabId = terminalStore.activeTabId
+        }
+      }
+      return
+    }
+
+    const panelToggles: Array<[ShortcutAction, string]> = [
+      ['fileExplorer.toggle', 'explorer'],
+      ['fileExplorer.toggleAlt', 'explorer'],
+      ['agents.toggle', 'agents'],
+      ['git.toggle', 'git'],
+      ['markdown.toggle', 'markdown'],
+      ['editor.toggle', 'editor'],
+      ['preview.toggle', 'preview'],
+      ['insights.toggle', 'insights']
+    ]
+    for (const [action, panelId] of panelToggles) {
+      const key = resolve(action)
+      if (key && matchesNuxtShortcut(e, key)) {
+        e.preventDefault()
+        e.stopPropagation()
+        layoutStore.togglePanel(panelId)
+        return
+      }
+    }
   }
 
   // ── Chord leader check (after all single-key shortcuts) ──────────────
@@ -563,46 +600,7 @@ defineShortcuts(
   computed(() => {
     const map: Record<string, () => void> = {}
 
-    const terminalToggle = resolve('terminal.toggle')
-    if (terminalToggle)
-      map[terminalToggle] = () => {
-        const opening = !layoutStore.isPanelOpen('terminal')
-        layoutStore.togglePanel('terminal')
-        if (opening) {
-          if (terminalStore.allTabs.length === 0) {
-            terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
-          } else {
-            terminalStore.pendingFocusTabId = terminalStore.activeTabId
-          }
-        }
-      }
-
-    const agentsToggle = resolve('agents.toggle')
-    if (agentsToggle)
-      map[agentsToggle] = () => {
-        layoutStore.togglePanel('agents')
-      }
-
-    const feToggle = resolve('fileExplorer.toggle')
-    if (feToggle) map[feToggle] = () => layoutStore.togglePanel('explorer')
-
-    const feToggleAlt = resolve('fileExplorer.toggleAlt')
-    if (feToggleAlt) map[feToggleAlt] = () => layoutStore.togglePanel('explorer')
-
-    const gitToggle = resolve('git.toggle')
-    if (gitToggle) map[gitToggle] = () => layoutStore.togglePanel('git')
-
-    const mdToggle = resolve('markdown.toggle')
-    if (mdToggle) map[mdToggle] = () => layoutStore.togglePanel('markdown')
-
-    const editorToggle = resolve('editor.toggle')
-    if (editorToggle) map[editorToggle] = () => layoutStore.togglePanel('editor')
-
-    const previewToggle = resolve('preview.toggle')
-    if (previewToggle) map[previewToggle] = () => layoutStore.togglePanel('preview')
-
-    const insightsToggle = resolve('insights.toggle')
-    if (insightsToggle) map[insightsToggle] = () => layoutStore.togglePanel('insights')
+    // Panel toggle shortcuts are now in the capture-phase handler above.
 
     const projOpen = resolve('project.open')
     if (projOpen) map[projOpen] = () => handleOpenFolder()

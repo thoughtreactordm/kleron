@@ -56,7 +56,13 @@ import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
 import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
-import { useLayoutStore, dockviewApi, isPanelDragging } from '@renderer/stores/layout'
+import {
+  useLayoutStore,
+  dockviewApi,
+  isPanelDragging,
+  resolvePosition
+} from '@renderer/stores/layout'
+import { PANEL_METADATA } from '@shared/panels'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 
@@ -121,6 +127,37 @@ function onReady(event: DockviewReadyEvent): void {
     if (e.group === chatPanel.group && e.kind !== 'edge') {
       e.preventDefault()
     }
+  })
+
+  // Safety net: eject non-chat panels that land in the chat group.
+  // Deferred so Dockview finishes positioning before we re-check.
+  let ejecting = false
+  event.api.onDidAddPanel((added) => {
+    if (ejecting || added.id === 'chat') return
+
+    const panelId = added.id
+    const baseId = panelId.replace(/-\d+$/, '')
+    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[baseId]
+
+    queueMicrotask(() => {
+      const panel = event.api.getPanel(panelId)
+      const chatPanel = event.api.getPanel('chat')
+      if (!panel || !chatPanel || panel.group !== chatPanel.group) return
+
+      ejecting = true
+      try {
+        event.api.removePanel(panel)
+        event.api.addPanel({
+          id: panelId,
+          component: baseId + 'Panel',
+          title: meta?.title ?? panelId,
+          tabComponent: 'panelTab',
+          position: resolvePosition(event.api, meta?.defaultSlot ?? 'right')
+        })
+      } finally {
+        ejecting = false
+      }
+    })
   })
 
   // Safety net: re-add chat if it was somehow removed programmatically

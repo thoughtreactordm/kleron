@@ -1,10 +1,16 @@
 import { ref, shallowRef, computed } from 'vue'
 import { defineStore } from 'pinia'
-import type { DockviewApi, SerializedDockview, DockviewGroupPanel, Direction } from 'dockview-core'
+import type {
+  AddPanelPositionOptions,
+  DockviewApi,
+  SerializedDockview,
+  DockviewGroupPanel,
+  Direction
+} from 'dockview-core'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
-import { PANEL_METADATA } from '@shared/panels'
+import { PANEL_METADATA, type PanelSlot } from '@shared/panels'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
@@ -30,6 +36,42 @@ function lockChatGroup(api: DockviewApi): void {
   const chat = api.getPanel('chat')
   if (!chat) return
   chat.group.header.hidden = true
+}
+
+/**
+ * Translate a panel's defaultSlot into a concrete Dockview position that
+ * never targets the Chat group (whose header is hidden).
+ */
+export function resolvePosition(
+  api: DockviewApi,
+  slot: PanelSlot
+): AddPanelPositionOptions | undefined {
+  if (slot === 'center') return undefined
+
+  const chatGroup = api.getPanel('chat')?.group
+
+  function findGroupForSlot(target: PanelSlot): DockviewGroupPanel | undefined {
+    for (const group of api.groups) {
+      if (group === chatGroup) continue
+      const match = group.panels.some((p) => {
+        const id = p.id.replace(/-\d+$/, '')
+        return PANEL_METADATA[id]?.defaultSlot === target
+      })
+      if (match) return group
+    }
+    return undefined
+  }
+
+  const existing = findGroupForSlot(slot)
+  if (existing) return { referenceGroup: existing, direction: 'within' }
+
+  const chatId = api.getPanel('chat')?.id
+  if (chatId) {
+    const dir = slot === 'left' ? 'left' : slot === 'bottom' ? 'below' : 'right'
+    return { referencePanel: chatId, direction: dir }
+  }
+
+  return undefined
 }
 
 // ── Preset builders ───────────────────────────────────────────────────────
@@ -283,7 +325,8 @@ export const useLayoutStore = defineStore('layout', () => {
           id: panelId,
           component: panelId + 'Panel',
           title: meta.title,
-          tabComponent: 'panelTab'
+          tabComponent: 'panelTab',
+          position: resolvePosition(api, meta.defaultSlot)
         })
       }
     }
@@ -368,7 +411,8 @@ export const useLayoutStore = defineStore('layout', () => {
           id: panelId,
           component: panelId + 'Panel',
           title: meta.title,
-          tabComponent: 'panelTab'
+          tabComponent: 'panelTab',
+          position: resolvePosition(api, meta.defaultSlot)
         })
       }
     }
