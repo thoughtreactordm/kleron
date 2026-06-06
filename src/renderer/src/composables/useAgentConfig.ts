@@ -170,6 +170,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — Composer models --
   {
     ...CURSOR_AGENT_BASE,
+    id: 'cursor-composer-2.5',
+    label: 'Composer 2.5',
+    model: 'composer-2.5'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
     id: 'cursor-composer-2',
     label: 'Composer 2',
     model: 'composer-2'
