@@ -29,8 +29,6 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
-import { streamParserService } from './services/StreamParserService'
-import { claudeStreamSessionService } from './services/ClaudeStreamSession'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
@@ -41,6 +39,7 @@ import {
   setupApplicationMenu,
   createTray
 } from './window/WindowManager'
+import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
 // Isolate dev builds into a separate userData directory so running electron-vite
@@ -49,7 +48,7 @@ if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
 
-const fileWatcherService = new FileWatcherService(() => getMainWindow())
+const fileWatcherService = new FileWatcherService()
 
 // PTY registry now lives in src/main/services/ptyRegistry.ts so other
 // main-process services (e.g. PreviewSessionManager) can register their own
@@ -111,6 +110,7 @@ app.whenReady().then(() => {
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService)
   registerFormatterHandlers()
+  registerPopoutHandlers()
 
   // Startup: auto-reopen last project if enabled and path exists
   const activeProject = store.get('activeProject') as string | null
@@ -132,13 +132,10 @@ app.whenReady().then(() => {
   setupApplicationMenu()
   createWindow()
 
-  // Wire stream parser to the main window for IPC pushes
+  // Inject the parent window into PreviewSessionManager — embedded
+  // WebContentsViews mount into this window's contentView tree.
   const mainWindow = getMainWindow()
   if (mainWindow) {
-    streamParserService.setWindow(mainWindow)
-    claudeStreamSessionService.setWindow(mainWindow)
-    // Inject the parent window into PreviewSessionManager — embedded
-    // WebContentsViews mount into this window's contentView tree.
     getPreviewSessionManager().attachWindow(mainWindow)
   }
 
@@ -157,6 +154,8 @@ app.whenReady().then(() => {
 
 // Kill all live PTY processes and file watcher before quitting
 app.on('before-quit', () => {
+  closeAllPopoutWindows()
+
   // Stop all preview sessions. Idempotent — safe to call even if
   // mainWindow.on('close') already ran stopAll(). The force-detach timeout
   // inside stopAll() ensures this never hangs past 500ms per session.

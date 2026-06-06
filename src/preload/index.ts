@@ -616,6 +616,31 @@ const api = {
     return () => {
       ipcRenderer.removeListener('stream:idle-end', handler)
     }
+  },
+
+  // Popout window IPC (Phase 3)
+  popoutCreate: (
+    panelId: string,
+    bounds?: Partial<{ x: number; y: number; width: number; height: number }>
+  ) => ipcRenderer.invoke('popout:create', panelId, bounds) as Promise<{ panelId: string } | null>,
+  popoutClose: (panelId: string) => ipcRenderer.invoke('popout:close', panelId) as Promise<void>,
+  popoutDockBack: (panelId: string) =>
+    ipcRenderer.invoke('popout:dockBack', panelId) as Promise<void>,
+  popoutList: () => ipcRenderer.invoke('popout:list') as Promise<string[]>,
+  popoutCloseAll: () => ipcRenderer.invoke('popout:closeAll') as Promise<void>,
+  onPopoutClosed: (callback: (panelId: string) => void): (() => void) => {
+    const handler = (_: unknown, panelId: string): void => callback(panelId)
+    ipcRenderer.on('popout:closed', handler)
+    return () => {
+      ipcRenderer.removeListener('popout:closed', handler)
+    }
+  },
+  onPopoutDockBack: (callback: (panelId: string) => void): (() => void) => {
+    const handler = (_: unknown, panelId: string): void => callback(panelId)
+    ipcRenderer.on('popout:dockBack', handler)
+    return () => {
+      ipcRenderer.removeListener('popout:dockBack', handler)
+    }
   }
 }
 

@@ -14,6 +14,7 @@ import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
+import { closeAllPopoutWindows } from './PopoutWindowManager'
 const icon = app.isPackaged
   ? path.join(process.resourcesPath, 'icon.png')
   : path.join(__dirname, '../../resources/icon.png')
@@ -109,6 +110,9 @@ export function createWindow(): void {
   })
 
   mainWindow.on('close', () => {
+    // Close all popout windows before tearing down the main window
+    closeAllPopoutWindows()
+
     // Stop all preview sessions FIRST. disposeView follows the strict
     // detach → removeChildView → close ordering from WS-A §Lifecycle
     // invariants. An attached CDP debugger can keep the main process alive

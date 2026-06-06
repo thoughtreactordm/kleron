@@ -140,6 +140,8 @@ let unsubscribeProjectReopen: (() => void) | null = null
 let unsubscribeGitChanged: (() => void) | null = null
 let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
+let unsubscribePopoutClosed: (() => void) | null = null
+let unsubscribePopoutDockBack: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -167,6 +169,12 @@ onMounted(async () => {
     terminalStore.setRemoteControlUrl(id, url)
     rcModalUrl.value = url
     rcModalOpen.value = true
+  })
+  unsubscribePopoutClosed = window.api.onPopoutClosed((panelId) => {
+    layoutStore.handlePopoutClosed(panelId)
+  })
+  unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId) => {
+    layoutStore.dockBackPanel(panelId)
   })
 
   try {
@@ -211,6 +219,8 @@ onUnmounted(() => {
   unsubscribeFsChanged?.()
   if (fsGitRefreshTimer !== null) clearTimeout(fsGitRefreshTimer)
   unsubscribeRemoteControlUrl?.()
+  unsubscribePopoutClosed?.()
+  unsubscribePopoutDockBack?.()
 })
 
 const { resolve } = useShortcuts()

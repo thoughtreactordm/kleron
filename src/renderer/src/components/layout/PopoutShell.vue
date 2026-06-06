@@ -1,0 +1,158 @@
+<template>
+  <UApp>
+    <UTheme :ui="{}">
+      <div class="popout-shell flex flex-col h-screen bg-default">
+        <div
+          class="popout-titlebar flex items-center h-[34px] px-3 gap-2 bg-elevated select-none shrink-0"
+          style="-webkit-app-region: drag"
+        >
+          <UIcon
+            v-if="panelMeta?.icon"
+            :name="panelMeta.icon"
+            class="size-3.5 text-muted shrink-0"
+          />
+          <span class="text-xs font-medium text-default truncate">{{
+            panelMeta?.title ?? panelId
+          }}</span>
+
+          <div
+            class="ml-auto flex items-center gap-1"
+            style="-webkit-app-region: no-drag"
+          >
+            <UButton
+              icon="i-lucide-arrow-left-to-line"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :ui="{ base: 'opacity-60 hover:opacity-100' }"
+              @click="dockBack"
+            />
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :ui="{ base: 'opacity-60 hover:opacity-100' }"
+              @click="closeWindow"
+            />
+          </div>
+        </div>
+
+        <div class="flex-1 min-h-0 overflow-hidden">
+          <component
+            :is="panelComponent"
+            v-if="ready && panelComponent"
+          />
+          <div
+            v-else-if="ready"
+            class="flex items-center justify-center h-full text-muted text-sm"
+          >
+            Unknown panel: {{ panelId }}
+          </div>
+        </div>
+      </div>
+    </UTheme>
+  </UApp>
+</template>
+
+<script setup lang="ts">
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { PANEL_METADATA } from '@shared/panels'
+import type { Component } from 'vue'
+import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useGitStore } from '@renderer/stores/git'
+import { useWellbeingStore } from '@renderer/stores/wellbeing'
+import { useThemeSync } from '@renderer/composables/useThemeSync'
+import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
+
+import ChatPanel from '../panels/ChatPanel.vue'
+import TerminalPanel from '../panels/TerminalPanel.vue'
+import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
+import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
+import GitPanel from '../panels/GitPanel.vue'
+import EditorPanel from '../panels/EditorPanel.vue'
+import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import PreviewPanel from '../panels/PreviewPanel.vue'
+import InsightsPanel from '../panels/InsightsPanel.vue'
+import WellbeingPanel from '../panels/WellbeingPanel.vue'
+import SettingsPanel from '../panels/SettingsPanel.vue'
+
+const PANEL_COMPONENTS: Record<string, Component> = {
+  explorer: FileExplorerPanel,
+  chat: ChatPanel,
+  terminal: TerminalPanel,
+  agents: AgentsPanelWrapper,
+  git: GitPanel,
+  markdown: MarkdownPanel,
+  editor: EditorPanel,
+  preview: PreviewPanel,
+  insights: InsightsPanel,
+  wellbeing: WellbeingPanel,
+  settings: SettingsPanel
+}
+
+const props = defineProps<{ panelId: string }>()
+
+const metaId = computed(() => (/^terminal-\d+$/.test(props.panelId) ? 'terminal' : props.panelId))
+const panelMeta = computed(() => PANEL_METADATA[metaId.value])
+const panelComponent = computed(() => PANEL_COMPONENTS[metaId.value])
+
+const ready = ref(false)
+let unsubSettings: (() => void) | null = null
+let unsubGitChanged: (() => void) | null = null
+let unsubFsChanged: (() => void) | null = null
+
+onMounted(async () => {
+  // Hydrate app store with current project so panels can access the working directory
+  const appStore = useAppStore()
+  const projectPath = await window.api.getStartupProject()
+  if (projectPath) {
+    const name = projectPath.split(/[/\\]/).filter(Boolean).pop() ?? projectPath
+    appStore.currentProject = { path: projectPath, name }
+  }
+
+  const settingsStore = useSettingsStore()
+  await settingsStore.hydrate()
+  unsubSettings = initSettingsListener()
+  useThemeSync()
+
+  // Init stdout parser for terminal data buffering and agent event routing
+  initStdoutParser()
+
+  // Init agent runs store so popped-out AgentsPanel can show live and historical runs
+  const agentRunsStore = useAgentRunsStore()
+  agentRunsStore.init()
+  await agentRunsStore.loadPersisted()
+
+  // Init git store so GitPanel can show branch/status/log
+  useGitStore().refresh()
+
+  // Hydrate wellbeing stats so WellbeingPanel has data
+  await useWellbeingStore().hydrate()
+
+  // Subscribe to git change broadcasts
+  unsubGitChanged = window.api.onGitChanged(() => useGitStore().refresh())
+  unsubFsChanged = window.api.onFsChanged(() => useGitStore().refresh())
+
+  ready.value = true
+})
+
+onUnmounted(() => {
+  unsubSettings?.()
+  unsubGitChanged?.()
+  unsubFsChanged?.()
+  destroyStdoutParser()
+  useAgentRunsStore().destroy()
+  useWellbeingStore().dispose()
+})
+
+function dockBack(): void {
+  window.api.popoutDockBack(props.panelId)
+}
+
+function closeWindow(): void {
+  window.api.popoutClose(props.panelId)
+}
+</script>

@@ -306,6 +306,7 @@ export const useLayoutStore = defineStore('layout', () => {
   async function applyPreset(name: LayoutPresetName): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
+    await closeAllPopouts()
     activePreset.value = name
     buildPreset(api, name)
     persistLayout()
@@ -320,6 +321,7 @@ export const useLayoutStore = defineStore('layout', () => {
     const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
     const layout = customs?.[name]
     if (!layout) return
+    await closeAllPopouts()
     activePreset.value = name
     api.fromJSON(layout)
     lockChatGroup(api)
@@ -554,11 +556,73 @@ export const useLayoutStore = defineStore('layout', () => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
   }
 
+  // ── Popout windows ─────────────────────────────────────────────────────
+
+  const poppedOutPanels = ref(new Set<string>())
+
+  async function closeAllPopouts(): Promise<void> {
+    if (poppedOutPanels.value.size === 0) return
+    poppedOutPanels.value.clear()
+    await window.api.popoutCloseAll()
+  }
+
+  async function popOutPanel(
+    panelId: string,
+    bounds?: Partial<{ x: number; y: number; width: number; height: number }>
+  ): Promise<void> {
+    if (panelId === 'chat') return
+
+    const api = dockviewApi.value
+    if (!api) return
+
+    const panel = api.getPanel(panelId)
+    if (panel) {
+      api.removePanel(panel)
+    }
+
+    const result = await window.api.popoutCreate(panelId, bounds)
+    if (result) {
+      poppedOutPanels.value.add(panelId)
+      persistLayout()
+    }
+  }
+
+  function dockBackPanel(panelId: string): void {
+    poppedOutPanels.value.delete(panelId)
+
+    const api = dockviewApi.value
+    if (!api) return
+
+    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[panelId.replace(/-\d+$/, '')]
+    if (!meta) return
+
+    if (!api.getPanel(panelId)) {
+      api.addPanel({
+        id: panelId,
+        component: panelId + 'Panel',
+        title: meta.title,
+        tabComponent: 'panelTab',
+        position: resolvePosition(api, meta.defaultSlot)
+      })
+      applyPanelConstraints(api, panelId)
+    }
+    persistLayout()
+  }
+
+  function handlePopoutClosed(panelId: string): void {
+    poppedOutPanels.value.delete(panelId)
+  }
+
+  function isPoppedOut(panelId: string): boolean {
+    return poppedOutPanels.value.has(panelId)
+  }
+
   return {
     activePreset,
     savedState,
     isBuiltInPreset,
     customPresetNames,
+    poppedOutPanels,
     hydrate,
     buildDefaultLayout,
     applyPreset,
@@ -574,6 +638,10 @@ export const useLayoutStore = defineStore('layout', () => {
     pinToEdge,
     toggleEdgeAutoHide,
     unpinFromEdge,
-    persistLayout
+    persistLayout,
+    popOutPanel,
+    dockBackPanel,
+    handlePopoutClosed,
+    isPoppedOut
   }
 })

@@ -160,6 +160,16 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     }
   ])
 
+  if (!isChatPanel) {
+    groups.push([
+      {
+        label: 'Pop Out',
+        icon: 'i-lucide-external-link',
+        onSelect: () => layout.popOutPanel(panelId.value)
+      }
+    ])
+  }
+
   return groups
 })
 

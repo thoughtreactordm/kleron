@@ -1,0 +1,167 @@
+import { BrowserWindow, ipcMain } from 'electron'
+import path from 'path'
+import { is } from '@electron-toolkit/utils'
+import type { PopoutBounds } from '@shared/popout'
+import { getMainWindow } from './WindowManager'
+import { settingsService } from '../services/SettingsService'
+
+const popoutWindows = new Map<string, BrowserWindow>()
+
+export function getPopoutWindows(): Map<string, BrowserWindow> {
+  return popoutWindows
+}
+
+export function getPopoutWindow(panelId: string): BrowserWindow | undefined {
+  return popoutWindows.get(panelId)
+}
+
+function getSavedBounds(panelId: string): PopoutBounds | undefined {
+  const all = settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined
+  return all?.[panelId]
+}
+
+function saveBounds(panelId: string, bounds: PopoutBounds): void {
+  const all =
+    (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
+  all[panelId] = bounds
+  settingsService.set('layout.popoutBounds' as never, all as never)
+}
+
+export function createPopoutWindow(
+  panelId: string,
+  bounds?: Partial<PopoutBounds>
+): BrowserWindow | null {
+  if (popoutWindows.has(panelId)) {
+    const existing = popoutWindows.get(panelId)!
+    existing.focus()
+    return existing
+  }
+
+  const saved = getSavedBounds(panelId)
+  const mainWindow = getMainWindow()
+  const mainBounds = mainWindow?.getBounds()
+
+  const width = bounds?.width ?? saved?.width ?? 800
+  const height = bounds?.height ?? saved?.height ?? 600
+  const x = bounds?.x ?? saved?.x ?? (mainBounds ? mainBounds.x + mainBounds.width + 16 : undefined)
+  const y = bounds?.y ?? saved?.y ?? mainBounds?.y
+
+  const win = new BrowserWindow({
+    width,
+    height,
+    x,
+    y,
+    frame: false,
+    titleBarStyle: 'hidden',
+    ...(process.platform !== 'darwin' && {
+      titleBarOverlay: {
+        color: '#1c1917',
+        symbolColor: '#a3a3a3',
+        height: 34
+      }
+    }),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false
+    }
+  })
+
+  // F12 for dev tools, Ctrl+W to dock back
+  win.webContents.on('before-input-event', (event, input) => {
+    if (input.type !== 'keyDown') return
+    if (input.key === 'F12') {
+      win.webContents.toggleDevTools()
+    }
+    if (input.key.toLowerCase() === 'w' && input.control && !input.alt && !input.meta) {
+      event.preventDefault()
+      dockBackPopout(panelId)
+    }
+  })
+
+  // Debounced bounds persistence on move/resize
+  let boundsTimer: ReturnType<typeof setTimeout> | null = null
+  const persistBounds = (): void => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => {
+      if (win.isDestroyed()) return
+      const rect = win.getBounds()
+      saveBounds(panelId, rect)
+    }, 500)
+  }
+  win.on('resize', persistBounds)
+  win.on('move', persistBounds)
+
+  popoutWindows.set(panelId, win)
+
+  win.on('closed', () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    popoutWindows.delete(panelId)
+    const main = getMainWindow()
+    if (main && !main.isDestroyed()) {
+      main.webContents.send('popout:closed', panelId)
+    }
+  })
+
+  const query = `?popout=${encodeURIComponent(panelId)}`
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    win.loadURL(`${process.env['ELECTRON_RENDERER_URL']}${query}`)
+  } else {
+    win.loadFile(path.join(__dirname, '../renderer/index.html'), {
+      search: query.slice(1)
+    })
+  }
+
+  return win
+}
+
+function dockBackPopout(panelId: string): void {
+  const win = popoutWindows.get(panelId)
+  if (win && !win.isDestroyed()) {
+    win.close()
+  }
+  popoutWindows.delete(panelId)
+  const main = getMainWindow()
+  if (main && !main.isDestroyed()) {
+    main.webContents.send('popout:dockBack', panelId)
+  }
+}
+
+export function closePopoutWindow(panelId: string): void {
+  const win = popoutWindows.get(panelId)
+  if (win && !win.isDestroyed()) {
+    win.close()
+  }
+  popoutWindows.delete(panelId)
+}
+
+export function closeAllPopoutWindows(): void {
+  for (const [id, win] of popoutWindows) {
+    if (!win.isDestroyed()) win.close()
+    popoutWindows.delete(id)
+  }
+}
+
+export function registerPopoutHandlers(): void {
+  ipcMain.handle('popout:create', (_event, panelId: string, bounds?: Partial<PopoutBounds>) => {
+    const win = createPopoutWindow(panelId, bounds)
+    return win ? { panelId } : null
+  })
+
+  ipcMain.handle('popout:close', (_event, panelId: string) => {
+    closePopoutWindow(panelId)
+  })
+
+  ipcMain.handle('popout:dockBack', (_event, panelId: string) => {
+    dockBackPopout(panelId)
+  })
+
+  ipcMain.handle('popout:list', () => {
+    return Array.from(popoutWindows.keys())
+  })
+
+  ipcMain.handle('popout:closeAll', () => {
+    closeAllPopoutWindows()
+  })
+}

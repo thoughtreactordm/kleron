@@ -373,6 +373,17 @@ declare global {
       onStreamIdleEnd: (
         callback: (payload: { conversationId: string; terminalId: string }) => void
       ) => () => void
+      // Popout window IPC (Phase 3)
+      popoutCreate: (
+        panelId: string,
+        bounds?: Partial<{ x: number; y: number; width: number; height: number }>
+      ) => Promise<{ panelId: string } | null>
+      popoutClose: (panelId: string) => Promise<void>
+      popoutDockBack: (panelId: string) => Promise<void>
+      popoutList: () => Promise<string[]>
+      popoutCloseAll: () => Promise<void>
+      onPopoutClosed: (callback: (panelId: string) => void) => () => void
+      onPopoutDockBack: (callback: (panelId: string) => void) => () => void
     }
   }
 }
