@@ -160,33 +160,33 @@ function toggleMaximize(): void {
   }
 }
 
-function findGroupSashes(): HTMLElement[] {
-  const api = props.params?.containerApi as any
-  if (!api?.groups) return []
-  const group = (api.groups as Array<{ id: string; element: HTMLElement }>).find(
-    (g) => g.id === props.params.group.id
-  )
-  if (!group) return []
-  const view = group.element.closest('.dv-view')
-  const container = view?.parentElement
-  if (!view || !container) return []
-  const views = Array.from(container.querySelectorAll<HTMLElement>(':scope > .dv-view'))
-  const sashes = Array.from(
-    container.querySelectorAll<HTMLElement>(':scope > .dv-sash-container > .dv-sash')
-  )
-  const idx = views.indexOf(view as HTMLElement)
-  if (idx < 0) return []
-  const result: HTMLElement[] = []
-  if (idx > 0 && sashes[idx - 1]) result.push(sashes[idx - 1])
-  if (sashes[idx]) result.push(sashes[idx])
-  return result
-}
-
 function toggleSizeLock(): void {
-  isSizeLocked.value = !isSizeLocked.value
-  const sashes = findGroupSashes()
-  for (const sash of sashes) {
-    sash.style.pointerEvents = isSizeLocked.value ? 'none' : ''
+  const api = props.params?.containerApi as any
+  if (!api) return
+  const group = (
+    api.groups as Array<{
+      id: string
+      api: { setConstraints: Function; width: number; height: number }
+    }>
+  )?.find((g) => g.id === props.params.group.id)
+  if (!group) return
+
+  if (isSizeLocked.value) {
+    isSizeLocked.value = false
+    group.api.setConstraints({
+      minimumWidth: 0,
+      maximumWidth: Number.POSITIVE_INFINITY,
+      minimumHeight: 0,
+      maximumHeight: Number.POSITIVE_INFINITY
+    })
+  } else {
+    isSizeLocked.value = true
+    group.api.setConstraints({
+      minimumWidth: group.api.width,
+      maximumWidth: group.api.width,
+      minimumHeight: group.api.height,
+      maximumHeight: group.api.height
+    })
   }
 }
 
