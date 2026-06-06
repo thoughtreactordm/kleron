@@ -5,8 +5,8 @@
 //
 //   1. `Rect` — the content-quad bounding box shape shared between the
 //      screenshot and inspect wrappers.
-//   2. `parseSourceBinding` — parse the `data-allurbase-source` attribute
-//      emitted by `@allurbase/vite-plugin-source-map` into the shape the
+//   2. `parseSourceBinding` — parse the `data-kleron-source` attribute
+//      emitted by `@kleron/vite-plugin-source-map` into the shape the
 //      charter §3.4 `SelectedElement.source` field expects.
 //
 // The resolver (editable-ancestor walk) and the picker are separate cards and
@@ -31,9 +31,9 @@ export interface Rect {
 }
 
 /**
- * Source-binding attribute format emitted by `@allurbase/vite-plugin-source-map`:
+ * Source-binding attribute format emitted by `@kleron/vite-plugin-source-map`:
  *
- *   data-allurbase-source="<version>:<absPath>:<line>:<column>[:<componentName>]"
+ *   data-kleron-source="<version>:<absPath>:<line>:<column>[:<componentName>]"
  *
  * The leading version is bumped in lockstep with
  * `PREVIEW_SOURCE_BINDING_VERSION` (resolved OQ#6 — one format version at a

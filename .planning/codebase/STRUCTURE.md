@@ -3,7 +3,7 @@
 ## Layout
 
 ```
-allurbase/
+kleron/
 ├── src/
 │   ├── main/                    # Electron main process
 │   │   ├── index.ts             # Entry point — BrowserWindow creation, app lifecycle

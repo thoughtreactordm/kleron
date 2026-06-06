@@ -3,7 +3,7 @@
 // =============================================================================
 // Implements the charter §V3 two-element selection rule: given the element the
 // user visually pointed at, walk up the DOM tree to the nearest ancestor that
-// carries a `data-allurbase-source` attribute. That ancestor is the editable
+// carries a `data-kleron-source` attribute. That ancestor is the editable
 // target — the place where model-proposed edits can actually land in source.
 //
 // # Algorithm
@@ -19,10 +19,10 @@
 // 2. `Runtime.callFunctionOn` runs the walk function with that handle as
 //    `this`. The walk:
 //      a. Normalises text nodes to their parent element.
-//      b. Checks the current node's `data-allurbase-source` attribute.
+//      b. Checks the current node's `data-kleron-source` attribute.
 //      c. Walks `parentElement` up to MAX=50 steps.
 //      d. Stores walk metadata (depth, hadAnyBinding, overCap) on a
-//         `window.__allurbaseLastResolve` slot because the function's return
+//         `window.__kleronLastResolve` slot because the function's return
 //         value must remain the found Element (to convert back to a
 //         backendNodeId — we can't mix object handles and POJOs in one
 //         Runtime return).
@@ -90,7 +90,7 @@ export interface ResolveResult {
 // string. The constant is read only during string interpolation below.
 
 const WALK_FUNCTION_SOURCE = `
-function __allurbaseResolveEditableAncestor() {
+function __kleronResolveEditableAncestor() {
   var MAX = ${MAX_ANCESTOR_WALK_DEPTH};
   var node = this;
   // Normalise text nodes to their parent element so the attribute probe
@@ -104,7 +104,7 @@ function __allurbaseResolveEditableAncestor() {
   while (node) {
     if (depth > MAX) { overCap = true; break; }
     if (node.nodeType === 1 && typeof node.getAttribute === 'function') {
-      var binding = node.getAttribute('data-allurbase-source');
+      var binding = node.getAttribute('data-kleron-source');
       if (binding) { found = node; break; }
     }
     var next = node.parentElement;
@@ -112,7 +112,7 @@ function __allurbaseResolveEditableAncestor() {
     node = next;
     depth++;
   }
-  window.__allurbaseLastResolve = {
+  window.__kleronLastResolve = {
     depth: depth,
     overCap: overCap,
     hadAnyBinding: !!found
@@ -171,7 +171,7 @@ const DEFAULT_WALK_META: WalkMetadata = {
 
 /**
  * Walk up from `pointedBackendNodeId` to the nearest ancestor carrying a
- * `data-allurbase-source` attribute. See the file header for the full
+ * `data-kleron-source` attribute. See the file header for the full
  * algorithm and edge-case table.
  *
  * Throws a `PreviewTaggedError` with:
@@ -281,7 +281,7 @@ export async function resolveEditableAncestor(
 }
 
 /**
- * Pull walk metadata off the `window.__allurbaseLastResolve` slot. We can't
+ * Pull walk metadata off the `window.__kleronLastResolve` slot. We can't
  * return this from the main walk function because that return slot is
  * reserved for the found Element handle. Kept separate so the failure mode
  * is isolated — a missing window slot collapses to a zero metadata shape
@@ -290,7 +290,7 @@ export async function resolveEditableAncestor(
 async function readWalkMetadata(session: CdpSession): Promise<WalkMetadata> {
   try {
     const evalResult = await session.sendCommand<RuntimeEvaluateResult>('Runtime.evaluate', {
-      expression: 'window.__allurbaseLastResolve',
+      expression: 'window.__kleronLastResolve',
       returnByValue: true
     })
     if (evalResult.exceptionDetails) return DEFAULT_WALK_META

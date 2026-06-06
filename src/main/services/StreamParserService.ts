@@ -18,9 +18,9 @@ const MAX_RING_BUFFER = 1000
 const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
 
 // Per-event logging is a synchronous (blocking) pipe write on Windows and sits
-// directly in the parse hot path. Off by default; set ALLURBASE_STREAM_DEBUG=1
+// directly in the parse hot path. Off by default; set KLERON_STREAM_DEBUG=1
 // to re-enable when diagnosing the stream.
-const STREAM_DEBUG = process.env.ALLURBASE_STREAM_DEBUG === '1'
+const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 
 // ---------------------------------------------------------------------------
 // AgentParser — per-terminal parser instance

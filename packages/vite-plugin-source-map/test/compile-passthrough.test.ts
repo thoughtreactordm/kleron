@@ -1,7 +1,7 @@
 /**
  * Compile-passthrough regression test.
  *
- * Runs every .vue file in allurbase's renderer through the vendored plugin's
+ * Runs every .vue file in kleron's renderer through the vendored plugin's
  * Vue adapter + magic-string transform, then feeds the result into Vue's own
  * @vue/compiler-sfc pipeline. If Vue's compiler rejects our output, the plugin
  * is broken.
@@ -46,7 +46,7 @@ function transformWithAdapter(code: string, relPath: string): string {
   const s = new MagicString(code)
   for (const site of sites) {
     const value = `${relPath}:${site.line}:${site.column}`
-    s.appendLeft(site.offset, ` data-allurbase-source="${value}"`)
+    s.appendLeft(site.offset, ` data-kleron-source="${value}"`)
   }
   return s.toString()
 }

@@ -65,7 +65,7 @@ started: since feature was implemented
 
 - timestamp: 2026-03-20
   checked: createWorktree and agent launch flow (useKickoff.ts lines 203-252)
-  found: Worktree created with `git worktree add -b wt/<id> <path>`. Agent terminal opened with cwd set to worktree path. Agent runs in the worktree directory. Whether the agent commits is determined by agent behavior, not by AllUrBase code.
+  found: Worktree created with `git worktree add -b wt/<id> <path>`. Agent terminal opened with cwd set to worktree path. Agent runs in the worktree directory. Whether the agent commits is determined by agent behavior, not by Kleron code.
   implication: If agent only edits files without committing, worktree branch stays at same commit as main branch
 
 - timestamp: 2026-03-20

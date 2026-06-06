@@ -48,7 +48,7 @@ function visit(node) {
       tag: node.tag,
       line: node.loc.start.line,
       col: node.loc.start.column,
-      insert: ` data-allurbase-source="${sourceLoc}"`,
+      insert: ` data-kleron-source="${sourceLoc}"`,
       beforeContext: code.slice(Math.max(0, insertOffset - 10), insertOffset),
       atOffset: code.slice(insertOffset, insertOffset + 20)
     })

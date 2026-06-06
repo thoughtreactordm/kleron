@@ -1,6 +1,6 @@
 # Building a Widget with Svelte
 
-Svelte widgets compile to tiny, self-contained JavaScript bundles with no runtime overhead — making them ideal for AllUrBase widgets where bundle size and startup speed matter. Use Vite with the Svelte plugin to produce an IIFE bundle.
+Svelte widgets compile to tiny, self-contained JavaScript bundles with no runtime overhead — making them ideal for Kleron widgets where bundle size and startup speed matter. Use Vite with the Svelte plugin to produce an IIFE bundle.
 
 ---
 
@@ -340,9 +340,9 @@ mount(App, { target })
 
 ```bash
 npm run build
-mkdir -p ~/.allurbase/widgets/weather
-cp dist/index.js ~/.allurbase/widgets/weather/
-cp manifest.json ~/.allurbase/widgets/weather/
+mkdir -p ~/.kleron/widgets/weather
+cp dist/index.js ~/.kleron/widgets/weather/
+cp manifest.json ~/.kleron/widgets/weather/
 ```
 
-Restart AllUrBase. The widget appears in the bottom bar immediately.
+Restart Kleron. The widget appears in the bottom bar immediately.

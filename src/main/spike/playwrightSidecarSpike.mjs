@@ -60,7 +60,7 @@ async function connect() {
   for (const p of allPages) {
     try {
       const t = await p.title()
-      if (t === 'AllUrBase Spike Page') {
+      if (t === 'Kleron Spike Page') {
         page = p
         return
       }

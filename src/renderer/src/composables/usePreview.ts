@@ -2,7 +2,7 @@
 // Phase X — Preview Mode — WS-C — usePreview composable
 // =============================================================================
 // Wires `preview:session:*` and `preview:picker:*` push events from the
-// preload bridge (`window.allurbase.preview`) into `usePreviewStore` actions,
+// preload bridge (`window.kleron.preview`) into `usePreviewStore` actions,
 // and installs the `jumpToSource` handler that routes to the CODE view via
 // the existing `useFileOpen` helper.
 //
@@ -18,7 +18,7 @@
 //
 // References:
 //   - WS-C — CDP Bridge & Selection Store §usePreview composable
-//   - src/preload/preview.ts (PreviewApi, exposed at window.allurbase.preview)
+//   - src/preload/preview.ts (PreviewApi, exposed at window.kleron.preview)
 // =============================================================================
 
 import {
@@ -52,10 +52,10 @@ import type {
 } from '@shared/preview/types'
 
 // ---------------------------------------------------------------------------
-// Typed seam for window.allurbase.preview
+// Typed seam for window.kleron.preview
 // ---------------------------------------------------------------------------
 // The real preload surface is defined in `src/preload/preview.ts` and exposed
-// at `window.allurbase.preview`. We re-declare the minimum shape we use here
+// at `window.kleron.preview`. We re-declare the minimum shape we use here
 // so this module stays decoupled from the preload package and compiles even
 // if the preload types drift ahead of us.
 //
@@ -88,11 +88,11 @@ interface PreviewBridgeRaw {
 }
 
 function getPreviewBridge(): PreviewBridgeRaw {
-  const w = window as unknown as { allurbase?: { preview?: PreviewBridgeRaw } }
-  const bridge = w.allurbase?.preview
+  const w = window as unknown as { kleron?: { preview?: PreviewBridgeRaw } }
+  const bridge = w.kleron?.preview
   if (!bridge) {
     throw new Error(
-      '[usePreview] window.allurbase.preview is not registered. Preload bridge missing — see src/preload/preview.ts.'
+      '[usePreview] window.kleron.preview is not registered. Preload bridge missing — see src/preload/preview.ts.'
     )
   }
   return bridge
@@ -198,7 +198,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   store.setBridge(buildStoreBridge(raw))
 
   // Source jump lands on the exact (line, column) from
-  // data-allurbase-source. useFileOpen forces the CODE view open per the
+  // data-kleron-source. useFileOpen forces the CODE view open per the
   // WS-C disclosure card acceptance; the code store stashes the reveal on
   // the tab if Monaco isn't mounted yet and applies it on mount.
   setJumpToSourceHandler((source) => {

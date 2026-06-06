@@ -6,7 +6,7 @@
 
 ## Context & motivation
 
-AllUrBase is an agentic command center: LLM agents (Claude Code, Cursor, etc.) write most of
+Kleron is an agentic command center: LLM agents (Claude Code, Cursor, etc.) write most of
 the code. That erodes the **learning loop** you'd normally get from writing code yourself — you
 end up shipping features you don't fully understand. The **Professor** is a learning-
 reinforcement feature that keeps tabs on what changed during a work session and, **on request**

@@ -120,8 +120,8 @@ function buildCommandParts(
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
     const sessionName = specDoc?.title
-      ? `AllUrBase · ${agent.label} · ${specDoc.title}`
-      : `AllUrBase · ${agent.label}`
+      ? `Kleron · ${agent.label} · ${specDoc.title}`
+      : `Kleron · ${agent.label}`
     const rcFlag = `--remote-control ${escapeForShell(sessionName, agent.shell)}`
     const rcModelFlag = agent.model ? `--model '${agent.model}'` : ''
     const rcEffortFlag =

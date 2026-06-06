@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import picomatch from 'picomatch'
-import { isExcluded, allurbaseSourceMapPlugin } from '../src/plugin'
+import { isExcluded, kleronSourceMapPlugin } from '../src/plugin'
 import type { SourceMapAdapter, InjectionSite } from '../src/adapter'
 import type { Plugin } from 'vite'
 
@@ -71,18 +71,18 @@ describe('isExcluded', () => {
 
 describe('plugin properties', () => {
   it('has apply set to "serve"', () => {
-    const plugin = allurbaseSourceMapPlugin({ adapters: [] })
+    const plugin = kleronSourceMapPlugin({ adapters: [] })
     expect((plugin as Record<string, unknown>).apply).toBe('serve')
   })
 
   it('has enforce set to "pre"', () => {
-    const plugin = allurbaseSourceMapPlugin({ adapters: [] })
+    const plugin = kleronSourceMapPlugin({ adapters: [] })
     expect((plugin as Record<string, unknown>).enforce).toBe('pre')
   })
 
   it('has the correct plugin name', () => {
-    const plugin = allurbaseSourceMapPlugin({ adapters: [] })
-    expect(plugin.name).toBe('allurbase:source-map')
+    const plugin = kleronSourceMapPlugin({ adapters: [] })
+    expect(plugin.name).toBe('kleron:source-map')
   })
 })
 
@@ -92,7 +92,7 @@ describe('plugin properties', () => {
 
 describe('plugin transform — node_modules exclusion', () => {
   it('returns null for files under node_modules (default config)', () => {
-    const plugin = allurbaseSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
+    const plugin = kleronSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
     const result = callTransform(
       plugin,
       '<template><div>hello</div></template>',
@@ -102,7 +102,7 @@ describe('plugin transform — node_modules exclusion', () => {
   })
 
   it('processes files under node_modules when includePackages matches', () => {
-    const plugin = allurbaseSourceMapPlugin({
+    const plugin = kleronSourceMapPlugin({
       adapters: [dummyAdapter('.vue')],
       includePackages: ['**/node_modules/@my-org/ui-kit/**']
     })
@@ -112,11 +112,11 @@ describe('plugin transform — node_modules exclusion', () => {
       '/project/node_modules/@my-org/ui-kit/Button.vue'
     )
     expect(result).not.toBeNull()
-    expect(result!.code).toContain('data-allurbase-source')
+    expect(result!.code).toContain('data-kleron-source')
   })
 
   it('still excludes non-matching node_modules even with includePackages', () => {
-    const plugin = allurbaseSourceMapPlugin({
+    const plugin = kleronSourceMapPlugin({
       adapters: [dummyAdapter('.vue')],
       includePackages: ['**/node_modules/@my-org/ui-kit/**']
     })
@@ -135,14 +135,14 @@ describe('plugin transform — node_modules exclusion', () => {
 
 describe('plugin transform — non-node_modules files', () => {
   it('processes non-node_modules files that match an adapter', () => {
-    const plugin = allurbaseSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
+    const plugin = kleronSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
     const result = callTransform(
       plugin,
       '<template><div>hello</div></template>',
       '/project/src/App.vue'
     )
     expect(result).not.toBeNull()
-    expect(result!.code).toContain('data-allurbase-source')
+    expect(result!.code).toContain('data-kleron-source')
   })
 })
 
@@ -151,7 +151,7 @@ describe('plugin transform — non-node_modules files', () => {
 // ---------------------------------------------------------------------------
 
 describe('plugin transform — negative-path (no matching adapter)', () => {
-  const plugin = allurbaseSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
+  const plugin = kleronSourceMapPlugin({ adapters: [dummyAdapter('.vue')] })
 
   it('returns null for .jsx files (no matching adapter)', () => {
     const result = callTransform(

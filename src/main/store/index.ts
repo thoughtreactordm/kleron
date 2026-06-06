@@ -10,6 +10,6 @@ const Store =
 
 export const store = new Store<AppStore>({
   defaults,
-  name: 'allurbase-config',
+  name: 'kleron-config',
   accessPropertiesByDotNotation: false
 })

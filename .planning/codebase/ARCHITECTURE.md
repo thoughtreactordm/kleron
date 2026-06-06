@@ -2,7 +2,7 @@
 
 ## Pattern
 
-AllUrBase follows a **three-tier Electron application architecture** with clear separation between system, communication, and UI layers:
+Kleron follows a **three-tier Electron application architecture** with clear separation between system, communication, and UI layers:
 
 - **Main Process (Node/Electron APIs)**: Event-driven; owns file I/O, Git operations, terminal spawning (PTY), settings persistence
 - **Preload Bridge (contextBridge)**: IPC gateway; exposes main APIs to renderer via top-level functions only

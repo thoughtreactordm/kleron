@@ -55,7 +55,7 @@ P1 → P2 are sequential. P3/P4/P5/P6 can be parallelized after P2. P7 is the ca
 - FTS5 index returns results for inserted message content
 - Pruning removes oldest non-pinned conversations when limit exceeded
 - Pinned conversations survive pruning
-- Database is project-scoped (`<userData>/allurbase/chat/<projectPathHash>/chat.db`)
+- Database is project-scoped (`<userData>/kleron/chat/<projectPathHash>/chat.db`)
 
 ---
 
@@ -305,7 +305,7 @@ P1 → P2 are sequential. P3/P4/P5/P6 can be parallelized after P2. P7 is the ca
 ## Architecture Notes
 
 ### Database Location
-Project-scoped: `<userData>/allurbase/chat/<projectPathHash>/chat.db`
+Project-scoped: `<userData>/kleron/chat/<projectPathHash>/chat.db`
 
 ### Schema (from spec)
 ```sql

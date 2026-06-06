@@ -27,7 +27,7 @@ import { WhisperModelInstaller } from '../WhisperModelInstaller'
 import { getWhisperModel } from '../whisperModels'
 import { resolveWhisperBinary } from '../whisperPaths'
 
-const TEMP_DIR = path.join(os.tmpdir(), 'allurbase-speech')
+const TEMP_DIR = path.join(os.tmpdir(), 'kleron-speech')
 const DEFAULT_MODEL = 'base'
 
 /** Cap whisper threads so transcription never starves the rest of the app. */

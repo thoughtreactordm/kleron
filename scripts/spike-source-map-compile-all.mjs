@@ -11,7 +11,7 @@ import { readFileSync, readdirSync, statSync } from 'fs'
 import { resolve, join, relative } from 'path'
 import { parse as sfcParse, compileTemplate, compileScript } from '@vue/compiler-sfc'
 import MagicString from 'magic-string'
-import { vueAdapter } from '@allurbase/vite-plugin-source-map'
+import { vueAdapter } from '@kleron/vite-plugin-source-map'
 
 const ROOT = resolve('src/renderer/src')
 
@@ -27,7 +27,7 @@ function transformWithAdapter(code, relPath) {
   const s = new MagicString(code)
   for (const site of sites) {
     const value = `${relPath}:${site.line}:${site.column}`
-    s.appendLeft(site.offset, ` data-allurbase-source="${value}"`)
+    s.appendLeft(site.offset, ` data-kleron-source="${value}"`)
   }
   return s.toString()
 }

@@ -9,7 +9,7 @@
 //
 // # What this adapter resolves
 //
-// Given a `data-allurbase-source` binding `{ file, line, column }` that
+// Given a `data-kleron-source` binding `{ file, line, column }` that
 // points into a `.vue` SFC, derive a human-readable component name for
 // the picker HUD, handoff payloads, and source-jump breadcrumb.
 //

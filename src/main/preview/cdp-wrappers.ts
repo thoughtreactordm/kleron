@@ -362,7 +362,7 @@ function axNodeToSnapshot(node: AxNode | undefined): A11ySnapshot | undefined {
  *
  * `permissionTier` defaults to `'styles'` and `matchedTokens` defaults to `[]`
  * (OQ#5 — token detection is a downstream concern). `source` is hydrated
- * from `data-allurbase-source` when present and left `null` otherwise — this
+ * from `data-kleron-source` when present and left `null` otherwise — this
  * function does **not** raise `no_source_binding`; that's the resolver card.
  */
 export async function inspect(
@@ -381,7 +381,7 @@ export async function inspect(
     const node = described.node
     const attrs = attributesToMap(node)
     const domPath = buildDomPath(node)
-    const source = parseSourceBinding(attrs['data-allurbase-source'])
+    const source = parseSourceBinding(attrs['data-kleron-source'])
 
     // 2. Box model → bounding box. CDP may reject with "could not compute
     //    box model" for display:none / detached nodes; we fall back to a
@@ -568,8 +568,8 @@ export async function highlight(session: CdpSession, backendNodeId: number | nul
     // Always clear previous selection first
     await send<void>(session, 'Runtime.evaluate', {
       expression: `(() => {
-        const prev = document.querySelector('[data-allurbase-selected]');
-        if (prev) prev.removeAttribute('data-allurbase-selected');
+        const prev = document.querySelector('[data-kleron-selected]');
+        if (prev) prev.removeAttribute('data-kleron-selected');
       })()`,
       returnByValue: true
     })
@@ -579,10 +579,10 @@ export async function highlight(session: CdpSession, backendNodeId: number | nul
     // Ensure our selection stylesheet exists (idempotent)
     await send<void>(session, 'Runtime.evaluate', {
       expression: `(() => {
-        if (!document.getElementById('__allurbase-selection-style')) {
+        if (!document.getElementById('__kleron-selection-style')) {
           const s = document.createElement('style');
-          s.id = '__allurbase-selection-style';
-          s.textContent = '[data-allurbase-selected] { outline: 2px solid #60a5fa !important; outline-offset: 1px; }';
+          s.id = '__kleron-selection-style';
+          s.textContent = '[data-kleron-selected] { outline: 2px solid #60a5fa !important; outline-offset: 1px; }';
           document.head.appendChild(s);
         }
       })()`,
@@ -598,7 +598,7 @@ export async function highlight(session: CdpSession, backendNodeId: number | nul
     // Set the selection attribute on the target element
     await send<void>(session, 'Runtime.callFunctionOn', {
       objectId: object.objectId,
-      functionDeclaration: `function() { this.setAttribute('data-allurbase-selected', ''); }`,
+      functionDeclaration: `function() { this.setAttribute('data-kleron-selected', ''); }`,
       returnByValue: true
     })
 

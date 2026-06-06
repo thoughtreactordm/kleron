@@ -59,10 +59,10 @@ const fileWatcherService = new FileWatcherService()
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(() => {
   // Set app user model id for windows
-  electronApp.setAppUserModelId('com.allurbase.app')
+  electronApp.setAppUserModelId('com.kleron.app')
 
   // Clean up screenshot temp files from previous sessions
-  const screenshotDir = path.join(os.tmpdir(), 'allurbase-screenshots')
+  const screenshotDir = path.join(os.tmpdir(), 'kleron-screenshots')
   fs.rm(screenshotDir, { recursive: true, force: true }, () => {})
 
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions

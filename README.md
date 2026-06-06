@@ -1,6 +1,6 @@
-# allUrBase
+# Kleron
 
-`allUrBase` is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
+`Kleron` is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
 > **Note:** This project recently pivoted from an editor-lite IDE to the panel-based command center described above. See `docs/pivot/PIVOT.md` for full context.
 

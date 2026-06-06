@@ -33,7 +33,7 @@
 //
 // The spike is a self-contained Electron main entry point — it does not
 // touch src/main/index.ts or any production code. It writes results to
-//   <temp>/allurbase-spike/playwright-cdp-coexistence.json
+//   <temp>/kleron-spike/playwright-cdp-coexistence.json
 // and exits cleanly.
 //
 // Lifecycle invariants (from charter §V1, non-negotiable):
@@ -58,19 +58,19 @@ const __dirname = path.dirname(__filename)
 // Bootstrap: enable remote debugging on a free port BEFORE app ready
 // -----------------------------------------------------------------------------
 // Use an isolated user data dir so the DevToolsActivePort file is easy to find
-// and we don't pollute the user's normal allUrBase profile.
-const SPIKE_USER_DATA = path.join(app.getPath('temp'), 'allurbase-spike-cdp-userdata')
+// and we don't pollute the user's normal Kleron profile.
+const SPIKE_USER_DATA = path.join(app.getPath('temp'), 'kleron-spike-cdp-userdata')
 fs.mkdirSync(SPIKE_USER_DATA, { recursive: true })
 app.setPath('userData', SPIKE_USER_DATA)
 app.commandLine.appendSwitch('remote-debugging-port', '0')
 
-const RESULT_DIR = path.join(app.getPath('temp'), 'allurbase-spike')
+const RESULT_DIR = path.join(app.getPath('temp'), 'kleron-spike')
 fs.mkdirSync(RESULT_DIR, { recursive: true })
 const RESULT_FILE = path.join(RESULT_DIR, 'playwright-cdp-coexistence.json')
 
 // Test page — a self-contained data URL with a unique title and a stable
 // element the Playwright sidecar can target.
-const TARGET_TITLE = 'AllUrBase Spike Page'
+const TARGET_TITLE = 'Kleron Spike Page'
 const TARGET_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>${TARGET_TITLE}</title></head><body style="font-family:sans-serif;background:#222;color:#eee;padding:40px;"><h1 id="spike-heading">Hello Spike</h1><p id="spike-body">If Playwright can see this, assertion 2 passes.</p></body></html>`
 const TARGET_URL = `data:text/html;charset=utf-8,${encodeURIComponent(TARGET_HTML)}`
 
@@ -289,7 +289,7 @@ async function runSpike() {
     width: 1100,
     height: 800,
     show: true,
-    title: 'allUrBase CDP Spike',
+    title: 'Kleron CDP Spike',
     webPreferences: { sandbox: true, contextIsolation: true }
   })
   // Empty parent page — we never load anything in mainWindow itself

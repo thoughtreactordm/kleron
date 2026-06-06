@@ -5,7 +5,7 @@ import type { TerminalShellInfo } from '../shared/terminalShell'
 declare global {
   interface Window {
     electron: ElectronAPI
-    allurbase: {
+    kleron: {
       preview: PreviewApi
     }
     api: {

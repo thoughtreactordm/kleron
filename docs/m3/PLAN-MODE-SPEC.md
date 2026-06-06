@@ -1,6 +1,6 @@
 # Plan Mode Response Handling — Feature Spec
 
-Plan mode is a Claude Code behavior where the agent calls `EnterPlanMode`, emits a structured markdown plan, then calls `ExitPlanMode` and waits for user confirmation before proceeding. AllUrBase currently treats these as generic tool-use events — the plan renders as flat text with no special affordance. This spec adds first-class plan mode support: detection, a dedicated plan card in chat, MarkdownPanel integration, and approve/reject confirmation flow.
+Plan mode is a Claude Code behavior where the agent calls `EnterPlanMode`, emits a structured markdown plan, then calls `ExitPlanMode` and waits for user confirmation before proceeding. Kleron currently treats these as generic tool-use events — the plan renders as flat text with no special affordance. This spec adds first-class plan mode support: detection, a dedicated plan card in chat, MarkdownPanel integration, and approve/reject confirmation flow.
 
 **Milestone:** M3 — Upgraded Chat
 **Phase:** P4 (Response Parsing & Context Cards) — plan mode is a response-parsing feature

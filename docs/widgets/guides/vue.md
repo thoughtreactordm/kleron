@@ -1,6 +1,6 @@
 # Building a Widget with Vue 3
 
-Vue 3 widgets are compiled to a self-contained IIFE bundle using Vite. The compiled `index.js` is dropped into `~/.allurbase/widgets/<your-widget>/` alongside a `manifest.json`.
+Vue 3 widgets are compiled to a self-contained IIFE bundle using Vite. The compiled `index.js` is dropped into `~/.kleron/widgets/<your-widget>/` alongside a `manifest.json`.
 
 Because the widget runs in a sandboxed iframe with no module loader, the bundle must include Vue itself (or use the CDN build injected into the iframe's HTML). The approach below uses Vite's IIFE output with Vue bundled in — no external imports required at runtime.
 
@@ -207,8 +207,8 @@ For rich widgets, the flyout is rendered inside the iframe's document. You have 
 
 ```bash
 npm run build
-cp dist/index.js ~/.allurbase/widgets/sys-monitor/
-cp manifest.json ~/.allurbase/widgets/sys-monitor/
+cp dist/index.js ~/.kleron/widgets/sys-monitor/
+cp manifest.json ~/.kleron/widgets/sys-monitor/
 ```
 
-Restart AllUrBase to load the widget.
+Restart Kleron to load the widget.

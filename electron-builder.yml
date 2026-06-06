@@ -1,5 +1,5 @@
-appId: com.allurbase.app
-productName: allurbase
+appId: com.kleron.app
+productName: kleron
 directories:
   buildResources: resources
   output: dist/${version}
@@ -24,7 +24,7 @@ asarUnpack:
   - '**/node_modules/node-pty/**'
   - '**/node_modules/better-sqlite3/**'
 win:
-  executableName: allurbase
+  executableName: kleron
   # Bundle the Windows Piper binary + default voice (offline TTS). Each
   # installer carries only its own platform binary; voices are shared.
   extraResources:

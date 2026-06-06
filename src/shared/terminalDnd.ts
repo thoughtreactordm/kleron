@@ -7,7 +7,7 @@
 // the remounted TerminalTab replays it and re-subscribes by id.
 
 /** Custom MIME identifying a terminal-tab drag payload on the native dataTransfer. */
-export const TERMINAL_TAB_MIME = 'application/x-allurbase-terminal-tab'
+export const TERMINAL_TAB_MIME = 'application/x-kleron-terminal-tab'
 
 export interface TerminalTabDragPayload {
   tabId: string

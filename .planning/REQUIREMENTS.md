@@ -1,4 +1,4 @@
-# Requirements: AllUrBase
+# Requirements: Kleron
 
 **Defined:** 2026-03-19
 **Core Value:** The full loop closes in-app: write a spec, fan it out to parallel agents in isolated worktrees, watch them work via the timeline, review the output, and merge — without touching a terminal.
@@ -45,7 +45,7 @@ Finishing QoL Polish Pass #2 before Phase 3 begins.
 
 ## Phase 3 Requirements (upcoming)
 
-Transforming AllUrBase from a capable launcher into an active orchestrator.
+Transforming Kleron from a capable launcher into an active orchestrator.
 
 ### Timeline (WS-A)
 

@@ -82,7 +82,7 @@ export function createWindow(): void {
     width: 1440,
     height: 920,
     show: false,
-    title: 'allUrBase',
+    title: 'Kleron',
     titleBarStyle: 'hidden',
     // titleBarOverlay is Windows/Linux only — macOS uses traffic lights via titleBarStyle
     ...(process.platform !== 'darwin' && {
@@ -192,7 +192,7 @@ export function createWindow(): void {
 export function createTray(): void {
   if (process.platform === 'darwin') return
   tray = new Tray(icon)
-  tray.setToolTip('allUrBase')
+  tray.setToolTip('Kleron')
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Show', click: () => mainWindow?.show() },

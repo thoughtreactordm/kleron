@@ -1,8 +1,8 @@
 {
-  "name": "@allurbase/vite-plugin-source-map",
+  "name": "@kleron/vite-plugin-source-map",
   "version": "0.1.0",
   "private": true,
-  "description": "Vite plugin that injects data-allurbase-source attributes for Builder Mode element picking",
+  "description": "Vite plugin that injects data-kleron-source attributes for Builder Mode element picking",
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",

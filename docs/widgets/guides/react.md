@@ -1,6 +1,6 @@
 # Building a Widget with React
 
-React widgets are compiled to a self-contained IIFE bundle using Vite. The compiled output runs inside AllUrBase's sandboxed iframe — React and ReactDOM must be bundled into the output file.
+React widgets are compiled to a self-contained IIFE bundle using Vite. The compiled output runs inside Kleron's sandboxed iframe — React and ReactDOM must be bundled into the output file.
 
 ---
 
@@ -298,9 +298,9 @@ This way the bundle works in any iframe regardless of what HTML the host generat
 
 ```bash
 npm run build
-mkdir -p ~/.allurbase/widgets/news-feed
-cp dist/index.js ~/.allurbase/widgets/news-feed/
-cp manifest.json ~/.allurbase/widgets/news-feed/
+mkdir -p ~/.kleron/widgets/news-feed
+cp dist/index.js ~/.kleron/widgets/news-feed/
+cp manifest.json ~/.kleron/widgets/news-feed/
 ```
 
-Restart AllUrBase to load the widget.
+Restart Kleron to load the widget.

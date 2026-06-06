@@ -7,7 +7,7 @@ export const todoWidget: BuiltinWidgetOptions = {
   manifest: {
     id: 'todo',
     name: 'Todo',
-    author: 'AllUrBase',
+    author: 'Kleron',
     type: 'rich',
     icon: 'i-lucide-list-todo',
     trigger: {

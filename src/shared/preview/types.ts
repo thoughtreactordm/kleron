@@ -15,7 +15,7 @@
 // =============================================================================
 
 /**
- * Bumped in lockstep with @allurbase/vite-plugin-source-map. Resolved OQ#6:
+ * Bumped in lockstep with @kleron/vite-plugin-source-map. Resolved OQ#6:
  * one source-binding format version at a time, no per-attribute version tag.
  */
 export const PREVIEW_SOURCE_BINDING_VERSION = 1 as const
@@ -46,7 +46,7 @@ export interface SelectedElement {
   backendNodeId: number // CDP node ID
   domPath: string // CSS-ish path for display
 
-  // Source binding (from data-allurbase-source attribute)
+  // Source binding (from data-kleron-source attribute)
   source: {
     file: string // absolute path
     line: number

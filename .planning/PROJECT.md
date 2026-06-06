@@ -1,4 +1,4 @@
-# AllUrBase
+# Kleron
 
 > **Note (Apr 2026):** This PROJECT.md was written for the pre-pivot phase structure (Phases 1-6).
 > The project has since pivoted to a panel-based agentic command center with a new milestone roadmap (M1-M5).
@@ -7,7 +7,7 @@
 
 ## What This Is
 
-AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
+Kleron is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
 ## Core Value
 
@@ -41,7 +41,7 @@ The full loop closes in-app: write a spec, fan it out to parallel agents in isol
 - [ ] Agent registry and spawn overhaul — track live agents, their status, assigned worktree, and output stream
 - [ ] Stream parser and timeline upgrade — parse structured output from agent streams (tool calls, file edits, thinking) into timeline events
 - [ ] Timeline panel as first-class surface — unified view of agent activity, git events, orchestrator decisions, and cost/token usage across all running agents
-- [ ] App MCP server — AllUrBase exposes an MCP interface agents can call back into for handoffs, state queries, and coordination with the orchestrating agent and human
+- [ ] App MCP server — Kleron exposes an MCP interface agents can call back into for handoffs, state queries, and coordination with the orchestrating agent and human
 - [ ] Orchestration protocol — defines how the orchestrating agent decomposes specs, dispatches sub-agents, and routes results back through the MCP server
 - [ ] SDK orchestrator integration — Claude SDK as optional orchestration layer (complementary to CLI, not replacing it)
 - [ ] Chat as conversational orchestrator — chat view enhanced to dispatch to the same agent infrastructure as spec kick-off, enabling guided/iterative development without a formal spec

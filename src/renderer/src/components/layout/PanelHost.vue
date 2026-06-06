@@ -1,8 +1,8 @@
 <template>
-  <div class="panel-host dockview-theme-allurbase">
+  <div class="panel-host dockview-theme-kleron">
     <DockviewVue
       class="panel-host__dock"
-      :theme="allurbaseTheme"
+      :theme="kleronTheme"
       :disable-floating-groups="true"
       :tab-group-accent="'off'"
       default-tab-component="panelTab"
@@ -77,9 +77,9 @@ import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminal
 
 const layout = useLayoutStore()
 
-const allurbaseTheme: DockviewTheme = {
-  name: 'allurbase',
-  className: 'dockview-theme-allurbase'
+const kleronTheme: DockviewTheme = {
+  name: 'kleron',
+  className: 'dockview-theme-kleron'
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null
@@ -403,7 +403,7 @@ onBeforeUnmount(() => {
 /* is layered underneath, so any --dv-* that is NOT set here falls to     */
 /* browser UA defaults — regressions become loud and obvious.             */
 
-.dockview-theme-allurbase {
+.dockview-theme-kleron {
   /* Layout metrics */
   --dv-tabs-and-actions-container-font-size: 12px;
   --dv-tabs-and-actions-container-height: 32px;
@@ -448,22 +448,22 @@ onBeforeUnmount(() => {
 }
 
 /* Content + void containers */
-.dockview-theme-allurbase .dv-content-container {
+.dockview-theme-kleron .dv-content-container {
   background-color: var(--ui-bg);
 }
 
-.dockview-theme-allurbase .dv-tabs-and-actions-container {
+.dockview-theme-kleron .dv-tabs-and-actions-container {
   border-bottom: none;
 }
 
 /* ── Tab state matrix (non-var overrides) ─────────────────────────────── */
 
 /* Smooth transitions on all tabs */
-.dockview-theme-allurbase .dv-tab:first-child {
+.dockview-theme-kleron .dv-tab:first-child {
   margin-left: 5px;
 }
 
-.dockview-theme-allurbase .dv-tab {
+.dockview-theme-kleron .dv-tab {
   border-radius: var(--ui-radius) var(--ui-radius) 0 0;
   transition:
     background-color 120ms ease-out,
@@ -473,7 +473,7 @@ onBeforeUnmount(() => {
 }
 
 /* Tab borders — muted on all tabs, elevated on active */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -481,7 +481,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-neutral-800) !important;
   border-bottom: none !important;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -489,7 +489,7 @@ onBeforeUnmount(() => {
   .panel-tab-icon {
   color: var(--ui-secondary) !important;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -498,7 +498,7 @@ onBeforeUnmount(() => {
   border-bottom: none !important;
   box-shadow: none;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -506,7 +506,7 @@ onBeforeUnmount(() => {
   .panel-tab-icon {
   color: var(--ui-text-muted) !important;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -514,7 +514,7 @@ onBeforeUnmount(() => {
   border: 1px solid var(--color-neutral-800) !important;
   border-bottom: none !important;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -522,7 +522,7 @@ onBeforeUnmount(() => {
   .panel-tab-icon {
   color: var(--ui-text-muted) !important;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -531,7 +531,7 @@ onBeforeUnmount(() => {
   border-bottom: none !important;
   box-shadow: none;
 }
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -541,7 +541,7 @@ onBeforeUnmount(() => {
 }
 
 /* Hover on inactive tabs */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -551,31 +551,31 @@ onBeforeUnmount(() => {
 }
 
 /* Keyboard focus */
-.dockview-theme-allurbase .dv-tab:focus-visible {
+.dockview-theme-kleron .dv-tab:focus-visible {
   outline: 1px solid var(--ui-border-accented);
   outline-offset: -1px;
 }
 
 /* Dragging */
-.dockview-theme-allurbase .dv-tab.dv-tab-dragging {
+.dockview-theme-kleron .dv-tab.dv-tab-dragging {
   background-color: var(--ui-bg-muted);
   color: var(--ui-text-highlighted);
   opacity: 0.85;
 }
 
 /* Sash styling — 1px visible line, 4px drag target */
-.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash {
+.dockview-theme-kleron .dv-split-view-container > .dv-sash-container > .dv-sash {
   background-color: transparent;
 }
 
-.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash::after {
+.dockview-theme-kleron .dv-split-view-container > .dv-sash-container > .dv-sash::after {
   content: '';
   position: absolute;
   background-color: var(--ui-border);
   transition: background-color 0.15s ease;
 }
 
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-split-view-container.dv-horizontal
   > .dv-sash-container
   > .dv-sash::after {
@@ -586,10 +586,7 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
 }
 
-.dockview-theme-allurbase
-  .dv-split-view-container.dv-vertical
-  > .dv-sash-container
-  > .dv-sash::after {
+.dockview-theme-kleron .dv-split-view-container.dv-vertical > .dv-sash-container > .dv-sash::after {
   left: 0;
   right: 0;
   top: 50%;
@@ -597,7 +594,7 @@ onBeforeUnmount(() => {
   transform: translateY(-50%);
 }
 
-.dockview-theme-allurbase .dv-split-view-container > .dv-sash-container > .dv-sash:hover::after {
+.dockview-theme-kleron .dv-split-view-container > .dv-sash-container > .dv-sash:hover::after {
   background-color: var(--ui-secondary);
 }
 
@@ -605,26 +602,26 @@ onBeforeUnmount(() => {
 /* data-testid and .dv-groupview are on the SAME element — no space.   */
 
 /* Radius — position-aware corners */
-.dockview-theme-allurbase .dv-groupview[data-testid='dv-edge-group-edge-left'] .dv-tab {
+.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-left'] .dv-tab {
   border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
 }
-.dockview-theme-allurbase .dv-groupview[data-testid='dv-edge-group-edge-right'] .dv-tab {
+.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-right'] .dv-tab {
   border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
 }
-.dockview-theme-allurbase .dv-groupview[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
+.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
   border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
 }
-.dockview-theme-allurbase .dv-groupview[data-testid='dv-edge-group-edge-top'] .dv-tab {
+.dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-top'] .dv-tab {
   border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
 }
 
 /* Left edge — drop left border, restore bottom */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-left']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab,
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-left']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -634,12 +631,12 @@ onBeforeUnmount(() => {
 }
 
 /* Right edge — drop right border, restore bottom */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-right']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab,
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-right']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -649,7 +646,7 @@ onBeforeUnmount(() => {
 }
 
 /* Bottom edge — drop bottom border (same as default top-tab behavior) */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-bottom']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -658,12 +655,12 @@ onBeforeUnmount(() => {
 }
 
 /* Top edge — drop top border, restore bottom */
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-top']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab,
-.dockview-theme-allurbase
+.dockview-theme-kleron
   .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-top']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
@@ -673,7 +670,7 @@ onBeforeUnmount(() => {
 }
 
 /* Edge tabs sit flush — no left margin on first tab */
-.dockview-theme-allurbase .dv-groupview.dv-edge-group .dv-tab:first-child {
+.dockview-theme-kleron .dv-groupview.dv-edge-group .dv-tab:first-child {
   margin-left: 0 !important;
 }
 </style>

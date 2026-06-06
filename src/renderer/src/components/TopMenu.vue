@@ -146,7 +146,7 @@
   <UModal
     v-model:open="showOpenSource"
     title="Open Source"
-    description="allUrBase is built on these open source packages."
+    description="Kleron is built on these open source packages."
     :ui="{ footer: 'justify-center' }"
   >
     <template #body>
@@ -214,13 +214,13 @@
 
   <UModal
     v-model:open="showAbout"
-    title="About allUrBase"
+    title="About Kleron"
     :ui="{ footer: 'justify-center' }"
   >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
-        <span class="font-mono text-3xl font-bold">aUB</span>
-        <p class="text-sm text-muted">allUrBase</p>
+        <span class="font-mono text-3xl font-bold">Kleron</span>
+        <p class="text-sm text-muted">Kleron</p>
         <UBadge
           :label="`v${appVersion}`"
           color="primary"

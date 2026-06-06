@@ -519,7 +519,7 @@ watch(
       if (editor) {
         editorActions.value = editor
           .getSupportedActions()
-          .filter((a) => !a.id.startsWith('allurbase.'))
+          .filter((a) => !a.id.startsWith('kleron.'))
           .map((a) => ({
             id: a.id,
             label: a.label,

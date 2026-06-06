@@ -314,7 +314,7 @@ export function registerSettingsJsonSchema(): void {
   const schema = {
     $schema: 'http://json-schema.org/draft-07/schema#',
     type: 'object',
-    title: 'AllUrBase Settings',
+    title: 'Kleron Settings',
     additionalProperties: false,
     properties
   }
@@ -324,8 +324,8 @@ export function registerSettingsJsonSchema(): void {
     allowComments: true,
     schemas: [
       {
-        uri: 'allurbase://settings-schema.json',
-        fileMatch: ['**/allurbase/settings.json'],
+        uri: 'kleron://settings-schema.json',
+        fileMatch: ['**/kleron/settings.json'],
         schema
       }
     ]

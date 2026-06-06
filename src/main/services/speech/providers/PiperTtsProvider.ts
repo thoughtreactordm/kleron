@@ -26,7 +26,7 @@ import {
   resolveVoice
 } from '../piperPaths'
 
-const TEMP_DIR = path.join(os.tmpdir(), 'allurbase-speech')
+const TEMP_DIR = path.join(os.tmpdir(), 'kleron-speech')
 
 /** Map a normalized 0.5–2.0 rate to Piper's inverse length_scale (higher = slower). */
 function rateToLengthScale(rate: number | undefined): number {

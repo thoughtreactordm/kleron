@@ -48,7 +48,7 @@ export interface PreviewStorePickerError {
 /**
  * Bridge surface the store calls into for picker mode + selection resolution.
  * Injected via `setBridge()` so the composable (which owns the
- * window.allurbase.preview seam) can wire it up once on mount.
+ * window.kleron.preview seam) can wire it up once on mount.
  */
 export interface PreviewStoreBridge {
   enterPickerMode(sessionId: string): Promise<void>

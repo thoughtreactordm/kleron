@@ -10,7 +10,7 @@ M3 transforms the chat panel from a volatile, single-session interface into a pe
 
 ### SQLite Database (`better-sqlite3`)
 
-- Single database per project: `<userData>/allurbase/chat/<projectPathHash>/chat.db`
+- Single database per project: `<userData>/kleron/chat/<projectPathHash>/chat.db`
 - Tables: `conversations`, `messages`, `message_parts`
 - Full-text search via FTS5 virtual table on message content, indexed on insert
 - Retention: 10 most recent conversations kept (configurable in Settings), hard prune — no grace period

@@ -11,7 +11,7 @@ import type { SourceMapAdapter, InjectionSite } from './adapter'
  * attribute as unbindable.
  *
  * Hand-inlined here rather than imported so the plugin package stays
- * standalone (it's a vendored `@allurbase/*` package with no imports from
+ * standalone (it's a vendored `@kleron/*` package with no imports from
  * the Electron app tree).
  */
 const BUILDER_SOURCE_BINDING_VERSION = 1
@@ -26,7 +26,7 @@ export interface SourceMapPluginOptions {
    */
   includePackages?: string[]
   /**
-   * Override the attribute name. Default: 'data-allurbase-source'.
+   * Override the attribute name. Default: 'data-kleron-source'.
    */
   attrName?: string
 }
@@ -52,8 +52,8 @@ export function isExcluded(
   return true
 }
 
-export function allurbaseSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
-  const attrName = opts.attrName ?? 'data-allurbase-source'
+export function kleronSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
+  const attrName = opts.attrName ?? 'data-kleron-source'
   const includePackages = opts.includePackages ?? []
 
   // Pre-compile picomatch matcher if patterns are provided
@@ -62,7 +62,7 @@ export function allurbaseSourceMapPlugin(opts: SourceMapPluginOptions): Plugin {
   let rootDir = process.cwd()
 
   return {
-    name: 'allurbase:source-map',
+    name: 'kleron:source-map',
     enforce: 'pre',
     apply: 'serve',
     configResolved(config) {

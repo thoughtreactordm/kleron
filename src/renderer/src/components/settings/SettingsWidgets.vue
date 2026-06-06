@@ -63,7 +63,7 @@
               class="size-4 text-primary"
             />
             <h4 class="text-xs font-semibold uppercase tracking-wide text-primary">Custom</h4>
-            <span class="ml-auto text-[10px] text-muted">~/.allurbase/widgets/</span>
+            <span class="ml-auto text-[10px] text-muted">~/.kleron/widgets/</span>
           </div>
           <div
             v-for="widget in externalWidgets"
@@ -108,7 +108,7 @@
           />
           No custom widgets installed. Drop widget folders into
           <code class="font-mono text-[11px] bg-elevated px-1 py-0.5 rounded">
-            ~/.allurbase/widgets/
+            ~/.kleron/widgets/
           </code>
           to add them.
         </div>

@@ -8,7 +8,7 @@ export interface DiscoveredWidget {
 }
 
 export function registerWidgetHandlers(): void {
-  const widgetDir = path.join(app.getPath('home'), '.allurbase', 'widgets')
+  const widgetDir = path.join(app.getPath('home'), '.kleron', 'widgets')
 
   ipcMain.handle('widgets:discover', async (): Promise<DiscoveredWidget[]> => {
     if (!fs.existsSync(widgetDir)) return []

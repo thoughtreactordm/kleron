@@ -1,7 +1,7 @@
 // Compile a single transformed Vue file through @vue/compiler-sfc to see if
 // Vue's own compiler produces errors when given our plugin's output.
 //
-// Updated to use the vendored @allurbase/vite-plugin-source-map adapter.
+// Updated to use the vendored @kleron/vite-plugin-source-map adapter.
 //
 // Usage: npx tsx scripts/spike-source-map-compile.mjs [path-to-vue-file]
 
@@ -9,7 +9,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { parse as sfcParse, compileTemplate, compileScript } from '@vue/compiler-sfc'
 import MagicString from 'magic-string'
-import { vueAdapter } from '@allurbase/vite-plugin-source-map'
+import { vueAdapter } from '@kleron/vite-plugin-source-map'
 
 const target = process.argv[2] || 'src/renderer/src/views/Chat.vue'
 const fullPath = resolve(target)
@@ -28,7 +28,7 @@ function transformWithAdapter(code, relPath) {
   const s = new MagicString(code)
   for (const site of sites) {
     const value = `${relPath}:${site.line}:${site.column}`
-    s.appendLeft(site.offset, ` data-allurbase-source="${value}"`)
+    s.appendLeft(site.offset, ` data-kleron-source="${value}"`)
   }
   return s.toString()
 }

@@ -1,4 +1,4 @@
-export const CONTEXT_CARD_MIME = 'application/x-allurbase-context-card'
+export const CONTEXT_CARD_MIME = 'application/x-kleron-context-card'
 
 export type ContextCardType =
   | 'file'

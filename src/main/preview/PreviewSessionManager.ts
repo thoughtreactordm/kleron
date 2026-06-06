@@ -817,7 +817,7 @@ export class PreviewSessionManager extends EventEmitter {
    *
    * Security boundary (charter §5.3, WS-A §Risks): the preview hosts the
    * user's untrusted dev server. `sandbox: true`, `contextIsolation: true`,
-   * and **no preload** so the page cannot reach into AllUrBase's preload
+   * and **no preload** so the page cannot reach into Kleron's preload
    * bridge. CDP commands originate from main, never from the preview's
    * page context.
    *

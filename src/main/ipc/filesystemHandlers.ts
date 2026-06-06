@@ -116,7 +116,7 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
     if (!match) throw new Error('Invalid data URI')
     const ext = match[1]
     const buffer = Buffer.from(match[2], 'base64')
-    const dir = path.join(os.tmpdir(), 'allurbase-screenshots')
+    const dir = path.join(os.tmpdir(), 'kleron-screenshots')
     fs.mkdirSync(dir, { recursive: true })
     const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
     fs.writeFileSync(filePath, buffer)

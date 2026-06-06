@@ -1,6 +1,6 @@
 # /scaffold-component
 
-Generate a new Vue component following AllUrBase project conventions, with Nuxt UI API verification.
+Generate a new Vue component following Kleron project conventions, with Nuxt UI API verification.
 
 ## Usage
 

@@ -2,7 +2,7 @@
 // Builder Mode — Spike 2 (Source-mapping plugin)
 // =============================================================================
 // Goal: prove the load-bearing wall of Phase X V2 — that a Vite/Rollup transform
-// stage plugin can reliably inject `data-allurbase-source` attributes onto every
+// stage plugin can reliably inject `data-kleron-source` attributes onto every
 // rendered DOM node in a real Vue project, including:
 //   - plain elements
 //   - conditional renders (v-if / v-show)
@@ -16,7 +16,7 @@
 //   2. Parse the entire SFC source via @vue/compiler-dom
 //   3. Locate the top-level <template> block; walk its children
 //   4. For each ELEMENT node, compute the offset right after the opening tag name
-//   5. Inject ` data-allurbase-source="<relpath>:<line>:<col>"`
+//   5. Inject ` data-kleron-source="<relpath>:<line>:<col>"`
 //   6. Apply edits in reverse offset order (no magic-string needed for the spike)
 //   7. Return the modified source for Vue's plugin to compile normally
 //
@@ -48,7 +48,7 @@ export function spikeSourceMapPlugin(opts: SpikeOptions): Plugin {
   let totalElements = 0
 
   return {
-    name: 'allurbase:spike-source-map',
+    name: 'kleron:spike-source-map',
     enforce: 'pre',
     transform(code: string, id: string) {
       // Strip query strings (Vite appends ?vue&type=template etc.)
@@ -109,7 +109,7 @@ export function spikeSourceMapPlugin(opts: SpikeOptions): Plugin {
           const sourceLoc = `${relativePath}:${el.loc.start.line}:${el.loc.start.column}`
           edits.push({
             offset: insertOffset,
-            insert: ` data-allurbase-source="${sourceLoc}"`
+            insert: ` data-kleron-source="${sourceLoc}"`
           })
         }
 

@@ -1,5 +1,5 @@
 {
-  "name": "allUrBase",
+  "name": "kleron",
   "version": "0.8.15",
   "description": "Bespoke AI-centric code editor for solo projects",
   "main": "./out/main/index.js",

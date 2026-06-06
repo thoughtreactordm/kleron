@@ -80,7 +80,7 @@ Console tab shows `console` and `error` category events in a dev-tools-style log
 
 A single-line input at the bottom of the Console tab:
 
-- Executes JS in the preview context via the existing `evaluate` bridge (`window.allurbase.builder.evaluate(sessionId, { expression })`)
+- Executes JS in the preview context via the existing `evaluate` bridge (`window.kleron.builder.evaluate(sessionId, { expression })`)
 - Result appears as a new entry in the console feed (type: `console`, level: `log`)
 - Errors from evaluation appear as `error` entries
 - Up/down arrow cycles through input history (session-local, not persisted)

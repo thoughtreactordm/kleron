@@ -1,7 +1,7 @@
 <template>
   <div class="flex h-full flex-col items-center justify-center gap-8">
     <div class="text-center">
-      <h1 class="font-mono text-3xl font-semibold tracking-tight">allUrBase</h1>
+      <h1 class="font-mono text-3xl font-semibold tracking-tight">Kleron</h1>
       <p class="mt-1 text-sm text-muted">Hybrid human + AI agentic IDE</p>
     </div>
 

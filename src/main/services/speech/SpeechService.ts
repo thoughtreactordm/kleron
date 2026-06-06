@@ -4,7 +4,7 @@
 //
 // Holds the provider registry and routes IPC requests to the right provider.
 // The `system` provider is renderer-only and never reaches here. Temp audio
-// files live under os.tmpdir()/allurbase-speech and are swept on startup,
+// files live under os.tmpdir()/kleron-speech and are swept on startup,
 // mirroring the screenshot-temp cleanup in main/index.ts.
 
 import fs from 'fs'
@@ -27,7 +27,7 @@ import { SpeechError } from './errors'
 import { PiperTtsProvider } from './providers/PiperTtsProvider'
 import { WhisperSttProvider } from './providers/WhisperSttProvider'
 
-const TEMP_DIR = path.join(os.tmpdir(), 'allurbase-speech')
+const TEMP_DIR = path.join(os.tmpdir(), 'kleron-speech')
 
 export class SpeechService {
   private tts = new Map<TtsProviderId, MainTtsProvider>()

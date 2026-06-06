@@ -47,7 +47,7 @@ function transformWithAdapter(
   const s = new MagicString(code)
   for (const site of sites) {
     const value = `${relPath}:${site.line}:${site.column}`
-    s.appendLeft(site.offset, ` data-allurbase-source="${value}"`)
+    s.appendLeft(site.offset, ` data-kleron-source="${value}"`)
   }
   return {
     output: s.toString(),

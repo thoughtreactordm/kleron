@@ -1,6 +1,6 @@
 # Widget Developer Guide
 
-AllUrBase widgets are small, composable UI units that live in the **bottom bar** of the application. They surface live data, trigger actions, or open flyout panels — all driven by a `manifest.json` and an optional JavaScript entry file.
+Kleron widgets are small, composable UI units that live in the **bottom bar** of the application. They surface live data, trigger actions, or open flyout panels — all driven by a `manifest.json` and an optional JavaScript entry file.
 
 ---
 
@@ -28,7 +28,7 @@ AllUrBase widgets are small, composable UI units that live in the **bottom bar**
 ## Architecture Overview
 
 ```
-AllUrBase App
+Kleron App
 └── BottomBar
     └── WidgetHost (renders all active widgets)
         └── WidgetSlot × N
@@ -48,16 +48,16 @@ Every widget — whether built into the app or installed by you — goes through
 
 Built-in widgets are Vue components registered at app startup. They have direct access to the Pinia store and all renderer APIs. The built-in `Clock` and `Pokemon` widgets are examples of this tier.
 
-Built-in widgets are part of the AllUrBase codebase. **End users cannot install built-in widgets** — they are authored by AllUrBase contributors.
+Built-in widgets are part of the Kleron codebase. **End users cannot install built-in widgets** — they are authored by Kleron contributors.
 
 ### Tier 2 — External (Plugin) Widgets
 
-External widgets are installed by users into `~/.allurbase/widgets/`. Each widget lives in its own directory and consists of:
+External widgets are installed by users into `~/.kleron/widgets/`. Each widget lives in its own directory and consists of:
 
 - **`manifest.json`** — declares metadata, UI configuration, permissions, and behavior
 - **`index.js`** (or custom entry) — JavaScript that runs inside a sandboxed iframe
 
-The app discovers external widgets at startup by scanning `~/.allurbase/widgets/*/manifest.json`. Widgets whose manifests parse successfully and whose entry files exist are loaded automatically.
+The app discovers external widgets at startup by scanning `~/.kleron/widgets/*/manifest.json`. Widgets whose manifests parse successfully and whose entry files exist are loaded automatically.
 
 > External widget code runs in a sandboxed `<iframe srcdoc>` with only `allow-scripts`. It cannot access the DOM of the host app, Node.js APIs, or the filesystem. Communication happens entirely via the **Bridge API**.
 
@@ -330,14 +330,14 @@ bridge.onRefresh(() => {
 
 ## Installing a Widget
 
-1. Create a directory inside `~/.allurbase/widgets/` named after your widget (e.g. `my-status-widget`).
+1. Create a directory inside `~/.kleron/widgets/` named after your widget (e.g. `my-status-widget`).
 2. Place your `manifest.json` and `index.js` (or custom entry) inside it.
-3. Restart AllUrBase. The widget will be discovered and loaded automatically.
+3. Restart Kleron. The widget will be discovered and loaded automatically.
 
 **Directory layout:**
 
 ```
-~/.allurbase/widgets/
+~/.kleron/widgets/
 └── my-status-widget/
     ├── manifest.json
     └── index.js
@@ -362,7 +362,7 @@ See the individual guides:
 
 ## Permissions
 
-Permissions are declared in `manifest.json` and enforced by the host. **Requesting a permission in the manifest does not guarantee it will be granted** — future versions of AllUrBase will prompt the user to approve permissions at install time.
+Permissions are declared in `manifest.json` and enforced by the host. **Requesting a permission in the manifest does not guarantee it will be granted** — future versions of Kleron will prompt the user to approve permissions at install time.
 
 ### `network`
 
@@ -458,7 +458,7 @@ STARTUP
 register built-in widgets (Vue components + setup functions)
   ↓
 loadExternalWidgets()
-  ├─ IPC → main process scans ~/.allurbase/widgets/
+  ├─ IPC → main process scans ~/.kleron/widgets/
   ├─ manifest.json parsed + validated
   ├─ index.js read as string
   └─ registerExternal(manifest, code)
@@ -496,10 +496,10 @@ app unmount → disposeAll()
 
 ### Widget doesn't appear after install
 
-- Confirm `~/.allurbase/widgets/<name>/manifest.json` exists and is valid JSON.
+- Confirm `~/.kleron/widgets/<name>/manifest.json` exists and is valid JSON.
 - Confirm `author` is set — it is required for external widgets.
 - Confirm the `entry` file exists (defaults to `index.js`).
-- Restart AllUrBase — discovery runs only at startup.
+- Restart Kleron — discovery runs only at startup.
 - Check the DevTools console for `[widgets]` prefixed warnings.
 
 ### Badge or label not updating

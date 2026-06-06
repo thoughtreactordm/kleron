@@ -274,7 +274,7 @@ async function loadEntries(): Promise<void> {
   const sessionId = props.activeSessionId
   if (!sessionId) return
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   loading.value = true
@@ -312,7 +312,7 @@ async function saveEdit(): Promise<void> {
   const key = selectedKey.value
   if (!sessionId || !key) return
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   try {
@@ -330,7 +330,7 @@ async function deleteEntry(key: string): Promise<void> {
   const sessionId = props.activeSessionId
   if (!sessionId) return
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   try {
@@ -361,7 +361,7 @@ async function clearAll(): Promise<void> {
   const sessionId = props.activeSessionId
   if (!sessionId) return
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   try {
@@ -380,7 +380,7 @@ async function addEntry(): Promise<void> {
   const key = newKey.value.trim()
   if (!sessionId || !key) return
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   try {
@@ -420,7 +420,7 @@ onMounted(() => {
 })
 
 // Auto-refresh on navigation
-const api = window.allurbase?.preview
+const api = window.kleron?.preview
 if (api) {
   const unsub = api.onSessionNavigated(() => {
     loadEntries()

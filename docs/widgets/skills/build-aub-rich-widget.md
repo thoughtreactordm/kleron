@@ -1,6 +1,6 @@
 ---
 name: build-aub-rich-widget
-description: Interactive wizard that guides the user through building an AllUrBase rich widget — asks questions about styling approach (native aUB CSS vars, plain CSS, Vue, React, or Svelte), then generates a valid manifest.json and a fully scaffolded index.js (or build-ready project files) written to ~/.allurbase/widgets/<id>/
+description: Interactive wizard that guides the user through building a Kleron rich widget — asks questions about styling approach (native Kleron CSS vars, plain CSS, Vue, React, or Svelte), then generates a valid manifest.json and a fully scaffolded index.js (or build-ready project files) written to ~/.kleron/widgets/<id>/
 argument-hint: [optional widget name to pre-fill]
 allowed-tools:
   - AskUserQuestion
@@ -13,9 +13,9 @@ allowed-tools:
 # /build-aub-rich-widget
 
 <objective>
-Guide the user through building an AllUrBase **rich widget** step by step, using targeted questions to gather all required configuration and styling preferences. A rich widget has a trigger button in the taskbar **and** a flyout panel that opens on click. The flyout can contain any HTML/CSS/JS content rendered in an iframe, or a Vue component for built-in widgets.
+Guide the user through building a Kleron **rich widget** step by step, using targeted questions to gather all required configuration and styling preferences. A rich widget has a trigger button in the taskbar **and** a flyout panel that opens on click. The flyout can contain any HTML/CSS/JS content rendered in an iframe, or a Vue component for built-in widgets.
 
-At the end, write the fully valid `manifest.json` and scaffolded `index.js` (plus framework-specific config files if a JS framework was chosen) to `~/.allurbase/widgets/<id>/`, and explain any build step required.
+At the end, write the fully valid `manifest.json` and scaffolded `index.js` (plus framework-specific config files if a JS framework was chosen) to `~/.kleron/widgets/<id>/`, and explain any build step required.
 </objective>
 
 <process>
@@ -71,7 +71,7 @@ Options:
 Ask: "How do you want to style the flyout panel? This determines how you write the UI code."
 
 Options:
-1. **Native aUB style** — Mirror the app's dark theme using aUB CSS variable conventions (no build step, minimal setup, looks native)
+1. **Native Kleron style** — Mirror the app's dark theme using Kleron CSS variable conventions (no build step, minimal setup, looks native)
 2. **Plain CSS + Vanilla JS** — Self-contained HTML/CSS/JS, no build step, full creative control
 3. **Vue 3** — Component-based, reactive, Vite IIFE build required
 4. **React** — Component-based, reactive, Vite IIFE build required
@@ -80,7 +80,7 @@ Options:
 → Store as `styleApproach` ∈ `native | vanilla | vue | react | svelte`.
 
 **If native was chosen**, explain before continuing:
-> "Great choice. aUB runs in dark mode only with a Tailwind v4 + Nuxt UI color system. The widget iframe is sandboxed, so the app's CSS variables aren't automatically inherited — but your widget runs in the same Electron renderer origin, which means you can read the host page's computed CSS variables via `window.parent.getComputedStyle(window.parent.document.documentElement)`. The generated code will do this automatically and apply a consistent dark palette to your flyout."
+> "Great choice. Kleron runs in dark mode only with a Tailwind v4 + Nuxt UI color system. The widget iframe is sandboxed, so the app's CSS variables aren't automatically inherited — but your widget runs in the same Electron renderer origin, which means you can read the host page's computed CSS variables via `window.parent.getComputedStyle(window.parent.document.documentElement)`. The generated code will do this automatically and apply a consistent dark palette to your flyout."
 
 **If a framework was chosen (vue/react/svelte)**, ask a follow-up:
 
@@ -196,25 +196,25 @@ Choose the template based on `styleApproach`:
 
 ---
 
-#### Template: `native` (aUB CSS vars, vanilla JS)
+#### Template: `native` (Kleron CSS vars, vanilla JS)
 
 Generate a single `index.js` that:
 
-1. Reads aUB CSS variables from `window.parent` on load and maps them to local CSS variables:
+1. Reads Kleron CSS variables from `window.parent` on load and maps them to local CSS variables:
    ```js
    const hostStyles = window.parent.getComputedStyle(window.parent.document.documentElement)
    const vars = {
-     '--aub-bg':      hostStyles.getPropertyValue('--color-neutral-900').trim() || '#0f0f11',
-     '--aub-surface': hostStyles.getPropertyValue('--color-neutral-800').trim() || '#1a1a1f',
-     '--aub-text':    hostStyles.getPropertyValue('--color-neutral-100').trim() || '#f4f4f5',
-     '--aub-muted':   hostStyles.getPropertyValue('--color-neutral-400').trim() || '#a1a1aa',
-     '--aub-accent':  hostStyles.getPropertyValue('--color-primary-500').trim() || '#6366f1',
-     '--aub-border':  hostStyles.getPropertyValue('--color-neutral-700').trim() || '#3f3f46',
+     '--kleron-bg':      hostStyles.getPropertyValue('--color-neutral-900').trim() || '#0f0f11',
+     '--kleron-surface': hostStyles.getPropertyValue('--color-neutral-800').trim() || '#1a1a1f',
+     '--kleron-text':    hostStyles.getPropertyValue('--color-neutral-100').trim() || '#f4f4f5',
+     '--kleron-muted':   hostStyles.getPropertyValue('--color-neutral-400').trim() || '#a1a1aa',
+     '--kleron-accent':  hostStyles.getPropertyValue('--color-primary-500').trim() || '#6366f1',
+     '--kleron-border':  hostStyles.getPropertyValue('--color-neutral-700').trim() || '#3f3f46',
    }
    const style = document.createElement('style')
    style.textContent = `:root { ${Object.entries(vars).map(([k,v]) => `${k}: ${v}`).join('; ')} }
    * { margin: 0; padding: 0; box-sizing: border-box }
-   body { background: var(--aub-bg); color: var(--aub-text); font-family: system-ui, sans-serif;
+   body { background: var(--kleron-bg); color: var(--kleron-text); font-family: system-ui, sans-serif;
           height: 100vh; overflow: auto; }`
    document.head.appendChild(style)
    ```
@@ -402,9 +402,9 @@ export default defineConfig({
 
 ### 3. Write the files
 
-1. `Bash`: `mkdir -p ~/.allurbase/widgets/<id>`
-2. `Write`: `~/.allurbase/widgets/<id>/manifest.json`
-3. `Write`: All generated source files to their paths under `~/.allurbase/widgets/<id>/`
+1. `Bash`: `mkdir -p ~/.kleron/widgets/<id>`
+2. `Write`: `~/.kleron/widgets/<id>/manifest.json`
+3. `Write`: All generated source files to their paths under `~/.kleron/widgets/<id>/`
 
 ### 4. Confirm and guide next steps
 
@@ -413,10 +413,10 @@ Tell the user:
 - **What data keys** the manifest references (so the user knows what to `bridge.setData()`)
 - **Build step** (if framework chosen):
   ```bash
-  cd ~/.allurbase/widgets/<id>
+  cd ~/.kleron/widgets/<id>
   npm install
   npm run build
-  # aUB loads dist/index.js — rebuild after every change
+  # Kleron loads dist/index.js — rebuild after every change
   # For live iteration: npm run dev (watch mode)
   ```
 - **How to reload** — Settings → Widgets → Reload (or restart the app)
@@ -428,12 +428,12 @@ Tell the user:
 - Ask one question at a time. Never dump all questions at once.
 - After collecting everything, show a summary and ask for confirmation before writing any files.
 - If the user describes a trigger-only widget with no flyout, redirect them to `/build-aub-thin-widget`.
-- The `native` CSS var approach uses `window.parent` because aUB widgets run as local files in the same Electron renderer process (same origin). This works because it is not cross-origin.
-- aUB is **dark mode only** — generated CSS should always assume a dark background.
+- The `native` CSS var approach uses `window.parent` because Kleron widgets run as local files in the same Electron renderer process (same origin). This works because it is not cross-origin.
+- Kleron is **dark mode only** — generated CSS should always assume a dark background.
 - For framework builds: `manifest.entry` points to the **built** output (`dist/index.js`), not the source file.
-- The `bridge` global is injected by aUB before the widget script runs — never import or declare it. However, in framework entry files, pass it as `window.bridge` to your component.
+- The `bridge` global is injected by Kleron before the widget script runs — never import or declare it. However, in framework entry files, pass it as `window.bridge` to your component.
 - Lucide icons: users can browse lucide.dev to find names.
-- After the wizard, remind the user that the widget docs live at `docs/widgets/README.md` in the aUB repo for full API reference.
+- After the wizard, remind the user that the widget docs live at `docs/widgets/README.md` in the Kleron repo for full API reference.
 
 ## Installation
 

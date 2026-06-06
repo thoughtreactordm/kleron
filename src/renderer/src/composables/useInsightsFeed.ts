@@ -18,7 +18,7 @@ import type { InsightEvent, InsightEventUpdate } from '@shared/preview/insights'
 export function useInsightsFeed(activeSessionId: Ref<string | null>): void {
   const store = useInsightsFeedStore()
 
-  const api = window.allurbase?.preview
+  const api = window.kleron?.preview
   if (!api) return
 
   // -- Push-event subscriptions (always active while mounted) ----------------

@@ -1,6 +1,6 @@
 ---
 name: build-aub-thin-widget
-description: Interactive wizard that guides the user through building an AllUrBase thin widget — asks multiple-choice and open-ended questions then generates a valid manifest.json and index.js, writing them to ~/.allurbase/widgets/<id>/
+description: Interactive wizard that guides the user through building a Kleron thin widget — asks multiple-choice and open-ended questions then generates a valid manifest.json and index.js, writing them to ~/.kleron/widgets/<id>/
 argument-hint: [optional widget name to pre-fill]
 allowed-tools:
   - AskUserQuestion
@@ -13,7 +13,7 @@ allowed-tools:
 # /build-aub-thin-widget
 
 <objective>
-Guide the user through building an AllUrBase **thin widget** step by step, using targeted questions to gather all required configuration. A thin widget lives entirely in the taskbar trigger area — it shows a button with an optional label, badge, and tooltip. It has no flyout panel. At the end, write the fully valid `manifest.json` and `index.js` to `~/.allurbase/widgets/<id>/` (creating the directory if needed) and confirm success.
+Guide the user through building a Kleron **thin widget** step by step, using targeted questions to gather all required configuration. A thin widget lives entirely in the taskbar trigger area — it shows a button with an optional label, badge, and tooltip. It has no flyout panel. At the end, write the fully valid `manifest.json` and `index.js` to `~/.kleron/widgets/<id>/` (creating the directory if needed) and confirm success.
 
 A thin widget's iframe is invisible — it runs in the background and uses `bridge.setData()` to push updates to the trigger UI.
 </objective>
@@ -184,9 +184,9 @@ The JS must be self-contained (no imports/requires), plain IIFE-compatible JavaS
 ### 3. Write the files
 
 Run the following sequence:
-1. `Bash`: Create the widget directory: `mkdir -p ~/.allurbase/widgets/<id>`
-2. `Write`: Write `~/.allurbase/widgets/<id>/manifest.json` — pretty-printed JSON, 2-space indent.
-3. `Write`: Write `~/.allurbase/widgets/<id>/index.js` — the generated JavaScript.
+1. `Bash`: Create the widget directory: `mkdir -p ~/.kleron/widgets/<id>`
+2. `Write`: Write `~/.kleron/widgets/<id>/manifest.json` — pretty-printed JSON, 2-space indent.
+3. `Write`: Write `~/.kleron/widgets/<id>/index.js` — the generated JavaScript.
 
 ### 4. Confirm
 
@@ -195,7 +195,7 @@ Tell the user:
 - What data keys they need to populate with `bridge.setData()` (list them)
 - What `bridge.onRefresh` / `bridge.onCommand` handlers are already wired
 - What they should customize next (the `fetchData` URL, initial values, etc.)
-- That they can reload widgets in aUB from **Settings → Widgets → Reload**
+- That they can reload widgets in Kleron from **Settings → Widgets → Reload**
 
 </process>
 
@@ -206,7 +206,7 @@ Tell the user:
 - The manifest `type` is always `"thin"` for this wizard. If the user describes something with a flyout panel, redirect them to `/build-aub-rich-widget`.
 - `bridge` is injected automatically — the widget code never needs to import or declare it.
 - Lucide icon names: remind the user they can browse at lucide.dev if unsure.
-- The `~/.allurbase/widgets/` path resolves to `%USERPROFILE%\.allurbase\widgets\` on Windows. Use `~` in paths — Bash will expand it.
+- The `~/.kleron/widgets/` path resolves to `%USERPROFILE%\.kleron\widgets\` on Windows. Use `~` in paths — Bash will expand it.
 
 ## Installation
 

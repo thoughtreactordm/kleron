@@ -649,8 +649,8 @@ const api = {
 // just add to the DOM global.
 // Phase X — Preview Mode (WS-C). Exposed as a separate world key per the
 // spec; modern Electron contextBridge supports nested objects with functions,
-// so the picker/inspect/CDP-wrapper surface lives under `window.allurbase.preview`.
-const allurbase = {
+// so the picker/inspect/CDP-wrapper surface lives under `window.kleron.preview`.
+const kleron = {
   preview: previewApi
 }
 
@@ -658,7 +658,7 @@ if (process.contextIsolated) {
   try {
     contextBridge.exposeInMainWorld('electron', electronAPI)
     contextBridge.exposeInMainWorld('api', api)
-    contextBridge.exposeInMainWorld('allurbase', allurbase)
+    contextBridge.exposeInMainWorld('kleron', kleron)
   } catch (error) {
     console.error(error)
   }
@@ -668,5 +668,5 @@ if (process.contextIsolated) {
   // @ts-ignore (define in dts)
   window.api = api
   // @ts-ignore (define in dts)
-  window.allurbase = allurbase
+  window.kleron = kleron
 }

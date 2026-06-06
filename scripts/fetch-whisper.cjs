@@ -81,7 +81,7 @@ function download(url, dest) {
     const get = (u, redirects) => {
       if (redirects > 10) return reject(new Error(`Too many redirects for ${u}`))
       https
-        .get(u, { headers: { 'User-Agent': 'allurbase-fetch-whisper' } }, (res) => {
+        .get(u, { headers: { 'User-Agent': 'kleron-fetch-whisper' } }, (res) => {
           if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
             res.resume()
             return get(new URL(res.headers.location, u).toString(), redirects + 1)

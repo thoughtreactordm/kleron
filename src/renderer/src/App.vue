@@ -116,7 +116,7 @@ function getProjectFolderName(path: string): string {
 watch(
   () => store.currentProject,
   (project) => {
-    const title = project ? getProjectFolderName(project.path) : 'allUrBase'
+    const title = project ? getProjectFolderName(project.path) : 'Kleron'
     window.api.setWindowTitle(title)
   },
   { immediate: true }

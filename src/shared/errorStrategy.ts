@@ -1,5 +1,5 @@
 /**
- * Error-handling contract for AllUrBase.
+ * Error-handling contract for Kleron.
  * ----------------------------------------------------------------------------
  *
  * This codebase historically grew three undocumented error-handling patterns:

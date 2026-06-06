@@ -27,7 +27,7 @@ note: >
 See: .planning/PROJECT.md (updated 2026-03-19, pre-pivot)
 See: docs/pivot/PIVOT.md (canonical post-pivot roadmap)
 
-**Core value:** AllUrBase is an agentic command center — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and built-in wiki/kanban powers spec-driven workflows.
+**Core value:** Kleron is an agentic command center — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and built-in wiki/kanban powers spec-driven workflows.
 **Current focus:** M3 — Upgraded Chat (scoping phase). Full spec: `docs/m3/M3-SPEC.md`
 
 ---

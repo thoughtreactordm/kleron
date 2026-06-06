@@ -142,7 +142,7 @@ function fetchToFile(
         return
       }
       https
-        .get(u, { headers: { 'User-Agent': 'allurbase' } }, (res) => {
+        .get(u, { headers: { 'User-Agent': 'kleron' } }, (res) => {
           if (
             res.statusCode &&
             res.statusCode >= 300 &&

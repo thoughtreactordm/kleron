@@ -1,6 +1,6 @@
 # /generate-tests
 
-Generate tests for AllUrBase code, automatically selecting the correct test harness based on which process boundary the code lives in.
+Generate tests for Kleron code, automatically selecting the correct test harness based on which process boundary the code lives in.
 
 ## Usage
 

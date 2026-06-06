@@ -1,6 +1,6 @@
 # Building a Widget with Vanilla JS
 
-No build step required. Vanilla JS widgets run directly in AllUrBase's sandboxed iframe — write your `index.js`, drop it next to a `manifest.json`, and you're done.
+No build step required. Vanilla JS widgets run directly in Kleron's sandboxed iframe — write your `index.js`, drop it next to a `manifest.json`, and you're done.
 
 ---
 
@@ -172,7 +172,7 @@ bridge.onRefresh(refresh)
 ## Directory Layout
 
 ```
-~/.allurbase/widgets/
+~/.kleron/widgets/
 └── gh-notifications/
     ├── manifest.json
     └── index.js

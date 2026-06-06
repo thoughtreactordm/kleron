@@ -1,7 +1,7 @@
 // =============================================================================
 // Phase X — Preview Mode — preload bridge for the preview:* IPC namespace.
 // =============================================================================
-// Exposed at `window.allurbase.preview` (see ./index.ts).
+// Exposed at `window.kleron.preview` (see ./index.ts).
 //
 // Every request wraps a PreviewIpcEnvelope around its payload, generates a
 // renderer-local correlation ID, and unwraps the PreviewIpcResult into either
@@ -102,7 +102,7 @@ function subscribe<P>(
 }
 
 /**
- * Typed surface exposed at `window.allurbase.preview`. Every method is
+ * Typed surface exposed at `window.kleron.preview`. Every method is
  * scoped by `sessionId` so the main process can route the request to the
  * correct PreviewSession and silently drop late responses against a stale
  * sessionEpoch.

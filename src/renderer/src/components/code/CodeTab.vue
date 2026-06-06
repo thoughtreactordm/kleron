@@ -260,7 +260,7 @@ function onEditorMount(
   })
 
   editor.addAction({
-    id: 'allurbase.pinToChat',
+    id: 'kleron.pinToChat',
     label: 'Pin to Chat',
     contextMenuGroupId: '9_cutcopypaste',
     contextMenuOrder: 99,
