@@ -68,6 +68,7 @@ import {
   isPanelDragging,
   resolvePosition,
   cleanupEmptyEdgeGroups,
+  applyAllConstraints,
   autoHideEdges
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
@@ -110,11 +111,14 @@ function onReady(event: DockviewReadyEvent): void {
     try {
       event.api.fromJSON(layout.savedState)
       lockChatGroup(event.api)
+      applyAllConstraints(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
+      applyAllConstraints(event.api)
     }
   } else {
     layout.buildDefaultLayout(event.api)
+    applyAllConstraints(event.api)
   }
 
   event.api.onWillDragPanel((e) => {
@@ -160,9 +164,7 @@ function onReady(event: DockviewReadyEvent): void {
           component: baseId + 'Panel',
           title: meta?.title ?? panelId,
           tabComponent: 'panelTab',
-          position: resolvePosition(event.api, meta?.defaultSlot ?? 'right'),
-          ...(meta?.minWidth ? { minimumWidth: meta.minWidth } : {}),
-          ...(meta?.minHeight ? { minimumHeight: meta.minHeight } : {})
+          position: resolvePosition(event.api, meta?.defaultSlot ?? 'right')
         })
       } finally {
         ejecting = false

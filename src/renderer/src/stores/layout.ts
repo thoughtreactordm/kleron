@@ -94,14 +94,21 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
   }
 }
 
-function panelConstraints(meta: { minWidth?: number; minHeight?: number }): {
-  minimumWidth?: number
-  minimumHeight?: number
-} {
-  const c: { minimumWidth?: number; minimumHeight?: number } = {}
-  if (meta.minWidth) c.minimumWidth = meta.minWidth
-  if (meta.minHeight) c.minimumHeight = meta.minHeight
-  return c
+function applyPanelConstraints(api: DockviewApi, panelId: string): void {
+  const panel = api.getPanel(panelId)
+  if (!panel) return
+  const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[panelId.replace(/-\d+$/, '')]
+  if (!meta?.minWidth && !meta?.minHeight) return
+  panel.group.api.setConstraints({
+    ...(meta.minWidth ? { minimumWidth: meta.minWidth } : {}),
+    ...(meta.minHeight ? { minimumHeight: meta.minHeight } : {})
+  })
+}
+
+export function applyAllConstraints(api: DockviewApi): void {
+  for (const panel of api.panels) {
+    applyPanelConstraints(api, panel.id)
+  }
 }
 
 // ── Preset builders ───────────────────────────────────────────────────────
@@ -359,9 +366,9 @@ export const useLayoutStore = defineStore('layout', () => {
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot),
-          ...panelConstraints(meta)
+          position: resolvePosition(api, meta.defaultSlot)
         })
+        applyPanelConstraints(api, panelId)
       }
     }
   }
@@ -446,9 +453,9 @@ export const useLayoutStore = defineStore('layout', () => {
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot),
-          ...panelConstraints(meta)
+          position: resolvePosition(api, meta.defaultSlot)
         })
+        applyPanelConstraints(api, panelId)
       }
     }
   }
@@ -486,8 +493,7 @@ export const useLayoutStore = defineStore('layout', () => {
         id: panelId,
         component: panelId + 'Panel',
         title: meta.title,
-        tabComponent: 'panelTab',
-        ...panelConstraints(meta)
+        tabComponent: 'panelTab'
       })
       panel.api.moveTo({ group: edgeGroupPanel })
     }
@@ -535,9 +541,9 @@ export const useLayoutStore = defineStore('layout', () => {
       component: panelId + 'Panel',
       title: meta.title,
       tabComponent: 'panelTab',
-      position: resolvePosition(api, meta.defaultSlot),
-      ...panelConstraints(meta)
+      position: resolvePosition(api, meta.defaultSlot)
     })
+    applyPanelConstraints(api, panelId)
   }
 
   function persistLayout(): void {
