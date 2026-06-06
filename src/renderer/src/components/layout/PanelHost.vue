@@ -61,7 +61,8 @@ import {
   useLayoutStore,
   dockviewApi,
   isPanelDragging,
-  resolvePosition
+  resolvePosition,
+  cleanupEmptyEdgeGroups
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
@@ -178,6 +179,7 @@ function onReady(event: DockviewReadyEvent): void {
     if (removed.id.startsWith(PRIMARY_TERMINAL_GROUP_ID + '-')) {
       useTerminalStore().removeGroup(removed.id)
     }
+    queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
   })
 
   // External (HTML5) DnD for terminal tabs: accept our foreign drag so Dockview
@@ -455,7 +457,8 @@ onBeforeUnmount(() => {
 }
 
 /* ── Edge group tab overrides ────────────────────────────────────────── */
-/* Left edge: flush left border, rounded right corners only */
+
+/* Left edge: rounded right corners, flush left border, keep bottom */
 [data-testid='dv-edge-group-edge-left'] .dv-tab {
   border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
 }
@@ -465,9 +468,10 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-left: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
 }
 
-/* Right edge: flush right border, rounded left corners only */
+/* Right edge: rounded left corners, flush right border, keep bottom */
 [data-testid='dv-edge-group-edge-right'] .dv-tab {
   border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
 }
@@ -477,9 +481,10 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-right: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
 }
 
-/* Bottom edge: flush bottom border, rounded top corners only */
+/* Bottom edge: rounded top corners, flush bottom border */
 [data-testid='dv-edge-group-edge-bottom'] .dv-tab {
   border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
 }
@@ -491,7 +496,7 @@ onBeforeUnmount(() => {
   border-bottom: none !important;
 }
 
-/* Top edge: flush top border, rounded bottom corners only */
+/* Top edge: rounded bottom corners, flush top border, keep bottom */
 [data-testid='dv-edge-group-edge-top'] .dv-tab {
   border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
 }
@@ -501,6 +506,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-top: none !important;
+  border-bottom: 1px solid var(--color-neutral-800) !important;
 }
 
 /* Edge group tabs sit flush — no left margin on first tab */

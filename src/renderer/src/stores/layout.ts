@@ -76,6 +76,19 @@ export function resolvePosition(
   return undefined
 }
 
+const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
+
+export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
+  for (const pos of EDGE_POSITIONS) {
+    const edgeGroup = api.getEdgeGroup(pos)
+    if (!edgeGroup) continue
+    const group = api.groups.find((g) => g.api.id === edgeGroup.id)
+    if (group && group.panels.length === 0) {
+      api.removeEdgeGroup(pos)
+    }
+  }
+}
+
 // ── Preset builders ───────────────────────────────────────────────────────
 
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
@@ -464,7 +477,14 @@ export const useLayoutStore = defineStore('layout', () => {
     const meta = PANEL_METADATA[panelId]
     if (!panel || !meta) return
 
+    const edgePosition =
+      panel.group?.api?.location?.type === 'edge'
+        ? (panel.group.api.location as { type: 'edge'; position: EdgeGroupPosition }).position
+        : undefined
+
     api.removePanel(panel)
+
+    if (edgePosition) cleanupEmptyEdgeGroups(api)
 
     api.addPanel({
       id: panelId,

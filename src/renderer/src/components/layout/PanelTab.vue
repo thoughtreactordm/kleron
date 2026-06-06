@@ -1,7 +1,7 @@
 <template>
   <DockviewProviders>
     <UContextMenu
-      :items="contextItems"
+      :items="getContextItems()"
       class="flex items-center justify-between select-none group/tab"
     >
       <div class="flex items-center gap-0 w-full">
@@ -54,19 +54,18 @@ const icon = computed(() => meta.value?.icon)
 const title = computed(() => meta.value?.title ?? props.params?.api?.title ?? 'Panel')
 const closeable = computed(() => meta.value?.closeable !== false)
 
-const isChat = computed(() => panelId.value === 'chat')
-const isEdge = computed(() => props.params?.api?.group?.api?.location?.type === 'edge')
-
-const contextItems = computed<ContextMenuItem[][]>(() => {
+function getContextItems(): ContextMenuItem[][] {
   const api = props.params?.containerApi
   const panelApi = props.params?.api
   if (!api || !panelApi) return []
 
+  const isChatPanel = panelId.value === 'chat'
+  const isEdge = panelApi.group?.api?.location?.type === 'edge'
+
   const groups: ContextMenuItem[][] = []
 
-  // Close actions
   const closeGroup: ContextMenuItem[] = []
-  if (!isChat.value) {
+  if (!isChatPanel) {
     closeGroup.push({ label: 'Close', icon: 'i-lucide-x', onSelect: close })
   }
   closeGroup.push({
@@ -81,7 +80,6 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   })
   if (closeGroup.length) groups.push(closeGroup)
 
-  // Move actions
   groups.push([
     {
       label: 'Move Right',
@@ -95,9 +93,8 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     }
   ])
 
-  // Edge group actions
-  if (!isChat.value) {
-    if (isEdge.value) {
+  if (!isChatPanel) {
+    if (isEdge) {
       groups.push([
         {
           label: 'Unpin from Sidebar',
@@ -126,7 +123,6 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     }
   }
 
-  // Maximize action
   const isMaximized = api.hasMaximizedGroup()
   groups.push([
     {
@@ -143,7 +139,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   ])
 
   return groups
-})
+}
 
 function close(): void {
   props.params.api.close()
