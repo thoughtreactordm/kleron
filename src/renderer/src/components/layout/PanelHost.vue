@@ -531,6 +531,91 @@ onBeforeUnmount(() => {
 .dockview-theme-allurbase .dv-groupview.dv-edge-group .dv-tab:first-child {
   margin-left: 0 !important;
 }
+
+/* ── Collapsed edge group: overlay peek on hover ─────────────────────── */
+/* Override the overflow chain so the content container can extend beyond
+   the collapsed strip: splitview container → view slot → groupview.    */
+
+.dockview-theme-allurbase .dv-groupview.dv-edge-collapsed {
+  overflow: visible !important;
+}
+.dv-split-view-container:has(.dv-edge-collapsed:hover) {
+  overflow: visible !important;
+}
+.dv-split-view-container > .dv-view:has(.dv-edge-collapsed:hover) {
+  overflow: visible !important;
+}
+
+/* Replace Dockview's display:none with visibility/opacity for transitions */
+.dockview-theme-allurbase
+  .dv-groupview.dv-groupview-edge.dv-edge-collapsed
+  > .dv-content-container {
+  display: block !important;
+  position: absolute;
+  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  box-shadow: 0 4px 24px color-mix(in oklab, black 40%, transparent);
+  transition:
+    opacity 150ms ease,
+    visibility 150ms;
+}
+
+/* Show on hover */
+.dockview-theme-allurbase
+  .dv-groupview.dv-groupview-edge.dv-edge-collapsed:hover
+  > .dv-content-container {
+  visibility: visible;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Left edge → overlay extends right */
+.dockview-theme-allurbase
+  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-left']
+  > .dv-content-container {
+  left: 100%;
+  top: 0;
+  width: 280px;
+  height: 100%;
+  border-left: none;
+}
+
+/* Right edge → overlay extends left */
+.dockview-theme-allurbase
+  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-right']
+  > .dv-content-container {
+  right: 100%;
+  top: 0;
+  width: 280px;
+  height: 100%;
+  border-right: none;
+}
+
+/* Bottom edge → overlay extends up */
+.dockview-theme-allurbase
+  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-bottom']
+  > .dv-content-container {
+  bottom: 100%;
+  left: 0;
+  width: 100%;
+  height: 240px;
+  border-bottom: none;
+}
+
+/* Top edge → overlay extends down */
+.dockview-theme-allurbase
+  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-top']
+  > .dv-content-container {
+  top: 100%;
+  left: 0;
+  width: 100%;
+  height: 240px;
+  border-top: none;
+}
 </style>
 
 <style scoped>
