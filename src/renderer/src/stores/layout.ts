@@ -444,13 +444,13 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api || panelId === 'chat') return
 
-    const panel = api.getPanel(panelId)
     const meta = PANEL_METADATA[panelId]
     if (!meta) return
 
     const edgeId = `edge-${position}`
-    if (!api.getEdgeGroup(position)) {
-      api.addEdgeGroup(position, {
+    let edgeGroupApi = api.getEdgeGroup(position)
+    if (!edgeGroupApi) {
+      edgeGroupApi = api.addEdgeGroup(position, {
         id: edgeId,
         initialSize: position === 'bottom' ? 240 : 280,
         minimumSize: 120,
@@ -458,18 +458,23 @@ export const useLayoutStore = defineStore('layout', () => {
       })
     }
 
-    if (panel) api.removePanel(panel)
+    const edgeGroupPanel = api.groups.find((g) => g.api.id === edgeGroupApi!.id)
+    if (!edgeGroupPanel) return
 
-    api.addPanel({
-      id: panelId,
-      component: panelId + 'Panel',
-      title: meta.title,
-      tabComponent: 'panelTab',
-      position: { referenceGroup: edgeId, direction: 'within' }
-    })
+    let panel = api.getPanel(panelId)
+    if (panel) {
+      panel.api.moveTo({ group: edgeGroupPanel })
+    } else {
+      panel = api.addPanel({
+        id: panelId,
+        component: panelId + 'Panel',
+        title: meta.title,
+        tabComponent: 'panelTab'
+      })
+      panel.api.moveTo({ group: edgeGroupPanel })
+    }
 
-    const edgeGroupApi = api.getEdgeGroup(position)
-    if (edgeGroupApi && !edgeGroupApi.isCollapsed()) {
+    if (!edgeGroupApi.isCollapsed()) {
       edgeGroupApi.collapse()
     }
   }
