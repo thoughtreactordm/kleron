@@ -23,6 +23,10 @@ export const dockviewApi = shallowRef<DockviewApi | null>(null)
 // useWebviewScreenSwap to hide native WebContentsViews during drag.
 export const isPanelDragging = ref(false)
 
+// ── Edge group auto-hide state ──────────────────────────────────────────
+// Tracks which edge positions have auto-hide enabled (hover to reveal).
+export const autoHideEdges = ref(new Set<EdgeGroupPosition>())
+
 // ── Types ─────────────────────────────────────────────────────────────────
 
 export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
@@ -85,6 +89,7 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
     const group = api.groups.find((g) => g.api.id === edgeGroup.id)
     if (group && group.panels.length === 0) {
       api.removeEdgeGroup(pos)
+      autoHideEdges.value.delete(pos)
     }
   }
 }
@@ -474,8 +479,24 @@ export const useLayoutStore = defineStore('layout', () => {
       panel.api.moveTo({ group: edgeGroupPanel })
     }
 
+    autoHideEdges.value.add(position)
     if (!edgeGroupApi.isCollapsed()) {
       edgeGroupApi.collapse()
+    }
+  }
+
+  function toggleEdgeAutoHide(position: EdgeGroupPosition): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const edgeGroupApi = api.getEdgeGroup(position)
+    if (!edgeGroupApi) return
+
+    if (autoHideEdges.value.has(position)) {
+      autoHideEdges.value.delete(position)
+      if (edgeGroupApi.isCollapsed()) edgeGroupApi.expand()
+    } else {
+      autoHideEdges.value.add(position)
+      if (!edgeGroupApi.isCollapsed()) edgeGroupApi.collapse()
     }
   }
 
@@ -531,6 +552,7 @@ export const useLayoutStore = defineStore('layout', () => {
     ensurePanel,
     isPanelOpen,
     pinToEdge,
+    toggleEdgeAutoHide,
     unpinFromEdge,
     persistLayout
   }

@@ -67,7 +67,8 @@ import {
   dockviewApi,
   isPanelDragging,
   resolvePosition,
-  cleanupEmptyEdgeGroups
+  cleanupEmptyEdgeGroups,
+  autoHideEdges
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
@@ -248,19 +249,27 @@ function onReady(event: DockviewReadyEvent): void {
     return null
   }
 
+  function scheduleCollapse(pos: EdgeGroupPosition): void {
+    collapseTimer = setTimeout(() => {
+      const edgeApi = event.api.getEdgeGroup(pos)
+      if (edgeApi && !edgeApi.isCollapsed() && autoHideEdges.value.has(pos)) {
+        edgeApi.collapse()
+      }
+      collapseTimer = null
+    }, 300)
+  }
+
   const dockEl = document.querySelector('.panel-host')
   if (dockEl) {
     dockEl.addEventListener('mouseover', (ev: Event) => {
       const pos = edgePositionFromEl(ev.target as HTMLElement)
-      if (!pos) {
-        if (hoveredEdge) {
+      if (!pos || !autoHideEdges.value.has(pos)) {
+        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const leaving = hoveredEdge
           hoveredEdge = null
-          collapseTimer = setTimeout(() => {
-            const api = event.api.getEdgeGroup(leaving)
-            if (api && !api.isCollapsed()) api.collapse()
-            collapseTimer = null
-          }, 300)
+          scheduleCollapse(leaving)
+        } else {
+          hoveredEdge = null
         }
         return
       }
@@ -269,9 +278,8 @@ function onReady(event: DockviewReadyEvent): void {
         collapseTimer = null
       }
       if (pos !== hoveredEdge) {
-        if (hoveredEdge) {
-          const prev = hoveredEdge
-          const prevApi = event.api.getEdgeGroup(prev)
+        if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
+          const prevApi = event.api.getEdgeGroup(hoveredEdge)
           if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
         }
         hoveredEdge = pos
@@ -281,14 +289,12 @@ function onReady(event: DockviewReadyEvent): void {
     })
 
     dockEl.addEventListener('mouseleave', () => {
-      if (hoveredEdge) {
+      if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
         const leaving = hoveredEdge
         hoveredEdge = null
-        collapseTimer = setTimeout(() => {
-          const api = event.api.getEdgeGroup(leaving)
-          if (api && !api.isCollapsed()) api.collapse()
-          collapseTimer = null
-        }, 300)
+        scheduleCollapse(leaving)
+      } else {
+        hoveredEdge = null
       }
     })
   }

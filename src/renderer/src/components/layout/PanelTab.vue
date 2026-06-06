@@ -35,7 +35,8 @@
 import { computed, ref } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
-import { useLayoutStore } from '@renderer/stores/layout'
+import type { EdgeGroupPosition } from 'dockview-core'
+import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 
@@ -103,14 +104,16 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
 
   if (!isChatPanel) {
     if (isEdge) {
-      const isCollapsed = panelApi.group?.api?.isCollapsed?.() ?? false
+      const edgePos = (
+        panelApi.group?.api?.location as { type: 'edge'; position: EdgeGroupPosition }
+      )?.position
+      const isAutoHide = edgePos ? autoHideEdges.value.has(edgePos) : false
       groups.push([
         {
-          label: isCollapsed ? 'Expand Sidebar' : 'Collapse Sidebar',
-          icon: isCollapsed ? 'i-lucide-maximize-2' : 'i-lucide-minimize-2',
+          label: isAutoHide ? 'Auto-hide (On)' : 'Auto-hide (Off)',
+          icon: isAutoHide ? 'i-lucide-eye-off' : 'i-lucide-eye',
           onSelect: () => {
-            if (isCollapsed) panelApi.group?.api?.expand()
-            else panelApi.group?.api?.collapse()
+            if (edgePos) layout.toggleEdgeAutoHide(edgePos)
           }
         },
         {
