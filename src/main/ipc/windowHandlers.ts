@@ -7,9 +7,10 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { ipcMain } from 'electron'
+import { BrowserWindow, ipcMain } from 'electron'
 import os from 'os'
 import { getMainWindow } from '../window/WindowManager'
+import { getPopoutWindows } from '../window/PopoutWindowManager'
 
 export function registerWindowHandlers(): void {
   // IPC test
@@ -26,9 +27,16 @@ export function registerWindowHandlers(): void {
   })
 
   ipcMain.handle('window:setTitleBarOverlay', (_event, color: string, symbolColor?: string) => {
-    const mainWindow = getMainWindow()
-    if (mainWindow && process.platform !== 'darwin') {
-      mainWindow.setTitleBarOverlay(symbolColor ? { color, symbolColor } : { color })
+    if (process.platform === 'darwin') return
+    const overlay = symbolColor ? { color, symbolColor } : { color }
+    const targets: BrowserWindow[] = []
+    const main = getMainWindow()
+    if (main) targets.push(main)
+    for (const [, win] of getPopoutWindows()) {
+      if (!win.isDestroyed()) targets.push(win)
+    }
+    for (const win of targets) {
+      win.setTitleBarOverlay(overlay)
     }
   })
 }

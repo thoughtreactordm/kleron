@@ -646,6 +646,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Remember the active layout preset separately for each project',
     group: 'layout'
   },
+  {
+    key: 'layout.popoutBounds',
+    valueType: 'record',
+    default: {},
+    description: 'Saved popout window positions and sizes keyed by panel ID',
+    group: 'layout'
+  },
 
   // ── Chat ─────────────────────────────────────────────────────────────────────
   {

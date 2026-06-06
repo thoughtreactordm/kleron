@@ -98,10 +98,32 @@ function lockChatGroup(api: DockviewApi): void {
   chat.group.header.hidden = true
 }
 
-function onDragEnd(): void {
+let draggedPanelId: string | null = null
+
+function isPointerOutsideWindow(e: PointerEvent): boolean {
+  return (
+    e.clientX < 0 ||
+    e.clientY < 0 ||
+    e.clientX > window.innerWidth ||
+    e.clientY > window.innerHeight
+  )
+}
+
+function onDragEnd(e: PointerEvent): void {
+  const panelId = draggedPanelId
+  draggedPanelId = null
   setTimeout(() => {
     isPanelDragging.value = false
   }, 50)
+
+  if (panelId && panelId !== 'chat' && isPointerOutsideWindow(e)) {
+    layout.popOutPanel(panelId, {
+      x: e.screenX - 400,
+      y: e.screenY - 20,
+      width: 800,
+      height: 600
+    })
+  }
 }
 
 function onReady(event: DockviewReadyEvent): void {
@@ -123,13 +145,14 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+    draggedPanelId = e.panel.id
     isPanelDragging.value = true
-    document.addEventListener('pointerup', onDragEnd, { once: true })
+    document.addEventListener('pointerup', onDragEnd as EventListener, { once: true })
   })
 
   event.api.onWillDragGroup(() => {
     isPanelDragging.value = true
-    document.addEventListener('pointerup', onDragEnd, { once: true })
+    document.addEventListener('pointerup', onDragEnd as EventListener, { once: true })
   })
 
   // Allow splits above/below chat but block tab-stacking into its group

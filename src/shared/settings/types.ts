@@ -207,6 +207,8 @@ export interface SettingsSchema {
   'layout.customLayouts': Record<string, object>
   /** Persist the active layout per project rather than globally */
   'layout.rememberPerProject': boolean
+  /** Saved popout window bounds keyed by panel ID */
+  'layout.popoutBounds': Record<string, { x: number; y: number; width: number; height: number }>
 
   // Chat
   /** Default agent ID used when opening a new chat session */

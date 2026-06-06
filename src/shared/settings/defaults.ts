@@ -98,6 +98,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'layout.activePreset': 'Building',
   'layout.customLayouts': {} as Record<string, object>,
   'layout.rememberPerProject': true,
+  'layout.popoutBounds': {} as Record<
+    string,
+    { x: number; y: number; width: number; height: number }
+  >,
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
