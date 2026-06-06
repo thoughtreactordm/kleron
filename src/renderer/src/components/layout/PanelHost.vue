@@ -4,6 +4,8 @@
       class="panel-host__dock"
       :theme="allurbaseTheme"
       :disable-floating-groups="true"
+      :tab-group-accent="'off'"
+      :get-tab-context-menu-items="getTabContextMenuItems"
       default-tab-component="panelTab"
       right-header-actions-component="panelActions"
       @ready="onReady"
@@ -54,7 +56,7 @@ export default {
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import type { DockviewApi, DockviewOptions, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
@@ -65,6 +67,11 @@ import {
 import { PANEL_METADATA } from '@shared/panels'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
+
+type GetTabContextMenuItemsParams = Parameters<
+  NonNullable<DockviewOptions['getTabContextMenuItems']>
+>[0]
+type ContextMenuItem = ReturnType<NonNullable<DockviewOptions['getTabContextMenuItems']>>[number]
 
 const layout = useLayoutStore()
 
@@ -87,6 +94,63 @@ function lockChatGroup(api: DockviewApi): void {
   const chat = api.getPanel('chat')
   if (!chat) return
   chat.group.header.hidden = true
+}
+
+function getTabContextMenuItems(params: GetTabContextMenuItemsParams): ContextMenuItem[] {
+  const { panel, api } = params
+  const chatPanel = api.getPanel('chat')
+  const isChat = panel.id === 'chat'
+  const isEdge = panel.group.api.location.type === 'edge'
+  const items: ContextMenuItem[] = []
+
+  if (!isChat) items.push('close')
+  items.push('closeOthers')
+  if (panel.group !== chatPanel?.group) items.push('closeAll')
+  items.push('separator')
+
+  items.push({
+    label: 'Move to New Group → Right',
+    action: () => panel.api.moveTo({ group: panel.group, position: 'right' })
+  })
+  items.push({
+    label: 'Move to New Group → Below',
+    action: () => panel.api.moveTo({ group: panel.group, position: 'bottom' })
+  })
+
+  if (!isChat) {
+    items.push('separator')
+    if (isEdge) {
+      items.push({
+        label: 'Unpin from Sidebar',
+        action: () => layout.unpinFromEdge(panel.id)
+      })
+    } else {
+      items.push({
+        label: 'Pin to Sidebar → Left',
+        action: () => layout.pinToEdge(panel.id, 'left')
+      })
+      items.push({
+        label: 'Pin to Sidebar → Right',
+        action: () => layout.pinToEdge(panel.id, 'right')
+      })
+      items.push({
+        label: 'Pin to Sidebar → Bottom',
+        action: () => layout.pinToEdge(panel.id, 'bottom')
+      })
+    }
+  }
+
+  items.push('separator')
+  const isMaximized = api.hasMaximizedGroup()
+  items.push({
+    label: isMaximized ? 'Restore' : 'Maximize',
+    action: () => {
+      if (isMaximized) api.exitMaximizedGroup()
+      else api.maximizeGroup(panel)
+    }
+  })
+
+  return items
 }
 
 function onDragEnd(): void {

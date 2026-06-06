@@ -5,7 +5,8 @@ import type {
   DockviewApi,
   SerializedDockview,
   DockviewGroupPanel,
-  Direction
+  Direction,
+  EdgeGroupPosition
 } from 'dockview-core'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
@@ -426,6 +427,54 @@ export const useLayoutStore = defineStore('layout', () => {
     return !!dockviewApi.value?.getPanel(panelId)
   }
 
+  function pinToEdge(panelId: string, position: EdgeGroupPosition): void {
+    const api = dockviewApi.value
+    if (!api || panelId === 'chat') return
+
+    const panel = api.getPanel(panelId)
+    const meta = PANEL_METADATA[panelId]
+    if (!meta) return
+
+    const edgeId = `edge-${position}`
+    if (!api.getEdgeGroup(position)) {
+      api.addEdgeGroup(position, {
+        id: edgeId,
+        initialSize: position === 'bottom' ? 240 : 280,
+        minimumSize: 120,
+        collapsedSize: 38
+      })
+    }
+
+    if (panel) api.removePanel(panel)
+
+    api.addPanel({
+      id: panelId,
+      component: panelId + 'Panel',
+      title: meta.title,
+      tabComponent: 'panelTab',
+      position: { referenceGroup: edgeId, direction: 'within' }
+    })
+  }
+
+  function unpinFromEdge(panelId: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+
+    const panel = api.getPanel(panelId)
+    const meta = PANEL_METADATA[panelId]
+    if (!panel || !meta) return
+
+    api.removePanel(panel)
+
+    api.addPanel({
+      id: panelId,
+      component: panelId + 'Panel',
+      title: meta.title,
+      tabComponent: 'panelTab',
+      position: resolvePosition(api, meta.defaultSlot)
+    })
+  }
+
   function persistLayout(): void {
     const api = dockviewApi.value
     if (!api) return
@@ -451,6 +500,8 @@ export const useLayoutStore = defineStore('layout', () => {
     focusPanel,
     ensurePanel,
     isPanelOpen,
+    pinToEdge,
+    unpinFromEdge,
     persistLayout
   }
 })
