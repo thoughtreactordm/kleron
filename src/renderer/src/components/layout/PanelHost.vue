@@ -235,6 +235,9 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidLayoutChange(debouncedPersist)
 
   // ── Edge group hover expand/collapse ──────────────────────────────────
+  // Sashes (resize handles) are siblings of edge groups in the splitview,
+  // so moving to a sash must NOT trigger collapse. We treat sash hover as
+  // "still inside the edge group" and use a 600ms debounce for forgiveness.
   const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
   let hoveredEdge: EdgeGroupPosition | null = null
   let collapseTimer: ReturnType<typeof setTimeout> | null = null
@@ -249,20 +252,36 @@ function onReady(event: DockviewReadyEvent): void {
     return null
   }
 
+  function cancelCollapse(): void {
+    if (collapseTimer) {
+      clearTimeout(collapseTimer)
+      collapseTimer = null
+    }
+  }
+
   function scheduleCollapse(pos: EdgeGroupPosition): void {
+    cancelCollapse()
     collapseTimer = setTimeout(() => {
       const edgeApi = event.api.getEdgeGroup(pos)
       if (edgeApi && !edgeApi.isCollapsed() && autoHideEdges.value.has(pos)) {
         edgeApi.collapse()
       }
       collapseTimer = null
-    }, 300)
+    }, 600)
   }
 
   const dockEl = document.querySelector('.panel-host')
   if (dockEl) {
     dockEl.addEventListener('mouseover', (ev: Event) => {
-      const pos = edgePositionFromEl(ev.target as HTMLElement)
+      const target = ev.target as HTMLElement
+      const pos = edgePositionFromEl(target)
+      const isOnSash = !!target.closest('.dv-sash')
+
+      if (isOnSash && hoveredEdge) {
+        cancelCollapse()
+        return
+      }
+
       if (!pos || !autoHideEdges.value.has(pos)) {
         if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const leaving = hoveredEdge
@@ -273,10 +292,8 @@ function onReady(event: DockviewReadyEvent): void {
         }
         return
       }
-      if (collapseTimer) {
-        clearTimeout(collapseTimer)
-        collapseTimer = null
-      }
+
+      cancelCollapse()
       if (pos !== hoveredEdge) {
         if (hoveredEdge && autoHideEdges.value.has(hoveredEdge)) {
           const prevApi = event.api.getEdgeGroup(hoveredEdge)
