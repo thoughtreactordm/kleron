@@ -55,7 +55,12 @@ export default {
 <script setup lang="ts">
 import { onBeforeUnmount } from 'vue'
 import { DockviewVue } from 'dockview-vue'
-import type { DockviewApi, DockviewReadyEvent, DockviewTheme } from 'dockview-core'
+import type {
+  DockviewApi,
+  DockviewReadyEvent,
+  DockviewTheme,
+  EdgeGroupPosition
+} from 'dockview-core'
 import { positionToDirection } from 'dockview-core'
 import {
   useLayoutStore,
@@ -227,6 +232,66 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidLayoutChange(debouncedPersist)
+
+  // ── Edge group hover expand/collapse ──────────────────────────────────
+  const EDGE_POSITIONS: EdgeGroupPosition[] = ['top', 'bottom', 'left', 'right']
+  let hoveredEdge: EdgeGroupPosition | null = null
+  let collapseTimer: ReturnType<typeof setTimeout> | null = null
+
+  function edgePositionFromEl(el: HTMLElement): EdgeGroupPosition | null {
+    const edgeEl = el.closest<HTMLElement>('.dv-edge-group')
+    if (!edgeEl) return null
+    const testid = edgeEl.getAttribute('data-testid') ?? ''
+    for (const pos of EDGE_POSITIONS) {
+      if (testid === `dv-edge-group-edge-${pos}`) return pos
+    }
+    return null
+  }
+
+  const dockEl = document.querySelector('.panel-host')
+  if (dockEl) {
+    dockEl.addEventListener('mouseover', (ev: Event) => {
+      const pos = edgePositionFromEl(ev.target as HTMLElement)
+      if (!pos) {
+        if (hoveredEdge) {
+          const leaving = hoveredEdge
+          hoveredEdge = null
+          collapseTimer = setTimeout(() => {
+            const api = event.api.getEdgeGroup(leaving)
+            if (api && !api.isCollapsed()) api.collapse()
+            collapseTimer = null
+          }, 300)
+        }
+        return
+      }
+      if (collapseTimer) {
+        clearTimeout(collapseTimer)
+        collapseTimer = null
+      }
+      if (pos !== hoveredEdge) {
+        if (hoveredEdge) {
+          const prev = hoveredEdge
+          const prevApi = event.api.getEdgeGroup(prev)
+          if (prevApi && !prevApi.isCollapsed()) prevApi.collapse()
+        }
+        hoveredEdge = pos
+        const edgeApi = event.api.getEdgeGroup(pos)
+        if (edgeApi?.isCollapsed()) edgeApi.expand()
+      }
+    })
+
+    dockEl.addEventListener('mouseleave', () => {
+      if (hoveredEdge) {
+        const leaving = hoveredEdge
+        hoveredEdge = null
+        collapseTimer = setTimeout(() => {
+          const api = event.api.getEdgeGroup(leaving)
+          if (api && !api.isCollapsed()) api.collapse()
+          collapseTimer = null
+        }, 300)
+      }
+    })
+  }
 }
 
 onBeforeUnmount(() => {
@@ -530,91 +595,6 @@ onBeforeUnmount(() => {
 /* Edge tabs sit flush — no left margin on first tab */
 .dockview-theme-allurbase .dv-groupview.dv-edge-group .dv-tab:first-child {
   margin-left: 0 !important;
-}
-
-/* ── Collapsed edge group: overlay peek on hover ─────────────────────── */
-/* Override the overflow chain so the content container can extend beyond
-   the collapsed strip: splitview container → view slot → groupview.    */
-
-.dockview-theme-allurbase .dv-groupview.dv-edge-collapsed {
-  overflow: visible !important;
-}
-.dv-split-view-container:has(.dv-edge-collapsed:hover) {
-  overflow: visible !important;
-}
-.dv-split-view-container > .dv-view:has(.dv-edge-collapsed:hover) {
-  overflow: visible !important;
-}
-
-/* Replace Dockview's display:none with visibility/opacity for transitions */
-.dockview-theme-allurbase
-  .dv-groupview.dv-groupview-edge.dv-edge-collapsed
-  > .dv-content-container {
-  display: block !important;
-  position: absolute;
-  visibility: hidden;
-  opacity: 0;
-  pointer-events: none;
-  z-index: 50;
-  background: var(--ui-bg);
-  border: 1px solid var(--ui-border);
-  box-shadow: 0 4px 24px color-mix(in oklab, black 40%, transparent);
-  transition:
-    opacity 150ms ease,
-    visibility 150ms;
-}
-
-/* Show on hover */
-.dockview-theme-allurbase
-  .dv-groupview.dv-groupview-edge.dv-edge-collapsed:hover
-  > .dv-content-container {
-  visibility: visible;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-/* Left edge → overlay extends right */
-.dockview-theme-allurbase
-  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-left']
-  > .dv-content-container {
-  left: 100%;
-  top: 0;
-  width: 280px;
-  height: 100%;
-  border-left: none;
-}
-
-/* Right edge → overlay extends left */
-.dockview-theme-allurbase
-  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-right']
-  > .dv-content-container {
-  right: 100%;
-  top: 0;
-  width: 280px;
-  height: 100%;
-  border-right: none;
-}
-
-/* Bottom edge → overlay extends up */
-.dockview-theme-allurbase
-  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-bottom']
-  > .dv-content-container {
-  bottom: 100%;
-  left: 0;
-  width: 100%;
-  height: 240px;
-  border-bottom: none;
-}
-
-/* Top edge → overlay extends down */
-.dockview-theme-allurbase
-  .dv-groupview.dv-edge-collapsed[data-testid='dv-edge-group-edge-top']
-  > .dv-content-container {
-  top: 100%;
-  left: 0;
-  width: 100%;
-  height: 240px;
-  border-top: none;
 }
 </style>
 
