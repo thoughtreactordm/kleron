@@ -2,9 +2,7 @@
 
 ## Project Overview
 
-AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
-
-> **Strategic pivot (Apr 2026):** AllUrBase pivoted from "editor-lite + agent harness" to the panel-based agentic command center described above. Monaco is retained as the **EditorPanel** (tabbed code editing inside a dockable panel); the Builder WYSIWYG pipeline and route-based code/review views are removed. See `docs/pivot/PIVOT.md` and the [Pivot — Strategic Direction](https://www.notion.so/344735a359b28130bce0d531fae28e0a) Notion page.
+AllUrBase is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
 
 ## Stack
 
@@ -45,44 +43,39 @@ src/
 
 - **Settings consumer**: Use `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted
 - **Settings source of truth**: `src/shared/settings/schema.ts` — all new settings keys must be added here first
-- **Settings UI**: Every new setting must also be wired into `src/renderer/src/views/Settings.vue` (computed getter/setter, template control, description) — the schema alone does not surface in the UI
+- **Settings UI**: Every new setting must also be wired into the appropriate tab component in `src/renderer/src/components/settings/` (computed getter/setter, template control, description) — the schema alone does not surface in the UI
 - **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
 - **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
 
-## App Layout (shipped — M1)
+## App Layout
 
 - **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
 - **Panel layout**: Dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
-- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), TimelinePanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed Monaco with diff support)
-- **No route-based views** — `/code`, `/review`, `/build`, `/spec` routes are removed; all features become panels. Only `/welcome` and `/settings` survive as routes.
+- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed Monaco with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
+- **No route-based views** — all features are panels. Only `/welcome` survives as a route.
 
-## Milestones (pivot roadmap)
+## Milestones
 
 - **M1 — The Pivot** _(complete)_ — Panel system (Dockview), chat promotion, MarkdownPanel, EditorPanel (Monaco), external editor integration, view/builder cleanup
 - **M2 — Context-Aware** _(complete)_ — Context cards, drag-to-chat, preview panel extraction, insights panel, picker → chat
 - **M2.5 — QoL Polish** _(complete)_ — Command palette expansion, keyboard shortcut audit, settings cleanup aligned with panel flows
-- **M3 — Upgraded Chat** _(active — scoping)_ — SQLite persistence, multi-chat, diff cards, elevation/demotion (Timeline ↔ Chat), prompt chaining, response parsing (binary choices, skill suggestions), context card improvements, conversation export
-- **M4 — Self-Contained** _(planned)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management
-- **M5 — Universal Agent** _(planned)_ — Agent profiles, orchestrator model, tool harness for local models, multi-root workspaces
-- **M6 — Intelligence** _(future)_ — RAG over wiki + codebase, timeline replay, MCP client for local models
+- **M3 — Upgraded Chat** _(complete)_ — SQLite persistence, multi-chat sidebar, diff cards, plan cards, skill suggestions, permission prompts, context card improvements, usage HUD, AgentsPanel (replacing Timeline)
+- **Speech I/O** _(complete)_ — Piper TTS (Phase 1, bundled binary) + Whisper STT (Phase 2, GGML model on-demand)
+- **MX — CLI Transport** _(complete)_ — Persistent `--input-format stream-json` Claude sessions replacing one-shot `-p` invocations
+- **0.9 — Project Management Layer** _(active)_ — Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration
+- **1.0 RC — Self-Contained & Shippable** _(planned)_ — All core panels stable, PM layer functional, no critical gaps
 
 **Standing policy (from M2.5 onward):** every milestone must ship its own command palette entries, shortcut bindings, and settings keys alongside each feature — not deferred to a polish pass.
 
-### Pre-pivot phases (historical reference)
-
-Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Polish #2) and Phase X (Builder Mode) were the last pre-pivot tracks; their completed work (command palette, Ollama, terminal splits, CDP/picker/insights infrastructure) is preserved. The in-flight Builder WYSIWYG pipeline (liveEditEngine, proposalStore, etc.) and route-based code/review views are removed in M1 — WS-F. Monaco is retained and evolved as the EditorPanel.
 
 ## Active Task Context
 
-**M3 — Upgraded Chat** _(active milestone — scoping phase)_
+**0.9 — Project Management Layer** _(active milestone)_
 
-- **Spec**: `docs/m3/M3-SPEC.md`
-- **Strategic direction**: https://www.notion.so/344735a359b28130bce0d531fae28e0a
-- **Orchestration doc**: https://www.notion.so/352735a359b281ca8e2bc0ecec327687
-- **Kanban**: https://www.notion.so/635b8a5e9efb4d0babcd5dd0ea30fc2c
-- **Branch convention**: `m3/<phase>-<short-slug>`
-- **Completed milestones**: M1 (The Pivot), M2 (Context-Aware), M2.5 (QoL Polish)
-- **Scope**: SQLite persistence, multi-chat, diff cards, Timeline ↔ Chat bidirectional flow, prompt chaining, response parsing, context card improvements, conversation export, full-text search
+- **Spec**: _(to be written)_
+- **Branch convention**: `0.9/<phase>-<short-slug>`
+- **Completed milestones**: M1, M2, M2.5, M3, Speech I/O, MX
+- **Scope**: Wiki panel (Obsidian-compat), kanban panel, `/task` commands, git-tracked project management, agent orchestration
 
 ## Debugging Approach
 
@@ -104,13 +97,8 @@ Phases 0–2.75 shipped the editor-lite era and are complete. Phase 2.9 (QoL Pol
 
 ## Workflow
 
-Task work follows the **Global Task Protocol** defined in `~/.claude/CLAUDE.md`:
-
-- Set card status → **In Progress** before writing any code
 - Commit after each logical unit using Conventional Commits (`type(scope): description`)
-- Run `/task-signoff` before marking complete — validates spec, lint, build, uncommitted changes
-- Run `/task-review` after signoff passes — sets card to In Review
-- `/task-done` is post-merge only, run by the user
+- Run `npm run lint && npm run typecheck` before declaring any phase complete
 
 **Project-specific principles:**
 
