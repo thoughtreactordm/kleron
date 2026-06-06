@@ -54,7 +54,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Agents',
     icon: 'i-lucide-bot',
     defaultSlot: 'right',
-    minWidth: 400
+    minWidth: 360
   },
   git: {
     id: 'git',
