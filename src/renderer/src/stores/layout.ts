@@ -94,6 +94,16 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
   }
 }
 
+function panelConstraints(meta: { minWidth?: number; minHeight?: number }): {
+  minimumWidth?: number
+  minimumHeight?: number
+} {
+  const c: { minimumWidth?: number; minimumHeight?: number } = {}
+  if (meta.minWidth) c.minimumWidth = meta.minWidth
+  if (meta.minHeight) c.minimumHeight = meta.minHeight
+  return c
+}
+
 // ── Preset builders ───────────────────────────────────────────────────────
 
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
@@ -349,7 +359,8 @@ export const useLayoutStore = defineStore('layout', () => {
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
+          position: resolvePosition(api, meta.defaultSlot),
+          ...panelConstraints(meta)
         })
       }
     }
@@ -435,7 +446,8 @@ export const useLayoutStore = defineStore('layout', () => {
           component: panelId + 'Panel',
           title: meta.title,
           tabComponent: 'panelTab',
-          position: resolvePosition(api, meta.defaultSlot)
+          position: resolvePosition(api, meta.defaultSlot),
+          ...panelConstraints(meta)
         })
       }
     }
@@ -474,7 +486,8 @@ export const useLayoutStore = defineStore('layout', () => {
         id: panelId,
         component: panelId + 'Panel',
         title: meta.title,
-        tabComponent: 'panelTab'
+        tabComponent: 'panelTab',
+        ...panelConstraints(meta)
       })
       panel.api.moveTo({ group: edgeGroupPanel })
     }
@@ -522,7 +535,8 @@ export const useLayoutStore = defineStore('layout', () => {
       component: panelId + 'Panel',
       title: meta.title,
       tabComponent: 'panelTab',
-      position: resolvePosition(api, meta.defaultSlot)
+      position: resolvePosition(api, meta.defaultSlot),
+      ...panelConstraints(meta)
     })
   }
 

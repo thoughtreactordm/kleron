@@ -5,6 +5,15 @@
       class="flex items-center h-full gap-0.5 px-1"
     >
       <UButton
+        :title="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
+        :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
+        size="xs"
+        variant="ghost"
+        :color="isSizeLocked ? 'primary' : 'secondary'"
+        square
+        @click="toggleSizeLock"
+      />
+      <UButton
         v-if="!isEdgeGroup"
         :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
         :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
@@ -55,6 +64,8 @@ const props = defineProps<{
 const settingsStore = useSettingsStore()
 
 const isMaximized = ref(false)
+const isSizeLocked = ref(false)
+let lockedSize: { width: number; height: number } | null = null
 let disposable: { dispose(): void } | null = null
 
 onMounted(() => {
@@ -146,6 +157,38 @@ function toggleMaximize(): void {
   } else {
     const panel = props.params.activePanel
     if (panel) api.maximizeGroup(panel)
+  }
+}
+
+function toggleSizeLock(): void {
+  const api = props.params?.containerApi as any
+  if (!api) return
+  const group = (
+    api.groups as Array<{
+      id: string
+      api: { setConstraints: Function; width: number; height: number }
+    }>
+  )?.find((g) => g.id === props.params.group.id)
+  if (!group) return
+
+  if (isSizeLocked.value) {
+    isSizeLocked.value = false
+    group.api.setConstraints({
+      minimumWidth: undefined,
+      maximumWidth: undefined,
+      minimumHeight: undefined,
+      maximumHeight: undefined
+    })
+    lockedSize = null
+  } else {
+    isSizeLocked.value = true
+    lockedSize = { width: group.api.width, height: group.api.height }
+    group.api.setConstraints({
+      minimumWidth: lockedSize.width,
+      maximumWidth: lockedSize.width,
+      minimumHeight: lockedSize.height,
+      maximumHeight: lockedSize.height
+    })
   }
 }
 

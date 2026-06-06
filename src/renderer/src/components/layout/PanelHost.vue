@@ -160,7 +160,9 @@ function onReady(event: DockviewReadyEvent): void {
           component: baseId + 'Panel',
           title: meta?.title ?? panelId,
           tabComponent: 'panelTab',
-          position: resolvePosition(event.api, meta?.defaultSlot ?? 'right')
+          position: resolvePosition(event.api, meta?.defaultSlot ?? 'right'),
+          ...(meta?.minWidth ? { minimumWidth: meta.minWidth } : {}),
+          ...(meta?.minHeight ? { minimumHeight: meta.minHeight } : {})
         })
       } finally {
         ejecting = false

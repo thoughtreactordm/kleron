@@ -20,6 +20,8 @@ export interface PanelMeta {
   defaultSlot: PanelSlot
   singleton?: boolean
   closeable?: boolean
+  minWidth?: number
+  minHeight?: number
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
@@ -29,21 +31,66 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     icon: 'i-lucide-message-square',
     defaultSlot: 'center',
     singleton: true,
-    closeable: false
+    closeable: false,
+    minWidth: 320,
+    minHeight: 200
   },
   explorer: {
     id: 'explorer',
     title: 'Explorer',
     icon: 'i-lucide-folder-tree',
-    defaultSlot: 'left'
+    defaultSlot: 'left',
+    minWidth: 160
   },
-  terminal: { id: 'terminal', title: 'Terminal', icon: 'i-lucide-terminal', defaultSlot: 'bottom' },
-  agents: { id: 'agents', title: 'Agents', icon: 'i-lucide-bot', defaultSlot: 'right' },
-  git: { id: 'git', title: 'Git', icon: 'i-lucide-git-branch', defaultSlot: 'right' },
-  markdown: { id: 'markdown', title: 'Markdown', icon: 'i-lucide-file-text', defaultSlot: 'right' },
-  editor: { id: 'editor', title: 'Editor', icon: 'i-lucide-code', defaultSlot: 'right' },
-  preview: { id: 'preview', title: 'Preview', icon: 'i-lucide-monitor', defaultSlot: 'right' },
-  insights: { id: 'insights', title: 'Insights', icon: 'i-lucide-zap', defaultSlot: 'right' },
+  terminal: {
+    id: 'terminal',
+    title: 'Terminal',
+    icon: 'i-lucide-terminal',
+    defaultSlot: 'bottom',
+    minHeight: 100
+  },
+  agents: {
+    id: 'agents',
+    title: 'Agents',
+    icon: 'i-lucide-bot',
+    defaultSlot: 'right',
+    minWidth: 200
+  },
+  git: {
+    id: 'git',
+    title: 'Git',
+    icon: 'i-lucide-git-branch',
+    defaultSlot: 'right',
+    minWidth: 200
+  },
+  markdown: {
+    id: 'markdown',
+    title: 'Markdown',
+    icon: 'i-lucide-file-text',
+    defaultSlot: 'right',
+    minWidth: 240
+  },
+  editor: {
+    id: 'editor',
+    title: 'Editor',
+    icon: 'i-lucide-code',
+    defaultSlot: 'right',
+    minWidth: 280
+  },
+  preview: {
+    id: 'preview',
+    title: 'Preview',
+    icon: 'i-lucide-monitor',
+    defaultSlot: 'right',
+    minWidth: 280
+  },
+  insights: {
+    id: 'insights',
+    title: 'Insights',
+    icon: 'i-lucide-zap',
+    defaultSlot: 'right',
+    minWidth: 200
+  },
   wellbeing: {
     id: 'wellbeing',
     title: 'Wellbeing',
