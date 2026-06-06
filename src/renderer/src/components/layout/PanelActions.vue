@@ -4,26 +4,7 @@
       v-if="!isChatGroup"
       class="flex items-center h-full gap-0.5 px-1"
     >
-      <template v-if="isEdgeGroup">
-        <!-- Edge groups: single dropdown to avoid overflow -->
-        <UDropdownMenu
-          :items="edgeMenuItems"
-          size="sm"
-          :modal="false"
-          :content="{ align: 'end', side: 'top' }"
-          :ui="{ content: 'min-w-36' }"
-        >
-          <UButton
-            title="Panel actions"
-            icon="i-lucide-ellipsis"
-            size="xs"
-            variant="ghost"
-            :color="isSizeLocked ? 'primary' : 'secondary'"
-            square
-          />
-        </UDropdownMenu>
-      </template>
-      <template v-else>
+      <template v-if="!isEdgeGroup">
         <UButton
           :title="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
           :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
@@ -42,24 +23,24 @@
           square
           @click="toggleMaximize"
         />
-        <UDropdownMenu
-          v-if="hasAddableItems"
-          :items="menuItems"
-          size="sm"
-          :modal="false"
-          :content="{ align: 'end' }"
-          :ui="{ content: 'min-w-36' }"
-        >
-          <UButton
-            title="Add panel"
-            icon="i-lucide-plus"
-            size="xs"
-            variant="ghost"
-            color="secondary"
-            square
-          />
-        </UDropdownMenu>
       </template>
+      <UDropdownMenu
+        v-if="hasAddableItems"
+        :items="menuItems"
+        size="sm"
+        :modal="false"
+        :content="{ align: 'end', side: isEdgeGroup ? 'top' : 'bottom' }"
+        :ui="{ content: 'min-w-36' }"
+      >
+        <UButton
+          title="Add panel"
+          icon="i-lucide-plus"
+          size="xs"
+          variant="ghost"
+          color="secondary"
+          square
+        />
+      </UDropdownMenu>
     </div>
   </DockviewProviders>
 </template>
@@ -169,28 +150,6 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
   return groups
 })
 
-const edgeMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const groups: DropdownMenuItem[][] = []
-  groups.push([
-    {
-      label: isSizeLocked.value ? 'Unlock Size' : 'Lock Size',
-      icon: isSizeLocked.value ? 'i-lucide-lock' : 'i-lucide-unlock',
-      onSelect: () => toggleSizeLock()
-    }
-  ])
-  const addItems: DropdownMenuItem[] = []
-  for (const meta of closedPanels.value) {
-    addItems.push({ label: meta.title, icon: meta.icon, onSelect: () => addPanelSplit(meta.id) })
-  }
-  addItems.push({
-    label: 'New Terminal Panel',
-    icon: 'i-lucide-terminal',
-    onSelect: () => addTerminalPanel()
-  })
-  groups.push(addItems)
-  return groups
-})
-
 function toggleMaximize(): void {
   const api = props.params?.containerApi as any
   if (!api) return
@@ -202,36 +161,9 @@ function toggleMaximize(): void {
   }
 }
 
-function findEdgeGroupEl(): HTMLElement | null {
-  const groupId = props.params.group.id
-  return document.querySelector<HTMLElement>(`.dv-edge-group[data-testid*="${groupId}"]`)
-}
-
-function findAdjacentSash(edgeEl: HTMLElement): HTMLElement | null {
-  const splitContainer = edgeEl.closest('.dv-split-view-container')
-  if (!splitContainer) return null
-  const views = Array.from(splitContainer.querySelectorAll<HTMLElement>(':scope > .dv-view'))
-  const sashes = Array.from(
-    splitContainer.querySelectorAll<HTMLElement>(':scope > .dv-sash-container > .dv-sash')
-  )
-  const viewIndex = views.findIndex((v) => v.contains(edgeEl))
-  if (viewIndex < 0) return null
-  return sashes[viewIndex === 0 ? 0 : viewIndex - 1] ?? null
-}
-
 function toggleSizeLock(): void {
   const api = props.params?.containerApi as any
   if (!api) return
-
-  if (isEdgeGroup.value) {
-    isSizeLocked.value = !isSizeLocked.value
-    const edgeEl = findEdgeGroupEl()
-    if (edgeEl) {
-      const sash = findAdjacentSash(edgeEl)
-      if (sash) sash.style.pointerEvents = isSizeLocked.value ? 'none' : ''
-    }
-    return
-  }
 
   const group = (
     api.groups as Array<{
