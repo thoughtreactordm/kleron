@@ -135,13 +135,22 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
   fontFamily: settingsStore.get('editor.fontFamily'),
   fontLigatures: settingsStore.get('editor.fontLigatures'),
 
+  lineHeight: settingsStore.get('editor.lineHeight'),
+
   // Display
   minimap: { enabled: settingsStore.get('editor.minimap') },
   wordWrap: settingsStore.get('editor.wordWrap'),
   lineNumbers: settingsStore.get('editor.lineNumbers'),
   renderWhitespace: settingsStore.get('editor.renderWhitespace'),
+  renderLineHighlight: settingsStore.get('editor.renderLineHighlight'),
   smoothScrolling: settingsStore.get('editor.smoothScrolling'),
   stickyScroll: { enabled: settingsStore.get('editor.stickyScroll') },
+  scrollBeyondLastLine: settingsStore.get('editor.scrollBeyondLastLine'),
+  mouseWheelZoom: settingsStore.get('editor.mouseWheelZoom'),
+  padding: {
+    top: settingsStore.get('editor.padding.top'),
+    bottom: settingsStore.get('editor.padding.bottom')
+  },
 
   // Cursor
   cursorBlinking: settingsStore.get('editor.cursorBlinking'),
@@ -156,7 +165,25 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
     bracketPairs: settingsStore.get('editor.guides.bracketPairs')
   },
   folding: settingsStore.get('editor.folding'),
-  linkedEditing: settingsStore.get('editor.linkedEditing')
+  linkedEditing: settingsStore.get('editor.linkedEditing'),
+  formatOnType: settingsStore.get('editor.formatOnType'),
+  autoClosingBrackets: settingsStore.get('editor.autoClosingBrackets'),
+  autoClosingQuotes: settingsStore.get('editor.autoClosingQuotes'),
+  matchBrackets: settingsStore.get('editor.matchBrackets'),
+
+  // Suggestions & hover
+  quickSuggestions: settingsStore.get('editor.quickSuggestions'),
+  suggestOnTriggerCharacters: settingsStore.get('editor.suggestOnTriggerCharacters'),
+  acceptSuggestionOnEnter: settingsStore.get('editor.acceptSuggestionOnEnter'),
+  tabCompletion: settingsStore.get('editor.tabCompletion'),
+  snippetSuggestions: settingsStore.get('editor.snippetSuggestions'),
+  wordBasedSuggestions: settingsStore.get('editor.wordBasedSuggestions'),
+  parameterHints: { enabled: settingsStore.get('editor.parameterHints') },
+  hover: {
+    enabled: settingsStore.get('editor.hover.enabled'),
+    delay: settingsStore.get('editor.hover.delay')
+  },
+  inlayHints: { enabled: settingsStore.get('editor.inlayHints') }
 }))
 
 // ── Save ────────────────────────────────────────────────────────────────────

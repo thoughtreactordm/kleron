@@ -235,6 +235,163 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Argument template for opening a file at a specific line. Use {file} for the file path and {line} for the line number.',
     group: 'editor'
   },
+  {
+    key: 'editor.renderLineHighlight',
+    valueType: 'string',
+    default: 'line',
+    description: 'How the line containing the cursor is highlighted',
+    group: 'editor',
+    enum: ['none', 'gutter', 'line', 'all']
+  },
+  {
+    key: 'editor.lineHeight',
+    valueType: 'number',
+    default: 0,
+    description: 'Line height in pixels (0 = derive from the font size)',
+    group: 'editor',
+    min: 0,
+    max: 80
+  },
+  {
+    key: 'editor.scrollBeyondLastLine',
+    valueType: 'boolean',
+    default: true,
+    description: 'Allow scrolling past the last line of the file',
+    group: 'editor'
+  },
+  {
+    key: 'editor.mouseWheelZoom',
+    valueType: 'boolean',
+    default: false,
+    description: 'Zoom the editor font with Ctrl + mouse wheel',
+    group: 'editor'
+  },
+  {
+    key: 'editor.formatOnType',
+    valueType: 'boolean',
+    default: false,
+    description: 'Format the current line as you type (requires a language formatter)',
+    group: 'editor'
+  },
+  {
+    key: 'editor.autoClosingBrackets',
+    valueType: 'string',
+    default: 'languageDefined',
+    description: 'When to automatically insert closing brackets',
+    group: 'editor',
+    enum: ['always', 'languageDefined', 'beforeWhitespace', 'never']
+  },
+  {
+    key: 'editor.autoClosingQuotes',
+    valueType: 'string',
+    default: 'languageDefined',
+    description: 'When to automatically insert closing quotes',
+    group: 'editor',
+    enum: ['always', 'languageDefined', 'beforeWhitespace', 'never']
+  },
+  {
+    key: 'editor.matchBrackets',
+    valueType: 'string',
+    default: 'always',
+    description: 'When to highlight the bracket matching the cursor',
+    group: 'editor',
+    enum: ['always', 'near', 'never']
+  },
+  {
+    key: 'editor.padding.top',
+    valueType: 'number',
+    default: 0,
+    description: 'Padding above the first line, in pixels',
+    group: 'editor',
+    min: 0,
+    max: 100
+  },
+  {
+    key: 'editor.padding.bottom',
+    valueType: 'number',
+    default: 0,
+    description: 'Padding below the last line, in pixels',
+    group: 'editor',
+    min: 0,
+    max: 100
+  },
+  {
+    key: 'editor.quickSuggestions',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show autocomplete suggestions automatically while typing',
+    group: 'editor'
+  },
+  {
+    key: 'editor.suggestOnTriggerCharacters',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show suggestions when typing trigger characters such as "."',
+    group: 'editor'
+  },
+  {
+    key: 'editor.acceptSuggestionOnEnter',
+    valueType: 'string',
+    default: 'on',
+    description: 'Whether the Enter key accepts the selected suggestion ("smart" only on a change)',
+    group: 'editor',
+    enum: ['on', 'smart', 'off']
+  },
+  {
+    key: 'editor.tabCompletion',
+    valueType: 'string',
+    default: 'off',
+    description: 'Whether the Tab key completes the nearest suggestion or snippet',
+    group: 'editor',
+    enum: ['off', 'on', 'onlySnippets']
+  },
+  {
+    key: 'editor.snippetSuggestions',
+    valueType: 'string',
+    default: 'inline',
+    description: 'Where snippet suggestions appear relative to other suggestions',
+    group: 'editor',
+    enum: ['top', 'bottom', 'inline', 'none']
+  },
+  {
+    key: 'editor.wordBasedSuggestions',
+    valueType: 'string',
+    default: 'matchingDocuments',
+    description: 'Source of word-based (non-semantic) completions',
+    group: 'editor',
+    enum: ['off', 'currentDocument', 'matchingDocuments', 'allDocuments']
+  },
+  {
+    key: 'editor.parameterHints',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show parameter hints while typing function arguments',
+    group: 'editor'
+  },
+  {
+    key: 'editor.hover.enabled',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show hover tooltips with type information and documentation',
+    group: 'editor'
+  },
+  {
+    key: 'editor.hover.delay',
+    valueType: 'number',
+    default: 300,
+    description: 'Delay in milliseconds before the hover tooltip appears',
+    group: 'editor',
+    min: 0,
+    max: 2000
+  },
+  {
+    key: 'editor.inlayHints',
+    valueType: 'string',
+    default: 'on',
+    description: 'Show inline inlay hints (inferred types and parameter names)',
+    group: 'editor',
+    enum: ['on', 'off', 'onUnlessPressed', 'offUnlessPressed']
+  },
 
   // ── Terminal ─────────────────────────────────────────────────────────────
   {
