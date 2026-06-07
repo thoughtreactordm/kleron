@@ -212,6 +212,7 @@ import { basename } from "path-browserify";
 import type { RecentProject } from "@renderer/types";
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from "@shared/menuSchema";
 import { useShortcuts } from "@renderer/composables/useShortcuts";
+import { EDITOR_NAV_ACTIONS } from "@renderer/monaco/editorNavActions";
 
 const appStore = useAppStore();
 const codeStore = useCodeStore();
@@ -340,6 +341,10 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   "view:wellbeing": () => toggleDockviewPanel("wellbeing"),
   "view:settings": () => toggleDockviewPanel("settings"),
   "go:file": () => {},
+  "go:definition": () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS["go:definition"]),
+  "go:references": () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS["go:references"]),
+  "go:symbol": () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS["go:symbol"]),
+  "go:line": () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS["go:line"]),
   "panel:nextTab": () => {},
   "panel:previousTab": () => {},
   "panel:nextGroup": () => {},

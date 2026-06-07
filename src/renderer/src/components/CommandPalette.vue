@@ -135,6 +135,7 @@ import { useAgentConfig } from '../composables/useAgentConfig'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
 import { useCodeStore } from '../stores/code'
+import { SURFACED_EDITOR_ACTION_IDS } from '@renderer/monaco/editorNavActions'
 import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
@@ -519,7 +520,7 @@ watch(
       if (editor) {
         editorActions.value = editor
           .getSupportedActions()
-          .filter((a) => !a.id.startsWith('kleron.'))
+          .filter((a) => !a.id.startsWith('kleron.') && !SURFACED_EDITOR_ACTION_IDS.has(a.id))
           .map((a) => ({
             id: a.id,
             label: a.label,

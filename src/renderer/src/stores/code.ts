@@ -341,6 +341,19 @@ export const useCodeStore = defineStore('code', () => {
     return editorRefs.get(activeTabId.value) ?? null
   }
 
+  /**
+   * Focus the active editor and run one of Monaco's built-in actions by id
+   * (e.g. `editor.action.revealDefinition`). Used by the Go menu to surface
+   * code navigation. No-op when no editor tab is active or the action is
+   * unavailable for the current model.
+   */
+  function runEditorAction(actionId: string): void {
+    const editor = getActiveEditorInstance()
+    if (!editor) return
+    editor.focus()
+    void editor.getAction(actionId)?.run()
+  }
+
   function getActiveSelectionCard(): ContextCard | null {
     if (!activeTabId.value || activeTabKind.value !== 'editor') return null
     const tab = tabs.value.find((t) => t.id === activeTabId.value)
@@ -414,6 +427,7 @@ export const useCodeStore = defineStore('code', () => {
     registerDiffEditor,
     unregisterDiffEditor,
     getActiveEditorInstance,
+    runEditorAction,
     getActiveSelectionCard,
     clearAll
   }

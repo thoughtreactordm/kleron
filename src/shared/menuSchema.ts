@@ -30,6 +30,10 @@ export type MenuActionId =
   | 'view:wellbeing'
   | 'view:settings'
   | 'go:file'
+  | 'go:definition'
+  | 'go:references'
+  | 'go:symbol'
+  | 'go:line'
   | 'panel:nextTab'
   | 'panel:previousTab'
   | 'panel:nextGroup'
@@ -114,6 +118,12 @@ export const menuSchema: MenuSchemaGroup[] = [
   {
     label: 'Go',
     sections: [
+      [
+        { label: 'Go to Definition', action: 'go:definition', kbds: ['f12'] },
+        { label: 'Find All References', action: 'go:references', kbds: ['shift', 'f12'] },
+        { label: 'Go to Symbol…', action: 'go:symbol', kbds: ['ctrl', 'shift', 'o'] },
+        { label: 'Go to Line…', action: 'go:line', kbds: ['ctrl', 'g'] }
+      ],
       [{ label: 'Go to File…', action: 'go:file', disabled: true }],
       [
         { label: 'Next Tab', action: 'panel:nextTab', kbds: ['ctrl', 'PageDown'] },

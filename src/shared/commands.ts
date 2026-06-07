@@ -84,6 +84,10 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:wellbeing': 'Panels',
   'view:settings': 'Panels',
   'go:file': 'General',
+  'go:definition': 'Editor',
+  'go:references': 'Editor',
+  'go:symbol': 'Editor',
+  'go:line': 'Editor',
   'panel:nextTab': 'Panels',
   'panel:previousTab': 'Panels',
   'panel:nextGroup': 'Panels',
@@ -113,6 +117,10 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'view:wellbeing': 'i-lucide-heart-pulse',
   'view:settings': 'i-heroicons-cog-6-tooth',
   'go:file': 'i-heroicons-magnifying-glass',
+  'go:definition': 'i-lucide-square-arrow-out-up-right',
+  'go:references': 'i-lucide-list-tree',
+  'go:symbol': 'i-lucide-braces',
+  'go:line': 'i-lucide-corner-down-right',
   'help:about': 'i-heroicons-information-circle'
 }
 

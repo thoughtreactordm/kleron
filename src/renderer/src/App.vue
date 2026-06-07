@@ -63,6 +63,7 @@ import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
+import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
@@ -203,6 +204,7 @@ onMounted(async () => {
   usePreviewCommands()
   useAgentCommands()
   useGitCommands()
+  useEditorCommands()
   previewSessionsStore.subscribeEvents()
 
   appReady.value = true
