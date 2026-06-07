@@ -119,8 +119,11 @@ export const menuSchema: MenuSchemaGroup[] = [
     label: 'Go',
     sections: [
       [
-        { label: 'Go to Definition', action: 'go:definition', kbds: ['f12'] },
-        { label: 'Find All References', action: 'go:references', kbds: ['shift', 'f12'] },
+        // No F12 kbd hints: the main process binds F12 (any modifier) to toggle
+        // DevTools (WindowManager), so F12 / Shift+F12 can't reach the editor.
+        // Definition is reachable via Ctrl+Click and the right-click menu.
+        { label: 'Go to Definition', action: 'go:definition' },
+        { label: 'Find All References', action: 'go:references' },
         { label: 'Go to Symbol…', action: 'go:symbol', kbds: ['ctrl', 'shift', 'o'] },
         { label: 'Go to Line…', action: 'go:line', kbds: ['ctrl', 'g'] }
       ],
