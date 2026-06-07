@@ -12,6 +12,8 @@ export type ShortcutAction =
   | 'git.toggle'
   | 'markdown.toggle'
   | 'editor.toggle'
+  | 'editor.goToDefinition'
+  | 'editor.findReferences'
   | 'preview.toggle'
   | 'insights.toggle'
   | 'panel.nextTab'
@@ -69,6 +71,10 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.toggle': 'ctrl_shift_g',
   'markdown.toggle': 'ctrl_shift_m',
   'editor.toggle': 'ctrl_shift_d',
+  // Code navigation — F12 / Shift+F12 are reserved by the DevTools toggle
+  // (WindowManager), so these default to conflict-free combos instead.
+  'editor.goToDefinition': 'ctrl_alt_g',
+  'editor.findReferences': 'ctrl_alt_shift_g',
   'preview.toggle': 'ctrl_shift_v',
   'insights.toggle': 'ctrl_shift_i',
   'panel.nextTab': 'ctrl_pagedown',

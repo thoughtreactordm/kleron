@@ -66,6 +66,8 @@ import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useCodeStore } from '@renderer/stores/code'
+import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -91,6 +93,7 @@ const speech = useSpeech()
 const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
+const codeStore = useCodeStore()
 const toast = useToast()
 const router = useRouter()
 const { openFolder } = useDialog()
@@ -420,6 +423,24 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
+    return
+  }
+
+  // Editor code navigation — capture phase, but only swallow the key while the
+  // editor actually has focus so the binding passes through everywhere else.
+  const goDefKey = resolve('editor.goToDefinition')
+  if (goDefKey && matchesNuxtShortcut(e, goDefKey) && codeStore.activeEditorHasFocus()) {
+    e.preventDefault()
+    e.stopPropagation()
+    codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition'])
+    return
+  }
+
+  const findRefsKey = resolve('editor.findReferences')
+  if (findRefsKey && matchesNuxtShortcut(e, findRefsKey) && codeStore.activeEditorHasFocus()) {
+    e.preventDefault()
+    e.stopPropagation()
+    codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:references'])
     return
   }
 

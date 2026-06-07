@@ -354,6 +354,16 @@ export const useCodeStore = defineStore('code', () => {
     void editor.getAction(actionId)?.run()
   }
 
+  /**
+   * True when the active editor tab's Monaco instance currently holds text
+   * focus. Used to gate global editor-navigation shortcuts so they only fire
+   * while you're actually in the editor (and otherwise pass through).
+   */
+  function activeEditorHasFocus(): boolean {
+    const editor = getActiveEditorInstance()
+    return !!editor && editor.hasTextFocus()
+  }
+
   function getActiveSelectionCard(): ContextCard | null {
     if (!activeTabId.value || activeTabKind.value !== 'editor') return null
     const tab = tabs.value.find((t) => t.id === activeTabId.value)
@@ -428,6 +438,7 @@ export const useCodeStore = defineStore('code', () => {
     unregisterDiffEditor,
     getActiveEditorInstance,
     runEditorAction,
+    activeEditorHasFocus,
     getActiveSelectionCard,
     clearAll
   }
