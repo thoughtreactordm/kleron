@@ -278,6 +278,14 @@ const api = {
     }
   },
 
+  // MCP Registry discovery
+  mcpRegistrySearch: (options?: import('../shared/mcpRegistry').McpRegistrySearchOptions) =>
+    ipcRenderer.invoke('mcpRegistry:search', options) as Promise<
+      import('../shared/mcpRegistry').McpRegistrySearchResult
+    >,
+  mcpRegistryOpenExternal: (url: string) =>
+    ipcRenderer.invoke('mcpRegistry:openExternal', url) as Promise<void>,
+
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,

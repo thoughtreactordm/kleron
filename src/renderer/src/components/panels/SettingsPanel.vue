@@ -90,6 +90,7 @@
             ref="aiSectionRef"
           />
           <SettingsPiAgent v-else-if="activeSection === 'pi'" />
+          <SettingsMcpMarketplace v-else-if="activeSection === 'mcpMarketplace'" />
           <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
           <SettingsWidgets v-else-if="activeSection === 'widgets'" />
           <div
@@ -172,6 +173,7 @@
             :filter="matchedEntries"
           />
           <SettingsPiAgent v-if="matchedSections?.has('pi')" />
+          <SettingsMcpMarketplace v-if="matchedSections?.has('mcpMarketplace')" />
           <SettingsWellbeing
             v-if="matchedSections?.has('wellbeing')"
             :filter="matchedEntries"
@@ -206,6 +208,7 @@ import SettingsContextCards from '../settings/SettingsContextCards.vue'
 import SettingsChat from '../settings/SettingsChat.vue'
 import SettingsAI from '../settings/SettingsAI.vue'
 import SettingsPiAgent from '../settings/SettingsPiAgent.vue'
+import SettingsMcpMarketplace from '../settings/SettingsMcpMarketplace.vue'
 import SettingsInsights from '../settings/SettingsInsights.vue'
 import SettingsWellbeing from '../settings/SettingsWellbeing.vue'
 import SettingsWidgets from '../settings/SettingsWidgets.vue'
@@ -240,6 +243,7 @@ const sections = [
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
   { id: 'ai', label: 'AI / Local Models', icon: 'simple-icons:ollama' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
+  { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },
   { id: 'widgets', label: 'Widgets', icon: 'i-lucide-blocks' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'i-lucide-keyboard' }

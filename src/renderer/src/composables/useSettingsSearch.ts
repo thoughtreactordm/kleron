@@ -21,6 +21,7 @@ const SECTION_LABELS: Record<string, string> = {
   chat: 'Chat',
   ai: 'AI Local Models Ollama',
   pi: 'Pi Agent',
+  mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
   wellbeing: 'Wellbeing Health',
   widgets: 'Widgets',
   shortcuts: 'Keyboard Shortcuts'
@@ -523,6 +524,15 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Pi Agent Models',
     description:
       'Pi coding agent models available in Chat model picker provider model-id anthropic claude'
+  },
+
+  // MCP Marketplace
+  {
+    id: 'mcpMarketplace.registry',
+    section: 'mcpMarketplace',
+    label: 'MCP Marketplace',
+    description:
+      'Browse search and install Model Context Protocol tools and servers from the official registry'
   },
 
   // Wellbeing

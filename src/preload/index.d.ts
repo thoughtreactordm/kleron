@@ -153,6 +153,11 @@ declare global {
       settingsWriteFile: (content: string) => Promise<void>
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
+      // MCP Registry discovery
+      mcpRegistrySearch: (
+        options?: import('../shared/mcpRegistry').McpRegistrySearchOptions
+      ) => Promise<import('../shared/mcpRegistry').McpRegistrySearchResult>
+      mcpRegistryOpenExternal: (url: string) => Promise<void>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)

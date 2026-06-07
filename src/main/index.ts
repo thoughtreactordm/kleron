@@ -10,6 +10,7 @@ import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerPiHandlers } from './ipc/piHandlers'
+import { registerMcpRegistryHandlers } from './ipc/mcpRegistryHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerPreviewSessionHandlers } from './ipc/previewSessionIpc'
@@ -92,6 +93,7 @@ app.whenReady().then(() => {
   registerOllamaHandlers()
   registerSpeechHandlers()
   registerPiHandlers()
+  registerMcpRegistryHandlers()
   registerSlashCommandHandlers()
   registerPreviewSessionHandlers(() => getMainWindow())
   registerPreviewInspectorHandlers(() => getMainWindow())
