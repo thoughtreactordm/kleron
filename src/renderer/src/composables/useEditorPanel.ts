@@ -4,6 +4,8 @@ import { languageFromExt } from '@renderer/utils/languageFromExt'
 
 export interface EditorOpenOptions {
   line?: number
+  /** 1-based column to land the cursor on (defaults to column 1 when a line is given). */
+  column?: number
   pin?: boolean
   /** Supply content directly to skip the fs:readFile IPC (e.g. for files outside the project dir). */
   content?: string
@@ -50,7 +52,7 @@ export function useEditorPanel(): {
     const content = options?.content ?? (await window.api.fsReadFile(filePath))
     const language = languageFromExt(filePath)
     const preview = !(options?.pin ?? false)
-    const reveal = options?.line ? { line: options.line, column: 1 } : undefined
+    const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
     codeStore.openFile(filePath, content, language, { preview, reveal })
     ensureVisible()
   }

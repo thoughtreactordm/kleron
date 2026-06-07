@@ -7,12 +7,13 @@
  *   - Inlay hints (inferred types + parameter names)
  *   - Semantic tokenization (richer, context-aware highlighting)
  *   - Hover info (type signatures + JSDoc)
- *   - Go to definition (within open files registered as extra libs)
+ *   - Go to definition / find references across open files
  *   - Diagnostics matching the project's tsconfig strictness
  *
  * Call `configureTypeScriptDefaults()` once during Monaco initialization
- * (from monaco.ts). Then call `syncExtraLib()` each time a file is opened
- * or its content changes so cross-file resolution works.
+ * (from monaco.ts). Cross-file resolution works because every open file is a
+ * real `file://`-URI model (see monaco/modelRegistry.ts) and eager model sync
+ * feeds those models straight to the TS worker — no extra-lib mirror needed.
  *
  * Import note: `monaco.languages.typescript` is deprecated in modern monaco-editor.
  * The TypeScript language service is now exposed as the named `typescript` export
@@ -20,7 +21,6 @@
  */
 
 import { typescript as monacoTs } from 'monaco-editor'
-import type { IDisposable } from 'monaco-editor'
 
 // InlayHintsOptions is not re-exported from the typescript namespace — define
 // the shape locally so we get type safety without referencing a private type.
@@ -105,68 +105,6 @@ const INLAY_HINTS_OPTIONS: InlayHintsOptions = {
   includeInlayPropertyDeclarationTypeHints: true,
   includeInlayFunctionLikeReturnTypeHints: true,
   includeInlayEnumMemberValueHints: true
-}
-
-// ── Extra lib registry ────────────────────────────────────────────────────────
-
-/**
- * Map from URI string → IDisposable returned by addExtraLib.
- * We keep track so we can update in place (dispose old → add new) when a
- * file's content changes, rather than accumulating duplicates.
- */
-const extraLibs = new Map<string, IDisposable>()
-
-/**
- * Register or update a file's content in the TypeScript language service so
- * the worker can resolve imports across open files.
- *
- * @param filepath  Absolute OS path of the file (e.g. C:\\Users\\…\\foo.ts)
- * @param content   Current text content of the file
- *
- * Call this from `onEditorMount` and from the editor's `onDidChangeContent`
- * handler so the worker stays in sync with edits.
- */
-export function syncExtraLib(filepath: string, content: string): void {
-  const uri = toExtraLibUri(filepath)
-
-  // Dispose stale registration before adding updated content
-  const existing = extraLibs.get(uri)
-  if (existing) existing.dispose()
-
-  const disposable = monacoTs.typescriptDefaults.addExtraLib(content, uri)
-  extraLibs.set(uri, disposable)
-
-  // Mirror into JS defaults so .js/.jsx files also benefit
-  const jsKey = `js:${uri}`
-  const jsExisting = extraLibs.get(jsKey)
-  if (jsExisting) jsExisting.dispose()
-  const jsDisposable = monacoTs.javascriptDefaults.addExtraLib(content, uri)
-  extraLibs.set(jsKey, jsDisposable)
-}
-
-/**
- * Remove a file from the extra lib registry when its tab is closed.
- */
-export function removeExtraLib(filepath: string): void {
-  const uri = toExtraLibUri(filepath)
-
-  const ts = extraLibs.get(uri)
-  if (ts) {
-    ts.dispose()
-    extraLibs.delete(uri)
-  }
-
-  const jsKey = `js:${uri}`
-  const js = extraLibs.get(jsKey)
-  if (js) {
-    js.dispose()
-    extraLibs.delete(jsKey)
-  }
-}
-
-function toExtraLibUri(filepath: string): string {
-  // Normalise Windows back-slashes → forward slashes and prefix with file:///
-  return `file:///${filepath.replace(/\\/g, '/').replace(/^\/+/, '')}`
 }
 
 // ── Public init ───────────────────────────────────────────────────────────────

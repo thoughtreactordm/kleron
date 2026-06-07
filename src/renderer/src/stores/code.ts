@@ -211,26 +211,16 @@ export const useCodeStore = defineStore('code', () => {
   function markDirty(id: string, content: string): void {
     const tab = tabs.value.find((t) => t.id === id)
     if (!tab) return
-    const wasDirty = tab.isDirty
     tab.content = content
     tab.isDirty = content !== tab.savedContent
-    if (tab.isDirty !== wasDirty) {
-      console.log(
-        `[codeStore:markDirty] id=${id} isDirty changed ${wasDirty} → ${tab.isDirty} contentLen=${content.length} savedLen=${tab.savedContent.length}`
-      )
-    }
   }
 
   function markSaved(id: string, savedContent?: string): void {
     const tab = tabs.value.find((t) => t.id === id)
     if (!tab) return
     const nextSavedContent = savedContent ?? tab.content
-    const wasDirty = tab.isDirty
     tab.savedContent = nextSavedContent
     tab.isDirty = tab.content !== nextSavedContent
-    console.log(
-      `[codeStore:markSaved] id=${id} isDirty ${wasDirty} → ${tab.isDirty} contentMatch=${tab.content === nextSavedContent} contentLen=${tab.content.length} savedLen=${nextSavedContent.length}`
-    )
   }
 
   function registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {
@@ -250,9 +240,6 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   async function saveActiveTab(): Promise<void> {
-    console.log(
-      `[codeStore:saveActiveTab] activeTabId=${activeTabId.value} kind=${activeTabKind.value} hasSaveFn=${activeTabId.value ? saveFnRefs.has(activeTabId.value) : false}`
-    )
     if (!activeTabId.value || activeTabKind.value !== 'editor') return
     const fn = saveFnRefs.get(activeTabId.value)
     if (fn) await fn()

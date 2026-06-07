@@ -1,13 +1,8 @@
 <template>
   <div class="code-tab-container">
-    <VueMonacoEditor
-      style="height: 100%"
-      :language="tab.language"
-      :value="tab.content"
-      :theme="initialTheme"
-      :options="monacoOptions"
-      @change="onContentChange"
-      @mount="onEditorMount"
+    <div
+      ref="containerRef"
+      class="code-tab-editor"
     />
 
     <!-- Drag-to-chat handle — appears when text is selected -->
@@ -25,16 +20,16 @@
 </template>
 
 <script setup lang="ts">
-import { VueMonacoEditor } from '@guolao/vue-monaco-editor'
 import * as monaco from 'monaco-editor'
-import { computed, nextTick, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import { formatEditorContent, formatCode } from '@renderer/monaco/formatterCoordinator'
-import { syncExtraLib, removeExtraLib } from '@renderer/monaco/tsConfig'
+import { acquireModel, releaseModel } from '@renderer/monaco/modelRegistry'
+import { installEditorOpener } from '@renderer/monaco/editorNavigation'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 
 const props = defineProps<{
@@ -45,10 +40,14 @@ const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 
+const containerRef = ref<HTMLElement | null>(null)
 const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
-let isFormatting = false
-let isSaving = false
+
+// A single in-flight save promise per tab. Concurrent triggers (Ctrl+S while an
+// autosave is mid-write) coalesce onto it instead of racing through boolean
+// flags, which is what previously left the dirty flag wedged.
+let saveInFlight: Promise<void> | null = null
 
 // ── Drag handle state ──────────────────────────────────────────────────────
 
@@ -160,103 +159,112 @@ const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOption
   linkedEditing: settingsStore.get('editor.linkedEditing')
 }))
 
-async function saveTab(): Promise<void> {
+// ── Save ────────────────────────────────────────────────────────────────────
+
+/**
+ * Persist the tab's model to disk. The Monaco model — not the Pinia store — is
+ * the source of truth; we read `model.getValue()` at write time so whatever is
+ * on screen is exactly what lands on disk. Concurrent calls coalesce onto a
+ * single in-flight promise.
+ */
+function saveTab(): Promise<void> {
+  if (saveInFlight) return saveInFlight
+  saveInFlight = doSave().finally(() => {
+    saveInFlight = null
+  })
+  return saveInFlight
+}
+
+async function doSave(): Promise<void> {
+  const editor = editorRef.value
+  const model = editor?.getModel()
+  if (!editor || !model) return
+
   const tab = props.tab
-  console.log(
-    `[CodeTab:save] Entry — id=${tab.id} isDirty=${tab.isDirty} isFormatting=${isFormatting} isSaving=${isSaving} filepath=${tab.filepath}`
-  )
-  if (!tab.isDirty || isFormatting || isSaving) {
-    console.log(
-      `[CodeTab:save] BAILED — isDirty=${tab.isDirty} isFormatting=${isFormatting} isSaving=${isSaving}`
-    )
-    return
+  if (!tab.isDirty) return
+
+  if (settingsStore.get('editor.formatOnSave')) {
+    await formatBeforeSave(editor, model)
   }
 
-  let contentToSave = tab.content
-  console.log(`[CodeTab:save] contentToSave length=${contentToSave.length} (from store)`)
-
-  if (settingsStore.get('editor.formatOnSave') && editorRef.value) {
-    const model = editorRef.value.getModel()
-    if (model) {
-      isFormatting = true
-      console.log(`[CodeTab:save] Formatting — lang=${model.getLanguageId()}`)
-      try {
-        const formatted = await formatCode(contentToSave, model.getLanguageId(), tab.filepath)
-        console.log(
-          `[CodeTab:save] Format done — changed=${formatted !== contentToSave} newLen=${formatted.length}`
-        )
-        if (formatted !== contentToSave) {
-          contentToSave = formatted
-          codeStore.markDirty(tab.id, formatted)
-          await nextTick()
-        }
-      } catch (err) {
-        console.error('[CodeTab:save] Format FAILED:', err)
-      } finally {
-        isFormatting = false
-      }
-    } else {
-      console.log('[CodeTab:save] No model — skipping format')
-    }
-  } else {
-    console.log(
-      `[CodeTab:save] Skipping format — formatOnSave=${settingsStore.get('editor.formatOnSave')} hasEditor=${!!editorRef.value}`
-    )
-  }
-
-  isSaving = true
-  console.log(
-    `[CodeTab:save] Writing file — isSettings=${tab.filepath === settingsFilePath} contentLen=${contentToSave.length}`
-  )
+  const content = model.getValue()
   try {
     await (tab.filepath === settingsFilePath
-      ? window.api.settingsWriteFile(contentToSave)
-      : window.api.fsWriteFile(tab.filepath, contentToSave))
-    console.log(`[CodeTab:save] Write SUCCESS — calling markSaved`)
-    codeStore.markSaved(tab.id, contentToSave)
-    console.log(`[CodeTab:save] markSaved done — isDirty=${tab.isDirty}`)
+      ? window.api.settingsWriteFile(content)
+      : window.api.fsWriteFile(tab.filepath, content))
+    codeStore.markSaved(tab.id, content)
   } catch (err) {
-    console.error('[CodeTab:save] Write FAILED:', err)
-  } finally {
-    isSaving = false
-    console.log(`[CodeTab:save] Complete — isSaving reset to false`)
+    console.error('[CodeTab:save] write failed:', tab.filepath, err)
   }
+}
+
+/**
+ * Format the buffer in place before saving. Applied as an undoable editor edit
+ * with the cursor/scroll position restored afterwards — no `setValue`, so the
+ * undo stack and caret survive (the old format-on-save path stomped both).
+ */
+async function formatBeforeSave(
+  editor: monaco.editor.IStandaloneCodeEditor,
+  model: monaco.editor.ITextModel
+): Promise<void> {
+  const current = model.getValue()
+  let formatted: string
+  try {
+    formatted = await formatCode(current, model.getLanguageId(), props.tab.filepath)
+  } catch (err) {
+    console.error('[CodeTab:save] format failed:', err)
+    return
+  }
+  if (formatted === current) return
+
+  const viewState = editor.saveViewState()
+  editor.pushUndoStop()
+  editor.executeEdits('format-on-save', [
+    { range: model.getFullModelRange(), text: formatted, forceMoveMarkers: true }
+  ])
+  editor.pushUndoStop()
+  if (viewState) editor.restoreViewState(viewState)
 }
 
 function scheduleAutoSave(): void {
-  if (isFormatting) return
   if (settingsStore.get('editor.autoSave') !== 'afterDelay') return
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   autoSaveTimer = setTimeout(() => {
-    saveTab()
     autoSaveTimer = null
+    void saveTab()
   }, settingsStore.get('editor.autoSaveDelay'))
 }
 
-function onContentChange(value: string | undefined): void {
-  if (isFormatting) {
-    console.log(`[CodeTab:onChange] SUPPRESSED — isFormatting=true id=${props.tab.id}`)
-    return
-  }
-  const content = value ?? ''
-  codeStore.markDirty(props.tab.id, content)
-  scheduleAutoSave()
-  syncExtraLib(props.tab.filepath, content)
-}
+// ── Lifecycle ────────────────────────────────────────────────────────────────
 
-function onEditorMount(
-  editor: monaco.editor.IStandaloneCodeEditor,
-  monacoInstance: typeof monaco
-): void {
+onMounted(() => {
+  const container = containerRef.value
+  if (!container) return
+
+  const model = acquireModel(props.tab.filepath, props.tab.content, props.tab.language)
+  const editor = monaco.editor.create(container, {
+    ...monacoOptions.value,
+    model,
+    theme: initialTheme
+  })
   editorRef.value = editor
+
   codeStore.registerEditor(props.tab.id, editor)
   codeStore.registerSaveFn(props.tab.id, saveTab)
   codeStore.consumePendingReveal(props.tab.id)
-  syncExtraLib(props.tab.filepath, props.tab.content)
+  installEditorOpener(editor)
 
-  editor.addCommand(monacoInstance.KeyMod.CtrlCmd | monacoInstance.KeyCode.KeyS, () => {
-    console.log(`[CodeTab:Ctrl+S] Keybinding fired — id=${props.tab.id}`)
-    saveTab()
+  // Model is authoritative; mirror edits into the store one-way so the rest of
+  // the app (tab dirty dot, close-confirm, selection cards) stays in sync. No
+  // value is ever pushed back into the editor, so there is no feedback loop.
+  model.onDidChangeContent(() => {
+    codeStore.markDirty(props.tab.id, model.getValue())
+    if (props.tab.preview) codeStore.pinTab(props.tab.id)
+    scheduleAutoSave()
+  })
+
+  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+    void saveTab()
   })
 
   editor.addAction({
@@ -267,9 +275,9 @@ function onEditorMount(
     precondition: 'editorHasSelection',
     run: (ed) => {
       const selection = ed.getSelection()
-      const model = ed.getModel()
-      if (!selection || selection.isEmpty() || !model) return
-      const selectedText = model.getValueInRange(selection)
+      const m = ed.getModel()
+      if (!selection || selection.isEmpty() || !m) return
+      const selectedText = m.getValueInRange(selection)
       const filePath = props.tab.filepath
       const fileName = filePath.split(/[/\\]/).pop() ?? filePath
       const startLine = selection.startLineNumber
@@ -292,15 +300,9 @@ function onEditorMount(
     }
   })
 
-  editor.onKeyDown(() => {
-    if (props.tab.preview) {
-      codeStore.pinTab(props.tab.id)
-    }
-  })
-
   editor.onDidBlurEditorText(() => {
     if (settingsStore.get('editor.autoSave') === 'onFocusChange') {
-      saveTab()
+      void saveTab()
     }
   })
 
@@ -310,26 +312,34 @@ function onEditorMount(
     }
   })
 
-  editor.onDidChangeCursorSelection(() => {
-    updateDragHandle(editor)
-  })
+  editor.onDidChangeCursorSelection(() => updateDragHandle(editor))
+  editor.onDidScrollChange(() => updateDragHandle(editor))
+})
 
-  editor.onDidScrollChange(() => {
-    updateDragHandle(editor)
-  })
-}
+// Push live settings changes (font, minimap, the rest) into the editor. The
+// model is owned by the registry, so updateOptions never touches buffer state.
+watch(monacoOptions, (opts) => editorRef.value?.updateOptions(opts), { deep: true })
 
 onUnmounted(() => {
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   codeStore.unregisterEditor(props.tab.id)
   codeStore.unregisterSaveFn(props.tab.id)
-  removeExtraLib(props.tab.filepath)
+  // Dispose the editor view but keep the model in the registry's hands; the
+  // registry disposes it once the last reference is released.
+  editorRef.value?.dispose()
+  editorRef.value = null
+  releaseModel(props.tab.filepath)
 })
 </script>
 
 <style scoped>
 .code-tab-container {
   position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.code-tab-editor {
   width: 100%;
   height: 100%;
 }
