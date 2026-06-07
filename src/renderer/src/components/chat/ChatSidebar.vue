@@ -313,6 +313,8 @@ function onConvClick(conversationId: string): void {
 }
 
 onMounted(() => {
+  // Refresh on open. The canonical load happens in the chat store's init() and
+  // on project open, so summaries exist even if this panel never mounts.
   chatStore.loadConversations()
 })
 

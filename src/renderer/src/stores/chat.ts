@@ -1401,6 +1401,11 @@ export const useChatStore = defineStore('chat', () => {
     fetchOllamaModels()
     loadSlashCommands()
 
+    // Populate conversation summaries up front so anything that derives from
+    // them (e.g. the Agents panel's run titles) works even if the chat sidebar
+    // has never mounted. Not awaited — init() should not block on it.
+    loadConversations()
+
     window.api.onOllamaChatToken((payload) => {
       // Route to the conversation that owns this ollama session.
       const key = ownerKeyOf(payload.sessionId)
@@ -1450,6 +1455,11 @@ export const useChatStore = defineStore('chat', () => {
 
   // Register project lifecycle cleanup
   const lifecycle = useProjectLifecycle()
+  // Repopulate summaries on every project open so derived views (Agents panel
+  // titles) are correct without depending on the chat sidebar mounting.
+  lifecycle.onProjectOpen(() => {
+    loadConversations()
+  })
   lifecycle.onProjectClose(() => {
     convStates.clear()
     convStates.set(DRAFT_KEY, newConversationState())
