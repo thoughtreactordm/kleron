@@ -52,6 +52,7 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
@@ -85,6 +86,7 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const settingsStore = useSettingsStore()
+const settingsNavigation = useSettingsNavigationStore()
 const speech = useSpeech()
 const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
@@ -322,6 +324,10 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   'preview.toggleCapture': () => {
     const current = settingsStore.get('preview.captureScreenshots') as boolean
     settingsStore.set('preview.captureScreenshots', !current)
+  },
+  'settings.openMcpMarketplace': () => {
+    settingsNavigation.requestSection('mcpMarketplace')
+    layoutStore.ensurePanel('settings')
   }
 }
 

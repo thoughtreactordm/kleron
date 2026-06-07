@@ -429,6 +429,19 @@ const TERMINAL_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Settings command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const SETTINGS_SEEDS: CommandSeed[] = [
+  {
+    id: 'settings:open-mcp-marketplace',
+    label: 'Settings: Open MCP Marketplace',
+    category: 'Panels',
+    icon: 'i-lucide-store'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -442,7 +455,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...CHAT_SEEDS,
   ...INSIGHTS_SEEDS,
   ...GIT_SEEDS,
-  ...TERMINAL_SEEDS
+  ...TERMINAL_SEEDS,
+  ...SETTINGS_SEEDS
 ]
 
 // ---------------------------------------------------------------------------
@@ -465,6 +479,10 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:preview': 'preview.toggle',
   'view:insights': 'insights.toggle',
   'view:settings': 'settings.toggle',
+  // Editor code navigation (Go menu)
+  'go:definition': 'editor.goToDefinition',
+  'go:references': 'editor.findReferences',
+  'settings:open-mcp-marketplace': 'settings.openMcpMarketplace',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

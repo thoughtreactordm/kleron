@@ -190,6 +190,7 @@ import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import type { NavigationMenuItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { setSettingsFilePath } from '@renderer/stores/settings'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import DockviewProviders from './DockviewProviders.vue'
@@ -214,6 +215,7 @@ import SettingsWellbeing from '../settings/SettingsWellbeing.vue'
 import SettingsWidgets from '../settings/SettingsWidgets.vue'
 
 const layoutStore = useLayoutStore()
+const settingsNavigation = useSettingsNavigationStore()
 const editorPanel = useEditorPanel()
 
 let unsubOpenFile: (() => void) | null = null
@@ -262,6 +264,17 @@ function clearSearch(): void {
   searchQuery.value = ''
   searchInputRef.value?.inputRef?.blur()
 }
+
+watch(
+  () => settingsNavigation.requestedSection,
+  () => {
+    const section = settingsNavigation.consumeSection()
+    if (!section) return
+    searchQuery.value = ''
+    activeSection.value = section
+  },
+  { immediate: true }
+)
 
 const aiSectionRef = ref<InstanceType<typeof SettingsAI> | null>(null)
 

@@ -2,11 +2,13 @@ import { PANEL_METADATA } from '@shared/panels'
 import { useLayoutStore } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useCommandRegistry } from './useCommandRegistry'
 
 export function usePanelCommands(): void {
   const layoutStore = useLayoutStore()
   const feedStore = useInsightsFeedStore()
+  const settingsNavigation = useSettingsNavigationStore()
   const { registerAction } = useCommandRegistry()
 
   const panelIds = Object.keys(PANEL_METADATA)
@@ -37,5 +39,10 @@ export function usePanelCommands(): void {
   registerAction('insights:clear-tab', () => feedStore.clearAll())
   registerAction('insights:refresh-storage', () => {
     showInsightsTab('storage')
+  })
+
+  registerAction('settings:open-mcp-marketplace', () => {
+    settingsNavigation.requestSection('mcpMarketplace')
+    layoutStore.ensurePanel('settings')
   })
 }
