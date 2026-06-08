@@ -230,17 +230,24 @@ const agentMenuItems = computed(() => {
   const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
     ([brand, brandAgents]) => {
       const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-      const available = !cap || capStore.isAvailable(cap)
-      const hint = cap ? CAPABILITY_META[cap].hint : undefined
+      const brandLabel = BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand
+      const icon = brandAgents[0]?.icon
+
+      // Missing CLI → a single disabled brand row (no model submenu).
+      if (cap && !capStore.isAvailable(cap)) {
+        return {
+          label: `${brandLabel} · not installed`,
+          icon,
+          description: CAPABILITY_META[cap].hint,
+          disabled: true
+        }
+      }
+
       return {
-        label: available
-          ? (BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand)
-          : `${BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand} · not installed`,
-        icon: brandAgents[0]?.icon,
+        label: brandLabel,
+        icon,
         children: brandAgents.map((agent) => ({
           label: agent.label,
-          disabled: !available,
-          ...(available ? {} : { description: hint }),
           onSelect: () => emit('agentChange', agent.id)
         }))
       }

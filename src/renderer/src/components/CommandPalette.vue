@@ -798,25 +798,31 @@ const groups = computed((): any[] => {
       for (const [brand, brandAgents] of byBrand) {
         const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
         const available = !cap || capStore.isAvailable(cap)
+        const brandLabel = BRAND_LABELS[brand] ?? brand
         result.push({
           id: `brand-${brand}`,
-          label: BRAND_LABELS[brand] ?? brand,
+          label: brandLabel,
           ignoreFilter: true,
-          items: brandAgents.map((agent) => ({
-            id: agent.id,
-            label: agent.label,
-            icon: agent.icon ?? 'i-lucide-bot',
-            disabled: !available,
-            suffix: available
-              ? (BRAND_LABELS[agent.brand ?? ''] ?? agent.brand)
-              : cap
-                ? CAPABILITY_META[cap].hint
-                : 'not installed',
-            onSelect: () => {
-              if (!available) return
-              chipAgent(agent)
-            }
-          }))
+          // Missing CLI → a single disabled row instead of the full model list.
+          items:
+            !available && cap
+              ? [
+                  {
+                    id: `brand-${brand}-unavailable`,
+                    label: `${brandLabel} · not installed`,
+                    icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
+                    disabled: true,
+                    suffix: CAPABILITY_META[cap].hint,
+                    onSelect: () => {}
+                  }
+                ]
+              : brandAgents.map((agent) => ({
+                  id: agent.id,
+                  label: agent.label,
+                  icon: agent.icon ?? 'i-lucide-bot',
+                  suffix: BRAND_LABELS[agent.brand ?? ''] ?? agent.brand,
+                  onSelect: () => chipAgent(agent)
+                }))
         })
       }
     } else {
