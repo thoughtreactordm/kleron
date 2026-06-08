@@ -105,6 +105,11 @@ export interface McpInstallRequest {
   clients: McpInstallClient[]
   source: McpInstallSource
   environment: Record<string, string>
+  marketplace?: {
+    serverName: string
+    title?: string
+    version: string
+  }
 }
 
 export interface McpClientInstallResult {
@@ -115,4 +120,33 @@ export interface McpClientInstallResult {
 
 export type McpInstallResult =
   | { ok: true; results: McpClientInstallResult[] }
+  | { ok: false; error: string }
+
+export interface McpMarketplaceReceipt {
+  client: McpInstallClient
+  name: string
+  scope: McpInstallScope
+  serverName: string
+  title?: string
+  version: string
+  source: McpInstallSource
+  installedAt: string
+}
+
+export interface McpLibraryEntry {
+  id: string
+  client: McpInstallClient
+  name: string
+  scope: McpInstallScope | 'local'
+  transport: 'stdio' | 'http' | 'sse' | string
+  command?: string
+  args?: string[]
+  url?: string
+  environmentNames: string[]
+  enabled?: boolean
+  marketplace?: McpMarketplaceReceipt
+}
+
+export type McpLibraryResult =
+  | { ok: true; entries: McpLibraryEntry[]; warnings: string[] }
   | { ok: false; error: string }

@@ -161,6 +161,7 @@ declare global {
       mcpInstall: (
         request: import('../shared/mcpRegistry').McpInstallRequest
       ) => Promise<import('../shared/mcpRegistry').McpInstallResult>
+      mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)

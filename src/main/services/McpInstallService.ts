@@ -2,6 +2,7 @@ import { execFile } from 'child_process'
 import os from 'os'
 import { promisify } from 'util'
 import { resolveLoginShellPATH } from './shells'
+import { mcpLibraryService } from './McpLibraryService'
 import type {
   McpClientInstallResult,
   McpInstallClient,
@@ -33,7 +34,13 @@ export class McpInstallService {
         const cwd = projectPath ?? os.homedir()
         await runInvocation(invocation, cwd)
         await runInvocation(buildVerifyInvocation(client, request.name), cwd)
-        results.push({ client, ok: true, message: 'Installed and verified' })
+        let message = 'Installed and verified'
+        try {
+          mcpLibraryService.recordInstall(request, client)
+        } catch {
+          message = 'Installed and verified; Marketplace receipt could not be saved'
+        }
+        results.push({ client, ok: true, message })
       } catch (error) {
         results.push({
           client,

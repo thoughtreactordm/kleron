@@ -289,6 +289,10 @@ const api = {
     ipcRenderer.invoke('mcpInstall:install', request) as Promise<
       import('../shared/mcpRegistry').McpInstallResult
     >,
+  mcpLibraryList: () =>
+    ipcRenderer.invoke('mcpInstall:list') as Promise<
+      import('../shared/mcpRegistry').McpLibraryResult
+    >,
 
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>

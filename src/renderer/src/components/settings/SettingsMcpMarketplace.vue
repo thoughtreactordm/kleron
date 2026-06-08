@@ -4,188 +4,213 @@
     description="Discover public Model Context Protocol servers from the official MCP Registry."
   >
     <div class="space-y-4">
-      <UCard>
-        <div class="space-y-3">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">Official MCP Registry</p>
-              <p class="text-xs text-muted">
-                Public metadata is fetched directly from registry.modelcontextprotocol.io.
-              </p>
-            </div>
-            <UBadge
-              color="neutral"
-              variant="soft"
-              size="sm"
-            >
-              Preview API
-            </UBadge>
-          </div>
-
-          <UInput
-            v-model="query"
-            icon="i-lucide-search"
-            placeholder="Search servers by name..."
-            size="sm"
-            :ui="{ root: 'w-full', trailing: 'pointer-events-auto' }"
-            @keydown.escape="query = ''"
-          >
-            <template
-              v-if="query"
-              #trailing
-            >
-              <UButton
-                icon="i-lucide-x"
-                size="2xs"
-                variant="ghost"
-                color="neutral"
-                @click="query = ''"
-              />
-            </template>
-          </UInput>
-        </div>
-      </UCard>
-
-      <div
-        v-if="loading && entries.length === 0"
-        class="grid gap-3"
-      >
-        <USkeleton
-          v-for="index in 4"
-          :key="index"
-          class="h-36 w-full"
+      <div class="flex items-center gap-1 rounded-lg border border-default bg-elevated/40 p-1">
+        <UButton
+          label="Marketplace"
+          icon="i-lucide-store"
+          size="sm"
+          :variant="activeView === 'marketplace' ? 'soft' : 'ghost'"
+          :color="activeView === 'marketplace' ? 'primary' : 'neutral'"
+          class="flex-1 justify-center"
+          @click="activeView = 'marketplace'"
+        />
+        <UButton
+          label="Library"
+          icon="i-lucide-library"
+          size="sm"
+          :variant="activeView === 'library' ? 'soft' : 'ghost'"
+          :color="activeView === 'library' ? 'primary' : 'neutral'"
+          class="flex-1 justify-center"
+          @click="activeView = 'library'"
         />
       </div>
 
-      <UCard
-        v-else-if="error"
-        class="border-error/30"
-      >
-        <div class="flex items-start gap-3">
-          <UIcon
-            name="i-lucide-circle-alert"
-            class="mt-0.5 size-5 shrink-0 text-error"
-          />
-          <div class="min-w-0 flex-1">
-            <p class="text-sm font-medium">Could not reach the MCP Registry</p>
-            <p class="mt-1 text-xs text-muted">{{ error }}</p>
-          </div>
-          <UButton
-            label="Retry"
-            icon="i-lucide-refresh-cw"
-            size="xs"
-            variant="soft"
-            color="neutral"
-            @click="searchRegistry()"
-          />
-        </div>
-      </UCard>
-
-      <div
-        v-else-if="entries.length === 0"
-        class="rounded-lg border border-dashed border-default p-8 text-center"
-      >
-        <UIcon
-          name="i-lucide-package-search"
-          class="mx-auto mb-2 size-6 text-muted"
-        />
-        <p class="text-sm font-medium">No MCP servers found</p>
-        <p class="mt-1 text-xs text-muted">Try a shorter or more general server name.</p>
-      </div>
-
-      <div
-        v-else
-        class="space-y-3"
-      >
-        <UCard
-          v-for="entry in entries"
-          :key="`${entry.server.name}:${entry.server.version}`"
-        >
-          <div class="flex items-start gap-4">
-            <div class="min-w-0 flex-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <p class="text-sm font-semibold">
-                  {{ entry.server.title || displayName(entry.server.name) }}
+      <template v-if="activeView === 'marketplace'">
+        <UCard>
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Official MCP Registry</p>
+                <p class="text-xs text-muted">
+                  Public metadata is fetched directly from registry.modelcontextprotocol.io.
                 </p>
-                <UBadge
-                  color="neutral"
-                  variant="outline"
-                  size="sm"
-                >
-                  v{{ entry.server.version }}
-                </UBadge>
-                <UBadge
-                  v-for="transport in transportLabels(entry)"
-                  :key="transport"
-                  color="primary"
-                  variant="soft"
-                  size="sm"
-                >
-                  {{ transport }}
-                </UBadge>
               </div>
-
-              <p class="mt-1 font-mono text-[11px] text-muted">{{ entry.server.name }}</p>
-              <p class="mt-3 text-sm text-muted">{{ entry.server.description }}</p>
-
-              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
-                <span v-if="entry.server.packages?.length">
-                  {{ packageSummary(entry) }}
-                </span>
-                <span v-if="requiredInputCount(entry) > 0">
-                  {{ requiredInputCount(entry) }} required
-                  {{ requiredInputCount(entry) === 1 ? 'input' : 'inputs' }}
-                </span>
-                <span>Published {{ formatDate(entry) }}</span>
-                <button
-                  v-if="entry.server.repository?.url"
-                  type="button"
-                  class="text-primary hover:underline"
-                  @click="openExternal(entry.server.repository.url)"
-                >
-                  Source
-                </button>
-                <button
-                  v-if="entry.server.websiteUrl"
-                  type="button"
-                  class="text-primary hover:underline"
-                  @click="openExternal(entry.server.websiteUrl)"
-                >
-                  Website
-                </button>
-              </div>
+              <UBadge
+                color="neutral"
+                variant="soft"
+                size="sm"
+              >
+                Preview API
+              </UBadge>
             </div>
 
+            <UInput
+              v-model="query"
+              icon="i-lucide-search"
+              placeholder="Search servers by name..."
+              size="sm"
+              :ui="{ root: 'w-full', trailing: 'pointer-events-auto' }"
+              @keydown.escape="query = ''"
+            >
+              <template
+                v-if="query"
+                #trailing
+              >
+                <UButton
+                  icon="i-lucide-x"
+                  size="2xs"
+                  variant="ghost"
+                  color="neutral"
+                  @click="query = ''"
+                />
+              </template>
+            </UInput>
+          </div>
+        </UCard>
+
+        <div
+          v-if="loading && entries.length === 0"
+          class="grid gap-3"
+        >
+          <USkeleton
+            v-for="index in 4"
+            :key="index"
+            class="h-36 w-full"
+          />
+        </div>
+
+        <UCard
+          v-else-if="error"
+          class="border-error/30"
+        >
+          <div class="flex items-start gap-3">
+            <UIcon
+              name="i-lucide-circle-alert"
+              class="mt-0.5 size-5 shrink-0 text-error"
+            />
+            <div class="min-w-0 flex-1">
+              <p class="text-sm font-medium">Could not reach the MCP Registry</p>
+              <p class="mt-1 text-xs text-muted">{{ error }}</p>
+            </div>
             <UButton
-              label="Install"
-              icon="i-lucide-download"
+              label="Retry"
+              icon="i-lucide-refresh-cw"
               size="xs"
               variant="soft"
-              :disabled="installSources(entry).length === 0"
-              :title="
-                installSources(entry).length === 0
-                  ? 'This server does not expose a supported unauthenticated HTTP, npm, or PyPI source'
-                  : 'Configure and install this MCP server'
-              "
-              @click="openInstall(entry)"
+              color="neutral"
+              @click="searchRegistry()"
             />
           </div>
         </UCard>
 
-        <div class="flex items-center justify-between pt-1">
-          <p class="text-xs text-muted">Showing {{ entries.length }} latest server versions</p>
-          <UButton
-            v-if="nextCursor"
-            label="Load more"
-            icon="i-lucide-chevron-down"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :loading="loadingMore"
-            @click="loadMore"
+        <div
+          v-else-if="entries.length === 0"
+          class="rounded-lg border border-dashed border-default p-8 text-center"
+        >
+          <UIcon
+            name="i-lucide-package-search"
+            class="mx-auto mb-2 size-6 text-muted"
           />
+          <p class="text-sm font-medium">No MCP servers found</p>
+          <p class="mt-1 text-xs text-muted">Try a shorter or more general server name.</p>
         </div>
-      </div>
+
+        <div
+          v-else
+          class="space-y-3"
+        >
+          <UCard
+            v-for="entry in entries"
+            :key="`${entry.server.name}:${entry.server.version}`"
+          >
+            <div class="flex items-start gap-4">
+              <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <p class="text-sm font-semibold">
+                    {{ entry.server.title || displayName(entry.server.name) }}
+                  </p>
+                  <UBadge
+                    color="neutral"
+                    variant="outline"
+                    size="sm"
+                  >
+                    v{{ entry.server.version }}
+                  </UBadge>
+                  <UBadge
+                    v-for="transport in transportLabels(entry)"
+                    :key="transport"
+                    color="primary"
+                    variant="soft"
+                    size="sm"
+                  >
+                    {{ transport }}
+                  </UBadge>
+                </div>
+
+                <p class="mt-1 font-mono text-[11px] text-muted">{{ entry.server.name }}</p>
+                <p class="mt-3 text-sm text-muted">{{ entry.server.description }}</p>
+
+                <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
+                  <span v-if="entry.server.packages?.length">
+                    {{ packageSummary(entry) }}
+                  </span>
+                  <span v-if="requiredInputCount(entry) > 0">
+                    {{ requiredInputCount(entry) }} required
+                    {{ requiredInputCount(entry) === 1 ? 'input' : 'inputs' }}
+                  </span>
+                  <span>Published {{ formatDate(entry) }}</span>
+                  <button
+                    v-if="entry.server.repository?.url"
+                    type="button"
+                    class="text-primary hover:underline"
+                    @click="openExternal(entry.server.repository.url)"
+                  >
+                    Source
+                  </button>
+                  <button
+                    v-if="entry.server.websiteUrl"
+                    type="button"
+                    class="text-primary hover:underline"
+                    @click="openExternal(entry.server.websiteUrl)"
+                  >
+                    Website
+                  </button>
+                </div>
+              </div>
+
+              <UButton
+                label="Install"
+                icon="i-lucide-download"
+                size="xs"
+                variant="soft"
+                :disabled="installSources(entry).length === 0"
+                :title="
+                  installSources(entry).length === 0
+                    ? 'This server does not expose a supported unauthenticated HTTP, npm, or PyPI source'
+                    : 'Configure and install this MCP server'
+                "
+                @click="openInstall(entry)"
+              />
+            </div>
+          </UCard>
+
+          <div class="flex items-center justify-between pt-1">
+            <p class="text-xs text-muted">Showing {{ entries.length }} latest server versions</p>
+            <UButton
+              v-if="nextCursor"
+              label="Load more"
+              icon="i-lucide-chevron-down"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :loading="loadingMore"
+              @click="loadMore"
+            />
+          </div>
+        </div>
+      </template>
+
+      <SettingsMcpLibrary v-else />
     </div>
 
     <UModal
@@ -351,6 +376,7 @@ import type {
   McpRegistryInput
 } from '@shared/mcpRegistry'
 import SettingsSection from './SettingsSection.vue'
+import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 
 const query = ref('')
 const entries = ref<McpRegistryEntry[]>([])
@@ -358,6 +384,7 @@ const nextCursor = ref<string | undefined>()
 const loading = ref(false)
 const loadingMore = ref(false)
 const error = ref('')
+const activeView = ref<'marketplace' | 'library'>('marketplace')
 const installOpen = ref(false)
 const installEntry = ref<McpRegistryEntry | null>(null)
 const installName = ref('')
@@ -692,7 +719,14 @@ async function installSelected(): Promise<void> {
         ...(installCodex.value ? (['codex'] as const) : [])
       ],
       source: option.source,
-      environment
+      environment,
+      marketplace: installEntry.value
+        ? {
+            serverName: installEntry.value.server.name,
+            title: installEntry.value.server.title,
+            version: installEntry.value.server.version
+          }
+        : undefined
     })
     if (!response.ok) {
       installError.value = response.error
