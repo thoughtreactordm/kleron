@@ -323,6 +323,22 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     proc.stderr?.on('data', (chunk: Buffer) => {
       const data = chunk.toString('utf-8')
       _sendTerminalData(opts.id, data)
+
+      // Pi reports auth/model resolution failures as plain stderr. Surface those
+      // as parser errors so the chat message/Agents panel don't silently hang
+      // behind an auto-closing terminal tab.
+      if (opts.agentBrand === 'pi' && data.trim()) {
+        streamParserService.feed(
+          opts.id,
+          `${JSON.stringify({
+            type: 'message_update',
+            assistantMessageEvent: {
+              type: 'error',
+              error: { errorMessage: data.trim() }
+            }
+          })}\n`
+        )
+      }
     })
 
     proc.on('exit', (code) => {

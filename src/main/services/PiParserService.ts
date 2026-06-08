@@ -444,6 +444,7 @@ export class PiParser {
 
       case 'error': {
         const errMsg = ame.error?.errorMessage ?? 'Agent error'
+        this.gotEndEvent = true
         return [this.makeEvent('agent:error', errMsg)]
       }
 
