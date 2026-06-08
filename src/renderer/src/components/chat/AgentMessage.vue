@@ -59,6 +59,7 @@
           <UTooltip :text="isMsgCopied ? 'Copied!' : 'Copy'">
             <UButton
               :icon="isMsgCopied ? 'i-lucide-check' : 'i-lucide-copy'"
+              :title="isMsgCopied ? 'Copied!' : 'Copy'"
               size="xs"
               variant="ghost"
               color="neutral"
@@ -71,6 +72,7 @@
           >
             <UButton
               :icon="isThisSpeaking ? 'i-lucide-square' : 'i-lucide-volume-2'"
+              :title="isThisSpeaking ? 'Stop' : 'Speak'"
               :loading="isThisBusy"
               size="xs"
               variant="ghost"
@@ -84,6 +86,7 @@
           >
             <UButton
               icon="i-lucide-rotate-ccw"
+              title="Retry"
               size="xs"
               variant="ghost"
               color="neutral"

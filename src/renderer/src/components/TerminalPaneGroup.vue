@@ -2,23 +2,27 @@
   <section class="flex flex-col h-full overflow-hidden">
     <!-- Shared header bar -->
     <div class="flex items-center justify-end border-b border-default px-2 py-1 shrink-0 gap-1">
-      <UButton
-        icon="i-lucide-copy-plus"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        title="New terminal panel"
-        @click="handleNewPanel"
-      />
-      <UButton
-        :icon="panes.length > 0 ? 'i-lucide-columns-2' : 'i-lucide-plus'"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :title="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
-        :disabled="panes.length >= 3"
-        @click="handleSplit"
-      />
+      <UTooltip text="New terminal panel">
+        <UButton
+          icon="i-lucide-copy-plus"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="New terminal panel"
+          @click="handleNewPanel"
+        />
+      </UTooltip>
+      <UTooltip :text="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'">
+        <UButton
+          :icon="panes.length > 0 ? 'i-lucide-columns-2' : 'i-lucide-plus'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :title="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
+          :disabled="panes.length >= 3"
+          @click="handleSplit"
+        />
+      </UTooltip>
     </div>
 
     <!-- Pane container -->

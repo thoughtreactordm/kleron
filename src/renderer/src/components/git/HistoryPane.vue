@@ -2,26 +2,32 @@
   <div class="flex h-full min-h-0 w-full flex-col">
     <!-- Scope chips + refresh -->
     <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0">
-      <UButton
+      <UTooltip
         v-for="opt in SCOPE_OPTIONS"
         :key="opt.value"
-        :label="opt.label"
-        size="xs"
-        :variant="scope === opt.value ? 'solid' : 'soft'"
-        :color="scope === opt.value ? 'primary' : 'neutral'"
-        :title="opt.tooltip"
-        @click="setScope(opt.value)"
-      />
+        :text="opt.tooltip"
+      >
+        <UButton
+          :label="opt.label"
+          size="xs"
+          :variant="scope === opt.value ? 'solid' : 'soft'"
+          :color="scope === opt.value ? 'primary' : 'neutral'"
+          :title="opt.tooltip"
+          @click="setScope(opt.value)"
+        />
+      </UTooltip>
       <span class="flex-1" />
-      <UButton
-        icon="i-lucide-refresh-cw"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        title="Refresh history"
-        :loading="loading"
-        @click="refresh"
-      />
+      <UTooltip text="Refresh history">
+        <UButton
+          icon="i-lucide-refresh-cw"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="Refresh history"
+          :loading="loading"
+          @click="refresh"
+        />
+      </UTooltip>
     </div>
 
     <!-- Body: graph + rows -->

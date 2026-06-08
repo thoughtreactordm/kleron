@@ -40,20 +40,22 @@
           />
           {{ statusLabel }}
         </span>
-        <button
-          v-if="!isActiveRun"
-          type="button"
-          class="opacity-0 group-hover:opacity-100 focus:opacity-100 rounded p-0.5 text-dimmed hover:text-error transition-opacity"
-          title="Delete this run from history"
-          aria-label="Delete run"
-          @click.stop="removeRun"
-          @keydown.enter.stop="removeRun"
-        >
-          <UIcon
-            name="i-lucide-trash-2"
-            class="size-3.5"
-          />
-        </button>
+        <UTooltip text="Delete this run from history">
+          <button
+            v-if="!isActiveRun"
+            type="button"
+            class="opacity-0 group-hover:opacity-100 focus:opacity-100 rounded p-0.5 text-dimmed hover:text-error transition-opacity"
+            title="Delete this run from history"
+            aria-label="Delete run"
+            @click.stop="removeRun"
+            @keydown.enter.stop="removeRun"
+          >
+            <UIcon
+              name="i-lucide-trash-2"
+              class="size-3.5"
+            />
+          </button>
+        </UTooltip>
       </div>
     </div>
 
@@ -68,46 +70,54 @@
 
     <!-- Metrics row -->
     <div class="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
-      <span
-        class="inline-flex items-center gap-1"
-        title="Session cost"
-      >
-        <UIcon
-          name="i-lucide-dollar-sign"
-          class="size-3.5"
-        />
-        {{ cost }}
-      </span>
-      <span
-        class="inline-flex items-center gap-1"
-        title="Duration"
-      >
-        <UIcon
-          name="i-lucide-clock"
-          class="size-3.5"
-        />
-        {{ duration }}
-      </span>
-      <span
-        class="inline-flex items-center gap-1"
-        title="Turns"
-      >
-        <UIcon
-          name="i-lucide-repeat"
-          class="size-3.5"
-        />
-        {{ run.turnCount }}
-      </span>
-      <span
-        class="inline-flex items-center gap-1"
-        title="Files changed"
-      >
-        <UIcon
-          name="i-lucide-file-diff"
-          class="size-3.5"
-        />
-        {{ run.filesChanged }}
-      </span>
+      <UTooltip text="Session cost">
+        <span
+          class="inline-flex items-center gap-1"
+          title="Session cost"
+        >
+          <UIcon
+            name="i-lucide-dollar-sign"
+            class="size-3.5"
+          />
+          {{ cost }}
+        </span>
+      </UTooltip>
+      <UTooltip text="Duration">
+        <span
+          class="inline-flex items-center gap-1"
+          title="Duration"
+        >
+          <UIcon
+            name="i-lucide-clock"
+            class="size-3.5"
+          />
+          {{ duration }}
+        </span>
+      </UTooltip>
+      <UTooltip text="Turns">
+        <span
+          class="inline-flex items-center gap-1"
+          title="Turns"
+        >
+          <UIcon
+            name="i-lucide-repeat"
+            class="size-3.5"
+          />
+          {{ run.turnCount }}
+        </span>
+      </UTooltip>
+      <UTooltip text="Files changed">
+        <span
+          class="inline-flex items-center gap-1"
+          title="Files changed"
+        >
+          <UIcon
+            name="i-lucide-file-diff"
+            class="size-3.5"
+          />
+          {{ run.filesChanged }}
+        </span>
+      </UTooltip>
     </div>
 
     <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs

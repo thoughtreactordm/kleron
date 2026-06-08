@@ -31,17 +31,23 @@
             @dragstart="handleCommitDrag(entry, $event)"
             >{{ entry.hash }}</span
           >
-          <span
-            class="flex-1 text-xs truncate"
-            :title="entry.message"
-            >{{ entry.message }}</span
-          >
-          <span
+          <UTooltip :text="entry.message">
+            <span
+              class="flex-1 text-xs truncate"
+              :title="entry.message"
+              >{{ entry.message }}</span
+            >
+          </UTooltip>
+          <UTooltip
             v-if="entry.refs"
-            class="text-xs text-warning truncate max-w-24 shrink-0"
-            :title="entry.refs"
-            >{{ entry.refs }}</span
+            :text="entry.refs"
           >
+            <span
+              class="text-xs text-warning truncate max-w-24 shrink-0"
+              :title="entry.refs"
+              >{{ entry.refs }}</span
+            >
+          </UTooltip>
           <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
             relativeTime(entry.date)
           }}</span>

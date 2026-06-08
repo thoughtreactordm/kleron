@@ -42,15 +42,17 @@
       </template>
 
       <template #trailing="{ item }">
-        <UButton
-          v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
-          icon="i-lucide-globe"
-          size="2xs"
-          variant="ghost"
-          color="primary"
-          title="Show remote control QR code"
-          @click.stop="showRemoteControl(String(item.value))"
-        />
+        <UTooltip text="Show remote control QR code">
+          <UButton
+            v-if="item.value !== 'add_tab' && getTab(item.value)?.remoteControlUrl"
+            icon="i-lucide-globe"
+            size="2xs"
+            variant="ghost"
+            color="primary"
+            title="Show remote control QR code"
+            @click.stop="showRemoteControl(String(item.value))"
+          />
+        </UTooltip>
         <UBadge
           v-if="
             item.value !== 'add_tab' &&
@@ -73,15 +75,17 @@
       </template>
 
       <template #list-trailing>
-        <UButton
-          class="ml-auto"
-          icon="i-lucide-x"
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          title="Close pane"
-          @click="emit('close-pane')"
-        />
+        <UTooltip text="Close pane">
+          <UButton
+            class="ml-auto"
+            icon="i-lucide-x"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            title="Close pane"
+            @click="emit('close-pane')"
+          />
+        </UTooltip>
       </template>
     </UTabs>
 

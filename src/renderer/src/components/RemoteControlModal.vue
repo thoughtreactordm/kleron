@@ -19,22 +19,26 @@
             readonly
             class="flex-1 font-mono text-xs"
           />
-          <UButton
-            icon="i-lucide-copy"
-            size="sm"
-            variant="soft"
-            color="neutral"
-            title="Copy URL"
-            @click="copyUrl"
-          />
-          <UButton
-            icon="i-lucide-external-link"
-            size="sm"
-            variant="soft"
-            color="neutral"
-            title="Open in browser"
-            @click="openUrl"
-          />
+          <UTooltip text="Copy URL">
+            <UButton
+              icon="i-lucide-copy"
+              size="sm"
+              variant="soft"
+              color="neutral"
+              title="Copy URL"
+              @click="copyUrl"
+            />
+          </UTooltip>
+          <UTooltip text="Open in browser">
+            <UButton
+              icon="i-lucide-external-link"
+              size="sm"
+              variant="soft"
+              color="neutral"
+              title="Open in browser"
+              @click="openUrl"
+            />
+          </UTooltip>
         </div>
       </div>
     </template>

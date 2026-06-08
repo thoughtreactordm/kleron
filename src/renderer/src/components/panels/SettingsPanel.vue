@@ -4,22 +4,26 @@
       <!-- Header -->
       <PanelHeader title="Settings">
         <template #actions>
-          <UButton
-            icon="i-lucide-file-json"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            title="Edit as JSON"
-            @click="openSettingsJson()"
-          />
-          <UButton
-            icon="i-lucide-x"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            title="Close"
-            @click="layoutStore.togglePanel('settings')"
-          />
+          <UTooltip text="Edit as JSON">
+            <UButton
+              icon="i-lucide-file-json"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              title="Edit as JSON"
+              @click="openSettingsJson()"
+            />
+          </UTooltip>
+          <UTooltip text="Close">
+            <UButton
+              icon="i-lucide-x"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              title="Close"
+              @click="layoutStore.togglePanel('settings')"
+            />
+          </UTooltip>
         </template>
       </PanelHeader>
 

@@ -2,31 +2,37 @@
   <!-- Diff nav toolbar rendered above the diff editor -->
   <div class="flex flex-col h-full overflow-hidden">
     <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0">
-      <UButton
-        :icon="isSideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        :tooltip="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
-        @click="toggleSideBySide"
-      />
+      <UTooltip :text="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
+        <UButton
+          :icon="isSideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :title="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
+          @click="toggleSideBySide"
+        />
+      </UTooltip>
       <div class="h-4 w-px bg-[var(--ui-border)] mx-1" />
-      <UButton
-        icon="i-lucide-chevron-up"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        tooltip="Previous change"
-        @click="goToPrevDiff"
-      />
-      <UButton
-        icon="i-lucide-chevron-down"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        tooltip="Next change"
-        @click="goToNextDiff"
-      />
+      <UTooltip text="Previous change">
+        <UButton
+          icon="i-lucide-chevron-up"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="Previous change"
+          @click="goToPrevDiff"
+        />
+      </UTooltip>
+      <UTooltip text="Next change">
+        <UButton
+          icon="i-lucide-chevron-down"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          title="Next change"
+          @click="goToNextDiff"
+        />
+      </UTooltip>
       <span class="ml-auto text-xs text-muted select-none">
         {{ tab.readOnly ? 'Read-only diff' : 'Editable diff' }}
       </span>

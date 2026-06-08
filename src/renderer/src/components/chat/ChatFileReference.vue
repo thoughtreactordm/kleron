@@ -8,11 +8,13 @@
           name="i-lucide-file-code"
           class="size-4 shrink-0 text-primary opacity-80"
         />
-        <span
-          class="file-ref-path"
-          :title="filePath"
-          >{{ displayPath }}</span
-        >
+        <UTooltip :text="filePath">
+          <span
+            class="file-ref-path"
+            :title="filePath"
+            >{{ displayPath }}</span
+          >
+        </UTooltip>
         <span
           v-if="line"
           class="file-ref-line"
@@ -20,22 +22,26 @@
         >
       </div>
       <div class="file-ref-header-actions">
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-external-link"
-          title="Open in editor"
-          @click="handleOpen"
-        />
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-x"
-          title="Close preview"
-          @click="emit('close')"
-        />
+        <UTooltip text="Open in editor">
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-external-link"
+            title="Open in editor"
+            @click="handleOpen"
+          />
+        </UTooltip>
+        <UTooltip text="Close preview">
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-x"
+            title="Close preview"
+            @click="emit('close')"
+          />
+        </UTooltip>
       </div>
     </div>
 

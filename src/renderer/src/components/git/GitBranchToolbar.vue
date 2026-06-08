@@ -68,14 +68,16 @@
         >
           <span class="font-medium capitalize shrink-0">{{ key }}:</span>
           <span class="flex-1 break-words">{{ errors[key] }}</span>
-          <UButton
-            icon="i-lucide-x"
-            size="2xs"
-            variant="ghost"
-            color="neutral"
-            :title="`Dismiss ${key} error`"
-            @click="emit('clear-error', key)"
-          />
+          <UTooltip :text="`Dismiss ${key} error`">
+            <UButton
+              icon="i-lucide-x"
+              size="2xs"
+              variant="ghost"
+              color="neutral"
+              :title="`Dismiss ${key} error`"
+              @click="emit('clear-error', key)"
+            />
+          </UTooltip>
         </div>
       </div>
     </div>

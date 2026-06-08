@@ -96,12 +96,14 @@
 
           <!-- Name -->
           <div class="py-1.5 min-w-0">
-            <span
-              class="text-xs text-neutral-200 truncate block"
-              :title="(event.detail as NetworkDetail).url"
-            >
-              {{ shortUrl((event.detail as NetworkDetail).url) }}
-            </span>
+            <UTooltip :text="(event.detail as NetworkDetail).url">
+              <span
+                class="text-xs text-neutral-200 truncate block"
+                :title="(event.detail as NetworkDetail).url"
+              >
+                {{ shortUrl((event.detail as NetworkDetail).url) }}
+              </span>
+            </UTooltip>
           </div>
 
           <!-- Type -->

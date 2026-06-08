@@ -299,42 +299,46 @@
         >
           <template #trailing>
             <div class="flex items-center gap-1">
-              <UButton
+              <UTooltip
                 v-if="dictation.isEnabled()"
-                :icon="
-                  dictation.state.status === 'recording'
-                    ? 'i-lucide-mic'
-                    : dictation.state.status === 'transcribing' ||
-                        dictation.state.status === 'installing'
-                      ? 'i-lucide-loader-circle'
+                :text="micTitle"
+              >
+                <UButton
+                  :icon="
+                    dictation.state.status === 'recording'
+                      ? 'i-lucide-mic'
+                      : dictation.state.status === 'transcribing' ||
+                          dictation.state.status === 'installing'
+                        ? 'i-lucide-loader-circle'
+                        : dictation.state.status === 'error'
+                          ? 'i-lucide-mic-off'
+                          : 'i-lucide-mic'
+                  "
+                  :color="
+                    dictation.state.status === 'recording'
+                      ? 'error'
                       : dictation.state.status === 'error'
-                        ? 'i-lucide-mic-off'
-                        : 'i-lucide-mic'
-                "
-                :color="
-                  dictation.state.status === 'recording'
-                    ? 'error'
-                    : dictation.state.status === 'error'
-                      ? 'warning'
-                      : 'neutral'
-                "
-                :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
-                :class="{
-                  'animate-pulse': dictation.state.status === 'recording',
-                  'animate-spin':
+                        ? 'warning'
+                        : 'neutral'
+                  "
+                  :variant="dictation.state.status === 'recording' ? 'soft' : 'ghost'"
+                  :class="{
+                    'animate-pulse': dictation.state.status === 'recording',
+                    'animate-spin':
+                      dictation.state.status === 'transcribing' ||
+                      dictation.state.status === 'installing'
+                  }"
+                  :disabled="
+                    chatStore.isStreaming ||
                     dictation.state.status === 'transcribing' ||
                     dictation.state.status === 'installing'
-                }"
-                :disabled="
-                  chatStore.isStreaming ||
-                  dictation.state.status === 'transcribing' ||
-                  dictation.state.status === 'installing'
-                "
-                size="xs"
-                :title="micTitle"
-                :aria-label="micTitle"
-                @click="dictation.toggle()"
-              />
+                  "
+                  size="xs"
+                  :title="micTitle"
+                  :aria-label="micTitle"
+                  @click="dictation.toggle()"
+                />
+              </UTooltip>
               <UButton
                 v-if="chatStore.isStreaming"
                 icon="i-lucide-square"

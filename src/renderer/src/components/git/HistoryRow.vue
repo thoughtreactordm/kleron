@@ -36,63 +36,83 @@
         :key="idx"
       >
         <!-- HEAD -> branch: filled primary pill (not clickable) -->
-        <span
+        <UTooltip
           v-if="ref.kind === 'head-branch'"
-          class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
-          :title="'HEAD → ' + ref.name"
+          :text="'HEAD → ' + ref.name"
         >
-          <UIcon
-            name="i-lucide-arrow-right"
-            class="size-2.5"
-          />
-          {{ ref.name }}
-        </span>
+          <span
+            class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
+            :title="'HEAD → ' + ref.name"
+          >
+            <UIcon
+              name="i-lucide-arrow-right"
+              class="size-2.5"
+            />
+            {{ ref.name }}
+          </span>
+        </UTooltip>
         <!-- HEAD (detached) -->
-        <span
+        <UTooltip
           v-else-if="ref.kind === 'head'"
-          class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
-          title="HEAD (detached)"
+          text="HEAD (detached)"
         >
-          HEAD
-        </span>
+          <span
+            class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
+            title="HEAD (detached)"
+          >
+            HEAD
+          </span>
+        </UTooltip>
         <!-- Local branch: filled, clickable to checkout -->
-        <button
+        <UTooltip
           v-else-if="ref.kind === 'branch'"
-          type="button"
-          class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full text-inverted cursor-pointer transition-shadow"
-          :style="{ backgroundColor: commit.color, '--pill-glow': commit.color + '66' }"
-          :title="`Checkout branch ${ref.name}`"
-          @click.stop="onPillCheckout(ref.name, null)"
+          :text="`Checkout branch ${ref.name}`"
         >
-          {{ ref.name }}
-        </button>
+          <button
+            type="button"
+            class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full text-inverted cursor-pointer transition-shadow"
+            :style="{ backgroundColor: commit.color, '--pill-glow': commit.color + '66' }"
+            :title="`Checkout branch ${ref.name}`"
+            @click.stop="onPillCheckout(ref.name, null)"
+          >
+            {{ ref.name }}
+          </button>
+        </UTooltip>
         <!-- Remote branch: outline, clickable to create local tracking branch -->
-        <button
+        <UTooltip
           v-else-if="ref.kind === 'remote'"
-          type="button"
-          class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border bg-transparent cursor-pointer transition-shadow"
-          :style="{
-            borderColor: commit.color,
-            color: commit.color,
-            '--pill-glow': commit.color + '66'
-          }"
-          :title="`Create local tracking branch from ${ref.name} and check out`"
-          @click.stop="onPillCheckout(stripRemotePrefix(ref.name), ref.name)"
+          :text="`Create local tracking branch from ${ref.name} and check out`"
         >
-          {{ ref.name }}
-        </button>
+          <button
+            type="button"
+            class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border bg-transparent cursor-pointer transition-shadow"
+            :style="{
+              borderColor: commit.color,
+              color: commit.color,
+              '--pill-glow': commit.color + '66'
+            }"
+            :title="`Create local tracking branch from ${ref.name} and check out`"
+            @click.stop="onPillCheckout(stripRemotePrefix(ref.name), ref.name)"
+          >
+            {{ ref.name }}
+          </button>
+        </UTooltip>
         <!-- Tag: outline warning (inert) -->
-        <span
+        <UTooltip
           v-else-if="ref.kind === 'tag'"
-          class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-warning text-warning bg-transparent"
-          :title="'tag: ' + ref.name"
+          :text="'tag: ' + ref.name"
         >
-          <UIcon
-            name="i-lucide-tag"
-            class="size-2.5"
-          />
-          {{ ref.name }}
-        </span>
+          <span
+            class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-warning text-warning bg-transparent"
+            :title="'tag: ' + ref.name"
+          >
+            <UIcon
+              name="i-lucide-tag"
+              class="size-2.5"
+            />
+            {{ ref.name }}
+          </span>
+        </UTooltip>
         <!-- "+N more" overflow pill -->
         <UTooltip
           v-else-if="ref.kind === 'more'"
@@ -100,23 +120,28 @@
         >
           <span
             class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-default text-muted bg-transparent cursor-help"
+            :title="ref.allNames.join(', ')"
           >
             +{{ ref.count }} more
           </span>
         </UTooltip>
       </template>
 
-      <span
-        class="flex-1 text-xs truncate"
-        :title="commit.subject"
-        >{{ commit.subject }}</span
-      >
+      <UTooltip :text="commit.subject">
+        <span
+          class="flex-1 text-xs truncate"
+          :title="commit.subject"
+          >{{ commit.subject }}</span
+        >
+      </UTooltip>
 
-      <span
-        class="text-xs text-muted truncate max-w-24 shrink-0 hidden @lg:inline"
-        :title="commit.author"
-        >{{ commit.author }}</span
-      >
+      <UTooltip :text="commit.author">
+        <span
+          class="text-xs text-muted truncate max-w-24 shrink-0 hidden @lg:inline"
+          :title="commit.author"
+          >{{ commit.author }}</span
+        >
+      </UTooltip>
 
       <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
         relativeTime(commit.date)

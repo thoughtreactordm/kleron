@@ -183,15 +183,19 @@
             variant="soft"
             @click="store.allowPermission(convKey, req.requestId)"
           />
-          <UButton
-            icon="i-lucide-check-check"
-            label="Always allow"
-            size="sm"
-            color="primary"
-            variant="ghost"
-            title="Allow this and switch the thread to Auto — future tools run without prompting."
-            @click="allowAlways(req)"
-          />
+          <UTooltip
+            text="Allow this and switch the thread to Auto — future tools run without prompting."
+          >
+            <UButton
+              icon="i-lucide-check-check"
+              label="Always allow"
+              size="sm"
+              color="primary"
+              variant="ghost"
+              title="Allow this and switch the thread to Auto — future tools run without prompting."
+              @click="allowAlways(req)"
+            />
+          </UTooltip>
           <UButton
             icon="i-lucide-x"
             label="Deny"

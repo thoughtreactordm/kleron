@@ -5,24 +5,28 @@
       class="flex items-center h-full gap-0.5 px-1"
     >
       <template v-if="!isEdgeGroup">
-        <UButton
-          :title="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
-          :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
-          size="xs"
-          variant="ghost"
-          :color="isSizeLocked ? 'primary' : 'secondary'"
-          square
-          @click="toggleSizeLock"
-        />
-        <UButton
-          :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
-          :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
-          size="xs"
-          variant="ghost"
-          color="secondary"
-          square
-          @click="toggleMaximize"
-        />
+        <UTooltip :text="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'">
+          <UButton
+            :title="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
+            :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
+            size="xs"
+            variant="ghost"
+            :color="isSizeLocked ? 'primary' : 'secondary'"
+            square
+            @click="toggleSizeLock"
+          />
+        </UTooltip>
+        <UTooltip :text="isMaximized ? 'Restore panel size' : 'Maximize panel'">
+          <UButton
+            :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
+            :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+            size="xs"
+            variant="ghost"
+            color="secondary"
+            square
+            @click="toggleMaximize"
+          />
+        </UTooltip>
       </template>
       <UDropdownMenu
         v-if="hasAddableItems"
@@ -32,14 +36,16 @@
         :content="{ align: 'end', side: isEdgeGroup ? 'top' : 'bottom' }"
         :ui="{ content: 'min-w-36' }"
       >
-        <UButton
-          title="Add panel"
-          icon="i-lucide-plus"
-          size="xs"
-          variant="ghost"
-          color="secondary"
-          square
-        />
+        <UTooltip text="Add panel">
+          <UButton
+            title="Add panel"
+            icon="i-lucide-plus"
+            size="xs"
+            variant="ghost"
+            color="secondary"
+            square
+          />
+        </UTooltip>
       </UDropdownMenu>
     </div>
   </DockviewProviders>

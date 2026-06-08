@@ -79,13 +79,15 @@
             trailing-icon="i-lucide-chevron-down"
           />
         </UDropdownMenu>
-        <UButton
-          icon="i-lucide-settings"
-          :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
-          size="sm"
-          title="Settings (Ctrl+,)"
-          @click="toggleDockviewPanel('settings')"
-        />
+        <UTooltip text="Settings (Ctrl+,)">
+          <UButton
+            icon="i-lucide-settings"
+            :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
+            size="sm"
+            title="Settings (Ctrl+,)"
+            @click="toggleDockviewPanel('settings')"
+          />
+        </UTooltip>
         <!-- <UButton
           icon="i-lucide-git-branch"
           :variant="isPanelOpen('git') ? 'soft' : 'ghost'"

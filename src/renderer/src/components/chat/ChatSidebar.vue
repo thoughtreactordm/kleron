@@ -72,10 +72,20 @@
               @click="onConvClick(conv.id)"
             >
               <!-- Agent icon -->
+              <UTooltip
+                v-if="conv.agentIcon === 'i-lucide-layers'"
+                text="Multiple agents"
+              >
+                <UIcon
+                  :name="conv.agentIcon || 'i-lucide-bot'"
+                  class="size-4 shrink-0 mt-0.5 text-muted"
+                  title="Multiple agents"
+                />
+              </UTooltip>
               <UIcon
+                v-else
                 :name="conv.agentIcon || 'i-lucide-bot'"
                 class="size-4 shrink-0 mt-0.5 text-muted"
-                :title="conv.agentIcon === 'i-lucide-layers' ? 'Multiple agents' : undefined"
               />
 
               <!-- Content -->
@@ -105,12 +115,16 @@
                   />
                   <!-- Lightweight agent-run status badge (C6) — fed by the same
                        AgentRun store as the Agents panel; absent when no run. -->
-                  <span
+                  <UTooltip
                     v-if="runStatus(conv.id)"
-                    class="size-2 shrink-0 rounded-full"
-                    :class="statusDotClass(runStatus(conv.id)!)"
-                    :title="`Agent run: ${runStatus(conv.id)}`"
-                  />
+                    :text="`Agent run: ${runStatus(conv.id)}`"
+                  >
+                    <span
+                      class="size-2 shrink-0 rounded-full"
+                      :class="statusDotClass(runStatus(conv.id)!)"
+                      :title="`Agent run: ${runStatus(conv.id)}`"
+                    />
+                  </UTooltip>
                   <UIcon
                     v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
                     name="i-lucide-brain"
