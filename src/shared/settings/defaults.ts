@@ -158,9 +158,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { id: 'openai/gpt-5.4-pro', label: 'GPT 5.4 Pro', enabled: true },
     { id: 'openai/gpt-5.4', label: 'GPT 5.4', enabled: true },
     { id: 'openai/chat-latest', label: 'ChatGPT Latest (floating)', enabled: false },
-    { id: 'openai/o4-mini', label: 'o4-mini', enabled: true },
-    { id: 'google-gemini-cli/gemini-3-pro-preview', label: 'Gemini 3 Pro', enabled: true },
-    { id: 'google-gemini-cli/gemini-2.5-flash', label: 'Gemini 2.5 Flash', enabled: true }
+    { id: 'openai/o4-mini', label: 'o4-mini', enabled: true }
   ],
 
   // AI / Local Models

@@ -769,7 +769,6 @@ class AgentParser {
 // ---------------------------------------------------------------------------
 
 import { CodexParser } from './CodexParserService'
-import { GeminiParser } from './GeminiParserService'
 import { PiParser } from './PiParserService'
 
 interface StreamParserAdapter {
@@ -823,14 +822,6 @@ export class StreamParserService {
 
     if (agentBrand === 'openai') {
       this.parsers.set(tabId, new CodexParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
-      return
-    }
-
-    if (agentBrand === 'google') {
-      this.parsers.set(
-        tabId,
-        new GeminiParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn)
-      )
       return
     }
 

@@ -208,7 +208,6 @@ type PaletteMode = 'file' | 'command' | 'terminal' | 'chat'
 const BRAND_LABELS: Record<string, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
-  google: 'Google',
   ollama: 'Ollama',
   openai: 'OpenAI',
   pi: 'Pi'
@@ -217,7 +216,6 @@ const BRAND_LABELS: Record<string, string> = {
 const BRAND_BADGE_COLORS: Record<string, string> = {
   claude: 'primary',
   openai: 'success',
-  google: 'info',
   cursor: 'secondary',
   pi: 'warning',
   ollama: 'neutral'

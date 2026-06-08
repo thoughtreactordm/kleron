@@ -164,19 +164,15 @@ function buildCommandParts(
         }
       }
       // Pipe file content to stdin — Claude and others that support it.
-      // Gemini uses --prompt-interactive to stay in interactive mode (richer responses)
-      // while still accepting stdin. PowerShell strips bare "" so wrap in single quotes.
-      const geminiEmpty = isPowerShellShell(agent.shell) ? `'""'` : '""'
-      const pipePromptFlag = agent.brand === 'google' ? `--prompt-interactive ${geminiEmpty} ` : ''
       if (isPowerShellShell(agent.shell)) {
         return {
           pipe: `Get-Content ${escapedPath} -Raw`,
-          agent: `${agent.cliCommand} ${pipePromptFlag}${flags.trim()}`
+          agent: `${agent.cliCommand} ${flags.trim()}`
         }
       }
       return {
         pipe: `cat ${escapedPath}`,
-        agent: `${agent.cliCommand} ${pipePromptFlag}${flags.trim()}`
+        agent: `${agent.cliCommand} ${flags.trim()}`
       }
     }
 
@@ -202,18 +198,12 @@ function buildCommandParts(
       if (useStdin) {
         // Codex requires `-` as prompt arg to indicate stdin reading.
         const stdinMarker = agent.brand === 'openai' ? ' -' : ''
-        const geminiEmpty = isPowerShellShell(agent.shell) ? `'""'` : '""'
-        const stdinPromptFlag =
-          agent.brand === 'google' ? ` --prompt-interactive ${geminiEmpty}` : ''
         return {
-          agent: `${agent.cliCommand} ${flags.trim()}${stdinPromptFlag}${stdinMarker}`,
+          agent: `${agent.cliCommand} ${flags.trim()}${stdinMarker}`,
           stdinData: prompt
         }
       }
       const escaped = escapeForShell(prompt, agent.shell)
-      if (agent.brand === 'google') {
-        return { agent: `${agent.cliCommand} ${flags}--prompt-interactive ${escaped}` }
-      }
       return { agent: `${agent.cliCommand} ${flags}${escaped}` }
     }
     const escaped = escapeForShell(prompt, agent.shell)

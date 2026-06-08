@@ -1,9 +1,8 @@
-export type ModelProvider = 'anthropic' | 'google' | 'openai' | 'pi' | 'ollama' | 'cursor'
+export type ModelProvider = 'anthropic' | 'openai' | 'pi' | 'ollama' | 'cursor'
 
 export type ModelTransport =
   | 'cli-claude'
   | 'cli-codex'
-  | 'cli-gemini'
   | 'cli-pi'
   | 'cli-cursor'
   | 'ollama-api'

@@ -210,7 +210,6 @@ const freshModeTooltip = computed(() =>
 const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
-  google: 'Google',
   ollama: 'Ollama',
   openai: 'OpenAI',
   pi: 'Pi'
