@@ -24,7 +24,7 @@
 
 <script setup lang="ts">
 import * as monaco from 'monaco-editor'
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
@@ -44,7 +44,12 @@ const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 
 const containerRef = ref<HTMLElement | null>(null)
-const editorRef = ref<monaco.editor.IStandaloneCodeEditor | null>(null)
+// shallowRef, NOT ref: a Monaco editor must never be deeply reactive. A plain
+// ref() wraps the editor's entire internal object graph in Vue proxies, and
+// editor.dispose() (on tab close) then walks/mutates that graph through thousands
+// of proxies — which hung the app permanently on close. shallowRef keeps the
+// editor instance raw while still tracking the .value assignment.
+const editorRef = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
 
 // A single in-flight save promise per tab. Concurrent triggers (Ctrl+S while an
