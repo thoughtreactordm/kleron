@@ -70,9 +70,7 @@
     <!-- Metrics row -->
     <div class="flex items-center flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
       <UTooltip text="Session cost">
-        <span
-          class="inline-flex items-center gap-1"
-        >
+        <span class="inline-flex items-center gap-1">
           <UIcon
             name="i-lucide-dollar-sign"
             class="size-3.5"
@@ -81,9 +79,7 @@
         </span>
       </UTooltip>
       <UTooltip text="Duration">
-        <span
-          class="inline-flex items-center gap-1"
-        >
+        <span class="inline-flex items-center gap-1">
           <UIcon
             name="i-lucide-clock"
             class="size-3.5"
@@ -92,9 +88,7 @@
         </span>
       </UTooltip>
       <UTooltip text="Turns">
-        <span
-          class="inline-flex items-center gap-1"
-        >
+        <span class="inline-flex items-center gap-1">
           <UIcon
             name="i-lucide-repeat"
             class="size-3.5"
@@ -103,9 +97,7 @@
         </span>
       </UTooltip>
       <UTooltip text="Files changed">
-        <span
-          class="inline-flex items-center gap-1"
-        >
+        <span class="inline-flex items-center gap-1">
           <UIcon
             name="i-lucide-file-diff"
             class="size-3.5"

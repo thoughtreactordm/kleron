@@ -32,19 +32,13 @@
             >{{ entry.hash }}</span
           >
           <UTooltip :text="entry.message">
-            <span
-              class="flex-1 text-xs truncate"
-              >{{ entry.message }}</span
-            >
+            <span class="flex-1 text-xs truncate">{{ entry.message }}</span>
           </UTooltip>
           <UTooltip
             v-if="entry.refs"
             :text="entry.refs"
           >
-            <span
-              class="text-xs text-warning truncate max-w-24 shrink-0"
-              >{{ entry.refs }}</span
-            >
+            <span class="text-xs text-warning truncate max-w-24 shrink-0">{{ entry.refs }}</span>
           </UTooltip>
           <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
             relativeTime(entry.date)

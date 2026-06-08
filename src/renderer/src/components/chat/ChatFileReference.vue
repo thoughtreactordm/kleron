@@ -9,10 +9,7 @@
           class="size-4 shrink-0 text-primary opacity-80"
         />
         <UTooltip :text="filePath">
-          <span
-            class="file-ref-path"
-            >{{ displayPath }}</span
-          >
+          <span class="file-ref-path">{{ displayPath }}</span>
         </UTooltip>
         <span
           v-if="line"

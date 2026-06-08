@@ -122,17 +122,13 @@
       </template>
 
       <UTooltip :text="commit.subject">
-        <span
-          class="flex-1 text-xs truncate"
-          >{{ commit.subject }}</span
-        >
+        <span class="flex-1 text-xs truncate">{{ commit.subject }}</span>
       </UTooltip>
 
       <UTooltip :text="commit.author">
-        <span
-          class="text-xs text-muted truncate max-w-24 shrink-0 hidden @lg:inline"
-          >{{ commit.author }}</span
-        >
+        <span class="text-xs text-muted truncate max-w-24 shrink-0 hidden @lg:inline">{{
+          commit.author
+        }}</span>
       </UTooltip>
 
       <span class="text-xs text-muted shrink-0 opacity-0 group-hover:opacity-100">{{
