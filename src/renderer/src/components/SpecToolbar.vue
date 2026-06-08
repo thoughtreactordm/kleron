@@ -11,11 +11,13 @@
       decorative
       class="h-6"
     />
-    <span
-      v-if="specStore.activeTab?.isDirty"
-      class="size-2 rounded-full bg-warning shrink-0"
-      title="Unsaved changes"
-    />
+    <UTooltip text="Unsaved changes">
+      <span
+        v-if="specStore.activeTab?.isDirty"
+        class="size-2 rounded-full bg-warning shrink-0"
+        title="Unsaved changes"
+      />
+    </UTooltip>
     <UButton
       icon="i-lucide-save"
       label="Save"
@@ -28,42 +30,44 @@
 
     <!-- Execution mode toggle -->
     <div class="flex items-center rounded-md border border-default overflow-hidden">
-      <UButton
-        size="xs"
-        :variant="executionMode === 'auto' ? 'solid' : 'ghost'"
-        :color="executionMode === 'auto' ? 'primary' : 'neutral'"
-        label="Auto"
-        icon="i-lucide-zap"
-        :ui="{ base: 'rounded-none' }"
-        title="Runs headlessly, reports changes when done"
-        @click="executionMode = 'auto'"
-      />
-      <UButton
-        size="xs"
-        :variant="executionMode === 'confirm' ? 'solid' : 'ghost'"
-        :color="executionMode === 'confirm' ? 'primary' : 'neutral'"
-        label="Confirm"
-        icon="i-lucide-shield-check"
-        :ui="{ base: 'rounded-none' }"
-        title="Interactive terminal, you approve each step"
-        @click="executionMode = 'confirm'"
-      />
+      <UTooltip text="Runs headlessly, reports changes when done">
+        <UButton
+          size="xs"
+          :variant="executionMode === 'auto' ? 'solid' : 'ghost'"
+          :color="executionMode === 'auto' ? 'primary' : 'neutral'"
+          label="Auto"
+          icon="i-lucide-zap"
+          :ui="{ base: 'rounded-none' }"
+          title="Runs headlessly, reports changes when done"
+          @click="executionMode = 'auto'"
+        />
+      </UTooltip>
+      <UTooltip text="Interactive terminal, you approve each step">
+        <UButton
+          size="xs"
+          :variant="executionMode === 'confirm' ? 'solid' : 'ghost'"
+          :color="executionMode === 'confirm' ? 'primary' : 'neutral'"
+          label="Confirm"
+          icon="i-lucide-shield-check"
+          :ui="{ base: 'rounded-none' }"
+          title="Interactive terminal, you approve each step"
+          @click="executionMode = 'confirm'"
+        />
+      </UTooltip>
     </div>
 
-    <UButton
-      size="xs"
-      :variant="remoteControl ? 'solid' : 'ghost'"
-      :color="remoteControl ? 'primary' : 'neutral'"
-      icon="i-lucide-globe"
-      label="Remote"
-      :disabled="executionMode !== 'confirm'"
-      :title="
-        executionMode !== 'confirm'
-          ? 'Remote control is only available in Confirm mode'
-          : 'Control this session from the Claude app'
-      "
-      @click="remoteControl = !remoteControl"
-    />
+    <UTooltip :text="remoteControlTooltip">
+      <UButton
+        size="xs"
+        :variant="remoteControl ? 'solid' : 'ghost'"
+        :color="remoteControl ? 'primary' : 'neutral'"
+        icon="i-lucide-globe"
+        label="Remote"
+        :disabled="executionMode !== 'confirm'"
+        :title="remoteControlTooltip"
+        @click="remoteControl = !remoteControl"
+      />
+    </UTooltip>
 
     <UDropdownMenu
       :items="kickOffItems"
@@ -72,16 +76,18 @@
       :content="{ align: 'end' }"
       :ui="{ content: 'w-48' }"
     >
-      <UButton
-        icon="i-lucide-play"
-        label="Kick Off"
-        trailing-icon="i-lucide-chevron-down"
-        size="sm"
-        variant="soft"
-        color="neutral"
-        :disabled="!specStore.activeTab"
-        title="Kick off agent with current spec"
-      />
+      <UTooltip text="Kick off agent with current spec">
+        <UButton
+          icon="i-lucide-play"
+          label="Kick Off"
+          trailing-icon="i-lucide-chevron-down"
+          size="sm"
+          variant="soft"
+          color="neutral"
+          :disabled="!specStore.activeTab"
+          title="Kick off agent with current spec"
+        />
+      </UTooltip>
     </UDropdownMenu>
   </div>
 </template>
@@ -109,6 +115,12 @@ const toast = useToast()
 
 const executionMode = ref<ExecutionMode>('auto')
 const remoteControl = ref(false)
+
+const remoteControlTooltip = computed(() =>
+  executionMode.value !== 'confirm'
+    ? 'Remote control is only available in Confirm mode'
+    : 'Control this session from the Claude app'
+)
 
 watch(executionMode, (mode) => {
   if (mode === 'auto') remoteControl.value = false

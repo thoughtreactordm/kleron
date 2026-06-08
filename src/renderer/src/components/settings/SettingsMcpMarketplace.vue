@@ -156,14 +156,18 @@
               </div>
             </div>
 
-            <UButton
-              label="Install"
-              icon="i-lucide-download"
-              size="xs"
-              variant="soft"
-              disabled
-              title="Client installation adapters are the next Marketplace phase"
-            />
+            <UTooltip text="Client installation adapters are the next Marketplace phase">
+              <span class="inline-flex">
+                <UButton
+                  label="Install"
+                  icon="i-lucide-download"
+                  size="xs"
+                  variant="soft"
+                  disabled
+                  title="Client installation adapters are the next Marketplace phase"
+                />
+              </span>
+            </UTooltip>
           </div>
         </UCard>
 

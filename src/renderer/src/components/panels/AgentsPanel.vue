@@ -69,14 +69,16 @@
             History
             <span class="text-muted tabular-nums">{{ historyRuns.length }}</span>
           </h3>
-          <button
-            type="button"
-            class="text-[11px] font-medium text-dimmed hover:text-error transition-colors"
-            title="Delete all runs in history"
-            @click="agentRunsStore.clearHistory()"
-          >
-            Clear
-          </button>
+          <UTooltip text="Delete all runs in history">
+            <button
+              type="button"
+              class="text-[11px] font-medium text-dimmed hover:text-error transition-colors"
+              title="Delete all runs in history"
+              @click="agentRunsStore.clearHistory()"
+            >
+              Clear
+            </button>
+          </UTooltip>
         </div>
         <AgentRunCard
           v-for="run in historyRuns"

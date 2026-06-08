@@ -5,16 +5,18 @@
         <p class="text-xs font-semibold uppercase tracking-wide text-muted">Todo</p>
         <p class="text-sm text-default">{{ todoStore.tooltip }}</p>
       </div>
-      <button
-        class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
-        title="Close"
-        @click="$emit('close')"
-      >
-        <UIcon
-          name="i-lucide-x"
-          class="size-3.5"
-        />
-      </button>
+      <UTooltip text="Close">
+        <button
+          class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
+          title="Close"
+          @click="$emit('close')"
+        >
+          <UIcon
+            name="i-lucide-x"
+            class="size-3.5"
+          />
+        </button>
+      </UTooltip>
     </div>
 
     <form
@@ -57,32 +59,36 @@
           :key="task.id"
           class="flex items-start gap-2 rounded-md border border-default bg-default px-3 py-2"
         >
-          <button
-            class="mt-0.5 rounded-sm text-muted transition-colors hover:text-default cursor-pointer"
-            :title="task.done ? 'Mark incomplete' : 'Mark complete'"
-            @click="todoStore.toggleTask(task.id)"
-          >
-            <UIcon
-              :name="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
-              class="size-4"
-            />
-          </button>
+          <UTooltip :text="task.done ? 'Mark incomplete' : 'Mark complete'">
+            <button
+              class="mt-0.5 rounded-sm text-muted transition-colors hover:text-default cursor-pointer"
+              :title="task.done ? 'Mark incomplete' : 'Mark complete'"
+              @click="todoStore.toggleTask(task.id)"
+            >
+              <UIcon
+                :name="task.done ? 'i-lucide-circle-check' : 'i-lucide-circle'"
+                class="size-4"
+              />
+            </button>
+          </UTooltip>
           <p
             class="min-w-0 flex-1 text-sm leading-relaxed"
             :class="task.done ? 'text-muted line-through' : 'text-default'"
           >
             {{ task.text }}
           </p>
-          <button
-            class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-error cursor-pointer"
-            title="Delete"
-            @click="todoStore.removeTask(task.id)"
-          >
-            <UIcon
-              name="i-lucide-trash-2"
-              class="size-3.5"
-            />
-          </button>
+          <UTooltip text="Delete">
+            <button
+              class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-error cursor-pointer"
+              title="Delete"
+              @click="todoStore.removeTask(task.id)"
+            >
+              <UIcon
+                name="i-lucide-trash-2"
+                class="size-3.5"
+              />
+            </button>
+          </UTooltip>
         </div>
       </div>
     </div>

@@ -7,22 +7,20 @@
       :ui="{ root: 'w-full', base: 'text-sm' }"
     >
       <template #trailing>
-        <UButton
-          size="xs"
-          variant="ghost"
-          color="neutral"
-          icon="i-lucide-sparkles"
-          :label="draftLoading ? 'Drafting...' : 'Draft'"
-          :loading="draftLoading"
-          loading-icon="i-lucide-loader-circle"
-          :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
-          :title="
-            gitStore.stagedFiles.length === 0
-              ? 'Stage files to enable'
-              : 'Draft commit message with Ollama'
-          "
-          @click="emit('draft')"
-        />
+        <UTooltip :text="draftButtonTitle">
+          <UButton
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-sparkles"
+            :label="draftLoading ? 'Drafting...' : 'Draft'"
+            :loading="draftLoading"
+            loading-icon="i-lucide-loader-circle"
+            :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
+            :title="draftButtonTitle"
+            @click="emit('draft')"
+          />
+        </UTooltip>
       </template>
     </UTextarea>
     <div class="flex items-center gap-2">
@@ -86,6 +84,10 @@ const emit = defineEmits<{
 }>()
 
 const gitStore = useGitStore()
+
+const draftButtonTitle = computed(() =>
+  gitStore.stagedFiles.length === 0 ? 'Stage files to enable' : 'Draft commit message with Ollama'
+)
 
 const primaryLabel = computed<string>(() => {
   if (gitStore.unpushedCount > 0 && gitStore.stagedFiles.length === 0) {

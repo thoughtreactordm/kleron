@@ -47,77 +47,75 @@
         :modal="false"
         :content="{ align: 'start' }"
       >
-        <UButton
-          :icon="activePermissionMode.icon"
-          :label="activePermissionMode.label"
-          trailing-icon="i-lucide-chevron-down"
-          :variant="permissionMode === 'default' ? 'ghost' : 'soft'"
-          :color="activePermissionMode.color"
-          size="xs"
-          :title="activePermissionMode.hint"
-        />
+        <UTooltip :text="activePermissionMode.hint">
+          <UButton
+            :icon="activePermissionMode.icon"
+            :label="activePermissionMode.label"
+            trailing-icon="i-lucide-chevron-down"
+            :variant="permissionMode === 'default' ? 'ghost' : 'soft'"
+            :color="activePermissionMode.color"
+            size="xs"
+            :title="activePermissionMode.hint"
+          />
+        </UTooltip>
       </UDropdownMenu>
-      <div
-        class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
-        :class="
-          chatStore.fafoMode
-            ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
-            : 'ring-transparent'
-        "
-        :title="
-          chatStore.fafoMode
-            ? 'FAFO ON — agent will run on your current branch with no worktree.'
-            : 'FAFO — run without a worktree on the current branch.'
-        "
-      >
-        <UIcon
-          name="i-lucide-bomb"
-          class="size-3.5 transition-colors"
-          :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
-        />
-        <span
-          class="text-xs leading-none select-none transition-colors"
-          :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
-          >FAFO</span
+      <UTooltip :text="fafoTooltip">
+        <div
+          class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+          :class="
+            chatStore.fafoMode
+              ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
+              : 'ring-transparent'
+          "
+          :title="fafoTooltip"
         >
-        <USwitch
-          v-model="chatStore.fafoMode"
-          color="error"
-          size="xs"
-          :disabled="chatStore.isStreaming"
-          aria-label="Toggle FAFO mode"
-        />
-      </div>
-      <div
-        class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
-        :class="
-          freshMode
-            ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
-            : 'ring-transparent'
-        "
-        :title="
-          freshMode
-            ? 'Fresh Mode ON — every send starts a new conversation.'
-            : 'Fresh Mode — start a new conversation with every send.'
-        "
-      >
-        <UIcon
-          name="i-lucide-sparkles"
-          class="size-3.5 transition-colors"
-          :class="freshMode ? 'text-primary' : 'text-muted'"
-        />
-        <span
-          class="text-xs leading-none select-none transition-colors"
-          :class="freshMode ? 'text-primary font-semibold' : 'text-muted'"
-          >Fresh</span
+          <UIcon
+            name="i-lucide-bomb"
+            class="size-3.5 transition-colors"
+            :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
+          />
+          <span
+            class="text-xs leading-none select-none transition-colors"
+            :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
+            >FAFO</span
+          >
+          <USwitch
+            v-model="chatStore.fafoMode"
+            color="error"
+            size="xs"
+            :disabled="chatStore.isStreaming"
+            aria-label="Toggle FAFO mode"
+          />
+        </div>
+      </UTooltip>
+      <UTooltip :text="freshModeTooltip">
+        <div
+          class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
+          :class="
+            freshMode
+              ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
+              : 'ring-transparent'
+          "
+          :title="freshModeTooltip"
         >
-        <USwitch
-          v-model="freshMode"
-          size="xs"
-          :disabled="chatStore.isStreaming"
-          aria-label="Toggle Fresh Mode"
-        />
-      </div>
+          <UIcon
+            name="i-lucide-sparkles"
+            class="size-3.5 transition-colors"
+            :class="freshMode ? 'text-primary' : 'text-muted'"
+          />
+          <span
+            class="text-xs leading-none select-none transition-colors"
+            :class="freshMode ? 'text-primary font-semibold' : 'text-muted'"
+            >Fresh</span
+          >
+          <USwitch
+            v-model="freshMode"
+            size="xs"
+            :disabled="chatStore.isStreaming"
+            aria-label="Toggle Fresh Mode"
+          />
+        </div>
+      </UTooltip>
       <div
         v-if="showOllamaContextSlider"
         class="flex items-center gap-2 ml-2"
@@ -197,6 +195,18 @@ const freshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,
   set: (v: boolean) => settingsStore.set('chat.freshMode', v)
 })
+
+const fafoTooltip = computed(() =>
+  chatStore.fafoMode
+    ? 'FAFO ON — agent will run on your current branch with no worktree.'
+    : 'FAFO — run without a worktree on the current branch.'
+)
+
+const freshModeTooltip = computed(() =>
+  freshMode.value
+    ? 'Fresh Mode ON — every send starts a new conversation.'
+    : 'Fresh Mode — start a new conversation with every send.'
+)
 
 // ── Ollama agent menu ────────────────────────────────────────────────────
 

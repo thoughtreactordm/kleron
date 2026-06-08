@@ -6,16 +6,20 @@
     />
 
     <!-- Drag-to-chat handle — appears when text is selected -->
-    <div
+    <UTooltip
       v-if="dragHandleVisible"
-      class="code-drag-handle"
-      :style="dragHandleStyle"
-      draggable="true"
-      title="Drag selection to chat as context"
-      @dragstart="onDragStart"
+      text="Drag selection to chat as context"
     >
-      <span class="code-drag-handle__icon">⠿</span>
-    </div>
+      <div
+        class="code-drag-handle"
+        :style="dragHandleStyle"
+        draggable="true"
+        title="Drag selection to chat as context"
+        @dragstart="onDragStart"
+      >
+        <span class="code-drag-handle__icon">⠿</span>
+      </div>
+    </UTooltip>
   </div>
 </template>
 

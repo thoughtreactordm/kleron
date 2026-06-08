@@ -38,35 +38,41 @@
             :class="statusColorFromCode(entry.status)"
             >{{ entry.status }}</span
           >
-          <button
-            class="flex-1 text-left text-xs truncate hover:text-primary transition-colors"
-            :title="entry.path"
-            @click="emit('file-click', entry.path)"
-          >
-            {{ fileName(entry.path) }}
-          </button>
+          <UTooltip :text="entry.path">
+            <button
+              class="flex-1 text-left text-xs truncate hover:text-primary transition-colors"
+              :title="entry.path"
+              @click="emit('file-click', entry.path)"
+            >
+              {{ fileName(entry.path) }}
+            </button>
+          </UTooltip>
           <span class="text-xs text-muted truncate max-w-24 hidden @md:inline">{{
             dirName(entry.path)
           }}</span>
-          <UButton
-            v-if="entry.status !== '?'"
-            icon="i-lucide-rotate-ccw"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            title="Discard changes"
-            class="opacity-0 group-hover:opacity-100 shrink-0"
-            @click="emit('discard', entry.path)"
-          />
-          <UButton
-            :icon="section === 'staged' ? 'i-lucide-minus' : 'i-lucide-plus'"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :title="section === 'staged' ? 'Unstage' : 'Stage'"
-            class="opacity-0 group-hover:opacity-100 shrink-0"
-            @click="emit('toggle', entry.path)"
-          />
+          <UTooltip text="Discard changes">
+            <UButton
+              v-if="entry.status !== '?'"
+              icon="i-lucide-rotate-ccw"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              title="Discard changes"
+              class="opacity-0 group-hover:opacity-100 shrink-0"
+              @click="emit('discard', entry.path)"
+            />
+          </UTooltip>
+          <UTooltip :text="section === 'staged' ? 'Unstage' : 'Stage'">
+            <UButton
+              :icon="section === 'staged' ? 'i-lucide-minus' : 'i-lucide-plus'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :title="section === 'staged' ? 'Unstage' : 'Stage'"
+              class="opacity-0 group-hover:opacity-100 shrink-0"
+              @click="emit('toggle', entry.path)"
+            />
+          </UTooltip>
         </li>
       </UContextMenu>
     </ul>

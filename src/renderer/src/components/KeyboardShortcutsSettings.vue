@@ -75,15 +75,17 @@
 
             <!-- Reset cell -->
             <td class="px-4 py-2.5">
-              <UButton
-                v-if="row.isOverridden"
-                icon="i-lucide-rotate-ccw"
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                title="Reset to default"
-                @click="resetShortcut(row.action)"
-              />
+              <UTooltip text="Reset to default">
+                <UButton
+                  v-if="row.isOverridden"
+                  icon="i-lucide-rotate-ccw"
+                  size="xs"
+                  variant="ghost"
+                  color="neutral"
+                  title="Reset to default"
+                  @click="resetShortcut(row.action)"
+                />
+              </UTooltip>
             </td>
           </tr>
 

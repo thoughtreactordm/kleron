@@ -5,32 +5,34 @@
     v-model:open="isOpen"
     :content="{ side: 'top', align: 'end', sideOffset: 8 }"
   >
-    <button
-      class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
-      :title="tooltipText"
-    >
-      <UIcon
-        :name="widget.manifest.icon"
-        class="size-3.5 shrink-0"
-      />
-      <span
-        v-if="triggerLabel"
-        class="max-w-[120px] truncate"
+    <UTooltip :text="tooltipText">
+      <button
+        class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+        :title="tooltipText"
       >
-        {{ triggerLabel }}
-      </span>
-      <span
-        v-if="showBadge"
-        class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
-        :class="badgeColorClass"
-      >
-        {{ badgeValue }}
-      </span>
-      <span
-        v-if="shouldPulse"
-        class="absolute size-2 rounded-full bg-primary animate-ping"
-      />
-    </button>
+        <UIcon
+          :name="widget.manifest.icon"
+          class="size-3.5 shrink-0"
+        />
+        <span
+          v-if="triggerLabel"
+          class="max-w-[120px] truncate"
+        >
+          {{ triggerLabel }}
+        </span>
+        <span
+          v-if="showBadge"
+          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
+          :class="badgeColorClass"
+        >
+          {{ badgeValue }}
+        </span>
+        <span
+          v-if="shouldPulse"
+          class="absolute size-2 rounded-full bg-primary animate-ping"
+        />
+      </button>
+    </UTooltip>
 
     <template #content>
       <div
@@ -53,34 +55,38 @@
   </UPopover>
 
   <!-- Thin widget: trigger only -->
-  <button
+  <UTooltip
     v-else
-    class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
-    :title="tooltipText"
-    @click="handleAction"
+    :text="tooltipText"
   >
-    <UIcon
-      :name="widget.manifest.icon"
-      class="size-3.5 shrink-0"
-    />
-    <span
-      v-if="triggerLabel"
-      class="max-w-[120px] truncate"
+    <button
+      class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
+      :title="tooltipText"
+      @click="handleAction"
     >
-      {{ triggerLabel }}
-    </span>
-    <span
-      v-if="showBadge"
-      class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
-      :class="badgeColorClass"
-    >
-      {{ badgeValue }}
-    </span>
-    <span
-      v-if="shouldPulse"
-      class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
-    />
-  </button>
+      <UIcon
+        :name="widget.manifest.icon"
+        class="size-3.5 shrink-0"
+      />
+      <span
+        v-if="triggerLabel"
+        class="max-w-[120px] truncate"
+      >
+        {{ triggerLabel }}
+      </span>
+      <span
+        v-if="showBadge"
+        class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
+        :class="badgeColorClass"
+      >
+        {{ badgeValue }}
+      </span>
+      <span
+        v-if="shouldPulse"
+        class="absolute right-0 top-0 size-1.5 rounded-full bg-primary animate-ping"
+      />
+    </button>
+  </UTooltip>
 </template>
 
 <script setup lang="ts">

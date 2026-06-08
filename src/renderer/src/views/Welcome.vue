@@ -34,18 +34,22 @@
         >
           No recent projects
         </div>
-        <UButton
+        <UTooltip
           v-for="entry in recentProjects"
           :key="entry.path"
-          :label="entry.name"
-          icon="i-lucide-folder"
-          variant="ghost"
-          color="neutral"
-          block
-          class="justify-start font-normal"
-          :title="entry.path"
-          @click="handleOpenRecent(entry.path)"
-        />
+          :text="entry.path"
+        >
+          <UButton
+            :label="entry.name"
+            icon="i-lucide-folder"
+            variant="ghost"
+            color="neutral"
+            block
+            class="justify-start font-normal"
+            :title="entry.path"
+            @click="handleOpenRecent(entry.path)"
+          />
+        </UTooltip>
       </div>
     </UCard>
 

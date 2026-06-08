@@ -9,27 +9,31 @@
       v-if="gitStore.ahead > 0 || gitStore.behind > 0"
       class="text-xs text-muted shrink-0"
     >
-      <span
+      <UTooltip
         v-if="gitStore.ahead > 0"
-        title="Commits ahead of remote"
-        >&uarr;{{ gitStore.ahead }}</span
+        text="Commits ahead of remote"
       >
-      <span
+        <span title="Commits ahead of remote">&uarr;{{ gitStore.ahead }}</span>
+      </UTooltip>
+      <UTooltip
         v-if="gitStore.behind > 0"
-        title="Commits behind remote"
-        >&darr;{{ gitStore.behind }}</span
+        text="Commits behind remote"
       >
+        <span title="Commits behind remote">&darr;{{ gitStore.behind }}</span>
+      </UTooltip>
     </span>
     <span class="flex-1" />
-    <UButton
-      icon="i-lucide-refresh-cw"
-      size="xs"
-      variant="ghost"
-      color="neutral"
-      title="Refresh"
-      :loading="refreshing"
-      @click="emit('refresh')"
-    />
+    <UTooltip text="Refresh">
+      <UButton
+        icon="i-lucide-refresh-cw"
+        size="xs"
+        variant="ghost"
+        color="neutral"
+        title="Refresh"
+        :loading="refreshing"
+        @click="emit('refresh')"
+      />
+    </UTooltip>
     <UDropdownMenu
       :items="overflowItems"
       :content="{ align: 'end' }"

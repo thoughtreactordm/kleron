@@ -43,6 +43,7 @@
                 <UTooltip text="Search with language using Insights">
                   <UButton
                     icon="i-lucide-search-code"
+                    title="Search with language using Insights"
                     size="xs"
                     variant="ghost"
                     :color="insightsStore.activeView ? 'primary' : 'neutral'"

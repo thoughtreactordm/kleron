@@ -62,6 +62,7 @@
       <UTooltip :text="autoDismiss ? 'Auto-dismiss on send (on)' : 'Auto-dismiss on send (off)'">
         <UButton
           :icon="autoDismiss ? 'i-lucide-timer-reset' : 'i-lucide-pin'"
+          :title="autoDismiss ? 'Auto-dismiss on send (on)' : 'Auto-dismiss on send (off)'"
           :variant="autoDismiss ? 'ghost' : 'soft'"
           :color="autoDismiss ? 'neutral' : 'primary'"
           size="2xs"

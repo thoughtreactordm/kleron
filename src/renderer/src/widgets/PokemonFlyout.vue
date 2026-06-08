@@ -2,16 +2,18 @@
   <div class="flex flex-col items-center gap-3 p-4 bg-elevated">
     <div class="flex w-full items-center justify-between">
       <span class="text-xs font-semibold uppercase tracking-wide text-muted">Random Pokemon</span>
-      <button
-        class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
-        title="Close"
-        @click="$emit('close')"
-      >
-        <UIcon
-          name="i-lucide-x"
-          class="size-3.5"
-        />
-      </button>
+      <UTooltip text="Close">
+        <button
+          class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
+          title="Close"
+          @click="$emit('close')"
+        >
+          <UIcon
+            name="i-lucide-x"
+            class="size-3.5"
+          />
+        </button>
+      </UTooltip>
     </div>
 
     <div

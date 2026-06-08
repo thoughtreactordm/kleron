@@ -20,26 +20,30 @@
         <p class="text-sm font-medium text-default mb-2">Primary Color</p>
         <p class="text-xs text-muted mb-2">Accent color for buttons, active states, and links.</p>
         <div class="flex flex-wrap gap-2">
-          <button
+          <UTooltip
             v-for="c in PRIMARY_COLORS"
             :key="c"
-            type="button"
-            :class="[
-              'size-8 rounded-md ring-2 transition-colors',
-              PRIMARY_SWATCH_CLASSES[c],
-              primaryColor === c
-                ? 'ring-primary ring-offset-2 ring-offset-default'
-                : 'ring-transparent hover:ring-default'
-            ]"
-            :title="c"
-            @click="primaryColor = c"
+            :text="c"
           >
-            <UIcon
-              v-if="primaryColor === c"
-              name="i-lucide-check"
-              class="size-4 text-white drop-shadow-md mx-auto block"
-            />
-          </button>
+            <button
+              type="button"
+              :class="[
+                'size-8 rounded-md ring-2 transition-colors',
+                PRIMARY_SWATCH_CLASSES[c],
+                primaryColor === c
+                  ? 'ring-primary ring-offset-2 ring-offset-default'
+                  : 'ring-transparent hover:ring-default'
+              ]"
+              :title="c"
+              @click="primaryColor = c"
+            >
+              <UIcon
+                v-if="primaryColor === c"
+                name="i-lucide-check"
+                class="size-4 text-white drop-shadow-md mx-auto block"
+              />
+            </button>
+          </UTooltip>
         </div>
         <p
           v-if="primaryMatchesNeutral"
@@ -53,26 +57,30 @@
         <p class="text-sm font-medium text-default mb-2">Secondary Color</p>
         <p class="text-xs text-muted mb-2">Alternative accent for secondary actions and badges.</p>
         <div class="flex flex-wrap gap-2">
-          <button
+          <UTooltip
             v-for="c in PRIMARY_COLORS"
             :key="c"
-            type="button"
-            :class="[
-              'size-8 rounded-md ring-2 transition-colors',
-              PRIMARY_SWATCH_CLASSES[c],
-              secondaryColor === c
-                ? 'ring-primary ring-offset-2 ring-offset-default'
-                : 'ring-transparent hover:ring-default'
-            ]"
-            :title="c"
-            @click="secondaryColor = c"
+            :text="c"
           >
-            <UIcon
-              v-if="secondaryColor === c"
-              name="i-lucide-check"
-              class="size-4 text-white drop-shadow-md mx-auto block"
-            />
-          </button>
+            <button
+              type="button"
+              :class="[
+                'size-8 rounded-md ring-2 transition-colors',
+                PRIMARY_SWATCH_CLASSES[c],
+                secondaryColor === c
+                  ? 'ring-primary ring-offset-2 ring-offset-default'
+                  : 'ring-transparent hover:ring-default'
+              ]"
+              :title="c"
+              @click="secondaryColor = c"
+            >
+              <UIcon
+                v-if="secondaryColor === c"
+                name="i-lucide-check"
+                class="size-4 text-white drop-shadow-md mx-auto block"
+              />
+            </button>
+          </UTooltip>
         </div>
         <p
           v-if="secondaryMatchesNeutral"
@@ -86,26 +94,30 @@
         <p class="text-sm font-medium text-default mb-2">Neutral Color</p>
         <p class="text-xs text-muted mb-2">Base color for backgrounds, text, and borders.</p>
         <div class="flex flex-wrap gap-2">
-          <button
+          <UTooltip
             v-for="c in NEUTRAL_COLORS"
             :key="c"
-            type="button"
-            :class="[
-              'size-8 rounded-md ring-2 transition-colors',
-              NEUTRAL_SWATCH_CLASSES[c],
-              neutralColor === c
-                ? 'ring-primary ring-offset-2 ring-offset-default'
-                : 'ring-transparent hover:ring-default'
-            ]"
-            :title="c"
-            @click="neutralColor = c"
+            :text="c"
           >
-            <UIcon
-              v-if="neutralColor === c"
-              name="i-lucide-check"
-              class="size-4 text-white drop-shadow-md mx-auto block"
-            />
-          </button>
+            <button
+              type="button"
+              :class="[
+                'size-8 rounded-md ring-2 transition-colors',
+                NEUTRAL_SWATCH_CLASSES[c],
+                neutralColor === c
+                  ? 'ring-primary ring-offset-2 ring-offset-default'
+                  : 'ring-transparent hover:ring-default'
+              ]"
+              :title="c"
+              @click="neutralColor = c"
+            >
+              <UIcon
+                v-if="neutralColor === c"
+                name="i-lucide-check"
+                class="size-4 text-white drop-shadow-md mx-auto block"
+              />
+            </button>
+          </UTooltip>
         </div>
       </div>
 

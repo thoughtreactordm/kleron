@@ -47,17 +47,21 @@
                 @update:model-value="(v: string) => specStore.updateContent(tab.id, v)"
               >
                 <SpecToolbar :editor="editor" />
-                <div
+                <UTooltip
                   v-if="tab.filepath"
-                  class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
-                  :title="tab.filepath"
+                  :text="tab.filepath"
                 >
-                  <UIcon
-                    name="i-lucide-file-text"
-                    class="size-3 shrink-0"
-                  />
-                  <span class="truncate">{{ tab.filepath }}</span>
-                </div>
+                  <div
+                    class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
+                    :title="tab.filepath"
+                  >
+                    <UIcon
+                      name="i-lucide-file-text"
+                      class="size-3 shrink-0"
+                    />
+                    <span class="truncate">{{ tab.filepath }}</span>
+                  </div>
+                </UTooltip>
                 <UEditorDragHandle :editor="editor" />
                 <UEditorSuggestionMenu
                   :editor="editor"
@@ -68,19 +72,23 @@
                   :items="emojiItems"
                 />
                 <!-- Selection-based drag handle: shown when text is selected in this tab -->
-                <div
+                <UTooltip
                   v-if="hasSelection && specStore.activeTabId === tab.id"
-                  class="drag-handle-pill"
-                  draggable="true"
-                  title="Drag selection to chat"
-                  @dragstart="(e) => handleDragStart(e, tab)"
+                  text="Drag selection to chat"
                 >
-                  <UIcon
-                    name="i-lucide-grip-vertical"
-                    class="size-3"
-                  />
-                  <span>Drag to chat</span>
-                </div>
+                  <div
+                    class="drag-handle-pill"
+                    draggable="true"
+                    title="Drag selection to chat"
+                    @dragstart="(e) => handleDragStart(e, tab)"
+                  >
+                    <UIcon
+                      name="i-lucide-grip-vertical"
+                      class="size-3"
+                    />
+                    <span>Drag to chat</span>
+                  </div>
+                </UTooltip>
                 <!-- Register selection listener on mount via editor instance -->
                 <template v-if="editor">
                   {{ registerSelectionListener(editor, tab.id) }}
