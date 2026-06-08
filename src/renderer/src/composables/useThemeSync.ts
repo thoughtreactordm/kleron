@@ -1,7 +1,7 @@
 import { watch, nextTick } from 'vue'
 
-import type { Terminal } from 'xterm'
-import type { ITheme } from 'xterm'
+import type { Terminal } from '@xterm/xterm'
+import type { ITheme } from '@xterm/xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
 import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'

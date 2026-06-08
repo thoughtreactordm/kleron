@@ -34,7 +34,7 @@
 
 <script setup lang="ts">
 import { ref, watch, watchEffect, computed, nextTick, onMounted, onUnmounted } from 'vue'
-import { Terminal } from 'xterm'
+import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -49,7 +49,7 @@ import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import type { ContextMenuItem } from '@nuxt/ui'
 
-import 'xterm/css/xterm.css'
+import '@xterm/xterm/css/xterm.css'
 
 const props = defineProps<{
   tabId: string
