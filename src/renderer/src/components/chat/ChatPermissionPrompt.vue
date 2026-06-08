@@ -192,7 +192,6 @@
               size="sm"
               color="primary"
               variant="ghost"
-              title="Allow this and switch the thread to Auto — future tools run without prompting."
               @click="allowAlways(req)"
             />
           </UTooltip>

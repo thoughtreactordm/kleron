@@ -8,7 +8,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          title="New terminal panel"
           @click="handleNewPanel"
         />
       </UTooltip>
@@ -18,7 +17,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          :title="panes.length >= 3 ? 'Maximum 3 panes' : 'Split terminal'"
           :disabled="panes.length >= 3"
           @click="handleSplit"
         />

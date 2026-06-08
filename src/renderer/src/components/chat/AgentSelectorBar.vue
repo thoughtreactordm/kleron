@@ -55,7 +55,6 @@
             :variant="permissionMode === 'default' ? 'ghost' : 'soft'"
             :color="activePermissionMode.color"
             size="xs"
-            :title="activePermissionMode.hint"
           />
         </UTooltip>
       </UDropdownMenu>
@@ -67,7 +66,6 @@
               ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
               : 'ring-transparent'
           "
-          :title="fafoTooltip"
         >
           <UIcon
             name="i-lucide-bomb"
@@ -96,7 +94,6 @@
               ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
               : 'ring-transparent'
           "
-          :title="freshModeTooltip"
         >
           <UIcon
             name="i-lucide-sparkles"

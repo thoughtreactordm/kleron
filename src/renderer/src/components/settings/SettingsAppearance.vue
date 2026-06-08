@@ -34,7 +34,6 @@
                   ? 'ring-primary ring-offset-2 ring-offset-default'
                   : 'ring-transparent hover:ring-default'
               ]"
-              :title="c"
               @click="primaryColor = c"
             >
               <UIcon
@@ -71,7 +70,6 @@
                   ? 'ring-primary ring-offset-2 ring-offset-default'
                   : 'ring-transparent hover:ring-default'
               ]"
-              :title="c"
               @click="secondaryColor = c"
             >
               <UIcon
@@ -108,7 +106,6 @@
                   ? 'ring-primary ring-offset-2 ring-offset-default'
                   : 'ring-transparent hover:ring-default'
               ]"
-              :title="c"
               @click="neutralColor = c"
             >
               <UIcon

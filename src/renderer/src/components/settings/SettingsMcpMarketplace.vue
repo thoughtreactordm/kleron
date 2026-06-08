@@ -192,11 +192,6 @@
                     size="xs"
                     variant="soft"
                     :disabled="installSources(entry).length === 0"
-                    :title="
-                      installSources(entry).length === 0
-                        ? 'This server does not expose a supported unauthenticated HTTP, npm, or PyPI source'
-                        : 'Configure and install this MCP server'
-                    "
                     @click="openInstall(entry)"
                   />
                 </span>

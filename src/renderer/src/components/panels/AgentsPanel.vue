@@ -73,7 +73,6 @@
             <button
               type="button"
               class="text-[11px] font-medium text-dimmed hover:text-error transition-colors"
-              title="Delete all runs in history"
               @click="agentRunsStore.clearHistory()"
             >
               Clear

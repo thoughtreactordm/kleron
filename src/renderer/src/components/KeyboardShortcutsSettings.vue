@@ -82,7 +82,6 @@
                   size="xs"
                   variant="ghost"
                   color="neutral"
-                  title="Reset to default"
                   @click="resetShortcut(row.action)"
                 />
               </UTooltip>

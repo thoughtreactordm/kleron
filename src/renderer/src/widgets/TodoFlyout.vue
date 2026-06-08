@@ -8,7 +8,6 @@
       <UTooltip text="Close">
         <button
           class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
-          title="Close"
           @click="$emit('close')"
         >
           <UIcon
@@ -62,7 +61,6 @@
           <UTooltip :text="task.done ? 'Mark incomplete' : 'Mark complete'">
             <button
               class="mt-0.5 rounded-sm text-muted transition-colors hover:text-default cursor-pointer"
-              :title="task.done ? 'Mark incomplete' : 'Mark complete'"
               @click="todoStore.toggleTask(task.id)"
             >
               <UIcon
@@ -80,7 +78,6 @@
           <UTooltip text="Delete">
             <button
               class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-error cursor-pointer"
-              title="Delete"
               @click="todoStore.removeTask(task.id)"
             >
               <UIcon

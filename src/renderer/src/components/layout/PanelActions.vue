@@ -7,7 +7,6 @@
       <template v-if="!isEdgeGroup">
         <UTooltip :text="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'">
           <UButton
-            :title="isSizeLocked ? 'Unlock panel size' : 'Lock panel size'"
             :icon="isSizeLocked ? 'i-lucide-lock' : 'i-lucide-unlock'"
             size="xs"
             variant="ghost"
@@ -18,7 +17,6 @@
         </UTooltip>
         <UTooltip :text="isMaximized ? 'Restore panel size' : 'Maximize panel'">
           <UButton
-            :title="isMaximized ? 'Restore panel size' : 'Maximize panel'"
             :icon="isMaximized ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
             size="xs"
             variant="ghost"
@@ -38,7 +36,6 @@
       >
         <UTooltip text="Add panel">
           <UButton
-            title="Add panel"
             icon="i-lucide-plus"
             size="xs"
             variant="ghost"

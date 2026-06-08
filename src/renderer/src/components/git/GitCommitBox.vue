@@ -17,7 +17,6 @@
             :loading="draftLoading"
             loading-icon="i-lucide-loader-circle"
             :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
-            :title="draftButtonTitle"
             @click="emit('draft')"
           />
         </UTooltip>

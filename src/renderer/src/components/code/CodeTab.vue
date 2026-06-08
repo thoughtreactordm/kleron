@@ -14,7 +14,6 @@
         class="code-drag-handle"
         :style="dragHandleStyle"
         draggable="true"
-        title="Drag selection to chat as context"
         @dragstart="onDragStart"
       >
         <span class="code-drag-handle__icon">⠿</span>

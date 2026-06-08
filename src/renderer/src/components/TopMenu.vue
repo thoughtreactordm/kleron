@@ -84,7 +84,6 @@
             icon="i-lucide-settings"
             :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
             size="sm"
-            title="Settings (Ctrl+,)"
             @click="toggleDockviewPanel('settings')"
           />
         </UTooltip>

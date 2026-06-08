@@ -41,7 +41,6 @@
           <UTooltip :text="entry.path">
             <button
               class="flex-1 text-left text-xs truncate hover:text-primary transition-colors"
-              :title="entry.path"
               @click="emit('file-click', entry.path)"
             >
               {{ fileName(entry.path) }}
@@ -57,7 +56,6 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              title="Discard changes"
               class="opacity-0 group-hover:opacity-100 shrink-0"
               @click="emit('discard', entry.path)"
             />
@@ -68,7 +66,6 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              :title="section === 'staged' ? 'Unstage' : 'Stage'"
               class="opacity-0 group-hover:opacity-100 shrink-0"
               @click="emit('toggle', entry.path)"
             />

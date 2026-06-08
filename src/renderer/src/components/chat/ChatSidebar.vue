@@ -79,7 +79,6 @@
                 <UIcon
                   :name="conv.agentIcon || 'i-lucide-bot'"
                   class="size-4 shrink-0 mt-0.5 text-muted"
-                  title="Multiple agents"
                 />
               </UTooltip>
               <UIcon
@@ -122,7 +121,6 @@
                     <span
                       class="size-2 shrink-0 rounded-full"
                       :class="statusDotClass(runStatus(conv.id)!)"
-                      :title="`Agent run: ${runStatus(conv.id)}`"
                     />
                   </UTooltip>
                   <UIcon

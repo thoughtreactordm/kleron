@@ -12,7 +12,6 @@
           size="xs"
           :variant="scope === opt.value ? 'solid' : 'soft'"
           :color="scope === opt.value ? 'primary' : 'neutral'"
-          :title="opt.tooltip"
           @click="setScope(opt.value)"
         />
       </UTooltip>
@@ -23,7 +22,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          title="Refresh history"
           :loading="loading"
           @click="refresh"
         />

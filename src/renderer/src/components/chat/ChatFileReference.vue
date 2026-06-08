@@ -11,7 +11,6 @@
         <UTooltip :text="filePath">
           <span
             class="file-ref-path"
-            :title="filePath"
             >{{ displayPath }}</span
           >
         </UTooltip>
@@ -28,7 +27,6 @@
             variant="ghost"
             color="neutral"
             icon="i-lucide-external-link"
-            title="Open in editor"
             @click="handleOpen"
           />
         </UTooltip>
@@ -38,7 +36,6 @@
             variant="ghost"
             color="neutral"
             icon="i-lucide-x"
-            title="Close preview"
             @click="emit('close')"
           />
         </UTooltip>

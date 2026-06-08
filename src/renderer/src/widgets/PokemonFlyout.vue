@@ -5,7 +5,6 @@
       <UTooltip text="Close">
         <button
           class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
-          title="Close"
           @click="$emit('close')"
         >
           <UIcon

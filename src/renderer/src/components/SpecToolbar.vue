@@ -15,7 +15,6 @@
       <span
         v-if="specStore.activeTab?.isDirty"
         class="size-2 rounded-full bg-warning shrink-0"
-        title="Unsaved changes"
       />
     </UTooltip>
     <UButton
@@ -38,7 +37,6 @@
           label="Auto"
           icon="i-lucide-zap"
           :ui="{ base: 'rounded-none' }"
-          title="Runs headlessly, reports changes when done"
           @click="executionMode = 'auto'"
         />
       </UTooltip>
@@ -50,7 +48,6 @@
           label="Confirm"
           icon="i-lucide-shield-check"
           :ui="{ base: 'rounded-none' }"
-          title="Interactive terminal, you approve each step"
           @click="executionMode = 'confirm'"
         />
       </UTooltip>
@@ -64,7 +61,6 @@
         icon="i-lucide-globe"
         label="Remote"
         :disabled="executionMode !== 'confirm'"
-        :title="remoteControlTooltip"
         @click="remoteControl = !remoteControl"
       />
     </UTooltip>
@@ -85,7 +81,6 @@
           variant="soft"
           color="neutral"
           :disabled="!specStore.activeTab"
-          title="Kick off agent with current spec"
         />
       </UTooltip>
     </UDropdownMenu>

@@ -46,7 +46,6 @@
             color="neutral"
             block
             class="justify-start font-normal"
-            :title="entry.path"
             @click="handleOpenRecent(entry.path)"
           />
         </UTooltip>

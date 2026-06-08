@@ -49,7 +49,6 @@
             size="2xs"
             variant="ghost"
             color="primary"
-            title="Show remote control QR code"
             @click.stop="showRemoteControl(String(item.value))"
           />
         </UTooltip>
@@ -82,7 +81,6 @@
             size="xs"
             variant="ghost"
             color="neutral"
-            title="Close pane"
             @click="emit('close-pane')"
           />
         </UTooltip>

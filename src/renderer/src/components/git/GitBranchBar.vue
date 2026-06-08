@@ -13,13 +13,13 @@
         v-if="gitStore.ahead > 0"
         text="Commits ahead of remote"
       >
-        <span title="Commits ahead of remote">&uarr;{{ gitStore.ahead }}</span>
+        <span>&uarr;{{ gitStore.ahead }}</span>
       </UTooltip>
       <UTooltip
         v-if="gitStore.behind > 0"
         text="Commits behind remote"
       >
-        <span title="Commits behind remote">&darr;{{ gitStore.behind }}</span>
+        <span>&darr;{{ gitStore.behind }}</span>
       </UTooltip>
     </span>
     <span class="flex-1" />
@@ -29,7 +29,6 @@
         size="xs"
         variant="ghost"
         color="neutral"
-        title="Refresh"
         :loading="refreshing"
         @click="emit('refresh')"
       />

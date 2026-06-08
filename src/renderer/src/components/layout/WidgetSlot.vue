@@ -8,7 +8,6 @@
     <UTooltip :text="tooltipText">
       <button
         class="flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
-        :title="tooltipText"
       >
         <UIcon
           :name="widget.manifest.icon"
@@ -61,7 +60,6 @@
   >
     <button
       class="relative flex items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-elevated hover:text-default cursor-pointer"
-      :title="tooltipText"
       @click="handleAction"
     >
       <UIcon

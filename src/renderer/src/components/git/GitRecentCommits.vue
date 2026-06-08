@@ -34,7 +34,6 @@
           <UTooltip :text="entry.message">
             <span
               class="flex-1 text-xs truncate"
-              :title="entry.message"
               >{{ entry.message }}</span
             >
           </UTooltip>
@@ -44,7 +43,6 @@
           >
             <span
               class="text-xs text-warning truncate max-w-24 shrink-0"
-              :title="entry.refs"
               >{{ entry.refs }}</span
             >
           </UTooltip>

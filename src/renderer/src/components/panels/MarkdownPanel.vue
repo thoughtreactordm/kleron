@@ -53,7 +53,6 @@
                 >
                   <div
                     class="flex items-center gap-1.5 px-3 py-1 border-b border-default text-xs text-dimmed truncate shrink-0"
-                    :title="tab.filepath"
                   >
                     <UIcon
                       name="i-lucide-file-text"
@@ -79,7 +78,6 @@
                   <div
                     class="drag-handle-pill"
                     draggable="true"
-                    title="Drag selection to chat"
                     @dragstart="(e) => handleDragStart(e, tab)"
                   >
                     <UIcon

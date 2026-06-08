@@ -25,7 +25,6 @@
               size="sm"
               variant="soft"
               color="neutral"
-              title="Copy URL"
               @click="copyUrl"
             />
           </UTooltip>
@@ -35,7 +34,6 @@
               size="sm"
               variant="soft"
               color="neutral"
-              title="Open in browser"
               @click="openUrl"
             />
           </UTooltip>

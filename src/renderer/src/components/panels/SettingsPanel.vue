@@ -10,7 +10,6 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              title="Edit as JSON"
               @click="openSettingsJson()"
             />
           </UTooltip>
@@ -20,7 +19,6 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              title="Close"
               @click="layoutStore.togglePanel('settings')"
             />
           </UTooltip>

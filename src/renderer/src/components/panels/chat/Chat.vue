@@ -334,7 +334,6 @@
                     dictation.state.status === 'installing'
                   "
                   size="xs"
-                  :title="micTitle"
                   :aria-label="micTitle"
                   @click="dictation.toggle()"
                 />

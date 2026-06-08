@@ -47,7 +47,6 @@
           >
             <button
               class="rounded p-0.5 text-muted hover:text-default hover:bg-elevated transition-colors"
-              :title="action.label"
               :aria-label="action.label"
               @click.stop="$emit('action', action.verb, card)"
             >

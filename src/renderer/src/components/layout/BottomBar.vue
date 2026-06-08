@@ -6,7 +6,6 @@
       <UTooltip text="Go to Version Control">
         <button
           class="flex items-center gap-1 rounded px-1 hover:bg-elevated hover:text-default transition-colors cursor-pointer"
-          title="Go to Version Control"
           @click="goToVersionControl"
         >
           <UIcon
@@ -30,7 +29,6 @@
             color="neutral"
             variant="ghost"
             class="shrink-0"
-            title="Create branch"
             @click="openCreateModal"
           />
         </UTooltip>
@@ -41,7 +39,6 @@
             color="neutral"
             variant="ghost"
             class="shrink-0"
-            title="Checkout branch"
             @click="openCheckoutModal"
           />
         </UTooltip>

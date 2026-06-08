@@ -74,7 +74,6 @@
               size="2xs"
               variant="ghost"
               color="neutral"
-              :title="`Dismiss ${key} error`"
               @click="emit('clear-error', key)"
             />
           </UTooltip>

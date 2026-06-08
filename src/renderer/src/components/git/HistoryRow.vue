@@ -42,7 +42,6 @@
         >
           <span
             class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
-            :title="'HEAD → ' + ref.name"
           >
             <UIcon
               name="i-lucide-arrow-right"
@@ -58,7 +57,6 @@
         >
           <span
             class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
-            title="HEAD (detached)"
           >
             HEAD
           </span>
@@ -72,7 +70,6 @@
             type="button"
             class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full text-inverted cursor-pointer transition-shadow"
             :style="{ backgroundColor: commit.color, '--pill-glow': commit.color + '66' }"
-            :title="`Checkout branch ${ref.name}`"
             @click.stop="onPillCheckout(ref.name, null)"
           >
             {{ ref.name }}
@@ -91,7 +88,6 @@
               color: commit.color,
               '--pill-glow': commit.color + '66'
             }"
-            :title="`Create local tracking branch from ${ref.name} and check out`"
             @click.stop="onPillCheckout(stripRemotePrefix(ref.name), ref.name)"
           >
             {{ ref.name }}
@@ -104,7 +100,6 @@
         >
           <span
             class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-warning text-warning bg-transparent"
-            :title="'tag: ' + ref.name"
           >
             <UIcon
               name="i-lucide-tag"
@@ -120,7 +115,6 @@
         >
           <span
             class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-default text-muted bg-transparent cursor-help"
-            :title="ref.allNames.join(', ')"
           >
             +{{ ref.count }} more
           </span>
@@ -130,7 +124,6 @@
       <UTooltip :text="commit.subject">
         <span
           class="flex-1 text-xs truncate"
-          :title="commit.subject"
           >{{ commit.subject }}</span
         >
       </UTooltip>
@@ -138,7 +131,6 @@
       <UTooltip :text="commit.author">
         <span
           class="text-xs text-muted truncate max-w-24 shrink-0 hidden @lg:inline"
-          :title="commit.author"
           >{{ commit.author }}</span
         >
       </UTooltip>

@@ -45,7 +45,6 @@
             v-if="!isActiveRun"
             type="button"
             class="opacity-0 group-hover:opacity-100 focus:opacity-100 rounded p-0.5 text-dimmed hover:text-error transition-opacity"
-            title="Delete this run from history"
             aria-label="Delete run"
             @click.stop="removeRun"
             @keydown.enter.stop="removeRun"
@@ -73,7 +72,6 @@
       <UTooltip text="Session cost">
         <span
           class="inline-flex items-center gap-1"
-          title="Session cost"
         >
           <UIcon
             name="i-lucide-dollar-sign"
@@ -85,7 +83,6 @@
       <UTooltip text="Duration">
         <span
           class="inline-flex items-center gap-1"
-          title="Duration"
         >
           <UIcon
             name="i-lucide-clock"
@@ -97,7 +94,6 @@
       <UTooltip text="Turns">
         <span
           class="inline-flex items-center gap-1"
-          title="Turns"
         >
           <UIcon
             name="i-lucide-repeat"
@@ -109,7 +105,6 @@
       <UTooltip text="Files changed">
         <span
           class="inline-flex items-center gap-1"
-          title="Files changed"
         >
           <UIcon
             name="i-lucide-file-diff"

@@ -8,7 +8,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          :title="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'"
           @click="toggleSideBySide"
         />
       </UTooltip>
@@ -19,7 +18,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          title="Previous change"
           @click="goToPrevDiff"
         />
       </UTooltip>
@@ -29,7 +27,6 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          title="Next change"
           @click="goToNextDiff"
         />
       </UTooltip>
