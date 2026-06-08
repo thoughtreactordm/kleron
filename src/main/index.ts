@@ -11,6 +11,7 @@ import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerPiHandlers } from './ipc/piHandlers'
 import { registerMcpRegistryHandlers } from './ipc/mcpRegistryHandlers'
+import { registerMcpInstallHandlers } from './ipc/mcpInstallHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
 import { registerSlashCommandHandlers } from './ipc/slashCommandHandlers'
 import { registerPreviewSessionHandlers } from './ipc/previewSessionIpc'
@@ -94,6 +95,7 @@ app.whenReady().then(() => {
   registerSpeechHandlers()
   registerPiHandlers()
   registerMcpRegistryHandlers()
+  registerMcpInstallHandlers()
   registerSlashCommandHandlers()
   registerPreviewSessionHandlers(() => getMainWindow())
   registerPreviewInspectorHandlers(() => getMainWindow())

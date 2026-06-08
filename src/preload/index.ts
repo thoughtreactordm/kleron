@@ -285,6 +285,10 @@ const api = {
     >,
   mcpRegistryOpenExternal: (url: string) =>
     ipcRenderer.invoke('mcpRegistry:openExternal', url) as Promise<void>,
+  mcpInstall: (request: import('../shared/mcpRegistry').McpInstallRequest) =>
+    ipcRenderer.invoke('mcpInstall:install', request) as Promise<
+      import('../shared/mcpRegistry').McpInstallResult
+    >,
 
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>

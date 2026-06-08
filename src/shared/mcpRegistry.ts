@@ -7,6 +7,12 @@ export interface McpRegistryInput {
   default?: string
 }
 
+export interface McpRegistryArgument extends McpRegistryInput {
+  type: string
+  name?: string
+  value?: string
+}
+
 export interface McpRegistryTransport {
   type: string
   url?: string
@@ -18,6 +24,8 @@ export interface McpRegistryPackage {
   identifier: string
   version?: string
   runtimeHint?: string
+  runtimeArguments?: McpRegistryArgument[]
+  packageArguments?: McpRegistryArgument[]
   transport: McpRegistryTransport
   environmentVariables?: McpRegistryInput[]
 }
@@ -70,4 +78,41 @@ export interface McpRegistrySearchResponse {
 
 export type McpRegistrySearchResult =
   | { ok: true; result: McpRegistrySearchResponse }
+  | { ok: false; error: string }
+
+export type McpInstallClient = 'claude' | 'codex'
+export type McpInstallScope = 'project' | 'user'
+
+export type McpInstallSource =
+  | {
+      kind: 'remote'
+      transport: 'http' | 'streamable-http' | 'sse'
+      url: string
+    }
+  | {
+      kind: 'package'
+      registryType: string
+      identifier: string
+      version?: string
+      runtimeHint?: string
+      runtimeArguments?: McpRegistryArgument[]
+      packageArguments?: McpRegistryArgument[]
+    }
+
+export interface McpInstallRequest {
+  name: string
+  scope: McpInstallScope
+  clients: McpInstallClient[]
+  source: McpInstallSource
+  environment: Record<string, string>
+}
+
+export interface McpClientInstallResult {
+  client: McpInstallClient
+  ok: boolean
+  message: string
+}
+
+export type McpInstallResult =
+  | { ok: true; results: McpClientInstallResult[] }
   | { ok: false; error: string }
