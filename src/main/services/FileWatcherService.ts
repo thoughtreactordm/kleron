@@ -2,10 +2,18 @@ import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
 
-const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|index|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
+// `.git/index` is deliberately NOT matched. The renderer's gitStore.refresh runs
+// `git status` on every git:changed, and `git status` rewrites the index stat-
+// cache for racy-clean entries — which would re-fire this watcher and refresh
+// again, an unbounded loop that froze the app on save (save → fs:changed → status
+// refresh → index rewrite → git:changed → refresh → …). Working-tree/index status
+// is already delivered by the fs watcher (emitGitChanged({status:true})), and
+// stage/unstage/commit actions refresh the panel themselves (useGitActions.ts),
+// so dropping index here costs no real signal.
+const GIT_RELEVANT_PATTERN = /^\.git[\\/](HEAD|FETCH_HEAD|MERGE_HEAD|REBASE_HEAD|refs[\\/])/
 // Commit-graph–affecting changes: branch tip moves (HEAD) and any ref update
-// (local/remote branches, tags). Index/MERGE_HEAD/etc. change working-tree
-// status but not the set or ordering of commits, so they are status-only.
+// (local/remote branches, tags). MERGE_HEAD/etc. change working-tree status but
+// not the set or ordering of commits, so they are status-only.
 const GIT_REFS_PATTERN = /^\.git[\\/](HEAD|refs[\\/])/
 
 /** What a `git:changed` event invalidates. */
