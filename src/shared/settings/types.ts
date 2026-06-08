@@ -300,6 +300,14 @@ export interface SettingsSchema {
   /** User-managed list of Pi model entries in provider/model format */
   'pi.models': Array<{ id: string; label: string; enabled: boolean }>
 
+  // Dependencies / feature gating
+  /**
+   * When true (default), agent brands and speech engines whose CLI/binary is
+   * not detected on this machine are shown disabled with an install hint. When
+   * false, dependency detection is ignored and every option is enabled.
+   */
+  'dependencies.gatingEnabled': boolean
+
   // AI / Local Models
   /** Base URL for the Ollama API */
   'ollama.baseUrl': string

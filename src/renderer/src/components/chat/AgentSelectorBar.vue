@@ -166,7 +166,9 @@
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
@@ -184,6 +186,7 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
+const capStore = useCapabilitiesStore()
 const { agents } = useAgentConfig()
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
@@ -225,14 +228,23 @@ const agentMenuItems = computed(() => {
   }
 
   const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
-    ([brand, brandAgents]) => ({
-      label: BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand,
-      icon: brandAgents[0]?.icon,
-      children: brandAgents.map((agent) => ({
-        label: agent.label,
-        onSelect: () => emit('agentChange', agent.id)
-      }))
-    })
+    ([brand, brandAgents]) => {
+      const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+      const available = !cap || capStore.isAvailable(cap)
+      const hint = cap ? CAPABILITY_META[cap].hint : undefined
+      return {
+        label: available
+          ? (BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand)
+          : `${BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand} · not installed`,
+        icon: brandAgents[0]?.icon,
+        children: brandAgents.map((agent) => ({
+          label: agent.label,
+          disabled: !available,
+          ...(available ? {} : { description: hint }),
+          onSelect: () => emit('agentChange', agent.id)
+        }))
+      }
+    }
   )
 
   if (chatStore.ollamaModels.length > 0) {

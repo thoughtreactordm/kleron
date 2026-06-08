@@ -245,6 +245,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
@@ -257,9 +258,16 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
-const { agents } = useAgentConfig()
+const capStore = useCapabilitiesStore()
+const { agents, isAgentAvailable } = useAgentConfig()
 
-const chatModelItems = computed(() => agents.value.map((a) => ({ label: a.label, value: a.id })))
+const chatModelItems = computed(() =>
+  agents.value.map((a) => ({
+    label: isAgentAvailable(a) ? a.label : `${a.label} · not installed`,
+    value: a.id,
+    disabled: !isAgentAvailable(a)
+  }))
+)
 
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,
@@ -349,10 +357,27 @@ const chatSpeechTtsRate = computed({
     settingsStore.set('chat.speech.tts.rate', Array.isArray(v) ? v[0] : v)
 })
 
-const ttsProviderItems = [
-  { label: 'Piper (offline, bundled)', value: 'piper' },
-  { label: 'System (OS voices)', value: 'system' }
-]
+const ttsProviderItems = computed(() => {
+  const piperOk = capStore.isAvailable('speech.piper')
+  return [
+    {
+      label: piperOk ? 'Piper (offline, bundled)' : 'Piper — not found',
+      value: 'piper',
+      disabled: !piperOk
+    },
+    { label: 'System (OS voices)', value: 'system' }
+  ]
+})
+
+// If the bundled engine is missing, don't leave the persisted selection pointed
+// at a disabled provider — fall back to the always-available system provider.
+watch(
+  () => capStore.isAvailable('speech.piper'),
+  (ok) => {
+    if (!ok && chatSpeechTtsProvider.value === 'piper') chatSpeechTtsProvider.value = 'system'
+  },
+  { immediate: true }
+)
 
 const { listVoices } = useSpeech()
 const voiceItems = ref<Array<{ label: string; value: string }>>([
@@ -405,10 +430,25 @@ const chatSpeechSttModelPath = computed({
   set: (v: string) => settingsStore.set('chat.speech.stt.modelPath', v)
 })
 
-const sttProviderItems = [
-  { label: 'Whisper (offline, bundled)', value: 'whisper' },
-  { label: 'System (experimental)', value: 'system' }
-]
+const sttProviderItems = computed(() => {
+  const whisperOk = capStore.isAvailable('speech.whisper')
+  return [
+    {
+      label: whisperOk ? 'Whisper (offline, bundled)' : 'Whisper — not found',
+      value: 'whisper',
+      disabled: !whisperOk
+    },
+    { label: 'System (experimental)', value: 'system' }
+  ]
+})
+
+watch(
+  () => capStore.isAvailable('speech.whisper'),
+  (ok) => {
+    if (!ok && chatSpeechSttProvider.value === 'whisper') chatSpeechSttProvider.value = 'system'
+  },
+  { immediate: true }
+)
 
 const sttModelItems = [
   { label: 'Tiny (multilingual, ~78 MB)', value: 'tiny' },

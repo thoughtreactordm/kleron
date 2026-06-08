@@ -224,6 +224,9 @@ declare global {
         | { ok: true; result: Array<{ provider: string; model: string }> }
         | { ok: false; error: string }
       >
+      // Capability detection
+      capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
+      capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
       // Speech IPC (SPEECH-P1)
       speechSynthesize: (
         id: string,

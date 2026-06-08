@@ -52,6 +52,7 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
@@ -197,6 +198,9 @@ onMounted(async () => {
   await settingsStore.hydrate()
   await wellbeingStore.hydrate()
   await layoutStore.hydrate()
+  // Fire-and-forget: detection spawns shells (~seconds) and must not block paint.
+  // Consumers read availability reactively and settle once the map resolves.
+  useCapabilitiesStore().hydrate()
   initSettingsListener()
   initPreviewConfigListener()
   useThemeSync()

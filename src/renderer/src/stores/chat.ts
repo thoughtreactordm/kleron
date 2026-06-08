@@ -34,7 +34,7 @@ const STREAM_PREFIX = 'stream:'
 const DRAFT_KEY = '__draft__'
 
 export const useChatStore = defineStore('chat', () => {
-  const { agents, defaultAgent } = useAgentConfig()
+  const { agents, availableAgents, defaultAgent, isAgentAvailable } = useAgentConfig()
   const settingsStore = useSettingsStore()
 
   const savedModelId = settingsStore.get('chat.defaultModel') as string
@@ -233,6 +233,16 @@ export const useChatStore = defineStore('chat', () => {
 
   const selectedAgent = ref<AgentConfig | null>(initialAgent)
   const selectedEffort = ref<EffortLevel | null>(null)
+
+  // Dependency detection resolves AFTER the store is constructed (it's hydrated
+  // fire-and-forget). If the current selection's CLI turns out to be missing —
+  // or the user uninstalls it mid-session — bump to a runnable agent so chat
+  // never sits on a non-executable selection.
+  watch(availableAgents, () => {
+    if (selectedAgent.value && !isAgentAvailable(selectedAgent.value)) {
+      selectedAgent.value = defaultAgent.value ?? null
+    }
+  })
   /**
    * FAFO ("Fuck Around and Find Out") mode — when on, the next kickoff runs
    * directly in the project root on the current branch, bypassing worktree

@@ -399,6 +399,16 @@ const api = {
       | { ok: false; error: string }
     >,
 
+  // Capability detection — which agent CLIs / bundled engines are present
+  capabilitiesDetect: () =>
+    ipcRenderer.invoke('capabilities:detect') as Promise<
+      import('@shared/capabilities').CapabilityMap
+    >,
+  capabilitiesRefresh: () =>
+    ipcRenderer.invoke('capabilities:refresh') as Promise<
+      import('@shared/capabilities').CapabilityMap
+    >,
+
   // Speech IPC (SPEECH-P1) — main-process providers only (system runs renderer-side)
   speechSynthesize: (
     id: string,

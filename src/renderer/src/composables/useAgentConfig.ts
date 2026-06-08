@@ -3,7 +3,10 @@ import { computed } from 'vue'
 import type { AgentConfig } from '@renderer/types'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
+import { BRAND_CAPABILITY } from '@shared/capabilities'
+import type { CapabilityId } from '@shared/capabilities'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -206,20 +209,39 @@ function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
     }))
 }
 
+/** The capability that gates an agent, or undefined if its brand isn't gated. */
+export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
+  return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const settingsStore = useSettingsStore()
+  const capStore = useCapabilitiesStore()
 
+  // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
+  // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
     const piModels = (settingsStore.get('pi.models') as PiModelEntry[]) ?? []
     return [...PHASE1_AGENTS, ...buildPiAgents(piModels)]
   })
 
-  const defaultAgent = computed(() => PHASE1_AGENTS[0])
+  /** Whether an agent's gating CLI is detected (fails open before detection). */
+  function isAgentAvailable(agent: AgentConfig): boolean {
+    const cap = agentCapability(agent)
+    return !cap || capStore.isAvailable(cap)
+  }
+
+  const availableAgents = computed(() => agents.value.filter(isAgentAvailable))
+
+  // First *available* agent — a fresh user without Claude should default to a
+  // runnable agent, not a disabled one. Falls back to the static head only if
+  // nothing is available (e.g. total PATH detection failure).
+  const defaultAgent = computed(() => availableAgents.value[0] ?? PHASE1_AGENTS[0])
 
   function getAgentById(id: string): AgentConfig | undefined {
     return agents.value.find((a) => a.id === id)
   }
 
-  return { agents, defaultAgent, getAgentById }
+  return { agents, availableAgents, defaultAgent, isAgentAvailable, getAgentById }
 }

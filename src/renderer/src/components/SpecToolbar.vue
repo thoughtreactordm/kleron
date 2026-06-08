@@ -96,6 +96,8 @@ import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import type { AgentConfig } from '@renderer/types'
 
 defineProps<{
@@ -106,6 +108,7 @@ const specStore = useMarkdownStore()
 const { saveDoc } = useMarkdownFiles()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
+const capStore = useCapabilitiesStore()
 const toast = useToast()
 
 const executionMode = ref<ExecutionMode>('auto')
@@ -143,22 +146,29 @@ const kickOffItems = computed<DropdownMenuItem[][]>(() => {
   }
 
   const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
-    ([brand, brandAgents]) => ({
-      label: BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand,
-      icon: brandAgents[0]?.icon,
-      children: brandAgents.map((agent) => ({
-        label: agent.label,
-        icon: rc ? 'i-lucide-globe' : 'i-lucide-play',
-        onSelect: () =>
-          kickoff({
-            agent,
-            source: 'spec',
-            specDoc: specStore.activeTab ?? null,
-            mode: executionMode.value,
-            remoteControl: rc
-          })
-      }))
-    })
+    ([brand, brandAgents]) => {
+      const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+      const available = !cap || capStore.isAvailable(cap)
+      const brandLabel = BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand
+      return {
+        label: available ? brandLabel : `${brandLabel} · not installed`,
+        icon: brandAgents[0]?.icon,
+        children: brandAgents.map((agent) => ({
+          label: agent.label,
+          icon: rc ? 'i-lucide-globe' : 'i-lucide-play',
+          disabled: !available,
+          ...(available || !cap ? {} : { description: CAPABILITY_META[cap].hint }),
+          onSelect: () =>
+            kickoff({
+              agent,
+              source: 'spec',
+              specDoc: specStore.activeTab ?? null,
+              mode: executionMode.value,
+              remoteControl: rc
+            })
+        }))
+      }
+    }
   )
 
   return [brandItems]

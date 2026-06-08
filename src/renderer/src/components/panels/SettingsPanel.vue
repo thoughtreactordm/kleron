@@ -193,6 +193,7 @@ import type { NavigationMenuItem } from '@nuxt/ui'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { setSettingsFilePath } from '@renderer/stores/settings'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useSettingsSearch } from '@renderer/composables/useSettingsSearch'
 import DockviewProviders from './DockviewProviders.vue'
@@ -227,6 +228,8 @@ onMounted(() => {
     setSettingsFilePath(filePath)
     editorPanel.openFile(filePath, { pin: true, content })
   })
+  // Re-probe dependencies so a CLI installed since launch is reflected here.
+  useCapabilitiesStore().refresh()
 })
 
 onUnmounted(() => {

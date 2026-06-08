@@ -979,6 +979,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
 
+  // ── Dependencies / feature gating ────────────────────────────────────────
+  {
+    key: 'dependencies.gatingEnabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Respect installed dependencies — show agent and speech options disabled when their CLI or binary is not detected. Turn off to force-enable everything.',
+    group: 'general'
+  },
+
   // ── Pi Agent ─────────────────────────────────────────────────────────────
   {
     key: 'pi.models',

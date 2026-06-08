@@ -132,6 +132,8 @@ import { ref, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
 import { useCodeStore } from '../stores/code'
@@ -255,6 +257,7 @@ const emit = defineEmits<{
 const { commands } = useCommandRegistry()
 const { openFile } = useFileOpen()
 const { agents } = useAgentConfig()
+const capStore = useCapabilitiesStore()
 const { kickoff } = useKickoff()
 const store = useAppStore()
 const codeStore = useCodeStore()
@@ -793,6 +796,8 @@ const groups = computed((): any[] => {
       }
 
       for (const [brand, brandAgents] of byBrand) {
+        const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+        const available = !cap || capStore.isAvailable(cap)
         result.push({
           id: `brand-${brand}`,
           label: BRAND_LABELS[brand] ?? brand,
@@ -801,8 +806,16 @@ const groups = computed((): any[] => {
             id: agent.id,
             label: agent.label,
             icon: agent.icon ?? 'i-lucide-bot',
-            suffix: BRAND_LABELS[agent.brand ?? ''] ?? agent.brand,
-            onSelect: () => chipAgent(agent)
+            disabled: !available,
+            suffix: available
+              ? (BRAND_LABELS[agent.brand ?? ''] ?? agent.brand)
+              : cap
+                ? CAPABILITY_META[cap].hint
+                : 'not installed',
+            onSelect: () => {
+              if (!available) return
+              chipAgent(agent)
+            }
           }))
         })
       }

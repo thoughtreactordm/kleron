@@ -10,6 +10,7 @@ import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerPiHandlers } from './ipc/piHandlers'
+import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
 import { registerMcpRegistryHandlers } from './ipc/mcpRegistryHandlers'
 import { registerMcpInstallHandlers } from './ipc/mcpInstallHandlers'
 import { registerWorktreeHandlers } from './ipc/worktreeHandlers'
@@ -94,6 +95,7 @@ app.whenReady().then(() => {
   registerOllamaHandlers()
   registerSpeechHandlers()
   registerPiHandlers()
+  registerCapabilityHandlers()
   registerMcpRegistryHandlers()
   registerMcpInstallHandlers()
   registerSlashCommandHandlers()

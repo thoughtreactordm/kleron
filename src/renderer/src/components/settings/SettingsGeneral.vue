@@ -19,6 +19,25 @@
       >
         <USwitch v-model="confirmBeforeCheckout" />
       </UFormField>
+
+      <UFormField
+        v-show="vis('dependencies.gatingEnabled')"
+        label="Respect installed dependencies"
+        description="Show agent and speech options disabled when their CLI or binary isn't detected on this machine. Turn off to force-enable everything (useful if a tool is installed on a nonstandard PATH)."
+      >
+        <div class="flex items-center gap-3">
+          <USwitch v-model="gatingEnabled" />
+          <UButton
+            size="xs"
+            variant="subtle"
+            color="neutral"
+            icon="i-lucide-refresh-cw"
+            :loading="capStore.isDetecting"
+            label="Re-detect"
+            @click="capStore.refresh()"
+          />
+        </div>
+      </UFormField>
     </div>
   </SettingsSection>
 </template>
@@ -26,6 +45,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -35,6 +55,12 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
+const capStore = useCapabilitiesStore()
+
+const gatingEnabled = computed({
+  get: () => settingsStore.get('dependencies.gatingEnabled'),
+  set: (v: boolean) => settingsStore.set('dependencies.gatingEnabled', v)
+})
 
 const skipDeleteConfirm = computed({
   get: () => settingsStore.get('general.skipDeleteConfirm'),

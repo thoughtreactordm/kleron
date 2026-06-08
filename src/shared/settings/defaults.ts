@@ -161,6 +161,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { id: 'openai/o4-mini', label: 'o4-mini', enabled: true }
   ],
 
+  // Dependencies / feature gating
+  'dependencies.gatingEnabled': true,
+
   // AI / Local Models
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
