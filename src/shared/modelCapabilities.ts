@@ -135,7 +135,9 @@ export const OPENAI_MODEL_CAPABILITIES: Record<string, ModelCapability> = {
 
 export function getOpenAIModelCapability(model?: string): ModelCapability | undefined {
   if (!model) return undefined
-  const bareModel = model.startsWith('openai/') ? model.slice('openai/'.length) : model
+  const bareModel = model
+    .replace(/^openai\//, '')
+    .replace(/^openai-codex\//, '')
   return OPENAI_MODEL_CAPABILITIES[bareModel]
 }
 
