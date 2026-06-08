@@ -8,7 +8,10 @@
  *   - Semantic tokenization (richer, context-aware highlighting)
  *   - Hover info (type signatures + JSDoc)
  *   - Go to definition / find references across open files
- *   - Diagnostics matching the project's tsconfig strictness
+ *
+ * NOTE: semantic (type-error) diagnostics are currently disabled — see the
+ * comment on DIAGNOSTIC_OPTIONS below for why (the file://-URI resolution storm
+ * that froze the editor). Syntax diagnostics remain on.
  *
  * Call `configureTypeScriptDefaults()` once during Monaco initialization
  * (from monaco.ts). Cross-file resolution works because every open file is a
@@ -81,8 +84,16 @@ const COMPILER_OPTIONS: monacoTs.CompilerOptions = {
 // ── Diagnostic options ─────────────────────────────────────────────────────────
 
 const DIAGNOSTIC_OPTIONS: monacoTs.DiagnosticsOptions = {
-  // Show semantic (type) errors
-  noSemanticValidation: false,
+  // Semantic validation is DISABLED as a stability measure. With open files now
+  // backed by real `file://`-URI models (see modelRegistry.ts) + NodeJs module
+  // resolution + eager model sync, the TS worker's semantic pass tries to fully
+  // resolve every import against the real filesystem on open and on every edit —
+  // walking node_modules and parent dirs for every candidate extension. That
+  // resolution storm pegs the worker and freezes the renderer (open + save lock
+  // up). Syntax-only diagnostics keep highlighting and parse errors without the
+  // whole-program resolution. Re-enable only once resolution is properly bounded
+  // (out-of-process LSP, or a capped/Classic resolver) — see the editor plan.
+  noSemanticValidation: true,
   // Show syntactic errors
   noSyntaxValidation: false,
   // Show suggestion diagnostics (e.g. unused import hints)
