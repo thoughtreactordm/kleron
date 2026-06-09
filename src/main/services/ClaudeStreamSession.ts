@@ -6,6 +6,7 @@ import { spawn, type ChildProcess } from 'child_process'
 import { streamParserService } from './StreamParserService'
 import { settingsService } from './SettingsService'
 import { resolveLoginShellPATH } from './shells'
+import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 
 // ---------------------------------------------------------------------------
@@ -138,7 +139,9 @@ export class ClaudeStreamSessionService {
   private controlReqSeq = 0
 
   start(opts: StreamSessionStartOpts): string {
-    const { conversationId, cwd, model, effort, resumeSessionId } = opts
+    const { conversationId, model, effort, resumeSessionId } = opts
+    // Empty cwd (project-less welcome chat) → run in the user's home directory.
+    const cwd = resolveAgentCwd(opts.cwd)
 
     const existing = this.sessions.get(conversationId)
     if (existing) {

@@ -22,11 +22,19 @@ import type {
   UpsertAgentRunInput
 } from '../../shared/chatDb'
 
+/**
+ * Stable key used to scope chat storage when no project is open (e.g. the
+ * project-less welcome-screen chat). Hashed by `dbPathForProject` into its own
+ * isolated `chat.db`, so welcome conversations never collide with a real
+ * project — including the user ever opening their home directory as a project.
+ */
+const SCRATCH_PROJECT_KEY = '<welcome-scratch>'
+
 export function registerChatDbHandlers(getProjectPath: () => string | null): void {
+  // Fall back to the scratch key (instead of throwing) so chat persistence works
+  // before any project is opened. The welcome chat relies on this.
   function requireProject(): string {
-    const p = getProjectPath()
-    if (!p) throw new Error('No project is open')
-    return p
+    return getProjectPath() ?? SCRATCH_PROJECT_KEY
   }
 
   ipcMain.handle('chat:createConversation', (_event, input: CreateConversationInput) => {
