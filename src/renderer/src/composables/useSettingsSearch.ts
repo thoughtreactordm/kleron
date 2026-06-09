@@ -699,12 +699,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Ollama server URL default localhost 11434'
   },
   {
-    id: 'ollama.model',
-    section: 'ai',
-    label: 'Default Model',
-    description: 'Ollama default model llama mistral'
-  },
-  {
     id: 'ollama.models',
     section: 'ai',
     label: 'Per-Feature Model Overrides',

@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from 'child_process'
 import { settingsService } from './SettingsService'
+import type { OllamaPullProgress } from '@shared/ollamaRegistry'
 
 export class OllamaService {
   private startingProcess: ChildProcess | null = null
   private activeStreams = new Map<string, AbortController>()
+  private activePulls = new Map<string, AbortController>()
 
   private getBaseUrl(): string {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
@@ -151,6 +153,98 @@ export class OllamaService {
       if (!res.ok) throw new Error(`Ollama listModels failed: ${res.status}`)
       const data = await res.json()
       return data.models ?? []
+    })
+  }
+
+  /**
+   * Pull a model, streaming NDJSON progress from `/api/pull`. Ollama reports
+   * per-layer `completed`/`total` byte counts plus textual `status` phases
+   * (pulling manifest → downloading → verifying → success). Abortable via
+   * `abortPull(model)`; an aborted fetch rejects with an AbortError that the
+   * IPC handler maps to `{ ok: true, aborted: true }`.
+   */
+  async pullModel(model: string, onProgress: (p: OllamaPullProgress) => void): Promise<void> {
+    const controller = new AbortController()
+    this.activePulls.set(model, controller)
+
+    try {
+      await this.callWithAutoStart(async () => {
+        const url = `${this.getBaseUrl()}/api/pull`
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: model, stream: true }),
+          signal: controller.signal
+        })
+        if (!res.ok) {
+          if (res.status === 404) throw new OllamaModelNotFoundError(model)
+          throw new Error(`Ollama pull failed: ${res.status} ${res.statusText}`)
+        }
+
+        const reader = res.body!.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+
+        const handleLine = (line: string): void => {
+          if (!line.trim()) return
+          let chunk: {
+            status?: string
+            error?: string
+            total?: number
+            completed?: number
+          }
+          try {
+            chunk = JSON.parse(line)
+          } catch {
+            return // skip malformed lines
+          }
+          if (chunk.error) throw new Error(chunk.error)
+          const total = chunk.total ?? 0
+          const received = chunk.completed ?? 0
+          onProgress({
+            model,
+            status: chunk.status ?? '',
+            received,
+            total,
+            fraction: total > 0 ? received / total : -1
+          })
+        }
+
+        while (true) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop()!
+          for (const line of lines) handleLine(line)
+        }
+        if (buffer.trim()) handleLine(buffer)
+      })
+    } finally {
+      this.activePulls.delete(model)
+    }
+  }
+
+  abortPull(model: string): void {
+    const controller = this.activePulls.get(model)
+    if (controller) {
+      controller.abort()
+      this.activePulls.delete(model)
+    }
+  }
+
+  async deleteModel(model: string): Promise<void> {
+    return this.callWithAutoStart(async () => {
+      const url = `${this.getBaseUrl()}/api/delete`
+      const res = await fetch(url, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: model })
+      })
+      if (!res.ok) {
+        if (res.status === 404) throw new OllamaModelNotFoundError(model)
+        throw new Error(`Ollama delete failed: ${res.status} ${res.statusText}`)
+      }
     })
   }
 

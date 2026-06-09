@@ -393,6 +393,36 @@ const api = {
       | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
       | { ok: false; error: { type: string; message: string } }
     >,
+  // Ollama models (install / update / delete / detect)
+  ollamaPull: (model: string) =>
+    ipcRenderer.invoke('ollama:pull', { model }) as Promise<
+      import('@shared/ollamaRegistry').OllamaPullResult
+    >,
+  ollamaPullAbort: (model: string) => ipcRenderer.send('ollama:pullAbort', { model }),
+  onOllamaPullProgress: (
+    callback: (payload: import('@shared/ollamaRegistry').OllamaPullProgress) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: import('@shared/ollamaRegistry').OllamaPullProgress
+    ): void => callback(payload)
+    ipcRenderer.on('ollama:pullProgress', handler)
+    return () => {
+      ipcRenderer.removeListener('ollama:pullProgress', handler)
+    }
+  },
+  ollamaDelete: (model: string) =>
+    ipcRenderer.invoke('ollama:delete', { model }) as Promise<
+      import('@shared/ollamaRegistry').OllamaDeleteResult
+    >,
+  ollamaDetect: () =>
+    ipcRenderer.invoke('ollama:detect') as Promise<import('@shared/ollamaRegistry').OllamaStatus>,
+  ollamaInstallCommand: () =>
+    ipcRenderer.invoke('ollama:installCommand') as Promise<
+      import('@shared/ollamaRegistry').OllamaInstallCommand
+    >,
+  ollamaOpenExternal: (url: string) =>
+    ipcRenderer.invoke('ollama:openExternal', url) as Promise<void>,
   piListModels: () =>
     ipcRenderer.invoke('pi:listModels') as Promise<
       | { ok: true; result: Array<{ provider: string; model: string }> }

@@ -45,4 +45,11 @@ export function usePanelCommands(): void {
     settingsNavigation.requestSection('mcpMarketplace')
     layoutStore.ensurePanel('settings')
   })
+
+  const openOllamaSettings = (): void => {
+    settingsNavigation.requestSection('ai')
+    layoutStore.ensurePanel('settings')
+  }
+  registerAction('settings:open-ollama', openOllamaSettings)
+  registerAction('ollama:pull-model', openOllamaSettings)
 }

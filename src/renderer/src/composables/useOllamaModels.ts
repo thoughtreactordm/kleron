@@ -1,0 +1,172 @@
+// ---------------------------------------------------------------------------
+// useOllamaModels — the single renderer seam for the Ollama model marketplace
+// ---------------------------------------------------------------------------
+//
+// Browse/search hits the third-party ollamadb.dev API (via the main process);
+// pull/delete/list talk to the local Ollama daemon. Pull progress is streamed
+// over IPC and routed into a module-level reactive store keyed by the pulled
+// model identifier, so the marketplace UI and any other consumer stay in sync
+// regardless of which component is mounted (mirrors useSpeechToText).
+//
+// After any successful pull or delete we refresh both the canonical installed
+// list AND the chat store's `ollamaModels`, so the AgentSelectorBar brand menu
+// and the Settings dropdowns reflect the change immediately.
+
+import { reactive, ref } from 'vue'
+import { useChatStore } from '../stores/chat'
+import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
+
+export interface InstalledModel {
+  name: string
+  size: number
+  modified_at: string
+}
+
+interface PullState {
+  status: 'pulling' | 'error'
+  progress: OllamaPullProgress | null
+  error: string | null
+}
+
+// Per-model-identifier pull state (e.g. "llama3.2:3b" → { pulling, progress }).
+const pulls = reactive<Record<string, PullState>>({})
+
+const installed = ref<InstalledModel[]>([])
+const installedLoading = ref(false)
+const installedError = ref(false)
+const status = ref<OllamaStatus | null>(null)
+
+// Lazily wire the progress subscription once; a progress event only fires
+// during an active pull, so routing it into `pulls` is always safe.
+let unsubscribeProgress: (() => void) | null = null
+function ensureProgressSubscription(): void {
+  if (unsubscribeProgress) return
+  unsubscribeProgress = window.api.onOllamaPullProgress((p) => {
+    const entry = pulls[p.model]
+    if (entry) entry.progress = p
+  })
+}
+
+async function listInstalled(): Promise<void> {
+  installedLoading.value = true
+  installedError.value = false
+  try {
+    const res = await window.api.ollamaListModels()
+    if (res.ok) {
+      installed.value = [...res.result].sort((a, b) => a.name.localeCompare(b.name))
+    } else {
+      installedError.value = true
+    }
+  } catch {
+    installedError.value = true
+  } finally {
+    installedLoading.value = false
+  }
+}
+
+async function detect(): Promise<OllamaStatus> {
+  const result = await window.api.ollamaDetect()
+  status.value = result
+  return result
+}
+
+function isInstalled(name: string): boolean {
+  return installed.value.some((m) => m.name === name || m.name === `${name}:latest`)
+}
+
+function isPulling(model: string): boolean {
+  return pulls[model]?.status === 'pulling'
+}
+
+/**
+ * Pull a model by its full identifier (with optional `:tag`). Refreshes the
+ * installed list and the chat store on success. Guards against a duplicate
+ * concurrent pull of the same identifier.
+ */
+async function pull(model: string): Promise<void> {
+  if (isPulling(model)) return
+  ensureProgressSubscription()
+  pulls[model] = { status: 'pulling', progress: null, error: null }
+
+  try {
+    const res = await window.api.ollamaPull(model)
+    if (res.ok) {
+      delete pulls[model]
+      if (!res.aborted) {
+        await listInstalled()
+        await useChatStore().fetchOllamaModels()
+      }
+    } else {
+      pulls[model] = { status: 'error', progress: null, error: res.error.message }
+    }
+  } catch (err) {
+    pulls[model] = {
+      status: 'error',
+      progress: null,
+      error: err instanceof Error ? err.message : String(err)
+    }
+  }
+}
+
+function abortPull(model: string): void {
+  window.api.ollamaPullAbort(model)
+  delete pulls[model]
+}
+
+function dismissPullError(model: string): void {
+  if (pulls[model]?.status === 'error') delete pulls[model]
+}
+
+async function deleteModel(model: string): Promise<boolean> {
+  const res = await window.api.ollamaDelete(model)
+  if (res.ok) {
+    await listInstalled()
+    await useChatStore().fetchOllamaModels()
+    return true
+  }
+  return false
+}
+
+async function installCommand(): Promise<OllamaInstallCommand> {
+  return window.api.ollamaInstallCommand()
+}
+
+function openExternal(url: string): void {
+  void window.api.ollamaOpenExternal(url)
+}
+
+export function useOllamaModels(): {
+  installed: typeof installed
+  installedLoading: typeof installedLoading
+  installedError: typeof installedError
+  status: typeof status
+  pulls: typeof pulls
+  listInstalled: typeof listInstalled
+  detect: typeof detect
+  isInstalled: typeof isInstalled
+  isPulling: typeof isPulling
+  pull: typeof pull
+  abortPull: typeof abortPull
+  dismissPullError: typeof dismissPullError
+  deleteModel: typeof deleteModel
+  installCommand: typeof installCommand
+  openExternal: typeof openExternal
+} {
+  return {
+    installed,
+    installedLoading,
+    installedError,
+    status,
+    pulls,
+    listInstalled,
+    detect,
+    isInstalled,
+    isPulling,
+    pull,
+    abortPull,
+    dismissPullError,
+    deleteModel,
+    installCommand,
+    openExternal
+  }
+}

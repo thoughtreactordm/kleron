@@ -220,6 +220,16 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      // Ollama models (install / update / delete / detect)
+      ollamaPull: (model: string) => Promise<import('@shared/ollamaRegistry').OllamaPullResult>
+      ollamaPullAbort: (model: string) => void
+      onOllamaPullProgress: (
+        callback: (payload: import('@shared/ollamaRegistry').OllamaPullProgress) => void
+      ) => () => void
+      ollamaDelete: (model: string) => Promise<import('@shared/ollamaRegistry').OllamaDeleteResult>
+      ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
+      ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
+      ollamaOpenExternal: (url: string) => Promise<void>
       piListModels: () => Promise<
         | { ok: true; result: Array<{ provider: string; model: string }> }
         | { ok: false; error: string }

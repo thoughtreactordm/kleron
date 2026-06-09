@@ -1,10 +1,11 @@
-import { ipcMain } from 'electron'
+import { ipcMain, shell } from 'electron'
 import {
   ollamaService,
   OllamaModelNotFoundError,
   OllamaNotInstalledError,
   OllamaNotReadyError
 } from '../services/OllamaService'
+import { ollamaDetectService, buildInstallCommand } from '../services/OllamaDetectService'
 
 export function registerOllamaHandlers(): void {
   ipcMain.handle(
@@ -93,6 +94,47 @@ export function registerOllamaHandlers(): void {
     } catch (err) {
       return { ok: false, error: errorToPayload(err) }
     }
+  })
+
+  ipcMain.handle('ollama:pull', async (event, { model }: { model: string }) => {
+    try {
+      await ollamaService.pullModel(model, (p) => {
+        if (!event.sender.isDestroyed()) {
+          event.sender.send('ollama:pullProgress', p)
+        }
+      })
+      return { ok: true }
+    } catch (err) {
+      if ((err as Error).name === 'AbortError') {
+        return { ok: true, aborted: true }
+      }
+      return { ok: false, error: errorToPayload(err) }
+    }
+  })
+
+  ipcMain.on('ollama:pullAbort', (_e, { model }: { model: string }) => {
+    ollamaService.abortPull(model)
+  })
+
+  ipcMain.handle('ollama:delete', async (_e, { model }: { model: string }) => {
+    try {
+      await ollamaService.deleteModel(model)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: errorToPayload(err) }
+    }
+  })
+
+  ipcMain.handle('ollama:detect', async () => ollamaDetectService.detect())
+
+  ipcMain.handle('ollama:installCommand', async () => buildInstallCommand(process.platform))
+
+  ipcMain.handle('ollama:openExternal', async (_e, url: string) => {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Only HTTP(S) links can be opened')
+    }
+    await shell.openExternal(parsed.toString())
   })
 }
 

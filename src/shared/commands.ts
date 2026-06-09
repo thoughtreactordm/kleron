@@ -438,6 +438,18 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Settings: Open MCP Marketplace',
     category: 'Panels',
     icon: 'i-lucide-store'
+  },
+  {
+    id: 'settings:open-ollama',
+    label: 'Settings: Open Ollama Models',
+    category: 'Panels',
+    icon: 'simple-icons:ollama'
+  },
+  {
+    id: 'ollama:pull-model',
+    label: 'Ollama: Pull a Model…',
+    category: 'Panels',
+    icon: 'i-lucide-download'
   }
 ]
 
