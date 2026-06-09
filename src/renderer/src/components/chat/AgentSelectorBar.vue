@@ -2,6 +2,7 @@
   <div class="flex w-full items-center justify-between">
     <div class="flex items-center gap-1 flex-wrap">
       <UButton
+        v-if="!embedded"
         :icon="chatStore.sidebarOpen ? 'i-lucide-panel-left-close' : 'i-lucide-panel-left-open'"
         variant="ghost"
         color="neutral"
@@ -58,7 +59,10 @@
           />
         </UTooltip>
       </UDropdownMenu>
-      <UTooltip :text="fafoTooltip">
+      <UTooltip
+        v-if="!embedded"
+        :text="fafoTooltip"
+      >
         <div
           class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
           :class="
@@ -86,7 +90,10 @@
           />
         </div>
       </UTooltip>
-      <UTooltip :text="freshModeTooltip">
+      <UTooltip
+        v-if="!embedded"
+        :text="freshModeTooltip"
+      >
         <div
           class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
           :class="
@@ -168,6 +175,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
@@ -188,6 +196,7 @@ const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
 const { agents } = useAgentConfig()
+const { embedded } = useChatEmbed()
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
 

@@ -1,63 +1,83 @@
 <template>
-  <div class="flex h-full flex-col items-center justify-center gap-8">
-    <div class="text-center">
-      <h1 class="font-mono text-3xl font-semibold tracking-tight">Kleron</h1>
-      <p class="mt-1 text-sm text-muted">Hybrid human + AI agentic IDE</p>
-    </div>
-
-    <UCard
-      class="w-96 max-w-[calc(100vw-2rem)]"
-      :ui="{ body: 'flex flex-col gap-3' }"
+  <div class="grid h-full grid-cols-[minmax(260px,1fr)_3fr] overflow-hidden">
+    <!-- Left: dialed-back splash + quick access -->
+    <aside
+      class="flex h-full min-h-0 flex-col gap-6 overflow-y-auto border-r border-default px-6 py-8"
     >
-      <UButton
-        label="New Project"
-        icon="i-lucide-folder-plus"
-        size="lg"
-        block
-        @click="handleNewProject"
-      />
-      <UButton
-        label="Open Folder..."
-        icon="i-lucide-folder-open"
-        size="lg"
-        color="neutral"
-        variant="outline"
-        block
-        @click="handleOpenFolder"
-      />
-      <USeparator />
       <div>
+        <h1 class="font-mono text-xl font-semibold tracking-tight">Kleron</h1>
+        <p class="mt-0.5 text-xs text-muted">Hybrid human + AI agentic IDE</p>
+      </div>
+
+      <div class="flex flex-col gap-1.5">
+        <UButton
+          label="New Project"
+          icon="i-lucide-folder-plus"
+          size="sm"
+          color="neutral"
+          variant="subtle"
+          block
+          class="justify-start"
+          @click="handleNewProject"
+        />
+        <UButton
+          label="Open Folder..."
+          icon="i-lucide-folder-open"
+          size="sm"
+          color="neutral"
+          variant="ghost"
+          block
+          class="justify-start"
+          @click="handleOpenFolder"
+        />
+      </div>
+
+      <div class="flex min-h-0 flex-1 flex-col">
         <p class="mb-2 type-section-label text-muted">Recent</p>
         <div
           v-if="recentProjects.length === 0"
-          class="py-4 text-center text-sm text-muted"
+          class="py-2 text-xs text-muted"
         >
           No recent projects
         </div>
-        <UTooltip
-          v-for="entry in recentProjects"
-          :key="entry.path"
-          :text="entry.path"
-        >
-          <UButton
-            :label="entry.name"
-            icon="i-lucide-folder"
-            variant="ghost"
-            color="neutral"
-            block
-            class="justify-start font-normal"
-            @click="handleOpenRecent(entry.path)"
-          />
-        </UTooltip>
+        <div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          <UTooltip
+            v-for="entry in recentProjects"
+            :key="entry.path"
+            :text="entry.path"
+          >
+            <UButton
+              :label="entry.name"
+              icon="i-lucide-folder"
+              variant="ghost"
+              color="neutral"
+              size="sm"
+              block
+              class="justify-start font-normal text-muted"
+              @click="handleOpenRecent(entry.path)"
+            />
+          </UTooltip>
+        </div>
       </div>
-    </UCard>
 
-    <UAlert
-      v-if="openError"
-      :title="openError"
-      color="error"
-      icon="i-lucide-alert-circle"
-    />
+      <UAlert
+        v-if="openError"
+        :title="openError"
+        color="error"
+        icon="i-lucide-alert-circle"
+      />
+    </aside>
+
+    <!-- Right: floating, project-less blank-slate chat -->
+    <main class="min-w-0 p-4">
+      <div
+        class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-default bg-default shadow-sm"
+      >
+        <DockviewProviders>
+          <Chat />
+        </DockviewProviders>
+      </div>
+    </main>
   </div>
 </template>
 
@@ -67,8 +87,14 @@ import { useRouter } from 'vue-router'
 
 import { useAppStore } from '@renderer/stores/app'
 import { useDialog } from '@renderer/composables/useDialog'
+import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
+import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
+import Chat from '@renderer/components/panels/chat/Chat.vue'
 import type { RecentProject } from '@renderer/types'
 import { basename } from 'path-browserify'
+
+// Render the welcome chat in streamlined, project-less mode.
+provideChatEmbed({ embedded: true })
 
 const router = useRouter()
 const store = useAppStore()

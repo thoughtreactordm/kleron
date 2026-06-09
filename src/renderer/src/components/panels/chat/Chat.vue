@@ -10,7 +10,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen"
+        v-if="chatStore.sidebarOpen && !embedded"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -108,7 +108,7 @@
         @paste="onPaste"
       >
         <ContextCardStrip @action="onContextCardAction" />
-        <ChatUsageHUD />
+        <ChatUsageHUD v-if="!embedded" />
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
@@ -383,6 +383,7 @@ import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
+import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
@@ -402,6 +403,8 @@ const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
+// When embedded (project-less welcome chat), render a streamlined chrome.
+const { embedded } = useChatEmbed()
 
 const freshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,
@@ -770,11 +773,8 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   // 3. Start a fresh session (never --resume for retry — the backend session
   //    still holds the turn we just removed, so resuming creates a context
   //    mismatch; a fresh session + replay gives correct semantics)
-  const cwd = appStore.currentProject?.path
-  if (!cwd) {
-    restorePromptToInput()
-    return
-  }
+  // Empty when no project is open (welcome chat) — main resolves to home dir.
+  const cwd = appStore.currentProject?.path ?? ''
 
   const session = chatStore.chatSession
   let streamCwd = cwd
@@ -1062,9 +1062,6 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
   let effectivePrompt = prompt
 
   if (!isAlive) {
-    const cwd = appStore.currentProject?.path
-    if (!cwd) return
-
     const effort = chatStore.selectedEffort
     const session = chatStore.chatSession
 
