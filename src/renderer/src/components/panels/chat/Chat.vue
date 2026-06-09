@@ -289,6 +289,7 @@
           "
           variant="subtle"
           class="w-full"
+          :ui="{ base: dictation.isEnabled() ? 'pe-16' : 'pe-9' }"
           :disabled="chatStore.isStreaming || chatStore.isReplayingHistory"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
