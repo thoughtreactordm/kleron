@@ -16,6 +16,7 @@ const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
 const SHELL_CMD_TOOLS = new Set(['Bash'])
 const MAX_RING_BUFFER = 1000
 const MAX_JSON_BUFFER = 524288 // 512 KB — safety cap for malformed input
+const MAX_STDERR_BUFFER = 4096
 
 // Per-event logging is a synchronous (blocking) pipe write on Windows and sits
 // directly in the parse hot path. Off by default; set KLERON_STREAM_DEBUG=1
@@ -90,6 +91,8 @@ class AgentParser {
   private rateLimitStatus: string | undefined
   /** Most recent cache miss reason (e.g. "tools_changed"). */
   private cacheMissReason: string | undefined
+  /** Rolling buffer of recent stderr output — consumed by finalize on error exit. */
+  private stderrBuffer = ''
 
   constructor(
     private tabId: string,
@@ -119,6 +122,20 @@ class AgentParser {
     }
   }
 
+  feedStderr(data: string): void {
+    this.stderrBuffer += data
+    if (this.stderrBuffer.length > MAX_STDERR_BUFFER) {
+      this.stderrBuffer = this.stderrBuffer.slice(-MAX_STDERR_BUFFER)
+    }
+  }
+
+  private extractMeaningfulError(): string {
+    const clean = stripAnsi(this.stderrBuffer).trim()
+    const lines = clean.split('\n').filter((l) => l.trim())
+    const tail = lines.slice(-3).join('\n').trim()
+    return tail.slice(0, 500) || 'Agent process exited with an error'
+  }
+
   /**
    * Called when the process exits. Behavior varies by transport mode:
    *
@@ -127,7 +144,10 @@ class AgentParser {
    * - **stream-session**: Always emit `agent:complete` — this is the true
    *   session-end event. Per-turn completions are handled by `turn:end`.
    */
-  finalize(): void {
+  finalize(exitCode?: number): void {
+    const isErrorExit = exitCode != null && exitCode !== 0
+    const hasStderr = this.stderrBuffer.trim().length > 0
+
     if (this.transportMode === 'stream-session') {
       const costPayload = this.buildCostPayload()
       const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
@@ -137,12 +157,23 @@ class AgentParser {
         ])
         this.emitCostFn(this.buildCostData())
       }
-      this.emitEvents([this.makeEvent('agent:complete', 'Agent session ended', costPayload)])
+      if (isErrorExit && hasStderr) {
+        this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError(), costPayload)])
+      } else {
+        this.emitEvents([this.makeEvent('agent:complete', 'Agent session ended', costPayload)])
+      }
       return
     }
 
-    // One-shot: unchanged behavior
+    // One-shot: if we already got a result event (which may have emitted its
+    // own agent:error or agent:complete), nothing more to do.
     if (this.gotResultEvent) return
+
+    // Non-zero exit with stderr content — surface the real error
+    if (isErrorExit && hasStderr) {
+      this.emitEvents([this.makeEvent('agent:error', this.extractMeaningfulError())])
+      return
+    }
 
     const hasCost = this.cost.inputTokens > 0 || this.cost.outputTokens > 0
 
@@ -773,7 +804,8 @@ import { PiParser } from './PiParserService'
 
 interface StreamParserAdapter {
   feed(data: string): void
-  finalize(): void
+  feedStderr?(data: string): void
+  finalize(exitCode?: number): void
 }
 
 export class StreamParserService {
@@ -844,16 +876,20 @@ export class StreamParserService {
     )
   }
 
-  detach(tabId: string): void {
+  detach(tabId: string, exitCode?: number): void {
     const parser = this.parsers.get(tabId)
     if (parser) {
-      parser.finalize()
+      parser.finalize(exitCode)
       this.parsers.delete(tabId)
     }
   }
 
   feed(tabId: string, data: string): void {
     this.parsers.get(tabId)?.feed(data)
+  }
+
+  feedStderr(tabId: string, data: string): void {
+    this.parsers.get(tabId)?.feedStderr?.(data)
   }
 }
 

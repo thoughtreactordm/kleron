@@ -94,6 +94,22 @@
       @open-markdown="emit('openPlanMarkdown', seg.part)"
     />
 
+    <!-- Agent error -->
+    <div
+      v-else-if="seg.kind === 'error'"
+      class="rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error"
+    >
+      <div class="flex items-start gap-2">
+        <UIcon
+          name="i-lucide-alert-circle"
+          class="mt-0.5 size-4 shrink-0"
+        />
+        <pre class="whitespace-pre-wrap break-words font-mono text-xs leading-relaxed">{{
+          seg.part.text
+        }}</pre>
+      </div>
+    </div>
+
     <!-- Diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"

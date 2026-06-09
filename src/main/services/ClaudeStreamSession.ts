@@ -224,6 +224,7 @@ export class ClaudeStreamSessionService {
       if (entry.dead) return
       const data = chunk.toString('utf-8')
       _sendStreamTerminalData(terminalId, data)
+      streamParserService.feedStderr(terminalId, data)
     })
 
     proc.on('error', (err) => {
@@ -266,7 +267,7 @@ export class ClaudeStreamSessionService {
     // conversationId, in which case our entry was superseded.
     proc.on('close', () => {
       if (this.sessions.get(conversationId) === entry) {
-        streamParserService.detach(terminalId)
+        streamParserService.detach(terminalId, exitCode)
         this.sessions.delete(conversationId)
         broadcast('terminal:exit', { id: terminalId, exitCode })
       }

@@ -1597,6 +1597,8 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
           const total = p.files.reduce((s, f) => s + f.additions + f.deletions, 0)
           return `[${p.files.length} file${p.files.length === 1 ? '' : 's'} changed, ${total} modifications]`
         }
+        case 'error':
+          return p.text
         case 'thinking':
         case 'tool-use':
         case 'tool-result':

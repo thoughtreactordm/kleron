@@ -103,6 +103,9 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
       chatStore.completeAgentMessage(terminalId, true, 'completed')
       break
     case 'agent:error':
+      if (event.message) {
+        chatStore.appendPart(terminalId, { type: 'error', text: event.message })
+      }
       chatStore.completeAgentMessage(terminalId, true, 'error')
       break
     case 'turn:end':

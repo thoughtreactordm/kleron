@@ -4,6 +4,7 @@ import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
 export type TextPart = Extract<ChatMessagePart, { type: 'text' }>
+export type ErrorPart = Extract<ChatMessagePart, { type: 'error' }>
 export type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
 export type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' }>
 export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
@@ -15,6 +16,7 @@ export type RoundInnerPart = Extract<
 
 export type Segment =
   | { kind: 'text'; part: TextPart }
+  | { kind: 'error'; part: ErrorPart }
   | { kind: 'choice'; part: ChoicePart }
   | { kind: 'binary-choice'; part: BinaryChoicePart }
   | { kind: 'plan'; part: PlanPart }
@@ -66,6 +68,11 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       if (part.type === 'text') {
         flushRound()
         out.push({ kind: 'text', part })
+        continue
+      }
+      if (part.type === 'error') {
+        flushRound()
+        out.push({ kind: 'error', part })
         continue
       }
       if (part.type === 'multiple-choice') {

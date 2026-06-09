@@ -52,6 +52,7 @@ export type ChatMessagePart =
       cwd: string
       files: DiffCardFile[]
     }
+  | { type: 'error'; text: string }
 
 export interface DiffCardFile {
   filePath: string
