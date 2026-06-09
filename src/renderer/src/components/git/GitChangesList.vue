@@ -1,9 +1,7 @@
 <template>
   <div :class="containerClass">
     <div class="flex items-center justify-between mb-1">
-      <p class="text-xs font-medium uppercase tracking-widest text-muted">
-        {{ title }} ({{ entries.length }})
-      </p>
+      <p class="type-section-label text-muted">{{ title }} ({{ entries.length }})</p>
       <UButton
         v-if="entries.length > 0"
         :label="bulkLabel"

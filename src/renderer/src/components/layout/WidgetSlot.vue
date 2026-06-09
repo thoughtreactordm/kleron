@@ -21,7 +21,7 @@
         </span>
         <span
           v-if="showBadge"
-          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
+          class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
           :class="badgeColorClass"
         >
           {{ badgeValue }}
@@ -74,7 +74,7 @@
       </span>
       <span
         v-if="showBadge"
-        class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 text-[10px] font-medium leading-[14px]"
+        class="ml-0.5 inline-flex min-w-[14px] items-center justify-center rounded-full px-1 type-micro leading-[14px]"
         :class="badgeColorClass"
       >
         {{ badgeValue }}

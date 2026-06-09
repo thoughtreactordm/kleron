@@ -72,7 +72,7 @@
         class="flex items-center gap-1"
       >
         <span
-          class="inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none"
+          class="inline-flex items-center rounded-full px-1.5 py-0.5 type-micro leading-none"
           :class="rateLimitPill.class"
           >{{ rateLimitPill.label }}</span
         >

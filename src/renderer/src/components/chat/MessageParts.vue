@@ -53,7 +53,7 @@
       class="flex gap-2 pt-1"
     >
       <button
-        class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+        class="rounded-lg border px-4 py-2 type-item-title transition-all duration-200"
         :class="[
           seg.part.selectedKey === 'yes'
             ? 'border-primary bg-primary/10 text-primary'
@@ -67,7 +67,7 @@
         Yes
       </button>
       <button
-        class="rounded-lg border px-4 py-2 text-sm font-medium transition-all duration-200"
+        class="rounded-lg border px-4 py-2 type-item-title transition-all duration-200"
         :class="[
           seg.part.selectedKey === 'no'
             ? 'border-primary bg-primary/10 text-primary'

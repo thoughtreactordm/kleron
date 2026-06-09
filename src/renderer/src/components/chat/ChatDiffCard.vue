@@ -7,7 +7,7 @@
           name="i-lucide-git-compare"
           class="size-4 shrink-0 text-primary"
         />
-        <span class="text-sm font-medium text-highlighted truncate">
+        <span class="type-item-title text-highlighted truncate">
           {{ files.length }} file{{ files.length === 1 ? '' : 's' }} changed
         </span>
         <span class="text-xs font-mono text-green-400">+{{ totalAdditions }}</span>

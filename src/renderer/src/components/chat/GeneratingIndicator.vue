@@ -1,6 +1,6 @@
 <template>
   <span
-    class="generating-indicator font-mono"
+    class="generating-indicator type-item-title font-mono"
     aria-live="polite"
   >
     <span
@@ -118,8 +118,6 @@ const chars = computed(() => phrase.value.split(''))
 .generating-indicator {
   display: flex;
   width: fit-content;
-  font-size: 0.875rem;
-  font-weight: 500;
   color: var(--ui-primary);
   letter-spacing: 0.01em;
 }

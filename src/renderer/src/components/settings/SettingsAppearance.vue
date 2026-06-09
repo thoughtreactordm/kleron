@@ -17,7 +17,7 @@
       </UFormField>
 
       <div v-show="vis('appearance.primaryColor')">
-        <p class="text-sm font-medium text-default mb-2">Primary Color</p>
+        <p class="type-item-title text-default mb-2">Primary Color</p>
         <p class="text-xs text-muted mb-2">Accent color for buttons, active states, and links.</p>
         <div class="flex flex-wrap gap-2">
           <UTooltip
@@ -53,7 +53,7 @@
       </div>
 
       <div v-show="vis('appearance.secondaryColor')">
-        <p class="text-sm font-medium text-default mb-2">Secondary Color</p>
+        <p class="type-item-title text-default mb-2">Secondary Color</p>
         <p class="text-xs text-muted mb-2">Alternative accent for secondary actions and badges.</p>
         <div class="flex flex-wrap gap-2">
           <UTooltip
@@ -89,7 +89,7 @@
       </div>
 
       <div v-show="vis('appearance.neutralColor')">
-        <p class="text-sm font-medium text-default mb-2">Neutral Color</p>
+        <p class="type-item-title text-default mb-2">Neutral Color</p>
         <p class="text-xs text-muted mb-2">Base color for backgrounds, text, and borders.</p>
         <div class="flex flex-wrap gap-2">
           <UTooltip

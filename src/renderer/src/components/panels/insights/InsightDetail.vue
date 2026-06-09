@@ -52,7 +52,7 @@
           </span>
         </div>
         <div
-          class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all text-[11px] leading-relaxed"
+          class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all type-micro leading-relaxed"
         >
           {{ event.detail.args.join(' ') }}
         </div>
@@ -84,7 +84,7 @@
           </span>
         </div>
         <div
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all text-[11px] leading-relaxed"
+          class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all type-micro leading-relaxed"
         >
           {{ event.detail.message }}
         </div>
@@ -118,12 +118,12 @@
             variant="solid"
           />
         </div>
-        <p class="font-mono text-blue-300 break-all text-[11px] leading-relaxed">
+        <p class="font-mono text-blue-300 break-all type-micro leading-relaxed">
           {{ event.detail.url }}
         </p>
         <div
           v-if="event.detail.failureText"
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 text-[11px]"
+          class="bg-neutral-900 rounded p-2 font-mono text-red-300 type-micro"
         >
           {{ event.detail.failureText }}
         </div>
@@ -179,7 +179,7 @@
         <div>
           <p class="text-neutral-500 mb-1">Target selector</p>
           <p
-            class="font-mono text-neutral-300 bg-neutral-900 rounded px-2 py-1 break-all text-[11px]"
+            class="font-mono text-neutral-300 bg-neutral-900 rounded px-2 py-1 break-all type-micro"
           >
             {{ event.detail.targetSelector }}
           </p>

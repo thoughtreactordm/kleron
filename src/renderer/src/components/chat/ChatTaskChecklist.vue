@@ -12,7 +12,7 @@
         name="i-lucide-list-checks"
         class="size-4 shrink-0 text-primary"
       />
-      <span class="text-sm font-medium text-highlighted">Tasks</span>
+      <span class="type-item-title text-highlighted">Tasks</span>
       <span class="text-xs text-muted">{{ completedCount }}/{{ tasks.length }}</span>
       <div class="ml-auto flex items-center gap-2">
         <span

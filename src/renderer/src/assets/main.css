@@ -11,6 +11,7 @@
 
 :root {
   --ui-header-height: 2.2rem;
+  --type-size-micro: 0.6875rem;
 }
 
 *:has(> svg.iconify) {
@@ -41,6 +42,38 @@ body,
 
 .font-mono {
   font-family: 'Space Mono', monospace;
+}
+
+/* Application typography roles. Content, editor, and terminal typography remain independent. */
+@layer components {
+  .type-page-title {
+    @apply text-lg font-semibold;
+  }
+
+  .type-panel-title {
+    @apply text-sm font-semibold;
+  }
+
+  .type-section-label {
+    @apply text-xs font-semibold uppercase tracking-widest;
+  }
+
+  .type-item-title {
+    @apply text-sm font-medium;
+  }
+
+  .type-supporting {
+    @apply text-xs font-normal;
+  }
+
+  .type-micro {
+    font-size: var(--type-size-micro);
+    font-weight: 500;
+  }
+
+  .type-display {
+    @apply text-2xl font-bold;
+  }
 }
 
 /* Custom scrollbars — themed via Nuxt UI CSS variables */
@@ -130,4 +163,3 @@ html.dim ::-webkit-scrollbar-track {
 html.dim ::-webkit-scrollbar-corner {
   background: var(--color-neutral-950);
 }
-

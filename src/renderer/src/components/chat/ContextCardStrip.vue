@@ -14,7 +14,7 @@
       v-if="store.cardCount === 0 && !isDragOver"
       class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
     >
-      <span class="text-[10px] text-muted/40 select-none"
+      <span class="type-micro text-muted/40 select-none"
         >Drop items or files here to add context</span
       >
     </div>

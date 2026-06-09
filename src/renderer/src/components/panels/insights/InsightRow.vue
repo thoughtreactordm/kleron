@@ -40,7 +40,7 @@
         :color="severityBadgeColor"
         variant="subtle"
       />
-      <span class="text-[10px] text-neutral-500 tabular-nums whitespace-nowrap">
+      <span class="type-micro text-neutral-500 tabular-nums whitespace-nowrap">
         {{ relativeTime }}
       </span>
     </div>

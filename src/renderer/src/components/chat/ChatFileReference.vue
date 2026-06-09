@@ -187,7 +187,7 @@ onMounted(() => {
 
 .file-ref-path {
   font-family: 'Space Mono', monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--ui-text-highlighted);
   white-space: nowrap;
   overflow: hidden;
@@ -196,7 +196,7 @@ onMounted(() => {
 
 .file-ref-line {
   font-family: 'Space Mono', monospace;
-  font-size: 0.8rem;
+  font-size: var(--text-xs);
   color: var(--ui-primary);
   white-space: nowrap;
   flex-shrink: 0;
@@ -221,7 +221,7 @@ onMounted(() => {
   align-items: center;
   gap: 0.4rem;
   padding: 0.75rem 1rem;
-  font-size: 0.82rem;
+  font-size: var(--text-xs);
   color: var(--ui-text-muted);
 }
 

@@ -9,9 +9,9 @@
         class="text-3xl"
         :class="colorClass"
       />
-      <span class="text-sm font-semibold text-white truncate max-w-full">{{ timer.name }}</span>
+      <span class="type-panel-title text-white truncate max-w-full">{{ timer.name }}</span>
       <span
-        class="text-4xl font-mono font-bold tabular-nums"
+        class="type-display text-4xl font-mono tabular-nums"
         :class="colorClass"
       >
         {{ countdown }}

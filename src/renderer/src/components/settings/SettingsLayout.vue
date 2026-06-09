@@ -26,9 +26,7 @@
       </UFormField>
 
       <div v-show="panelDefaultsVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-          Default Panels
-        </p>
+        <p class="type-section-label text-muted mb-4">Default Panels</p>
         <p class="text-xs text-muted mb-4">
           Which panels open on launch when no saved layout exists. Chat is always visible.
         </p>

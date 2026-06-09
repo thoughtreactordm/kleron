@@ -5,10 +5,10 @@
       class="size-10 text-dimmed"
     />
     <div>
-      <p class="text-sm font-medium text-muted">{{ title }}</p>
+      <p class="type-item-title text-muted">{{ title }}</p>
       <p
         v-if="description"
-        class="text-xs text-dimmed mt-1"
+        class="type-supporting text-dimmed mt-1"
       >
         {{ description }}
       </p>

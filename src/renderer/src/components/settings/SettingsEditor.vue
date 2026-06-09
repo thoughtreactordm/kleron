@@ -6,7 +6,7 @@
     <div class="space-y-8">
       <!-- Font -->
       <div v-show="fontGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
+        <p class="type-section-label text-muted mb-4">Font</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.fontFamily')"
@@ -59,7 +59,7 @@
 
       <!-- Display -->
       <div v-show="displayGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Display</p>
+        <p class="type-section-label text-muted mb-4">Display</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.minimap')"
@@ -202,7 +202,7 @@
 
       <!-- Cursor -->
       <div v-show="cursorGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
+        <p class="type-section-label text-muted mb-4">Cursor</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.cursorBlinking')"
@@ -234,7 +234,7 @@
 
       <!-- Behavior -->
       <div v-show="behaviorGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
+        <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.tabSize')"
@@ -350,7 +350,7 @@
 
       <!-- IntelliSense -->
       <div v-show="intelliSenseGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">IntelliSense</p>
+        <p class="type-section-label text-muted mb-4">IntelliSense</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.quickSuggestions')"
@@ -469,7 +469,7 @@
 
       <!-- Formatting -->
       <div v-show="vis('editor.formatter')">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Formatting</p>
+        <p class="type-section-label text-muted mb-4">Formatting</p>
         <div class="space-y-4">
           <UFormField
             label="Formatter"
@@ -487,7 +487,7 @@
 
       <!-- Auto-save -->
       <div v-show="autoSaveGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Auto-save</p>
+        <p class="type-section-label text-muted mb-4">Auto-save</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.formatOnSave')"
@@ -538,9 +538,7 @@
 
       <!-- External Editor -->
       <div v-show="externalGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-          External Editor
-        </p>
+        <p class="type-section-label text-muted mb-4">External Editor</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('editor.externalCommand')"

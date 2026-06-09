@@ -2,7 +2,7 @@
   <div class="flex h-full flex-col bg-elevated">
     <div class="flex items-center justify-between border-b border-default px-4 py-3">
       <div>
-        <p class="text-xs font-semibold uppercase tracking-wide text-muted">Todo</p>
+        <p class="type-section-label text-muted">Todo</p>
         <p class="text-sm text-default">{{ todoStore.tooltip }}</p>
       </div>
       <UTooltip text="Close">

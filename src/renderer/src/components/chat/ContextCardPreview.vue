@@ -6,7 +6,7 @@
         :name="typeIcon"
         class="size-4 shrink-0 text-muted"
       />
-      <span class="text-sm font-medium text-highlighted truncate">{{ card.title }}</span>
+      <span class="type-item-title text-highlighted truncate">{{ card.title }}</span>
       <UBadge
         :label="typeLabel"
         size="sm"

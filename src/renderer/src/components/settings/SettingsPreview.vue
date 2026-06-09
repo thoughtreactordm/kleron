@@ -5,9 +5,7 @@
   >
     <div class="space-y-8">
       <div v-show="vis('preview.activeConfig')">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-          Active Configuration
-        </p>
+        <p class="type-section-label text-muted mb-4">Active Configuration</p>
         <div class="space-y-4">
           <UFormField
             label="Active Config"
@@ -40,7 +38,7 @@
       </UFormField>
 
       <div v-show="vis('preview.captureScreenshots')">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Inspection</p>
+        <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
           <UFormField
             label="Capture Screenshots"
@@ -53,9 +51,7 @@
 
       <div v-show="vis('preview.configs')">
         <div class="flex items-center justify-between mb-4">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted">
-            Build Configurations
-          </p>
+          <p class="type-section-label text-muted">Build Configurations</p>
           <UButton
             size="xs"
             variant="soft"

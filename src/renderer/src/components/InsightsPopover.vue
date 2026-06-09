@@ -87,7 +87,7 @@
         <!-- Saved views -->
         <div v-if="insightsStore.savedViews.length > 0">
           <div class="border-t border-default pt-3 mt-3 space-y-1">
-            <p class="text-xs font-medium uppercase tracking-widest text-muted mb-2">Saved Views</p>
+            <p class="type-section-label text-muted mb-2">Saved Views</p>
             <UButton
               v-for="view in insightsStore.savedViews"
               :key="view.name"

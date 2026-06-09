@@ -11,7 +11,7 @@
           class="size-4 shrink-0"
           :class="iconClass"
         />
-        <span class="text-sm font-medium text-highlighted">{{ planLabel }}</span>
+        <span class="type-item-title text-highlighted">{{ planLabel }}</span>
         <UBadge
           v-if="status !== 'pending'"
           :label="status === 'approved' ? 'Approved' : 'Rejected'"

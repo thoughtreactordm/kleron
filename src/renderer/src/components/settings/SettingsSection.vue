@@ -2,7 +2,7 @@
   <div>
     <h2
       v-if="label"
-      class="text-lg font-semibold mb-1"
+      class="type-page-title mb-1"
     >
       {{ label }}
     </h2>

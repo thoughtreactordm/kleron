@@ -29,7 +29,7 @@
             name="i-lucide-circle-help"
             class="size-4 shrink-0 text-primary"
           />
-          <span class="text-sm font-medium text-highlighted">The agent needs your input</span>
+          <span class="type-item-title text-highlighted">The agent needs your input</span>
         </div>
         <div class="flex flex-col gap-3 px-3 pb-3">
           <!-- Progress indicator (multi-step only) -->
@@ -73,9 +73,7 @@
                 variant="subtle"
                 color="neutral"
               />
-              <span class="text-sm font-medium text-default">{{
-                currentQuestion(req).question
-              }}</span>
+              <span class="type-item-title text-default">{{ currentQuestion(req).question }}</span>
             </div>
             <div class="flex flex-col gap-1">
               <button
@@ -97,7 +95,7 @@
                   )
                 "
               >
-                <span class="text-sm font-medium">{{ opt.label }}</span>
+                <span class="type-item-title">{{ opt.label }}</span>
                 <span
                   v-if="opt.description"
                   class="text-xs text-muted"
@@ -159,7 +157,7 @@
             name="i-lucide-shield-alert"
             class="size-4 shrink-0 text-amber-500"
           />
-          <span class="text-sm font-medium text-highlighted"
+          <span class="type-item-title text-highlighted"
             >Allow <code class="font-mono">{{ req.toolName }}</code
             >?</span
           >

@@ -7,10 +7,10 @@
         class="size-4 text-dimmed shrink-0"
       />
       <div class="min-w-0">
-        <p class="text-sm font-medium text-toned truncate">{{ title }}</p>
+        <p class="type-panel-title text-toned truncate">{{ title }}</p>
         <p
           v-if="subtitle"
-          class="text-xs text-muted truncate"
+          class="type-supporting text-muted truncate"
         >
           {{ subtitle }}
         </p>

@@ -14,19 +14,19 @@
         <thead>
           <tr class="border-b border-default bg-elevated">
             <th
-              class="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-widest text-muted"
+              class="text-left px-4 py-2.5 type-section-label text-muted"
               style="width: 40%"
             >
               Action
             </th>
             <th
-              class="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-widest text-muted"
+              class="text-left px-4 py-2.5 type-section-label text-muted"
               style="width: 28%"
             >
               Binding
             </th>
             <th
-              class="text-left px-4 py-2.5 text-xs font-semibold uppercase tracking-widest text-muted"
+              class="text-left px-4 py-2.5 type-section-label text-muted"
               style="width: 28%"
             >
               Default

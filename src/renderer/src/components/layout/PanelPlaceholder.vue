@@ -43,7 +43,7 @@ const meta = computed(() => {
   justify-content: center;
   gap: 0.5rem;
   color: var(--ui-text-dimmed);
-  font-size: 0.8125rem;
+  font-size: var(--text-xs);
   font-style: italic;
   user-select: none;
   background: var(--ui-bg);

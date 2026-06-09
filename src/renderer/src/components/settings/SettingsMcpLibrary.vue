@@ -3,7 +3,7 @@
     <UCard>
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p class="text-sm font-medium">Installed MCP Servers</p>
+          <p class="type-item-title">Installed MCP Servers</p>
           <p class="text-xs text-muted">
             Live configuration from Claude Code and Codex for this project and user account.
           </p>
@@ -41,7 +41,7 @@
           class="mt-0.5 size-5 text-error"
         />
         <div>
-          <p class="text-sm font-medium">Could not load the MCP Library</p>
+          <p class="type-item-title">Could not load the MCP Library</p>
           <p class="mt-1 text-xs text-muted">{{ error }}</p>
         </div>
       </div>
@@ -55,7 +55,7 @@
         name="i-lucide-library"
         class="mx-auto mb-2 size-6 text-muted"
       />
-      <p class="text-sm font-medium">No MCP servers configured</p>
+      <p class="type-item-title">No MCP servers configured</p>
       <p class="mt-1 text-xs text-muted">Install one from the Marketplace or configure a client.</p>
     </div>
 
@@ -68,7 +68,7 @@
           <div class="flex flex-wrap items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <p class="text-sm font-semibold">{{ entry.name }}</p>
+                <p class="type-item-title">{{ entry.name }}</p>
                 <UBadge
                   :color="entry.client === 'claude' ? 'warning' : 'neutral'"
                   variant="soft"

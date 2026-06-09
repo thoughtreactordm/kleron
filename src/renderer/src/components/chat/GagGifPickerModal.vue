@@ -13,10 +13,10 @@
       <div class="max-h-[min(42rem,70vh)] overflow-hidden rounded-[var(--ui-radius)]">
         <div class="flex items-center justify-between border-b border-default px-4 py-3">
           <div>
-            <p class="text-sm font-semibold text-default">Select Gag GIF</p>
+            <p class="type-panel-title text-default">Select Gag GIF</p>
             <p class="text-xs text-muted">Search by phrase, then send the GIF as visual context.</p>
           </div>
-          <span class="text-[11px] uppercase tracking-wide text-muted">Powered by GIPHY</span>
+          <span class="type-micro uppercase tracking-wide text-muted">Powered by GIPHY</span>
         </div>
 
         <div class="space-y-4 p-4">

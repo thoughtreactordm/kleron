@@ -14,7 +14,7 @@
           class="size-4 shrink-0 text-muted"
         />
         <div class="min-w-0">
-          <p class="text-sm font-medium text-highlighted truncate">{{ run.title }}</p>
+          <p class="type-item-title text-highlighted truncate">{{ run.title }}</p>
           <p
             v-if="run.agentLabel || run.model"
             class="text-xs text-muted truncate"

@@ -6,7 +6,7 @@
     <div class="space-y-8">
       <!-- Font -->
       <div v-show="fontGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Font</p>
+        <p class="type-section-label text-muted mb-4">Font</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.fontFamily')"
@@ -38,7 +38,7 @@
 
       <!-- Cursor -->
       <div v-show="cursorGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Cursor</p>
+        <p class="type-section-label text-muted mb-4">Cursor</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.cursorBlink')"
@@ -65,7 +65,7 @@
 
       <!-- Behavior -->
       <div v-show="behaviorGroupVisible">
-        <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">Behavior</p>
+        <p class="type-section-label text-muted mb-4">Behavior</p>
         <div class="space-y-4">
           <UFormField
             v-show="vis('terminal.defaultShell')"

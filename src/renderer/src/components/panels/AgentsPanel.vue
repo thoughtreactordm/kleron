@@ -7,7 +7,7 @@
           name="i-lucide-bot"
           class="size-4 text-muted shrink-0"
         />
-        <h2 class="text-sm font-semibold text-highlighted">Agents</h2>
+        <h2 class="type-panel-title text-highlighted">Agents</h2>
       </div>
       <span
         v-if="totalCount > 0"
@@ -27,7 +27,7 @@
         class="size-10 text-dimmed"
       />
       <div>
-        <p class="text-sm font-medium text-muted">No agent runs yet</p>
+        <p class="type-item-title text-muted">No agent runs yet</p>
         <p class="text-xs text-dimmed mt-1">
           Send a message to an agent and its run will appear here.
         </p>
@@ -44,9 +44,7 @@
         v-if="runningRuns.length > 0"
         class="flex flex-col gap-2"
       >
-        <h3
-          class="text-[11px] font-semibold uppercase tracking-wide text-dimmed flex items-center gap-1.5"
-        >
+        <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
           Active
           <span class="text-muted tabular-nums">{{ runningRuns.length }}</span>
         </h3>
@@ -63,16 +61,14 @@
         class="flex flex-col gap-2"
       >
         <div class="flex items-center justify-between gap-2">
-          <h3
-            class="text-[11px] font-semibold uppercase tracking-wide text-dimmed flex items-center gap-1.5"
-          >
+          <h3 class="type-section-label text-dimmed flex items-center gap-1.5">
             History
             <span class="text-muted tabular-nums">{{ historyRuns.length }}</span>
           </h3>
           <UTooltip text="Delete all runs in history">
             <button
               type="button"
-              class="text-[11px] font-medium text-dimmed hover:text-error transition-colors"
+              class="type-micro text-dimmed hover:text-error transition-colors"
               @click="agentRunsStore.clearHistory()"
             >
               Clear

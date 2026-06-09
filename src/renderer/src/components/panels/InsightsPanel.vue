@@ -63,7 +63,7 @@
             {{ tab.label }}
             <span
               v-if="tab.count > 0"
-              class="ml-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full text-[10px] font-semibold"
+              class="ml-0.5 inline-flex items-center justify-center min-w-[16px] h-4 px-1 rounded-full type-micro"
               :class="
                 feedStore.activeTab === tab.id
                   ? 'bg-primary/15 text-primary'

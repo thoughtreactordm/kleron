@@ -43,9 +43,7 @@
             name="i-lucide-file-plus"
             class="size-8 text-primary"
           />
-          <span class="text-sm font-medium text-primary select-none"
-            >Drop files to add context</span
-          >
+          <span class="type-item-title text-primary select-none">Drop files to add context</span>
         </div>
       </div>
 
@@ -143,9 +141,7 @@
                 variant="soft"
                 color="neutral"
               />
-              <span class="truncate text-sm font-medium text-default">{{
-                pendingGagGif.query
-              }}</span>
+              <span class="truncate type-item-title text-default">{{ pendingGagGif.query }}</span>
             </div>
             <p class="truncate text-xs text-muted">{{ pendingGagGif.title }}</p>
           </div>

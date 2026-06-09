@@ -150,7 +150,7 @@
           class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0"
         >
           <div>
-            <p class="text-sm font-medium">{{ pkg.name }}</p>
+            <p class="type-item-title">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
           </div>
           <UBadge

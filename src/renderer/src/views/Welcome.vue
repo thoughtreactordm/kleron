@@ -27,7 +27,7 @@
       />
       <USeparator />
       <div>
-        <p class="mb-2 text-xs font-medium uppercase tracking-widest text-muted">Recent</p>
+        <p class="mb-2 type-section-label text-muted">Recent</p>
         <div
           v-if="recentProjects.length === 0"
           class="py-4 text-center text-sm text-muted"

@@ -30,7 +30,7 @@
           <div class="space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <p class="text-sm font-medium">Official MCP Registry</p>
+                <p class="type-item-title">Official MCP Registry</p>
                 <p class="text-xs text-muted">
                   Public metadata is fetched directly from registry.modelcontextprotocol.io.
                 </p>
@@ -89,7 +89,7 @@
               class="mt-0.5 size-5 shrink-0 text-error"
             />
             <div class="min-w-0 flex-1">
-              <p class="text-sm font-medium">Could not reach the MCP Registry</p>
+              <p class="type-item-title">Could not reach the MCP Registry</p>
               <p class="mt-1 text-xs text-muted">{{ error }}</p>
             </div>
             <UButton
@@ -111,7 +111,7 @@
             name="i-lucide-package-search"
             class="mx-auto mb-2 size-6 text-muted"
           />
-          <p class="text-sm font-medium">No MCP servers found</p>
+          <p class="type-item-title">No MCP servers found</p>
           <p class="mt-1 text-xs text-muted">Try a shorter or more general server name.</p>
         </div>
 
@@ -126,7 +126,7 @@
             <div class="flex items-start gap-4">
               <div class="min-w-0 flex-1">
                 <div class="flex flex-wrap items-center gap-2">
-                  <p class="text-sm font-semibold">
+                  <p class="type-item-title">
                     {{ entry.server.title || displayName(entry.server.name) }}
                   </p>
                   <UBadge
@@ -147,7 +147,7 @@
                   </UBadge>
                 </div>
 
-                <p class="mt-1 font-mono text-[11px] text-muted">{{ entry.server.name }}</p>
+                <p class="mt-1 font-mono type-micro text-muted">{{ entry.server.name }}</p>
                 <p class="mt-3 text-sm text-muted">{{ entry.server.description }}</p>
 
                 <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted">
@@ -263,7 +263,7 @@
           </UFormField>
 
           <div class="space-y-2">
-            <p class="text-sm font-medium">Clients</p>
+            <p class="type-item-title">Clients</p>
             <div class="grid gap-2 sm:grid-cols-2">
               <div class="rounded-lg border border-default p-3">
                 <UCheckbox
@@ -291,7 +291,7 @@
             class="space-y-3"
           >
             <div>
-              <p class="text-sm font-medium">Environment</p>
+              <p class="type-item-title">Environment</p>
               <p class="text-xs text-muted">
                 Kleron does not retain these values after closing this dialog. Selected clients may
                 store them in their MCP configuration.
@@ -314,7 +314,7 @@
           </div>
 
           <div class="rounded-lg border border-default bg-elevated/50 p-3">
-            <p class="text-xs font-medium uppercase tracking-widest text-muted">Command preview</p>
+            <p class="type-section-label text-muted">Command preview</p>
             <code class="mt-2 block break-all font-mono text-xs text-default">
               {{ commandPreview }}
             </code>
@@ -342,7 +342,7 @@
                 class="mt-0.5 size-4 shrink-0"
               />
               <div>
-                <p class="text-sm font-medium capitalize">{{ result.client }}</p>
+                <p class="type-item-title capitalize">{{ result.client }}</p>
                 <p class="text-xs text-muted">{{ result.message }}</p>
               </div>
             </div>

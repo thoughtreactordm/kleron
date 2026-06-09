@@ -5,7 +5,7 @@
       <button
         v-for="lvl in LEVELS"
         :key="lvl.id"
-        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium border transition-colors cursor-pointer select-none"
+        class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full type-micro border transition-colors cursor-pointer select-none"
         :class="levelChipClass(lvl.id)"
         @click="toggleLevel(lvl.id)"
       >
@@ -57,7 +57,7 @@
           <!-- Count badge -->
           <span
             v-if="entry.count > 1"
-            class="shrink-0 inline-flex items-center justify-center min-w-[20px] h-4 px-1 rounded-full text-[10px] font-semibold tabular-nums bg-neutral-600/80 text-neutral-200 mt-px"
+            class="shrink-0 inline-flex items-center justify-center min-w-[20px] h-4 px-1 rounded-full type-micro tabular-nums bg-neutral-600/80 text-neutral-200 mt-px"
           >
             {{ entry.count }}
           </span>
@@ -83,10 +83,10 @@
             />
             <span
               v-if="sourceLabel(entry.event)"
-              class="text-[10px] text-neutral-600 font-mono tabular-nums whitespace-nowrap"
+              class="type-micro text-neutral-600 font-mono tabular-nums whitespace-nowrap"
               >{{ sourceLabel(entry.event) }}</span
             >
-            <span class="text-[10px] text-neutral-600 tabular-nums whitespace-nowrap">
+            <span class="type-micro text-neutral-600 tabular-nums whitespace-nowrap">
               {{ relativeTime(entry.event.timestamp) }}
             </span>
           </div>
@@ -148,7 +148,7 @@
               />
               <span
                 v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-neutral-500 font-mono text-[11px] truncate"
+                class="text-neutral-500 font-mono type-micro truncate"
               >
                 {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
                 <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
@@ -157,7 +157,7 @@
               </span>
             </div>
             <div
-              class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all text-[11px] leading-relaxed"
+              class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all type-micro leading-relaxed"
             >
               {{ feedStore.selectedEvent.detail.args.join(' ') }}
             </div>
@@ -179,7 +179,7 @@
               />
               <span
                 v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-neutral-500 font-mono text-[11px] truncate"
+                class="text-neutral-500 font-mono type-micro truncate"
               >
                 {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
                 <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
@@ -191,7 +191,7 @@
               </span>
             </div>
             <div
-              class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all text-[11px] leading-relaxed"
+              class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all type-micro leading-relaxed"
             >
               {{ feedStore.selectedEvent.detail.message }}
             </div>

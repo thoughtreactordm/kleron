@@ -13,7 +13,7 @@
       />
       <span>{{ category.label }}</span>
       <span
-        class="inline-flex items-center justify-center min-w-[16px] h-4 px-0.5 rounded-full text-[10px] font-semibold"
+        class="inline-flex items-center justify-center min-w-[16px] h-4 px-0.5 rounded-full type-micro"
         :class="categoryCountClass(category.id)"
       >
         {{ feedStore.categoryCounts[category.id] }}

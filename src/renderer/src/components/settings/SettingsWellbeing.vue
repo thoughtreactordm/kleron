@@ -31,9 +31,7 @@
       <div :class="{ 'opacity-40 pointer-events-none': !wbEnabled }">
         <!-- Hydration -->
         <div v-show="vis('wellbeing.hydration')">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-            Hydration Reminder
-          </p>
+          <p class="type-section-label text-muted mb-4">Hydration Reminder</p>
           <div class="space-y-4">
             <UFormField
               label="Enabled"
@@ -68,9 +66,7 @@
 
         <!-- Posture -->
         <div v-show="vis('wellbeing.posture')">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-            Posture Check
-          </p>
+          <p class="type-section-label text-muted mb-4">Posture Check</p>
           <div class="space-y-4">
             <UFormField
               label="Enabled"
@@ -105,9 +101,7 @@
 
         <!-- Get Up -->
         <div v-show="vis('wellbeing.getUp')">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-            Get Up Timer
-          </p>
+          <p class="type-section-label text-muted mb-4">Get Up Timer</p>
           <div class="space-y-4">
             <UFormField
               label="Enabled"
@@ -142,9 +136,7 @@
 
         <!-- Extreme Usage -->
         <div v-show="vis('wellbeing.extremeUsage')">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-            Extreme Usage Alert
-          </p>
+          <p class="type-section-label text-muted mb-4">Extreme Usage Alert</p>
           <div class="space-y-4">
             <UFormField
               label="Enabled"
@@ -179,9 +171,7 @@
 
         <!-- Dynamic Timers -->
         <div v-show="vis('wellbeing.dynamicTimers')">
-          <p class="text-xs font-semibold uppercase tracking-widest text-muted mb-4">
-            Custom Timers
-          </p>
+          <p class="type-section-label text-muted mb-4">Custom Timers</p>
           <p class="text-xs text-muted mb-4">
             Up to 5 custom timers with configurable names, messages, intervals, and alert colors.
           </p>

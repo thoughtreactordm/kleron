@@ -17,12 +17,10 @@
         <!-- Active Timers section -->
         <section>
           <div class="flex items-center gap-2 mb-2">
-            <h3 class="text-xs font-semibold uppercase tracking-widest text-muted">
-              Active Timers
-            </h3>
+            <h3 class="type-section-label text-muted">Active Timers</h3>
             <span
               v-if="wellbeingStore.activeTimerCount > 0"
-              class="text-[10px] font-bold bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
+              class="type-micro bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
             >
               {{ wellbeingStore.activeTimerCount }}
             </span>
@@ -67,9 +65,7 @@
         <!-- Today's Stats section -->
         <UContextMenu :items="statsContextItems">
           <section>
-            <h3 class="text-xs font-semibold uppercase tracking-widest text-muted mb-2">
-              Today's Stats
-            </h3>
+            <h3 class="type-section-label text-muted mb-2">Today's Stats</h3>
 
             <div class="grid grid-cols-2 gap-2">
               <div class="flex flex-col items-center p-3 rounded-lg bg-elevated/50">
@@ -77,7 +73,7 @@
                   name="i-lucide-droplets"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-highlighted">{{ stats.hydrationCount }}</span>
+                <span class="type-display text-highlighted">{{ stats.hydrationCount }}</span>
                 <span class="text-xs text-muted">Hydrations</span>
               </div>
 
@@ -86,7 +82,7 @@
                   name="i-lucide-bone"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-highlighted">{{ stats.postureChecks }}</span>
+                <span class="type-display text-highlighted">{{ stats.postureChecks }}</span>
                 <span class="text-xs text-muted">Posture Checks</span>
               </div>
 
@@ -95,7 +91,7 @@
                   name="i-lucide-footprints"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-highlighted">{{ stats.getUpsDismissed }}</span>
+                <span class="type-display text-highlighted">{{ stats.getUpsDismissed }}</span>
                 <span class="text-xs text-muted">Get Ups</span>
               </div>
 
@@ -104,7 +100,7 @@
                   name="i-lucide-shield-alert"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-highlighted">{{ stats.brutalTriggers }}</span>
+                <span class="type-display text-highlighted">{{ stats.brutalTriggers }}</span>
                 <span class="text-xs text-muted">Brutal Triggers</span>
               </div>
 
@@ -113,7 +109,7 @@
                   name="i-lucide-clock"
                   class="text-lg text-muted mb-1"
                 />
-                <span class="text-2xl font-bold text-highlighted">
+                <span class="type-display text-highlighted">
                   {{ formatActiveTime(stats.activeMinutesToday) }}
                 </span>
                 <span class="text-xs text-muted">Active Time</span>

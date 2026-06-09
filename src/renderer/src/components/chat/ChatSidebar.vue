@@ -3,7 +3,7 @@
     <div class="flex h-full min-w-0 flex-1 flex-col bg-elevated/50">
       <!-- Header -->
       <div class="flex items-center justify-between px-3 py-2 border-b border-default">
-        <span class="text-xs font-semibold text-muted uppercase tracking-wider">Chats</span>
+        <span class="type-panel-title text-muted">Chats</span>
         <div class="flex items-center gap-0.5">
           <UButton
             icon="i-lucide-plus"
@@ -95,7 +95,7 @@
                     v-if="editingId === conv.id"
                     :ref="(el) => setEditRef(el as HTMLInputElement | null)"
                     v-model="editTitle"
-                    class="text-sm font-medium bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
+                    class="type-item-title bg-transparent border border-primary rounded px-1 min-w-0 w-full outline-none text-default"
                     @keydown.enter.prevent="commitEdit"
                     @keydown.escape.prevent="cancelEdit"
                     @blur="commitEdit"
@@ -103,7 +103,7 @@
                   />
                   <span
                     v-else
-                    class="text-sm font-medium text-default truncate min-w-0"
+                    class="type-item-title text-default truncate min-w-0"
                     @dblclick.stop="startEdit(conv.id)"
                     >{{ conv.title }}</span
                   >

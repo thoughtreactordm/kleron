@@ -60,7 +60,7 @@
   >
     <template #body>
       <div class="flex flex-col gap-2">
-        <label class="text-sm font-medium">Branch name</label>
+        <label class="type-item-title">Branch name</label>
         <UInput
           v-model="newBranchName"
           placeholder="feature/my-branch"

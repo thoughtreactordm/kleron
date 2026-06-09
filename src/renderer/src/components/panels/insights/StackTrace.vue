@@ -1,10 +1,8 @@
 <template>
   <div class="space-y-0.5">
-    <p class="text-[10px] font-medium uppercase tracking-widest text-neutral-500 mb-1">
-      Stack trace
-    </p>
+    <p class="type-section-label text-neutral-500 mb-1">Stack trace</p>
     <div
-      class="bg-neutral-900 rounded p-2 font-mono text-[10px] leading-relaxed space-y-0.5 overflow-x-auto"
+      class="bg-neutral-900 rounded p-2 font-mono type-micro leading-relaxed space-y-0.5 overflow-x-auto"
     >
       <div
         v-for="(frame, idx) in trace.callFrames"

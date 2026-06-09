@@ -66,7 +66,7 @@
 
     <div
       v-if="expanded && previewText"
-      class="mt-1 max-w-[200px] rounded bg-elevated/50 px-2 py-1 text-[11px] leading-tight text-muted line-clamp-3"
+      class="mt-1 max-w-[200px] rounded bg-elevated/50 px-2 py-1 type-micro leading-tight text-muted line-clamp-3"
     >
       {{ previewText }}
     </div>

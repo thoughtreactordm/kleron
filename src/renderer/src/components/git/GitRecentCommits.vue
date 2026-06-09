@@ -1,6 +1,6 @@
 <template>
   <div>
-    <p class="text-xs font-medium uppercase tracking-widest text-muted mb-1">Recent Commits</p>
+    <p class="type-section-label text-muted mb-1">Recent Commits</p>
     <div class="space-y-0">
       <div
         v-if="gitStore.commitLog.length === 0"

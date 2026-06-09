@@ -347,7 +347,7 @@ function confirmClose(): void {
   gap: 0.25rem;
   padding: 0.25rem 0.5rem;
   border-radius: 9999px;
-  font-size: 0.7rem;
+  font-size: var(--type-size-micro);
   font-weight: 500;
   cursor: grab;
   user-select: none;

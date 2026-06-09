@@ -25,7 +25,7 @@
               name="i-lucide-box"
               class="size-4 text-muted"
             />
-            <h4 class="text-xs font-semibold uppercase tracking-wide text-muted">Built-in</h4>
+            <h4 class="type-section-label text-muted">Built-in</h4>
           </div>
           <div
             v-for="widget in builtinWidgets"
@@ -38,7 +38,7 @@
                 class="size-5 shrink-0 text-muted"
               />
               <div class="min-w-0">
-                <p class="text-sm font-medium truncate">{{ widget.manifest.name }}</p>
+                <p class="type-item-title truncate">{{ widget.manifest.name }}</p>
                 <p class="text-xs text-muted truncate">
                   by {{ widget.manifest.author }} ·
                   {{ widget.manifest.type === 'thin' ? 'Status' : 'Interactive' }}
@@ -62,8 +62,8 @@
               name="i-lucide-puzzle"
               class="size-4 text-primary"
             />
-            <h4 class="text-xs font-semibold uppercase tracking-wide text-primary">Custom</h4>
-            <span class="ml-auto text-[10px] text-muted">~/.kleron/widgets/</span>
+            <h4 class="type-section-label text-primary">Custom</h4>
+            <span class="ml-auto type-micro text-muted">~/.kleron/widgets/</span>
           </div>
           <div
             v-for="widget in externalWidgets"
@@ -76,7 +76,7 @@
                 class="size-5 shrink-0 text-primary"
               />
               <div class="min-w-0">
-                <p class="text-sm font-medium truncate">{{ widget.manifest.name }}</p>
+                <p class="type-item-title truncate">{{ widget.manifest.name }}</p>
                 <p class="text-xs text-muted truncate">
                   by {{ widget.manifest.author }} ·
                   {{ widget.manifest.type === 'thin' ? 'Status' : 'Interactive' }}
@@ -107,7 +107,7 @@
             class="size-4 mx-auto mb-1"
           />
           No custom widgets installed. Drop widget folders into
-          <code class="font-mono text-[11px] bg-elevated px-1 py-0.5 rounded">
+          <code class="font-mono type-micro bg-elevated px-1 py-0.5 rounded">
             ~/.kleron/widgets/
           </code>
           to add them.

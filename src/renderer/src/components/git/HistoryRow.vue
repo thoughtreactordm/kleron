@@ -41,7 +41,7 @@
           :text="'HEAD → ' + ref.name"
         >
           <span
-            class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
+            class="inline-flex items-center gap-0.5 shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full bg-primary text-inverted"
           >
             <UIcon
               name="i-lucide-arrow-right"
@@ -56,7 +56,7 @@
           text="HEAD (detached)"
         >
           <span
-            class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full bg-primary text-inverted"
+            class="inline-flex items-center shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full bg-primary text-inverted"
           >
             HEAD
           </span>
@@ -68,7 +68,7 @@
         >
           <button
             type="button"
-            class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full text-inverted cursor-pointer transition-shadow"
+            class="ref-pill inline-flex items-center shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full text-inverted cursor-pointer transition-shadow"
             :style="{ backgroundColor: commit.color, '--pill-glow': commit.color + '66' }"
             @click.stop="onPillCheckout(ref.name, null)"
           >
@@ -82,7 +82,7 @@
         >
           <button
             type="button"
-            class="ref-pill inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border bg-transparent cursor-pointer transition-shadow"
+            class="ref-pill inline-flex items-center shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full border bg-transparent cursor-pointer transition-shadow"
             :style="{
               borderColor: commit.color,
               color: commit.color,
@@ -99,7 +99,7 @@
           :text="'tag: ' + ref.name"
         >
           <span
-            class="inline-flex items-center gap-0.5 shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-warning text-warning bg-transparent"
+            class="inline-flex items-center gap-0.5 shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full border border-warning text-warning bg-transparent"
           >
             <UIcon
               name="i-lucide-tag"
@@ -114,7 +114,7 @@
           :text="ref.allNames.join(', ')"
         >
           <span
-            class="inline-flex items-center shrink-0 text-[10px] leading-none font-medium px-1.5 py-0.5 rounded-full border border-default text-muted bg-transparent cursor-help"
+            class="inline-flex items-center shrink-0 type-micro leading-none px-1.5 py-0.5 rounded-full border border-default text-muted bg-transparent cursor-help"
           >
             +{{ ref.count }} more
           </span>

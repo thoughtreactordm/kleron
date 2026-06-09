@@ -1,7 +1,7 @@
 <template>
   <div class="flex flex-col items-center gap-3 p-4 bg-elevated">
     <div class="flex w-full items-center justify-between">
-      <span class="text-xs font-semibold uppercase tracking-wide text-muted">Random Pokemon</span>
+      <span class="type-section-label text-muted">Random Pokemon</span>
       <UTooltip text="Close">
         <button
           class="rounded p-0.5 text-muted transition-colors hover:bg-accented hover:text-default cursor-pointer"
@@ -32,13 +32,13 @@
         class="size-24 pixelated"
       />
       <div class="text-center">
-        <p class="text-sm font-medium capitalize text-default">{{ pokemon.name }}</p>
+        <p class="type-item-title capitalize text-default">{{ pokemon.name }}</p>
         <p class="text-xs text-muted">#{{ pokemon.id }}</p>
         <div class="mt-1 flex justify-center gap-1">
           <span
             v-for="t in pokemon.types"
             :key="t"
-            class="rounded-full px-2 py-0.5 text-[10px] font-medium capitalize"
+            class="rounded-full px-2 py-0.5 type-micro capitalize"
             :class="typeColor(t)"
           >
             {{ t }}

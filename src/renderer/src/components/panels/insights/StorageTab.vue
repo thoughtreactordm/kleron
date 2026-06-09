@@ -13,7 +13,7 @@
       <button
         v-for="tab in storageTabs"
         :key="tab"
-        class="px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors"
+        class="px-2 py-0.5 rounded-full type-micro transition-colors"
         :class="
           storageType === tab
             ? 'bg-neutral-700 text-neutral-200'
@@ -125,7 +125,7 @@
         class="size-6"
       />
       <p class="text-xs">No entries in {{ storageType }}</p>
-      <p class="text-[10px] text-neutral-600">Click + to add one</p>
+      <p class="type-micro text-neutral-600">Click + to add one</p>
     </div>
 
     <!-- Table -->
@@ -135,16 +135,9 @@
         <div
           class="sticky top-0 z-10 grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1 bg-neutral-800/50 border-b border-neutral-700"
         >
-          <span class="text-[10px] uppercase tracking-widest text-neutral-500 font-semibold"
-            >Key</span
-          >
-          <span class="text-[10px] uppercase tracking-widest text-neutral-500 font-semibold"
-            >Value</span
-          >
-          <span
-            class="text-[10px] uppercase tracking-widest text-neutral-500 font-semibold w-14 text-right"
-            >Size</span
-          >
+          <span class="type-section-label text-neutral-500">Key</span>
+          <span class="type-section-label text-neutral-500">Value</span>
+          <span class="type-section-label text-neutral-500 w-14 text-right">Size</span>
         </div>
 
         <!-- Rows -->
@@ -164,7 +157,7 @@
             truncate(entry.value, 80)
           }}</span>
           <div class="flex items-center gap-1 w-14 justify-end">
-            <span class="text-[10px] text-neutral-500 tabular-nums">{{
+            <span class="type-micro text-neutral-500 tabular-nums">{{
               formatBytes(entry.size)
             }}</span>
             <UButton
@@ -186,7 +179,7 @@
       class="border-t border-neutral-700 shrink-0 flex flex-col"
     >
       <div class="flex items-center justify-between px-3 py-1.5 bg-neutral-800/80">
-        <span class="font-mono text-[10px] text-neutral-400 truncate">{{ selectedKey }}</span>
+        <span class="font-mono type-micro text-neutral-400 truncate">{{ selectedKey }}</span>
         <div class="flex items-center gap-1">
           <UButton
             size="xs"

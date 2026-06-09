@@ -7,7 +7,7 @@
       <button
         v-for="f in STATUS_FILTERS"
         :key="f.key"
-        class="px-2 py-0.5 rounded-full text-[10px] font-medium transition-colors"
+        class="px-2 py-0.5 rounded-full type-micro transition-colors"
         :class="
           statusFilter === f.key
             ? 'bg-primary-500/20 text-primary-400 ring-1 ring-primary-500/40'
@@ -32,7 +32,7 @@
         <span
           v-for="col in COLUMNS"
           :key="col.key"
-          class="py-1.5 text-[10px] uppercase tracking-widest text-neutral-500 font-semibold truncate"
+          class="py-1.5 type-section-label text-neutral-500 truncate"
         >
           {{ col.label }}
         </span>
@@ -181,14 +181,14 @@
       <!-- Detail body -->
       <div class="flex-1 overflow-y-auto p-3 space-y-3">
         <!-- URL -->
-        <p class="font-mono text-blue-300 break-all text-[11px] leading-relaxed">
+        <p class="font-mono text-blue-300 break-all type-micro leading-relaxed">
           {{ (selectedEvent.detail as NetworkDetail).url }}
         </p>
 
         <!-- Failure text -->
         <div
           v-if="(selectedEvent.detail as NetworkDetail).failureText"
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 text-[11px] break-all"
+          class="bg-neutral-900 rounded p-2 font-mono text-red-300 type-micro break-all"
         >
           {{ (selectedEvent.detail as NetworkDetail).failureText }}
         </div>

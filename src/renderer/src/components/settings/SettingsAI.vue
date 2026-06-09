@@ -7,7 +7,7 @@
       <UCard>
         <div class="space-y-4">
           <div v-show="vis('ollama.baseUrl')">
-            <label class="block text-sm font-medium mb-1">Ollama Base URL</label>
+            <label class="block type-item-title mb-1">Ollama Base URL</label>
             <UInput
               :model-value="settingsStore.get('ollama.baseUrl') as string"
               size="sm"
@@ -19,7 +19,7 @@
           </div>
           <div v-show="vis('ollama.model')">
             <div class="flex items-center justify-between mb-1">
-              <label class="block text-sm font-medium">Default Model</label>
+              <label class="block type-item-title">Default Model</label>
               <UButton
                 icon="i-lucide-refresh-cw"
                 size="xs"
@@ -55,12 +55,10 @@
           </div>
           <div v-show="vis('ollama.models')">
             <USeparator />
-            <p class="text-xs font-medium uppercase tracking-widest text-muted mt-4">
-              Per-Feature Model Overrides
-            </p>
+            <p class="type-section-label text-muted mt-4">Per-Feature Model Overrides</p>
             <div class="space-y-4 mt-4">
               <div>
-                <label class="block text-sm font-medium mb-1">Insights Model</label>
+                <label class="block type-item-title mb-1">Insights Model</label>
                 <USelectMenu
                   :model-value="
                     (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
@@ -76,7 +74,7 @@
                 />
               </div>
               <div>
-                <label class="block text-sm font-medium mb-1">Tab Naming Model</label>
+                <label class="block type-item-title mb-1">Tab Naming Model</label>
                 <USelectMenu
                   :model-value="
                     (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''
@@ -92,7 +90,7 @@
                 />
               </div>
               <div>
-                <label class="block text-sm font-medium mb-1">Commit Draft Model</label>
+                <label class="block type-item-title mb-1">Commit Draft Model</label>
                 <USelectMenu
                   :model-value="
                     (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ??
