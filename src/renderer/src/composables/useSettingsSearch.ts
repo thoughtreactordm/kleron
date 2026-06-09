@@ -13,12 +13,12 @@ const SECTION_LABELS: Record<string, string> = {
   editor: 'Editor Monaco',
   terminal: 'Terminal',
   appearance: 'Appearance Theme',
-  layout: 'Layout',
+  layout: 'Layout Panels Panel Defaults',
   git: 'Git Version Control History',
   preview: 'Preview',
   contextCards: 'Context Cards',
-  panels: 'Panel Defaults',
   chat: 'Chat',
+  insights: 'Insights Console Network Storage',
   ai: 'AI Local Models Ollama',
   pi: 'Pi Agent',
   mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
@@ -55,6 +55,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Confirm before checkout',
     description:
       'Show a warning before switching branches when the working directory has uncommitted changes'
+  },
+  {
+    id: 'dependencies.gatingEnabled',
+    section: 'general',
+    label: 'Respect Installed Dependencies',
+    description: 'Detect installed agent speech CLI tools and force-enable unavailable dependencies'
   },
 
   // Editor — Font
@@ -118,6 +124,42 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'editor',
     label: 'Sticky Scroll',
     description: 'Show sticky class function scope headers while scrolling'
+  },
+  {
+    id: 'editor.renderLineHighlight',
+    section: 'editor',
+    label: 'Current Line Highlight',
+    description: 'How the line containing the cursor is highlighted'
+  },
+  {
+    id: 'editor.lineHeight',
+    section: 'editor',
+    label: 'Line Height',
+    description: 'Editor line height in pixels derived from font size when zero'
+  },
+  {
+    id: 'editor.scrollBeyondLastLine',
+    section: 'editor',
+    label: 'Scroll Beyond Last Line',
+    description: 'Allow scrolling past the final line of the file'
+  },
+  {
+    id: 'editor.mouseWheelZoom',
+    section: 'editor',
+    label: 'Mouse Wheel Zoom',
+    description: 'Zoom the editor font with Control and the mouse wheel'
+  },
+  {
+    id: 'editor.padding.top',
+    section: 'editor',
+    label: 'Padding Top',
+    description: 'Padding above the first editor line in pixels'
+  },
+  {
+    id: 'editor.padding.bottom',
+    section: 'editor',
+    label: 'Padding Bottom',
+    description: 'Padding below the last editor line in pixels'
   },
   // Editor — Cursor
   {
@@ -196,6 +238,90 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Auto-format content when pasting into the editor'
   },
   {
+    id: 'editor.formatOnType',
+    section: 'editor',
+    label: 'Format on Type',
+    description: 'Automatically format code while typing'
+  },
+  {
+    id: 'editor.quickSuggestions',
+    section: 'editor',
+    label: 'Quick Suggestions',
+    description: 'Show code completion suggestions while typing'
+  },
+  {
+    id: 'editor.suggestOnTriggerCharacters',
+    section: 'editor',
+    label: 'Suggest on Trigger Characters',
+    description: 'Show suggestions after language-specific trigger characters'
+  },
+  {
+    id: 'editor.acceptSuggestionOnEnter',
+    section: 'editor',
+    label: 'Accept Suggestion on Enter',
+    description: 'Control when Enter accepts the selected completion suggestion'
+  },
+  {
+    id: 'editor.tabCompletion',
+    section: 'editor',
+    label: 'Tab Completion',
+    description: 'Insert the best matching suggestion when pressing Tab'
+  },
+  {
+    id: 'editor.snippetSuggestions',
+    section: 'editor',
+    label: 'Snippet Suggestions',
+    description: 'Control where snippets appear in completion suggestions'
+  },
+  {
+    id: 'editor.wordBasedSuggestions',
+    section: 'editor',
+    label: 'Word Based Suggestions',
+    description: 'Include words from open documents in completion suggestions'
+  },
+  {
+    id: 'editor.parameterHints',
+    section: 'editor',
+    label: 'Parameter Hints',
+    description: 'Show function signature and parameter hints while typing'
+  },
+  {
+    id: 'editor.inlayHints',
+    section: 'editor',
+    label: 'Inlay Hints',
+    description: 'Show inline type parameter and value hints'
+  },
+  {
+    id: 'editor.hover.enabled',
+    section: 'editor',
+    label: 'Hover Information',
+    description: 'Show documentation and type information when hovering code'
+  },
+  {
+    id: 'editor.hover.delay',
+    section: 'editor',
+    label: 'Hover Delay',
+    description: 'Delay before editor hover information appears'
+  },
+  {
+    id: 'editor.autoClosingBrackets',
+    section: 'editor',
+    label: 'Auto Closing Brackets',
+    description: 'Automatically insert closing brackets while typing'
+  },
+  {
+    id: 'editor.autoClosingQuotes',
+    section: 'editor',
+    label: 'Auto Closing Quotes',
+    description: 'Automatically insert closing quotes while typing'
+  },
+  {
+    id: 'editor.matchBrackets',
+    section: 'editor',
+    label: 'Match Brackets',
+    description: 'Highlight matching brackets around the cursor'
+  },
+  {
     id: 'editor.autoSave',
     section: 'editor',
     label: 'Auto Save',
@@ -271,6 +397,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'terminal',
     label: 'Right-click Paste',
     description: 'Paste from clipboard on right-click in the terminal'
+  },
+  {
+    id: 'terminal.shiftEnterNewline',
+    section: 'terminal',
+    label: 'Shift+Enter Newline',
+    description: 'Send Shift Enter as a newline in terminal CLI applications'
   },
   {
     id: 'terminal.padding',
@@ -436,43 +568,43 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
   // Panel Defaults
   {
     id: 'panels.defaultVisible.explorer',
-    section: 'panels',
+    section: 'layout',
     label: 'File Explorer',
     description: 'Show the File Explorer panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.terminal',
-    section: 'panels',
+    section: 'layout',
     label: 'Terminal',
     description: 'Show the Terminal panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.agents',
-    section: 'panels',
+    section: 'layout',
     label: 'Agents',
     description: 'Show the Agents panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.git',
-    section: 'panels',
+    section: 'layout',
     label: 'Git',
     description: 'Show the Git panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.editor',
-    section: 'panels',
+    section: 'layout',
     label: 'Editor',
     description: 'Show the Editor panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.markdown',
-    section: 'panels',
+    section: 'layout',
     label: 'Markdown',
     description: 'Show the Markdown panel on launch when no saved layout exists'
   },
   {
     id: 'panels.defaultVisible.preview',
-    section: 'panels',
+    section: 'layout',
     label: 'Preview',
     description: 'Show the Preview panel on launch when no saved layout exists'
   },
@@ -491,10 +623,72 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Show agent thinking reasoning blocks in the chat transcript'
   },
   {
+    id: 'chat.freshMode',
+    section: 'chat',
+    label: 'Fresh Mode',
+    description: 'Create a new conversation for every message one-off questions'
+  },
+  {
+    id: 'chat.maxConversations',
+    section: 'chat',
+    label: 'Max Conversations',
+    description: 'Maximum conversations retained before old unpinned chats are pruned'
+  },
+  {
+    id: 'chat.warnOnAgentSwitch',
+    section: 'chat',
+    label: 'Warn on Agent Switch',
+    description: 'Confirm before switching agents in an active resume session'
+  },
+  {
     id: 'chat.giphyApiKey',
     section: 'chat',
     label: 'GIPHY API Key',
     description: 'Required for the GIF picker in chat GIPHY search disabled until set'
+  },
+  {
+    id: 'chat.claudeStreamInput',
+    section: 'chat',
+    label: 'Stream Input',
+    description: 'Experimental Claude Code stream JSON input transport'
+  },
+  {
+    id: 'chat.claudeSessionIdleTimeoutMinutes',
+    section: 'chat',
+    label: 'Session Idle Timeout',
+    description: 'Minutes of inactivity before a Claude session is considered idle'
+  },
+  {
+    id: 'chat.permissionMode',
+    section: 'chat',
+    label: 'Default Permission Mode',
+    description: 'Default Auto or Plan tool permission handling for new Claude chats'
+  },
+  {
+    id: 'chat.speech.enabled',
+    section: 'chat',
+    label: 'Speech',
+    description: 'Enable local voice input and text to speech output for chat'
+  },
+  {
+    id: 'chat.speech.tts.enabled',
+    section: 'chat',
+    label: 'Read Messages Aloud',
+    description: 'Text to speech voice engine playback rate and voice settings'
+  },
+  {
+    id: 'chat.speech.stt.enabled',
+    section: 'chat',
+    label: 'Dictate Prompts',
+    description: 'Speech to text dictation Whisper model language microphone input'
+  },
+
+  // Insights
+  {
+    id: 'insights.defaultTab',
+    section: 'insights',
+    label: 'Default Tab',
+    description: 'Console network or storage tab opened by default in Insights'
   },
 
   // AI / Local Models
@@ -622,7 +816,7 @@ export function useSettingsSearch(query: Ref<string>): {
         matched.add(entry.id)
         continue
       }
-      const searchText = `${entry.label} ${entry.description}`.toLowerCase()
+      const searchText = `${entry.id} ${entry.label} ${entry.description}`.toLowerCase()
       if (searchText.includes(q)) {
         matched.add(entry.id)
       }

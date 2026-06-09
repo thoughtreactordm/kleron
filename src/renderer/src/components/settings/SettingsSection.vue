@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="settings-section">
     <h2
       v-if="label"
       class="type-page-title mb-1"
@@ -22,3 +22,61 @@ defineProps<{
   description?: string
 }>()
 </script>
+
+<style scoped>
+.settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) minmax(10rem, auto);
+  align-items: center;
+  column-gap: 2rem;
+  padding: 0.75rem 1rem;
+  border-radius: 0.5rem;
+}
+
+.settings-section :deep([data-slot='root']:has(> [data-slot='wrapper']):nth-child(even)) {
+  background-color: color-mix(in oklab, var(--ui-bg-elevated) 45%, var(--ui-bg));
+}
+
+.settings-section :deep([data-slot='root'] > [data-slot='wrapper']) {
+  min-width: 0;
+}
+
+.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] [data-slot='label']) {
+  font-weight: 700;
+}
+
+.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] [data-slot='description']) {
+  font-size: 0.75rem;
+  line-height: 1.25rem;
+}
+
+.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+  min-width: 0;
+  justify-self: end;
+  text-align: right;
+}
+
+.settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div:has([data-slot='track'])) {
+  width: min(16rem, 100%);
+}
+
+.settings-section
+  :deep(
+    [data-slot='root'] > [data-slot='wrapper'] + div > [data-slot='root']:has(> [data-slot='track'])
+  ) {
+  width: 100%;
+}
+
+@media (max-width: 48rem) {
+  .settings-section :deep([data-slot='root']:has(> [data-slot='wrapper'])) {
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    row-gap: 0.75rem;
+  }
+
+  .settings-section :deep([data-slot='root'] > [data-slot='wrapper'] + div) {
+    justify-self: stretch;
+    text-align: left;
+  }
+}
+</style>
