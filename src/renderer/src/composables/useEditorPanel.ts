@@ -1,6 +1,8 @@
 import { useCodeStore } from '@renderer/stores/code'
+import { useAppStore } from '@renderer/stores/app'
 import { dockviewApi } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 
 export interface EditorOpenOptions {
   line?: number
@@ -30,6 +32,7 @@ export function useEditorPanel(): {
   ensureVisible: () => void
 } {
   const codeStore = useCodeStore()
+  const appStore = useAppStore()
 
   function ensureVisible(): void {
     const api = dockviewApi.value
@@ -49,11 +52,12 @@ export function useEditorPanel(): {
   }
 
   async function openFile(filePath: string, options?: EditorOpenOptions): Promise<void> {
-    const content = options?.content ?? (await window.api.fsReadFile(filePath))
-    const language = languageFromExt(filePath)
+    const resolvedPath = resolveProjectFilePath(filePath, appStore.currentProject?.path)
+    const content = options?.content ?? (await window.api.fsReadFile(resolvedPath))
+    const language = languageFromExt(resolvedPath)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
-    codeStore.openFile(filePath, content, language, { preview, reveal })
+    codeStore.openFile(resolvedPath, content, language, { preview, reveal })
     ensureVisible()
   }
 

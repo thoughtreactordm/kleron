@@ -75,9 +75,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useAppStore } from '@renderer/stores/app'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
+import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 import CodePreview from '@renderer/components/shared/CodePreview.vue'
 
 // ── Props & emits ─────────────────────────────────────────────────────────────
@@ -125,28 +127,38 @@ const previewEndLine = computed(() => {
 // ── Actions ───────────────────────────────────────────────────────────────────
 
 const editorPanel = useEditorPanel()
+const appStore = useAppStore()
+
+const resolvedFilePath = computed(() =>
+  resolveProjectFilePath(props.filePath, appStore.currentProject?.path)
+)
 
 function handleOpen(): void {
-  editorPanel.openFile(props.filePath, { line: props.line })
+  void editorPanel.openFile(resolvedFilePath.value, {
+    line: props.line,
+    content: fileContent.value
+  })
   emit('close')
 }
 
 async function loadFile(): Promise<void> {
   loading.value = true
   loadError.value = ''
+  fileContent.value = ''
+  const filePath = resolvedFilePath.value
   try {
-    fileContent.value = await window.api.fsReadFile(props.filePath)
+    const content = await window.api.fsReadFile(filePath)
+    if (filePath === resolvedFilePath.value) fileContent.value = content
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : String(err)
+    if (filePath === resolvedFilePath.value) {
+      loadError.value = err instanceof Error ? err.message : String(err)
+    }
   } finally {
-    loading.value = false
+    if (filePath === resolvedFilePath.value) loading.value = false
   }
 }
 
-// Load immediately when mounted
-onMounted(() => {
-  loadFile()
-})
+watch(resolvedFilePath, () => void loadFile(), { immediate: true })
 </script>
 
 <style scoped>

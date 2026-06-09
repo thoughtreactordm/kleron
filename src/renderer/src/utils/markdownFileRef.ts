@@ -57,7 +57,7 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   if (silent) return true
 
   const filePath = m[1]
-  const lineNum = m[3] ? parseInt(m[3], 10) : undefined
+  const lineNum = m[2] ? parseInt(m[2], 10) : undefined
 
   const token = state.push('file_ref', 'span', 0)
   token.attrSet('class', 'chat-file-ref')
@@ -80,7 +80,7 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
  */
 export function fileRefPlugin(md: MarkdownIt): void {
   // ── Bare path detection in prose ──────────────────────────────────────────
-  md.inline.ruler.before('backticks', 'file_ref', fileRefInlineRule)
+  md.inline.ruler.before('text', 'file_ref', fileRefInlineRule)
 
   // Render our custom `file_ref` token as an interactive span
   md.renderer.rules['file_ref'] = (tokens, idx) => {
@@ -103,7 +103,7 @@ export function fileRefPlugin(md: MarkdownIt): void {
     const m = FILE_REF_RE.exec(code)
     if (m) {
       const filePath = m[1]
-      const lineNum = m[3]
+      const lineNum = m[2]
 
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(filePath)}${lineNum ? `:${lineNum}` : ''}`

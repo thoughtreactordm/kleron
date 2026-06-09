@@ -1,5 +1,8 @@
 import { computed, ref, onMounted, onUnmounted, type ComputedRef, type Ref } from 'vue'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
+import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 
 interface ActiveFileRef {
   filePath: string
@@ -33,6 +36,8 @@ const OVERLAY_PANEL_RATIO = 0.9
 export function useFileRefPreview(): UseFileRefPreviewReturn {
   const activeFileRef = ref<ActiveFileRef | null>(null)
   const editorPanel = useEditorPanel()
+  const appStore = useAppStore()
+  const chatStore = useChatStore()
 
   const fileRefOverlayStyle = computed<Record<string, string>>(() => {
     if (!activeFileRef.value) return {} as Record<string, string>
@@ -97,9 +102,14 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
     event.preventDefault()
     event.stopPropagation()
 
-    const filePath = ref.dataset.path
+    const referencedPath = ref.dataset.path
     const lineStr = ref.dataset.line
-    if (!filePath) return
+    if (!referencedPath) return
+
+    const filePath = resolveProjectFilePath(
+      referencedPath,
+      chatStore.chatSession.worktreePath ?? appStore.currentProject?.path
+    )
 
     const line = lineStr ? parseInt(lineStr, 10) : undefined
 
@@ -118,7 +128,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       }
     } else {
       // Left part → open in editor
-      editorPanel.openFile(filePath, { line })
+      void editorPanel.openFile(filePath, { line })
       // Close any open preview
       activeFileRef.value = null
     }
