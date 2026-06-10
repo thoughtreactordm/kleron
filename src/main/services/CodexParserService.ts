@@ -6,7 +6,8 @@ import type {
   StreamEvent,
   StreamEventType,
   AgentCostData,
-  HandoffData
+  HandoffData,
+  TransportMode
 } from '../../shared/streamEvents'
 
 const MAX_RING_BUFFER = 1000
@@ -56,13 +57,26 @@ export class CodexParser {
   private turnCount = 0
   private sessionStartedAt: number | undefined
   private failed = false
+  /** Codex thread id (captured from thread.started) — the resume anchor. */
+  private threadId: string | undefined
+  /** True once `agent:started` has been emitted (first turn only). */
+  private startedEmitted = false
+  /** Ring-buffer index marking the start of the current turn (stream-session). */
+  private turnStartIndex = 0
+  /**
+   * Snapshot of the most recent native `todo_list` items, diffed into
+   * TaskCreate/TaskUpdate events so the live checklist tracks Codex's plan
+   * without any MCP round-trip. Positional: index i ↔ checklist task id `i+1`.
+   */
+  private todoItems: { text: string; completed: boolean }[] = []
 
   constructor(
     private agentId: string,
     private agentLabel: string,
     private emitFn: (event: StreamEvent) => void,
     private emitCostFn: (cost: AgentCostData) => void,
-    private emitHandoffFn: (handoff: HandoffData) => void
+    private emitHandoffFn: (handoff: HandoffData) => void,
+    private transportMode: TransportMode = 'one-shot'
   ) {
     this.cost = {
       agentId,
@@ -139,20 +153,45 @@ export class CodexParser {
   }
 
   private processEvent(event: CodexEvent): StreamEvent[] {
+    // thread_id rides on thread.started (and may re-appear on resume) — capture
+    // it wherever it shows up so CodexExecSession can anchor the next `resume`.
+    if (event.thread_id) this.threadId = event.thread_id
+
     switch (event.type) {
-      case 'thread.started':
-        this.sessionStartedAt = Date.now()
-        return [
-          this.makeEvent('agent:started', 'Agent started (Codex)', {
-            sessionId: event.thread_id
-          }),
+      case 'thread.started': {
+        if (this.sessionStartedAt == null) this.sessionStartedAt = Date.now()
+        const events: StreamEvent[] = []
+        // `agent:started` is the once-per-session marker (drives sessionId
+        // capture + the cost HUD). Resume turns re-emit thread.started with the
+        // same id; don't fire a second session-start.
+        if (!this.startedEmitted) {
+          this.startedEmitted = true
+          events.push(
+            this.makeEvent('agent:started', 'Agent started (Codex)', {
+              sessionId: event.thread_id
+            })
+          )
+        }
+        events.push(
           this.makeEvent('agent:usage', 'usage snapshot', {
-            turnCount: 0,
+            turnCount: this.turnCount,
             sessionStartedAt: this.sessionStartedAt
           })
-        ]
+        )
+        return events
+      }
 
       case 'turn.started':
+        // In a persistent stream-session each turn is its own bubble — open one
+        // with turn:start. One-shot runs use a single agent:started/complete pair.
+        if (this.transportMode === 'stream-session') {
+          this.turnStartIndex = this.ringBuffer.length
+          return [
+            this.makeEvent('turn:start', 'Turn started (Codex)', {
+              ...(this.threadId && { sessionId: this.threadId })
+            })
+          ]
+        }
         return []
 
       case 'item.started':
@@ -176,6 +215,14 @@ export class CodexParser {
             ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
           })
         )
+        // Stream-session: end THIS turn's bubble (the process stays alive for
+        // the next `resume`). One-shot: the session's single completion is
+        // emitted by finalize() on process exit — don't double-complete here.
+        if (this.transportMode === 'stream-session') {
+          results.push(this.makeEvent('turn:end', 'Turn finished', {}))
+          const handoff = this.extractHandoff()
+          this.emitHandoffFn(handoff)
+        }
         return results
       }
 
@@ -307,15 +354,8 @@ export class CodexParser {
           })
         ]
 
-      case 'todo_list': {
-        const items = item.items ?? []
-        const done = items.filter((i) => i.completed).length
-        return [
-          this.makeEvent('agent:reasoning', `Todo: ${done}/${items.length} complete`, {
-            content: items.map((i) => `${i.completed ? '[x]' : '[ ]'} ${i.text}`).join('\n')
-          })
-        ]
-      }
+      case 'todo_list':
+        return this.diffTodoList(item.items ?? [])
 
       case 'error':
         this.failed = true
@@ -324,6 +364,56 @@ export class CodexParser {
       default:
         return []
     }
+  }
+
+  /**
+   * Diff a native `todo_list` payload into synthetic TaskCreate/TaskUpdate
+   * events so the live checklist mirrors Codex's plan — the same checklist
+   * Claude drives with its native Task tools, free of any MCP round-trip.
+   *
+   * Mapping is positional: the renderer assigns the Nth TaskCreate id "N", so
+   * item index i ↔ task id `i+1`. Codex re-emits the full list each tick with
+   * toggled `completed` flags; we create on first sight and update on change.
+   * Reordering/removal isn't represented (best-effort parity, v1).
+   */
+  private diffTodoList(items: { text?: string; completed?: boolean }[]): StreamEvent[] {
+    const events: StreamEvent[] = []
+    for (let i = 0; i < items.length; i++) {
+      const text = items[i].text ?? ''
+      const completed = !!items[i].completed
+      const status = completed ? 'completed' : 'pending'
+      const prev = this.todoItems[i]
+      if (!prev) {
+        events.push(
+          this.makeEvent('agent:tool-use', `Task created: ${text}`, {
+            toolName: 'TaskCreate',
+            toolInput: { subject: text }
+          })
+        )
+        if (completed) {
+          events.push(
+            this.makeEvent('agent:tool-use', `Task ${i + 1} updated`, {
+              toolName: 'TaskUpdate',
+              toolInput: { taskId: String(i + 1), status }
+            })
+          )
+        }
+        this.todoItems[i] = { text, completed }
+      } else if (prev.text !== text || prev.completed !== completed) {
+        events.push(
+          this.makeEvent('agent:tool-use', `Task ${i + 1} updated`, {
+            toolName: 'TaskUpdate',
+            toolInput: {
+              taskId: String(i + 1),
+              status,
+              ...(prev.text !== text && { subject: text })
+            }
+          })
+        )
+        this.todoItems[i] = { text, completed }
+      }
+    }
+    return events
   }
 
   /** Extract file paths from a Codex changes array, trying multiple property names. */
@@ -342,7 +432,12 @@ export class CodexParser {
     const decisions: string[] = []
     const warnings: string[] = []
 
-    for (const event of this.ringBuffer) {
+    // Stream-session handoff is per-turn; one-shot is whole-run.
+    const events =
+      this.transportMode === 'stream-session'
+        ? this.ringBuffer.slice(this.turnStartIndex)
+        : this.ringBuffer
+    for (const event of events) {
       if (event.type === 'agent:file-edit' && event.toolInput) {
         const input = event.toolInput as Record<string, unknown>
         const filePath =

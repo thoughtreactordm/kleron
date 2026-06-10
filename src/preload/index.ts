@@ -634,6 +634,8 @@ const api = {
     model?: string
     effort?: string
     resumeSessionId?: string
+    brand?: string
+    agentLabel?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
   claudeStreamSendUser: (conversationId: string, text: string) =>
     ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<boolean>,

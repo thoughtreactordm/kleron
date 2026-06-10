@@ -1034,6 +1034,30 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       "Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring user/project MCP configs (hermetic runs)",
     group: 'ai'
   },
+  {
+    key: 'agents.planFlow.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Generalize plan mode to non-Claude agents (Codex) — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan',
+    group: 'ai'
+  },
+  {
+    key: 'agents.mcp.alwaysAllow',
+    valueType: 'record',
+    default: [],
+    description:
+      'Kleron domain tools (e.g. kleron_preview_start) auto-approved without a permission card. Managed via the "always allow" prompt action; clear from the command palette',
+    group: 'ai'
+  },
+  {
+    key: 'chat.codexMultiTurn',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Keep Codex chat context across turns via `codex exec resume` (off → each message is an independent one-shot run)',
+    group: 'ai'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

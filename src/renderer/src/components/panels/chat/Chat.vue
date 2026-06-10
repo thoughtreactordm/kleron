@@ -406,8 +406,9 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
+import { buildEmulatedPlanPrompt } from '@shared/adapters'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -478,6 +479,20 @@ const { agents } = useAgentConfig()
 const { kickoff, resolveStreamCwd } = useKickoff()
 const toast = useToast()
 const promptHistory = usePromptHistory()
+
+/**
+ * Whether an agent runs over the persistent stream-session pipeline (vs a
+ * one-shot PTY spawn): Claude's NDJSON stream, or Codex's `exec resume`
+ * multi-turn when enabled. Both land on the `stream:<convId>` terminal and the
+ * same renderer lifecycle.
+ */
+function usesStreamSession(agent: AgentConfig): boolean {
+  if (agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')) return true
+  const adapter = adapterOf(agent)
+  return (
+    adapter?.capabilities.multiTurn === 'resume-exec' && !!settingsStore.get('chat.codexMultiTurn')
+  )
+}
 
 const input = ref('')
 const projectFiles = ref<string[]>([])
@@ -771,7 +786,7 @@ async function retryLastMessage(): Promise<void> {
 
   const agent = chatStore.selectedAgent
   const convId = chatStore.currentConversationId
-  const useStreamSession = agent?.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')
+  const useStreamSession = agent ? usesStreamSession(agent) : false
 
   if (useStreamSession && convId && agent) {
     await retryStreamSession(agent, convId)
@@ -843,11 +858,18 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   let streamCwd = cwd
   if (session.worktreePath) streamCwd = session.worktreePath
 
+  const retryEffort =
+    agent.brand === 'openai' && agent.capability && chatStore.selectedEffort
+      ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
+      : chatStore.selectedEffort
+
   await window.api.claudeStreamStart({
     conversationId: convId,
     cwd: streamCwd,
     model: agent.model,
-    effort: chatStore.selectedEffort ?? undefined
+    effort: retryEffort ?? undefined,
+    brand: agent.brand,
+    agentLabel: agent.label
   })
 
   chatStore.persistentStreamConvIds.add(convId)
@@ -1064,10 +1086,7 @@ async function onSubmit(): Promise<void> {
       agent.capability && chatStore.selectedEffort
         ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
         : chatStore.selectedEffort
-    const useStreamSession =
-      agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')
-
-    if (useStreamSession) {
+    if (usesStreamSession(agent)) {
       await streamSessionKickoff(agent, agentPrompt)
     } else {
       await kickoff({
@@ -1154,12 +1173,21 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
         ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
         : null
 
+    // Codex wants the normalized reasoning-effort token (`-c
+    // model_reasoning_effort`); Claude takes the raw `--effort` level.
+    const startEffort =
+      agent.brand === 'openai' && agent.capability && effort
+        ? normalizeReasoningEffort(agent.capability, effort)
+        : effort
+
     await window.api.claudeStreamStart({
       conversationId: convId,
       cwd: streamCwd,
       model: agent.model,
-      effort: effort ?? undefined,
-      resumeSessionId
+      effort: startEffort ?? undefined,
+      resumeSessionId,
+      brand: agent.brand,
+      agentLabel: agent.label
     })
 
     chatStore.persistentStreamConvIds.add(convId)
@@ -1185,6 +1213,19 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     if (needsContextInjection) {
       effectivePrompt = buildContextEnrichedPrompt(prompt, chatStore.messages)
     }
+  }
+
+  // Emulated plan mode (Codex): prepend the read-only planning discipline so the
+  // agent designs a plan and calls kleron_propose_plan instead of implementing.
+  // Claude's plan flow is CLI-native (set_permission_mode), so this never fires
+  // for it — Claude stays bit-identical.
+  const adapter = adapterOf(agent)
+  if (
+    adapter?.capabilities.planFlow === 'emulated' &&
+    settingsStore.get('agents.planFlow.enabled') &&
+    chatStore.focusedPermissionMode === 'plan'
+  ) {
+    effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
