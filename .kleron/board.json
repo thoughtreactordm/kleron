@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "columns": [
+    { "id": "backlog", "title": "Backlog", "order": 0 },
+    { "id": "todo", "title": "To Do", "order": 1 },
+    { "id": "in-progress", "title": "In Progress", "order": 2 },
+    { "id": "done", "title": "Done", "order": 3 }
+  ]
+}
