@@ -136,7 +136,13 @@ const PHASE1_AGENTS: AgentConfig[] = [
     cliCommand: CODEX_CMD,
     promptMode: 'inline-prompt' as const,
     shell: AGENT_SHELL,
-    headlessFlags: 'exec --json --full-auto',
+    // --dangerously-bypass-approvals-and-sandbox (not --full-auto): codex's
+    // workspace-write sandbox blocks the MCP client's localhost HTTP calls
+    // mid-turn and its non-interactive approval path cancels MCP tool calls
+    // ("user cancelled MCP tool call") — both verified on codex 0.137. Kleron's
+    // isolation model is git worktrees, matching Claude's
+    // --dangerously-skip-permissions semantics here.
+    headlessFlags: 'exec --json --dangerously-bypass-approvals-and-sandbox',
     supportsRemoteControl: false,
     supportsResume: getOpenAIModelCapability(m.model)?.supportsResume ?? true,
     supportsEffort: getOpenAIModelCapability(m.model)?.supportsReasoningEffort ?? true,

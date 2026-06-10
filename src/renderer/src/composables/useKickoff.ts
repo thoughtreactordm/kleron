@@ -528,6 +528,7 @@ export function useKickoff() {
           conversationId: chatStore.currentConversationId,
           brand: adapter.brand,
           agentLabel: agent.label,
+          transport: 'one-shot',
           // Claude one-shot spawns are shell-quoted — inline --mcp-config JSON
           // fights the quoting, so main pre-writes a temp config file instead.
           wantsConfigFile: agent.brand === 'claude'

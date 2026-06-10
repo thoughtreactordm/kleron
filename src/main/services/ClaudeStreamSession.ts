@@ -172,6 +172,7 @@ export class ClaudeStreamSessionService {
           conversationId,
           brand: 'claude',
           agentLabel: 'claude',
+          transport: 'stream-session',
           terminalId
         })
         mcpToken = endpoint.sessionToken

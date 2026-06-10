@@ -669,6 +669,7 @@ const api = {
     conversationId: string
     brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
     agentLabel?: string
+    transport?: 'one-shot' | 'stream-session'
     terminalId?: string
     wantsConfigFile?: boolean
   }) =>
@@ -690,6 +691,16 @@ const api = {
       sessions: { conversationId: string; brand: string; bound: boolean }[]
     }>,
   kleronMcpRestart: () => ipcRenderer.invoke('kleronMcp:restart') as Promise<void>,
+  onKleronMcpInteractionCancelled: (
+    callback: (payload: { conversationId: string; requestId: string }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: { conversationId: string; requestId: string }): void =>
+      callback(payload)
+    ipcRenderer.on('kleronMcp:interaction-cancelled', handler)
+    return () => {
+      ipcRenderer.removeListener('kleronMcp:interaction-cancelled', handler)
+    }
+  },
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void
   ): (() => void) => {

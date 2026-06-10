@@ -1446,6 +1446,13 @@ export const useChatStore = defineStore('chat', () => {
       }
     })
 
+    // A blocking Kleron MCP interaction (kleron_ask_user etc.) timed out or
+    // was cancelled main-side — drop the dead question card so it doesn't
+    // linger awaiting an answer the agent will never receive.
+    window.api.onKleronMcpInteractionCancelled(({ conversationId, requestId }) => {
+      dropPermission(conversationId, requestId)
+    })
+
     const appStore = useAppStore()
     watch(
       () => appStore.currentProject?.path,

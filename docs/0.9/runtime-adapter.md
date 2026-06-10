@@ -52,6 +52,40 @@ one interface instead of scattering logic across the codebase.
 > `agents.mcp.enabled` is the escape hatch if an old codex rejects the `-c mcp_servers.*`
 > overrides. Revisit if a user reports startup failures on an older codex.
 
+### Codex sandbox vs MCP tool calls (found in P1 manual verification)
+
+Verified by standalone repro (stateless SDK server + codex 0.137, 2026-06-09):
+
+- Under `--full-auto` (= `workspace-write` sandbox + on-failure approvals), codex
+  completes `initialize` / `tools/list` but **never sends `tools/call`** — it fails
+  client-side with `"user cancelled MCP tool call"`. Neither
+  `approval_policy="never"`, `sandbox_workspace_write.network_access=true`, nor
+  project `trust_level="trusted"` unblocks it.
+- The only working combination is `approval_policy="never"` **and**
+  `sandbox_mode="danger-full-access"` (= `--dangerously-bypass-approvals-and-sandbox`).
+  Both are required; CLI flags like `--full-auto` override later `-c` equivalents, so
+  the fix lives in `headlessFlags`, not the injection recipe.
+- Kleron's codex `headlessFlags` therefore use `--dangerously-bypass-approvals-and-sandbox`
+  — consistent with Claude's `--dangerously-skip-permissions`; worktrees remain the
+  isolation model. A stdio proxy shim would restore sandbox compatibility if ever needed.
+- With that, a 90 s blocking tool call completes under
+  `-c mcp_servers.kleron.tool_timeout_sec=14400` (default is 60 s).
+- Stateless per-request server+transport is sufficient for codex (GET SSE is optional);
+  its OAuth well-known probes 404/400 harmlessly.
+
+### Claude one-shot interactivity (found in P1 manual verification)
+
+Native interaction tools only flow over the stream-session control protocol. One-shot
+Claude spawns (`-p --dangerously-skip-permissions`) have no way to ask the user
+anything, so `issueSession` now carries `transport: 'one-shot' | 'stream-session'` and
+`kleron_ask_user` registers whenever the transport is one-shot — for every brand,
+Claude included. Task tools stay native-only for Claude (TaskCreate/TaskUpdate work
+headless and already drive the checklist).
+
+Blocking-interaction cleanup: when a pending interaction times out or is cancelled
+main-side, `kleronMcp:interaction-cancelled` broadcasts `{conversationId, requestId}`
+and the chat store drops the dead question card.
+
 ## Architecture
 
 ### Adapter modules

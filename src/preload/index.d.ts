@@ -400,6 +400,7 @@ declare global {
         conversationId: string
         brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
         agentLabel?: string
+        transport?: 'one-shot' | 'stream-session'
         terminalId?: string
         wantsConfigFile?: boolean
       }) => Promise<{
@@ -417,6 +418,9 @@ declare global {
         sessions: { conversationId: string; brand: string; bound: boolean }[]
       }>
       kleronMcpRestart: () => Promise<void>
+      onKleronMcpInteractionCancelled: (
+        callback: (payload: { conversationId: string; requestId: string }) => void
+      ) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

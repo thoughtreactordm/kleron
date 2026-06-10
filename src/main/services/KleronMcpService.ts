@@ -36,6 +36,8 @@ export interface McpSessionBinding {
   conversationId: string
   brand: AgentBrand
   agentLabel: string
+  /** Spawn transport — decides whether native interaction tools can surface. */
+  transport: 'one-shot' | 'stream-session'
   /** Routes synthetic StreamEvents; bound late for one-shot PTY spawns. */
   terminalId?: string
   /** Synthetic events emitted before the terminal was bound. */
@@ -55,6 +57,12 @@ export interface IssueSessionOpts {
   conversationId: string
   brand: AgentBrand
   agentLabel?: string
+  /**
+   * Spawn transport. Native interaction tools (Claude's AskUserQuestion) only
+   * flow on stream sessions — one-shot spawns get kleron_ask_user even for
+   * brands with native tools. Defaults to 'one-shot'.
+   */
+  transport?: 'one-shot' | 'stream-session'
   /** Known upfront for stream sessions (`stream:<convId>`); bound later for one-shot tabs. */
   terminalId?: string
   /** Pre-write a temp --mcp-config JSON file (Claude one-shot shell-quoted spawns). */
@@ -87,6 +95,7 @@ export class KleronMcpService {
       conversationId: opts.conversationId,
       brand: opts.brand,
       agentLabel: opts.agentLabel ?? opts.brand,
+      transport: opts.transport ?? 'one-shot',
       terminalId: opts.terminalId,
       buffer: [],
       createdAt: Date.now()
@@ -318,11 +327,17 @@ export class KleronMcpService {
     const mcp = new McpServer({ name: 'kleron', version: app.getVersion() })
     const adapter = getAdapter(binding.brand)
 
-    // Parity tools — only for brands WITHOUT native interaction tools (Claude's
-    // AskUserQuestion/Task* already flow through its control protocol; a second
-    // question mechanism would duplicate cards).
-    if (!adapter.capabilities.nativeInteractionTools) {
+    // Parity tools. Native interaction tools (Claude's AskUserQuestion) only
+    // surface over the stream-session control protocol — one-shot spawns get
+    // kleron_ask_user even for brands with native tools. Task tools stay
+    // native-only for Claude (TaskCreate/TaskUpdate work headless and already
+    // drive the checklist; a parallel kleron counter would double-count).
+    const nativeInteractive =
+      adapter.capabilities.nativeInteractionTools && binding.transport === 'stream-session'
+    if (!nativeInteractive) {
       this.registerAskUser(mcp, binding)
+    }
+    if (!adapter.capabilities.nativeInteractionTools) {
       this.registerTaskTools(mcp, binding)
     }
     this.registerReportProgress(mcp, binding)
@@ -395,6 +410,12 @@ export class KleronMcpService {
             `The user declined to answer.${decision.message ? ` Feedback: ${decision.message}` : ''}`
           )
         } catch (err) {
+          // Timeout or cancellation — tell the renderer to drop the now-dead
+          // question card so it doesn't linger awaiting an answer nobody reads.
+          broadcast('kleronMcp:interaction-cancelled', {
+            conversationId: binding.conversationId,
+            requestId
+          })
           return textResult(err instanceof Error ? err.message : String(err), true)
         }
       }
