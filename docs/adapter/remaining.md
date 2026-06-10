@@ -20,7 +20,7 @@ Branch: `0.9/p1-adapter-mcp-core` (9 commits, not yet merged to `main`).
 | Parity tools | (in KleronMcpService) | `kleron_ask_user` (blocking → AskUserQuestion card), `kleron_task_create/update` (→ checklist), `kleron_report_progress`. Synthetic StreamEvents over `broadcast('parser:event')` — zero new UI components |
 | Injection | `ClaudeStreamSession.ts` (stream, argv), `useKickoff.ts` (one-shot, shell), `useAgentConfig.ts` (`adapterOf`), terminal store/manager (env passthrough, revoke-on-exit) | Ephemeral per-spawn; Claude temp `--mcp-config` file for shell-quoted spawns; nothing persisted to CLI configs |
 | Response routing | `claudeStreamIpc.ts` | `respondToPermission` branches `kleron-mcp:*` requestIds → broker; renderer untouched |
-| Settings + palette | `src/shared/settings/*`, `SettingsAI.vue`, `commands.ts`, `useAgentCommands.ts`, `useSettingsSearch.ts` | `agents.mcp.enabled` / `interactionTimeoutMinutes` / `strictClaudeConfig`; "Show Kleron Bridge Status" / "Restart Kleron Bridge" |
+| Settings + palette | `src/shared/settings/*`, `SettingsRuntimeAdapter.vue`, `SettingsContent.vue`, `commands.ts`, `useAgentCommands.ts`, `useSettingsSearch.ts` | `agents.mcp.enabled` / `interactionTimeoutMinutes` / `strictClaudeConfig` live on a dedicated **Runtime Adapter** settings page (split out of the old "AI / Local Models" page, now renamed "Ollama"); palette: "Show Kleron Bridge Status" / "Restart Kleron Bridge" / "Settings: Open Runtime Adapter" |
 | IPC + preload | `kleronMcpHandlers.ts`, `preload/index.ts` + `index.d.ts` | `kleronMcp:issueSession/bindTerminal/revokeByConversation/status/restart` + `onKleronMcpInteractionCancelled` |
 
 ### Hard-won findings (do not relearn these)

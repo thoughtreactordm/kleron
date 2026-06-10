@@ -90,8 +90,8 @@ Tool input schemas mirror Claude's native shapes verbatim (read `ChatPermissionP
 ### Phase 1 — `0.9/p1-adapter-mcp-core`
 Adapter interface + descriptors, MCP server + broker + injection, ask_user/tasks/progress tools.
 - **Create**: `src/shared/adapters/*` (9 files), `src/main/adapters/{index,markerFallbackParser}.ts`, `src/main/services/{KleronMcpService,KleronMcpInteractionBroker}.ts`, `src/main/ipc/kleronMcpHandlers.ts`, broker/descriptor tests.
-- **Modify**: `package.json` (+sdk, zod), `src/main/index.ts` (wiring, quit hook), `claudeStreamIpc.ts` (broker branch), `ClaudeStreamSession.ts` (--mcp-config + revoke), `CapabilityService.ts` (codex MCP probe), `useKickoff.ts`, `useAgentConfig.ts` + `types/agent.ts` (adapter field), preload `index.ts`/`index.d.ts`, `src/shared/settings/{schema,defaults,metadata,types}.ts`, settings tab component (new "Agent Bridge" section), `src/shared/commands.ts` + `useCommandRegistry.ts`.
-- **Settings**: `agents.mcp.enabled` (true), `agents.mcp.interactionTimeoutMinutes` (30), `agents.mcp.strictClaudeConfig` (false). **Palette**: bridge status, restart bridge.
+- **Modify**: `package.json` (+sdk, zod), `src/main/index.ts` (wiring, quit hook), `claudeStreamIpc.ts` (broker branch), `ClaudeStreamSession.ts` (--mcp-config + revoke), `CapabilityService.ts` (codex MCP probe), `useKickoff.ts`, `useAgentConfig.ts` + `types/agent.ts` (adapter field), preload `index.ts`/`index.d.ts`, `src/shared/settings/{schema,defaults,metadata,types}.ts`, settings tab component (shipped as a dedicated "Runtime Adapter" page — `SettingsRuntimeAdapter.vue` — rather than a section on the AI page), `src/shared/commands.ts` + `useCommandRegistry.ts`.
+- **Settings**: `agents.mcp.enabled` (true), `agents.mcp.interactionTimeoutMinutes` (30), `agents.mcp.strictClaudeConfig` (false). **Palette**: bridge status, restart bridge, open Runtime Adapter settings.
 
 ### Phase 2 — `0.9/p2-plan-parity-codex-sessions`
 Plan emulation, Codex multi-turn, permission gating, preview tools.
