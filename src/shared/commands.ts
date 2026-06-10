@@ -266,6 +266,18 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Cycle Pi Model',
     category: 'Agent',
     icon: 'i-lucide-repeat'
+  },
+  {
+    id: 'agents:bridge-status',
+    label: 'Show Kleron Bridge Status',
+    category: 'Agent',
+    icon: 'i-lucide-plug-zap'
+  },
+  {
+    id: 'agents:bridge-restart',
+    label: 'Restart Kleron Bridge',
+    category: 'Agent',
+    icon: 'i-lucide-rotate-ccw'
   }
 ]
 
