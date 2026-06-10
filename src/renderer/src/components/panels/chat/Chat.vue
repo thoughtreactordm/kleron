@@ -133,8 +133,8 @@
 
       <!-- Sticky prompt area -->
       <div
-        class="shrink-0 w-full bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
-        :class="{ 'border-t border-default': !embedded }"
+        class="shrink-0 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+        :class="embedded ? '' : 'border-t border-default bg-default'"
         @paste="onPaste"
       >
         <ContextCardStrip @action="onContextCardAction" />
