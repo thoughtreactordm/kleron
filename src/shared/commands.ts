@@ -26,6 +26,7 @@ export type CommandCategory =
   | 'Git'
   | 'Agent'
   | 'Chat'
+  | 'Kanban'
 
 /** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
@@ -38,7 +39,8 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Terminal',
   'Git',
   'Agent',
-  'Chat'
+  'Chat',
+  'Kanban'
 ]
 
 export interface Command {
@@ -453,6 +455,31 @@ const TERMINAL_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Kanban command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const KANBAN_SEEDS: CommandSeed[] = [
+  {
+    id: 'kanban:init-board',
+    label: 'Initialize Kanban Board',
+    category: 'Kanban',
+    icon: 'i-lucide-kanban-square'
+  },
+  {
+    id: 'kanban:new-card',
+    label: 'New Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-plus'
+  },
+  {
+    id: 'kanban:open-board-folder',
+    label: 'Open Kanban Board Folder',
+    category: 'Kanban',
+    icon: 'i-lucide-folder-open'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Settings command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -474,6 +501,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Settings: Open Runtime Adapter',
     category: 'Panels',
     icon: 'i-lucide-plug-zap'
+  },
+  {
+    id: 'settings:open-project-management',
+    label: 'Settings: Open Project Management',
+    category: 'Panels',
+    icon: 'i-lucide-kanban-square'
   },
   {
     id: 'ollama:pull-model',
@@ -498,6 +531,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...INSIGHTS_SEEDS,
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
+  ...KANBAN_SEEDS,
   ...SETTINGS_SEEDS
 ]
 
@@ -525,6 +559,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',
   'settings:open-mcp-marketplace': 'settings.openMcpMarketplace',
+  // Kanban
+  'kanban:new-card': 'kanban.newCard',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

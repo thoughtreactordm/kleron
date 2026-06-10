@@ -318,6 +318,12 @@ export interface SettingsSchema {
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
   'chat.codexMultiTurn': boolean
 
+  // Project Management — Kanban (.kleron/ store)
+  /** Expose the git-tracked kanban store and its `kleron_kanban_*` agent tools */
+  'kanban.enabled': boolean
+  /** Create `.kleron/board.json` automatically when a project without one is opened */
+  'kanban.autoInitBoard': boolean
+
   // Dependencies / feature gating
   /**
    * When true (default), agent brands and speech engines whose CLI/binary is
@@ -400,6 +406,7 @@ export type SettingsGroup =
   | 'insights'
   | 'wellbeing'
   | 'widgets'
+  | 'projectManagement'
 
 // ── Per-key metadata (drives validation + UI generation) ───────────────────
 

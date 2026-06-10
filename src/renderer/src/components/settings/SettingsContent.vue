@@ -67,6 +67,7 @@
           ref="aiSectionRef"
         />
         <SettingsRuntimeAdapter v-else-if="activeSection === 'adapter'" />
+        <SettingsProjectManagement v-else-if="activeSection === 'projectManagement'" />
         <SettingsPiAgent v-else-if="activeSection === 'pi'" />
         <SettingsMcpMarketplace v-else-if="activeSection === 'mcpMarketplace'" />
         <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
@@ -154,6 +155,10 @@
           v-if="matchedSections?.has('adapter')"
           :filter="matchedEntries"
         />
+        <SettingsProjectManagement
+          v-if="matchedSections?.has('projectManagement')"
+          :filter="matchedEntries"
+        />
         <SettingsPiAgent v-if="matchedSections?.has('pi')" />
         <SettingsMcpMarketplace v-if="matchedSections?.has('mcpMarketplace')" />
         <SettingsWellbeing
@@ -193,6 +198,7 @@ import SettingsMcpMarketplace from './SettingsMcpMarketplace.vue'
 import SettingsInsights from './SettingsInsights.vue'
 import SettingsWellbeing from './SettingsWellbeing.vue'
 import SettingsWidgets from './SettingsWidgets.vue'
+import SettingsProjectManagement from './SettingsProjectManagement.vue'
 
 const settingsNavigation = useSettingsNavigationStore()
 const editorPanel = useEditorPanel()
@@ -226,6 +232,7 @@ const sections = [
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
   { id: 'ai', label: 'Ollama', icon: 'simple-icons:ollama' },
   { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
+  { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },

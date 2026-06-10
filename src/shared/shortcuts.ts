@@ -56,6 +56,7 @@ export type ShortcutAction =
   | 'git.stash'
   | 'git.stashPop'
   | 'git.discardAll'
+  | 'kanban.newCard'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -117,5 +118,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.rebase': '',
   'git.stash': '',
   'git.stashPop': '',
-  'git.discardAll': ''
+  'git.discardAll': '',
+  // Kanban — bindable but unbound by default
+  'kanban.newCard': ''
 }

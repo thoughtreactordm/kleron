@@ -25,6 +25,7 @@ const SECTION_LABELS: Record<string, string> = {
   mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
   wellbeing: 'Wellbeing Health',
   widgets: 'Widgets',
+  projectManagement: 'Project Management Kanban Board Tasks Cards',
   shortcuts: 'Keyboard Shortcuts'
 }
 
@@ -731,6 +732,22 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'adapter',
     label: 'Codex Multi-Turn Chat',
     description: 'Codex exec resume multi-turn conversation context thread runtime adapter'
+  },
+
+  // Project Management — Kanban
+  {
+    id: 'kanban.enabled',
+    section: 'projectManagement',
+    label: 'Kanban Board',
+    description:
+      'Git-tracked kanban store project management cards columns agent tools kleron_kanban .kleron board'
+  },
+  {
+    id: 'kanban.autoInitBoard',
+    section: 'projectManagement',
+    label: 'Auto-Initialize Board',
+    description:
+      'Create board.json automatically when opening a project kanban .kleron project management'
   },
 
   // AI / Local Models

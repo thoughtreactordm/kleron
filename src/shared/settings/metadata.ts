@@ -1059,6 +1059,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
 
+  // ── Project Management — Kanban ───────────────────────────────────────────
+  {
+    key: 'kanban.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Expose the git-tracked `.kleron/` kanban store and its kleron_kanban_* agent tools (create, move, query cards)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'kanban.autoInitBoard',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Create `.kleron/board.json` automatically when a project without one is opened (off → the board is created on first card write or from the palette)',
+    group: 'projectManagement'
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',
