@@ -14,6 +14,7 @@ export type SettingsSectionId =
   | 'chat'
   | 'insights'
   | 'ai'
+  | 'adapter'
   | 'pi'
   | 'mcpMarketplace'
   | 'wellbeing'

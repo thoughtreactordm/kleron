@@ -19,7 +19,8 @@ const SECTION_LABELS: Record<string, string> = {
   contextCards: 'Context Cards',
   chat: 'Chat',
   insights: 'Insights Console Network Storage',
-  ai: 'AI Local Models Ollama',
+  ai: 'Ollama Local Models AI',
+  adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   pi: 'Pi Agent',
   mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
   wellbeing: 'Wellbeing Health',
@@ -698,25 +699,25 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Console network or storage tab opened by default in Insights'
   },
 
-  // Kleron Agent Bridge (runtime adapter MCP)
+  // Kleron Runtime Adapter (agent bridge MCP)
   {
     id: 'agents.mcp.enabled',
-    section: 'ai',
+    section: 'adapter',
     label: 'Agent Bridge (MCP)',
     description:
-      'Kleron internal MCP server agent bridge parity tools ask user task checklist kleron_ask_user'
+      'Kleron runtime adapter internal MCP server agent bridge parity tools ask user task checklist kleron_ask_user'
   },
   {
     id: 'agents.mcp.interactionTimeoutMinutes',
-    section: 'ai',
+    section: 'adapter',
     label: 'Interaction Timeout (minutes)',
-    description: 'Blocking agent question plan approval timeout minutes MCP bridge'
+    description: 'Blocking agent question plan approval timeout minutes MCP bridge runtime adapter'
   },
   {
     id: 'agents.mcp.strictClaudeConfig',
-    section: 'ai',
+    section: 'adapter',
     label: 'Strict Claude MCP Config',
-    description: 'strict-mcp-config hermetic Claude sessions only Kleron MCP server'
+    description: 'strict-mcp-config hermetic Claude sessions only Kleron MCP server runtime adapter'
   },
 
   // AI / Local Models

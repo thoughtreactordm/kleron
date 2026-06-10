@@ -66,4 +66,8 @@ export function usePanelCommands(): void {
   }
   registerAction('settings:open-ollama', openOllamaSettings)
   registerAction('ollama:pull-model', openOllamaSettings)
+
+  registerAction('settings:open-runtime-adapter', () => {
+    openSettingsSection('adapter')
+  })
 }

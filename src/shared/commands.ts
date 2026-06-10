@@ -458,6 +458,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'simple-icons:ollama'
   },
   {
+    id: 'settings:open-runtime-adapter',
+    label: 'Settings: Open Kleron Runtime Adapter',
+    category: 'Panels',
+    icon: 'i-lucide-plug-zap'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
