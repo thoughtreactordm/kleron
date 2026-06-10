@@ -1,0 +1,149 @@
+# Runtime Adapter — Execution Status & Next-Phase Instructions
+
+> Companion to [orchestration.md](./orchestration.md) (the approved plan).
+> Living spec with execution findings: [docs/0.9/runtime-adapter.md](../0.9/runtime-adapter.md).
+> Last updated: 2026-06-09 (end of Phase 1).
+
+---
+
+## Phase 1 — `0.9/p1-adapter-mcp-core` ✅ COMPLETE (pending final user GUI pass)
+
+Branch: `0.9/p1-adapter-mcp-core` (9 commits, not yet merged to `main`).
+
+### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| Adapter template | `src/shared/adapters/` (types, claude, codex, cursor, ollama, pi, index, markerGrammar, planPrompt) | `KleronAgentAdapter` descriptors per brand; `getAdapter(brand)`; marker grammar typed spec only |
+| MCP server | `src/main/services/KleronMcpService.ts` | Streamable-HTTP on 127.0.0.1, lazy-start, random port, token-scoped `/mcp/:sessionToken`, stateless per-request server+transport, `requestTimeout=0` |
+| Blocking broker | `src/main/services/KleronMcpInteractionBroker.ts` (+ tests) | Pending map keyed by `kleron-mcp:*` requestIds; timeout from settings; cancel by conversation/token |
+| Parity tools | (in KleronMcpService) | `kleron_ask_user` (blocking → AskUserQuestion card), `kleron_task_create/update` (→ checklist), `kleron_report_progress`. Synthetic StreamEvents over `broadcast('parser:event')` — zero new UI components |
+| Injection | `ClaudeStreamSession.ts` (stream, argv), `useKickoff.ts` (one-shot, shell), `useAgentConfig.ts` (`adapterOf`), terminal store/manager (env passthrough, revoke-on-exit) | Ephemeral per-spawn; Claude temp `--mcp-config` file for shell-quoted spawns; nothing persisted to CLI configs |
+| Response routing | `claudeStreamIpc.ts` | `respondToPermission` branches `kleron-mcp:*` requestIds → broker; renderer untouched |
+| Settings + palette | `src/shared/settings/*`, `SettingsAI.vue`, `commands.ts`, `useAgentCommands.ts`, `useSettingsSearch.ts` | `agents.mcp.enabled` / `interactionTimeoutMinutes` / `strictClaudeConfig`; "Show Kleron Bridge Status" / "Restart Kleron Bridge" |
+| IPC + preload | `kleronMcpHandlers.ts`, `preload/index.ts` + `index.d.ts` | `kleronMcp:issueSession/bindTerminal/revokeByConversation/status/restart` + `onKleronMcpInteractionCancelled` |
+
+### Hard-won findings (do not relearn these)
+
+1. **Codex sandbox blocks MCP tool calls.** Under `--full-auto` (workspace-write), codex
+   does `initialize`/`tools/list` but never sends `tools/call` — fails client-side as
+   `"user cancelled MCP tool call"`. Only `approval_policy="never"` **+**
+   `sandbox_mode="danger-full-access"` works; `network_access=true` and `trust_level`
+   do NOT help. CLI flags beat later `-c` overrides, so codex `headlessFlags` now use
+   `--dangerously-bypass-approvals-and-sandbox` (worktrees are the isolation model).
+   A stdio proxy shim is the future path if sandboxed codex is ever wanted.
+2. **Native interaction tools are transport-bound.** Claude's AskUserQuestion only flows
+   on stream sessions; `issueSession` carries `transport: 'one-shot' | 'stream-session'`
+   and `kleron_ask_user` registers for ALL one-shot spawns (Claude included). Claude
+   stream sessions get no parity question tool — by design (native card is identical).
+3. **Codex MCP timeouts**: default `tool_timeout_sec=60` would kill blocking questions;
+   injection passes `tool_timeout_sec=14400`. Claude side: `MCP_TOOL_TIMEOUT` env (ms).
+4. **Stateless MCP server is sufficient for codex + claude** (GET SSE optional; codex
+   OAuth well-known probes 404 harmlessly).
+5. **`-c` values are TOML** — string values need embedded quotes inside shell quotes.
+6. Deferred: CapabilityService codex-version probe (0.137 verified native streamable-HTTP;
+   `agents.mcp.enabled` is the escape hatch for older builds).
+
+### Remaining P1 verification (user, GUI)
+
+- Claude stream chat regression (bridge on / `agents.mcp.enabled` off)
+- Codex: "use kleron_ask_user to ask my favorite color" → card renders, answer returns
+- Codex: task tools drive the checklist
+- Kill codex mid-question → card clears (interaction-cancelled broadcast)
+- `~/.claude.json` / `~/.codex/config.toml` untouched
+- Then: merge `0.9/p1-adapter-mcp-core` → `main`
+
+---
+
+## Phase 2 — `0.9/p2-plan-parity-codex-sessions` (NOT STARTED)
+
+**Goal:** plan-flow emulation for non-Claude brands, Codex multi-turn chat, tiered
+permission gating with always-allow, preview-control tools.
+
+### Startup instructions
+
+1. Merge P1 to `main` first, then `git checkout -b 0.9/p2-plan-parity-codex-sessions main`.
+2. Read before coding: `orchestration.md` §Plan-flow emulation + §Codex multi-turn;
+   `docs/0.9/runtime-adapter.md` §findings; `ClaudeStreamSession.ts` (the surface the
+   facade must mirror); `CodexParserService.ts` (`todo_list` handling ~line 310,
+   `finalize()`); `AgentSelectorBar.vue` (~303 effort gate, ~356 `showPermissionMode`);
+   `chat.ts` `syncPermissionMode` (~439) and the plan-approval path (`planHandledLive`).
+3. Build order (each step independently verifiable):
+   a. `AgentSessionService` facade + `CodexExecSession` (`src/main/adapters/codex/session.ts`)
+      — keep `claudeStream:*` IPC channels as aliases; stable `stream:<convId>` terminal id.
+      Codex turn 1: `codex exec --json … -`, capture `thread_id` from `thread.started`;
+      later turns `codex exec resume <threadId> …`. **Carry the P1 flag fix**: argv must
+      use `--dangerously-bypass-approvals-and-sandbox`, never `--full-auto`.
+   b. `CodexParserService`: `turn:start`/`turn:end` from `turn.started`/`turn.completed`;
+      diff `todo_list` items into TaskCreate/TaskUpdate events. Watch the dual lifecycle —
+      one-shot `finalize()` must not double-complete a stream-session turn.
+   c. Register `kleron_propose_plan` in `KleronMcpService` (blocking, ExitPlanMode-shaped
+      synthetic event — the schema mirror is already documented in orchestration.md).
+   d. Plan emulation: prepend `buildEmulatedPlanPrompt()` (already in
+      `src/shared/adapters/planPrompt.ts`) on plan-mode turns for `planFlow==='emulated'`;
+      verify codex `--sandbox read-only` as optional hardening (it conflicts with the P1
+      sandbox finding — test whether read-only sandbox also blocks MCP calls; if it does,
+      plan discipline stays prompt-only).
+   e. UI gates: `AgentSelectorBar` → `adapterOf(agent).capabilities.permissionModes`;
+      `syncPermissionMode` brand branch. **Claude behavior must stay bit-identical.**
+   f. Tiered gating: `agents.mcp.alwaysAllow` (string[]) consulted in
+      `ingestPermissionRequest`; preview tools (`kleron_preview_start/stop/status`)
+      registered as gated-blocking, handlers call the existing preview IPC services.
+4. Settings (`chat.codexMultiTurn`, `agents.planFlow.enabled`, `agents.mcp.alwaysAllow`)
+   + palette entries ship in-phase (standing policy). Remember `useSettingsSearch.ts`
+   registry — its test fails on unregistered `vis()` ids.
+5. Gate: `npm run lint && npm run typecheck && npm run test:run` + P2 manual script in
+   orchestration.md §Verification.
+
+### Known traps
+- The interaction broker suspends nothing automatically: `CodexExecSession` must not
+  treat a turn-process as hung while `kleronMcpInteractionBroker.hasPendingFor(convId)`.
+- `_harness.ts` (renderer store tests) needs any new `window.api.on*` method mocked.
+- Test files are formatted by a PostToolUse hook — re-read after writes before editing.
+
+---
+
+## Phase 3 — `0.9/p3-kleron-kanban-store` (NOT STARTED)
+
+**Goal:** `.kleron/` kanban data layer (git-tracked frontmatter-markdown, Obsidian-compatible),
+IPC surface, gated `kleron_kanban_*` MCP tools. No board panel UI (later 0.9 phase).
+
+### Startup instructions
+
+1. Branch from main after P2 merges: `0.9/p3-kleron-kanban-store`.
+2. Read: orchestration.md §Kanban store; `docs/0.9/agents-conversations-unification.md`
+   (B1 — the `RunAnchor {type:'task'}` contract the `taskId` ULID must satisfy);
+   `FileWatcherService.ts` + `projectHandlers.ts` (watcher re-point pattern);
+   `gitHandlers.ts` (IPC handler idiom).
+3. Build order:
+   a. `src/shared/kanban.ts` types + `gray-matter` dep (CJS-safe).
+   b. `KanbanService.ts` + unit tests (init/CRUD/move/slug collisions/**unknown
+      frontmatter keys preserved**/atomic tmp+rename). Resolve paths against
+      `projectState.getCurrentProjectPath()` — NEVER the agent cwd (worktree agents
+      must not write boards into worktrees).
+   c. `kanbanHandlers.ts` IPC + preload bridge; chokidar watcher →
+      `broadcast('kanban:changed')`, re-armed on project switch.
+   d. MCP tools in `KleronMcpService`: reads (`get_board/list_cards/get_card`)
+      auto-allowed; writes (`create/update/move/delete_card`) through the broker's
+      gated-blocking path with the P2 always-allow mechanism.
+4. Settings (`kanban.enabled`, `kanban.autoInitBoard`) + palette (init board, new card,
+   open board folder) + `useSettingsSearch.ts` entries.
+5. Gate: standard trio + P3 manual script in orchestration.md §Verification.
+
+---
+
+## Deferred backlog (post-P3, unscheduled)
+
+- **Ollama adapter phase**: native tool-call loop for tool-capable models; implement
+  `scanMarkers` (`src/main/adapters/markerFallbackParser.ts`) + answer-injection for
+  tool-less models (grammar spec: `src/shared/adapters/markerGrammar.ts`).
+- **Cursor / Pi MCP attachment**: verify each CLI's per-spawn MCP flags first
+  (CLAUDE.md rule — never copy flags across brands).
+- **Codex stdio proxy shim**: restores sandboxed codex with bridge access, if wanted.
+- **Wiki tools** (`kleron_wiki_*`): deferred from v1 by decision; design with the 0.9
+  wiki vertical.
+- **Task-anchored runs**: activate `RunAnchor {type:'task'}` against kanban `taskId`s
+  (agents-conversations-unification phase, B1 schema migration).
+- **Flag consolidation**: fold `headlessFlags`/`streamInputFlags` into adapter
+  descriptors (deliberately left scattered in v1 to minimize risk).
+- **CapabilityService codex version probe** (deferred from P1).
