@@ -302,6 +302,14 @@ export interface SettingsSchema {
   /** User-managed list of Pi model entries in provider/model format */
   'pi.models': Array<{ id: string; label: string; enabled: boolean }>
 
+  // Agents — Kleron MCP bridge (runtime adapter)
+  /** Attach Kleron's internal MCP server to agent CLI sessions (parity + app tools) */
+  'agents.mcp.enabled': boolean
+  /** Minutes a blocking agent question (kleron_ask_user etc.) waits for a user response */
+  'agents.mcp.interactionTimeoutMinutes': number
+  /** Pass --strict-mcp-config to Claude so only Kleron's MCP server loads (hermetic runs) */
+  'agents.mcp.strictClaudeConfig': boolean
+
   // Dependencies / feature gating
   /**
    * When true (default), agent brands and speech engines whose CLI/binary is

@@ -62,7 +62,9 @@ describe('codex injection recipe', () => {
       '-c',
       `mcp_servers.kleron.url="${ENDPOINT.url}"`,
       '-c',
-      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"'
+      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
+      '-c',
+      'mcp_servers.kleron.tool_timeout_sec=14400'
     ])
   })
 

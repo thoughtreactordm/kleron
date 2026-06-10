@@ -31,7 +31,11 @@ export const CODEX_ADAPTER: KleronAgentAdapter = {
       '-c',
       `mcp_servers.kleron.url="${endpoint.url}"`,
       '-c',
-      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"'
+      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
+      // Blocking parity tools hold their MCP call open while the user responds
+      // — raise the per-tool timeout well past the app-side interaction timeout.
+      '-c',
+      'mcp_servers.kleron.tool_timeout_sec=14400'
     ],
     buildEnv: (endpoint: KleronMcpEndpoint): Record<string, string> => ({
       KLERON_MCP_TOKEN: endpoint.bearerToken

@@ -11,7 +11,9 @@ import type { MarkerScanResult, MarkerScanState } from '../../shared/adapters/ma
  *
  * Implementation ships with the Ollama adapter phase.
  */
-export function scanMarkers(_chunk: string, _state: MarkerScanState): MarkerScanResult {
+export function scanMarkers(chunk: string, state: MarkerScanState): MarkerScanResult {
+  void chunk
+  void state
   throw new Error('Marker fallback ships with the Ollama adapter phase')
 }
 

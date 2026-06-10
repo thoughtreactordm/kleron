@@ -162,6 +162,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
     { id: 'openai-codex/gpt-5.3-codex-spark', label: 'GPT 5.3 Codex Spark', enabled: false }
   ],
 
+  // Agents — Kleron MCP bridge
+  'agents.mcp.enabled': true,
+  'agents.mcp.interactionTimeoutMinutes': 30,
+  'agents.mcp.strictClaudeConfig': false,
+
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 

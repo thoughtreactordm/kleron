@@ -1007,6 +1007,34 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
 
+  // ── Agents — Kleron MCP bridge ───────────────────────────────────────────
+  {
+    key: 'agents.mcp.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Attach Kleron's internal MCP server to agent CLI sessions — enables parity tools (kleron_ask_user, task checklist) and app tools for non-Claude agents",
+    group: 'ai'
+  },
+  {
+    key: 'agents.mcp.interactionTimeoutMinutes',
+    valueType: 'number',
+    default: 30,
+    min: 1,
+    max: 240,
+    description:
+      'Minutes a blocking agent question (kleron_ask_user, plan approval) waits for a user response before failing',
+    group: 'ai'
+  },
+  {
+    key: 'agents.mcp.strictClaudeConfig',
+    valueType: 'boolean',
+    default: false,
+    description:
+      "Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring user/project MCP configs (hermetic runs)",
+    group: 'ai'
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',

@@ -29,6 +29,10 @@ export const CLAUDE_ADAPTER: KleronAgentAdapter = {
       '--mcp-config',
       endpoint.configFilePath ??
         JSON.stringify({ mcpServers: { kleron: { type: 'http', url: endpoint.url } } })
-    ]
+    ],
+    // Blocking parity tools (kleron_ask_user, plan approval) hold their MCP
+    // call open while the user responds — raise the CLI's per-tool timeout
+    // well past the app-side interaction timeout (ms).
+    buildEnv: (): Record<string, string> => ({ MCP_TOOL_TIMEOUT: String(4 * 60 * 60 * 1000) })
   }
 }
