@@ -50,5 +50,15 @@ function injectCodeCopyButtons(html: string): string {
 }
 
 export function renderMarkdown(text: string): string {
-  return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))
+  try {
+    return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))
+  } catch (err) {
+    // A markdown-it parse failure must never blank the message bubble. Vue
+    // aborts a component's render if its render function throws, so an
+    // unguarded throw here would leave the message completely empty even
+    // though all the content is present. Fall back to escaped plaintext.
+    console.error('[renderMarkdown] markdown render failed, falling back to plaintext:', err)
+    const escaped = md.utils.escapeHtml(text)
+    return `<p style="white-space: pre-wrap">${escaped}</p>`
+  }
 }

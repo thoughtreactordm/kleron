@@ -9,4 +9,25 @@ describe('fileRefPlugin', () => {
     expect(md.renderInline('src/app.ts:42')).toContain('data-line="42"')
     expect(md.renderInline('`src/app.ts:42`')).toContain('data-line="42"')
   })
+
+  it('does not throw when a file path appears inside a markdown link label', () => {
+    // GPT/Codex emit [label](path) links whose labels contain file paths. The
+    // link rule scans the label via parseLinkLabel -> skipToken, which calls
+    // every inline rule in silent mode and throws "inline rule didn't increment
+    // state.pos" if a rule reports a match without advancing pos. Regression
+    // guard: rendering these must not throw (previously blanked the bubble).
+    expect(() => md.render('[src/app.ts](src/app.ts)')).not.toThrow()
+    expect(() => md.render('See [the file src/foo/bar.ts:10](src/foo/bar.ts)')).not.toThrow()
+    expect(() => md.renderInline('[src/app.ts:42](src/app.ts:42)')).not.toThrow()
+  })
+
+  it('does not double-wrap badges when a file-ref link label is itself a path', () => {
+    // link_open emits the badge for the whole link; the label must not get a
+    // second nested badge from the bare-path inline rule or code_inline override.
+    const bare = md.renderInline('[src/app.ts](src/app.ts)')
+    expect(bare.match(/chat-file-ref/g)?.length).toBe(1)
+
+    const code = md.renderInline('[`src/app.ts`](src/app.ts)')
+    expect(code.match(/chat-file-ref/g)?.length).toBe(1)
+  })
 })

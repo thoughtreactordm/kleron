@@ -54,19 +54,26 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   const m = FILE_REF_RE.exec(candidate)
   if (!m) return false
 
-  if (silent) return true
+  // NOTE: even in silent mode we MUST advance state.pos before returning true.
+  // markdown-it's skipToken() (used by parseLinkLabel while scanning [..] link
+  // labels) throws "inline rule didn't increment state.pos" if a rule reports a
+  // match without consuming input. GPT/Codex emit [label](path) links whose
+  // labels contain file paths, so the silent scan hits this rule constantly —
+  // returning true without advancing pos crashed renderMarkdown and blanked the
+  // entire message bubble.
+  if (!silent) {
+    const filePath = m[1]
+    const lineNum = m[2] ? parseInt(m[2], 10) : undefined
 
-  const filePath = m[1]
-  const lineNum = m[2] ? parseInt(m[2], 10) : undefined
-
-  const token = state.push('file_ref', 'span', 0)
-  token.attrSet('class', 'chat-file-ref')
-  token.attrSet('data-path', filePath)
-  if (lineNum !== undefined) {
-    token.attrSet('data-line', String(lineNum))
+    const token = state.push('file_ref', 'span', 0)
+    token.attrSet('class', 'chat-file-ref')
+    token.attrSet('data-path', filePath)
+    if (lineNum !== undefined) {
+      token.attrSet('data-line', String(lineNum))
+    }
+    token.content = candidate
+    token.markup = candidate
   }
-  token.content = candidate
-  token.markup = candidate
 
   state.pos += candidate.length
   return true
@@ -83,12 +90,17 @@ export function fileRefPlugin(md: MarkdownIt): void {
   md.inline.ruler.before('text', 'file_ref', fileRefInlineRule)
 
   // Render our custom `file_ref` token as an interactive span
-  md.renderer.rules['file_ref'] = (tokens, idx) => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  md.renderer.rules['file_ref'] = (tokens, idx, _options, env: any) => {
     const token = tokens[idx]
-    const path = token.attrGet('data-path') ?? ''
-    const line = token.attrGet('data-line')
     const content = md.utils.escapeHtml(token.content)
 
+    // Inside a file-ref link the surrounding link_open already emits the badge;
+    // emitting a second one here would double-wrap the label. Render plain text.
+    if (env?._fileRefLinkDepth > 0) return content
+
+    const path = token.attrGet('data-path') ?? ''
+    const line = token.attrGet('data-line')
     const lineAttr = line ? ` data-line="${line}"` : ''
     return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(path)}"${lineAttr} tabindex="0" role="button" title="Open ${md.utils.escapeHtml(path)}${line ? `:${line}` : ''}">${content}</span>`
   }
@@ -101,7 +113,8 @@ export function fileRefPlugin(md: MarkdownIt): void {
     const code = token.content
 
     const m = FILE_REF_RE.exec(code)
-    if (m) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    if (m && !((env as any)?._fileRefLinkDepth > 0)) {
       const filePath = m[1]
       const lineNum = m[2]
 
@@ -152,6 +165,9 @@ export function fileRefPlugin(md: MarkdownIt): void {
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(cleaned)}${lineNum ? `:${lineNum}` : ''}`
       ;(env._fileRefLink ??= new Set()).add(idx)
+      // Mark that we're inside a file-ref link so the inner file_ref / code_inline
+      // renderers don't emit a second nested badge for the label content.
+      env._fileRefLinkDepth = (env._fileRefLinkDepth ?? 0) + 1
       return `<span class="chat-file-ref" data-path="${md.utils.escapeHtml(cleaned)}"${lineAttr} tabindex="0" role="button" title="${title}">`
     }
 
@@ -169,6 +185,7 @@ export function fileRefPlugin(md: MarkdownIt): void {
       if (depth > 0) openIdx--
     }
     if ((env._fileRefLink as Set<number> | undefined)?.has(openIdx)) {
+      env._fileRefLinkDepth = Math.max(0, (env._fileRefLinkDepth ?? 1) - 1)
       return '</span>'
     }
     if (originalLinkClose) return originalLinkClose(tokens, idx, options, env, self)
