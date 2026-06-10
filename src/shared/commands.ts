@@ -460,6 +460,12 @@ const TERMINAL_SEEDS: CommandSeed[] = [
 
 const KANBAN_SEEDS: CommandSeed[] = [
   {
+    id: 'kanban:open-board',
+    label: 'Open Kanban Board',
+    category: 'Kanban',
+    icon: 'i-lucide-layout-dashboard'
+  },
+  {
     id: 'kanban:init-board',
     label: 'Initialize Kanban Board',
     category: 'Kanban',

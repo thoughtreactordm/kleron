@@ -745,6 +745,8 @@ const api = {
   kanbanDeleteCard: (taskId: string) =>
     ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
   kanbanOpenBoardFolder: () => ipcRenderer.invoke('kanban:openBoardFolder') as Promise<void>,
+  kanbanGetCardPath: (taskId: string) =>
+    ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
   onKanbanChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('kanban:changed', handler)

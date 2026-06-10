@@ -175,6 +175,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Project Management — Kanban
   'kanban.enabled': true,
   'kanban.autoInitBoard': false,
+  'kanban.showTriageSection': true,
+  'kanban.confirmCardDelete': true,
 
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,

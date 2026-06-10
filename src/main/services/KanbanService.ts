@@ -328,6 +328,11 @@ export class KanbanService {
     return path.join(this.cardsDir(), `${card.taskId}-${slugify(card.title)}.md`)
   }
 
+  /** Return the on-disk path for a card by taskId, or null if not found. */
+  getCardPath(taskId: string): string | null {
+    return this.findCardFile(taskId)
+  }
+
   /** Locate a card file by its `<taskId>-` filename prefix. */
   private findCardFile(taskId: string): string | null {
     const dir = this.cardsDir()

@@ -749,6 +749,18 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Create board.json automatically when opening a project kanban .kleron project management'
   },
+  {
+    id: 'kanban.showTriageSection',
+    section: 'projectManagement',
+    label: 'Show Triage Section',
+    description: 'Show triage cards section in the kanban board panel project management'
+  },
+  {
+    id: 'kanban.confirmCardDelete',
+    section: 'projectManagement',
+    label: 'Confirm Card Delete',
+    description: 'Show confirmation dialog before deleting a kanban card project management'
+  },
 
   // AI / Local Models
   {

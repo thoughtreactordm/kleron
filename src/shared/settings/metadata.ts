@@ -1076,6 +1076,21 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Create `.kleron/board.json` automatically when a project without one is opened (off → the board is created on first card write or from the palette)',
     group: 'projectManagement'
   },
+  {
+    key: 'kanban.showTriageSection',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Show the triage section in the Kanban panel — cards whose status is "triage" appear in a collapsible section above the board',
+    group: 'projectManagement'
+  },
+  {
+    key: 'kanban.confirmCardDelete',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show a confirmation dialog before permanently deleting a kanban card',
+    group: 'projectManagement'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

@@ -23,6 +23,26 @@
             :disabled="!kanbanEnabled"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('kanban.showTriageSection')"
+          label="Show Triage Section"
+          description="Show a collapsible triage section above the board for cards with status 'triage'."
+        >
+          <USwitch
+            v-model="kanbanShowTriageSection"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('kanban.confirmCardDelete')"
+          label="Confirm Card Delete"
+          description="Show a confirmation dialog before permanently deleting a card."
+        >
+          <USwitch
+            v-model="kanbanConfirmCardDelete"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -49,5 +69,15 @@ const kanbanEnabled = computed({
 const kanbanAutoInitBoard = computed({
   get: () => settingsStore.get('kanban.autoInitBoard') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.autoInitBoard', v)
+})
+
+const kanbanShowTriageSection = computed({
+  get: () => settingsStore.get('kanban.showTriageSection') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
+})
+
+const kanbanConfirmCardDelete = computed({
+  get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)
 })
 </script>

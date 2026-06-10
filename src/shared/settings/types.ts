@@ -323,6 +323,10 @@ export interface SettingsSchema {
   'kanban.enabled': boolean
   /** Create `.kleron/board.json` automatically when a project without one is opened */
   'kanban.autoInitBoard': boolean
+  /** Show the triage section in the Kanban panel (cards with status=triage) */
+  'kanban.showTriageSection': boolean
+  /** Confirm before deleting a kanban card */
+  'kanban.confirmCardDelete': boolean
 
   // Dependencies / feature gating
   /**
