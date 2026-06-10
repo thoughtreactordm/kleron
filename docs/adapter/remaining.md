@@ -2,7 +2,7 @@
 
 > Companion to [orchestration.md](./orchestration.md) (the approved plan).
 > Living spec with execution findings: [docs/0.9/runtime-adapter.md](../0.9/runtime-adapter.md).
-> Last updated: 2026-06-09 (end of Phase 1).
+> Last updated: 2026-06-10 (end of Phase 2 — P3 is the next phase to start).
 
 ---
 
@@ -151,27 +151,59 @@ permission gating with always-allow, preview-control tools.
 **Goal:** `.kleron/` kanban data layer (git-tracked frontmatter-markdown, Obsidian-compatible),
 IPC surface, gated `kleron_kanban_*` MCP tools. No board panel UI (later 0.9 phase).
 
+### Current state (read first — you are a fresh session)
+
+- **P1** (`0.9/p1-adapter-mcp-core`) is **merged to `main`**: adapter descriptors,
+  the internal MCP server (`KleronMcpService`), the blocking `KleronMcpInteractionBroker`,
+  per-spawn injection, the parity tools (`kleron_ask_user`, `kleron_task_*`,
+  `kleron_report_progress`), and the Runtime Adapter settings page.
+- **P2** (`0.9/p2-plan-parity-codex-sessions`) is **complete on its branch** (6 commits,
+  **not yet merged**): Codex multi-turn, plan emulation, tiered always-allow gating, and
+  the **gated domain-tool pattern you will copy for kanban** — see "Reuse from P2" below.
+- The board *panel* UI is explicitly **out of scope** here (a later 0.9 phase renders the
+  same `.kleron/` store).
+
 ### Startup instructions
 
-1. Branch from main after P2 merges: `0.9/p3-kleron-kanban-store`.
-2. Read: orchestration.md §Kanban store; `docs/0.9/agents-conversations-unification.md`
+1. **Branch.** If P2 has merged to `main`, branch from it: `git checkout -b
+   0.9/p3-kleron-kanban-store main`. If P2 is **not** merged yet, branch from the P2 tip
+   instead (`git checkout -b 0.9/p3-kleron-kanban-store 0.9/p2-plan-parity-codex-sessions`)
+   so you inherit the gating machinery — and note in your first commit that P3 stacks on P2.
+2. **Read before coding:** orchestration.md §Kanban store; `docs/0.9/agents-conversations-unification.md`
    (B1 — the `RunAnchor {type:'task'}` contract the `taskId` ULID must satisfy);
    `FileWatcherService.ts` + `projectHandlers.ts` (watcher re-point pattern);
-   `gitHandlers.ts` (IPC handler idiom).
-3. Build order:
-   a. `src/shared/kanban.ts` types + `gray-matter` dep (CJS-safe).
-   b. `KanbanService.ts` + unit tests (init/CRUD/move/slug collisions/**unknown
-      frontmatter keys preserved**/atomic tmp+rename). Resolve paths against
-      `projectState.getCurrentProjectPath()` — NEVER the agent cwd (worktree agents
-      must not write boards into worktrees).
-   c. `kanbanHandlers.ts` IPC + preload bridge; chokidar watcher →
-      `broadcast('kanban:changed')`, re-armed on project switch.
-   d. MCP tools in `KleronMcpService`: reads (`get_board/list_cards/get_card`)
-      auto-allowed; writes (`create/update/move/delete_card`) through the broker's
-      gated-blocking path with the P2 always-allow mechanism.
-4. Settings (`kanban.enabled`, `kanban.autoInitBoard`) + palette (init board, new card,
-   open board folder) + `useSettingsSearch.ts` entries.
-5. Gate: standard trio + P3 manual script in orchestration.md §Verification.
+   `gitHandlers.ts` (IPC handler idiom); and **the P2 reuse points** below.
+3. **Reuse from P2 (do not reinvent):**
+   - **Gated-blocking writes** — copy `KleronMcpService.gatedApproval(binding, toolName,
+     toolInput, message)` (added in P2 for preview tools). It emits the permission-request,
+     blocks on the broker, returns `{allowed, message}`. Kanban writes
+     (`create/update/move/delete_card`) call it; reads (`get_board/list_cards/get_card`)
+     skip it (auto-allowed). `registerPreviewTools` is your structural template —
+     `registerKanbanTools` mirrors it.
+   - **Always-allow** is already wired: `agents.mcp.alwaysAllow` (string[]) is consulted in
+     the renderer's `ingestPermissionRequest`, and the permission card's "Always allow"
+     persists any `kleron_*` tool per-tool. Your `kleron_kanban_*` tool names get this for
+     free — no renderer changes needed.
+   - **Project path** — resolve against `projectState.getCurrentProjectPath()` exactly like
+     `KleronMcpService.previewSessionsForProject()` does. NEVER the agent cwd (worktree
+     agents must not write boards into worktrees).
+4. **Build order:**
+   a. `src/shared/kanban.ts` types + `gray-matter` dep (CJS-safe — smoke-build after adding).
+   b. `KanbanService.ts` + unit tests (init/CRUD/move/slug collisions/**unknown frontmatter
+      keys preserved**/atomic tmp+rename). Paths via `getCurrentProjectPath()`.
+   c. `kanbanHandlers.ts` IPC + preload bridge (`index.ts` + `index.d.ts`); chokidar watcher
+      → `broadcast('kanban:changed')`, re-armed on project switch in `projectHandlers.ts`.
+   d. `registerKanbanTools` in `KleronMcpService` — reads auto-allowed, writes via
+      `gatedApproval`. Tool handlers call `KanbanService` directly in main.
+5. **Settings** (`kanban.enabled` true, `kanban.autoInitBoard` false) wired into
+   `schema`/`defaults`/`metadata`/`types`, a settings tab component, AND `useSettingsSearch.ts`
+   (its test fails on any `vis()` id not in the registry — see P2's entries for the pattern).
+   **Palette** (init board, new card, open board folder; new-card bindable, unbound default)
+   in `commands.ts` + handler in a `use*Commands.ts`.
+6. **Gate:** `npm run lint && npm run typecheck && npm run test:run` + P3 manual script in
+   orchestration.md §Verification. Commit per logical unit (Conventional Commits). Watch the
+   format PostToolUse hook on test files (re-read after writes). When done, update this file's
+   Phase 3 section to ✅ with findings, like the P1/P2 sections above.
 
 ---
 
