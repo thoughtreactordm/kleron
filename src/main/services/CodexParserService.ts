@@ -63,6 +63,8 @@ export class CodexParser {
   private startedEmitted = false
   /** Ring-buffer index marking the start of the current turn (stream-session). */
   private turnStartIndex = 0
+  /** True once turn:end has been emitted for the current turn. Reset on turn.started. */
+  private turnEndEmitted = false
   /**
    * Snapshot of the most recent native `todo_list` items, diffed into
    * TaskCreate/TaskUpdate events so the live checklist tracks Codex's plan
@@ -110,6 +112,25 @@ export class CodexParser {
       for (const event of this.processEvent(parsed)) {
         this.emit(event)
       }
+    }
+  }
+
+  /**
+   * Flush any incomplete JSONL line from the buffer (e.g. a line missing its
+   * trailing newline), then emit a synthetic turn:end if the real one was
+   * never received. Called from the session on per-turn process exit.
+   */
+  completeStaleTurn(): void {
+    if (this.transportMode !== 'stream-session') return
+
+    // Flush a trailing line that lacked \n
+    if (this.jsonBuffer.trim()) {
+      this.feed('\n')
+    }
+
+    if (!this.turnEndEmitted) {
+      this.turnEndEmitted = true
+      this.emit(this.makeEvent('turn:end', 'Turn finished (process exit)', {}))
     }
   }
 
@@ -186,6 +207,7 @@ export class CodexParser {
         // with turn:start. One-shot runs use a single agent:started/complete pair.
         if (this.transportMode === 'stream-session') {
           this.turnStartIndex = this.ringBuffer.length
+          this.turnEndEmitted = false
           return [
             this.makeEvent('turn:start', 'Turn started (Codex)', {
               ...(this.threadId && { sessionId: this.threadId })
@@ -219,6 +241,7 @@ export class CodexParser {
         // the next `resume`). One-shot: the session's single completion is
         // emitted by finalize() on process exit — don't double-complete here.
         if (this.transportMode === 'stream-session') {
+          this.turnEndEmitted = true
           results.push(this.makeEvent('turn:end', 'Turn finished', {}))
           const handoff = this.extractHandoff()
           this.emitHandoffFn(handoff)

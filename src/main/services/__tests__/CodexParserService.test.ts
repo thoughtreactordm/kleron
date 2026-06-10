@@ -110,3 +110,101 @@ describe('CodexParser — todo_list → Task diffing', () => {
     ).toMatchObject({ status: 'completed' })
   })
 })
+
+describe('CodexParser — completeStaleTurn safety net', () => {
+  it('emits synthetic turn:end when process exits without turn.completed', () => {
+    const events: StreamEvent[] = []
+    const parser = new CodexParser(
+      'stream:conv1',
+      'Codex',
+      (e: StreamEvent) => events.push(e),
+      () => {},
+      () => {},
+      'stream-session'
+    )
+
+    parser.feed(
+      [
+        JSON.stringify({ type: 'thread.started', thread_id: 'thr_1' }),
+        JSON.stringify({ type: 'turn.started' }),
+        JSON.stringify({
+          type: 'item.completed',
+          item: { type: 'agent_message', text: 'working...' }
+        })
+      ].join('\n') + '\n'
+    )
+
+    // Process exits without turn.completed
+    parser.completeStaleTurn()
+
+    const turnEnds = events.filter((e) => e.type === 'turn:end')
+    expect(turnEnds).toHaveLength(1)
+    expect(turnEnds[0].message).toContain('process exit')
+  })
+
+  it('does not double-emit turn:end when turn.completed was received', () => {
+    const { events, parser } = run('stream-session', [
+      { type: 'thread.started', thread_id: 'thr_1' },
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'done' } },
+      { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }
+    ])
+
+    parser.completeStaleTurn()
+
+    const turnEnds = events.filter((e) => e.type === 'turn:end')
+    expect(turnEnds).toHaveLength(1)
+  })
+
+  it('flushes a trailing JSONL line missing its newline', () => {
+    const events: StreamEvent[] = []
+    const parser = new CodexParser(
+      'stream:conv1',
+      'Codex',
+      (e: StreamEvent) => events.push(e),
+      () => {},
+      () => {},
+      'stream-session'
+    )
+
+    // Feed turn.completed WITHOUT trailing newline — it stays in the buffer
+    parser.feed(
+      JSON.stringify({ type: 'thread.started', thread_id: 'thr_1' }) +
+        '\n' +
+        JSON.stringify({ type: 'turn.started' }) +
+        '\n' +
+        JSON.stringify({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } })
+    )
+
+    // No turn:end yet because turn.completed is still in the buffer
+    expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(0)
+
+    // completeStaleTurn flushes the buffer and finds the real turn.completed
+    parser.completeStaleTurn()
+
+    expect(events.filter((e) => e.type === 'turn:end')).toHaveLength(1)
+  })
+
+  it('is a no-op for one-shot mode', () => {
+    const events: StreamEvent[] = []
+    const parser = new CodexParser(
+      'tab1',
+      'Codex',
+      (e: StreamEvent) => events.push(e),
+      () => {},
+      () => {},
+      'one-shot'
+    )
+
+    parser.feed(
+      JSON.stringify({ type: 'thread.started', thread_id: 'thr_1' }) +
+        '\n' +
+        JSON.stringify({ type: 'turn.started' }) +
+        '\n'
+    )
+
+    const before = events.length
+    parser.completeStaleTurn()
+    expect(events.length).toBe(before)
+  })
+})

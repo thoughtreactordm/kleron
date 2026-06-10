@@ -806,6 +806,7 @@ interface StreamParserAdapter {
   feed(data: string): void
   feedStderr?(data: string): void
   finalize(exitCode?: number): void
+  completeStaleTurn?(): void
 }
 
 export class StreamParserService {
@@ -893,6 +894,10 @@ export class StreamParserService {
 
   feedStderr(tabId: string, data: string): void {
     this.parsers.get(tabId)?.feedStderr?.(data)
+  }
+
+  completeStaleTurn(tabId: string): void {
+    this.parsers.get(tabId)?.completeStaleTurn?.()
   }
 }
 

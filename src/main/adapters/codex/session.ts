@@ -196,11 +196,13 @@ export class CodexExecSession {
     })
 
     // The turn process exits between turns; the SESSION stays alive (parser
-    // attached, thread id retained) so the next sendUser can `resume`. The
-    // parser's turn:end (from turn.completed) already finalized the bubble — we
-    // only clear the per-turn process handle here.
+    // attached, thread id retained) so the next sendUser can `resume`. Flush
+    // the parser buffer and ensure the turn bubble is completed — the process
+    // may exit without emitting turn.completed (crash, API error, missing
+    // trailing newline on the last JSONL line).
     proc.on('close', () => {
       if (this.sessions.get(conversationId) === entry) {
+        streamParserService.completeStaleTurn(entry.terminalId)
         entry.proc = null
         this.resetIdleTimer(conversationId)
       }
