@@ -166,6 +166,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.enabled': true,
   'agents.mcp.interactionTimeoutMinutes': 30,
   'agents.mcp.strictClaudeConfig': false,
+  'agents.mcp.alwaysAllow': [],
+  'agents.planFlow.enabled': true,
+
+  // Agents — Codex
+  'chat.codexMultiTurn': true,
 
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,

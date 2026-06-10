@@ -1,32 +1,31 @@
 import { ipcMain } from 'electron'
-import {
-  claudeStreamSessionService,
-  type StreamSessionStartOpts,
-  type ClaudePermissionMode,
-  type PermissionDecision
-} from '../services/ClaudeStreamSession'
+import type { ClaudePermissionMode, PermissionDecision } from '../services/ClaudeStreamSession'
+import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
   KleronMcpInteractionBroker,
   kleronMcpInteractionBroker
 } from '../services/KleronMcpInteractionBroker'
 
+// The `claudeStream:*` channels are retained as stable aliases — they now
+// delegate to the brand-agnostic AgentSessionService facade (which routes
+// Claude → stream session, Codex → exec-resume) so the renderer is untouched.
 export function registerClaudeStreamHandlers(): void {
-  ipcMain.handle('claudeStream:start', (_event, opts: StreamSessionStartOpts) => {
-    return claudeStreamSessionService.start(opts)
+  ipcMain.handle('claudeStream:start', (_event, opts: AgentSessionStartOpts) => {
+    return agentSessionService.start(opts)
   })
 
   ipcMain.handle('claudeStream:sendUser', (_event, conversationId: string, text: string) => {
-    return claudeStreamSessionService.sendUser(conversationId, text)
+    return agentSessionService.sendUser(conversationId, text)
   })
 
   ipcMain.handle('claudeStream:interrupt', (_event, conversationId: string) => {
-    claudeStreamSessionService.interrupt(conversationId)
+    agentSessionService.interrupt(conversationId)
   })
 
   ipcMain.handle(
     'claudeStream:setPermissionMode',
     (_event, conversationId: string, mode: ClaudePermissionMode) => {
-      return claudeStreamSessionService.setPermissionMode(conversationId, mode)
+      return agentSessionService.setPermissionMode(conversationId, mode)
     }
   )
 
@@ -44,15 +43,15 @@ export function registerClaudeStreamHandlers(): void {
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
         return kleronMcpInteractionBroker.resolve(decision)
       }
-      return claudeStreamSessionService.respondToPermission(conversationId, decision)
+      return agentSessionService.respondToPermission(conversationId, decision)
     }
   )
 
   ipcMain.handle('claudeStream:end', (_event, conversationId: string) => {
-    claudeStreamSessionService.stop(conversationId)
+    agentSessionService.stop(conversationId)
   })
 
   ipcMain.handle('claudeStream:isAlive', (_event, conversationId: string) => {
-    return claudeStreamSessionService.isAlive(conversationId)
+    return agentSessionService.isAlive(conversationId)
   })
 }

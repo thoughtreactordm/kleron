@@ -34,6 +34,20 @@
         >
           <USwitch v-model="agentsMcpStrictClaudeConfig" />
         </UFormField>
+        <UFormField
+          v-show="vis('agents.planFlow.enabled')"
+          label="Plan Mode for Non-Claude Agents"
+          description="Generalize plan mode to agents like Codex — prompt-enforced read-only planning plus a blocking plan-approval card via kleron_propose_plan."
+        >
+          <USwitch v-model="agentsPlanFlowEnabled" />
+        </UFormField>
+        <UFormField
+          v-show="vis('chat.codexMultiTurn')"
+          label="Codex Multi-Turn Chat"
+          description="Keep Codex chat context across turns via `codex exec resume`. Off → each message is an independent one-shot run."
+        >
+          <USwitch v-model="chatCodexMultiTurn" />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -65,5 +79,15 @@ const agentsMcpInteractionTimeoutMinutes = computed({
 const agentsMcpStrictClaudeConfig = computed({
   get: () => settingsStore.get('agents.mcp.strictClaudeConfig') as boolean,
   set: (v: boolean) => settingsStore.set('agents.mcp.strictClaudeConfig', v)
+})
+
+const agentsPlanFlowEnabled = computed({
+  get: () => settingsStore.get('agents.planFlow.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.planFlow.enabled', v)
+})
+
+const chatCodexMultiTurn = computed({
+  get: () => settingsStore.get('chat.codexMultiTurn') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
 })
 </script>

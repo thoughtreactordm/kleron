@@ -26,6 +26,9 @@ import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { settingsService } from './SettingsService'
 import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
+import { getCurrentProjectPath } from './projectState'
+import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
+import type { PreviewSession } from '../../shared/preview/preview'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
@@ -340,9 +343,266 @@ export class KleronMcpService {
     if (!adapter.capabilities.nativeInteractionTools) {
       this.registerTaskTools(mcp, binding)
     }
+    // Emulated plan flow (Codex): the blocking plan-approval tool. Claude's
+    // plan flow is CLI-native (ExitPlanMode over the control protocol), so it
+    // never gets this — only `planFlow: 'emulated'` brands do.
+    if (
+      adapter.capabilities.planFlow === 'emulated' &&
+      this.planFlowEnabled() &&
+      binding.transport === 'stream-session'
+    ) {
+      this.registerProposePlan(mcp, binding)
+    }
     this.registerReportProgress(mcp, binding)
+    // Domain tools — available to every brand (Claude included, which otherwise
+    // gets no parity tools on stream sessions). Writes go through the gated
+    // broker path + always-allow; the read-only status tool runs unprompted.
+    this.registerPreviewTools(mcp, binding)
 
     return mcp
+  }
+
+  /**
+   * Gated-blocking approval for a state-mutating domain tool: surface the real
+   * tool name as a permission card and block until the user decides. The
+   * renderer auto-allows tools listed in `agents.mcp.alwaysAllow` (and in Auto
+   * mode) without showing a card. Throws on timeout/cancellation.
+   */
+  private async gatedApproval(
+    binding: McpSessionBinding,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    message: string
+  ): Promise<{ allowed: boolean; message?: string }> {
+    const requestId = kleronMcpInteractionBroker.nextRequestId()
+    this.emit(binding, {
+      type: 'agent:permission-request',
+      message,
+      permission: { requestId, toolName, toolInput }
+    })
+    try {
+      const decision = await kleronMcpInteractionBroker.wait({
+        requestId,
+        conversationId: binding.conversationId,
+        sessionToken: binding.sessionToken,
+        toolName,
+        timeoutMinutes: this.interactionTimeoutMinutes()
+      })
+      return { allowed: decision.behavior === 'allow', message: decision.message }
+    } catch (err) {
+      broadcast('kleronMcp:interaction-cancelled', {
+        conversationId: binding.conversationId,
+        requestId
+      })
+      throw err
+    }
+  }
+
+  /** Live preview sessions scoped to the open project (or all if none open). */
+  private previewSessionsForProject(): PreviewSession[] {
+    const projectRoot = getCurrentProjectPath()
+    const sessions = getPreviewSessionManager().list()
+    return projectRoot ? sessions.filter((s) => s.projectRoot === projectRoot) : sessions
+  }
+
+  private registerPreviewTools(mcp: McpServer, binding: McpSessionBinding): void {
+    mcp.registerTool(
+      'kleron_preview_status',
+      {
+        description:
+          "Check whether a live preview (dev server) is running for the user's project. " +
+          'Returns the running state and the localhost URL when available.',
+        inputSchema: {}
+      },
+      async () => {
+        const sessions = this.previewSessionsForProject()
+        const live = sessions.find((s) => s.status === 'ready' || s.status === 'starting')
+        return textResult(
+          JSON.stringify({
+            running: !!live,
+            status: live?.status ?? sessions[0]?.status ?? 'idle',
+            url: live?.url ?? null,
+            sessionCount: sessions.length
+          })
+        )
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_preview_start',
+      {
+        description:
+          "Start (or resume) the live preview dev server for the user's project and return its " +
+          'localhost URL. Requires user approval. Use after making changes the user should see running.',
+        inputSchema: {}
+      },
+      async () => {
+        const projectRoot = getCurrentProjectPath()
+        if (!projectRoot) return textResult('No project is open in Kleron.', true)
+
+        let gate: { allowed: boolean; message?: string }
+        try {
+          gate = await this.gatedApproval(
+            binding,
+            'kleron_preview_start',
+            { projectRoot },
+            'Agent wants to start the live preview'
+          )
+        } catch (err) {
+          return textResult(err instanceof Error ? err.message : String(err), true)
+        }
+        if (!gate.allowed) {
+          return textResult(
+            `The user declined to start the preview.${gate.message ? ` Feedback: ${gate.message}` : ''}`,
+            true
+          )
+        }
+
+        const manager = getPreviewSessionManager()
+        try {
+          let session = this.previewSessionsForProject().find((s) => s.status !== 'crashed')
+          if (!session) {
+            const support = await manager.detectSupport(projectRoot)
+            if (!support.devCommand) {
+              return textResult(
+                'No dev command could be detected for this project — start the preview from the Kleron UI first.',
+                true
+              )
+            }
+            session = manager.create({
+              worktreeId: `kleron-mcp-${binding.conversationId}`,
+              projectRoot,
+              devCommand: support.devCommand,
+              projectSupport: support
+            })
+          }
+          const started = await manager.start(session.id)
+          return textResult(
+            JSON.stringify({ url: started.url, status: started.status, sessionId: started.id })
+          )
+        } catch (err) {
+          return textResult(
+            `Failed to start preview: ${err instanceof Error ? err.message : String(err)}`,
+            true
+          )
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_preview_stop',
+      {
+        description:
+          "Stop the running live preview dev server(s) for the user's project. Requires user approval.",
+        inputSchema: {}
+      },
+      async () => {
+        const sessions = this.previewSessionsForProject()
+        if (sessions.length === 0) return textResult(JSON.stringify({ stopped: 0 }))
+
+        let gate: { allowed: boolean; message?: string }
+        try {
+          gate = await this.gatedApproval(
+            binding,
+            'kleron_preview_stop',
+            { sessions: sessions.length },
+            'Agent wants to stop the live preview'
+          )
+        } catch (err) {
+          return textResult(err instanceof Error ? err.message : String(err), true)
+        }
+        if (!gate.allowed) {
+          return textResult(
+            `The user declined to stop the preview.${gate.message ? ` Feedback: ${gate.message}` : ''}`,
+            true
+          )
+        }
+
+        const manager = getPreviewSessionManager()
+        let stopped = 0
+        for (const s of sessions) {
+          try {
+            await manager.stop(s.id)
+            stopped++
+          } catch {
+            // best-effort — report what we managed to stop
+          }
+        }
+        return textResult(JSON.stringify({ stopped }))
+      }
+    )
+  }
+
+  private planFlowEnabled(): boolean {
+    try {
+      return settingsService.get('agents.planFlow.enabled')
+    } catch {
+      return true
+    }
+  }
+
+  private registerProposePlan(mcp: McpServer, binding: McpSessionBinding): void {
+    mcp.registerTool(
+      'kleron_propose_plan',
+      {
+        description:
+          'Present your implementation plan to the user for approval and wait for their decision. ' +
+          'Call this when you are in plan mode and the plan is ready. ' +
+          'If the user requests changes, the result tells you their feedback — revise and call again. ' +
+          'Do not begin implementation until a later turn.',
+        inputSchema: {
+          plan: z
+            .string()
+            .describe('The complete implementation plan as markdown for the user to review')
+        }
+      },
+      async ({ plan }) => {
+        const requestId = kleronMcpInteractionBroker.nextRequestId()
+        // Shaped exactly like Claude's native ExitPlanMode can_use_tool request
+        // so the existing plan-review card renders it with zero UI changes.
+        this.emit(binding, {
+          type: 'agent:permission-request',
+          message: 'Plan ready for review',
+          permission: {
+            requestId,
+            toolName: 'ExitPlanMode',
+            toolInput: { plan }
+          }
+        })
+        try {
+          const decision = await kleronMcpInteractionBroker.wait({
+            requestId,
+            conversationId: binding.conversationId,
+            sessionToken: binding.sessionToken,
+            toolName: 'kleron_propose_plan',
+            timeoutMinutes: this.interactionTimeoutMinutes()
+          })
+          if (decision.behavior === 'allow') {
+            return textResult(
+              JSON.stringify({
+                approved: true,
+                message:
+                  'The user approved the plan. Stop here — implementation begins on the next user turn.'
+              })
+            )
+          }
+          return textResult(
+            JSON.stringify({
+              approved: false,
+              feedback:
+                decision.message ??
+                'The user requested changes. Revise the plan and call kleron_propose_plan again.'
+            })
+          )
+        } catch (err) {
+          broadcast('kleronMcp:interaction-cancelled', {
+            conversationId: binding.conversationId,
+            requestId
+          })
+          return textResult(err instanceof Error ? err.message : String(err), true)
+        }
+      }
+    )
   }
 
   private registerAskUser(mcp: McpServer, binding: McpSessionBinding): void {

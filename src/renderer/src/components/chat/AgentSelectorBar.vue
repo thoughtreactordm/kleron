@@ -174,7 +174,7 @@ import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
@@ -314,11 +314,11 @@ const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
   ]
 })
 
-// ── Permission mode (Claude stream agents only) ──────────────────────────
-// Maps to the CLI's `set_permission_mode` control protocol:
-//   Default → prompt per gated tool · Auto → acceptEdits/auto-allow · Plan → plan mode.
-// Gated to Claude agents on the stream-json transport, the only place the
-// control protocol (and AskUserQuestion / ExitPlanMode prompts) is live.
+// ── Permission mode (stream-pipeline agents) ─────────────────────────────
+// Claude maps these to the CLI's `set_permission_mode` control protocol
+// (Default → prompt · Auto → acceptEdits · Plan → plan mode). Codex exposes
+// Auto + Plan via emulated plan flow (prompt discipline + kleron_propose_plan).
+// Which modes appear is driven by the brand adapter's `permissionModes`.
 type PermissionMode = 'default' | 'auto' | 'plan'
 
 const PERMISSION_MODES: {
@@ -351,22 +351,52 @@ const PERMISSION_MODES: {
   }
 ]
 
+/** The runtime adapter for the selected agent (drives capability gates). */
+const selectedAdapter = computed(() => {
+  const agent = chatStore.selectedAgent
+  return agent ? adapterOf(agent) : undefined
+})
+
+/** Whether the selected agent runs over the persistent stream pipeline. */
+const onStreamPipeline = computed(() => {
+  const agent = chatStore.selectedAgent
+  if (!agent) return false
+  if (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)) {
+    return true
+  }
+  return (
+    selectedAdapter.value?.capabilities.multiTurn === 'resume-exec' &&
+    (settingsStore.get('chat.codexMultiTurn') as boolean)
+  )
+})
+
+/** Permission modes this brand exposes, in canonical order. */
+const availablePermissionModes = computed(() => {
+  const allowed = selectedAdapter.value?.capabilities.permissionModes ?? []
+  return PERMISSION_MODES.filter((m) => allowed.includes(m.value))
+})
+
 const showPermissionMode = computed(
   () =>
-    chatStore.selectedAgent?.brand === 'claude' &&
-    !!chatStore.selectedAgent?.supportsStreamInput &&
-    !chatStore.selectedOllamaId &&
-    (settingsStore.get('chat.claudeStreamInput') as boolean)
+    onStreamPipeline.value &&
+    availablePermissionModes.value.length > 0 &&
+    !chatStore.selectedOllamaId
 )
 
 const permissionMode = computed(() => chatStore.focusedPermissionMode)
 
-const activePermissionMode = computed(
-  () => PERMISSION_MODES.find((m) => m.value === permissionMode.value) ?? PERMISSION_MODES[0]
-)
+const activePermissionMode = computed(() => {
+  const current = PERMISSION_MODES.find((m) => m.value === permissionMode.value)
+  // Fall back to the brand's first offered mode when the persisted mode isn't
+  // one this brand exposes (e.g. Codex has no 'default').
+  if (current && availablePermissionModes.value.some((m) => m.value === current.value)) {
+    return current
+  }
+  return availablePermissionModes.value[0] ?? PERMISSION_MODES[0]
+})
 
 const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
-  PERMISSION_MODES.map((m) => ({
+  availablePermissionModes.value.map((m) => ({
     label: m.label,
     icon: permissionMode.value === m.value ? 'i-lucide-check' : m.icon,
     onSelect: () => {

@@ -432,7 +432,14 @@ function inputPreview(req: PermissionRequest): string {
 }
 function allowAlways(req: PermissionRequest): void {
   store.allowPermission(convKey.value, req.requestId)
-  // "Don't ask again" === switch the composer toggle to Auto for this thread.
-  store.focusedPermissionMode = 'auto'
+  // Kleron domain tools (kleron_preview_*, kleron_kanban_*) are remembered
+  // per-tool in agents.mcp.alwaysAllow — they auto-approve on future prompts
+  // without flipping the whole thread to Auto. Everything else keeps the
+  // original "switch this thread to Auto" semantics.
+  if (req.toolName.startsWith('kleron_')) {
+    store.addAlwaysAllowTool(req.toolName)
+  } else {
+    store.focusedPermissionMode = 'auto'
+  }
 }
 </script>

@@ -373,6 +373,8 @@ declare global {
         model?: string
         effort?: string
         resumeSessionId?: string
+        brand?: string
+        agentLabel?: string
       }) => Promise<string>
       claudeStreamSendUser: (conversationId: string, text: string) => Promise<boolean>
       claudeStreamInterrupt: (conversationId: string) => Promise<void>

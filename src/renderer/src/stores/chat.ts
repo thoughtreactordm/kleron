@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, reactive, computed, watch, toRaw } from 'vue'
 
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
@@ -438,6 +438,12 @@ export const useChatStore = defineStore('chat', () => {
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
+    // Only Claude's CLI has a live `set_permission_mode` control channel. For
+    // emulated-plan brands (Codex) the mode is store-only — the plan prompt is
+    // prepended at send time and the kleron_propose_plan card gates approval —
+    // so skip the IPC entirely rather than round-trip a no-op.
+    const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
+    if (adapter && !adapter.capabilities.nativeInteractionTools) return
     void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
   }
 
@@ -474,10 +480,20 @@ export const useChatStore = defineStore('chat', () => {
   // Cycle order for the keyboard-shortcut / command-palette mode toggle.
   const PERMISSION_MODE_CYCLE: PermissionMode[] = ['default', 'auto', 'plan']
 
-  /** Advance the focused conversation's permission mode to the next in the cycle. */
+  /**
+   * Advance the focused conversation's permission mode to the next in the
+   * cycle. Brand-aware: only cycles through the modes the selected agent's
+   * adapter exposes (Codex skips 'default', offering Auto ⇄ Plan).
+   */
   function cyclePermissionMode(): PermissionMode {
-    const i = PERMISSION_MODE_CYCLE.indexOf(focusedPermissionMode.value)
-    const next = PERMISSION_MODE_CYCLE[(i + 1) % PERMISSION_MODE_CYCLE.length]
+    const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
+    const allowed = adapter?.capabilities.permissionModes
+    const cycle =
+      allowed && allowed.length > 0
+        ? PERMISSION_MODE_CYCLE.filter((m) => allowed.includes(m))
+        : PERMISSION_MODE_CYCLE
+    const i = cycle.indexOf(focusedPermissionMode.value)
+    const next = cycle[(i + 1) % cycle.length]
     focusedPermissionMode.value = next
     return next
   }
@@ -518,13 +534,15 @@ export const useChatStore = defineStore('chat', () => {
   function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
     const convKey = ownerKeyOf(terminalId)
     if (!convKey) return
-    // Auto mode: silently allow generic gated tools. Questions and plan exits
-    // still need a human, so they always surface as cards.
-    if (
-      getPermissionMode(convKey) === 'auto' &&
-      req.toolName !== 'AskUserQuestion' &&
-      req.toolName !== 'ExitPlanMode'
-    ) {
+    // Tiered gating. Questions and plan exits always need a human, so they
+    // surface as cards regardless of mode. Other gated tools are silently
+    // allowed when the thread is in Auto mode OR the specific tool was marked
+    // "always allow" (agents.mcp.alwaysAllow) on a prior prompt.
+    const interactive = req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode'
+    const alwaysAllowed =
+      !interactive &&
+      (settingsStore.get('agents.mcp.alwaysAllow') as string[]).includes(req.toolName)
+    if (!interactive && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
       respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
@@ -535,6 +553,20 @@ export const useChatStore = defineStore('chat', () => {
     const list = pendingPermissions.get(convKey) ?? []
     if (list.some((r) => r.requestId === req.requestId)) return // de-dupe
     pendingPermissions.set(convKey, [...list, req])
+  }
+
+  /** Persist a tool name to the always-allow list (silent-approve on future prompts). */
+  function addAlwaysAllowTool(toolName: string): void {
+    const list = (settingsStore.get('agents.mcp.alwaysAllow') as string[]) ?? []
+    if (list.includes(toolName)) return
+    void settingsStore.set('agents.mcp.alwaysAllow', [...list, toolName])
+  }
+
+  /** Clear the always-allow list (every gated tool prompts again). Returns the cleared count. */
+  function clearAlwaysAllowTools(): number {
+    const count = ((settingsStore.get('agents.mcp.alwaysAllow') as string[]) ?? []).length
+    if (count) void settingsStore.set('agents.mcp.alwaysAllow', [])
+    return count
   }
 
   /** Remove a resolved/cancelled request from a conversation's queue. */
@@ -1573,6 +1605,8 @@ export const useChatStore = defineStore('chat', () => {
     allowFocusedPermission,
     denyFocusedPermission,
     allowFocusedAlways,
+    addAlwaysAllowTool,
+    clearAlwaysAllowTools,
     init
   }
 })

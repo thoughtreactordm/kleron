@@ -309,6 +309,14 @@ export interface SettingsSchema {
   'agents.mcp.interactionTimeoutMinutes': number
   /** Pass --strict-mcp-config to Claude so only Kleron's MCP server loads (hermetic runs) */
   'agents.mcp.strictClaudeConfig': boolean
+  /** Tool names auto-approved without a permission card (gated kleron_* domain tools) */
+  'agents.mcp.alwaysAllow': string[]
+  /** Generalize plan mode to non-Claude brands via prompt discipline + kleron_propose_plan */
+  'agents.planFlow.enabled': boolean
+
+  // Agents — Codex
+  /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
+  'chat.codexMultiTurn': boolean
 
   // Dependencies / feature gating
   /**

@@ -853,7 +853,10 @@ export class StreamParserService {
     }
 
     if (agentBrand === 'openai') {
-      this.parsers.set(tabId, new CodexParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
+      this.parsers.set(
+        tabId,
+        new CodexParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn, transportMode)
+      )
       return
     }
 
