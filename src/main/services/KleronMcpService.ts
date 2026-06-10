@@ -29,6 +29,8 @@ import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import { getCurrentProjectPath } from './projectState'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import type { PreviewSession } from '../../shared/preview/preview'
+import { kanbanService } from './KanbanService'
+import type { KanbanCard } from '../../shared/kanban'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
@@ -78,6 +80,30 @@ function slog(event: string, meta?: Record<string, unknown>): void {
 
 function textResult(text: string, isError = false): CallToolResult {
   return { content: [{ type: 'text', text }], ...(isError ? { isError: true } : {}) }
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** Standard "user declined a gated tool" result, optionally carrying feedback. */
+function declined(action: string, message?: string): CallToolResult {
+  return textResult(
+    `The user declined to ${action}.${message ? ` Feedback: ${message}` : ''}`,
+    true
+  )
+}
+
+/** Trim a card to the fields worth echoing back to the agent after a write. */
+function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
+  return {
+    taskId: card.taskId,
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    labels: card.labels,
+    order: card.order
+  }
 }
 
 export class KleronMcpService {
@@ -358,8 +384,19 @@ export class KleronMcpService {
     // gets no parity tools on stream sessions). Writes go through the gated
     // broker path + always-allow; the read-only status tool runs unprompted.
     this.registerPreviewTools(mcp, binding)
+    if (this.kanbanEnabled()) {
+      this.registerKanbanTools(mcp, binding)
+    }
 
     return mcp
+  }
+
+  private kanbanEnabled(): boolean {
+    try {
+      return settingsService.get('kanban.enabled')
+    } catch {
+      return true
+    }
   }
 
   /**
@@ -538,6 +575,224 @@ export class KleronMcpService {
       return settingsService.get('agents.planFlow.enabled')
     } catch {
       return true
+    }
+  }
+
+  /**
+   * Kanban domain tools over the project's `.kleron/` store. Reads
+   * (get_board/list_cards/get_card) are auto-allowed; writes
+   * (create/update/move/delete_card) go through the gated broker + always-allow,
+   * exactly like the preview tools. Handlers call KanbanService directly in main
+   * — it resolves paths against the open project root, never the agent cwd.
+   */
+  private registerKanbanTools(mcp: McpServer, binding: McpSessionBinding): void {
+    const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
+
+    mcp.registerTool(
+      'kleron_kanban_get_board',
+      {
+        description:
+          "Read the user's Kleron kanban board: its columns and every card. Returns null when " +
+          'no board has been created yet. Use this to understand the current state before making changes.',
+        inputSchema: {}
+      },
+      async () => {
+        try {
+          return textResult(JSON.stringify(kanbanService.getBoard()))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_list_cards',
+      {
+        description:
+          'List kanban cards, optionally filtered to a single column (status). Returns cards ' +
+          'sorted by column then position.',
+        inputSchema: {
+          status: z
+            .string()
+            .optional()
+            .describe('Column id to filter by (e.g. "todo"). Omit to list all cards.')
+        }
+      },
+      async ({ status }) => {
+        try {
+          return textResult(
+            JSON.stringify(kanbanService.listCards(status ? { status } : undefined))
+          )
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_get_card',
+      {
+        description: 'Read a single kanban card by its taskId. Returns null if not found.',
+        inputSchema: {
+          taskId: z.string().describe('The ULID taskId of the card')
+        }
+      },
+      async ({ taskId }) => {
+        try {
+          return textResult(JSON.stringify(kanbanService.getCard(taskId)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_create_card',
+      {
+        description:
+          "Create a new card on the user's kanban board. Requires user approval. The board is " +
+          'created automatically if it does not exist yet. Returns the created card (with its taskId).',
+        inputSchema: {
+          title: z.string().describe('Card title (required)'),
+          status: z
+            .string()
+            .optional()
+            .describe('Column id (defaults to the first column, usually "backlog")'),
+          priority: priorityEnum.optional().describe('Card priority (defaults to "none")'),
+          labels: z.array(z.string()).optional().describe('Freeform labels'),
+          body: z.string().optional().describe('Markdown description / body of the card')
+        }
+      },
+      async ({ title, status, priority, labels, body }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_create_card',
+          { title, status },
+          `Agent wants to create a card: "${title}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('create the card', gate.message)
+        try {
+          const card = kanbanService.createCard({ title, status, priority, labels, body })
+          return textResult(JSON.stringify(kanbanCardSummary(card)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_update_card',
+      {
+        description:
+          'Update fields on an existing kanban card (title, priority, labels, body, status, order). ' +
+          'Only the provided fields change. Requires user approval. Returns the updated card.',
+        inputSchema: {
+          taskId: z.string().describe('The ULID taskId of the card to update'),
+          title: z.string().optional(),
+          status: z.string().optional().describe('Move the card to this column id'),
+          priority: priorityEnum.optional(),
+          labels: z.array(z.string()).optional(),
+          body: z.string().optional().describe('Replace the markdown body'),
+          order: z.number().optional().describe('Position within the column')
+        }
+      },
+      async ({ taskId, title, status, priority, labels, body, order }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_update_card',
+          { taskId },
+          'Agent wants to update a kanban card'
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('update the card', gate.message)
+        try {
+          const card = kanbanService.updateCard(taskId, {
+            title,
+            status,
+            priority,
+            labels,
+            body,
+            order
+          })
+          return textResult(JSON.stringify(kanbanCardSummary(card)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_move_card',
+      {
+        description:
+          'Move a kanban card to a different column (status), appending it to the bottom unless an ' +
+          'order is given. Requires user approval. Returns the moved card.',
+        inputSchema: {
+          taskId: z.string().describe('The ULID taskId of the card to move'),
+          status: z.string().describe('Destination column id'),
+          order: z.number().optional().describe('Position within the destination column')
+        }
+      },
+      async ({ taskId, status, order }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_move_card',
+          { taskId, status },
+          `Agent wants to move a card to "${status}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('move the card', gate.message)
+        try {
+          const card = kanbanService.moveCard(taskId, status, order)
+          return textResult(JSON.stringify(kanbanCardSummary(card)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_kanban_delete_card',
+      {
+        description:
+          'Delete a kanban card by its taskId. Requires user approval. Returns whether a card was removed.',
+        inputSchema: {
+          taskId: z.string().describe('The ULID taskId of the card to delete')
+        }
+      },
+      async ({ taskId }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_delete_card',
+          { taskId },
+          'Agent wants to delete a kanban card'
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('delete the card', gate.message)
+        try {
+          return textResult(JSON.stringify({ deleted: kanbanService.deleteCard(taskId) }))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+  }
+
+  /**
+   * Wrap `gatedApproval` so tool handlers stay flat: returns the decision, or an
+   * `{ error }` CallToolResult when the broker times out / is cancelled.
+   */
+  private async gateOr(
+    binding: McpSessionBinding,
+    toolName: string,
+    toolInput: Record<string, unknown>,
+    message: string
+  ): Promise<{ allowed: boolean; message?: string } | { error: CallToolResult }> {
+    try {
+      return await this.gatedApproval(binding, toolName, toolInput, message)
+    } catch (err) {
+      return { error: textResult(errMessage(err), true) }
     }
   }
 
