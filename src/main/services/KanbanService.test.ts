@@ -8,7 +8,8 @@ import {
   KANBAN_BOARD_VERSION,
   KLERON_DIR,
   KANBAN_CARDS_DIR,
-  KANBAN_BOARD_FILE
+  KANBAN_BOARD_FILE,
+  TRIAGE_STATUS
 } from '../../shared/kanban'
 
 describe('KanbanService', () => {
@@ -27,6 +28,12 @@ describe('KanbanService', () => {
   const boardJson = (): string => path.join(tmp, KLERON_DIR, KANBAN_BOARD_FILE)
   const cardFiles = (): string[] =>
     fs.readdirSync(path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR)).filter((f) => f.endsWith('.md'))
+  const writeBoard = (board: unknown): void => {
+    fs.mkdirSync(path.dirname(boardJson()), { recursive: true })
+    fs.writeFileSync(boardJson(), JSON.stringify(board, null, 2) + '\n')
+  }
+  const cardPath = (taskId: string, slug: string): string =>
+    path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, `${taskId}-${slug}.md`)
 
   describe('init', () => {
     it('creates board.json with default columns and is idempotent', () => {
@@ -34,11 +41,18 @@ describe('KanbanService', () => {
       const board = svc.init()
       expect(svc.isInitialized()).toBe(true)
       expect(board.version).toBe(KANBAN_BOARD_VERSION)
-      expect(board.columns.map((c) => c.id)).toEqual(['backlog', 'todo', 'in-progress', 'done'])
+      expect(board.columns.map((c) => c.id)).toEqual([
+        'backlog',
+        'blocked',
+        'todo',
+        'in-progress',
+        'in-review',
+        'done'
+      ])
 
       // Idempotent: a second init does not throw or change the columns.
       const again = svc.init()
-      expect(again.columns).toHaveLength(4)
+      expect(again.columns).toHaveLength(6)
     })
 
     it('throws when no project is open', () => {
@@ -116,6 +130,109 @@ describe('KanbanService', () => {
       svc.createCard({ title: 'A', status: 'todo' })
       svc.createCard({ title: 'B', status: 'done' })
       expect(svc.listCards({ status: 'todo' })).toHaveLength(1)
+    })
+  })
+
+  describe('readBoard migration', () => {
+    it('migrates a default v1 board to the canonical v2 columns', () => {
+      writeBoard({
+        version: 1,
+        columns: [
+          { id: 'backlog', title: 'Backlog', order: 0 },
+          { id: 'todo', title: 'To Do', order: 1 },
+          { id: 'in-progress', title: 'In Progress', order: 2 },
+          { id: 'done', title: 'Done', order: 3 }
+        ]
+      })
+
+      const board = svc.readBoard()
+
+      expect(board.version).toBe(2)
+      expect(board.columns.map((column) => column.id)).toEqual([
+        'backlog',
+        'blocked',
+        'todo',
+        'in-progress',
+        'in-review',
+        'done'
+      ])
+      expect(JSON.parse(fs.readFileSync(boardJson(), 'utf8')).version).toBe(2)
+    })
+
+    it('splices new columns into a customized v1 board without disturbing custom columns', () => {
+      writeBoard({
+        version: 1,
+        columns: [
+          { id: 'backlog', title: 'Backlog', order: 0 },
+          { id: 'icebox', title: 'Icebox', order: 1 },
+          { id: 'todo', title: 'Ready', order: 2 },
+          { id: 'in-progress', title: 'In Progress', order: 3 },
+          { id: 'done', title: 'Done', order: 4 }
+        ]
+      })
+
+      const board = svc.readBoard()
+
+      expect(board.columns.map((column) => column.id)).toEqual([
+        'backlog',
+        'icebox',
+        'blocked',
+        'todo',
+        'in-progress',
+        'in-review',
+        'done'
+      ])
+      expect(board.columns.find((column) => column.id === 'todo')?.title).toBe('Ready')
+      expect(board.columns.map((column) => column.order)).toEqual([0, 1, 2, 3, 4, 5, 6])
+    })
+
+    it('is idempotent for an already-v2 board', () => {
+      writeBoard({
+        version: 2,
+        columns: [
+          { id: 'backlog', title: 'Backlog', order: 0 },
+          { id: 'blocked', title: 'Blocked', order: 1 },
+          { id: 'todo', title: 'To Do', order: 2 },
+          { id: 'in-progress', title: 'In Progress', order: 3 },
+          { id: 'in-review', title: 'In Review', order: 4 },
+          { id: 'done', title: 'Done', order: 5 }
+        ]
+      })
+      const before = fs.readFileSync(boardJson(), 'utf8')
+
+      const board = svc.readBoard()
+      const after = fs.readFileSync(boardJson(), 'utf8')
+
+      expect(board.version).toBe(2)
+      expect(after).toBe(before)
+    })
+
+    it('parses the repo v1 spec cards without rewriting their content', () => {
+      const repoBoardPath = path.resolve(process.cwd(), '.kleron', 'board.json')
+      const repoCardFile = path.resolve(
+        process.cwd(),
+        '.kleron',
+        'board',
+        '01KTS46400KEA2CP5YD471WHJ5-c1-kanban-schema-and-service-migration.md'
+      )
+
+      fs.mkdirSync(path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR), { recursive: true })
+      fs.copyFileSync(repoBoardPath, boardJson())
+      const copiedCard = cardPath(
+        '01KTS46400KEA2CP5YD471WHJ5',
+        'c1-kanban-schema-and-service-migration'
+      )
+      fs.copyFileSync(repoCardFile, copiedCard)
+
+      const before = fs.readFileSync(copiedCard, 'utf8')
+      const board = svc.readBoard()
+      const card = svc.getCard('01KTS46400KEA2CP5YD471WHJ5')
+      const after = fs.readFileSync(copiedCard, 'utf8')
+
+      expect(board.version).toBe(2)
+      expect(card).not.toBeNull()
+      expect(card?.title).toContain('C1')
+      expect(after).toBe(before)
     })
   })
 
@@ -204,6 +321,44 @@ describe('KanbanService', () => {
       svc.createCard({ title: 'B' })
       const all = fs.readdirSync(path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR))
       expect(all.every((f) => f.endsWith('.md'))).toBe(true)
+    })
+  })
+
+  describe('triage frontmatter', () => {
+    it('round-trips triage cards with triageKind', () => {
+      const created = svc.createCard({
+        title: 'Investigate flaky test',
+        status: TRIAGE_STATUS,
+        triageKind: 'bug',
+        body: 'Needs repro.'
+      })
+
+      const file = cardPath(created.taskId, 'investigate-flaky-test')
+      const raw = fs.readFileSync(file, 'utf8')
+      const parsed = matter(raw)
+      const fetched = svc.getCard(created.taskId)
+
+      expect(parsed.data.status).toBe(TRIAGE_STATUS)
+      expect(parsed.data.triageKind).toBe('bug')
+      expect(fetched).not.toBeNull()
+      expect(fetched?.status).toBe(TRIAGE_STATUS)
+      expect(fetched?.triageKind).toBe('bug')
+      expect(fetched?.body).toBe('Needs repro.')
+    })
+
+    it('omits triageKind when it is undefined', () => {
+      const created = svc.createCard({
+        title: 'Needs sorting',
+        status: TRIAGE_STATUS
+      })
+
+      const file = cardPath(created.taskId, 'needs-sorting')
+      const raw = fs.readFileSync(file, 'utf8')
+      const parsed = matter(raw)
+
+      expect(Object.hasOwn(parsed.data, 'triageKind')).toBe(false)
+      expect(raw.includes('triageKind:')).toBe(false)
+      expect(svc.getCard(created.taskId)?.triageKind).toBeUndefined()
     })
   })
 })

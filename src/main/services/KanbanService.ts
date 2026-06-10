@@ -27,6 +27,7 @@ import {
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
   KANBAN_BOARD_VERSION,
+  TRIAGE_STATUS,
   KANBAN_CARDS_DIR,
   KLERON_DIR,
   type KanbanBoard,
@@ -35,7 +36,8 @@ import {
   type KanbanCardCreate,
   type KanbanCardUpdate,
   type KanbanColumn,
-  type KanbanPriority
+  type KanbanPriority,
+  type KanbanTriageKind
 } from '../../shared/kanban'
 
 const KNOWN_FRONTMATTER_KEYS = new Set([
@@ -44,6 +46,7 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'status',
   'priority',
   'labels',
+  'triageKind',
   'order',
   'created',
   'updated'
@@ -55,6 +58,12 @@ const VALID_PRIORITIES: ReadonlySet<KanbanPriority> = new Set([
   'medium',
   'high',
   'urgent'
+])
+
+const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
+  'bug',
+  'suggestion',
+  'human-verify'
 ])
 
 export class KanbanService {
@@ -135,10 +144,16 @@ export class KanbanService {
         ...(typeof c.wipLimit === 'number' ? { wipLimit: c.wipLimit } : {})
       }))
       .sort((a, b) => a.order - b.order)
-    return {
+    const board: KanbanBoard = {
       version: typeof obj.version === 'number' ? obj.version : KANBAN_BOARD_VERSION,
       columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
     }
+    if (board.version < KANBAN_BOARD_VERSION) {
+      const migrated = this.migrateBoardToV2(board)
+      this.writeBoard(migrated)
+      return migrated
+    }
+    return board
   }
 
   private writeBoard(board: KanbanBoard): void {
@@ -213,6 +228,7 @@ export class KanbanService {
       taskId: ulid(),
       title,
       status,
+      triageKind: this.normalizeTriageKind(input.triageKind),
       priority,
       labels: Array.isArray(input.labels) ? input.labels.filter((l) => typeof l === 'string') : [],
       created: now,
@@ -239,6 +255,9 @@ export class KanbanService {
     if (patch.status !== undefined) {
       this.assertColumn(this.readBoard(), patch.status)
       card.status = patch.status
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'triageKind')) {
+      card.triageKind = this.normalizeTriageKind(patch.triageKind)
     }
     if (patch.priority !== undefined) card.priority = this.normalizePriority(patch.priority)
     if (patch.labels !== undefined) {
@@ -282,6 +301,7 @@ export class KanbanService {
   // ── Internals ──────────────────────────────────────────────────────────────
 
   private assertColumn(board: KanbanBoard, status: string): void {
+    if (status === TRIAGE_STATUS) return
     if (!board.columns.some((c) => c.id === status)) {
       const ids = board.columns.map((c) => c.id).join(', ')
       throw new Error(`Unknown column "${status}". Valid columns: ${ids}.`)
@@ -291,6 +311,11 @@ export class KanbanService {
   private normalizePriority(priority?: KanbanPriority): KanbanPriority {
     if (!priority) return 'none'
     return VALID_PRIORITIES.has(priority) ? priority : 'none'
+  }
+
+  private normalizeTriageKind(triageKind?: KanbanTriageKind): KanbanTriageKind | undefined {
+    if (!triageKind) return undefined
+    return VALID_TRIAGE_KINDS.has(triageKind) ? triageKind : undefined
   }
 
   /** One past the highest order in the column (cards appended to the bottom). */
@@ -342,6 +367,7 @@ export class KanbanService {
       taskId: typeof fm.taskId === 'string' ? fm.taskId : fileBaseId,
       title: typeof fm.title === 'string' ? fm.title : 'Untitled',
       status: typeof fm.status === 'string' ? fm.status : 'backlog',
+      triageKind: this.normalizeTriageKind(fm.triageKind as KanbanTriageKind | undefined),
       priority: this.normalizePriority(fm.priority as KanbanPriority | undefined),
       labels: Array.isArray(fm.labels) ? fm.labels.filter((l) => typeof l === 'string') : [],
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
@@ -349,6 +375,20 @@ export class KanbanService {
       order: typeof fm.order === 'number' ? fm.order : 0,
       body: content.replace(/^\n+/, '').replace(/\s+$/, ''),
       extra
+    }
+  }
+
+  private migrateBoardToV2(board: KanbanBoard): KanbanBoard {
+    const columns = board.columns.map((column) => ({ ...column }))
+    insertColumnIfMissing(columns, { id: 'blocked', title: 'Blocked', order: 0 }, 'todo')
+    insertColumnIfMissing(columns, { id: 'in-review', title: 'In Review', order: 0 }, 'done')
+
+    return {
+      version: KANBAN_BOARD_VERSION,
+      columns: columns.map((column, index) => ({
+        ...column,
+        order: index
+      }))
     }
   }
 }
@@ -367,6 +407,7 @@ function serializeCard(card: KanbanCard): string {
     status: card.status,
     ...(card.priority !== 'none' ? { priority: card.priority } : {}),
     labels: card.labels,
+    ...(card.triageKind ? { triageKind: card.triageKind } : {}),
     order: card.order,
     created: card.created,
     updated: card.updated
@@ -396,6 +437,28 @@ function atomicWrite(filePath: string, content: string): void {
   const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${ulid()}.tmp`)
   fs.writeFileSync(tmp, content, 'utf8')
   fs.renameSync(tmp, filePath)
+}
+
+function insertColumnIfMissing(
+  columns: KanbanColumn[],
+  column: KanbanColumn,
+  anchorId: string
+): void {
+  if (columns.some((existing) => existing.id === column.id)) return
+
+  const anchorIndex = columns.findIndex((existing) => existing.id === anchorId)
+  if (anchorIndex >= 0) {
+    columns.splice(anchorIndex, 0, column)
+    return
+  }
+
+  const doneIndex = columns.findIndex((existing) => existing.id === 'done')
+  if (doneIndex >= 0) {
+    columns.splice(doneIndex, 0, column)
+    return
+  }
+
+  columns.push(column)
 }
 
 /** Shared singleton bound to the currently-open project. */
