@@ -55,12 +55,55 @@ Branch: `0.9/p1-adapter-mcp-core` (9 commits, not yet merged to `main`).
 
 ---
 
-## Phase 2 — `0.9/p2-plan-parity-codex-sessions` (NOT STARTED)
+## Phase 2 — `0.9/p2-plan-parity-codex-sessions` ✅ COMPLETE (pending user GUI pass)
+
+Branch: `0.9/p2-plan-parity-codex-sessions` (5 commits, not yet merged to `main`).
 
 **Goal:** plan-flow emulation for non-Claude brands, Codex multi-turn chat, tiered
 permission gating with always-allow, preview-control tools.
 
-### Startup instructions
+### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| Session facade | `AgentSessionService.ts` | Brand-keyed router presenting the ClaudeStreamSessionService surface + `brand`/`agentLabel` start opts. `claudeStream:*` IPC channels repointed to it as aliases (no renderer churn); Claude path delegates unchanged |
+| Codex sessions | `src/main/adapters/codex/session.ts` | `CodexExecSession` — `codex exec --json … -` turn 1, `codex exec resume <threadId> …` after. No live process between turns; thread id captured from `thread.started` (also seeded from `resumeSessionId` for idle reattach). One MCP session reused per turn. Idle timer suspends while `broker.hasPendingFor`. Carries the P1 `--dangerously-bypass-approvals-and-sandbox` flag |
+| Parser dual-lifecycle | `CodexParserService.ts` (+test), `StreamParserService.ts` | `transportMode` param; stream-session emits `turn:start`/`turn:end` per turn (never a per-turn `agent:complete`), one-shot unchanged. `todo_list` diffed into positional TaskCreate/TaskUpdate → free checklist parity |
+| Plan parity tool | `KleronMcpService.ts` | `kleron_propose_plan` (blocking, ExitPlanMode-shaped synthetic event) registered for `planFlow: 'emulated'` stream sessions; approve ends planning turn, reject returns feedback for revision |
+| Plan emulation | `Chat.vue` | Prepends `buildEmulatedPlanPrompt()` on plan-mode turns for emulated brands (gated `agents.planFlow.enabled`). Claude untouched |
+| UI gates | `AgentSelectorBar.vue`, `chat.ts` | Permission-mode selector + cycle driven by `adapterOf(agent).capabilities.permissionModes` (Codex = Auto+Plan). `syncPermissionMode` skips the CLI control IPC for non-native brands. Claude bit-identical |
+| Tiered gating | `chat.ts` (`ingestPermissionRequest`), `ChatPermissionPrompt.vue` | `agents.mcp.alwaysAllow` consulted alongside Auto mode; "Always allow" persists `kleron_*` tools per-tool instead of flipping the thread to Auto |
+| Preview tools | `KleronMcpService.ts` | `kleron_preview_start/stop` (gated-blocking via broker) + `kleron_preview_status` (read) drive `PreviewSessionManager` against the open project |
+| Settings + palette | `schema`/`defaults`/`metadata`/`types`, `SettingsRuntimeAdapter.vue`, `useSettingsSearch.ts`, `commands.ts`, `useAgentCommands.ts` | `chat.codexMultiTurn` (true), `agents.planFlow.enabled` (true), `agents.mcp.alwaysAllow` ([]); palette: toggle Codex multi-turn, clear always-allowed |
+
+### Hard-won findings (do not relearn these)
+
+1. **Codex resume grammar (verified codex-cli 0.137):** `codex exec resume [OPTIONS]
+   [SESSION_ID] [PROMPT]` — `resume` is a subcommand of `exec`, options (`--json`,
+   `-m`, `-c …`, `--dangerously-bypass-approvals-and-sandbox`) come BEFORE the
+   positional SESSION_ID, then `-` reads the prompt from stdin. `--json` is accepted
+   on both `exec` and `exec resume`.
+2. **Plan discipline stays prompt-only.** Codex `--sandbox read-only` was NOT applied
+   on plan turns: the P1 finding (workspace-write sandbox blocks the MCP client's
+   localhost calls) extends to read-only — sandbox of any kind breaks the bridge, so
+   the blocking `kleron_propose_plan` card is the only plan gate.
+3. **Always-allow lives renderer-side.** Gated domain tools always emit the
+   permission-request main-side; the renderer's `ingestPermissionRequest` auto-allows
+   tools in `agents.mcp.alwaysAllow` (or Auto mode). One gating chokepoint.
+4. **No new `window.api.on*` methods** were added (only extra `claudeStreamStart`
+   opts), so `_harness.ts` needed no change.
+
+### Remaining P2 verification (user, GUI — run from main checkout)
+
+- 3-turn Codex chat retains context across turns (`codex exec resume`).
+- Codex plan mode → no writes, plan card renders, reject → revision, approve →
+  implements on the next turn.
+- Gated preview tool (`kleron_preview_start`) prompts; "Always allow" persists and a
+  second call runs without a card; palette "Clear Always-Allowed Agent Tools" resets it.
+- Claude plan mode + Auto/Default bit-identical to P1.
+- Then: merge `0.9/p2-plan-parity-codex-sessions` → `main`.
+
+### Startup instructions (historical — as executed)
 
 1. Merge P1 to `main` first, then `git checkout -b 0.9/p2-plan-parity-codex-sessions main`.
 2. Read before coding: `orchestration.md` §Plan-flow emulation + §Codex multi-turn;
