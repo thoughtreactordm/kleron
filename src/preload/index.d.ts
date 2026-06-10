@@ -423,6 +423,29 @@ declare global {
       onKleronMcpInteractionCancelled: (
         callback: (payload: { conversationId: string; requestId: string }) => void
       ) => () => void
+      // Kanban store (0.9 — .kleron/ project data layer)
+      kanbanIsInitialized: () => Promise<boolean>
+      kanbanInit: () => Promise<import('../shared/kanban').KanbanBoard>
+      kanbanGetBoard: () => Promise<import('../shared/kanban').KanbanBoardSnapshot | null>
+      kanbanListCards: (filter?: {
+        status?: string
+      }) => Promise<import('../shared/kanban').KanbanCard[]>
+      kanbanGetCard: (taskId: string) => Promise<import('../shared/kanban').KanbanCard | null>
+      kanbanCreateCard: (
+        input: import('../shared/kanban').KanbanCardCreate
+      ) => Promise<import('../shared/kanban').KanbanCard>
+      kanbanUpdateCard: (
+        taskId: string,
+        patch: import('../shared/kanban').KanbanCardUpdate
+      ) => Promise<import('../shared/kanban').KanbanCard>
+      kanbanMoveCard: (
+        taskId: string,
+        status: string,
+        order?: number
+      ) => Promise<import('../shared/kanban').KanbanCard>
+      kanbanDeleteCard: (taskId: string) => Promise<boolean>
+      kanbanOpenBoardFolder: () => Promise<void>
+      onKanbanChanged: (callback: () => void) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

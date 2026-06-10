@@ -15,6 +15,8 @@ import { getCurrentProjectPath, setCurrentProjectPath } from '../services/projec
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { initGit, clearGit } from '../git/gitService'
+import { kanbanWatcher } from '../services/KanbanWatcher'
+import { maybeAutoInitKanban } from './kanbanHandlers'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
@@ -58,8 +60,11 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     }
     if (pathOrNull) {
       fileWatcherService.start(pathOrNull)
+      kanbanWatcher.start(pathOrNull)
+      maybeAutoInitKanban()
     } else {
       fileWatcherService.stop()
+      kanbanWatcher.stop()
     }
   })
 
@@ -73,6 +78,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     initGit(result.filePaths[0])
 
     fileWatcherService.start(result.filePaths[0])
+    kanbanWatcher.start(result.filePaths[0])
+    maybeAutoInitKanban()
 
     return result.filePaths[0]
   })

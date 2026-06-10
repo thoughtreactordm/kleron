@@ -25,6 +25,8 @@ import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
+import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
+import { kanbanWatcher } from './services/KanbanWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -114,6 +116,7 @@ app.whenReady().then(() => {
   )
   registerClaudeStreamHandlers()
   registerKleronMcpHandlers()
+  registerKanbanHandlers()
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
@@ -130,6 +133,8 @@ app.whenReady().then(() => {
         setCurrentProjectPath(activeProject)
         initGit(activeProject)
         fileWatcherService.start(activeProject)
+        kanbanWatcher.start(activeProject)
+        maybeAutoInitKanban()
       } else {
         store.set('activeProject', null)
       }
