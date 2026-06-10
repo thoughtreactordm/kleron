@@ -1,15 +1,31 @@
 import { PANEL_METADATA } from '@shared/panels'
+import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
-import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import {
+  useSettingsNavigationStore,
+  type SettingsSectionId
+} from '@renderer/stores/settingsNavigation'
 import { useCommandRegistry } from './useCommandRegistry'
 
 export function usePanelCommands(): void {
+  const appStore = useAppStore()
   const layoutStore = useLayoutStore()
   const feedStore = useInsightsFeedStore()
   const settingsNavigation = useSettingsNavigationStore()
   const { registerAction } = useCommandRegistry()
+
+  // Settings live in the Dockview panel when a project is open, but the panel can't
+  // mount on the welcome screen — there, fall back to the right-side slideover.
+  function openSettingsSection(section: SettingsSectionId): void {
+    settingsNavigation.requestSection(section)
+    if (appStore.currentProject) {
+      layoutStore.ensurePanel('settings')
+    } else {
+      settingsNavigation.open()
+    }
+  }
 
   const panelIds = Object.keys(PANEL_METADATA)
 
@@ -42,11 +58,11 @@ export function usePanelCommands(): void {
   })
 
   registerAction('settings:open-mcp-marketplace', () => {
-    settingsNavigation.open('mcpMarketplace')
+    openSettingsSection('mcpMarketplace')
   })
 
   const openOllamaSettings = (): void => {
-    settingsNavigation.open('ai')
+    openSettingsSection('ai')
   }
   registerAction('settings:open-ollama', openOllamaSettings)
   registerAction('ollama:pull-model', openOllamaSettings)

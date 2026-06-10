@@ -83,9 +83,9 @@
         <UTooltip text="Settings (Ctrl+,)">
           <UButton
             icon="i-lucide-settings"
-            :variant="settingsNavigation.isOpen ? 'soft' : 'ghost'"
+            :variant="isSettingsOpen() ? 'soft' : 'ghost'"
             size="sm"
-            @click="settingsNavigation.toggle()"
+            @click="toggleSettings()"
           />
         </UTooltip>
         <!-- <UButton
@@ -354,6 +354,21 @@ function isPanelOpen(panelId: string): boolean {
   return layoutStore.isPanelOpen(panelId)
 }
 
+// Settings opens differently per app state: with a project, it's a Dockview panel
+// in the workspace; on the welcome screen (no project) the panel can't mount, so
+// fall back to the right-side slideover.
+function toggleSettings(): void {
+  if (hasProject.value) {
+    toggleDockviewPanel('settings')
+  } else {
+    settingsNavigation.toggle()
+  }
+}
+
+function isSettingsOpen(): boolean {
+  return hasProject.value ? isPanelOpen('settings') : settingsNavigation.isOpen
+}
+
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuActionId, () => void> = {
   'file:new': () => handleOpenFolder(),
@@ -386,7 +401,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
-  'view:settings': () => settingsNavigation.toggle(),
+  'view:settings': () => toggleSettings(),
   'go:file': () => {},
   'go:definition': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition']),
   'go:references': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:references']),
@@ -433,7 +448,8 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:editor': 'editor',
     'view:preview': 'preview',
     'view:insights': 'insights',
-    'view:wellbeing': 'wellbeing'
+    'view:wellbeing': 'wellbeing',
+    'view:settings': 'settings'
   }
   let icon: string | undefined
   const panelId = panelToggleActions[item.action]
@@ -525,7 +541,7 @@ defineShortcuts(
   computed(() => {
     const shortcuts: Record<string, () => void> = {}
     const key = resolve('settings.toggle')
-    if (key) shortcuts[key] = () => settingsNavigation.toggle()
+    if (key) shortcuts[key] = () => toggleSettings()
     return shortcuts
   })
 )
