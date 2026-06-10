@@ -36,6 +36,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Warn before checkout when working directory is dirty',
     group: 'general'
   },
+  {
+    key: 'general.minimalTopMenu',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Always collapse the top menu bar into a hamburger dropdown, regardless of window width',
+    group: 'general'
+  },
 
   // ── Editor ───────────────────────────────────────────────────────────────
   {

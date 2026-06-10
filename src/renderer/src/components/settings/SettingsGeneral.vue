@@ -21,6 +21,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('general.minimalTopMenu')"
+        label="Minimal top menu"
+        description="Always collapse the File / Edit / View menus into a single hamburger dropdown, regardless of window width."
+      >
+        <USwitch v-model="minimalTopMenu" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('dependencies.gatingEnabled')"
         label="Respect installed dependencies"
         description="Show agent and speech options disabled when their CLI or binary isn't detected on this machine. Turn off to force-enable everything (useful if a tool is installed on a nonstandard PATH)."
@@ -70,5 +78,10 @@ const skipDeleteConfirm = computed({
 const confirmBeforeCheckout = computed({
   get: () => settingsStore.get('general.confirmBeforeCheckout'),
   set: (v: boolean) => settingsStore.set('general.confirmBeforeCheckout', v)
+})
+
+const minimalTopMenu = computed({
+  get: () => settingsStore.get('general.minimalTopMenu'),
+  set: (v: boolean) => settingsStore.set('general.minimalTopMenu', v)
 })
 </script>

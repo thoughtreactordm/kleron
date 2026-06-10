@@ -55,6 +55,8 @@ export interface SettingsSchema {
   'general.skipDeleteConfirm': boolean
   /** Warn before checkout when working directory is dirty */
   'general.confirmBeforeCheckout': boolean
+  /** Always collapse the top menu bar into a hamburger dropdown, regardless of window width */
+  'general.minimalTopMenu': boolean
 
   // Editor
   /** Font stack for the code editor */

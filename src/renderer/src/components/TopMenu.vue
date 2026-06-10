@@ -2,20 +2,41 @@
   <UHeader
     title=""
     :ui="{ root: 'titlebar-drag', container: 'mx-0 !px-2 !max-w-none' }"
-    toggle-side="left"
+    :toggle="false"
   >
     <template #left>
       <div
         v-if="!isMac"
         class="flex items-center gap-2"
       >
+        <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
+             the menu bar into a single multi-level dropdown -->
+        <UDropdownMenu
+          :items="mobileMenuItems"
+          size="sm"
+          :modal="false"
+          :content="{ align: 'start' }"
+          :ui="{ content: 'w-56' }"
+          :class="minimalTopMenu ? '' : 'lg:hidden'"
+        >
+          <UButton
+            icon="i-lucide-menu"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            aria-label="Menu"
+          />
+        </UDropdownMenu>
         <span class="font-mono text-lg font-medium text-primary">
           <Logo
             width="24"
             height="24"
           />
         </span>
-        <div class="flex items-center">
+        <div
+          class="items-center"
+          :class="minimalTopMenu ? 'hidden' : 'hidden lg:flex'"
+        >
           <template
             v-for="menu in menuBar"
             :key="menu.label"
@@ -115,25 +136,6 @@
           </template>
         </UButton> -->
       </section>
-    </template>
-
-    <template
-      v-if="hasProject"
-      #body
-    >
-      <div class="flex flex-col gap-1 p-2">
-        <UButton
-          v-for="name in ['Planning', 'Building', 'Debugging', 'Review'] as LayoutPresetName[]"
-          :key="name"
-          :label="name"
-          :icon="presetIcons[name]"
-          :variant="layoutStore.activePreset === name ? 'soft' : 'ghost'"
-          color="neutral"
-          size="sm"
-          block
-          @click="layoutStore.applyPreset(name)"
-        />
-      </div>
     </template>
   </UHeader>
 
@@ -252,6 +254,7 @@ import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
@@ -264,6 +267,8 @@ const appStore = useAppStore()
 const codeStore = useCodeStore()
 const layoutStore = useLayoutStore()
 const settingsNavigation = useSettingsNavigationStore()
+const settingsStore = useSettingsStore()
+const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
 const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
@@ -476,6 +481,15 @@ const menuBar = computed<MenuBarItem[]>(() =>
     items: group.sections.map((section) => section.map(schemaLeafToDropdownItem))
   }))
 )
+
+// Narrow widths collapse the menu bar into one dropdown: each top-level group
+// (File, Edit, View…) becomes a parent item whose children are that group's items.
+const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
+  menuBar.value.map((menu) => ({
+    label: menu.label,
+    children: menu.items
+  }))
+])
 
 const hasProject = computed(() => !!appStore.currentProject)
 

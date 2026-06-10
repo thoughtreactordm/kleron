@@ -12,6 +12,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // General
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,
+  'general.minimalTopMenu': false,
 
   // Editor
   'editor.fontFamily': 'Menlo, Monaco, Courier New, monospace',
