@@ -44,6 +44,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
 
   // General
   {
+    id: 'general.minimalTopMenu',
+    section: 'general',
+    label: 'Minimal top menu',
+    description:
+      'Always collapse the File Edit View menus into a single hamburger dropdown regardless of window width'
+  },
+  {
     id: 'general.skipDeleteConfirm',
     section: 'general',
     label: 'Skip delete confirmation',
@@ -689,6 +696,27 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'insights',
     label: 'Default Tab',
     description: 'Console network or storage tab opened by default in Insights'
+  },
+
+  // Kleron Agent Bridge (runtime adapter MCP)
+  {
+    id: 'agents.mcp.enabled',
+    section: 'ai',
+    label: 'Agent Bridge (MCP)',
+    description:
+      'Kleron internal MCP server agent bridge parity tools ask user task checklist kleron_ask_user'
+  },
+  {
+    id: 'agents.mcp.interactionTimeoutMinutes',
+    section: 'ai',
+    label: 'Interaction Timeout (minutes)',
+    description: 'Blocking agent question plan approval timeout minutes MCP bridge'
+  },
+  {
+    id: 'agents.mcp.strictClaudeConfig',
+    section: 'ai',
+    label: 'Strict Claude MCP Config',
+    description: 'strict-mcp-config hermetic Claude sessions only Kleron MCP server'
   },
 
   // AI / Local Models
