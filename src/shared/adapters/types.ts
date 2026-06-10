@@ -1,0 +1,106 @@
+/**
+ * Kleron Runtime Adapter — per-brand capability descriptors.
+ *
+ * A `KleronAgentAdapter` declares what an agent brand can do (interaction
+ * tools, MCP attachment, plan flow, multi-turn strategy) and how Kleron's
+ * internal MCP server is injected into its CLI spawn. Descriptors are pure
+ * data + pure functions: importable from main and renderer alike.
+ *
+ * This is the template for new agent integrations — adding a brand means
+ * writing one descriptor here plus (when it needs runtime behavior) a session
+ * implementation under `src/main/adapters/<brand>/`.
+ */
+
+import type { CapabilityId } from '../capabilities'
+import type { MarkerGrammarSpec } from './markerGrammar'
+
+export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+
+/** Parser dispatch key consumed by StreamParserService.attach(). */
+export type ParserKind = 'claude' | 'codex' | 'cursor' | 'ollama' | 'pi'
+
+/**
+ * Chat permission modes. Mirrors the union used by the chat store
+ * (`stores/chat.ts`) — lifted here so adapters can declare which modes the
+ * selector should offer per brand.
+ */
+export type PermissionMode = 'default' | 'auto' | 'plan'
+
+export interface AdapterCapabilities {
+  /**
+   * Brand ships its own interactive tools (AskUserQuestion / ExitPlanMode /
+   * Task*) surfaced through its harness — skip registering Kleron parity
+   * tools to avoid duplicate question mechanisms.
+   */
+  nativeInteractionTools: boolean
+  /** MCP transport the brand's CLI can attach per-spawn. */
+  mcp: 'streamable-http' | 'stdio' | 'none'
+  /** 'native' = CLI-enforced plan mode (Claude); 'emulated' = prompt discipline + kleron_propose_plan. */
+  planFlow: 'native' | 'emulated' | 'none'
+  /**
+   * Multi-turn strategy:
+   * - 'stream-session'  — persistent bidirectional process (Claude NDJSON)
+   * - 'resume-exec'     — re-spawn per turn with a resume id (Codex)
+   * - 'prompt-replay'   — replay prior turns into a fresh prompt
+   * - 'none'            — one-shot only
+   */
+  multiTurn: 'stream-session' | 'resume-exec' | 'prompt-replay' | 'none'
+  /** Permission modes the selector should offer for this brand. Empty = hide selector. */
+  permissionModes: PermissionMode[]
+  /**
+   * Where task-checklist updates come from:
+   * - 'native-task-tools' — TaskCreate/TaskUpdate tool calls (Claude)
+   * - 'todo-list'         — native plan/todo stream items mapped by the parser (Codex)
+   * - 'mcp'               — kleron_task_* MCP tools
+   * - 'none'
+   */
+  taskSource: 'native-task-tools' | 'todo-list' | 'mcp' | 'none'
+  /** Text-marker fallback grammar for tool-less models. Spec'd in v1; implementation deferred. */
+  usesMarkerFallback: boolean
+}
+
+/** A live endpoint of the internal Kleron MCP server, scoped to one conversation. */
+export interface KleronMcpEndpoint {
+  /** Full streamable-HTTP URL, e.g. `http://127.0.0.1:<port>/mcp/<sessionToken>`. */
+  url: string
+  port: number
+  /** Per-conversation token embedded in the URL path. */
+  sessionToken: string
+  /** Same token, honored as `Authorization: Bearer` (Codex `bearer_token_env_var` path). */
+  bearerToken: string
+  /**
+   * Path to a temp `--mcp-config` JSON file (Claude one-shot/PTY spawns where
+   * inline JSON would fight shell quoting). Absent for argv-array spawns.
+   */
+  configFilePath?: string
+}
+
+export interface McpInjectionRecipe {
+  kind: 'claude-mcp-config' | 'codex-config-overrides' | 'none'
+  /** Extra argv appended at spawn. Pure — caller provides a live endpoint. */
+  buildArgs(endpoint: KleronMcpEndpoint): string[]
+  /** Env vars merged into the spawn env (e.g. KLERON_MCP_TOKEN for Codex). */
+  buildEnv?(endpoint: KleronMcpEndpoint): Record<string, string>
+}
+
+export interface KleronAgentAdapter {
+  brand: AgentBrand
+  /** Capability gating parity with BRAND_CAPABILITY; absent for ollama (model-gated). */
+  capabilityId?: CapabilityId
+  parser: ParserKind
+  capabilities: AdapterCapabilities
+  mcpInjection: McpInjectionRecipe
+  /**
+   * Prompt block prepended to the outgoing user turn when the conversation is
+   * in plan mode and `capabilities.planFlow === 'emulated'`.
+   */
+  buildPlanPrompt?(ctx: { projectPath: string }): string
+  /** Present iff `capabilities.usesMarkerFallback`. */
+  markerGrammar?: MarkerGrammarSpec
+}
+
+/** Shared no-op injection recipe for brands without MCP attachment. */
+export const NO_MCP_INJECTION: McpInjectionRecipe = {
+  kind: 'none',
+  buildArgs: () => []
+}
