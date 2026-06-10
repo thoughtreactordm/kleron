@@ -25,6 +25,7 @@
     <!-- Main chat area -->
     <div
       class="flex flex-1 min-w-0 min-h-0 flex-col overflow-hidden relative"
+      :class="{ 'justify-center': centerComposer }"
       @dragenter="onFileDragEnter"
       @dragover="onFileDragOver"
       @dragleave="onFileDragLeave"
@@ -50,7 +51,8 @@
       <!-- Message thread -->
       <div
         ref="scrollContainerRef"
-        class="flex-1 min-h-0 overflow-y-auto"
+        class="overflow-y-auto"
+        :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0'"
       >
         <UChatMessages
           :should-scroll-to-bottom="true"
@@ -62,7 +64,34 @@
             v-if="chatStore.messages.length === 0"
             #default
           >
-            <div class="flex flex-1 flex-col items-center justify-center py-16 text-center">
+            <div
+              v-if="embedded"
+              class="flex flex-col items-center justify-center gap-5 py-8 text-center"
+            >
+              <div>
+                <p class="text-lg font-medium text-highlighted">What would you like to do today?</p>
+                <p class="mx-auto mt-1.5 max-w-md text-sm text-muted">
+                  Think through a problem, draft a plan, or sketch an idea — then open a project
+                  whenever you're ready to build.
+                </p>
+              </div>
+              <div class="flex flex-wrap items-center justify-center gap-2">
+                <UButton
+                  v-for="s in welcomeSuggestions"
+                  :key="s.label"
+                  :label="s.label"
+                  :icon="s.icon"
+                  color="neutral"
+                  variant="soft"
+                  size="sm"
+                  @click="applySuggestion(s.prompt)"
+                />
+              </div>
+            </div>
+            <div
+              v-else
+              class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+            >
               <UIcon
                 name="i-lucide-message-square"
                 class="mx-auto mb-3 size-10 text-muted"
@@ -104,7 +133,8 @@
 
       <!-- Sticky prompt area -->
       <div
-        class="shrink-0 w-full border-t border-default bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+        class="shrink-0 w-full bg-default px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
+        :class="{ 'border-t border-default': !embedded }"
         @paste="onPaste"
       >
         <ContextCardStrip @action="onContextCardAction" />
@@ -405,6 +435,39 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
+// At the start of an embedded chat (no messages yet), crunch the composer to
+// the vertical center; once the conversation begins it expands to fill.
+const centerComposer = computed(() => embedded && chatStore.messages.length === 0)
+
+// Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
+const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
+  {
+    label: 'Plan a project',
+    icon: 'i-lucide-map',
+    prompt:
+      'Help me plan a new project. Ask me about the idea, then propose a structure and a first set of milestones.'
+  },
+  {
+    label: 'Brainstorm ideas',
+    icon: 'i-lucide-lightbulb',
+    prompt:
+      'Brainstorm some app or project ideas with me. Start by asking what I’m interested in building.'
+  },
+  {
+    label: 'Draft a spec',
+    icon: 'i-lucide-file-text',
+    prompt: 'Help me write a spec for a feature. Walk me through the key decisions one at a time.'
+  },
+  {
+    label: 'Explain something',
+    icon: 'i-lucide-graduation-cap',
+    prompt: 'Explain a concept to me clearly, with examples. Ask me what topic first.'
+  }
+]
+
+function applySuggestion(prompt: string): void {
+  input.value = prompt
+}
 
 const freshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,

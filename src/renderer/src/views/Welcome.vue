@@ -1,12 +1,17 @@
 <template>
-  <div class="grid h-full grid-cols-[minmax(260px,1fr)_3fr] overflow-hidden">
+  <div
+    class="mx-auto grid h-full w-full max-w-[1024px] grid-cols-[minmax(240px,1fr)_3fr] overflow-hidden"
+  >
     <!-- Left: dialed-back splash + quick access -->
-    <aside
-      class="flex h-full min-h-0 flex-col gap-6 overflow-y-auto border-r border-default px-6 py-8"
-    >
+    <aside class="flex h-full min-h-0 flex-col justify-center gap-6 overflow-y-auto px-6 py-8">
       <div>
-        <h1 class="font-mono text-xl font-semibold tracking-tight">Kleron</h1>
-        <p class="mt-0.5 text-xs text-muted">Hybrid human + AI agentic IDE</p>
+        <Logo
+          width="80"
+          height="80"
+          class="text-primary"
+        />
+        <h1 class="mt-2.5 font-mono text-2xl font-semibold tracking-tight text-white">Kleron</h1>
+        <p class="mt-1 text-xs text-muted">Hybrid human + AI agentic IDE</p>
       </div>
 
       <div class="flex flex-col gap-1.5">
@@ -32,7 +37,7 @@
         />
       </div>
 
-      <div class="flex min-h-0 flex-1 flex-col">
+      <div class="flex flex-col">
         <p class="mb-2 type-section-label text-muted">Recent</p>
         <div
           v-if="recentProjects.length === 0"
@@ -40,7 +45,7 @@
         >
           No recent projects
         </div>
-        <div class="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        <div class="flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
           <UTooltip
             v-for="entry in recentProjects"
             :key="entry.path"
@@ -70,9 +75,7 @@
 
     <!-- Right: floating, project-less blank-slate chat -->
     <main class="min-w-0 p-4">
-      <div
-        class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-default bg-default shadow-sm"
-      >
+      <div class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl bg-default shadow-sm">
         <DockviewProviders>
           <Chat />
         </DockviewProviders>
@@ -90,6 +93,7 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
+import Logo from '@renderer/components/layout/Logo.vue'
 import type { RecentProject } from '@renderer/types'
 import { basename } from 'path-browserify'
 
