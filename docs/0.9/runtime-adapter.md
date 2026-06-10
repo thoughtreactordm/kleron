@@ -46,6 +46,12 @@ one interface instead of scattering logic across the codebase.
 - **@modelcontextprotocol/sdk ^1.29 + zod ^4**: zod 4 is a supported peer; CJS interop and
   electron-vite main-bundle build verified.
 
+> **Deviation from plan (P1):** the CapabilityService codex-version probe (gating MCP
+> injection on older codex builds that lack native streamable-HTTP) was deferred — the
+> installed 0.137.0 supports it natively, older versions can't be tested here, and
+> `agents.mcp.enabled` is the escape hatch if an old codex rejects the `-c mcp_servers.*`
+> overrides. Revisit if a user reports startup failures on an older codex.
+
 ## Architecture
 
 ### Adapter modules
