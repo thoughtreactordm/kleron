@@ -147,6 +147,13 @@ export class KleronMcpService {
     this.taskCounters.delete(conversationId)
   }
 
+  /** Revoke sessions bound to a terminal — called when its process exits (one-shot spawns). */
+  revokeByTerminal(terminalId: string): void {
+    for (const [token, binding] of this.bindings) {
+      if (binding.terminalId === terminalId) this.revoke(token)
+    }
+  }
+
   status(): KleronMcpStatus {
     return {
       running: this.server !== null,

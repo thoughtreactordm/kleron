@@ -8,6 +8,8 @@ import { settingsService } from './SettingsService'
 import { resolveLoginShellPATH } from './shells'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
+import { kleronMcpService } from './KleronMcpService'
+import { getAdapter } from '../../shared/adapters'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -60,6 +62,8 @@ interface SessionEntry {
   initAt: number | undefined
   /** Timestamp of the most recent sendUser — used to measure model round-trip. */
   lastSendAt: number | undefined
+  /** Kleron MCP bridge session token — revoked when the session ends. */
+  mcpToken: string | undefined
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -138,7 +142,7 @@ export class ClaudeStreamSessionService {
   /** Monotonic id source for outbound control requests (no time/random needed). */
   private controlReqSeq = 0
 
-  start(opts: StreamSessionStartOpts): string {
+  async start(opts: StreamSessionStartOpts): Promise<string> {
     const { conversationId, model, effort, resumeSessionId } = opts
     // Empty cwd (project-less welcome chat) → run in the user's home directory.
     const cwd = resolveAgentCwd(opts.cwd)
@@ -156,6 +160,31 @@ export class ClaudeStreamSessionService {
     if (effort) args.push('--effort', effort)
     if (resumeSessionId) args.push('--resume', resumeSessionId)
 
+    // Kleron MCP bridge — ephemeral per-spawn attachment (argv-only; nothing
+    // persisted to the user's Claude config). Best-effort: a bridge failure
+    // must never block the chat session itself.
+    let mcpToken: string | undefined
+    let mcpEnv: Record<string, string> | undefined
+    if (settingsService.get('agents.mcp.enabled')) {
+      try {
+        const adapter = getAdapter('claude')
+        const endpoint = await kleronMcpService.issueSession({
+          conversationId,
+          brand: 'claude',
+          agentLabel: 'claude',
+          terminalId
+        })
+        mcpToken = endpoint.sessionToken
+        args.push(...adapter.mcpInjection.buildArgs(endpoint))
+        if (settingsService.get('agents.mcp.strictClaudeConfig')) {
+          args.push('--strict-mcp-config')
+        }
+        mcpEnv = adapter.mcpInjection.buildEnv?.(endpoint)
+      } catch (err) {
+        slog('mcp-inject-failed', conversationId, { error: String(err) })
+      }
+    }
+
     if (resumeSessionId) {
       slog('replay-attempted', conversationId, { resumeSessionId, model })
     }
@@ -165,7 +194,7 @@ export class ClaudeStreamSessionService {
 
     const proc = spawn('claude', args, {
       cwd,
-      env: buildEnv(),
+      env: { ...buildEnv(), ...mcpEnv },
       stdio: ['pipe', 'pipe', 'pipe']
     })
 
@@ -179,7 +208,8 @@ export class ClaudeStreamSessionService {
       resumeSessionId,
       startedAt: Date.now(),
       initAt: undefined,
-      lastSendAt: undefined
+      lastSendAt: undefined,
+      mcpToken
     }
 
     this.sessions.set(conversationId, entry)
@@ -240,6 +270,7 @@ export class ClaudeStreamSessionService {
       }
       entry.dead = true
       this.clearIdleTimer(entry)
+      if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId)
@@ -269,6 +300,7 @@ export class ClaudeStreamSessionService {
     // session. A retry may have already started a new session for the same
     // conversationId, in which case our entry was superseded.
     proc.on('close', () => {
+      if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       if (this.sessions.get(conversationId) === entry) {
         streamParserService.detach(terminalId, exitCode)
         this.sessions.delete(conversationId)

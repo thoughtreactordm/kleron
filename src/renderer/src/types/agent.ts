@@ -1,11 +1,17 @@
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import type { ModelCapability, ReasoningEffort } from '@shared/modelCapabilities'
+import type { KleronAgentAdapter } from '@shared/adapters/types'
 
 export type EffortLevel = ReasoningEffort
 
 export interface AgentConfig {
   id: string
   label: string
+  /**
+   * Runtime adapter descriptor for this agent's brand (capabilities + Kleron
+   * MCP injection recipe). Resolved by brand via `adapterOf()` when omitted.
+   */
+  adapter?: KleronAgentAdapter
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
   /** Brand the model is delivered through — used to group agents in pickers. */

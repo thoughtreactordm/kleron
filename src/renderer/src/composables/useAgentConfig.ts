@@ -7,6 +7,8 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
+import { getAdapter } from '@shared/adapters'
+import type { KleronAgentAdapter } from '@shared/adapters/types'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -224,6 +226,14 @@ function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
+}
+
+/**
+ * Resolve the runtime adapter descriptor for an agent — explicit override
+ * first, then by brand. Undefined for brand-less custom agents.
+ */
+export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
+  return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type

@@ -5,6 +5,7 @@ import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
+import { adapterOf } from './useAgentConfig'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -97,7 +98,8 @@ function buildCommandParts(
   mode: ExecutionMode,
   remoteControl?: boolean,
   resumeSessionId?: string,
-  effort?: EffortLevel | null
+  effort?: EffortLevel | null,
+  mcpFlags?: string
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model '${agent.model}'` : ''
@@ -109,13 +111,16 @@ function buildCommandParts(
         ? ` -c 'model_reasoning_effort="${normalizedEffort}"'`
         : ` --effort ${normalizedEffort}`
       : ''
+  // Kleron MCP bridge flags (auto mode only) — pre-escaped by the caller.
+  const mcpPart = mcpFlags ? ` ${mcpFlags}` : ''
   // Codex uses positional `resume <id>` after exec; Claude uses `--resume <id>` flag
   const resumePart = resumeSessionId
     ? agent.brand === 'openai'
       ? ` resume ${resumeSessionId}`
       : ` --resume ${resumeSessionId}`
     : ''
-  const flags = mode === 'auto' ? `${baseFlags}${modelFlag}${effortFlag}${resumePart} ` : ''
+  const flags =
+    mode === 'auto' ? `${baseFlags}${modelFlag}${effortFlag}${mcpPart}${resumePart} ` : ''
 
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
@@ -503,6 +508,43 @@ export function useKickoff() {
         ? buildMultiTurnPrompt(prompt, chatStore.messages)
         : prompt
 
+    // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode chat runs
+    // only: spec runs have no conversation to route interaction cards to).
+    // Best-effort: bridge failures must never block the kickoff.
+    let mcpEndpoint: Awaited<ReturnType<typeof window.api.kleronMcpIssueSession>> | null = null
+    let mcpEnv: Record<string, string> | undefined
+    let mcpFlags: string | undefined
+    const adapter = adapterOf(agent)
+    if (
+      mode === 'auto' &&
+      source === 'chat' &&
+      adapter &&
+      adapter.mcpInjection.kind !== 'none' &&
+      (settingsStore.get('agents.mcp.enabled') as boolean) &&
+      chatStore.currentConversationId
+    ) {
+      try {
+        mcpEndpoint = await window.api.kleronMcpIssueSession({
+          conversationId: chatStore.currentConversationId,
+          brand: adapter.brand,
+          agentLabel: agent.label,
+          // Claude one-shot spawns are shell-quoted — inline --mcp-config JSON
+          // fights the quoting, so main pre-writes a temp config file instead.
+          wantsConfigFile: agent.brand === 'claude'
+        })
+        mcpFlags = adapter.mcpInjection
+          .buildArgs(mcpEndpoint)
+          .map((arg) => (arg.startsWith('-') ? arg : escapeForShell(arg, agent.shell)))
+          .join(' ')
+        mcpEnv = adapter.mcpInjection.buildEnv?.(mcpEndpoint)
+      } catch (err) {
+        console.error('[kickoff] Kleron MCP injection failed — continuing without bridge:', err)
+        mcpEndpoint = null
+        mcpFlags = undefined
+        mcpEnv = undefined
+      }
+    }
+
     const parts = buildCommandParts(
       agent,
       source,
@@ -511,7 +553,8 @@ export function useKickoff() {
       mode,
       remoteControl,
       canResumeChat ? session.claudeSessionId : undefined,
-      effort
+      effort,
+      mcpFlags
     )
 
     // Assemble the final shell command. For auto mode with piped input:
@@ -604,12 +647,19 @@ export function useKickoff() {
       agentBrand: agent.brand,
       command,
       stdinData: parts?.stdinData,
+      env: mcpEnv,
       baselineSha: baselineSha ?? undefined,
       untrackedBaseline,
       executionMode: mode,
       worktreeId,
       userMsgId
     })
+
+    // Late-bind the MCP session to the spawned terminal so synthetic events
+    // (questions, task updates) route to this conversation's chat.
+    if (mcpEndpoint) {
+      window.api.kleronMcpBindTerminal(mcpEndpoint.sessionToken, tabId).catch(() => {})
+    }
 
     // Update the worktree's terminalId to match the actual tab ID
     if (worktreeId) {

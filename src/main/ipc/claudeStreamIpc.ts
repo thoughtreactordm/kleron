@@ -5,6 +5,10 @@ import {
   type ClaudePermissionMode,
   type PermissionDecision
 } from '../services/ClaudeStreamSession'
+import {
+  KleronMcpInteractionBroker,
+  kleronMcpInteractionBroker
+} from '../services/KleronMcpInteractionBroker'
 
 export function registerClaudeStreamHandlers(): void {
   ipcMain.handle('claudeStream:start', (_event, opts: StreamSessionStartOpts) => {
@@ -35,6 +39,11 @@ export function registerClaudeStreamHandlers(): void {
         decision?.requestId,
         decision?.behavior
       )
+      // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
+      // channel — route by requestId prefix instead of the Claude CLI stdin.
+      if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
+        return kleronMcpInteractionBroker.resolve(decision)
+      }
       return claudeStreamSessionService.respondToPermission(conversationId, decision)
     }
   )

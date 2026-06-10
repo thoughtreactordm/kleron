@@ -158,6 +158,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     agentBrand?: string
     command?: string
     stdinData?: string
+    /** Extra env vars merged into the spawn env (e.g. Kleron MCP bearer token). */
+    env?: Record<string, string>
     baselineSha?: string
     untrackedBaseline?: string[]
     executionMode?: 'auto' | 'confirm'
@@ -261,6 +263,7 @@ export const useTerminalStore = defineStore('terminal', () => {
         command: opts.command,
         stdinData: opts.stdinData,
         cwd: opts.cwd,
+        env: opts.env,
         agentId: opts.agentId,
         agentBrand: opts.agentBrand,
         headless: opts.executionMode === 'auto' && !!opts.agentId
