@@ -459,7 +459,7 @@ const SETTINGS_SEEDS: CommandSeed[] = [
   },
   {
     id: 'settings:open-runtime-adapter',
-    label: 'Settings: Open Kleron Runtime Adapter',
+    label: 'Settings: Open Runtime Adapter',
     category: 'Panels',
     icon: 'i-lucide-plug-zap'
   },

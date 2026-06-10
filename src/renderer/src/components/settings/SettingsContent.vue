@@ -225,7 +225,7 @@ const sections = [
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
   { id: 'ai', label: 'Ollama', icon: 'simple-icons:ollama' },
-  { id: 'adapter', label: 'Kleron Runtime Adapter', icon: 'i-lucide-plug-zap' },
+  { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },

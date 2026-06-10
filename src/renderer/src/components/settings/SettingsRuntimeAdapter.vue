@@ -1,6 +1,6 @@
 <template>
   <SettingsSection
-    label="Kleron Runtime Adapter"
+    label="Runtime Adapter"
     description="Attach Kleron's internal MCP bridge to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Nothing is written to your agent CLI configs."
   >
     <UCard>
