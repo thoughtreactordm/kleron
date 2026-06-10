@@ -1,0 +1,402 @@
+// =============================================================================
+// KanbanService — the `.kleron/` project data layer (main process).
+// =============================================================================
+// Reads and writes a git-tracked, Obsidian-compatible kanban board:
+//   <project>/.kleron/board.json          column definitions
+//   <project>/.kleron/board/<id>-<slug>.md one frontmatter-markdown card each
+//
+// Design notes:
+//  - Paths resolve against the OPEN PROJECT ROOT, never an agent cwd. Worktree
+//    agents must not write boards into their worktrees, so the resolver is
+//    injected (defaults to projectState.getCurrentProjectPath).
+//  - Writes are atomic (write tmp in the same dir, then rename) so a crash mid-
+//    write never leaves a half-written card or board.
+//  - Unknown frontmatter keys are preserved verbatim (`card.extra`) — Obsidian
+//    users add their own keys and round-tripping must not clobber them.
+//  - This module is intentionally free of Electron imports so it is unit-
+//    testable in a node environment. The chokidar watcher + `kanban:changed`
+//    broadcast live in kanbanWatcher.ts.
+// =============================================================================
+
+import fs from 'fs'
+import path from 'path'
+import matter from 'gray-matter'
+import { ulid } from 'ulid'
+import { getCurrentProjectPath } from './projectState'
+import {
+  DEFAULT_KANBAN_COLUMNS,
+  KANBAN_BOARD_FILE,
+  KANBAN_BOARD_VERSION,
+  KANBAN_CARDS_DIR,
+  KLERON_DIR,
+  type KanbanBoard,
+  type KanbanBoardSnapshot,
+  type KanbanCard,
+  type KanbanCardCreate,
+  type KanbanCardUpdate,
+  type KanbanColumn,
+  type KanbanPriority
+} from '../../shared/kanban'
+
+const KNOWN_FRONTMATTER_KEYS = new Set([
+  'taskId',
+  'title',
+  'status',
+  'priority',
+  'labels',
+  'order',
+  'created',
+  'updated'
+])
+
+const VALID_PRIORITIES: ReadonlySet<KanbanPriority> = new Set([
+  'none',
+  'low',
+  'medium',
+  'high',
+  'urgent'
+])
+
+export class KanbanService {
+  constructor(private readonly resolveRoot: () => string | null = getCurrentProjectPath) {}
+
+  // ── Path helpers ─────────────────────────────────────────────────────────
+
+  /** Absolute project root; throws if no project is open. */
+  private root(): string {
+    const root = this.resolveRoot()
+    if (!root) throw new Error('No project is open in Kleron.')
+    return root
+  }
+
+  /** `<project>/.kleron` for the open project (no existence guarantee). */
+  kleronDir(): string {
+    return path.join(this.root(), KLERON_DIR)
+  }
+
+  private boardFilePath(): string {
+    return path.join(this.kleronDir(), KANBAN_BOARD_FILE)
+  }
+
+  private cardsDir(): string {
+    return path.join(this.kleronDir(), KANBAN_CARDS_DIR)
+  }
+
+  // ── Initialization ───────────────────────────────────────────────────────
+
+  /** True when `.kleron/board.json` exists for the open project. */
+  isInitialized(): boolean {
+    try {
+      return fs.existsSync(this.boardFilePath())
+    } catch {
+      return false
+    }
+  }
+
+  /**
+   * Create the board scaffold (`board.json` + `board/`) with default columns.
+   * Idempotent — returns the existing board untouched if already initialized.
+   */
+  init(): KanbanBoard {
+    if (this.isInitialized()) return this.readBoard()
+    fs.mkdirSync(this.cardsDir(), { recursive: true })
+    const board: KanbanBoard = {
+      version: KANBAN_BOARD_VERSION,
+      columns: DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
+    }
+    this.writeBoard(board)
+    return board
+  }
+
+  /** Initialize lazily on first write so agents never have to call an init tool. */
+  private ensureInitialized(): void {
+    if (!this.isInitialized()) this.init()
+  }
+
+  // ── Board read/write ───────────────────────────────────────────────────────
+
+  /** Read and normalize `board.json`. Throws if the board is not initialized. */
+  readBoard(): KanbanBoard {
+    const raw = fs.readFileSync(this.boardFilePath(), 'utf8')
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      throw new Error('.kleron/board.json is not valid JSON')
+    }
+    const obj = (parsed ?? {}) as Partial<KanbanBoard>
+    const columns = Array.isArray(obj.columns) ? obj.columns : []
+    const normalized: KanbanColumn[] = columns
+      .filter((c): c is KanbanColumn => !!c && typeof c.id === 'string')
+      .map((c, i) => ({
+        id: c.id,
+        title: typeof c.title === 'string' ? c.title : c.id,
+        order: typeof c.order === 'number' ? c.order : i,
+        ...(typeof c.wipLimit === 'number' ? { wipLimit: c.wipLimit } : {})
+      }))
+      .sort((a, b) => a.order - b.order)
+    return {
+      version: typeof obj.version === 'number' ? obj.version : KANBAN_BOARD_VERSION,
+      columns: normalized.length > 0 ? normalized : DEFAULT_KANBAN_COLUMNS.map((c) => ({ ...c }))
+    }
+  }
+
+  private writeBoard(board: KanbanBoard): void {
+    fs.mkdirSync(this.kleronDir(), { recursive: true })
+    atomicWrite(this.boardFilePath(), JSON.stringify(board, null, 2) + '\n')
+  }
+
+  // ── Snapshot / queries ─────────────────────────────────────────────────────
+
+  /** Board + all cards, or null when the board has not been initialized. */
+  getBoard(): KanbanBoardSnapshot | null {
+    if (!this.isInitialized()) return null
+    return { board: this.readBoard(), cards: this.listCards() }
+  }
+
+  /** All cards, sorted by column order then per-card order. */
+  listCards(filter?: { status?: string }): KanbanCard[] {
+    if (!this.isInitialized()) return []
+    const dir = this.cardsDir()
+    let files: string[]
+    try {
+      files = fs.readdirSync(dir).filter((f) => f.endsWith('.md'))
+    } catch {
+      return []
+    }
+    const cards: KanbanCard[] = []
+    for (const file of files) {
+      try {
+        cards.push(this.parseCardFile(path.join(dir, file)))
+      } catch {
+        // Skip unparseable files rather than failing the whole listing.
+      }
+    }
+    const columnOrder = new Map(this.readBoard().columns.map((c, i) => [c.id, c.order ?? i]))
+    const scoped = filter?.status ? cards.filter((c) => c.status === filter.status) : cards
+    return scoped.sort((a, b) => {
+      const ca = columnOrder.get(a.status) ?? Number.MAX_SAFE_INTEGER
+      const cb = columnOrder.get(b.status) ?? Number.MAX_SAFE_INTEGER
+      if (ca !== cb) return ca - cb
+      if (a.order !== b.order) return a.order - b.order
+      return a.created.localeCompare(b.created)
+    })
+  }
+
+  /** A single card by taskId, or null if not found. */
+  getCard(taskId: string): KanbanCard | null {
+    const file = this.findCardFile(taskId)
+    if (!file) return null
+    try {
+      return this.parseCardFile(file)
+    } catch {
+      return null
+    }
+  }
+
+  // ── Mutations ──────────────────────────────────────────────────────────────
+
+  /** Create a card; auto-initializes the board on first write. */
+  createCard(input: KanbanCardCreate): KanbanCard {
+    const title = input.title?.trim()
+    if (!title) throw new Error('A card title is required.')
+    this.ensureInitialized()
+
+    const board = this.readBoard()
+    const status = input.status ?? board.columns[0]?.id ?? 'backlog'
+    this.assertColumn(board, status)
+
+    const priority = this.normalizePriority(input.priority)
+    const now = new Date().toISOString()
+    const order = input.order ?? this.nextOrderInColumn(status)
+    const card: KanbanCard = {
+      taskId: ulid(),
+      title,
+      status,
+      priority,
+      labels: Array.isArray(input.labels) ? input.labels.filter((l) => typeof l === 'string') : [],
+      created: now,
+      updated: now,
+      order,
+      body: input.body ?? '',
+      extra: {}
+    }
+    atomicWrite(this.cardFilePath(card), serializeCard(card))
+    return card
+  }
+
+  /** Patch an existing card. Renames the file if the title (slug) changed. */
+  updateCard(taskId: string, patch: KanbanCardUpdate): KanbanCard {
+    const existingPath = this.findCardFile(taskId)
+    if (!existingPath) throw new Error(`No card found with taskId "${taskId}".`)
+    const card = this.parseCardFile(existingPath)
+
+    if (patch.title !== undefined) {
+      const title = patch.title.trim()
+      if (!title) throw new Error('A card title cannot be empty.')
+      card.title = title
+    }
+    if (patch.status !== undefined) {
+      this.assertColumn(this.readBoard(), patch.status)
+      card.status = patch.status
+    }
+    if (patch.priority !== undefined) card.priority = this.normalizePriority(patch.priority)
+    if (patch.labels !== undefined) {
+      card.labels = patch.labels.filter((l) => typeof l === 'string')
+    }
+    if (patch.body !== undefined) card.body = patch.body
+    if (patch.order !== undefined) card.order = patch.order
+    card.updated = new Date().toISOString()
+
+    const nextPath = this.cardFilePath(card)
+    atomicWrite(nextPath, serializeCard(card))
+    if (path.resolve(nextPath) !== path.resolve(existingPath)) {
+      try {
+        fs.unlinkSync(existingPath)
+      } catch {
+        // Old file already gone — nothing to clean up.
+      }
+    }
+    return card
+  }
+
+  /** Move a card to another column (and optionally a position within it). */
+  moveCard(taskId: string, status: string, order?: number): KanbanCard {
+    this.assertColumn(this.readBoard(), status)
+    const resolvedOrder = order ?? this.nextOrderInColumn(status)
+    return this.updateCard(taskId, { status, order: resolvedOrder })
+  }
+
+  /** Delete a card file. Returns false if no such card exists. */
+  deleteCard(taskId: string): boolean {
+    const file = this.findCardFile(taskId)
+    if (!file) return false
+    try {
+      fs.unlinkSync(file)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  // ── Internals ──────────────────────────────────────────────────────────────
+
+  private assertColumn(board: KanbanBoard, status: string): void {
+    if (!board.columns.some((c) => c.id === status)) {
+      const ids = board.columns.map((c) => c.id).join(', ')
+      throw new Error(`Unknown column "${status}". Valid columns: ${ids}.`)
+    }
+  }
+
+  private normalizePriority(priority?: KanbanPriority): KanbanPriority {
+    if (!priority) return 'none'
+    return VALID_PRIORITIES.has(priority) ? priority : 'none'
+  }
+
+  /** One past the highest order in the column (cards appended to the bottom). */
+  private nextOrderInColumn(status: string): number {
+    const orders = this.listCards({ status }).map((c) => c.order)
+    return orders.length === 0 ? 0 : Math.max(...orders) + 1
+  }
+
+  private cardFilePath(card: KanbanCard): string {
+    return path.join(this.cardsDir(), `${card.taskId}-${slugify(card.title)}.md`)
+  }
+
+  /** Locate a card file by its `<taskId>-` filename prefix. */
+  private findCardFile(taskId: string): string | null {
+    const dir = this.cardsDir()
+    let files: string[]
+    try {
+      files = fs.readdirSync(dir)
+    } catch {
+      return null
+    }
+    const match = files.find((f) => f.startsWith(`${taskId}-`) && f.endsWith('.md'))
+    return match ? path.join(dir, match) : null
+  }
+
+  private parseCardFile(filePath: string): KanbanCard {
+    const raw = fs.readFileSync(filePath, 'utf8')
+    const { data, content } = matter(raw)
+    const fm = data as Record<string, unknown>
+
+    const extra: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(fm)) {
+      if (!KNOWN_FRONTMATTER_KEYS.has(key)) extra[key] = value
+    }
+
+    // taskId falls back to the filename prefix so a hand-authored card without
+    // an explicit id is still addressable.
+    const fileBaseId = path.basename(filePath).split('-')[0]
+    const stat = (() => {
+      try {
+        return fs.statSync(filePath)
+      } catch {
+        return null
+      }
+    })()
+    const fallbackTime = stat?.mtime.toISOString() ?? new Date().toISOString()
+
+    return {
+      taskId: typeof fm.taskId === 'string' ? fm.taskId : fileBaseId,
+      title: typeof fm.title === 'string' ? fm.title : 'Untitled',
+      status: typeof fm.status === 'string' ? fm.status : 'backlog',
+      priority: this.normalizePriority(fm.priority as KanbanPriority | undefined),
+      labels: Array.isArray(fm.labels) ? fm.labels.filter((l) => typeof l === 'string') : [],
+      created: typeof fm.created === 'string' ? fm.created : fallbackTime,
+      updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
+      order: typeof fm.order === 'number' ? fm.order : 0,
+      body: content.replace(/^\n+/, '').replace(/\s+$/, ''),
+      extra
+    }
+  }
+}
+
+// ── Module-level helpers ─────────────────────────────────────────────────────
+
+/**
+ * Serialize a card to frontmatter-markdown with a stable key order (clean git
+ * diffs). `priority: none` and empty extras are omitted; foreign keys are
+ * re-emitted after the known ones.
+ */
+function serializeCard(card: KanbanCard): string {
+  const frontmatter: Record<string, unknown> = {
+    taskId: card.taskId,
+    title: card.title,
+    status: card.status,
+    ...(card.priority !== 'none' ? { priority: card.priority } : {}),
+    labels: card.labels,
+    order: card.order,
+    created: card.created,
+    updated: card.updated
+  }
+  for (const [key, value] of Object.entries(card.extra)) {
+    if (!KNOWN_FRONTMATTER_KEYS.has(key)) frontmatter[key] = value
+  }
+  const body = card.body.trim()
+  return matter.stringify(body ? `${body}\n` : '', frontmatter)
+}
+
+/** Filesystem-safe slug derived from a card title (cosmetic — id ensures uniqueness). */
+function slugify(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 50)
+    .replace(/-+$/g, '')
+  return slug || 'card'
+}
+
+/** Write `content` to `filePath` atomically via a same-directory temp + rename. */
+function atomicWrite(filePath: string, content: string): void {
+  const dir = path.dirname(filePath)
+  fs.mkdirSync(dir, { recursive: true })
+  const tmp = path.join(dir, `.${path.basename(filePath)}.${process.pid}.${ulid()}.tmp`)
+  fs.writeFileSync(tmp, content, 'utf8')
+  fs.renameSync(tmp, filePath)
+}
+
+/** Shared singleton bound to the currently-open project. */
+export const kanbanService = new KanbanService()
