@@ -1452,13 +1452,18 @@ export const useChatStore = defineStore('chat', () => {
       () => loadSlashCommands()
     )
 
-    const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
-    if (lastId) {
-      try {
-        const conv = await window.api.chatGetConversation(lastId)
-        if (conv) await switchConversation(lastId)
-      } catch {
-        // Conversation may have been deleted — ignore
+    // Only restore the last conversation when a project is open. The project-less
+    // welcome-screen chat is ephemeral — it always starts on a fresh blank slate,
+    // so a prior welcome thread never reappears on a cold start.
+    if (appStore.currentProject) {
+      const lastId = (await window.api.storeGet('chat.lastConversationId')) as string | null
+      if (lastId) {
+        try {
+          const conv = await window.api.chatGetConversation(lastId)
+          if (conv) await switchConversation(lastId)
+        } catch {
+          // Conversation may have been deleted — ignore
+        }
       }
     }
   }
