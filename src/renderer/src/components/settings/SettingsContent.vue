@@ -66,6 +66,7 @@
           v-else-if="activeSection === 'ai'"
           ref="aiSectionRef"
         />
+        <SettingsRuntimeAdapter v-else-if="activeSection === 'adapter'" />
         <SettingsPiAgent v-else-if="activeSection === 'pi'" />
         <SettingsMcpMarketplace v-else-if="activeSection === 'mcpMarketplace'" />
         <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
@@ -149,6 +150,10 @@
           ref="aiSectionRef"
           :filter="matchedEntries"
         />
+        <SettingsRuntimeAdapter
+          v-if="matchedSections?.has('adapter')"
+          :filter="matchedEntries"
+        />
         <SettingsPiAgent v-if="matchedSections?.has('pi')" />
         <SettingsMcpMarketplace v-if="matchedSections?.has('mcpMarketplace')" />
         <SettingsWellbeing
@@ -182,6 +187,7 @@ import SettingsPreview from './SettingsPreview.vue'
 import SettingsContextCards from './SettingsContextCards.vue'
 import SettingsChat from './SettingsChat.vue'
 import SettingsAI from './SettingsAI.vue'
+import SettingsRuntimeAdapter from './SettingsRuntimeAdapter.vue'
 import SettingsPiAgent from './SettingsPiAgent.vue'
 import SettingsMcpMarketplace from './SettingsMcpMarketplace.vue'
 import SettingsInsights from './SettingsInsights.vue'
@@ -218,7 +224,8 @@ const sections = [
   { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
-  { id: 'ai', label: 'AI / Local Models', icon: 'simple-icons:ollama' },
+  { id: 'ai', label: 'Ollama', icon: 'simple-icons:ollama' },
+  { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },

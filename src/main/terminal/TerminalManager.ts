@@ -20,6 +20,7 @@ import { streamParserService } from '../services/StreamParserService'
 import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from '../services/shells'
 import { getCurrentProjectPath } from '../services/projectState'
 import { broadcast } from '../services/windowBroadcast'
+import { kleronMcpService } from '../services/KleronMcpService'
 
 const nodeRequire = createRequire(__filename)
 
@@ -348,6 +349,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     proc.on('exit', (code) => {
       ptyRegistry.delete(opts.id)
       streamParserService.detach(opts.id, code ?? 0)
+      kleronMcpService.revokeByTerminal(opts.id)
       broadcast('terminal:exit', { id: opts.id, exitCode: code ?? 0 })
     })
 
@@ -379,6 +381,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
         ''
       ].join('\r\n')
     )
+    kleronMcpService.revokeByTerminal(opts.id)
     broadcast('terminal:exit', { id: opts.id, exitCode: 1 })
     return opts.id
   }
@@ -415,6 +418,7 @@ export function spawnTerminal(opts: TerminalSpawnOptions): string {
     if (opts.agentId) {
       streamParserService.detach(opts.id)
     }
+    kleronMcpService.revokeByTerminal(opts.id)
     broadcast('terminal:exit', { id: opts.id, exitCode })
   })
 

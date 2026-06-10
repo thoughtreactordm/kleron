@@ -266,6 +266,18 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Cycle Pi Model',
     category: 'Agent',
     icon: 'i-lucide-repeat'
+  },
+  {
+    id: 'agents:bridge-status',
+    label: 'Show Kleron Bridge Status',
+    category: 'Agent',
+    icon: 'i-lucide-plug-zap'
+  },
+  {
+    id: 'agents:bridge-restart',
+    label: 'Restart Kleron Bridge',
+    category: 'Agent',
+    icon: 'i-lucide-rotate-ccw'
   }
 ]
 
@@ -444,6 +456,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     label: 'Settings: Open Ollama Models',
     category: 'Panels',
     icon: 'simple-icons:ollama'
+  },
+  {
+    id: 'settings:open-runtime-adapter',
+    label: 'Settings: Open Runtime Adapter',
+    category: 'Panels',
+    icon: 'i-lucide-plug-zap'
   },
   {
     id: 'ollama:pull-model',

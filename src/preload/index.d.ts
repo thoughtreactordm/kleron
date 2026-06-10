@@ -395,6 +395,32 @@ declare global {
       onStreamIdleEnd: (
         callback: (payload: { conversationId: string; terminalId: string }) => void
       ) => () => void
+      // Kleron MCP bridge (0.9 — runtime adapter)
+      kleronMcpIssueSession: (opts: {
+        conversationId: string
+        brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+        agentLabel?: string
+        transport?: 'one-shot' | 'stream-session'
+        terminalId?: string
+        wantsConfigFile?: boolean
+      }) => Promise<{
+        url: string
+        port: number
+        sessionToken: string
+        bearerToken: string
+        configFilePath?: string
+      }>
+      kleronMcpBindTerminal: (sessionToken: string, terminalId: string) => Promise<void>
+      kleronMcpRevokeByConversation: (conversationId: string) => Promise<void>
+      kleronMcpStatus: () => Promise<{
+        running: boolean
+        port?: number
+        sessions: { conversationId: string; brand: string; bound: boolean }[]
+      }>
+      kleronMcpRestart: () => Promise<void>
+      onKleronMcpInteractionCancelled: (
+        callback: (payload: { conversationId: string; requestId: string }) => void
+      ) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

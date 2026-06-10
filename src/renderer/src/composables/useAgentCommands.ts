@@ -112,4 +112,55 @@ export function useAgentCommands(): void {
         })
       )
   })
+
+  // ── Kleron MCP bridge (runtime adapter) ──────────────────────────────────
+  registerAction('agents:bridge-status', () => {
+    void window.api
+      .kleronMcpStatus()
+      .then((status) => {
+        if (!status.running) {
+          toast.add({
+            title: 'Kleron bridge idle',
+            description: 'The MCP server starts with the next agent session.',
+            icon: 'i-lucide-plug-zap'
+          })
+          return
+        }
+        const bound = status.sessions.filter((s) => s.bound).length
+        toast.add({
+          title: `Kleron bridge running on 127.0.0.1:${status.port}`,
+          description: `${status.sessions.length} session(s), ${bound} bound`,
+          icon: 'i-lucide-plug-zap',
+          color: 'success'
+        })
+      })
+      .catch((e) =>
+        toast.add({
+          title: 'Bridge status unavailable',
+          description: e instanceof Error ? e.message : String(e),
+          color: 'error',
+          icon: 'i-lucide-alert-triangle'
+        })
+      )
+  })
+
+  registerAction('agents:bridge-restart', () => {
+    void window.api
+      .kleronMcpRestart()
+      .then(() =>
+        toast.add({
+          title: 'Kleron bridge stopped',
+          description: 'All sessions revoked — it restarts with the next agent session.',
+          icon: 'i-lucide-rotate-ccw'
+        })
+      )
+      .catch((e) =>
+        toast.add({
+          title: 'Bridge restart failed',
+          description: e instanceof Error ? e.message : String(e),
+          color: 'error',
+          icon: 'i-lucide-alert-triangle'
+        })
+      )
+  })
 }

@@ -42,6 +42,7 @@ export function createApiMock(): ApiMock {
   const ollamaToken: Handler<OllamaTokenPayload>[] = []
   const streamIdle: Handler<{ conversationId: string; terminalId: string }>[] = []
   const terminalData: Handler<{ id: string; data: string }>[] = []
+  const mcpCancelled: Handler<{ conversationId: string; requestId: string }>[] = []
 
   const register = <T>(arr: Handler<T>[]): ReturnType<typeof vi.fn> =>
     vi.fn((cb: Handler<T>) => {
@@ -62,6 +63,7 @@ export function createApiMock(): ApiMock {
     onOllamaChatToken: register(ollamaToken),
     onStreamIdleEnd: register(streamIdle),
     onTerminalData: register(terminalData),
+    onKleronMcpInteractionCancelled: register(mcpCancelled),
 
     // ── chat DB ──
     chatCreateConversation: vi.fn(async () => {}),

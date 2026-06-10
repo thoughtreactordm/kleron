@@ -7,6 +7,8 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
+import { getAdapter } from '@shared/adapters'
+import type { KleronAgentAdapter } from '@shared/adapters/types'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -134,7 +136,13 @@ const PHASE1_AGENTS: AgentConfig[] = [
     cliCommand: CODEX_CMD,
     promptMode: 'inline-prompt' as const,
     shell: AGENT_SHELL,
-    headlessFlags: 'exec --json --full-auto',
+    // --dangerously-bypass-approvals-and-sandbox (not --full-auto): codex's
+    // workspace-write sandbox blocks the MCP client's localhost HTTP calls
+    // mid-turn and its non-interactive approval path cancels MCP tool calls
+    // ("user cancelled MCP tool call") — both verified on codex 0.137. Kleron's
+    // isolation model is git worktrees, matching Claude's
+    // --dangerously-skip-permissions semantics here.
+    headlessFlags: 'exec --json --dangerously-bypass-approvals-and-sandbox',
     supportsRemoteControl: false,
     supportsResume: getOpenAIModelCapability(m.model)?.supportsResume ?? true,
     supportsEffort: getOpenAIModelCapability(m.model)?.supportsReasoningEffort ?? true,
@@ -224,6 +232,14 @@ function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
+}
+
+/**
+ * Resolve the runtime adapter descriptor for an agent — explicit override
+ * first, then by brand. Undefined for brand-less custom agents.
+ */
+export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
+  return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type

@@ -1,7 +1,7 @@
 <template>
   <SettingsSection
-    label="AI / Local Models"
-    description="Configure Ollama and per-feature model settings."
+    label="Ollama"
+    description="Configure your local Ollama server and per-feature model settings."
   >
     <div class="space-y-4">
       <SettingsOllamaModels v-if="!filter" />

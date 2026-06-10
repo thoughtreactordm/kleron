@@ -1,0 +1,44 @@
+import type { KleronAgentAdapter, KleronMcpEndpoint } from './types'
+
+/**
+ * Codex (OpenAI) — first non-Claude brand with full parity. No native
+ * interaction tools, so Kleron registers the `kleron_*` parity tools; the
+ * native `todo_list` stream items map to TaskCreate/TaskUpdate in the parser
+ * (Phase 2).
+ *
+ * MCP attachment is ephemeral via `-c` TOML config overrides (verified on
+ * codex-cli 0.137.0: streamable HTTP MCP is native, no experimental flag).
+ * Values are TOML — string values need embedded quotes. `'default'` mode is
+ * omitted from permissionModes: `codex exec` is non-interactive, so per-tool
+ * CLI-side gating can't be enforced.
+ */
+export const CODEX_ADAPTER: KleronAgentAdapter = {
+  brand: 'openai',
+  capabilityId: 'cli.codex',
+  parser: 'codex',
+  capabilities: {
+    nativeInteractionTools: false,
+    mcp: 'streamable-http',
+    planFlow: 'emulated',
+    multiTurn: 'resume-exec',
+    permissionModes: ['auto', 'plan'],
+    taskSource: 'todo-list',
+    usesMarkerFallback: false
+  },
+  mcpInjection: {
+    kind: 'codex-config-overrides',
+    buildArgs: (endpoint: KleronMcpEndpoint): string[] => [
+      '-c',
+      `mcp_servers.kleron.url="${endpoint.url}"`,
+      '-c',
+      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
+      // Blocking parity tools hold their MCP call open while the user responds
+      // — raise the per-tool timeout well past the app-side interaction timeout.
+      '-c',
+      'mcp_servers.kleron.tool_timeout_sec=14400'
+    ],
+    buildEnv: (endpoint: KleronMcpEndpoint): Record<string, string> => ({
+      KLERON_MCP_TOKEN: endpoint.bearerToken
+    })
+  }
+}

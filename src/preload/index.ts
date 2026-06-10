@@ -663,6 +663,44 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+
+  // Kleron MCP bridge (0.9 — runtime adapter)
+  kleronMcpIssueSession: (opts: {
+    conversationId: string
+    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+    agentLabel?: string
+    transport?: 'one-shot' | 'stream-session'
+    terminalId?: string
+    wantsConfigFile?: boolean
+  }) =>
+    ipcRenderer.invoke('kleronMcp:issueSession', opts) as Promise<{
+      url: string
+      port: number
+      sessionToken: string
+      bearerToken: string
+      configFilePath?: string
+    }>,
+  kleronMcpBindTerminal: (sessionToken: string, terminalId: string) =>
+    ipcRenderer.invoke('kleronMcp:bindTerminal', sessionToken, terminalId) as Promise<void>,
+  kleronMcpRevokeByConversation: (conversationId: string) =>
+    ipcRenderer.invoke('kleronMcp:revokeByConversation', conversationId) as Promise<void>,
+  kleronMcpStatus: () =>
+    ipcRenderer.invoke('kleronMcp:status') as Promise<{
+      running: boolean
+      port?: number
+      sessions: { conversationId: string; brand: string; bound: boolean }[]
+    }>,
+  kleronMcpRestart: () => ipcRenderer.invoke('kleronMcp:restart') as Promise<void>,
+  onKleronMcpInteractionCancelled: (
+    callback: (payload: { conversationId: string; requestId: string }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: { conversationId: string; requestId: string }): void =>
+      callback(payload)
+    ipcRenderer.on('kleronMcp:interaction-cancelled', handler)
+    return () => {
+      ipcRenderer.removeListener('kleronMcp:interaction-cancelled', handler)
+    }
+  },
   onStreamIdleEnd: (
     callback: (payload: { conversationId: string; terminalId: string }) => void
   ): (() => void) => {

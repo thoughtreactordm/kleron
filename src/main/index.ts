@@ -23,6 +23,8 @@ import { registerWidgetHandlers } from './ipc/widgetHandlers'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
+import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
+import { kleronMcpService } from './services/KleronMcpService'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -111,6 +113,7 @@ app.whenReady().then(() => {
     () => getMainWindow()
   )
   registerClaudeStreamHandlers()
+  registerKleronMcpHandlers()
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
@@ -172,6 +175,7 @@ app.on('before-quit', () => {
   closeAllChatDatabases()
   fileWatcherService.stop()
   settingsService.stopWatching()
+  kleronMcpService.stopAll().catch(() => {})
   for (const [id, term] of ptyRegistry) {
     try {
       term.kill()

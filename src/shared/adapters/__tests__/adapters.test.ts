@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import { ADAPTERS, getAdapter } from '../index'
+import type { AgentBrand, KleronMcpEndpoint } from '../types'
+import { BRAND_CAPABILITY } from '../../capabilities'
+
+const ENDPOINT: KleronMcpEndpoint = {
+  url: 'http://127.0.0.1:43210/mcp/tok-abc',
+  port: 43210,
+  sessionToken: 'tok-abc',
+  bearerToken: 'tok-abc'
+}
+
+describe('adapter registry', () => {
+  it('covers every brand and round-trips through getAdapter', () => {
+    const brands: AgentBrand[] = ['claude', 'openai', 'cursor', 'ollama', 'pi']
+    for (const brand of brands) {
+      expect(getAdapter(brand)).toBe(ADAPTERS[brand])
+      expect(ADAPTERS[brand].brand).toBe(brand)
+    }
+  })
+
+  it('keeps capabilityId aligned with BRAND_CAPABILITY', () => {
+    for (const adapter of Object.values(ADAPTERS)) {
+      if (adapter.brand === 'ollama') {
+        // Ollama is model-gated, not CLI-gated (BRAND_CAPABILITY omits it).
+        expect(adapter.capabilityId).toBeUndefined()
+        continue
+      }
+      expect(adapter.capabilityId).toBe(BRAND_CAPABILITY[adapter.brand])
+    }
+  })
+
+  it('declares a marker grammar exactly when usesMarkerFallback is set', () => {
+    for (const adapter of Object.values(ADAPTERS)) {
+      expect(!!adapter.markerGrammar).toBe(adapter.capabilities.usesMarkerFallback)
+    }
+  })
+})
+
+describe('claude injection recipe', () => {
+  it('builds inline --mcp-config JSON for argv-array spawns', () => {
+    const args = ADAPTERS.claude.mcpInjection.buildArgs(ENDPOINT)
+    expect(args[0]).toBe('--mcp-config')
+    expect(JSON.parse(args[1])).toEqual({
+      mcpServers: { kleron: { type: 'http', url: ENDPOINT.url } }
+    })
+  })
+
+  it('prefers the temp config file when provided (shell-quoted spawns)', () => {
+    const args = ADAPTERS.claude.mcpInjection.buildArgs({
+      ...ENDPOINT,
+      configFilePath: '/tmp/kleron-mcp.json'
+    })
+    expect(args).toEqual(['--mcp-config', '/tmp/kleron-mcp.json'])
+  })
+})
+
+describe('codex injection recipe', () => {
+  it('builds -c TOML overrides with quoted string values', () => {
+    const args = ADAPTERS.openai.mcpInjection.buildArgs(ENDPOINT)
+    expect(args).toEqual([
+      '-c',
+      `mcp_servers.kleron.url="${ENDPOINT.url}"`,
+      '-c',
+      'mcp_servers.kleron.bearer_token_env_var="KLERON_MCP_TOKEN"',
+      '-c',
+      'mcp_servers.kleron.tool_timeout_sec=14400'
+    ])
+  })
+
+  it('exports the bearer token via env', () => {
+    expect(ADAPTERS.openai.mcpInjection.buildEnv?.(ENDPOINT)).toEqual({
+      KLERON_MCP_TOKEN: ENDPOINT.bearerToken
+    })
+  })
+})
+
+describe('brands without MCP attachment', () => {
+  it('return empty injection args', () => {
+    for (const brand of ['cursor', 'ollama', 'pi'] as const) {
+      expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
+      expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
+    }
+  })
+})
