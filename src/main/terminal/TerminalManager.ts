@@ -42,8 +42,11 @@ function resolveTerminalCwd(
     return { cwd: requestedCwd }
   }
 
-  if (!allowFallback) {
-    return { cwd: requestedCwd || process.cwd() }
+  // Agent/command terminals run exactly where told — an explicit-but-missing cwd is
+  // honored as-is rather than silently relocated. An EMPTY cwd, though, means "no
+  // project" (project-less welcome chat), so fall through to the home-dir fallback.
+  if (!allowFallback && requestedCwd) {
+    return { cwd: requestedCwd }
   }
 
   const fallbackCandidates = [getCurrentProjectPath(), os.homedir(), process.cwd()].filter(

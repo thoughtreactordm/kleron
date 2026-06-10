@@ -320,7 +320,10 @@ export function useKickoff() {
     } = opts
 
     const project = appStore.currentProject
-    if (!project) {
+    // Spec runs are inherently project-scoped (worktrees, file paths), so they still
+    // require an open project. Chat can run project-less from the welcome screen — it
+    // falls back to the home directory with no worktree (see cwd handling below).
+    if (source === 'spec' && !project) {
       toast.add({
         title: 'No project open',
         description: 'Open a project folder first to run agents.',
@@ -366,7 +369,8 @@ export function useKickoff() {
       }
     }
 
-    const cwd = project.path
+    // Empty when project-less (welcome chat); main resolves '' to the home dir.
+    const cwd = project?.path ?? ''
 
     // ── Stream-session branch (C1, builds on B6) ────────────────────
     // When the agent supports stream-input and the feature flag is on,
@@ -391,7 +395,7 @@ export function useKickoff() {
         // ── Resolve working directory ──────────────────────────────
         let streamCwd = cwd
 
-        if (source === 'spec' && !fafo) {
+        if (source === 'spec' && !fafo && project) {
           try {
             const wtInfo = await window.api.worktreeCreate({
               projectPath: project.path,
@@ -549,7 +553,7 @@ export function useKickoff() {
     } else if (reuseChatWorktree) {
       worktreeId = session.worktreeId
       worktreeCwd = session.worktreePath as string
-    } else if (mode === 'auto') {
+    } else if (mode === 'auto' && project) {
       try {
         // Generate a temporary ID for the terminal (openTab will assign the real ID)
         const tempTabId = crypto.randomUUID()
