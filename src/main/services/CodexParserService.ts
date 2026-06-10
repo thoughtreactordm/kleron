@@ -35,6 +35,9 @@ interface CodexItem {
   message?: string
   changes?: CodexChange[]
   items?: { text?: string; completed?: boolean }[]
+  content?: unknown
+  role?: string
+  [key: string]: unknown
 }
 
 interface CodexUsage {
@@ -258,6 +261,12 @@ export class CodexParser {
         return [this.makeEvent('agent:error', event.error?.message ?? 'Unknown error')]
 
       default:
+        if (event.type) {
+          console.warn(
+            `[CodexParser] Unhandled event type: ${event.type}`,
+            JSON.stringify(event).slice(0, 300)
+          )
+        }
         return []
     }
   }
@@ -267,7 +276,7 @@ export class CodexParser {
 
     switch (item.type) {
       case 'agent_message': {
-        const text = item.text ?? ''
+        const text = this.extractItemText(item)
         if (!text.trim()) return []
         return [this.makeEvent('agent:reasoning', text.slice(0, 300), { content: text })]
       }
@@ -384,9 +393,38 @@ export class CodexParser {
         this.failed = true
         return [this.makeEvent('agent:error', item.message ?? 'Item error')]
 
-      default:
+      default: {
+        const text = this.extractItemText(item)
+        if (text.trim()) {
+          console.warn(
+            `[CodexParser] Unhandled item type "${item.type}" (phase=${phase}) — extracting text`,
+            text.slice(0, 200)
+          )
+          return [this.makeEvent('agent:reasoning', text.slice(0, 300), { content: text })]
+        }
+        console.warn(
+          `[CodexParser] Unhandled item type "${item.type}" (phase=${phase})`,
+          JSON.stringify(item).slice(0, 300)
+        )
         return []
+      }
     }
+  }
+
+  /**
+   * Extract text from a Codex item, trying `text` first, then falling back to
+   * a `content` array (Responses API `output_text` blocks).
+   */
+  private extractItemText(item: CodexItem): string {
+    if (typeof item.text === 'string') return item.text
+    if (Array.isArray(item.content)) {
+      return (item.content as Array<{ type?: string; text?: string }>)
+        .filter((b) => (b.type === 'output_text' || b.type === 'text') && b.text)
+        .map((b) => b.text)
+        .join('\n')
+    }
+    if (typeof item.content === 'string') return item.content
+    return ''
   }
 
   /**

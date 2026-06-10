@@ -733,7 +733,13 @@ export const useChatStore = defineStore('chat', () => {
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
     const found = findStreamingMessage(terminalId)
-    if (!found) return
+    if (!found) {
+      console.warn(
+        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
+        part.type
+      )
+      return
+    }
     const { state, msg, convKey } = found
     if (state.softStopTerminal === terminalId) return
 
@@ -785,6 +791,12 @@ export const useChatStore = defineStore('chat', () => {
         injectPlanPart(msg, planHandledLive, planDecision)
         injectMCQPart(msg)
         injectBinaryChoicePart(msg)
+        if (
+          !msg.content &&
+          msg.parts.some((p) => p.type === 'tool-use' || p.type === 'tool-result')
+        ) {
+          msg.content = 'Agent completed (tool calls only — no text response).'
+        }
       }
       const isForeground = convKey === keyFor(_currentConvId.value)
       if (isForeground) updateSkillSuggestions(msg)

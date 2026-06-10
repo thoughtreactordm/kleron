@@ -1229,6 +1229,16 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
   }
 
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-  await window.api.claudeStreamSendUser(convId, effectivePrompt)
+  const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
+  if (!sent) {
+    chatStore.completeAgentMessage(terminalId, false, 'error')
+    toast.add({
+      title: 'Send failed',
+      description:
+        'Agent session rejected the message — it may still be processing the previous turn.',
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
 }
 </script>
