@@ -36,6 +36,7 @@
     "@electron-toolkit/preload": "^3.0.2",
     "@electron-toolkit/utils": "^4.0.0",
     "@iconify-json/devicon-plain": "^1.2.56",
+    "@modelcontextprotocol/sdk": "^1.29.0",
     "@shikijs/markdown-it": "^4.0.2",
     "@types/qrcode": "^1.5.6",
     "@vue/compiler-sfc": "^3.5.30",
@@ -50,7 +51,8 @@
     "node-pty": "^1.1.0",
     "qrcode": "^1.5.4",
     "shiki": "^4.0.2",
-    "simple-git": "^3.33.0"
+    "simple-git": "^3.33.0",
+    "zod": "^4.4.3"
   },
   "overrides": {
     "semver": "^7.7.4"
