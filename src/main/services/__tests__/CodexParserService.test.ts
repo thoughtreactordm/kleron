@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest'
+import { CodexParser } from '../CodexParserService'
+import type { StreamEvent } from '../../../shared/streamEvents'
+
+/** Drive a parser with raw JSONL lines and collect every emitted StreamEvent. */
+function run(
+  transportMode: 'one-shot' | 'stream-session',
+  lines: object[]
+): { events: StreamEvent[]; parser: CodexParser } {
+  const events: StreamEvent[] = []
+  const parser = new CodexParser(
+    'stream:conv1',
+    'Codex',
+    (e: StreamEvent) => events.push(e),
+    () => {},
+    () => {},
+    transportMode
+  )
+  parser.feed(lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
+  return { events, parser }
+}
+
+const types = (events: StreamEvent[]): string[] => events.map((e) => e.type)
+
+describe('CodexParser — stream-session lifecycle', () => {
+  it('emits agent:started once, then turn:start / turn:end per turn', () => {
+    const { events } = run('stream-session', [
+      { type: 'thread.started', thread_id: 'thr_1' },
+      { type: 'turn.started' },
+      { type: 'item.completed', item: { type: 'agent_message', text: 'hi' } },
+      { type: 'turn.completed', usage: { input_tokens: 10, output_tokens: 5 } },
+      // second turn (a `resume` spawn re-emits thread.started with the same id)
+      { type: 'thread.started', thread_id: 'thr_1' },
+      { type: 'turn.started' },
+      { type: 'turn.completed', usage: { input_tokens: 3, output_tokens: 2 } }
+    ])
+
+    expect(types(events).filter((t) => t === 'agent:started')).toHaveLength(1)
+    expect(types(events).filter((t) => t === 'turn:start')).toHaveLength(2)
+    expect(types(events).filter((t) => t === 'turn:end')).toHaveLength(2)
+    // Never a per-turn agent:complete in stream mode (that's session-end only).
+    expect(types(events)).not.toContain('agent:complete')
+
+    const turnStart = events.find((e) => e.type === 'turn:start')
+    expect(turnStart?.sessionId).toBe('thr_1')
+  })
+
+  it('one-shot mode keeps the single agent:started, no turn events', () => {
+    const { events } = run('one-shot', [
+      { type: 'thread.started', thread_id: 'thr_1' },
+      { type: 'turn.started' },
+      { type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } }
+    ])
+    expect(types(events)).toContain('agent:started')
+    expect(types(events)).not.toContain('turn:start')
+    expect(types(events)).not.toContain('turn:end')
+  })
+})
+
+describe('CodexParser — todo_list → Task diffing', () => {
+  it('creates tasks on first sight and updates only changed items', () => {
+    const { events } = run('stream-session', [
+      { type: 'thread.started', thread_id: 't' },
+      { type: 'turn.started' },
+      {
+        type: 'item.completed',
+        item: {
+          type: 'todo_list',
+          items: [
+            { text: 'Write code', completed: false },
+            { text: 'Run tests', completed: false }
+          ]
+        }
+      },
+      // second tick: first item now done, plus a new third item already done
+      {
+        type: 'item.completed',
+        item: {
+          type: 'todo_list',
+          items: [
+            { text: 'Write code', completed: true },
+            { text: 'Run tests', completed: false },
+            { text: 'Ship', completed: true }
+          ]
+        }
+      }
+    ])
+
+    const toolEvents = events.filter((e) => e.type === 'agent:tool-use')
+    const creates = toolEvents.filter((e) => e.toolName === 'TaskCreate')
+    const updates = toolEvents.filter((e) => e.toolName === 'TaskUpdate')
+
+    // 3 distinct items created exactly once each.
+    expect(creates.map((e) => (e.toolInput as { subject: string }).subject)).toEqual([
+      'Write code',
+      'Run tests',
+      'Ship'
+    ])
+
+    // Updates: item 1 → completed (tick 2), item 3 created pending then → completed.
+    const updateIds = updates.map((e) => (e.toolInput as { taskId: string }).taskId)
+    expect(updateIds).toContain('1')
+    expect(updateIds).toContain('3')
+    // Item 2 never changed → no update for task id 2.
+    expect(updateIds).not.toContain('2')
+
+    // Positional ids: the Nth create maps to checklist id N.
+    expect(
+      updates.find((e) => (e.toolInput as { taskId: string }).taskId === '1')?.toolInput
+    ).toMatchObject({ status: 'completed' })
+  })
+})
