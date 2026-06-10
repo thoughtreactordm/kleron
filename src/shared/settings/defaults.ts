@@ -172,6 +172,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Agents — Codex
   'chat.codexMultiTurn': true,
 
+  // Project Management — Kanban
+  'kanban.enabled': true,
+  'kanban.autoInitBoard': false,
+
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 

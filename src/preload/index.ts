@@ -714,6 +714,45 @@ const api = {
     }
   },
 
+  // Kanban store (0.9 — .kleron/ project data layer)
+  kanbanIsInitialized: () => ipcRenderer.invoke('kanban:isInitialized') as Promise<boolean>,
+  kanbanInit: () =>
+    ipcRenderer.invoke('kanban:init') as Promise<import('../shared/kanban').KanbanBoard>,
+  kanbanGetBoard: () =>
+    ipcRenderer.invoke('kanban:getBoard') as Promise<
+      import('../shared/kanban').KanbanBoardSnapshot | null
+    >,
+  kanbanListCards: (filter?: { status?: string }) =>
+    ipcRenderer.invoke('kanban:listCards', filter) as Promise<
+      import('../shared/kanban').KanbanCard[]
+    >,
+  kanbanGetCard: (taskId: string) =>
+    ipcRenderer.invoke('kanban:getCard', taskId) as Promise<
+      import('../shared/kanban').KanbanCard | null
+    >,
+  kanbanCreateCard: (input: import('../shared/kanban').KanbanCardCreate) =>
+    ipcRenderer.invoke('kanban:createCard', input) as Promise<
+      import('../shared/kanban').KanbanCard
+    >,
+  kanbanUpdateCard: (taskId: string, patch: import('../shared/kanban').KanbanCardUpdate) =>
+    ipcRenderer.invoke('kanban:updateCard', taskId, patch) as Promise<
+      import('../shared/kanban').KanbanCard
+    >,
+  kanbanMoveCard: (taskId: string, status: string, order?: number) =>
+    ipcRenderer.invoke('kanban:moveCard', taskId, status, order) as Promise<
+      import('../shared/kanban').KanbanCard
+    >,
+  kanbanDeleteCard: (taskId: string) =>
+    ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
+  kanbanOpenBoardFolder: () => ipcRenderer.invoke('kanban:openBoardFolder') as Promise<void>,
+  onKanbanChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('kanban:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('kanban:changed', handler)
+    }
+  },
+
   // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,

@@ -19,6 +19,7 @@ export type SettingsSectionId =
   | 'mcpMarketplace'
   | 'wellbeing'
   | 'widgets'
+  | 'projectManagement'
   | 'shortcuts'
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {

@@ -67,6 +67,7 @@ import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
+import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
@@ -216,6 +217,7 @@ onMounted(async () => {
   usePreviewCommands()
   useAgentCommands()
   useGitCommands()
+  useKanbanCommands()
   useEditorCommands()
   previewSessionsStore.subscribeEvents()
 

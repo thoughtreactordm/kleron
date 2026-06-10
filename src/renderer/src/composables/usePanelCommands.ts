@@ -70,4 +70,8 @@ export function usePanelCommands(): void {
   registerAction('settings:open-runtime-adapter', () => {
     openSettingsSection('adapter')
   })
+
+  registerAction('settings:open-project-management', () => {
+    openSettingsSection('projectManagement')
+  })
 }

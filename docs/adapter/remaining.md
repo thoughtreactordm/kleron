@@ -2,7 +2,7 @@
 
 > Companion to [orchestration.md](./orchestration.md) (the approved plan).
 > Living spec with execution findings: [docs/0.9/runtime-adapter.md](../0.9/runtime-adapter.md).
-> Last updated: 2026-06-10 (end of Phase 2 — P3 is the next phase to start).
+> Last updated: 2026-06-10 (end of Phase 3 — kanban store complete; board panel is a later 0.9 phase).
 
 ---
 
@@ -146,10 +146,56 @@ permission gating with always-allow, preview-control tools.
 
 ---
 
-## Phase 3 — `0.9/p3-kleron-kanban-store` (NOT STARTED)
+## Phase 3 — `0.9/p3-kleron-kanban-store` ✅ COMPLETE (pending user GUI pass)
+
+Branch: `0.9/p3-kleron-kanban-store` (5 commits, branched from `main` after P2 merged).
 
 **Goal:** `.kleron/` kanban data layer (git-tracked frontmatter-markdown, Obsidian-compatible),
 IPC surface, gated `kleron_kanban_*` MCP tools. No board panel UI (later 0.9 phase).
+
+### What was built
+
+| Area | Files | Notes |
+|---|---|---|
+| Shared types | `src/shared/kanban.ts` | `KanbanBoard`/`KanbanColumn`/`KanbanCard` + create/update shapes, default columns (backlog/todo/in-progress/done), `KANBAN_CHANGED_CHANNEL`. Deps: `gray-matter` (frontmatter), `ulid` (taskId) — both CJS-safe, smoke-built |
+| Service | `KanbanService.ts` (+21 tests) | init/getBoard/listCards/getCard/create/update/move/delete. Resolver-injected project root (default `getCurrentProjectPath`), atomic tmp+rename writes, unknown frontmatter keys preserved (`card.extra`), ULID-prefixed filenames (`<taskId>-<slug>.md`), title-change → file rename. Electron-free (unit-testable) |
+| Watcher | `KanbanWatcher.ts` | chokidar on `.kleron/`, debounced `broadcast('kanban:changed')`; ignores `.*.tmp` atomic temps. Singleton, re-pointed on project switch |
+| IPC + preload | `kanbanHandlers.ts`, `projectHandlers.ts`, `main/index.ts`, `preload/index.ts` + `.d.ts` | `kanban:*` channels (CRUD + `openBoardFolder`), `onKanbanChanged`. Watcher re-armed on `project:setPath`/`dialog:openFolder`/startup reopen; `maybeAutoInitKanban()` lazily inits when `kanban.autoInitBoard` |
+| MCP tools | `KleronMcpService.ts` | `kleron_kanban_get_board/list_cards/get_card` (reads, auto-allowed) + `create/update/move/delete_card` (writes via `gateOr`→`gatedApproval`). Gated behind `kanban.enabled`. Mirrors `registerPreviewTools` |
+| Settings + palette | `schema`/`defaults`/`metadata`/`types`, `SettingsProjectManagement.vue`, `SettingsContent.vue`, `useSettingsSearch.ts`, `settingsNavigation.ts`, `commands.ts`, `shortcuts.ts`, `usePanelCommands.ts`, `useKanbanCommands.ts`, `App.vue` | New **Project Management** settings page (`kanban.enabled` true, `kanban.autoInitBoard` false). New `Kanban` palette category: Initialize Board, New Card (`kanban.newCard`, bindable/unbound), Open Board Folder; + Settings: Open Project Management |
+
+### Hard-won findings (do not relearn these)
+
+1. **Auto-init is two-tier.** `kanban.autoInitBoard` only governs init **at project-open
+   time** (`maybeAutoInitKanban`). A `kleron_kanban_create_card` write **always** lazily
+   inits the board (`ensureInitialized`) regardless of that setting — explicit write intent
+   beats the open-time toggle. (User decision, P3 kickoff.)
+2. **taskId is ULID, not UUID.** Chosen for lexicographic/time sortability (clean git-sorted
+   filenames + a stable fallback ordering) and the future `RunAnchor {type:'task'}` anchor.
+   Crockford-base32 regex `^[0-9A-HJKMNP-TV-Z]{26}$` if you ever need to validate one.
+3. **Service stays Electron-free.** Watcher + `broadcast` live in `KanbanWatcher.ts`, not
+   `KanbanService`, so the service unit-tests in the node vitest env without stubbing electron
+   (the project's vitest has no electron alias). Same split reason as the broker tests.
+4. **Atomic temps must dodge the watcher.** `atomicWrite` names temps `.<file>.<pid>.<ulid>.tmp`;
+   `KanbanWatcher`'s `ignored: /\.[^/\\]+\.tmp$/` keeps them from firing spurious `kanban:changed`.
+5. **Foreign frontmatter round-trips.** Parse splits known keys from `extra`; `serializeCard`
+   re-emits known keys in a fixed order (clean diffs) then appends `extra`. `priority: none`
+   is omitted. Verified by an "Obsidian adds aliases/cssclass" test.
+6. **Settings group is decoupled from the page id.** `SettingsGroup` union got
+   `'projectManagement'` (metadata `group`), `SettingsSectionId` + `SettingsContent.sections`
+   got the same id, and `useSettingsSearch` got `SECTION_LABELS` + registry rows — all four
+   are required or the search test / page nav breaks.
+7. **No renderer store consumes kanban yet**, so `_harness.ts` needed no `onKanbanChanged`
+   mock (the api mock is a partial cast, not type-checked against the full `window.api`).
+
+### Remaining P3 verification (user, GUI — run from main checkout)
+
+- Agent (Codex/Claude) creates + moves a card via gated prompts; "Always allow" persists per-tool.
+- External (Obsidian) edit to a card fires `kanban:changed` (and a `git pull` likewise).
+- Foreign frontmatter keys survive an agent update; `taskId` stays stable; board diffs cleanly in git.
+- Palette: Initialize Board, New Card, Open Board Folder, Settings: Open Project Management.
+- `kanban.autoInitBoard` on → opening a board-less project creates `.kleron/board.json`.
+- Then: merge `0.9/p3-kleron-kanban-store` → `main`.
 
 ### Current state (read first — you are a fresh session)
 
