@@ -340,9 +340,91 @@ export class KleronMcpService {
     if (!adapter.capabilities.nativeInteractionTools) {
       this.registerTaskTools(mcp, binding)
     }
+    // Emulated plan flow (Codex): the blocking plan-approval tool. Claude's
+    // plan flow is CLI-native (ExitPlanMode over the control protocol), so it
+    // never gets this — only `planFlow: 'emulated'` brands do.
+    if (
+      adapter.capabilities.planFlow === 'emulated' &&
+      this.planFlowEnabled() &&
+      binding.transport === 'stream-session'
+    ) {
+      this.registerProposePlan(mcp, binding)
+    }
     this.registerReportProgress(mcp, binding)
 
     return mcp
+  }
+
+  private planFlowEnabled(): boolean {
+    try {
+      return settingsService.get('agents.planFlow.enabled')
+    } catch {
+      return true
+    }
+  }
+
+  private registerProposePlan(mcp: McpServer, binding: McpSessionBinding): void {
+    mcp.registerTool(
+      'kleron_propose_plan',
+      {
+        description:
+          'Present your implementation plan to the user for approval and wait for their decision. ' +
+          'Call this when you are in plan mode and the plan is ready. ' +
+          'If the user requests changes, the result tells you their feedback — revise and call again. ' +
+          'Do not begin implementation until a later turn.',
+        inputSchema: {
+          plan: z
+            .string()
+            .describe('The complete implementation plan as markdown for the user to review')
+        }
+      },
+      async ({ plan }) => {
+        const requestId = kleronMcpInteractionBroker.nextRequestId()
+        // Shaped exactly like Claude's native ExitPlanMode can_use_tool request
+        // so the existing plan-review card renders it with zero UI changes.
+        this.emit(binding, {
+          type: 'agent:permission-request',
+          message: 'Plan ready for review',
+          permission: {
+            requestId,
+            toolName: 'ExitPlanMode',
+            toolInput: { plan }
+          }
+        })
+        try {
+          const decision = await kleronMcpInteractionBroker.wait({
+            requestId,
+            conversationId: binding.conversationId,
+            sessionToken: binding.sessionToken,
+            toolName: 'kleron_propose_plan',
+            timeoutMinutes: this.interactionTimeoutMinutes()
+          })
+          if (decision.behavior === 'allow') {
+            return textResult(
+              JSON.stringify({
+                approved: true,
+                message:
+                  'The user approved the plan. Stop here — implementation begins on the next user turn.'
+              })
+            )
+          }
+          return textResult(
+            JSON.stringify({
+              approved: false,
+              feedback:
+                decision.message ??
+                'The user requested changes. Revise the plan and call kleron_propose_plan again.'
+            })
+          )
+        } catch (err) {
+          broadcast('kleronMcp:interaction-cancelled', {
+            conversationId: binding.conversationId,
+            requestId
+          })
+          return textResult(err instanceof Error ? err.message : String(err), true)
+        }
+      }
+    )
   }
 
   private registerAskUser(mcp: McpServer, binding: McpSessionBinding): void {
