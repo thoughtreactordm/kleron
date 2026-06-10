@@ -278,6 +278,18 @@ const AGENT_SEEDS: CommandSeed[] = [
     label: 'Restart Kleron Bridge',
     category: 'Agent',
     icon: 'i-lucide-rotate-ccw'
+  },
+  {
+    id: 'agents:toggle-codex-multiturn',
+    label: 'Toggle Codex Multi-Turn Chat',
+    category: 'Agent',
+    icon: 'i-lucide-messages-square'
+  },
+  {
+    id: 'agents:clear-always-allowed',
+    label: 'Clear Always-Allowed Agent Tools',
+    category: 'Agent',
+    icon: 'i-lucide-shield-x'
   }
 ]
 

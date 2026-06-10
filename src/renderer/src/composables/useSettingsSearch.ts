@@ -719,6 +719,19 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Strict Claude MCP Config',
     description: 'strict-mcp-config hermetic Claude sessions only Kleron MCP server runtime adapter'
   },
+  {
+    id: 'agents.planFlow.enabled',
+    section: 'adapter',
+    label: 'Plan Mode for Non-Claude Agents',
+    description:
+      'Generalize plan mode emulated Codex prompt discipline kleron_propose_plan approval runtime adapter'
+  },
+  {
+    id: 'chat.codexMultiTurn',
+    section: 'adapter',
+    label: 'Codex Multi-Turn Chat',
+    description: 'Codex exec resume multi-turn conversation context thread runtime adapter'
+  },
 
   // AI / Local Models
   {

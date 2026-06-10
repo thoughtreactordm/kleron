@@ -60,6 +60,27 @@ export function useAgentCommands(): void {
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
   })
 
+  registerAction('agents:toggle-codex-multiturn', () => {
+    const next = !(settingsStore.get('chat.codexMultiTurn') as boolean)
+    void settingsStore.set('chat.codexMultiTurn', next)
+    toast.add({
+      title: `Codex multi-turn chat ${next ? 'enabled' : 'disabled'}`,
+      icon: next ? 'i-lucide-messages-square' : 'i-lucide-message-square-off',
+      color: next ? 'success' : 'neutral'
+    })
+  })
+
+  registerAction('agents:clear-always-allowed', () => {
+    const cleared = chatStore.clearAlwaysAllowTools()
+    toast.add({
+      title: cleared
+        ? `Cleared ${cleared} always-allowed tool${cleared === 1 ? '' : 's'}`
+        : 'No always-allowed tools to clear',
+      icon: 'i-lucide-shield-x',
+      color: cleared ? 'success' : 'neutral'
+    })
+  })
+
   // ── Chat speech (TTS) ────────────────────────────────────────────────────
   registerAction('chat:speak-last', () => {
     const enabled =
