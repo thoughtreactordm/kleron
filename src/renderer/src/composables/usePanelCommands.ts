@@ -42,13 +42,11 @@ export function usePanelCommands(): void {
   })
 
   registerAction('settings:open-mcp-marketplace', () => {
-    settingsNavigation.requestSection('mcpMarketplace')
-    layoutStore.ensurePanel('settings')
+    settingsNavigation.open('mcpMarketplace')
   })
 
   const openOllamaSettings = (): void => {
-    settingsNavigation.requestSection('ai')
-    layoutStore.ensurePanel('settings')
+    settingsNavigation.open('ai')
   }
   registerAction('settings:open-ollama', openOllamaSettings)
   registerAction('ollama:pull-model', openOllamaSettings)

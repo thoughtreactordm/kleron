@@ -29,6 +29,8 @@
           :mode="commandPaletteMode"
         />
 
+        <SettingsSlideover />
+
         <RemoteControlModal
           v-model:open="rcModalOpen"
           :url="rcModalUrl"
@@ -73,6 +75,7 @@ import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import CommandPalette from './components/CommandPalette.vue'
+import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
@@ -333,8 +336,7 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     settingsStore.set('preview.captureScreenshots', !current)
   },
   'settings.openMcpMarketplace': () => {
-    settingsNavigation.requestSection('mcpMarketplace')
-    layoutStore.ensurePanel('settings')
+    settingsNavigation.open('mcpMarketplace')
   }
 }
 

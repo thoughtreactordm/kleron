@@ -22,6 +22,8 @@ export type SettingsSectionId =
 
 export const useSettingsNavigationStore = defineStore('settingsNavigation', () => {
   const requestedSection = ref<SettingsSectionId | null>(null)
+  /** Whether the settings slideover is open. Works in any app state (incl. welcome). */
+  const isOpen = ref(false)
 
   function requestSection(section: SettingsSectionId): void {
     requestedSection.value = section
@@ -33,5 +35,19 @@ export const useSettingsNavigationStore = defineStore('settingsNavigation', () =
     return section
   }
 
-  return { requestedSection, requestSection, consumeSection }
+  /** Open the settings slideover, optionally jumping to a section. */
+  function open(section?: SettingsSectionId): void {
+    if (section) requestSection(section)
+    isOpen.value = true
+  }
+
+  function close(): void {
+    isOpen.value = false
+  }
+
+  function toggle(): void {
+    isOpen.value = !isOpen.value
+  }
+
+  return { requestedSection, isOpen, requestSection, consumeSection, open, close, toggle }
 })

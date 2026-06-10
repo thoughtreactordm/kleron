@@ -62,6 +62,7 @@
         :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
       >
         <UDropdownMenu
+          v-if="hasProject"
           :items="presetItems"
           size="sm"
           :modal="false"
@@ -82,9 +83,9 @@
         <UTooltip text="Settings (Ctrl+,)">
           <UButton
             icon="i-lucide-settings"
-            :variant="isPanelOpen('settings') ? 'soft' : 'ghost'"
+            :variant="settingsNavigation.isOpen ? 'soft' : 'ghost'"
             size="sm"
-            @click="toggleDockviewPanel('settings')"
+            @click="settingsNavigation.toggle()"
           />
         </UTooltip>
         <!-- <UButton
@@ -250,6 +251,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useCodeStore } from '@renderer/stores/code'
 import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
@@ -261,6 +263,7 @@ import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
 const appStore = useAppStore()
 const codeStore = useCodeStore()
 const layoutStore = useLayoutStore()
+const settingsNavigation = useSettingsNavigationStore()
 const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
@@ -383,7 +386,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
-  'view:settings': () => toggleDockviewPanel('settings'),
+  'view:settings': () => settingsNavigation.toggle(),
   'go:file': () => {},
   'go:definition': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition']),
   'go:references': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:references']),
@@ -430,8 +433,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:editor': 'editor',
     'view:preview': 'preview',
     'view:insights': 'insights',
-    'view:wellbeing': 'wellbeing',
-    'view:settings': 'settings'
+    'view:wellbeing': 'wellbeing'
   }
   let icon: string | undefined
   const panelId = panelToggleActions[item.action]
@@ -523,7 +525,7 @@ defineShortcuts(
   computed(() => {
     const shortcuts: Record<string, () => void> = {}
     const key = resolve('settings.toggle')
-    if (key) shortcuts[key] = () => toggleDockviewPanel('settings')
+    if (key) shortcuts[key] = () => settingsNavigation.toggle()
     return shortcuts
   })
 )
