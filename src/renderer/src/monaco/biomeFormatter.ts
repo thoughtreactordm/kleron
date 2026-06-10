@@ -28,8 +28,9 @@ async function formatWithBiome(
   return result.code
 }
 
-export function applyProjectConfig(_config: Record<string, unknown>): void {
-  // Config is applied in the main process during Biome workspace init
+export function applyProjectConfig(config: Record<string, unknown>): void {
+  // Config is applied in the main process during Biome workspace init.
+  void config
 }
 
 export function registerBiomeFormatter(): IDisposable {

@@ -117,7 +117,7 @@ import { useOllama, OllamaCallError } from '../composables/useOllama'
 import { useAppStore } from '../stores/app'
 
 defineProps<{ modelValue: boolean }>()
-const emit = defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
+defineEmits<{ (e: 'update:modelValue', value: boolean): void }>()
 
 const insightsStore = useInsightsStore()
 const appStore = useAppStore()

@@ -20,7 +20,10 @@ let biomeInitialized = false
 let biomeRequestId = 0
 const biomePending = new Map<
   number,
-  { resolve: (v: any) => void; timer: ReturnType<typeof setTimeout> }
+  {
+    resolve: (v: { ok: boolean; code?: string; error?: string }) => void
+    timer: ReturnType<typeof setTimeout>
+  }
 >()
 
 const BIOME_WORKER_CODE = `

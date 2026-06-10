@@ -1,4 +1,4 @@
-import { ref, computed, watch, type Ref } from 'vue'
+import { ref, computed, watch, type Ref, type ComputedRef } from 'vue'
 import { useOverlayObserver } from './useOverlayObserver'
 import { isPanelDragging } from '@renderer/stores/layout'
 
@@ -10,7 +10,10 @@ import { isPanelDragging } from '@renderer/stores/layout'
  * the screenshot as an `<img>`, and hides the native view. When it goes
  * false: restores the live view and discards the screenshot.
  */
-export function useWebviewScreenSwap(sessionId: Ref<string | null>) {
+export function useWebviewScreenSwap(sessionId: Ref<string | null>): {
+  screenshotUri: Ref<string | null>
+  isSwapped: ComputedRef<boolean>
+} {
   const screenshotUri = ref<string | null>(null)
   const { overlayActive } = useOverlayObserver()
 

@@ -24,13 +24,16 @@
  * "paste URL manually" UX rather than auto-detected, since they may belong
  * to an unrelated tool sharing the PTY.
  */
+// The path char class excludes the ESC control char (intentional), so the
+// no-control-regex rule is disabled inline on the pattern below.
 const LOCALHOST_URL_REGEX =
-  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/[^\s'"`<>\u001b]*)?/i
+  /https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0)(?::\d+)?(?:\/[^\s'"`<>\u001b]*)?/i // eslint-disable-line no-control-regex
 
 // Strip ANSI escape sequences (color codes, cursor moves, etc.). Vite and
 // friends color the URL line with bold/cyan; if we don't strip these the
 // regex sometimes splits across the escape boundary on chunk edges.
-// Built via RegExp constructor to avoid the no-control-regex lint rule.
+// The ESC control char in this pattern is intentional.
+// eslint-disable-next-line no-control-regex
 const ANSI_ESCAPE_REGEX = new RegExp('\u001b\\[[0-9;?]*[ -/]*[@-~]', 'g')
 
 /** Largest tail we'll keep buffered between chunks to handle URLs that span chunk boundaries. */

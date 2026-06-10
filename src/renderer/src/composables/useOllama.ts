@@ -8,7 +8,22 @@ export interface OllamaError {
   model?: string
 }
 
-export function useOllama() {
+export interface UseOllamaReturn {
+  generate: (
+    prompt: string,
+    feature: OllamaFeature,
+    options?: { format?: 'json' }
+  ) => Promise<string>
+  chat: (
+    messages: Array<{ role: string; content: string }>,
+    feature: OllamaFeature,
+    options?: { format?: 'json' }
+  ) => Promise<string>
+  listModels: () => Promise<Array<{ name: string; size: number; modified_at: string }>>
+  modelFor: (feature: OllamaFeature) => string
+}
+
+export function useOllama(): UseOllamaReturn {
   const settingsStore = useSettingsStore()
 
   function modelFor(feature: OllamaFeature): string {

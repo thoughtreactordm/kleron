@@ -57,9 +57,29 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 
+// Minimal structural view of the Dockview container API surface this
+// component touches. Dockview types it loosely through the action-component
+// params, so we narrow to just the members used here.
+interface ContainerGroupApi {
+  location?: { type: string }
+  setConstraints?: (constraints: Record<string, number>) => void
+  width: number
+  height: number
+}
+interface ContainerApi {
+  panels: Array<{ id: string; focus?: () => void }>
+  addPanel: (options: Record<string, unknown>) => void
+  groups?: Array<{ id: string; api: ContainerGroupApi }>
+  getPanel?: (id: string) => { id: string; group?: { id: string } } | undefined
+  hasMaximizedGroup?: () => boolean
+  onDidMaximizedGroupChange?: (cb: () => void) => { dispose(): void }
+  maximizeGroup?: (panel: unknown) => void
+  exitMaximizedGroup?: () => void
+}
+
 const props = defineProps<{
   params: {
-    containerApi: { panels: Array<{ id: string }>; addPanel: Function }
+    containerApi: ContainerApi
     group: { id: string }
     activePanel?: { id: string; group: { id: string } }
   }
@@ -72,7 +92,7 @@ const isSizeLocked = ref(false)
 let disposable: { dispose(): void } | null = null
 
 onMounted(() => {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (api?.onDidMaximizedGroupChange) {
     isMaximized.value = api.hasMaximizedGroup?.() ?? false
     disposable = api.onDidMaximizedGroupChange(() => {
@@ -88,16 +108,14 @@ onBeforeUnmount(() => {
 const isChatGroup = computed(() => {
   const api = props.params?.containerApi
   if (!api) return false
-  const chatPanel = (api as any).getPanel?.('chat')
+  const chatPanel = api.getPanel?.('chat')
   return chatPanel && chatPanel.group?.id === props.params.group.id
 })
 
 const isEdgeGroup = computed(() => {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (!api?.groups) return false
-  const group = (api.groups as Array<{ id: string; api: { location: { type: string } } }>).find(
-    (g) => g.id === props.params.group.id
-  )
+  const group = api.groups.find((g) => g.id === props.params.group.id)
   return group?.api?.location?.type === 'edge'
 })
 
@@ -153,26 +171,21 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
 })
 
 function toggleMaximize(): void {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (!api) return
   if (api.hasMaximizedGroup?.()) {
-    api.exitMaximizedGroup()
+    api.exitMaximizedGroup?.()
   } else {
     const panel = props.params.activePanel
-    if (panel) api.maximizeGroup(panel)
+    if (panel) api.maximizeGroup?.(panel)
   }
 }
 
 function toggleSizeLock(): void {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (!api) return
-  const group = (
-    api.groups as Array<{
-      id: string
-      api: { setConstraints: Function; width: number; height: number }
-    }>
-  )?.find((g) => g.id === props.params.group.id)
-  if (!group) return
+  const group = api.groups?.find((g) => g.id === props.params.group.id)
+  if (!group?.api.setConstraints) return
 
   if (isSizeLocked.value) {
     isSizeLocked.value = false
@@ -194,7 +207,7 @@ function toggleSizeLock(): void {
 }
 
 function addPanelSplit(panelId: string): void {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (!api) return
   const meta = PANEL_METADATA[panelId]
   if (!meta) return
@@ -216,12 +229,12 @@ function addTerminalPanel(): void {
 }
 
 function addDynamicTimerPanel(timerId: string, name: string): void {
-  const api = props.params?.containerApi as any
+  const api = props.params?.containerApi
   if (!api) return
   const panelId = `timer-${timerId}`
-  const existing = (api.panels as Array<{ id: string }>).find((p) => p.id === panelId)
+  const existing = api.panels.find((p) => p.id === panelId)
   if (existing) {
-    ;(existing as any).focus?.()
+    existing.focus?.()
     return
   }
   const activePanel = props.params.activePanel

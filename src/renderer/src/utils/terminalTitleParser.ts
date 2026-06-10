@@ -2,10 +2,11 @@
  * Strip ANSI escape sequences from terminal output.
  */
 export function stripAnsi(text: string): string {
-  return text.replace(
-    /\x1B\[[0-9;]*[A-Za-z]|\x1B\].*?(\x07|\x1B\\)|\x1B[()][A-Z0-9]|\x1B[>=<]|\x1B\[[\?]?[0-9;]*[hl]/g,
-    ''
-  )
+  // ANSI escape sequences are defined in terms of the ESC control char (\x1B),
+  // so the control characters in this pattern are intentional.
+  // prettier-ignore
+  const ansiPattern = /\x1B\[[0-9;]*[A-Za-z]|\x1B\].*?(\x07|\x1B\\)|\x1B[()][A-Z0-9]|\x1B[>=<]|\x1B\[[?]?[0-9;]*[hl]/g // eslint-disable-line no-control-regex
+  return text.replace(ansiPattern, '')
 }
 
 /**
