@@ -1,7 +1,7 @@
 ---
 taskId: 01KTS46DRGAVN62W4RZW4XYYPH
 title: A3 — Wiki MCP tools + kleron_open_doc + kickoff link-expansion resolver
-status: todo
+status: done
 priority: medium
 labels:
   - phase-a
@@ -10,7 +10,7 @@ labels:
   - anthropic
 order: 2
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T20:40:47.474Z'
+updated: '2026-06-11T21:24:44.108Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/a-wiki-engine

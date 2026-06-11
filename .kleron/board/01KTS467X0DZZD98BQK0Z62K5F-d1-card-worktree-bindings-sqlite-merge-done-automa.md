@@ -1,16 +1,16 @@
 ---
 taskId: 01KTS467X0DZZD98BQK0Z62K5F
 title: D1 — Card↔worktree bindings (SQLite) + merge→done automation
-status: in-review
+status: done
 priority: high
 labels:
   - phase-d
   - backend
   - main
   - anthropic
-order: 2
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:40:18.582Z'
+updated: '2026-06-11T21:57:57.511Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/d-lifecycle
