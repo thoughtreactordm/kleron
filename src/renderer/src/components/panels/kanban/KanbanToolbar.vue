@@ -8,6 +8,16 @@
       class="flex-1 max-w-60"
     />
     <div class="flex items-center gap-0.5 ml-auto">
+      <UButton
+        v-if="kanban.hasCardSelection"
+        size="xs"
+        variant="soft"
+        color="error"
+        icon="i-lucide-trash-2"
+        :label="`Delete ${kanban.selectedCount}`"
+        class="mr-1"
+        @click="emit('delete-selected')"
+      />
       <UDropdownMenu
         :items="densityItems"
         :content="{ align: 'end' }"
@@ -83,6 +93,7 @@ import { computed } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import type { KanbanCardDensity, KanbanColumn } from '@shared/kanban'
 import { KANBAN_CARD_DENSITIES } from '@shared/kanban'
+import { useKanbanStore } from '@renderer/stores/kanban'
 
 const props = defineProps<{
   filter: string
@@ -98,7 +109,10 @@ const emit = defineEmits<{
   'toggle-column': [columnId: string]
   refresh: []
   'open-folder': []
+  'delete-selected': []
 }>()
+
+const kanban = useKanbanStore()
 
 const filterModel = computed({
   get: () => props.filter,

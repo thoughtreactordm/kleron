@@ -1,19 +1,27 @@
 ---
 taskId: 01KTS46GP8HC8FRZCMBEAKN8VS
-title: 'B3 — Wiki edit view (Monaco + [[ autocomplete) + search + open handlers + palette'
-status: backlog
+title: >-
+  B3 — Wiki edit view (Monaco + [[ autocomplete) + search + open handlers +
+  palette
+status: todo
 priority: medium
-labels: [phase-b, renderer, ui, anthropic]
-order: 9
+labels:
+  - phase-b
+  - renderer
+  - ui
+  - anthropic
+order: 5
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T20:41:43.461Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/b-wiki-panel
-dependsOn: [B1, B2, A3]
+dependsOn:
+  - B1
+  - B2
+  - A3
 blocks: []
 ---
-
 **Agent:** Anthropic `claude-sonnet-4-6` (effort: high) — Monaco integration + completion provider + palette/settings; closes Phase B.
 
 **Goal:** In-panel editing with `[[` wikilink autocomplete, wiki search, the open-doc/open-card navigation handlers, and Phase B's palette/shortcuts/settings.

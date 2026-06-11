@@ -116,6 +116,8 @@ export const KANBAN_CARD_MIME = 'application/x-kleron-kanban-card'
 export interface KanbanCardDragPayload {
   taskId: string
   fromStatus: string
+  /** All dragged taskIds when a multi-selection is moved together (includes `taskId`). */
+  taskIds?: string[]
 }
 
 /** Directory name for the kanban store inside a project. */
@@ -127,3 +129,48 @@ export const KANBAN_CARDS_DIR = 'board'
 
 /** Renderer ⇆ main broadcast channel fired when the on-disk store changes. */
 export const KANBAN_CHANGED_CHANNEL = 'kanban:changed'
+
+// ---------------------------------------------------------------------------
+// Task ↔ worktree bindings (D1)
+// ---------------------------------------------------------------------------
+// Which kanban task an agent worktree is working on, persisted app-locally in
+// the per-project SQLite store (NEVER in card frontmatter). The binding drives
+// merge→done automation: on a verified worktree merge, the bound card moves to
+// `done` and the binding is removed; on discard, the binding is removed but the
+// card status is left untouched.
+// ---------------------------------------------------------------------------
+
+/** A persisted card↔worktree binding. `taskId` is the kanban card ULID. */
+export interface TaskWorktreeBinding {
+  taskId: string
+  /** Worktree id (e.g. `wt-1711234567890-a1b2c3`), matching `WorktreeInfo.id`. */
+  worktreeId: string
+  /** Optional chat that kicked the worktree off; null when unknown. */
+  conversationId: string | null
+  /** ISO-8601 creation timestamp. */
+  createdAt: string
+}
+
+/** Fields accepted when creating a binding. `conversationId` is optional. */
+export interface TaskWorktreeBindInput {
+  taskId: string
+  worktreeId: string
+  conversationId?: string | null
+}
+
+/** Renderer ⇆ main broadcast channel fired when bindings change. */
+export const TASK_BINDINGS_CHANGED_CHANNEL = 'task:bindings-changed'
+
+/**
+ * Payload of {@link TASK_BINDINGS_CHANGED_CHANNEL}. Carries the full current
+ * binding list (the renderer reconciles wholesale) plus an optional user-facing
+ * notice — e.g. the toast shown when a discard unlinks a card without moving it.
+ */
+export interface TaskBindingsChangedPayload {
+  bindings: TaskWorktreeBinding[]
+  notice?: {
+    color: 'info' | 'success' | 'neutral'
+    title: string
+    description?: string
+  }
+}

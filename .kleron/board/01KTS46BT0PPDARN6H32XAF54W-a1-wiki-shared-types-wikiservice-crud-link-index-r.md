@@ -1,19 +1,26 @@
 ---
 taskId: 01KTS46BT0PPDARN6H32XAF54W
 title: 'A1 — Wiki shared types + WikiService (CRUD, link index, resolution, search)'
-status: backlog
+status: in-review
 priority: high
-labels: [phase-a, backend, foundation, anthropic]
-order: 4
+labels:
+  - phase-a
+  - backend
+  - foundation
+  - anthropic
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T18:32:05.097Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/a-wiki-engine
 dependsOn: []
-blocks: [A2, A3, B1, B2]
+blocks:
+  - A2
+  - A3
+  - B1
+  - B2
 ---
-
 **Agent:** Anthropic `claude-opus-4-8` (effort: high) — resolution-precedence + link-index correctness with an exhaustive test suite; the Wiki keystone.
 
 **Goal:** Build the Electron-free Wiki engine: vault CRUD, a forward/reverse link index across wiki docs AND board cards, deterministic link resolution, and scored search — all mirroring the `KanbanService` shape and test style.

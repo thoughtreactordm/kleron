@@ -213,14 +213,14 @@ describe('KanbanService', () => {
         process.cwd(),
         '.kleron',
         'board',
-        '01KTS46400KEA2CP5YD471WHJ5-c1-kanban-schema-and-service-migration.md'
+        '01KTS46400KEA2CP5YD471WHJ5-c1-kanban-schema-service-v1-v2-migration-triage-ro.md'
       )
 
       fs.mkdirSync(path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR), { recursive: true })
       fs.copyFileSync(repoBoardPath, boardJson())
       const copiedCard = cardPath(
         '01KTS46400KEA2CP5YD471WHJ5',
-        'c1-kanban-schema-and-service-migration'
+        'c1-kanban-schema-service-v1-v2-migration-triage-ro'
       )
       fs.copyFileSync(repoCardFile, copiedCard)
 

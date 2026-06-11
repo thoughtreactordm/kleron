@@ -1,19 +1,26 @@
 ---
 taskId: 01KTS46DRGAVN62W4RZW4XYYPH
-title: 'A3 — Wiki MCP tools + kleron_open_doc + kickoff link-expansion resolver'
-status: backlog
+title: A3 — Wiki MCP tools + kleron_open_doc + kickoff link-expansion resolver
+status: todo
 priority: medium
-labels: [phase-a, backend, mcp, anthropic]
-order: 6
+labels:
+  - phase-a
+  - backend
+  - mcp
+  - anthropic
+order: 2
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T20:40:47.474Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/a-wiki-engine
-dependsOn: [A1, A2, D3]
-blocks: [B3]
+dependsOn:
+  - A1
+  - A2
+  - D3
+blocks:
+  - B3
 ---
-
 **Agent:** Anthropic `claude-sonnet-4-6` (effort: high) — MCP tool surface + closing the D3 resolver stub.
 
 **Goal:** Give agents wiki access via MCP and complete the kickoff payload's wikilink expansion (closes the D3 stub).

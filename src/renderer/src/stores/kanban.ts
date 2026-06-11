@@ -1,0 +1,397 @@
+// ---------------------------------------------------------------------------
+// Kanban renderer store (C3)
+// ---------------------------------------------------------------------------
+// The single source of truth for the board on the renderer side. Holds the
+// `KanbanBoardSnapshot` fetched over IPC, subscribes to the `kanban:changed`
+// watcher broadcast (debounced refetch + reconcile), and exposes optimistic
+// mutations so the board feels instant while the on-disk store catches up.
+//
+// The C4 panel/components and the D3 kickoff/popover logic both consume this
+// store rather than touching `window.api.kanban*` directly, so board state stays
+// consistent across the panel, the card popovers, and the worktree badges.
+// ---------------------------------------------------------------------------
+
+import { defineStore } from 'pinia'
+import { ref, computed } from 'vue'
+import type {
+  KanbanBoardSnapshot,
+  KanbanCard,
+  KanbanColumn,
+  KanbanCardCreate,
+  KanbanCardUpdate,
+  KanbanTriageKind
+} from '@shared/kanban'
+import { TRIAGE_STATUS } from '@shared/kanban'
+
+/** Debounce window for coalescing watcher events into a single refetch. */
+const REFRESH_DEBOUNCE_MS = 150
+
+/** Triage kinds in display order — also the grouping keys for {@link triageByKind}. */
+const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
+
+export const useKanbanStore = defineStore('kanban', () => {
+  // ── state ──────────────────────────────────────────────────────────────────
+  const snapshot = ref<KanbanBoardSnapshot | null>(null)
+  const loading = ref(false)
+  const refreshing = ref(false)
+  const error = ref<string | null>(null)
+
+  // ── selection (board-wide view state) ───────────────────────────────────────
+  /** taskIds of currently-selected cards. */
+  const selectedCardIds = ref<Set<string>>(new Set())
+  /** The column with an active selection — drives the column highlight + Enter-to-add. */
+  const selectedColumnId = ref<string | null>(null)
+  /** Anchor card for shift-range selection. */
+  const selectionAnchor = ref<string | null>(null)
+  /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
+  const addingInColumnId = ref<string | null>(null)
+
+  /**
+   * taskIds with an in-flight optimistic move. A watcher refetch must not clobber
+   * these — the on-disk copy may still be the pre-move state until the IPC lands.
+   */
+  const pendingMoves = new Set<string>()
+
+  let unsubscribe: (() => void) | null = null
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  // ── getters ────────────────────────────────────────────────────────────────
+  const board = computed(() => snapshot.value?.board ?? null)
+
+  const columns = computed<KanbanColumn[]>(() =>
+    [...(snapshot.value?.board.columns ?? [])].sort((a, b) => a.order - b.order)
+  )
+
+  const allCards = computed<KanbanCard[]>(() => snapshot.value?.cards ?? [])
+
+  /** Within-column sort mirroring the main-process listing (order, then created). */
+  function compareCards(a: KanbanCard, b: KanbanCard): number {
+    if (a.order !== b.order) return a.order - b.order
+    return a.created.localeCompare(b.created)
+  }
+
+  /** Board cards grouped by column id, each column sorted; excludes triage cards. */
+  const cardsByColumn = computed<Record<string, KanbanCard[]>>(() => {
+    const map: Record<string, KanbanCard[]> = {}
+    for (const col of columns.value) map[col.id] = []
+    for (const card of allCards.value) {
+      if (card.status === TRIAGE_STATUS) continue
+      ;(map[card.status] ??= []).push(card)
+    }
+    for (const id of Object.keys(map)) map[id].sort(compareCards)
+    return map
+  })
+
+  /** Off-board triage items (status === `triage`). */
+  const triageCards = computed<KanbanCard[]>(() =>
+    allCards.value.filter((c) => c.status === TRIAGE_STATUS)
+  )
+
+  /** Triage cards grouped by kind, with empty buckets preserved for stable UIs. */
+  const triageByKind = computed<Record<KanbanTriageKind, KanbanCard[]>>(() => {
+    const map = Object.fromEntries(TRIAGE_KINDS.map((k) => [k, [] as KanbanCard[]])) as Record<
+      KanbanTriageKind,
+      KanbanCard[]
+    >
+    for (const card of triageCards.value) {
+      const kind = card.triageKind ?? 'suggestion'
+      ;(map[kind] ??= []).push(card)
+    }
+    return map
+  })
+
+  /** Lookup a card by its taskId (undefined if absent). */
+  const cardByTaskId = computed(() => {
+    const index = new Map(allCards.value.map((c) => [c.taskId, c]))
+    return (taskId: string): KanbanCard | undefined => index.get(taskId)
+  })
+
+  /** Predicate getter: is this card selected? */
+  const isCardSelected = computed(
+    () =>
+      (taskId: string): boolean =>
+        selectedCardIds.value.has(taskId)
+  )
+  /** The selected cards as resolved objects (ids no longer on the board filtered out). */
+  const selectedCards = computed<KanbanCard[]>(() =>
+    [...selectedCardIds.value]
+      .map((id) => cardByTaskId.value(id))
+      .filter((c): c is KanbanCard => !!c)
+  )
+  /** Count of selected cards still present on the board. */
+  const selectedCount = computed(() => selectedCards.value.length)
+  /** Whether any selected cards are still present on the board. */
+  const hasCardSelection = computed(() => selectedCount.value > 0)
+
+  // ── internals ───────────────────────────────────────────────────────────────
+  /** One past the highest order in a column, for appending (mirrors the service). */
+  function nextOrderInColumn(status: string): number {
+    const orders = allCards.value.filter((c) => c.status === status).map((c) => c.order)
+    return orders.length === 0 ? 0 : Math.max(...orders) + 1
+  }
+
+  function replaceCard(taskId: string, next: KanbanCard): void {
+    const cur = snapshot.value
+    if (!cur) return
+    const at = cur.cards.findIndex((c) => c.taskId === taskId)
+    if (at === -1) return
+    const cards = [...cur.cards]
+    cards[at] = next
+    snapshot.value = { board: cur.board, cards }
+  }
+
+  /**
+   * Merge a fresh server snapshot into local state without clobbering newer local
+   * work: in-flight optimistic moves win outright, and a local card whose
+   * `updated` is strictly newer than the server's is kept (the watcher hasn't seen
+   * the on-disk write yet). Everything else takes the server copy.
+   */
+  function reconcile(next: KanbanBoardSnapshot | null): void {
+    const local = snapshot.value
+    if (!next || !local) {
+      snapshot.value = next
+      return
+    }
+    const localById = new Map(local.cards.map((c) => [c.taskId, c]))
+    const merged: KanbanCard[] = next.cards.map((serverCard) => {
+      const localCard = localById.get(serverCard.taskId)
+      if (!localCard) return serverCard
+      if (pendingMoves.has(serverCard.taskId)) return localCard
+      if (Date.parse(localCard.updated) > Date.parse(serverCard.updated)) return localCard
+      return serverCard
+    })
+    // Preserve in-flight cards that momentarily vanished from the server snapshot
+    // (e.g. mid-move file rename) so an optimistic move never flickers out.
+    for (const taskId of pendingMoves) {
+      if (!next.cards.some((c) => c.taskId === taskId) && localById.has(taskId)) {
+        merged.push(localById.get(taskId) as KanbanCard)
+      }
+    }
+    snapshot.value = { board: next.board, cards: merged }
+  }
+
+  // ── actions ──────────────────────────────────────────────────────────────────
+  /** Initial board fetch (replaces state wholesale; surfaces errors). */
+  async function load(): Promise<void> {
+    loading.value = true
+    error.value = null
+    try {
+      snapshot.value = await window.api.kanbanGetBoard()
+    } catch (e) {
+      error.value = e instanceof Error ? e.message : String(e)
+    } finally {
+      loading.value = false
+    }
+  }
+
+  /** Watcher-triggered refetch — reconciles rather than replacing, stays silent. */
+  async function refresh(): Promise<void> {
+    refreshing.value = true
+    try {
+      reconcile(await window.api.kanbanGetBoard())
+    } catch {
+      // Silent — keep the current snapshot; the next watcher event will retry.
+    } finally {
+      refreshing.value = false
+    }
+  }
+
+  /** Create the board on disk, then load it. */
+  async function initBoard(): Promise<void> {
+    await window.api.kanbanInit()
+    await load()
+  }
+
+  /**
+   * Optimistically move a card to `status` at insertion index `order` (the index
+   * doubles as the persisted order — the service stores it directly). Rolls back
+   * on IPC failure and rethrows so callers can surface a toast.
+   */
+  async function moveCard(taskId: string, status: string, order?: number): Promise<void> {
+    const snap = snapshot.value
+    if (!snap) return
+    const prev = snap.cards.find((c) => c.taskId === taskId)
+    if (!prev) return
+
+    const targetOrder = order ?? nextOrderInColumn(status)
+    if (prev.status === status && prev.order === targetOrder) return
+
+    // Bump `updated` so reconcile treats the optimistic copy as newer than disk.
+    const optimistic: KanbanCard = {
+      ...prev,
+      status,
+      order: targetOrder,
+      updated: new Date().toISOString()
+    }
+    pendingMoves.add(taskId)
+    replaceCard(taskId, optimistic)
+
+    try {
+      const serverCard = await window.api.kanbanMoveCard(taskId, status, order)
+      replaceCard(taskId, serverCard)
+    } catch (e) {
+      replaceCard(taskId, prev)
+      throw e
+    } finally {
+      pendingMoves.delete(taskId)
+    }
+  }
+
+  /**
+   * Move several cards into `status` starting at insertion index `startIndex`,
+   * preserving their relative order. Used by multi-select drag.
+   */
+  async function moveCards(taskIds: string[], status: string, startIndex: number): Promise<void> {
+    const ordered = [...taskIds].sort((a, b) => {
+      const ca = cardByTaskId.value(a)
+      const cb = cardByTaskId.value(b)
+      return (ca?.order ?? 0) - (cb?.order ?? 0)
+    })
+    let index = startIndex
+    for (const id of ordered) {
+      await moveCard(id, status, index++)
+    }
+  }
+
+  // ── selection actions ─────────────────────────────────────────────────────
+  /**
+   * Select a card. `replace` (default) selects only it; `toggle` adds/removes it
+   * (Cmd/Ctrl-click); `range` selects from the anchor to it within the same
+   * column (Shift-click). Selecting a card also selects its parent column.
+   */
+  function selectCard(taskId: string, mode: 'replace' | 'toggle' | 'range' = 'replace'): void {
+    const card = cardByTaskId.value(taskId)
+    if (!card) return
+
+    if (mode === 'toggle') {
+      const next = new Set(selectedCardIds.value)
+      if (next.has(taskId)) next.delete(taskId)
+      else next.add(taskId)
+      selectedCardIds.value = next
+      selectionAnchor.value = taskId
+    } else if (mode === 'range' && selectionAnchor.value) {
+      const anchor = cardByTaskId.value(selectionAnchor.value)
+      const ids =
+        anchor && anchor.status === card.status
+          ? (cardsByColumn.value[card.status]?.map((c) => c.taskId) ?? [])
+          : []
+      const a = ids.indexOf(selectionAnchor.value)
+      const b = ids.indexOf(taskId)
+      if (a !== -1 && b !== -1) {
+        const [lo, hi] = a <= b ? [a, b] : [b, a]
+        selectedCardIds.value = new Set(ids.slice(lo, hi + 1))
+      } else {
+        selectedCardIds.value = new Set([taskId])
+        selectionAnchor.value = taskId
+      }
+    } else {
+      selectedCardIds.value = new Set([taskId])
+      selectionAnchor.value = taskId
+    }
+    selectedColumnId.value = card.status
+    addingInColumnId.value = null
+  }
+
+  /** Select a whole column (clears any card selection). */
+  function selectColumn(columnId: string): void {
+    selectedCardIds.value = new Set()
+    selectionAnchor.value = null
+    selectedColumnId.value = columnId
+  }
+
+  /** Clear all selection and any open inline add. */
+  function clearSelection(): void {
+    selectedCardIds.value = new Set()
+    selectionAnchor.value = null
+    selectedColumnId.value = null
+    addingInColumnId.value = null
+  }
+
+  /** Open (or close, with null) a column's inline add-card input. */
+  function setAddingColumn(columnId: string | null): void {
+    addingInColumnId.value = columnId
+  }
+
+  /** Create a card, then reconcile. Rethrows on failure. */
+  async function createCard(input: KanbanCardCreate): Promise<KanbanCard> {
+    const card = await window.api.kanbanCreateCard(input)
+    await refresh()
+    return card
+  }
+
+  /** Patch a card, then reconcile. Rethrows on failure. */
+  async function updateCard(taskId: string, patch: KanbanCardUpdate): Promise<KanbanCard> {
+    const card = await window.api.kanbanUpdateCard(taskId, patch)
+    await refresh()
+    return card
+  }
+
+  /** Delete a card, then reconcile. Rethrows on failure. */
+  async function deleteCard(taskId: string): Promise<boolean> {
+    const ok = await window.api.kanbanDeleteCard(taskId)
+    await refresh()
+    return ok
+  }
+
+  /** Load the board and subscribe to the watcher (idempotent). */
+  async function init(): Promise<void> {
+    await load()
+    if (unsubscribe) return
+    unsubscribe = window.api.onKanbanChanged(() => {
+      if (debounceTimer) clearTimeout(debounceTimer)
+      debounceTimer = setTimeout(() => {
+        debounceTimer = null
+        void refresh()
+      }, REFRESH_DEBOUNCE_MS)
+    })
+  }
+
+  /** Drop the watcher subscription and any pending debounce. */
+  function teardown(): void {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer)
+      debounceTimer = null
+    }
+    unsubscribe?.()
+    unsubscribe = null
+  }
+
+  return {
+    // state
+    snapshot,
+    loading,
+    refreshing,
+    error,
+    // selection state
+    selectedCardIds,
+    selectedColumnId,
+    addingInColumnId,
+    // getters
+    board,
+    columns,
+    allCards,
+    cardsByColumn,
+    triageCards,
+    triageByKind,
+    cardByTaskId,
+    hasCardSelection,
+    selectedCount,
+    isCardSelected,
+    selectedCards,
+    // actions
+    load,
+    refresh,
+    initBoard,
+    moveCard,
+    moveCards,
+    createCard,
+    updateCard,
+    deleteCard,
+    selectCard,
+    selectColumn,
+    clearSelection,
+    setAddingColumn,
+    init,
+    teardown
+  }
+})

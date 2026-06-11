@@ -447,6 +447,15 @@ declare global {
       kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
+      // Task ↔ worktree bindings (0.9 — D1)
+      taskBindWorktree: (
+        input: import('../shared/kanban').TaskWorktreeBindInput
+      ) => Promise<import('../shared/kanban').TaskWorktreeBinding>
+      taskUnbindWorktree: (taskId: string) => Promise<void>
+      taskListBindings: () => Promise<import('../shared/kanban').TaskWorktreeBinding[]>
+      onTaskBindingsChanged: (
+        callback: (payload: import('../shared/kanban').TaskBindingsChangedPayload) => void
+      ) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

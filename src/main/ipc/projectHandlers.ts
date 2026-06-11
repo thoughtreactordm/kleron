@@ -17,6 +17,7 @@ import { closeChatDatabase } from '../services/ChatDatabase'
 import { initGit, clearGit } from '../git/gitService'
 import { kanbanWatcher } from '../services/KanbanWatcher'
 import { maybeAutoInitKanban } from './kanbanHandlers'
+import { pruneStaleBindings } from '../services/TaskWorktreeService'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
@@ -62,6 +63,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       fileWatcherService.start(pathOrNull)
       kanbanWatcher.start(pathOrNull)
       maybeAutoInitKanban()
+      // Drop bindings whose worktree no longer exists in the opened project.
+      void pruneStaleBindings(pathOrNull)
     } else {
       fileWatcherService.stop()
       kanbanWatcher.stop()
@@ -80,6 +83,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     fileWatcherService.start(result.filePaths[0])
     kanbanWatcher.start(result.filePaths[0])
     maybeAutoInitKanban()
+    void pruneStaleBindings(result.filePaths[0])
 
     return result.filePaths[0]
   })

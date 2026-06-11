@@ -1,19 +1,25 @@
 ---
 taskId: 01KTS46EQRZNBKKD9ET05JZ97P
-title: 'B1 — WikiPanel store + path routing + tab/history shell'
-status: backlog
+title: B1 — WikiPanel store + path routing + tab/history shell
+status: todo
 priority: high
-labels: [phase-b, renderer, ui, anthropic]
-order: 7
+labels:
+  - phase-b
+  - renderer
+  - ui
+  - anthropic
+order: 4
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T20:40:47.521Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/b-wiki-panel
-dependsOn: [A2]
-blocks: [B2, B3]
+dependsOn:
+  - A2
+blocks:
+  - B2
+  - B3
 ---
-
 **Agent:** Anthropic `claude-opus-4-8` (effort: high) — panel-state + routing architecture that B2/B3 build inside; consult `nuxt-ui-remote` MCP for UI primitives.
 
 **Goal:** Stand up the new WikiPanel (separate from MarkdownPanel, which stays untouched): browser-style tabs with per-tab history, plus the path-routing that sends `.kleron/` markdown here.

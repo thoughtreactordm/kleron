@@ -74,6 +74,7 @@
           @toggle-column="toggleColumnVisibility"
           @refresh="refresh"
           @open-folder="openFolder"
+          @delete-selected="requestDeleteSelected"
         />
         <KanbanTriageSection
           v-if="settingsStore.get('kanban.showTriageSection') && triageCards.length > 0"
@@ -91,9 +92,9 @@
           @open-file="openFile"
           @pin-to-chat="pinToChat"
           @delete="requestDelete"
-          @move="moveCard"
           @create="createCard"
           @hide-column="setColumnHidden($event, true)"
+          @delete-selected="requestDeleteSelected"
         />
       </template>
 
@@ -137,24 +138,53 @@
           </div>
         </template>
       </UModal>
+
+      <!-- Bulk delete confirm -->
+      <UModal
+        :open="bulkDeleteOpen"
+        title="Delete selected cards?"
+        @update:open="
+          (v) => {
+            if (!v) bulkDeleteOpen = false
+          }
+        "
+      >
+        <template #body>
+          <p class="text-sm text-default">
+            Permanently delete <strong>{{ kanban.selectedCount }}</strong>
+            {{ kanban.selectedCount === 1 ? 'card' : 'cards' }}? This cannot be undone.
+          </p>
+        </template>
+        <template #footer>
+          <div class="flex items-center justify-end gap-2">
+            <UButton
+              variant="ghost"
+              label="Cancel"
+              @click="bulkDeleteOpen = false"
+            />
+            <UButton
+              color="error"
+              :label="`Delete ${kanban.selectedCount}`"
+              @click="doDeleteSelected"
+            />
+          </div>
+        </template>
+      </UModal>
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import type {
-  KanbanCard,
-  KanbanBoardSnapshot,
-  KanbanColumn,
-  KanbanCardDensity
-} from '@shared/kanban'
+import { storeToRefs } from 'pinia'
+import type { KanbanCard, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { ContextCard } from '@shared/contextCards'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
@@ -164,13 +194,15 @@ import KanbanCardEditModal from './KanbanCardEditModal.vue'
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
+const kanban = useKanbanStore()
 const toast = useToast()
 
-const snapshot = ref<KanbanBoardSnapshot | null>(null)
-const loading = ref(false)
-const refreshing = ref(false)
+// The board snapshot, columns, and card groupings all live in the kanban store
+// (C3) — the single source of truth shared with the card popovers and worktree
+// badges. The panel keeps only view-local state: search, density, hidden
+// columns, and the edit/delete modals.
+const { snapshot, loading, refreshing, error, triageCards } = storeToRefs(kanban)
 const initializing = ref(false)
-const error = ref<string | null>(null)
 const filter = ref('')
 
 // Density is persisted in settings so the choice sticks across sessions; the
@@ -183,12 +215,9 @@ const cardDensity = computed<KanbanCardDensity>({
 // undefined = modal closed; null = creating new; KanbanCard = editing existing
 const editingCard = ref<KanbanCard | null | undefined>(undefined)
 const deletingCard = ref<KanbanCard | null>(null)
+const bulkDeleteOpen = ref(false)
 
-let unsubscribeWatcher: (() => void) | null = null
-
-const columns = computed<KanbanColumn[]>(() =>
-  [...(snapshot.value?.board.columns ?? [])].sort((a, b) => a.order - b.order)
-)
+const columns = computed<KanbanColumn[]>(() => kanban.columns)
 
 // Hidden columns persist in settings as a local view preference (like density) —
 // driven by the toolbar's Columns menu and each column's hide button, not the
@@ -216,11 +245,7 @@ function toggleColumnVisibility(columnId: string): void {
   setColumnHidden(columnId, !hiddenColumnIds.value.includes(columnId))
 }
 
-const allCards = computed<KanbanCard[]>(() => snapshot.value?.cards ?? [])
-
-const triageCards = computed(() => allCards.value.filter((c) => c.status === TRIAGE_STATUS))
-
-const boardCards = computed(() => allCards.value.filter((c) => c.status !== TRIAGE_STATUS))
+const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
 
 const filteredBoardCards = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -233,35 +258,13 @@ const filteredBoardCards = computed(() => {
   )
 })
 
-async function load(): Promise<void> {
-  if (!appStore.currentProject) return
-  loading.value = true
-  error.value = null
-  try {
-    snapshot.value = await window.api.kanbanGetBoard()
-  } catch (e) {
-    error.value = e instanceof Error ? e.message : String(e)
-  } finally {
-    loading.value = false
-  }
-}
-
-async function refresh(): Promise<void> {
-  refreshing.value = true
-  try {
-    snapshot.value = await window.api.kanbanGetBoard()
-  } catch {
-    // silent — watcher will retry
-  } finally {
-    refreshing.value = false
-  }
-}
+const load = (): Promise<void> => kanban.load()
+const refresh = (): Promise<void> => kanban.refresh()
 
 async function initBoard(): Promise<void> {
   initializing.value = true
   try {
-    await window.api.kanbanInit()
-    snapshot.value = await window.api.kanbanGetBoard()
+    await kanban.initBoard()
   } catch (e) {
     toast.add({
       title: 'Could not initialize board',
@@ -297,11 +300,10 @@ async function saveCard(
   editingCard.value = undefined
   try {
     if (taskId === null) {
-      await window.api.kanbanCreateCard(data as KanbanCardCreate)
+      await kanban.createCard(data as KanbanCardCreate)
     } else {
-      await window.api.kanbanUpdateCard(taskId, data as KanbanCardUpdate)
+      await kanban.updateCard(taskId, data as KanbanCardUpdate)
     }
-    snapshot.value = await window.api.kanbanGetBoard()
   } catch (e) {
     toast.add({
       title: 'Could not save card',
@@ -314,35 +316,10 @@ async function saveCard(
 
 async function createCard(status: string, title: string): Promise<void> {
   try {
-    await window.api.kanbanCreateCard({ title, status })
-    snapshot.value = await window.api.kanbanGetBoard()
+    await kanban.createCard({ title, status })
   } catch (e) {
     toast.add({
       title: 'Could not create card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-  }
-}
-
-async function moveCard(
-  taskId: string,
-  fromStatus: string,
-  toStatus: string,
-  order: number
-): Promise<void> {
-  if (fromStatus === toStatus) {
-    // reorder within column — optimistic update
-    const card = allCards.value.find((c) => c.taskId === taskId)
-    if (!card) return
-  }
-  try {
-    await window.api.kanbanMoveCard(taskId, toStatus, order)
-    snapshot.value = await window.api.kanbanGetBoard()
-  } catch (e) {
-    toast.add({
-      title: 'Could not move card',
       description: e instanceof Error ? e.message : String(e),
       color: 'error',
       icon: 'i-lucide-alert-circle'
@@ -367,8 +344,7 @@ async function confirmDelete(): Promise<void> {
 
 async function doDelete(card: KanbanCard): Promise<void> {
   try {
-    await window.api.kanbanDeleteCard(card.taskId)
-    snapshot.value = await window.api.kanbanGetBoard()
+    await kanban.deleteCard(card.taskId)
     toast.add({
       title: 'Card deleted',
       description: card.title,
@@ -381,6 +357,43 @@ async function doDelete(card: KanbanCard): Promise<void> {
       description: e instanceof Error ? e.message : String(e),
       color: 'error',
       icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+function requestDeleteSelected(): void {
+  if (!kanban.hasCardSelection) return
+  if (settingsStore.get('kanban.confirmCardDelete')) {
+    bulkDeleteOpen.value = true
+  } else {
+    void doDeleteSelected()
+  }
+}
+
+async function doDeleteSelected(): Promise<void> {
+  const cards = kanban.selectedCards
+  bulkDeleteOpen.value = false
+  if (cards.length === 0) return
+  let failures = 0
+  for (const card of cards) {
+    try {
+      await kanban.deleteCard(card.taskId)
+    } catch {
+      failures++
+    }
+  }
+  kanban.clearSelection()
+  if (failures > 0) {
+    toast.add({
+      title: `Could not delete ${failures} of ${cards.length} cards`,
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  } else {
+    toast.add({
+      title: `Deleted ${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`,
+      icon: 'i-lucide-trash-2',
+      color: 'neutral'
     })
   }
 }
@@ -428,8 +441,7 @@ function pinToChat(card: KanbanCard): void {
 
 async function onAcceptTriage(card: KanbanCard, toStatus: string): Promise<void> {
   try {
-    await window.api.kanbanMoveCard(card.taskId, toStatus)
-    snapshot.value = await window.api.kanbanGetBoard()
+    await kanban.moveCard(card.taskId, toStatus)
   } catch (e) {
     toast.add({
       title: 'Could not accept card',
@@ -444,15 +456,12 @@ async function onDismissTriage(card: KanbanCard): Promise<void> {
   requestDelete(card)
 }
 
-onMounted(async () => {
-  await load()
-  unsubscribeWatcher = window.api.onKanbanChanged(() => {
-    void refresh()
-  })
+onMounted(() => {
+  void kanban.init()
 })
 
 onBeforeUnmount(() => {
-  unsubscribeWatcher?.()
+  kanban.teardown()
 })
 
 // Expose openNew for toolbar (future: palette-triggered new-card while panel open)

@@ -4,13 +4,117 @@ import { useSettingsStore } from '../stores/settings'
 import { useMarkdownFiles } from './useMarkdownFiles'
 import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
+import { useKanbanStore } from '../stores/kanban'
+import { useTaskBindingsStore } from '../stores/taskBindings'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import { adapterOf } from './useAgentConfig'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
+import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
 
 type KickoffSource = 'spec' | 'chat'
+
+// ───────────────────────────────────────────────────────────────────────────
+// Card kickoff payload assembly (D3)
+// ───────────────────────────────────────────────────────────────────────────
+// Turning a kanban card into agent work means handing the agent more than the
+// card body: a preamble that teaches it the board lifecycle (what to do on push,
+// when to mark blocked, how Done is gated, how to file follow-ups) plus the card
+// body with any `[[wikilinks]]` expanded inline.
+//
+// Wikilink expansion is the integration seam for A3: it ships here as a no-op
+// resolver (links pass through untouched) and A3 swaps in the real one via
+// `setWikilinkResolver`. Kept as a single injected function with a clean
+// signature so the swap is a one-liner.
+
+/**
+ * Resolve a `[[target]]` wikilink to inline markdown, or null to leave the link
+ * as-is. May be async (the real resolver reads files / the wiki index).
+ */
+export type WikilinkResolver = (target: string) => string | null | Promise<string | null>
+
+/** Default resolver — expands nothing. A3 replaces it with the real wiki lookup. */
+const noopWikilinkResolver: WikilinkResolver = () => null
+
+let wikilinkResolver: WikilinkResolver = noopWikilinkResolver
+
+/** Inject the wikilink resolver (A3 integration point). */
+export function setWikilinkResolver(resolver: WikilinkResolver): void {
+  wikilinkResolver = resolver
+}
+
+const WIKILINK_RE = /\[\[([^\][\]]+)\]\]/g
+
+/** Expand `[[target]]` references using `resolve`; unresolved links pass through. */
+async function expandWikilinks(body: string, resolve: WikilinkResolver): Promise<string> {
+  const targets = Array.from(new Set([...body.matchAll(WIKILINK_RE)].map((m) => m[1].trim())))
+  if (targets.length === 0) return body
+
+  const resolved = new Map<string, string>()
+  for (const target of targets) {
+    const content = await resolve(target)
+    if (content != null) resolved.set(target, content)
+  }
+  if (resolved.size === 0) return body
+
+  return body.replace(WIKILINK_RE, (full, raw: string) => {
+    const content = resolved.get(raw.trim())
+    return content == null
+      ? full
+      : `\n\n<referenced-doc name="${raw.trim()}">\n${content}\n</referenced-doc>\n\n`
+  })
+}
+
+/** The lifecycle preamble prepended to every card kickoff payload. */
+function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): string {
+  return [
+    'You are picking up a kanban task in Kleron. Work it to completion in this isolated worktree.',
+    '',
+    `<task id="${card.taskId}">`,
+    `Title: ${card.title}`,
+    '</task>',
+    '',
+    '## Lifecycle & sign-off rules',
+    '- This card is now **In Progress**. When you push your branch, move the card to **In Review** — do not mark it Done yourself.',
+    '- If you get stuck or hit a blocker you cannot resolve, move the card to **Blocked** and explain why in a comment.',
+    '- **Done is gated**: only a human sign-off or a verified merge moves a card to Done. Never set a card to Done directly.',
+    '- Surface follow-up work as triage cards (kind: `bug`, `suggestion`, or `human-verify`) rather than expanding this task’s scope.',
+    '- Use the Kleron kanban MCP tools to read and update card status.',
+    '',
+    '## Task details'
+  ].join('\n')
+}
+
+/**
+ * Assemble the full kickoff payload for a card: lifecycle preamble + the card
+ * body with wikilinks expanded. Pure and resolver-injectable so it can be unit
+ * tested with the no-op stub (preamble + body, no expansion).
+ */
+export async function assembleCardPayload(
+  card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
+  resolve: WikilinkResolver = wikilinkResolver
+): Promise<string> {
+  const body = await expandWikilinks(card.body ?? '', resolve)
+  return `${buildKickoffPreamble(card)}\n${body}`.trimEnd()
+}
+
+/** Options for {@link useKickoff().kickoffCard}. */
+export interface KickoffCardOptions {
+  card: KanbanCard
+  agent: AgentConfig
+  effort?: EffortLevel | null
+  mode?: ExecutionMode
+  /** Bypass the orphan warning when re-kicking an already-bound card. */
+  force?: boolean
+}
+
+/** Outcome of a card kickoff — the popover drives UI off the discriminant. */
+export type KickoffCardResult =
+  | { status: 'started'; conversationId: string; terminalId: string; worktreeId: string }
+  | { status: 'orphan-confirm-needed'; existing: TaskWorktreeBinding }
+  | { status: 'no-project' }
+  | { status: 'error'; message: string }
 
 /**
  * Build a multi-turn prompt from conversation history.
@@ -225,6 +329,8 @@ export function useKickoff() {
   const settingsStore = useSettingsStore()
   const terminalStore = useTerminalStore()
   const worktreesStore = useWorktreesStore()
+  const kanbanStore = useKanbanStore()
+  const taskBindingsStore = useTaskBindingsStore()
   const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
 
@@ -678,5 +784,163 @@ export function useKickoff() {
     return tabId
   }
 
-  return { kickoff, resolveStreamCwd }
+  /**
+   * Create a fresh isolated worktree, register it, and bind it to the chat
+   * thread. Returns the worktree path, or null on failure (after a warning toast).
+   * Unlike chat/spec kickoffs a card always gets its own worktree — isolation is
+   * what makes the later Merge → Done automation safe.
+   */
+  async function createCardWorktree(
+    agent: AgentConfig,
+    conversationId: string,
+    terminalId: string
+  ): Promise<{ worktreeId: string; path: string } | null> {
+    const project = appStore.currentProject
+    if (!project) return null
+    try {
+      const wtInfo = await window.api.worktreeCreate({
+        projectPath: project.path,
+        agentLabel: agent.label,
+        terminalId
+      })
+      worktreesStore.add({
+        id: wtInfo.id,
+        branch: wtInfo.branch,
+        path: wtInfo.path,
+        status: 'running',
+        agentLabel: agent.label,
+        terminalId,
+        conversationId,
+        createdAt: wtInfo.createdAt
+      })
+      chatStore.bindChatWorktree(wtInfo.id, wtInfo.path, agent.id)
+      return { worktreeId: wtInfo.id, path: wtInfo.path }
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : String(err)
+      toast.add({
+        title: 'Worktree creation failed',
+        description: msg,
+        color: 'error',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return null
+    }
+  }
+
+  /**
+   * Turn a kanban card into running agent work: assemble the lifecycle payload,
+   * open a fresh conversation in its own worktree, route the agent stream, bind
+   * the card to the worktree (D1), and move the card to In Progress.
+   *
+   * Re-kicking an already-bound card returns `orphan-confirm-needed` so the caller
+   * can warn (the old worktree would be orphaned); pass `force: true` to proceed.
+   */
+  async function kickoffCard(opts: KickoffCardOptions): Promise<KickoffCardResult> {
+    const { card, agent, effort = null, mode = 'auto', force = false } = opts
+
+    const project = appStore.currentProject
+    if (!project) {
+      toast.add({
+        title: 'No project open',
+        description: 'Open a project folder first to run agents.',
+        color: 'warning',
+        icon: 'i-lucide-folder-open'
+      })
+      return { status: 'no-project' }
+    }
+
+    // Orphan guard — re-kicking a bound card would strand its current worktree.
+    const existing = taskBindingsStore.bindingForTask(card.taskId)
+    if (existing && !force) {
+      return { status: 'orphan-confirm-needed', existing }
+    }
+
+    const payload = await assembleCardPayload(card)
+
+    // A card kickoff always starts a brand-new conversation (never reuses the
+    // focused one) so its thread, worktree, and binding stay one-to-one.
+    chatStore.startNewChat()
+    const conversationId = await chatStore.ensureConversation(card.title)
+    const terminalId = `stream:${conversationId}`
+
+    const wt = await createCardWorktree(agent, conversationId, terminalId)
+    if (!wt) return { status: 'error', message: 'Could not create worktree' }
+
+    const useStream =
+      agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)
+
+    let spawnedTerminalId = terminalId
+    try {
+      if (useStream) {
+        await window.api.claudeStreamStart({
+          conversationId,
+          cwd: wt.path,
+          model: agent.model,
+          effort: effort ?? undefined
+        })
+        chatStore.persistentStreamConvIds.add(conversationId)
+        chatStore.clearSessionEndState(conversationId)
+
+        const userMsg: ChatMessage = {
+          id: crypto.randomUUID(),
+          role: 'user',
+          content: payload,
+          displayContent: `Kickoff: ${card.title}`,
+          timestamp: new Date().toISOString()
+        }
+        chatStore.addMessage(userMsg)
+        chatStore
+          .persistMessage(conversationId, userMsg)
+          .catch((err: unknown) => console.error('[kickoff-card] persist user message:', err))
+
+        chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+        await window.api.claudeStreamSendUser(conversationId, payload)
+      } else {
+        // Non-stream agents (one-shot CLI): reuse the standard kickoff, which
+        // picks up the worktree we just bound to the chat session.
+        const tid = await kickoff({ agent, source: 'chat', prompt: payload, mode, effort })
+        if (!tid) return { status: 'error', message: 'Agent failed to start' }
+        spawnedTerminalId = tid
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err)
+      toast.add({
+        title: 'Kickoff failed',
+        description: message,
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+      return { status: 'error', message }
+    }
+
+    // Bind the card to its worktree (D1). Upserts by taskId, so a forced
+    // re-kickoff repoints the binding and leaves the old worktree orphaned.
+    try {
+      await taskBindingsStore.bind({
+        taskId: card.taskId,
+        worktreeId: wt.worktreeId,
+        conversationId
+      })
+    } catch (err: unknown) {
+      console.error('[kickoff-card] bind failed:', err)
+    }
+
+    // Move the card to In Progress (gated by setting).
+    if (settingsStore.get('kanban.moveToInProgressOnKickoff') && card.status !== 'in-progress') {
+      try {
+        await kanbanStore.moveCard(card.taskId, 'in-progress')
+      } catch (err: unknown) {
+        console.error('[kickoff-card] move to in-progress failed:', err)
+      }
+    }
+
+    return {
+      status: 'started',
+      conversationId,
+      terminalId: spawnedTerminalId,
+      worktreeId: wt.worktreeId
+    }
+  }
+
+  return { kickoff, kickoffCard, resolveStreamCwd }
 }

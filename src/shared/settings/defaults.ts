@@ -177,6 +177,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.autoInitBoard': false,
   'kanban.showTriageSection': true,
   'kanban.confirmCardDelete': true,
+  'kanban.autoDoneOnMerge': true,
+  'kanban.moveToInProgressOnKickoff': true,
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
 
