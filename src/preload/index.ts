@@ -759,6 +759,30 @@ const api = {
     }
   },
 
+  // Task ↔ worktree bindings (0.9 — D1)
+  taskBindWorktree: (input: import('../shared/kanban').TaskWorktreeBindInput) =>
+    ipcRenderer.invoke('task:bindWorktree', input) as Promise<
+      import('../shared/kanban').TaskWorktreeBinding
+    >,
+  taskUnbindWorktree: (taskId: string) =>
+    ipcRenderer.invoke('task:unbindWorktree', taskId) as Promise<void>,
+  taskListBindings: () =>
+    ipcRenderer.invoke('task:listBindings') as Promise<
+      import('../shared/kanban').TaskWorktreeBinding[]
+    >,
+  onTaskBindingsChanged: (
+    callback: (payload: import('../shared/kanban').TaskBindingsChangedPayload) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: import('../shared/kanban').TaskBindingsChangedPayload
+    ): void => callback(payload)
+    ipcRenderer.on('task:bindings-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('task:bindings-changed', handler)
+    }
+  },
+
   // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,

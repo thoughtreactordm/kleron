@@ -26,6 +26,8 @@ import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
 import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
+import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
+import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { kanbanWatcher } from './services/KanbanWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -117,6 +119,7 @@ app.whenReady().then(() => {
   registerClaudeStreamHandlers()
   registerKleronMcpHandlers()
   registerKanbanHandlers()
+  registerTaskBindingHandlers(() => getCurrentProjectPath())
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
@@ -135,6 +138,8 @@ app.whenReady().then(() => {
         fileWatcherService.start(activeProject)
         kanbanWatcher.start(activeProject)
         maybeAutoInitKanban()
+        // Drop bindings whose worktree was deleted while the app was closed.
+        void pruneStaleBindings(activeProject)
       } else {
         store.set('activeProject', null)
       }

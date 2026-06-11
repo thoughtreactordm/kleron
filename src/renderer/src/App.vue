@@ -153,6 +153,7 @@ let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
+let unsubscribeTaskBindings: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -186,6 +187,18 @@ onMounted(async () => {
   })
   unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId) => {
     layoutStore.dockBackPanel(panelId)
+  })
+  // Card↔worktree bindings changed in main (merge→done, discard unlink, prune).
+  // The board itself reconciles via the kanban watcher; here we only surface the
+  // optional toast main attaches (e.g. a discard that left a card's status as-is).
+  unsubscribeTaskBindings = window.api.onTaskBindingsChanged((payload) => {
+    if (!payload.notice) return
+    toast.add({
+      title: payload.notice.title,
+      description: payload.notice.description,
+      color: payload.notice.color,
+      icon: 'i-lucide-unlink'
+    })
   })
 
   try {
@@ -237,6 +250,7 @@ onUnmounted(() => {
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
+  unsubscribeTaskBindings?.()
 })
 
 const { resolve } = useShortcuts()
