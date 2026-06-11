@@ -776,6 +776,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Move a card to in-progress automatically when its agent is kicked off kanban project management lifecycle'
   },
   {
+    id: 'kanban.swarmConcurrency',
+    section: 'projectManagement',
+    label: 'Swarm Concurrency',
+    description:
+      'Maximum concurrent Fire To-Do swarm dispatches FIFO queue worktree runs project management kanban'
+  },
+  {
     id: 'kanban.cardDensity',
     section: 'projectManagement',
     label: 'Card Density',

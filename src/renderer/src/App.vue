@@ -70,6 +70,8 @@ import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
+import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
+import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
@@ -101,6 +103,7 @@ const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
 const contextCardsStore = useContextCardsStore()
 const codeStore = useCodeStore()
+const swarm = useSwarmDispatch()
 const toast = useToast()
 const router = useRouter()
 const { openFolder } = useDialog()
@@ -439,6 +442,28 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     e.preventDefault()
     e.stopPropagation()
     contextCardsStore.pinCurrentSelection()
+    return
+  }
+
+  const fireTodoKey = resolve('kanban.fireTodo')
+  if (fireTodoKey && matchesNuxtShortcut(e, fireTodoKey)) {
+    if (!store.currentProject) {
+      e.preventDefault()
+      e.stopPropagation()
+      toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
+      return
+    }
+    e.preventDefault()
+    e.stopPropagation()
+    const api = dockviewApi.value
+    if (api) {
+      if (!api.getPanel('kanban')) {
+        layoutStore.togglePanel('kanban')
+      } else {
+        api.getPanel('kanban')?.focus()
+      }
+    }
+    swarm.openDialog()
     return
   }
 

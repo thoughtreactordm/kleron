@@ -69,9 +69,14 @@
           :columns="columns"
           :hidden-column-ids="hiddenColumnIds"
           :refreshing="refreshing"
+          :swarm-total="swarmTotalCount"
+          :swarm-queued-count="swarmQueuedCount"
+          :swarm-active-count="swarmActiveCount"
+          :can-fire-todo="todoCards.length > 0 || swarmTotalCount > 0"
           @update:filter="filter = $event"
           @update:density="cardDensity = $event"
           @toggle-column="toggleColumnVisibility"
+          @fire-todo="swarm.openDialog()"
           @refresh="refresh"
           @open-folder="openFolder"
           @delete-selected="requestDeleteSelected"
@@ -105,6 +110,12 @@
         :columns="columns"
         @save="saveCard"
         @close="editingCard = undefined"
+      />
+
+      <KanbanSwarmDialog
+        :open="swarmDialogOpen"
+        :cards="todoCards"
+        @update:open="onSwarmDialogOpenChange"
       />
 
       <!-- Delete confirm -->
@@ -185,16 +196,19 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanCardEditModal from './KanbanCardEditModal.vue'
+import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const kanban = useKanbanStore()
+const swarm = useSwarmDispatch()
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store
@@ -246,6 +260,11 @@ function toggleColumnVisibility(columnId: string): void {
 }
 
 const boardCards = computed(() => kanban.allCards.filter((c) => c.status !== TRIAGE_STATUS))
+const todoCards = computed(() => boardCards.value.filter((card) => card.status === 'todo'))
+const swarmDialogOpen = swarm.dialogOpen
+const swarmTotalCount = swarm.totalCount
+const swarmQueuedCount = swarm.queuedCount
+const swarmActiveCount = swarm.activeCount
 
 const filteredBoardCards = computed(() => {
   const q = filter.value.trim().toLowerCase()
@@ -291,6 +310,11 @@ function openEdit(card: KanbanCard): void {
 
 function openNew(): void {
   editingCard.value = null
+}
+
+function onSwarmDialogOpenChange(next: boolean): void {
+  if (next) swarm.openDialog()
+  else swarm.closeDialog()
 }
 
 async function saveCard(

@@ -5,6 +5,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
+import { useSwarmDispatch } from './useSwarmDispatch'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -17,6 +18,7 @@ export function useKanbanCommands(): void {
   const chatStore = useChatStore()
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
+  const swarm = useSwarmDispatch()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -76,6 +78,18 @@ export function useKanbanCommands(): void {
         icon: 'i-lucide-alert-circle'
       })
     }
+  })
+
+  registerAction('kanban:fire-todo', () => {
+    if (noProject()) return
+    const api = dockviewApi.value
+    if (!api) return
+    if (!api.getPanel('kanban')) {
+      layoutStore.togglePanel('kanban')
+    } else {
+      api.getPanel('kanban')?.focus()
+    }
+    swarm.openDialog()
   })
 
   // Kick off the kanban card currently pinned to chat context, using the agent

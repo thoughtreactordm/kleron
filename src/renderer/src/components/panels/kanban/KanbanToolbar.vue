@@ -55,15 +55,25 @@
           </UButton>
         </UTooltip>
       </UDropdownMenu>
-      <UTooltip text="Fire all To-Do cards (coming soon)">
+      <UTooltip :text="swarmTooltip">
         <UButton
           size="xs"
           variant="ghost"
           color="neutral"
-          icon="i-lucide-play"
+          :icon="swarmActiveCount > 0 ? 'i-lucide-loader-circle' : 'i-lucide-play'"
           label="Fire To-Do"
-          disabled
-        />
+          :disabled="!canFireTodo"
+          :ui="{ leadingIcon: swarmActiveCount > 0 ? 'animate-spin' : '' }"
+          @click="emit('fire-todo')"
+        >
+          <UBadge
+            v-if="swarmTotal > 0"
+            :label="String(swarmTotal)"
+            color="neutral"
+            variant="soft"
+            size="sm"
+          />
+        </UButton>
       </UTooltip>
       <UTooltip text="Refresh board">
         <UButton
@@ -95,18 +105,32 @@ import type { KanbanCardDensity, KanbanColumn } from '@shared/kanban'
 import { KANBAN_CARD_DENSITIES } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 
-const props = defineProps<{
-  filter: string
-  density: KanbanCardDensity
-  columns: KanbanColumn[]
-  hiddenColumnIds: string[]
-  refreshing?: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    filter: string
+    density: KanbanCardDensity
+    columns: KanbanColumn[]
+    hiddenColumnIds: string[]
+    refreshing?: boolean
+    swarmTotal?: number
+    swarmQueuedCount?: number
+    swarmActiveCount?: number
+    canFireTodo?: boolean
+  }>(),
+  {
+    refreshing: false,
+    swarmTotal: 0,
+    swarmQueuedCount: 0,
+    swarmActiveCount: 0,
+    canFireTodo: false
+  }
+)
 
 const emit = defineEmits<{
   'update:filter': [value: string]
   'update:density': [value: KanbanCardDensity]
   'toggle-column': [columnId: string]
+  'fire-todo': []
   refresh: []
   'open-folder': []
   'delete-selected': []
@@ -126,6 +150,13 @@ const DENSITY_META: Record<KanbanCardDensity, { label: string; icon: string }> =
 }
 
 const activeDensity = computed(() => DENSITY_META[props.density])
+
+const swarmTooltip = computed(() => {
+  if (props.swarmTotal > 0) {
+    return `${props.swarmActiveCount} running or starting, ${props.swarmQueuedCount} queued`
+  }
+  return props.canFireTodo ? 'Fire all To-Do cards' : 'No To Do cards available'
+})
 
 const densityItems = computed<DropdownMenuItem[]>(() =>
   KANBAN_CARD_DENSITIES.map((d) => ({
