@@ -116,6 +116,8 @@ export const KANBAN_CARD_MIME = 'application/x-kleron-kanban-card'
 export interface KanbanCardDragPayload {
   taskId: string
   fromStatus: string
+  /** All dragged taskIds when a multi-selection is moved together (includes `taskId`). */
+  taskIds?: string[]
 }
 
 /** Directory name for the kanban store inside a project. */
