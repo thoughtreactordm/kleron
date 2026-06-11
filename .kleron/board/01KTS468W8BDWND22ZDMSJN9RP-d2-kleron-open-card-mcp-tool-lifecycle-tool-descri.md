@@ -1,16 +1,16 @@
 ---
 taskId: 01KTS468W8BDWND22ZDMSJN9RP
 title: D2 — kleron_open_card MCP tool + lifecycle tool descriptions
-status: todo
+status: in-review
 priority: medium
 labels:
   - phase-d
   - backend
   - mcp
   - openai
-order: 0
+order: 3
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:29:47.437Z'
+updated: '2026-06-11T19:10:39.946Z'
 agent: openai/gpt-5.3-codex
 effort: high
 branch: 0.9/d-lifecycle
