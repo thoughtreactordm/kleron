@@ -35,6 +35,13 @@ import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../sha
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
 const BIND_BUFFER_MAX_AGE_MS = 10_000
+const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
+const KANBAN_STATUS_LIFECYCLE_HINT =
+  'Use "blocked" when stuck and "in-review" after work is pushed.'
+const KANBAN_TRIAGE_LIFECYCLE_HINT =
+  'Use status:"triage" with triageKind "bug", "suggestion", or "human-verify".'
+const KANBAN_DONE_LIFECYCLE_HINT =
+  '"done" stays human-gated; agents need humanInstructed:true only when the user explicitly asked in-conversation.'
 
 export interface McpSessionBinding {
   sessionToken: string
@@ -641,7 +648,7 @@ export class KleronMcpService {
           status: z
             .string()
             .optional()
-            .describe('Column id to filter by (e.g. "todo"). Omit to list all cards.')
+            .describe('Column id to filter by (e.g. "todo" or "triage"). Omit to list all cards.')
         }
       },
       async ({ status }) => {
@@ -675,16 +682,16 @@ export class KleronMcpService {
     mcp.registerTool(
       'kleron_kanban_create_card',
       {
-        description:
-          'Create a kanban card. status:"triage" creates an off-board triage card and requires ' +
-          'triageKind. Requires user approval.',
+        description: `Create a kanban card. ${KANBAN_TRIAGE_LIFECYCLE_HINT} Requires user approval.`,
         inputSchema: {
           title: z.string().describe('Card title (required)'),
           status: z
             .string()
             .optional()
             .describe('Column id, or "triage" for an off-board triage card'),
-          triageKind: triageKindEnum.optional().describe('Required when status is "triage"'),
+          triageKind: triageKindEnum
+            .optional()
+            .describe('Required when status is "triage": "bug", "suggestion", or "human-verify"'),
           priority: priorityEnum.optional().describe('Card priority (defaults to "none")'),
           labels: z.array(z.string()).optional().describe('Freeform labels'),
           body: z.string().optional().describe('Markdown description / body of the card')
@@ -721,15 +728,17 @@ export class KleronMcpService {
       'kleron_kanban_update_card',
       {
         description:
-          'Update fields on a kanban card. Setting status:"done" requires humanInstructed:true. ' +
-          'Requires user approval.',
+          `Update fields on a kanban card. ${KANBAN_STATUS_LIFECYCLE_HINT} ` +
+          `${KANBAN_DONE_LIFECYCLE_HINT} Requires user approval.`,
         inputSchema: {
           taskId: z.string().describe('The ULID taskId of the card to update'),
           title: z.string().optional(),
           status: z
             .string()
             .optional()
-            .describe('Move the card to this column id; "done" also needs humanInstructed:true'),
+            .describe(
+              'Move the card to this column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+            ),
           priority: priorityEnum.optional(),
           labels: z.array(z.string()).optional(),
           body: z.string().optional().describe('Replace the markdown body'),
@@ -771,11 +780,15 @@ export class KleronMcpService {
       'kleron_kanban_move_card',
       {
         description:
-          'Move a kanban card to a different column. Setting status:"done" requires ' +
-          'humanInstructed:true. Requires user approval.',
+          `Move a kanban card to a different column. ${KANBAN_STATUS_LIFECYCLE_HINT} ` +
+          `${KANBAN_DONE_LIFECYCLE_HINT} Requires user approval.`,
         inputSchema: {
           taskId: z.string().describe('The ULID taskId of the card to move'),
-          status: z.string().describe('Destination column id'),
+          status: z
+            .string()
+            .describe(
+              'Destination column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+            ),
           order: z.number().optional().describe('Position within the destination column'),
           humanInstructed: z
             .boolean()
@@ -826,6 +839,52 @@ export class KleronMcpService {
         } catch (err) {
           return textResult(errMessage(err), true)
         }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_open_card',
+      {
+        description:
+          'Focus the Kanban panel and highlight a card in the UI. Until richer navigation lands, ' +
+          'this primarily brings the board forward. Requires user approval.',
+        inputSchema: {
+          taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
+        }
+      },
+      async ({ taskId }) => {
+        let card: KanbanCard | null
+        try {
+          card = kanbanService.getCard(taskId)
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+        if (!card) {
+          return textResult(`No card found with taskId "${taskId}".`, true)
+        }
+
+        const gate = await this.gateOr(
+          binding,
+          'kleron_open_card',
+          { taskId },
+          `Agent wants to open the kanban card "${card.title}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('open the card', gate.message)
+
+        broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
+        slog('open-card-broadcast', {
+          conversationId: binding.conversationId,
+          taskId
+        })
+        return textResult(
+          JSON.stringify({
+            taskId,
+            title: card.title,
+            channel: KLERON_OPEN_CARD_CHANNEL,
+            highlightRequested: true
+          })
+        )
       }
     )
   }
