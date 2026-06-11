@@ -31,6 +31,7 @@ import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
+import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
 
 export default {
   components: {
@@ -46,6 +47,7 @@ export default {
     wellbeingPanel: WellbeingPanel,
     settingsPanel: SettingsPanel,
     dynamicTimerPanel: DynamicTimerPanel,
+    kanbanPanel: KanbanPanel,
     panelTab: PanelTab,
     panelActions: PanelActions
   }

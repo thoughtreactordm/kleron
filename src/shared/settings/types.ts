@@ -5,6 +5,7 @@
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
+import type { KanbanCardDensity } from '../kanban'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -323,6 +324,14 @@ export interface SettingsSchema {
   'kanban.enabled': boolean
   /** Create `.kleron/board.json` automatically when a project without one is opened */
   'kanban.autoInitBoard': boolean
+  /** Show the triage section in the Kanban panel (cards with status=triage) */
+  'kanban.showTriageSection': boolean
+  /** Confirm before deleting a kanban card */
+  'kanban.confirmCardDelete': boolean
+  /** How much information each kanban card surfaces on the board */
+  'kanban.cardDensity': KanbanCardDensity
+  /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
+  'kanban.hiddenColumns': string[]
 
   // Dependencies / feature gating
   /**

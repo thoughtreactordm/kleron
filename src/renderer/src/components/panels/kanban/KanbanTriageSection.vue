@@ -1,0 +1,112 @@
+<template>
+  <div class="border-b border-default bg-muted/60">
+    <UCollapsible v-model:open="open">
+      <template #default="{ open: isOpen }">
+        <div class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none">
+          <UIcon
+            :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+            class="size-3.5 text-muted"
+          />
+          <span class="type-section-label text-highlighted">Triage</span>
+          <UBadge
+            :label="String(cards.length)"
+            variant="soft"
+            color="warning"
+            size="sm"
+          />
+        </div>
+      </template>
+
+      <template #content>
+        <div class="flex flex-col gap-1 px-3.5 pt-1.5 pb-2.5">
+          <div
+            v-for="card in groupedCards"
+            :key="card.taskId"
+            class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-md"
+          >
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="text-sm text-default italic truncate">{{ card.title }}</span>
+              <UBadge
+                :label="kindLabel(card.triageKind)"
+                variant="soft"
+                :color="kindColor(card.triageKind)"
+                size="sm"
+              />
+            </div>
+            <div class="flex items-center gap-1 shrink-0">
+              <USelect
+                :model-value="''"
+                :items="acceptItems"
+                value-key="value"
+                placeholder="Accept →"
+                size="xs"
+                class="w-28"
+                @update:model-value="(v) => v && emit('accept', card, v)"
+              />
+              <UButton
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-x"
+                title="Dismiss"
+                @click="emit('dismiss', card)"
+              />
+            </div>
+          </div>
+        </div>
+      </template>
+    </UCollapsible>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, computed } from 'vue'
+import type { KanbanCard, KanbanColumn, KanbanTriageKind } from '@shared/kanban'
+
+const props = defineProps<{
+  cards: KanbanCard[]
+  columns: KanbanColumn[]
+}>()
+
+const emit = defineEmits<{
+  accept: [card: KanbanCard, toStatus: string]
+  dismiss: [card: KanbanCard]
+}>()
+
+const open = ref(true)
+
+const groupedCards = computed(() =>
+  [...props.cards].sort((a, b) => {
+    const kindOrder = ['bug', 'human-verify', 'suggestion']
+    return kindOrder.indexOf(a.triageKind ?? '') - kindOrder.indexOf(b.triageKind ?? '')
+  })
+)
+
+const acceptItems = computed(() => props.columns.map((c) => ({ label: c.title, value: c.id })))
+
+function kindLabel(kind: KanbanTriageKind | undefined): string {
+  switch (kind) {
+    case 'bug':
+      return 'bug'
+    case 'suggestion':
+      return 'suggestion'
+    case 'human-verify':
+      return 'verify'
+    default:
+      return 'triage'
+  }
+}
+
+function kindColor(kind: KanbanTriageKind | undefined): 'error' | 'warning' | 'info' | 'neutral' {
+  switch (kind) {
+    case 'bug':
+      return 'error'
+    case 'human-verify':
+      return 'warning'
+    case 'suggestion':
+      return 'info'
+    default:
+      return 'neutral'
+  }
+}
+</script>

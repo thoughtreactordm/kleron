@@ -445,6 +445,7 @@ declare global {
       ) => Promise<import('../shared/kanban').KanbanCard>
       kanbanDeleteCard: (taskId: string) => Promise<boolean>
       kanbanOpenBoardFolder: () => Promise<void>
+      kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (

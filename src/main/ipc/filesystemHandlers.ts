@@ -102,6 +102,7 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
 
   ipcMain.handle('fs:readFile', (_event, filePath: string) => {
     const resolved = assertWithinProject(filePath)
+    if (!fs.existsSync(resolved)) return null
     return fs.readFileSync(resolved, 'utf-8')
   })
 

@@ -1,19 +1,26 @@
 ---
 taskId: 01KTS466XRFSSX3F1MPF5AGVR8
-title: 'C4 — Kanban Panel components + registration + palette/settings'
-status: todo
+title: C4 — Kanban Panel components + registration + palette/settings
+status: done
 priority: high
-labels: [phase-c, renderer, ui, anthropic]
+labels:
+  - phase-c
+  - renderer
+  - ui
+  - anthropic
 order: 3
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T17:48:48.151Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/c-kanban-panel
-dependsOn: [C1, C3]
-blocks: [D3, D4]
+dependsOn:
+  - C1
+  - C3
+blocks:
+  - D3
+  - D4
 ---
-
 **Agent:** Anthropic `claude-sonnet-4-6` (effort: high) — Vue 3 + `@nuxt/ui` component work; consult the `nuxt-ui-remote` MCP for component props/examples before building.
 
 **Goal:** Ship the visible Kanban Panel: columns from `board.json`, drag-and-drop, card create/edit, popover, triage section, live refresh — plus its palette entries and settings keys (standing policy).

@@ -30,7 +30,7 @@ import { getCurrentProjectPath } from './projectState'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import type { PreviewSession } from '../../shared/preview/preview'
 import { kanbanService } from './KanbanService'
-import type { KanbanCard } from '../../shared/kanban'
+import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../shared/kanban'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
@@ -104,6 +104,31 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     labels: card.labels,
     order: card.order
   }
+}
+
+function validateTriageCardCreate(
+  status: string | undefined,
+  triageKind: KanbanTriageKind | undefined
+): string | null {
+  if (status === TRIAGE_STATUS && !triageKind) {
+    return 'Triage cards require triageKind: "bug", "suggestion", or "human-verify".'
+  }
+  if (status !== TRIAGE_STATUS && triageKind) {
+    return `triageKind is only allowed when status is "${TRIAGE_STATUS}". Omit it for board columns.`
+  }
+  return null
+}
+
+function validateDoneStatusChange(
+  status: string | undefined,
+  humanInstructed: boolean | undefined
+): string | null {
+  if (status !== 'done' || humanInstructed) return null
+  return (
+    'Agents cannot set status to "done" without humanInstructed:true. Legitimate done paths: ' +
+    'Kleron merge automation after a verified merge, a human drag in the UI, or ' +
+    'humanInstructed:true only when the user asked in-conversation.'
+  )
 }
 
 export class KleronMcpService {
@@ -587,6 +612,7 @@ export class KleronMcpService {
    */
   private registerKanbanTools(mcp: McpServer, binding: McpSessionBinding): void {
     const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
+    const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 
     mcp.registerTool(
       'kleron_kanban_get_board',
@@ -650,30 +676,40 @@ export class KleronMcpService {
       'kleron_kanban_create_card',
       {
         description:
-          "Create a new card on the user's kanban board. Requires user approval. The board is " +
-          'created automatically if it does not exist yet. Returns the created card (with its taskId).',
+          'Create a kanban card. status:"triage" creates an off-board triage card and requires ' +
+          'triageKind. Requires user approval.',
         inputSchema: {
           title: z.string().describe('Card title (required)'),
           status: z
             .string()
             .optional()
-            .describe('Column id (defaults to the first column, usually "backlog")'),
+            .describe('Column id, or "triage" for an off-board triage card'),
+          triageKind: triageKindEnum.optional().describe('Required when status is "triage"'),
           priority: priorityEnum.optional().describe('Card priority (defaults to "none")'),
           labels: z.array(z.string()).optional().describe('Freeform labels'),
           body: z.string().optional().describe('Markdown description / body of the card')
         }
       },
-      async ({ title, status, priority, labels, body }) => {
+      async ({ title, status, triageKind, priority, labels, body }) => {
+        const validationError = validateTriageCardCreate(status, triageKind)
+        if (validationError) return textResult(validationError, true)
         const gate = await this.gateOr(
           binding,
           'kleron_kanban_create_card',
-          { title, status },
+          { title, status, triageKind },
           `Agent wants to create a card: "${title}"`
         )
         if ('error' in gate) return gate.error
         if (!gate.allowed) return declined('create the card', gate.message)
         try {
-          const card = kanbanService.createCard({ title, status, priority, labels, body })
+          const card = kanbanService.createCard({
+            title,
+            status,
+            triageKind,
+            priority,
+            labels,
+            body
+          })
           return textResult(JSON.stringify(kanbanCardSummary(card)))
         } catch (err) {
           return textResult(errMessage(err), true)
@@ -685,23 +721,32 @@ export class KleronMcpService {
       'kleron_kanban_update_card',
       {
         description:
-          'Update fields on an existing kanban card (title, priority, labels, body, status, order). ' +
-          'Only the provided fields change. Requires user approval. Returns the updated card.',
+          'Update fields on a kanban card. Setting status:"done" requires humanInstructed:true. ' +
+          'Requires user approval.',
         inputSchema: {
           taskId: z.string().describe('The ULID taskId of the card to update'),
           title: z.string().optional(),
-          status: z.string().optional().describe('Move the card to this column id'),
+          status: z
+            .string()
+            .optional()
+            .describe('Move the card to this column id; "done" also needs humanInstructed:true'),
           priority: priorityEnum.optional(),
           labels: z.array(z.string()).optional(),
           body: z.string().optional().describe('Replace the markdown body'),
-          order: z.number().optional().describe('Position within the column')
+          order: z.number().optional().describe('Position within the column'),
+          humanInstructed: z
+            .boolean()
+            .optional()
+            .describe('Required for status:"done" only when the user asked in-conversation')
         }
       },
-      async ({ taskId, title, status, priority, labels, body, order }) => {
+      async ({ taskId, title, status, priority, labels, body, order, humanInstructed }) => {
+        const validationError = validateDoneStatusChange(status, humanInstructed)
+        if (validationError) return textResult(validationError, true)
         const gate = await this.gateOr(
           binding,
           'kleron_kanban_update_card',
-          { taskId },
+          { taskId, status, humanInstructed },
           'Agent wants to update a kanban card'
         )
         if ('error' in gate) return gate.error
@@ -726,19 +771,25 @@ export class KleronMcpService {
       'kleron_kanban_move_card',
       {
         description:
-          'Move a kanban card to a different column (status), appending it to the bottom unless an ' +
-          'order is given. Requires user approval. Returns the moved card.',
+          'Move a kanban card to a different column. Setting status:"done" requires ' +
+          'humanInstructed:true. Requires user approval.',
         inputSchema: {
           taskId: z.string().describe('The ULID taskId of the card to move'),
           status: z.string().describe('Destination column id'),
-          order: z.number().optional().describe('Position within the destination column')
+          order: z.number().optional().describe('Position within the destination column'),
+          humanInstructed: z
+            .boolean()
+            .optional()
+            .describe('Required for status:"done" only when the user asked in-conversation')
         }
       },
-      async ({ taskId, status, order }) => {
+      async ({ taskId, status, order, humanInstructed }) => {
+        const validationError = validateDoneStatusChange(status, humanInstructed)
+        if (validationError) return textResult(validationError, true)
         const gate = await this.gateOr(
           binding,
           'kleron_kanban_move_card',
-          { taskId, status },
+          { taskId, status, humanInstructed },
           `Agent wants to move a card to "${status}"`
         )
         if ('error' in gate) return gate.error

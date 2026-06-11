@@ -1,19 +1,26 @@
 ---
 taskId: 01KTS46400KEA2CP5YD471WHJ5
-title: 'C1 — Kanban schema + service v1→v2 migration & triage round-trip'
-status: todo
+title: C1 — Kanban schema + service v1→v2 migration & triage round-trip
+status: done
 priority: high
-labels: [phase-c, backend, openai, foundation]
+labels:
+  - phase-c
+  - backend
+  - openai
+  - foundation
 order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T17:48:36.679Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/c-kanban-panel
 dependsOn: []
-blocks: [C2, C3, C4, D1]
+blocks:
+  - C2
+  - C3
+  - C4
+  - D1
 ---
-
 **Agent:** OpenAI `gpt-5.4` (effort: high) — deterministic backend logic with exhaustive unit tests; isolated file set.
 
 **Goal:** Lay the data-model foundation for the Kanban Panel: bump the board to 6 columns / version 2, add triage support, and make `KanbanService` migrate v1 boards in place without clobbering custom columns. This is the keystone card — everything else in Phase C/D builds on these types.

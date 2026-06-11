@@ -103,5 +103,13 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     icon: 'i-lucide-settings',
     defaultSlot: 'right',
     singleton: true
+  },
+  kanban: {
+    id: 'kanban',
+    title: 'Kanban',
+    icon: 'i-lucide-layout-dashboard',
+    defaultSlot: 'right',
+    singleton: true,
+    minWidth: 480
   }
 }

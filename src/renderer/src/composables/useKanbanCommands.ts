@@ -1,21 +1,14 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 
-/**
- * Kanban command palette wiring (0.9 — `.kleron/` data layer).
- *
- * Feedback is via toast: there is no board panel in this phase, so these are
- * headless actions against the main-process KanbanService. `new-card` creates a
- * default card in the first column — a richer inline editor lands with the
- * board panel; the entry is bindable (unbound by default) so the binding
- * survives that upgrade.
- */
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
 }
 
 export function useKanbanCommands(): void {
   const appStore = useAppStore()
+  const layoutStore = useLayoutStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -25,6 +18,17 @@ export function useKanbanCommands(): void {
     toast.add({ title: 'No project open', color: 'warning', icon: 'i-lucide-alert-triangle' })
     return true
   }
+
+  registerAction('kanban:open-board', () => {
+    if (noProject()) return
+    const api = dockviewApi.value
+    if (!api) return
+    if (!api.getPanel('kanban')) {
+      layoutStore.togglePanel('kanban')
+    } else {
+      api.getPanel('kanban')?.focus()
+    }
+  })
 
   registerAction('kanban:init-board', async () => {
     if (noProject()) return

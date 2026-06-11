@@ -39,7 +39,11 @@ const api = {
     >,
 
   // File IPC (WS-2)
-  fsReadFile: (filePath: string) => ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
+  fsReadFile: (filePath: string) =>
+    ipcRenderer.invoke('fs:readFile', filePath).then((v) => {
+      if (v === null) throw new Error(`File not found: ${filePath}`)
+      return v as string
+    }),
   fsWriteFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   screenshotSaveTempFile: (dataUri: string) =>
@@ -745,6 +749,8 @@ const api = {
   kanbanDeleteCard: (taskId: string) =>
     ipcRenderer.invoke('kanban:deleteCard', taskId) as Promise<boolean>,
   kanbanOpenBoardFolder: () => ipcRenderer.invoke('kanban:openBoardFolder') as Promise<void>,
+  kanbanGetCardPath: (taskId: string) =>
+    ipcRenderer.invoke('kanban:getCardPath', taskId) as Promise<string | null>,
   onKanbanChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('kanban:changed', handler)

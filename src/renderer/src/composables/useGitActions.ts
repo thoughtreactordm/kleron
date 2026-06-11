@@ -145,22 +145,23 @@ export function useGitActions(): UseGitActions {
   function queueAllForReview(): void {
     const projectPath = store.currentProject?.path.replace(/\\/g, '/')
     if (!projectPath) return
-    const paths = gitStore.unstagedFiles.map((e) => e.path)
-    if (paths.length === 0) return
+    const entries = gitStore.unstagedFiles
+    if (entries.length === 0) return
 
-    const keepPaths = new Set(paths.map((rel) => join(projectPath, rel)))
+    const keepPaths = new Set(entries.map((e) => join(projectPath, e.path)))
     reviewStore.pruneExcept(keepPaths)
 
-    paths.forEach((rel) => {
-      const abs = join(projectPath, rel)
+    entries.forEach((entry) => {
+      const abs = join(projectPath, entry.path)
+      const isDeleted = entry.status === 'D'
       Promise.all([
-        window.api.gitGetFileAtRef('HEAD', rel).catch(() => ''),
-        window.api.fsReadFile(abs).catch(() => '')
+        window.api.gitGetFileAtRef('HEAD', entry.path).catch(() => ''),
+        isDeleted ? '' : window.api.fsReadFile(abs).catch(() => '')
       ]).then(([originalContent, modifiedContent]) => {
         reviewStore.openDiff({
           filepath: abs,
-          title: basename(rel),
-          language: languageFromExt(rel),
+          title: basename(entry.path),
+          language: languageFromExt(entry.path),
           originalContent,
           modifiedContent
         })

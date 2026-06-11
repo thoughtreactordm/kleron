@@ -58,4 +58,9 @@ export function registerKanbanHandlers(): void {
     const err = await shell.openPath(dir)
     if (err) throw new Error(err)
   })
+
+  // Return the absolute path to a card file so the renderer can open it externally.
+  ipcMain.handle('kanban:getCardPath', (_event, taskId: string) =>
+    kanbanService.getCardPath(taskId)
+  )
 }
