@@ -1,19 +1,23 @@
 ---
 taskId: 01KTS468W8BDWND22ZDMSJN9RP
-title: 'D2 — kleron_open_card MCP tool + lifecycle tool descriptions'
-status: backlog
+title: D2 — kleron_open_card MCP tool + lifecycle tool descriptions
+status: todo
 priority: medium
-labels: [phase-d, backend, mcp, openai]
-order: 1
+labels:
+  - phase-d
+  - backend
+  - mcp
+  - openai
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T18:29:47.437Z'
 agent: openai/gpt-5.3-codex
 effort: high
 branch: 0.9/d-lifecycle
-dependsOn: [C2]
+dependsOn:
+  - C2
 blocks: []
 ---
-
 **Agent:** OpenAI `gpt-5.3-codex` (effort: high) — single-file MCP addition, mirrors C2's work.
 
 **Goal:** Give agents a tool to surface a card in the human's UI, and document the lifecycle conventions in the kanban tool descriptions so agents self-coordinate.

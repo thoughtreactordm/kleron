@@ -1,19 +1,25 @@
 ---
 taskId: 01KTS469VGBB9VK5J4V6G4AVRE
-title: 'D3 — Kickoff + payload assembler + popover lifecycle actions'
-status: backlog
+title: D3 — Kickoff + payload assembler + popover lifecycle actions
+status: todo
 priority: high
-labels: [phase-d, renderer, anthropic]
-order: 2
+labels:
+  - phase-d
+  - renderer
+  - anthropic
+order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T18:31:36.635Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/d-lifecycle
-dependsOn: [C4, D1]
-blocks: [D4, A3]
+dependsOn:
+  - C4
+  - D1
+blocks:
+  - D4
+  - A3
 ---
-
 **Agent:** Anthropic `claude-opus-4-8` (effort: high) — orchestration-heavy renderer logic wiring worktrees, streams, bindings, and card state.
 
 **Goal:** Turn a card into running agent work: kickoff assembles a payload, creates a worktree, routes the stream, binds the card, and moves it to in-progress. The card popover gains the bound-card lifecycle actions.

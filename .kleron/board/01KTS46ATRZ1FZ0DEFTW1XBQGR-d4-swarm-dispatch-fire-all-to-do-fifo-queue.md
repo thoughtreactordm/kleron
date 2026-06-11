@@ -1,19 +1,23 @@
 ---
 taskId: 01KTS46ATRZ1FZ0DEFTW1XBQGR
-title: 'D4 — Swarm dispatch (Fire-all-To-Do + FIFO queue)'
-status: backlog
+title: D4 — Swarm dispatch (Fire-all-To-Do + FIFO queue)
+status: todo
 priority: medium
-labels: [phase-d, renderer, openai]
+labels:
+  - phase-d
+  - renderer
+  - openai
 order: 3
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T18:31:56.187Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/d-lifecycle
-dependsOn: [C4, D3]
+dependsOn:
+  - C4
+  - D3
 blocks: []
 ---
-
 **Agent:** OpenAI `gpt-5.4` (effort: high) — bounded concurrency queue logic + a modal; builds on D3's kickoff.
 
 **Goal:** Dispatch every To Do card as worktree agent work under a concurrency cap, with a FIFO queue draining as runs finish.

@@ -1,19 +1,24 @@
 ---
 taskId: 01KTS46FQ0YS9X0B3V49NYKATA
 title: 'B2 — Wiki read view: render pipeline + wikilink plugin + TOC + backlinks'
-status: backlog
+status: todo
 priority: medium
-labels: [phase-b, renderer, ui, openai]
-order: 8
+labels:
+  - phase-b
+  - renderer
+  - ui
+  - openai
+order: 5
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T18:32:22.447Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/b-wiki-panel
-dependsOn: [A2, B1]
+dependsOn:
+  - A2
+  - B1
 blocks: []
 ---
-
 **Agent:** OpenAI `gpt-5.4` (effort: high) — markdown-it plugin + render-view components against B1's contract.
 
 **Goal:** The polished read experience: markdown render with interactive wikilinks, a scroll-spy TOC, and a backlinks footer.
