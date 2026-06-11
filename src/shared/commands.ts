@@ -478,6 +478,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:kickoff-card',
+    label: 'Kick Off Pinned Kanban Card',
+    category: 'Kanban',
+    icon: 'i-lucide-rocket'
+  },
+  {
     id: 'kanban:open-board-folder',
     label: 'Open Kanban Board Folder',
     category: 'Kanban',

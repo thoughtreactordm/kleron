@@ -52,6 +52,7 @@ import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
@@ -92,6 +93,7 @@ const gitStore = useGitStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
+const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
 const speech = useSpeech()
@@ -153,7 +155,6 @@ let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
-let unsubscribeTaskBindings: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -188,18 +189,11 @@ onMounted(async () => {
   unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId) => {
     layoutStore.dockBackPanel(panelId)
   })
-  // Card↔worktree bindings changed in main (merge→done, discard unlink, prune).
-  // The board itself reconciles via the kanban watcher; here we only surface the
-  // optional toast main attaches (e.g. a discard that left a card's status as-is).
-  unsubscribeTaskBindings = window.api.onTaskBindingsChanged((payload) => {
-    if (!payload.notice) return
-    toast.add({
-      title: payload.notice.title,
-      description: payload.notice.description,
-      color: payload.notice.color,
-      icon: 'i-lucide-unlink'
-    })
-  })
+  // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
+  // kanban card badges/popovers, reloads per-project, and surfaces the optional
+  // toast main attaches (e.g. a discard that left a card's status as-is). The
+  // board itself reconciles separately via the kanban watcher.
+  taskBindingsStore.init()
 
   try {
     const startupPath = await window.api.getStartupProject()
@@ -250,7 +244,7 @@ onUnmounted(() => {
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
-  unsubscribeTaskBindings?.()
+  taskBindingsStore.teardown()
 })
 
 const { resolve } = useShortcuts()

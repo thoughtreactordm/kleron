@@ -762,6 +762,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Show confirmation dialog before deleting a kanban card project management'
   },
   {
+    id: 'kanban.autoDoneOnMerge',
+    section: 'projectManagement',
+    label: 'Auto-Done on Merge',
+    description:
+      'Move a bound card to done automatically when its worktree is merged kanban project management lifecycle'
+  },
+  {
+    id: 'kanban.moveToInProgressOnKickoff',
+    section: 'projectManagement',
+    label: 'Move to In-Progress on Kickoff',
+    description:
+      'Move a card to in-progress automatically when its agent is kicked off kanban project management lifecycle'
+  },
+  {
     id: 'kanban.cardDensity',
     section: 'projectManagement',
     label: 'Card Density',

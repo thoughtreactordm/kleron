@@ -44,6 +44,26 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('kanban.moveToInProgressOnKickoff')"
+          label="Move to In-Progress on Kickoff"
+          description="When you kick off a card's agent, move the card to the 'in-progress' column automatically."
+        >
+          <USwitch
+            v-model="kanbanMoveToInProgressOnKickoff"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('kanban.autoDoneOnMerge')"
+          label="Auto-Done on Merge"
+          description="When a worktree bound to a card is merged, move that card to the 'done' column automatically."
+        >
+          <USwitch
+            v-model="kanbanAutoDoneOnMerge"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.cardDensity')"
           label="Card Density"
           description="How much information each board card shows. Also switchable live from the board toolbar."
@@ -99,6 +119,16 @@ const kanbanShowTriageSection = computed({
 const kanbanConfirmCardDelete = computed({
   get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)
+})
+
+const kanbanMoveToInProgressOnKickoff = computed({
+  get: () => settingsStore.get('kanban.moveToInProgressOnKickoff') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.moveToInProgressOnKickoff', v)
+})
+
+const kanbanAutoDoneOnMerge = computed({
+  get: () => settingsStore.get('kanban.autoDoneOnMerge') as boolean,
+  set: (v: boolean) => settingsStore.set('kanban.autoDoneOnMerge', v)
 })
 
 const kanbanCardDensity = computed({

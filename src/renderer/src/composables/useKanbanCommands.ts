@@ -1,6 +1,10 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useChatStore } from '@renderer/stores/chat'
+import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useKickoff } from './useKickoff'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -9,6 +13,10 @@ function errorMessage(e: unknown): string {
 export function useKanbanCommands(): void {
   const appStore = useAppStore()
   const layoutStore = useLayoutStore()
+  const kanbanStore = useKanbanStore()
+  const chatStore = useChatStore()
+  const contextCardsStore = useContextCardsStore()
+  const { kickoffCard } = useKickoff()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -66,6 +74,54 @@ export function useKanbanCommands(): void {
         description: errorMessage(e),
         color: 'error',
         icon: 'i-lucide-alert-circle'
+      })
+    }
+  })
+
+  // Kick off the kanban card currently pinned to chat context, using the agent
+  // (and effort) selected in chat. The board has no global card selection, so a
+  // pinned context card is the palette's card reference; the card popover is the
+  // in-board entry point with full agent/effort controls.
+  registerAction('kanban:kickoff-card', async () => {
+    if (noProject()) return
+    const pinned = contextCardsStore.cards.find(
+      (c) => c.type === 'kanban-card' && typeof c.source?.metadata?.taskId === 'string'
+    )
+    const taskId = pinned?.source?.metadata?.taskId as string | undefined
+    const card = taskId ? kanbanStore.cardByTaskId(taskId) : undefined
+    if (!card) {
+      toast.add({
+        title: 'No kanban card pinned',
+        description: 'Pin a card to chat (its ⋯ menu → Pin to Chat) first.',
+        color: 'warning',
+        icon: 'i-lucide-pin'
+      })
+      return
+    }
+    const agent = chatStore.selectedAgent
+    if (!agent) {
+      toast.add({
+        title: 'No agent selected',
+        description: 'Choose an agent in the chat bar first.',
+        color: 'warning',
+        icon: 'i-lucide-bot'
+      })
+      return
+    }
+    const result = await kickoffCard({ card, agent, effort: chatStore.selectedEffort })
+    if (result.status === 'orphan-confirm-needed') {
+      toast.add({
+        title: 'Card already bound',
+        description: 'Re-run it from the card’s ⋯ menu to confirm orphaning its worktree.',
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+    } else if (result.status === 'started') {
+      toast.add({
+        title: 'Kicked off',
+        description: card.title,
+        color: 'success',
+        icon: 'i-lucide-rocket'
       })
     }
   })

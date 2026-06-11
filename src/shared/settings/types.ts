@@ -328,6 +328,10 @@ export interface SettingsSchema {
   'kanban.showTriageSection': boolean
   /** Confirm before deleting a kanban card */
   'kanban.confirmCardDelete': boolean
+  /** Move a card's bound worktree merge → its card to `done` automatically */
+  'kanban.autoDoneOnMerge': boolean
+  /** Move a card to `in-progress` automatically when it is kicked off */
+  'kanban.moveToInProgressOnKickoff': boolean
   /** How much information each kanban card surfaces on the board */
   'kanban.cardDensity': KanbanCardDensity
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */

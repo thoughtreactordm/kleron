@@ -1092,6 +1092,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
   {
+    key: 'kanban.autoDoneOnMerge',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'When a worktree bound to a card is merged, move that card to the "done" column automatically',
+    group: 'projectManagement'
+  },
+  {
+    key: 'kanban.moveToInProgressOnKickoff',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Move a card to the "in-progress" column automatically when its agent is kicked off',
+    group: 'projectManagement'
+  },
+  {
     key: 'kanban.cardDensity',
     valueType: 'string',
     default: 'comfortable',

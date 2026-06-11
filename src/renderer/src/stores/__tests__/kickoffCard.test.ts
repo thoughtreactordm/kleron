@@ -1,0 +1,137 @@
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
+import { setupHarness, type ApiMock } from './_harness'
+import {
+  useKickoff,
+  assembleCardPayload,
+  type WikilinkResolver
+} from '../../composables/useKickoff'
+import { useTaskBindingsStore } from '../taskBindings'
+import { useAppStore } from '../app'
+import type { AgentConfig, Project } from '../../types'
+import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
+
+// ---------------------------------------------------------------------------
+// D3: card kickoff — payload assembler (with the no-op stub resolver) and the
+// orphan re-kickoff guard. These lock the two pieces of pure orchestration logic
+// the spec calls out for unit coverage.
+// ---------------------------------------------------------------------------
+
+function makeCard(overrides: Partial<KanbanCard> = {}): KanbanCard {
+  return {
+    taskId: 'TASK-1',
+    title: 'Wire the doohickey',
+    status: 'todo',
+    priority: 'none',
+    labels: [],
+    created: '2026-06-01T00:00:00Z',
+    updated: '2026-06-01T00:00:00Z',
+    order: 0,
+    body: 'Do the thing.',
+    extra: {},
+    ...overrides
+  }
+}
+
+describe('assembleCardPayload', () => {
+  it('prepends the lifecycle preamble and appends the card body verbatim (stub resolver)', async () => {
+    const card = makeCard({
+      taskId: 'TASK-42',
+      title: 'Fix login',
+      body: 'Steps:\n1. Look\n2. Fix'
+    })
+
+    const payload = await assembleCardPayload(card)
+
+    // Preamble carries identity + the gated-lifecycle rules.
+    expect(payload).toContain('<task id="TASK-42">')
+    expect(payload).toContain('Title: Fix login')
+    expect(payload).toContain('In Review')
+    expect(payload).toContain('Blocked')
+    expect(payload).toContain('Done is gated')
+    expect(payload).toMatch(/triage/i)
+    // Body is included untouched, after the preamble.
+    expect(payload).toContain('Steps:\n1. Look\n2. Fix')
+    expect(payload.indexOf('<task id="TASK-42">')).toBeLessThan(payload.indexOf('Steps:'))
+  })
+
+  it('leaves wikilinks intact when the resolver is the no-op stub', async () => {
+    const card = makeCard({ body: 'See [[design-doc]] and [[orchestration]] for context.' })
+
+    const payload = await assembleCardPayload(card)
+
+    expect(payload).toContain('[[design-doc]]')
+    expect(payload).toContain('[[orchestration]]')
+    expect(payload).not.toContain('referenced-doc')
+  })
+
+  it('expands wikilinks through an injected resolver (the A3 seam)', async () => {
+    const card = makeCard({ body: 'Background: [[design-doc]].' })
+    const resolver: WikilinkResolver = (target) =>
+      target === 'design-doc' ? '# Design\nThe plan.' : null
+
+    const payload = await assembleCardPayload(card, resolver)
+
+    expect(payload).toContain('<referenced-doc name="design-doc">')
+    expect(payload).toContain('# Design\nThe plan.')
+    expect(payload).not.toContain('[[design-doc]]')
+  })
+})
+
+describe('useKickoff.kickoffCard — orphan guard (D3)', () => {
+  let h: ApiMock
+
+  function binding(taskId: string): TaskWorktreeBinding {
+    return {
+      taskId,
+      worktreeId: 'wt-old',
+      conversationId: 'c-old',
+      createdAt: '2026-06-01T00:00:00Z'
+    }
+  }
+
+  beforeEach(() => {
+    h = setupHarness()
+    vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
+    useAppStore().currentProject = { path: '/proj', name: 'proj' } as Project
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('returns orphan-confirm-needed (and spawns nothing) when the card is already bound', async () => {
+    const card = makeCard({ taskId: 'TASK-7' })
+    useTaskBindingsStore().bindings = [binding('TASK-7')]
+    const { kickoffCard } = useKickoff()
+
+    const result = await kickoffCard({
+      card,
+      agent: { id: 'claude', label: 'Claude' } as AgentConfig
+    })
+
+    expect(result.status).toBe('orphan-confirm-needed')
+    if (result.status === 'orphan-confirm-needed') {
+      expect(result.existing.worktreeId).toBe('wt-old')
+    }
+    // Guard short-circuits before any worktree work.
+    expect(h.api.worktreeCreate).not.toHaveBeenCalled()
+  })
+
+  it('bypasses the guard when force is set (proceeds to worktree creation)', async () => {
+    const card = makeCard({ taskId: 'TASK-7' })
+    useTaskBindingsStore().bindings = [binding('TASK-7')]
+    // Fail worktree creation so we prove the guard was bypassed without driving
+    // the whole stream path.
+    ;(h.api.worktreeCreate as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('boom'))
+    const { kickoffCard } = useKickoff()
+
+    const result = await kickoffCard({
+      card,
+      agent: { id: 'claude', label: 'Claude' } as AgentConfig,
+      force: true
+    })
+
+    expect(h.api.worktreeCreate).toHaveBeenCalledOnce()
+    expect(result.status).toBe('error')
+  })
+})

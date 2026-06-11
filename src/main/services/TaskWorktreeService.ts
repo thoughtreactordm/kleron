@@ -18,6 +18,7 @@ import { broadcast } from './windowBroadcast'
 import { getCurrentProjectPath } from './projectState'
 import { getChatDatabase } from './ChatDatabase'
 import { kanbanService } from './KanbanService'
+import { settingsService } from './SettingsService'
 import { listWorktrees } from '../git/WorktreeService'
 import {
   SqliteBindingStore,
@@ -95,11 +96,16 @@ export function handleWorktreeMerged(branch: string): void {
     const binding = findByWorktreeId(store, worktreeIdFromBranch(branch))
     if (!binding) return
 
-    try {
-      kanbanService.updateCard(binding.taskId, { status: 'done' })
-    } catch {
-      // Card was deleted, or the board has no `done` column — still unbind so a
-      // dangling binding never lingers.
+    // Gated by `kanban.autoDoneOnMerge`: when off, the merge still unbinds the
+    // card (its worktree is gone) but leaves the card's status for the human to
+    // advance. Defaults true.
+    if (settingsService.get('kanban.autoDoneOnMerge')) {
+      try {
+        kanbanService.updateCard(binding.taskId, { status: 'done' })
+      } catch {
+        // Card was deleted, or the board has no `done` column — still unbind so a
+        // dangling binding never lingers.
+      }
     }
     unbindWorktree(store, binding.taskId)
     emitChanged(projectPath)
