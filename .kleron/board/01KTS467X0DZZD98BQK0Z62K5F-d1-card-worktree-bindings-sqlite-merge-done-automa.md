@@ -8,9 +8,9 @@ labels:
   - backend
   - main
   - anthropic
-order: 4
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T21:11:42.573Z'
+updated: '2026-06-11T21:57:57.511Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/d-lifecycle

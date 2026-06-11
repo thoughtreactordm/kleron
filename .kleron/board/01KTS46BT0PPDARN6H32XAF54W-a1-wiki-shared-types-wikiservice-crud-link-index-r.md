@@ -1,7 +1,7 @@
 ---
 taskId: 01KTS46BT0PPDARN6H32XAF54W
 title: 'A1 — Wiki shared types + WikiService (CRUD, link index, resolution, search)'
-status: in-review
+status: done
 priority: high
 labels:
   - phase-a
@@ -10,7 +10,7 @@ labels:
   - anthropic
 order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:32:05.097Z'
+updated: '2026-06-11T21:24:43.030Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/a-wiki-engine

@@ -1,16 +1,16 @@
 ---
 taskId: 01KTS46CS8EA7SJD1B9Q0BH2JJ
 title: A2 — WikiWatcher + wiki IPC handlers + preload
-status: in-review
+status: done
 priority: medium
 labels:
   - phase-a
   - backend
   - main
   - openai
-order: 1
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:32:07.013Z'
+updated: '2026-06-11T21:24:44.877Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/a-wiki-engine

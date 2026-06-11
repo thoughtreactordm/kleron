@@ -8,9 +8,9 @@ labels:
   - backend
   - mcp
   - openai
-order: 5
+order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T21:11:44.195Z'
+updated: '2026-06-11T21:57:59.889Z'
 agent: openai/gpt-5.3-codex
 effort: high
 branch: 0.9/d-lifecycle

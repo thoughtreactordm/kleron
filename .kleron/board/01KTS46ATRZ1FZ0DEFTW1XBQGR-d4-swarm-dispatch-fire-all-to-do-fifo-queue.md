@@ -1,15 +1,15 @@
 ---
 taskId: 01KTS46ATRZ1FZ0DEFTW1XBQGR
 title: D4 — Swarm dispatch (Fire-all-To-Do + FIFO queue)
-status: todo
+status: in-review
 priority: medium
 labels:
   - phase-d
   - renderer
   - openai
-order: 3
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:31:56.187Z'
+updated: '2026-06-11T21:58:01.097Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/d-lifecycle
