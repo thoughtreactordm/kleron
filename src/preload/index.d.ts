@@ -456,6 +456,21 @@ declare global {
       onTaskBindingsChanged: (
         callback: (payload: import('../shared/kanban').TaskBindingsChangedPayload) => void
       ) => () => void
+      // Wiki store (0.9 — .kleron/wiki project knowledge base)
+      wikiList: () => Promise<import('../shared/wiki').WikiDoc[]>
+      wikiRead: (name: string) => Promise<import('../shared/wiki').WikiDoc | null>
+      wikiCreate: (
+        input: import('../shared/wiki').WikiDocCreate
+      ) => Promise<import('../shared/wiki').WikiDoc>
+      wikiUpdate: (
+        name: string,
+        patch: import('../shared/wiki').WikiDocUpdate
+      ) => Promise<import('../shared/wiki').WikiDoc>
+      wikiSearch: (query: string) => Promise<import('../shared/wiki').WikiSearchResult[]>
+      wikiResolveLink: (target: string) => Promise<import('../shared/wiki').WikiResolveResult>
+      wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
+      wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
+      onWikiChanged: (callback: () => void) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,
