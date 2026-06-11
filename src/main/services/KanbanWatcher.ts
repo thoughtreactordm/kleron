@@ -15,6 +15,13 @@ import { KANBAN_CHANGED_CHANNEL, KLERON_DIR } from '../../shared/kanban'
 export class KanbanWatcher {
   private watcher: FSWatcher | null = null
   private debounceTimer: ReturnType<typeof setTimeout> | null = null
+  private readonly listeners = new Set<() => void>()
+
+  /** Subscribe to the main-process change event that accompanies the IPC broadcast. */
+  onChanged(listener: () => void): () => void {
+    this.listeners.add(listener)
+    return () => this.listeners.delete(listener)
+  }
 
   /** Watch the `.kleron/` directory of `projectPath`. Replaces any prior watch. */
   start(projectPath: string): void {
@@ -45,6 +52,13 @@ export class KanbanWatcher {
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null
       broadcast(KANBAN_CHANGED_CHANNEL)
+      for (const listener of this.listeners) {
+        try {
+          listener()
+        } catch {
+          // One consumer must not prevent the remaining change listeners.
+        }
+      }
     }, 150)
   }
 }

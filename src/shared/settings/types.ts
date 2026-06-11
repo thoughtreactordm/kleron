@@ -337,6 +337,14 @@ export interface SettingsSchema {
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
   'kanban.hiddenColumns': string[]
 
+  // Project Management — Wiki (.kleron/wiki/ vault)
+  /** Enable the wiki vault and its `kleron_wiki_*` agent tools */
+  'wiki.enabled': boolean
+  /** Lazy-create `.kleron/wiki/` on first write (never on read) */
+  'wiki.autoCreateVault': boolean
+  /** Per-doc char cap when expanding wikilinks into card kickoff payloads */
+  'wiki.kickoffLinkExpansionLimit': number
+
   // Dependencies / feature gating
   /**
    * When true (default), agent brands and speech engines whose CLI/binary is

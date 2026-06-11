@@ -1125,6 +1125,32 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
 
+  // ── Project Management — Wiki ─────────────────────────────────────────────
+  {
+    key: 'wiki.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Enable the git-tracked `.kleron/wiki/` vault and its kleron_wiki_* agent tools (read, search, create, update docs)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'wiki.autoCreateVault',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Create `.kleron/wiki/` automatically when a project without one is opened (off → vault is created on first doc write)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'wiki.kickoffLinkExpansionLimit',
+    valueType: 'number',
+    default: 8192,
+    description:
+      'Maximum characters to inline from each resolved wiki doc when assembling a card kickoff payload (~8k default; total cap is 32k across all expanded links)',
+    group: 'projectManagement'
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',

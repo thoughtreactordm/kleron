@@ -28,7 +28,9 @@ import { kleronMcpService } from './services/KleronMcpService'
 import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
+import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { kanbanWatcher } from './services/KanbanWatcher'
+import { wikiWatcher } from './services/WikiWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -120,6 +122,7 @@ app.whenReady().then(() => {
   registerKleronMcpHandlers()
   registerKanbanHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
+  registerWikiHandlers()
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()
@@ -137,6 +140,7 @@ app.whenReady().then(() => {
         initGit(activeProject)
         fileWatcherService.start(activeProject)
         kanbanWatcher.start(activeProject)
+        wikiWatcher.start(activeProject)
         maybeAutoInitKanban()
         // Drop bindings whose worktree was deleted while the app was closed.
         void pruneStaleBindings(activeProject)
@@ -184,6 +188,8 @@ app.on('before-quit', () => {
 
   closeAllChatDatabases()
   fileWatcherService.stop()
+  kanbanWatcher.stop()
+  wikiWatcher.stop()
   settingsService.stopWatching()
   kleronMcpService.stopAll().catch(() => {})
   for (const [id, term] of ptyRegistry) {

@@ -46,15 +46,35 @@ export function setWikilinkResolver(resolver: WikilinkResolver): void {
 
 const WIKILINK_RE = /\[\[([^\][\]]+)\]\]/g
 
-/** Expand `[[target]]` references using `resolve`; unresolved links pass through. */
-async function expandWikilinks(body: string, resolve: WikilinkResolver): Promise<string> {
+/** Hard cap on total inlined wiki content per kickoff payload (~32k). */
+const KICKOFF_TOTAL_EXPANSION_LIMIT = 32768
+
+/**
+ * Expand `[[target]]` references using `resolve`; unresolved links pass through.
+ * `totalLimit` caps accumulated resolved content (chars) across all links.
+ */
+async function expandWikilinks(
+  body: string,
+  resolve: WikilinkResolver,
+  totalLimit = Infinity
+): Promise<string> {
   const targets = Array.from(new Set([...body.matchAll(WIKILINK_RE)].map((m) => m[1].trim())))
   if (targets.length === 0) return body
 
   const resolved = new Map<string, string>()
+  let totalChars = 0
   for (const target of targets) {
+    if (totalChars >= totalLimit) break
     const content = await resolve(target)
-    if (content != null) resolved.set(target, content)
+    if (content != null) {
+      const remaining = totalLimit - totalChars
+      const capped =
+        content.length > remaining
+          ? content.slice(0, remaining) + '\n\n[expansion limit reached]'
+          : content
+      resolved.set(target, capped)
+      totalChars += capped.length
+    }
   }
   if (resolved.size === 0) return body
 
@@ -95,8 +115,34 @@ export async function assembleCardPayload(
   card: Pick<KanbanCard, 'taskId' | 'title' | 'body'>,
   resolve: WikilinkResolver = wikilinkResolver
 ): Promise<string> {
-  const body = await expandWikilinks(card.body ?? '', resolve)
+  const body = await expandWikilinks(card.body ?? '', resolve, KICKOFF_TOTAL_EXPANSION_LIMIT)
   return `${buildKickoffPreamble(card)}\n${body}`.trimEnd()
+}
+
+/**
+ * Wire up the real wikilink resolver (A3). Call once from App.vue after
+ * `settingsStore.hydrate()`. The resolver reads from `window.api.wiki*` IPC
+ * and applies the per-doc cap from `wiki.kickoffLinkExpansionLimit`.
+ */
+export function initWikiKickoffResolver(): void {
+  const settingsStore = useSettingsStore()
+  setWikilinkResolver(async (target: string): Promise<string | null> => {
+    if (!settingsStore.get('wiki.enabled')) return null
+    try {
+      const result = await window.api.wikiResolveLink(target)
+      if (result.status === 'broken' || !result.target) return null
+      const doc = await window.api.wikiRead(result.target.name)
+      if (!doc) return null
+      const limit = settingsStore.get('wiki.kickoffLinkExpansionLimit') as number
+      if (!doc.body) return null
+      if (doc.body.length > limit) {
+        return doc.body.slice(0, limit) + '\n\n[truncated — doc exceeds expansion limit]'
+      }
+      return doc.body
+    } catch {
+      return null
+    }
+  })
 }
 
 /** Options for {@link useKickoff().kickoffCard}. */

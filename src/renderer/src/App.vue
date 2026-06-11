@@ -70,6 +70,7 @@ import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
+import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
@@ -226,6 +227,7 @@ onMounted(async () => {
   useGitCommands()
   useKanbanCommands()
   useEditorCommands()
+  initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
 
   appReady.value = true

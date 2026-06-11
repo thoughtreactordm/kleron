@@ -783,6 +783,36 @@ const api = {
     }
   },
 
+  // Wiki store (0.9 — .kleron/wiki project knowledge base)
+  wikiList: () => ipcRenderer.invoke('wiki:list') as Promise<import('../shared/wiki').WikiDoc[]>,
+  wikiRead: (name: string) =>
+    ipcRenderer.invoke('wiki:read', name) as Promise<import('../shared/wiki').WikiDoc | null>,
+  wikiCreate: (input: import('../shared/wiki').WikiDocCreate) =>
+    ipcRenderer.invoke('wiki:create', input) as Promise<import('../shared/wiki').WikiDoc>,
+  wikiUpdate: (name: string, patch: import('../shared/wiki').WikiDocUpdate) =>
+    ipcRenderer.invoke('wiki:update', name, patch) as Promise<import('../shared/wiki').WikiDoc>,
+  wikiSearch: (query: string) =>
+    ipcRenderer.invoke('wiki:search', query) as Promise<
+      import('../shared/wiki').WikiSearchResult[]
+    >,
+  wikiResolveLink: (target: string) =>
+    ipcRenderer.invoke('wiki:resolveLink', target) as Promise<
+      import('../shared/wiki').WikiResolveResult
+    >,
+  wikiGetBacklinks: (target: string) =>
+    ipcRenderer.invoke('wiki:getBacklinks', target) as Promise<
+      import('../shared/wiki').WikiBacklink[]
+    >,
+  wikiGetIndex: () =>
+    ipcRenderer.invoke('wiki:getIndex') as Promise<import('../shared/wiki').WikiIndexEntry[]>,
+  onWikiChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('wiki:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('wiki:changed', handler)
+    }
+  },
+
   // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,
