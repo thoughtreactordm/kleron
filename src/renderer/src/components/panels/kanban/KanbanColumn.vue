@@ -1,17 +1,26 @@
 <template>
-  <div class="flex flex-col flex-1 min-w-66 max-h-full overflow-hidden">
-    <div class="group flex items-center gap-1.5 px-0.5 pt-1 pb-2 shrink-0">
+  <div
+    class="flex flex-col flex-1 min-w-66 max-h-full overflow-hidden"
+    :class="{ 'self-start': collapsed }"
+  >
+    <div
+      class="group flex items-center gap-1.5 px-1 pt-1 pb-2 shrink-0 rounded-md transition-colors"
+      :class="{ 'bg-primary/5': isColumnSelected }"
+    >
       <UButton
         :icon="collapsed ? 'i-lucide-chevron-right' : 'i-lucide-chevron-down'"
         size="xs"
         variant="ghost"
         color="neutral"
         :aria-label="collapsed ? 'Expand column' : 'Collapse column'"
-        @click="collapsed = !collapsed"
+        @click.stop="collapsed = !collapsed"
       />
-      <span class="type-section-label flex-1 min-w-0 text-highlighted truncate">{{
-        column.title
-      }}</span>
+      <span
+        class="type-section-label flex-1 min-w-0 truncate cursor-pointer"
+        :class="isColumnSelected ? 'text-primary' : 'text-highlighted'"
+        @click.stop="onSelectColumn"
+        >{{ column.title }}</span
+      >
       <UTooltip text="Hide column">
         <UButton
           icon="i-lucide-eye-off"
@@ -42,10 +51,18 @@
 
     <div
       v-if="!collapsed"
-      class="flex flex-col gap-1.5 px-0.5 pt-0.5 pb-1 min-h-0 flex-1 overflow-y-auto"
-      @dragover.prevent="onDragOver"
-      @dragleave="onDragLeave"
-      @drop="onDrop"
+      class="flex flex-col gap-1.5 px-0.5 pt-0.5 pb-1 min-h-0 flex-1 overflow-y-auto rounded-md ring-1 ring-inset transition-colors"
+      :class="
+        dropIndex !== null
+          ? 'bg-elevated/40 ring-primary/40'
+          : isColumnSelected
+            ? 'ring-primary/20'
+            : 'ring-transparent'
+      "
+      @click.self="onSelectColumn"
+      @dragover="onColumnDragOver"
+      @dragleave="onColumnDragLeave"
+      @drop="onColumnDrop($event, column.id)"
     >
       <template
         v-for="(card, idx) in columnCards"
@@ -70,7 +87,7 @@
       />
 
       <UButton
-        v-if="!addingCard"
+        v-if="!adding"
         icon="i-lucide-plus"
         label="Add card"
         size="xs"
@@ -78,15 +95,15 @@
         color="neutral"
         block
         class="justify-start"
-        @click="startAdd"
+        @click.stop="startAdd"
       />
       <div
         v-else
         class="py-0.5"
       >
         <UInput
-          ref="addInputRef"
           v-model="newCardTitle"
+          autofocus
           size="sm"
           placeholder="Card title…"
           class="w-full"
@@ -115,10 +132,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from 'vue'
+import { ref, computed } from 'vue'
 import type { KanbanCard as KanbanCardType, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
-import { KANBAN_CARD_MIME } from '@shared/kanban'
-import type { KanbanCardDragPayload } from '@shared/kanban'
+import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -132,62 +149,36 @@ const emit = defineEmits<{
   'open-file': [card: KanbanCardType]
   'pin-to-chat': [card: KanbanCardType]
   delete: [card: KanbanCardType]
-  move: [taskId: string, fromStatus: string, toStatus: string, order: number]
   create: [status: string, title: string]
   hide: [columnId: string]
 }>()
 
+// Card moves go straight to the kanban store via the shared DnD composable;
+// `dropIndex` is this column's own drop-indicator position.
+const { dropIndex, onColumnDragOver, onColumnDragLeave, onColumnDrop } = useKanbanDnd()
+
+const kanban = useKanbanStore()
+const isColumnSelected = computed(() => kanban.selectedColumnId === props.column.id)
+
+// The inline "add card" input is store-driven so the board's Enter shortcut can
+// open it on the selected column.
+const adding = computed(() => kanban.addingInColumnId === props.column.id)
+
 const collapsed = ref(false)
-const dropIndex = ref<number | null>(null)
-const addingCard = ref(false)
 const newCardTitle = ref('')
-const addInputRef = ref<HTMLElement | null>(null)
 
 const columnCards = computed(() => [...props.cards].sort((a, b) => a.order - b.order))
 
-function onDragOver(e: DragEvent): void {
-  if (!e.dataTransfer?.types.includes(KANBAN_CARD_MIME)) return
-  e.dataTransfer.dropEffect = 'move'
-  dropIndex.value = calcDropIndex(e)
+function onSelectColumn(): void {
+  kanban.selectColumn(props.column.id)
 }
 
-function onDragLeave(e: DragEvent): void {
-  const rel = e.relatedTarget as HTMLElement | null
-  if (!rel || !(e.currentTarget as HTMLElement).contains(rel)) {
-    dropIndex.value = null
-  }
-}
-
-function onDrop(e: DragEvent): void {
-  e.preventDefault()
-  const raw = e.dataTransfer?.getData(KANBAN_CARD_MIME)
-  dropIndex.value = null
-  if (!raw) return
-  let payload: KanbanCardDragPayload
-  try {
-    payload = JSON.parse(raw) as KanbanCardDragPayload
-  } catch {
-    return
-  }
-  const idx = calcDropIndex(e)
-  emit('move', payload.taskId, payload.fromStatus, props.column.id, idx)
-}
-
-function calcDropIndex(e: DragEvent): number {
-  const body = e.currentTarget as HTMLElement
-  const cardEls = Array.from(body.querySelectorAll<HTMLElement>('[draggable="true"]'))
-  if (!cardEls.length) return 0
-  for (let i = 0; i < cardEls.length; i++) {
-    const rect = cardEls[i].getBoundingClientRect()
-    if (e.clientY < rect.top + rect.height / 2) return i
-  }
-  return cardEls.length
-}
-
+// The input is freshly mounted each time `adding` flips true, so the UInput
+// `autofocus` prop focuses it on open — whether opened by the Add button or the
+// Enter shortcut. Start from an empty title each time.
 function startAdd(): void {
-  addingCard.value = true
   newCardTitle.value = ''
-  nextTick(() => (addInputRef.value as HTMLInputElement | null)?.focus())
+  kanban.setAddingColumn(props.column.id)
 }
 
 function confirmAdd(): void {
@@ -197,7 +188,7 @@ function confirmAdd(): void {
 }
 
 function cancelAdd(): void {
-  addingCard.value = false
+  if (kanban.addingInColumnId === props.column.id) kanban.setAddingColumn(null)
   newCardTitle.value = ''
 }
 </script>

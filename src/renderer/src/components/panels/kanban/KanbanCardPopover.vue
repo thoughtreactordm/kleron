@@ -1,6 +1,5 @@
 <template>
-  <UDropdownMenu
-    :items="items"
+  <UPopover
     :content="{ align: 'end' }"
     @click.stop
   >
@@ -10,15 +9,252 @@
       variant="ghost"
       color="neutral"
       class="shrink-0 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+      aria-label="Card actions"
       @click.stop
     />
-  </UDropdownMenu>
+
+    <template #content>
+      <div
+        class="w-72 p-2 flex flex-col gap-2"
+        @click.stop
+      >
+        <!-- Bound worktree status line -->
+        <div
+          v-if="cw.state.value !== 'unbound'"
+          class="flex flex-col gap-1.5 rounded-md bg-elevated/50 px-2 py-1.5"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <UBadge
+              :icon="badge.icon"
+              :label="badge.label"
+              :color="badge.color"
+              variant="soft"
+              size="sm"
+              :ui="{ leadingIcon: cw.isRunning.value ? 'animate-spin' : '' }"
+            />
+            <UButton
+              v-if="cw.binding.value?.conversationId"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-messages-square"
+              label="Open chat"
+              @click="focusChat"
+            />
+          </div>
+          <div
+            v-if="cw.worktree.value"
+            class="flex items-center gap-1.5 text-xs text-muted min-w-0"
+          >
+            <UIcon
+              name="i-lucide-git-branch"
+              class="size-3.5 shrink-0"
+            />
+            <span class="truncate font-mono">{{ cw.worktree.value.branch }}</span>
+          </div>
+        </div>
+
+        <!-- Kickoff controls (unbound) -->
+        <div
+          v-if="cw.state.value === 'unbound'"
+          class="flex flex-col gap-1.5"
+        >
+          <p class="type-section-label text-muted">Kick off</p>
+          <div class="flex items-center gap-1.5">
+            <UDropdownMenu
+              :items="agentMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+              :ui="{ content: 'min-w-44' }"
+            >
+              <UButton
+                :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
+                :label="selectedAgent?.label ?? 'Select agent'"
+                trailing-icon="i-lucide-chevron-down"
+                variant="soft"
+                color="neutral"
+                size="xs"
+              />
+            </UDropdownMenu>
+            <UDropdownMenu
+              v-if="selectedAgent?.supportsEffort"
+              :items="effortMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+            >
+              <UButton
+                icon="i-lucide-brain"
+                :label="effortLabel"
+                trailing-icon="i-lucide-chevron-down"
+                variant="soft"
+                color="neutral"
+                size="xs"
+              />
+            </UDropdownMenu>
+          </div>
+          <UButton
+            block
+            icon="i-lucide-rocket"
+            label="Kick off"
+            color="primary"
+            size="sm"
+            :loading="kicking"
+            :disabled="!selectedAgent"
+            @click="onKickoff(false)"
+          />
+        </div>
+
+        <!-- Bound-card actions -->
+        <div
+          v-else
+          class="flex flex-col gap-1.5"
+        >
+          <div class="grid grid-cols-3 gap-1.5">
+            <UButton
+              size="xs"
+              variant="soft"
+              color="neutral"
+              icon="i-lucide-play"
+              label="Preview"
+              :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
+              @click="onPreview"
+            />
+            <UButton
+              size="xs"
+              variant="soft"
+              color="neutral"
+              icon="i-lucide-git-merge"
+              label="Merge"
+              :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
+              @click="onMerge"
+            />
+            <UButton
+              size="xs"
+              variant="soft"
+              color="error"
+              icon="i-lucide-trash-2"
+              label="Delete"
+              :loading="cw.worktree.value?.status === 'discarding'"
+              :disabled="!cw.worktree.value || cw.worktree.value.status === 'discarding'"
+              @click="onDeleteWorktree"
+            />
+          </div>
+          <UButton
+            block
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-rotate-cw"
+            label="Re-run in a new worktree"
+            :loading="kicking"
+            @click="onKickoff(false)"
+          />
+        </div>
+
+        <USeparator />
+
+        <!-- Standard card actions -->
+        <div class="flex flex-col">
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-pencil"
+            label="Edit"
+            class="justify-start"
+            @click="emit('edit', card)"
+          />
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-external-link"
+            label="Open file"
+            class="justify-start"
+            @click="emit('open-file', card)"
+          />
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-pin"
+            label="Pin to Chat"
+            class="justify-start"
+            @click="emit('pin-to-chat', card)"
+          />
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="error"
+            icon="i-lucide-trash-2"
+            label="Delete"
+            class="justify-start"
+            @click="emit('delete', card)"
+          />
+        </div>
+      </div>
+    </template>
+  </UPopover>
+
+  <!-- Orphan warning when re-kicking an already-bound card -->
+  <UModal
+    :open="orphanOpen"
+    title="Re-run this card?"
+    @update:open="(v) => (orphanOpen = v)"
+  >
+    <template #body>
+      <p class="text-sm text-default">
+        <strong>{{ card.title }}</strong> is already bound to a worktree. Re-running starts fresh
+        work in a new worktree and <strong>orphans</strong> the existing one (its branch is kept —
+        merge or delete it from the Agents panel). Continue?
+      </p>
+    </template>
+    <template #footer>
+      <div class="flex items-center justify-end gap-2">
+        <UButton
+          variant="ghost"
+          color="neutral"
+          label="Cancel"
+          @click="orphanOpen = false"
+        />
+        <UButton
+          color="warning"
+          label="Re-run anyway"
+          :loading="kicking"
+          @click="confirmOrphan"
+        />
+      </div>
+    </template>
+  </UModal>
+
+  <WorktreeDiscardDialog
+    :open="discardDialogOpen"
+    :branch-name="discardTarget?.branch ?? ''"
+    @confirm="confirmDiscard"
+    @cancel="cancelDiscard"
+    @update:open="discardDialogOpen = $event"
+  />
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, toRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
-import type { ContextMenuItem } from '@nuxt/ui'
+import type { AgentConfig, EffortLevel } from '@renderer/types'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useKickoff } from '@renderer/composables/useKickoff'
+import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
+import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
+import { useAppStore } from '@renderer/stores/app'
+import { useChatStore } from '@renderer/stores/chat'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ card: KanbanCard }>()
 const emit = defineEmits<{
@@ -28,31 +264,179 @@ const emit = defineEmits<{
   delete: [card: KanbanCard]
 }>()
 
-const items = computed<ContextMenuItem[][]>(() => [
-  [
-    {
-      label: 'Edit',
-      icon: 'i-lucide-pencil',
-      onSelect: () => emit('edit', props.card)
-    },
-    {
-      label: 'Open file',
-      icon: 'i-lucide-external-link',
-      onSelect: () => emit('open-file', props.card)
-    },
-    {
-      label: 'Pin to Chat',
-      icon: 'i-lucide-pin',
-      onSelect: () => emit('pin-to-chat', props.card)
+const appStore = useAppStore()
+const chatStore = useChatStore()
+const capStore = useCapabilitiesStore()
+const previewSessions = usePreviewSessionsStore()
+const { agents } = useAgentConfig()
+const { kickoffCard } = useKickoff()
+const toast = useToast()
+
+const cw = useCardWorktree(toRef(() => props.card.taskId))
+const badge = computed(
+  () => CARD_WORKTREE_BADGE[cw.state.value as Exclude<typeof cw.state.value, 'unbound'>]
+)
+
+const {
+  discardDialogOpen,
+  discardTarget,
+  mergeWorktree,
+  openDiscardDialog,
+  confirmDiscard,
+  cancelDiscard
+} = useWorktreeActions()
+
+// ── Agent + effort selection (mirrors the AgentSelectorBar controls) ─────────
+const selectedAgentId = ref<string | null>(chatStore.selectedAgent?.id ?? null)
+const selectedEffort = ref<EffortLevel | null>(chatStore.selectedEffort ?? null)
+
+const availableAgents = computed(() =>
+  agents.value.filter((a) => {
+    const cap = a.brand ? BRAND_CAPABILITY[a.brand as keyof typeof BRAND_CAPABILITY] : undefined
+    return !cap || capStore.isAvailable(cap)
+  })
+)
+
+const selectedAgent = computed<AgentConfig | undefined>(
+  () =>
+    availableAgents.value.find((a) => a.id === selectedAgentId.value) ?? availableAgents.value[0]
+)
+
+const BRAND_LABELS: Record<string, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+  openai: 'OpenAI',
+  pi: 'Pi'
+}
+
+const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const groups = new Map<string, AgentConfig[]>()
+  for (const agent of agents.value) {
+    const key = agent.brand ?? 'other'
+    const list = groups.get(key) ?? []
+    list.push(agent)
+    groups.set(key, list)
+  }
+  const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
+    const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+    const label = BRAND_LABELS[brand] ?? brand
+    const icon = brandAgents[0]?.icon
+    if (cap && !capStore.isAvailable(cap)) {
+      return {
+        label: `${label} · not installed`,
+        icon,
+        description: CAPABILITY_META[cap].hint,
+        disabled: true
+      }
     }
-  ],
-  [
-    {
-      label: 'Delete',
-      icon: 'i-lucide-trash-2',
-      color: 'error' as const,
-      onSelect: () => emit('delete', props.card)
+    return {
+      label,
+      icon,
+      children: brandAgents.map((agent) => ({
+        label: agent.label,
+        onSelect: () => {
+          selectedAgentId.value = agent.id
+        }
+      }))
     }
+  })
+  return [items]
+})
+
+const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
+  { value: null, label: 'Default' },
+  { value: 'ultracode', label: 'Ultracode' },
+  { value: 'max', label: 'Max' },
+  { value: 'xhigh', label: 'XHigh' },
+  { value: 'high', label: 'High' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'low', label: 'Low' }
+]
+
+const effortLabel = computed(
+  () => EFFORT_OPTIONS.find((o) => o.value === selectedEffort.value)?.label ?? 'Default'
+)
+
+const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const options =
+    selectedAgent.value?.brand === 'claude'
+      ? EFFORT_OPTIONS
+      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
+  return [
+    options.map((opt) => ({
+      label: opt.label,
+      icon: selectedEffort.value === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
+      onSelect: () => {
+        selectedEffort.value = opt.value
+      }
+    }))
   ]
-])
+})
+
+// ── Actions ───────────────────────────────────────────────────────────────────
+const kicking = ref(false)
+const orphanOpen = ref(false)
+
+async function onKickoff(force: boolean): Promise<void> {
+  const agent = selectedAgent.value
+  if (!agent || kicking.value) return
+  kicking.value = true
+  try {
+    const result = await kickoffCard({
+      card: props.card,
+      agent,
+      effort: selectedEffort.value,
+      force
+    })
+    if (result.status === 'orphan-confirm-needed') {
+      orphanOpen.value = true
+      return
+    }
+    if (result.status === 'started') {
+      orphanOpen.value = false
+      toast.add({
+        title: 'Kicked off',
+        description: props.card.title,
+        color: 'success',
+        icon: 'i-lucide-rocket'
+      })
+    }
+  } finally {
+    kicking.value = false
+  }
+}
+
+function confirmOrphan(): void {
+  void onKickoff(true)
+}
+
+async function onPreview(): Promise<void> {
+  const wt = cw.worktree.value
+  const project = appStore.currentProject
+  if (!wt || !project) return
+  try {
+    await previewSessions.createFromActiveConfig(project.path, wt.id)
+    toast.add({ title: 'Preview starting', color: 'success', icon: 'i-lucide-play' })
+  } catch (err) {
+    toast.add({
+      title: 'Could not start preview',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
+}
+
+function onMerge(): void {
+  if (cw.worktree.value) void mergeWorktree(cw.worktree.value)
+}
+
+function onDeleteWorktree(): void {
+  if (cw.worktree.value) openDiscardDialog(cw.worktree.value)
+}
+
+function focusChat(): void {
+  const convId = cw.binding.value?.conversationId
+  if (convId) void chatStore.switchConversation(convId)
+}
 </script>

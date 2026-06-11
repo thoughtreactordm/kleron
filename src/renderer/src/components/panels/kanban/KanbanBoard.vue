@@ -1,5 +1,11 @@
 <template>
-  <div class="flex flex-row items-start gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden">
+  <div
+    ref="boardEl"
+    tabindex="0"
+    class="flex flex-row items-stretch gap-3 p-3 flex-1 min-h-0 overflow-x-auto overflow-y-hidden outline-none"
+    @keydown="onKeydown"
+    @click.self="kanban.clearSelection()"
+  >
     <KanbanColumn
       v-for="col in columns"
       :key="col.id"
@@ -10,7 +16,6 @@
       @open-file="emit('open-file', $event)"
       @pin-to-chat="emit('pin-to-chat', $event)"
       @delete="emit('delete', $event)"
-      @move="(id, from, to, ord) => emit('move', id, from, to, ord)"
       @create="(status, title) => emit('create', status, title)"
       @hide="emit('hide-column', $event)"
     />
@@ -29,8 +34,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { KanbanCard, KanbanColumn as KanbanColumnDef, KanbanCardDensity } from '@shared/kanban'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import KanbanColumn from './KanbanColumn.vue'
 
 const props = defineProps<{
@@ -45,10 +51,13 @@ const emit = defineEmits<{
   'open-file': [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
   delete: [card: KanbanCard]
-  move: [taskId: string, fromStatus: string, toStatus: string, order: number]
   create: [status: string, title: string]
   'hide-column': [columnId: string]
+  'delete-selected': []
 }>()
+
+const kanban = useKanbanStore()
+const boardEl = ref<HTMLElement | null>(null)
 
 const cardsByStatus = computed(() => {
   const map: Record<string, KanbanCard[]> = {}
@@ -58,4 +67,45 @@ const cardsByStatus = computed(() => {
   }
   return map
 })
+
+function isTextEntry(el: EventTarget | null): boolean {
+  const node = el as HTMLElement | null
+  return (
+    !!node &&
+    (node.tagName === 'INPUT' || node.tagName === 'TEXTAREA' || node.isContentEditable === true)
+  )
+}
+
+// Board-level keyboard: Enter opens the selected column's add-card input;
+// Delete/Backspace deletes the selected cards; Escape clears selection. Ignored
+// while typing in an input (e.g. the add-card field or the filter box).
+function onKeydown(e: KeyboardEvent): void {
+  if (isTextEntry(e.target)) return
+  if (e.key === 'Enter') {
+    if (kanban.selectedColumnId && !kanban.addingInColumnId) {
+      kanban.setAddingColumn(kanban.selectedColumnId)
+      e.preventDefault()
+    }
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (kanban.hasCardSelection) {
+      emit('delete-selected')
+      e.preventDefault()
+    }
+  } else if (e.key === 'Escape') {
+    kanban.clearSelection()
+    e.preventDefault()
+  }
+}
+
+// Pull focus to the board when a selection becomes active so the shortcuts
+// above fire — but never steal focus from the add-card / filter inputs.
+watch(
+  () => [kanban.selectedColumnId, kanban.selectedCardIds, kanban.addingInColumnId] as const,
+  () => {
+    if (kanban.addingInColumnId || isTextEntry(document.activeElement)) return
+    if (kanban.selectedColumnId || kanban.selectedCardIds.size) {
+      boardEl.value?.focus({ preventScroll: true })
+    }
+  }
+)
 </script>

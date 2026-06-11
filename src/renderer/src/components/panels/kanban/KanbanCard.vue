@@ -4,9 +4,10 @@
     :ui="cardUi"
     :class="cardClass"
     draggable="true"
-    @dragstart="onDragStart"
-    @dragend="onDragEnd"
-    @click.stop="emit('edit', card)"
+    @dragstart="(onCardDragStart($event, card), (dragging = true))"
+    @dragend="(onCardDragEnd(), (dragging = false))"
+    @click.stop="onCardClick"
+    @dblclick.stop="emit('edit', card)"
   >
     <div class="flex gap-1.5 items-center">
       <UTooltip
@@ -24,6 +25,19 @@
       >
         {{ card.title }}
       </span>
+      <UTooltip
+        v-if="cw.state.value !== 'unbound'"
+        :text="worktreeBadge.label"
+      >
+        <UIcon
+          :name="worktreeBadge.icon"
+          :class="[
+            'size-3.5 shrink-0 mt-px',
+            worktreeBadge.colorClass,
+            cw.isRunning.value && 'animate-spin'
+          ]"
+        />
+      </UTooltip>
       <KanbanCardPopover
         :card="card"
         :class="{ 'self-start': density !== 'compact' }"
@@ -137,9 +151,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, toRef } from 'vue'
 import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
-import { KANBAN_CARD_MIME } from '@shared/kanban'
+import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
+import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
+import { useKanbanStore } from '@renderer/stores/kanban'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 
 const props = defineProps<{
@@ -154,13 +170,43 @@ const emit = defineEmits<{
 }>()
 
 const dragging = ref(false)
+const { onCardDragStart, onCardDragEnd, activeDrag } = useKanbanDnd()
+
+// Dim every card in the selection while a group drag is in flight — not just the
+// one under the cursor — so the whole moving set reads as picked up.
+const inGroupDrag = computed(() => {
+  const ids = activeDrag.value?.taskIds
+  return !!ids && ids.includes(props.card.taskId)
+})
+
+// Selection: single click selects (Cmd/Ctrl toggles, Shift range-selects);
+// double-click (or the ⋯ menu) opens the editor.
+const kanban = useKanbanStore()
+const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
+function onCardClick(e: MouseEvent): void {
+  const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
+  kanban.selectCard(props.card.taskId, mode)
+}
+
+// Worktree badge — surfaces whether this card is bound / running / merge-ready.
+const cw = useCardWorktree(toRef(() => props.card.taskId))
+const BADGE_COLOR_CLASS = {
+  neutral: 'text-dimmed',
+  primary: 'text-primary',
+  success: 'text-success'
+} as const
+const worktreeBadge = computed(() => {
+  const meta = CARD_WORKTREE_BADGE[cw.state.value as Exclude<typeof cw.state.value, 'unbound'>]
+  return { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] }
+})
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a
 // bold raised block. `group` enables the popover button's `group-hover` reveal.
 const cardClass = computed(() => [
   'group shrink-0 cursor-pointer select-none transition hover:bg-elevated',
-  dragging.value && 'opacity-40'
+  (dragging.value || inGroupDrag.value) && 'opacity-40',
+  isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
 ])
 
 // Override UCard's roomy default padding (p-4/p-6) for dense board cards, and
@@ -246,17 +292,4 @@ const bodyExcerpt = computed(() => {
     .trim()
   return text.length > 160 ? `${text.slice(0, 160).trimEnd()}…` : text
 })
-
-function onDragStart(e: DragEvent): void {
-  dragging.value = true
-  e.dataTransfer?.setData(
-    KANBAN_CARD_MIME,
-    JSON.stringify({ taskId: props.card.taskId, fromStatus: props.card.status })
-  )
-  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-}
-
-function onDragEnd(): void {
-  dragging.value = false
-}
 </script>
