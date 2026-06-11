@@ -1,15 +1,15 @@
 ---
 taskId: 01KTS469VGBB9VK5J4V6G4AVRE
 title: D3 — Kickoff + payload assembler + popover lifecycle actions
-status: todo
+status: in-progress
 priority: high
 labels:
   - phase-d
   - renderer
   - anthropic
-order: 1
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:31:36.635Z'
+updated: '2026-06-11T20:48:30.680Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/d-lifecycle

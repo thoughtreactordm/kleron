@@ -10,7 +10,7 @@ labels:
   - anthropic
 order: 4
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:32:14.767Z'
+updated: '2026-06-11T20:40:47.521Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/b-wiki-panel

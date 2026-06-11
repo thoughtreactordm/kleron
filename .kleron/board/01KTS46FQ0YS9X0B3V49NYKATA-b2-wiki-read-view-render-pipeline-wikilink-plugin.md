@@ -10,7 +10,7 @@ labels:
   - openai
 order: 5
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:32:22.447Z'
+updated: '2026-06-11T20:41:49.463Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/b-wiki-panel

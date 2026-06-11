@@ -8,9 +8,9 @@ labels:
   - backend
   - mcp
   - anthropic
-order: 1
+order: 2
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:31:34.023Z'
+updated: '2026-06-11T20:40:47.474Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/a-wiki-engine

@@ -10,9 +10,9 @@ labels:
   - renderer
   - ui
   - anthropic
-order: 6
+order: 5
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T18:32:24.667Z'
+updated: '2026-06-11T20:41:43.461Z'
 agent: anthropic/claude-sonnet-4-6
 effort: high
 branch: 0.9/b-wiki-panel
