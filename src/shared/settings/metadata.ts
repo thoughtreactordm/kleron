@@ -1091,6 +1091,23 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Show a confirmation dialog before permanently deleting a kanban card',
     group: 'projectManagement'
   },
+  {
+    key: 'kanban.cardDensity',
+    valueType: 'string',
+    default: 'comfortable',
+    description:
+      'How much information each board card surfaces — compact (title only), comfortable (labels + key meta), or detailed (adds a body excerpt and dependency chips)',
+    group: 'projectManagement',
+    enum: ['compact', 'comfortable', 'detailed']
+  },
+  {
+    key: 'kanban.hiddenColumns',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here',
+    group: 'projectManagement'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

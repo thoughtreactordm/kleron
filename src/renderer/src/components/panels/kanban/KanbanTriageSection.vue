@@ -1,39 +1,39 @@
 <template>
-  <div class="kanban-triage">
+  <div class="border-b border-default bg-muted/60">
     <UCollapsible v-model:open="open">
       <template #default="{ open: isOpen }">
-        <div class="kanban-triage__header">
+        <div class="flex items-center gap-1.5 px-3.5 py-2 w-full cursor-pointer select-none">
           <UIcon
             :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
             class="size-3.5 text-muted"
           />
-          <span class="kanban-triage__label">Triage</span>
+          <span class="type-section-label text-highlighted">Triage</span>
           <UBadge
             :label="String(cards.length)"
             variant="soft"
             color="warning"
-            size="xs"
+            size="sm"
           />
         </div>
       </template>
 
       <template #content>
-        <div class="kanban-triage__body">
+        <div class="flex flex-col gap-1 px-3.5 pt-1.5 pb-2.5">
           <div
             v-for="card in groupedCards"
             :key="card.taskId"
-            class="kanban-triage__item"
+            class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-md"
           >
-            <div class="kanban-triage__item-info">
+            <div class="flex items-center gap-2 min-w-0 flex-1">
+              <span class="text-sm text-default italic truncate">{{ card.title }}</span>
               <UBadge
                 :label="kindLabel(card.triageKind)"
                 variant="soft"
                 :color="kindColor(card.triageKind)"
-                size="xs"
+                size="sm"
               />
-              <span class="kanban-triage__item-title">{{ card.title }}</span>
             </div>
-            <div class="kanban-triage__item-actions">
+            <div class="flex items-center gap-1 shrink-0">
               <USelect
                 :model-value="''"
                 :items="acceptItems"
@@ -110,71 +110,3 @@ function kindColor(kind: KanbanTriageKind | undefined): 'error' | 'warning' | 'i
   }
 }
 </script>
-
-<style scoped>
-.kanban-triage {
-  border-bottom: 1px solid var(--ui-border);
-  background: color-mix(in oklab, var(--ui-bg-muted) 60%, transparent);
-}
-
-.kanban-triage__header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 14px;
-  cursor: pointer;
-  user-select: none;
-  width: 100%;
-  background: transparent;
-  border: none;
-}
-
-.kanban-triage__label {
-  font-size: 0.75rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ui-text-highlighted);
-}
-
-.kanban-triage__body {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 6px 14px 10px;
-}
-
-.kanban-triage__item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 4px 8px;
-  background: var(--ui-bg-elevated);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-}
-
-.kanban-triage__item-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 1;
-}
-
-.kanban-triage__item-title {
-  font-size: 0.8125rem;
-  color: var(--ui-text);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.kanban-triage__item-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-</style>

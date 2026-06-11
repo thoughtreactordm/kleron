@@ -1,10 +1,10 @@
 <template>
   <DockviewProviders>
-    <div class="kanban-panel">
+    <div class="w-full h-full flex flex-col overflow-hidden bg-default">
       <!-- No project open -->
       <div
         v-if="!appStore.currentProject"
-        class="kanban-panel__empty"
+        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
           name="i-lucide-layout-dashboard"
@@ -16,7 +16,7 @@
       <!-- Loading -->
       <div
         v-else-if="loading"
-        class="kanban-panel__empty"
+        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
           name="i-lucide-loader-circle"
@@ -27,7 +27,7 @@
       <!-- Error -->
       <div
         v-else-if="error"
-        class="kanban-panel__empty"
+        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
           name="i-lucide-alert-circle"
@@ -46,7 +46,7 @@
       <!-- Board not initialized -->
       <div
         v-else-if="!snapshot"
-        class="kanban-panel__empty"
+        class="flex-1 flex flex-col items-center justify-center p-8 text-muted"
       >
         <UIcon
           name="i-lucide-kanban-square"
@@ -65,8 +65,13 @@
       <template v-else>
         <KanbanToolbar
           :filter="filter"
+          :density="cardDensity"
+          :columns="columns"
+          :hidden-column-ids="hiddenColumnIds"
           :refreshing="refreshing"
           @update:filter="filter = $event"
+          @update:density="cardDensity = $event"
+          @toggle-column="toggleColumnVisibility"
           @refresh="refresh"
           @open-folder="openFolder"
         />
@@ -78,14 +83,17 @@
           @dismiss="onDismissTriage"
         />
         <KanbanBoard
-          :columns="columns"
+          :columns="visibleColumns"
           :cards="filteredBoardCards"
+          :density="cardDensity"
+          :has-hidden-columns="hiddenColumnIds.length > 0"
           @edit="openEdit"
           @open-file="openFile"
           @pin-to-chat="pinToChat"
           @delete="requestDelete"
           @move="moveCard"
           @create="createCard"
+          @hide-column="setColumnHidden($event, true)"
         />
       </template>
 
@@ -135,7 +143,12 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import type { KanbanCard, KanbanBoardSnapshot, KanbanColumn } from '@shared/kanban'
+import type {
+  KanbanCard,
+  KanbanBoardSnapshot,
+  KanbanColumn,
+  KanbanCardDensity
+} from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { ContextCard } from '@shared/contextCards'
@@ -160,6 +173,13 @@ const initializing = ref(false)
 const error = ref<string | null>(null)
 const filter = ref('')
 
+// Density is persisted in settings so the choice sticks across sessions; the
+// toolbar control and the Project Management settings tab both write here.
+const cardDensity = computed<KanbanCardDensity>({
+  get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
+  set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
+})
+
 // undefined = modal closed; null = creating new; KanbanCard = editing existing
 const editingCard = ref<KanbanCard | null | undefined>(undefined)
 const deletingCard = ref<KanbanCard | null>(null)
@@ -169,6 +189,32 @@ let unsubscribeWatcher: (() => void) | null = null
 const columns = computed<KanbanColumn[]>(() =>
   [...(snapshot.value?.board.columns ?? [])].sort((a, b) => a.order - b.order)
 )
+
+// Hidden columns persist in settings as a local view preference (like density) —
+// driven by the toolbar's Columns menu and each column's hide button, not the
+// settings tab. The board renders only visible columns; the toolbar, edit modal,
+// and triage section still see every column so cards can move anywhere.
+const hiddenColumnIds = computed<string[]>({
+  get: () => settingsStore.get('kanban.hiddenColumns') as string[],
+  set: (v: string[]) => settingsStore.set('kanban.hiddenColumns', v)
+})
+
+const visibleColumns = computed<KanbanColumn[]>(() =>
+  columns.value.filter((c) => !hiddenColumnIds.value.includes(c.id))
+)
+
+function setColumnHidden(columnId: string, hidden: boolean): void {
+  const current = hiddenColumnIds.value
+  if (hidden) {
+    if (!current.includes(columnId)) hiddenColumnIds.value = [...current, columnId]
+  } else {
+    hiddenColumnIds.value = current.filter((id) => id !== columnId)
+  }
+}
+
+function toggleColumnVisibility(columnId: string): void {
+  setColumnHidden(columnId, !hiddenColumnIds.value.includes(columnId))
+}
 
 const allCards = computed<KanbanCard[]>(() => snapshot.value?.cards ?? [])
 
@@ -412,24 +458,3 @@ onBeforeUnmount(() => {
 // Expose openNew for toolbar (future: palette-triggered new-card while panel open)
 defineExpose({ openNew })
 </script>
-
-<style scoped>
-.kanban-panel {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  background: var(--ui-bg);
-}
-
-.kanban-panel__empty {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 32px;
-  color: var(--ui-text-muted);
-}
-</style>

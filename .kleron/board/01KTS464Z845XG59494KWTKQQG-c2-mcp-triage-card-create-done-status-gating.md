@@ -1,19 +1,24 @@
 ---
 taskId: 01KTS464Z845XG59494KWTKQQG
 title: 'C2 — MCP: triage card create + done-status gating'
-status: todo
+status: in-review
 priority: high
-labels: [phase-c, backend, mcp, openai]
+labels:
+  - phase-c
+  - backend
+  - mcp
+  - openai
 order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T00:27:29.049Z'
 agent: openai/gpt-5.3-codex
 effort: high
 branch: 0.9/c-kanban-panel
-dependsOn: [C1]
-blocks: [D2]
+dependsOn:
+  - C1
+blocks:
+  - D2
 ---
-
 **Agent:** OpenAI `gpt-5.3-codex` (effort: high) — focused MCP tool-schema change in a single file.
 
 **Goal:** Teach the existing `kleron_kanban_*` MCP tools about triage cards and the new done-status rule, so agents can create triage entries and are blocked from silently completing cards.

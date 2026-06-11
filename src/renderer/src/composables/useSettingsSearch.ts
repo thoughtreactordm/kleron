@@ -761,6 +761,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Confirm Card Delete',
     description: 'Show confirmation dialog before deleting a kanban card project management'
   },
+  {
+    id: 'kanban.cardDensity',
+    section: 'projectManagement',
+    label: 'Card Density',
+    description:
+      'How much information kanban cards show compact comfortable detailed layout density project management'
+  },
 
   // AI / Local Models
   {

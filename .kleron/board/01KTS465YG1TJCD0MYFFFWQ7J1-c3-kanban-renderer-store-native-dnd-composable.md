@@ -1,19 +1,23 @@
 ---
 taskId: 01KTS465YG1TJCD0MYFFFWQ7J1
-title: 'C3 — Kanban renderer store + native DnD composable'
-status: todo
+title: C3 — Kanban renderer store + native DnD composable
+status: in-review
 priority: high
-labels: [phase-c, renderer, openai]
+labels:
+  - phase-c
+  - renderer
+  - openai
 order: 2
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-10T19:17:26.863Z'
+updated: '2026-06-11T00:27:31.017Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/c-kanban-panel
-dependsOn: [C1]
-blocks: [C4]
+dependsOn:
+  - C1
+blocks:
+  - C4
 ---
-
 **Agent:** OpenAI `gpt-5.4` (effort: high) — self-contained renderer-state + composable logic, new files only.
 
 **Goal:** Build the renderer-side reactive state and drag-and-drop plumbing the Kanban Panel components (C4) consume — decoupled from the Vue components so the two can be built in parallel against a stable store contract.

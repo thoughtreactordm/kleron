@@ -39,7 +39,11 @@ const api = {
     >,
 
   // File IPC (WS-2)
-  fsReadFile: (filePath: string) => ipcRenderer.invoke('fs:readFile', filePath) as Promise<string>,
+  fsReadFile: (filePath: string) =>
+    ipcRenderer.invoke('fs:readFile', filePath).then((v) => {
+      if (v === null) throw new Error(`File not found: ${filePath}`)
+      return v as string
+    }),
   fsWriteFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   screenshotSaveTempFile: (dataUri: string) =>

@@ -43,6 +43,19 @@
             :disabled="!kanbanEnabled"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('kanban.cardDensity')"
+          label="Card Density"
+          description="How much information each board card shows. Also switchable live from the board toolbar."
+        >
+          <USelect
+            v-model="kanbanCardDensity"
+            :items="CARD_DENSITY_ITEMS"
+            value-key="value"
+            :disabled="!kanbanEnabled"
+            class="w-48"
+          />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -50,8 +63,15 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import type { KanbanCardDensity } from '@shared/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
+
+const CARD_DENSITY_ITEMS = [
+  { label: 'Compact', value: 'compact' },
+  { label: 'Comfortable', value: 'comfortable' },
+  { label: 'Detailed', value: 'detailed' }
+]
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -79,5 +99,10 @@ const kanbanShowTriageSection = computed({
 const kanbanConfirmCardDelete = computed({
   get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)
+})
+
+const kanbanCardDensity = computed({
+  get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
+  set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
 })
 </script>

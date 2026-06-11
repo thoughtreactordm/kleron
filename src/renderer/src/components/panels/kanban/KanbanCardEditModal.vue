@@ -65,7 +65,7 @@
             </div>
             <div
               v-if="previewMode"
-              class="body-preview prose prose-sm max-w-none"
+              class="chat-markdown text-sm min-h-30 px-3 py-2 bg-muted ring ring-default rounded-md text-default leading-relaxed"
               v-html="renderedBody"
             />
             <UTextarea
@@ -101,6 +101,7 @@
 import { ref, computed, reactive } from 'vue'
 import type { KanbanCard, KanbanColumn } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
+import { renderMarkdown } from '@renderer/utils/markdown'
 
 const props = defineProps<{
   card: KanbanCard | null
@@ -135,12 +136,8 @@ const priorityItems = [
 ]
 
 const renderedBody = computed(() => {
-  if (!form.body) return '<p class="text-muted text-sm">No content.</p>'
-  return form.body
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/\n/g, '<br>')
+  if (!form.body.trim()) return '<p class="text-muted text-sm">No content.</p>'
+  return renderMarkdown(form.body)
 })
 
 function save(): void {
@@ -159,16 +156,3 @@ function save(): void {
   emit('save', props.card?.taskId ?? null, data)
 }
 </script>
-
-<style scoped>
-.body-preview {
-  min-height: 120px;
-  padding: 8px 12px;
-  background: var(--ui-bg-muted);
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius);
-  font-size: 0.8125rem;
-  color: var(--ui-text);
-  line-height: 1.6;
-}
-</style>

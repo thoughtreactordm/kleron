@@ -9,7 +9,7 @@
       size="xs"
       variant="ghost"
       color="neutral"
-      class="kanban-card-popover__btn"
+      class="shrink-0 opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
       @click.stop
     />
   </UDropdownMenu>
@@ -56,16 +56,3 @@ const items = computed<ContextMenuItem[][]>(() => [
   ]
 ])
 </script>
-
-<style scoped>
-.kanban-card-popover__btn {
-  opacity: 0;
-  flex-shrink: 0;
-  transition: opacity 0.1s ease;
-}
-
-.kanban-card:hover .kanban-card-popover__btn,
-.kanban-card-popover__btn:focus-visible {
-  opacity: 1;
-}
-</style>
