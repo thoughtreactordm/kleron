@@ -182,6 +182,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
 
+  // Project Management — Wiki
+  'wiki.enabled': true,
+  'wiki.autoCreateVault': false,
+  'wiki.kickoffLinkExpansionLimit': 8192,
+
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 

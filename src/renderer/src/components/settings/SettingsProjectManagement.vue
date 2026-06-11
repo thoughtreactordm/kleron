@@ -78,6 +78,44 @@
         </UFormField>
       </div>
     </UCard>
+
+    <UCard>
+      <div class="space-y-4">
+        <p class="type-section-label text-muted">Wiki</p>
+        <UFormField
+          v-show="vis('wiki.enabled')"
+          label="Wiki Engine"
+          description="Enable the .kleron/wiki/ vault and its kleron_wiki_* agent tools (read, search, create, and update docs). Turn off to hide the vault and remove the agent tools."
+        >
+          <USwitch v-model="wikiEnabled" />
+        </UFormField>
+        <UFormField
+          v-show="vis('wiki.autoCreateVault')"
+          label="Auto-Create Vault"
+          description="Create .kleron/wiki/ automatically when you open a project that doesn't have one yet. Off → the vault is created on the first doc write."
+        >
+          <USwitch
+            v-model="wikiAutoCreateVault"
+            :disabled="!wikiEnabled"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('wiki.kickoffLinkExpansionLimit')"
+          label="Kickoff Expansion Limit"
+          description="Maximum characters to inline from each wiki doc when a card is kicked off. Resolved [[wikilinks]] in card bodies are expanded up to this limit, with a 32k total cap across all links."
+        >
+          <UInput
+            v-model.number="wikiKickoffLinkExpansionLimit"
+            type="number"
+            :min="512"
+            :max="65536"
+            :step="512"
+            :disabled="!wikiEnabled"
+            class="w-32"
+          />
+        </UFormField>
+      </div>
+    </UCard>
   </SettingsSection>
 </template>
 
@@ -134,5 +172,20 @@ const kanbanAutoDoneOnMerge = computed({
 const kanbanCardDensity = computed({
   get: () => settingsStore.get('kanban.cardDensity') as KanbanCardDensity,
   set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
+})
+
+const wikiEnabled = computed({
+  get: () => settingsStore.get('wiki.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('wiki.enabled', v)
+})
+
+const wikiAutoCreateVault = computed({
+  get: () => settingsStore.get('wiki.autoCreateVault') as boolean,
+  set: (v: boolean) => settingsStore.set('wiki.autoCreateVault', v)
+})
+
+const wikiKickoffLinkExpansionLimit = computed({
+  get: () => settingsStore.get('wiki.kickoffLinkExpansionLimit') as number,
+  set: (v: number) => settingsStore.set('wiki.kickoffLinkExpansionLimit', v)
 })
 </script>

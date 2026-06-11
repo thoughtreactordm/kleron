@@ -783,6 +783,28 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'How much information kanban cards show compact comfortable detailed layout density project management'
   },
 
+  // Wiki vault
+  {
+    id: 'wiki.enabled',
+    section: 'projectManagement',
+    label: 'Wiki Engine',
+    description:
+      'Enable the .kleron/wiki vault and kleron_wiki_* agent tools read search create update wiki docs knowledge base'
+  },
+  {
+    id: 'wiki.autoCreateVault',
+    section: 'projectManagement',
+    label: 'Auto-Create Vault',
+    description: 'Create wiki vault automatically on project open lazy initialize'
+  },
+  {
+    id: 'wiki.kickoffLinkExpansionLimit',
+    section: 'projectManagement',
+    label: 'Kickoff Expansion Limit',
+    description:
+      'Max characters per wiki doc inlined into card kickoff payloads wikilink expansion limit truncation'
+  },
+
   // AI / Local Models
   {
     id: 'ollama.baseUrl',

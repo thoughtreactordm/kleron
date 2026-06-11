@@ -31,11 +31,13 @@ import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import type { PreviewSession } from '../../shared/preview/preview'
 import { kanbanService } from './KanbanService'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../shared/kanban'
+import { wikiService } from './WikiService'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
 const BIND_BUFFER_MAX_AGE_MS = 10_000
 const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
+const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 const KANBAN_STATUS_LIFECYCLE_HINT =
   'Use "blocked" when stuck and "in-review" after work is pushed.'
 const KANBAN_TRIAGE_LIFECYCLE_HINT =
@@ -419,6 +421,9 @@ export class KleronMcpService {
     if (this.kanbanEnabled()) {
       this.registerKanbanTools(mcp, binding)
     }
+    if (this.wikiEnabled()) {
+      this.registerWikiTools(mcp, binding)
+    }
 
     return mcp
   }
@@ -426,6 +431,14 @@ export class KleronMcpService {
   private kanbanEnabled(): boolean {
     try {
       return settingsService.get('kanban.enabled')
+    } catch {
+      return true
+    }
+  }
+
+  private wikiEnabled(): boolean {
+    try {
+      return settingsService.get('wiki.enabled')
     } catch {
       return true
     }
@@ -883,6 +896,163 @@ export class KleronMcpService {
             title: card.title,
             channel: KLERON_OPEN_CARD_CHANNEL,
             highlightRequested: true
+          })
+        )
+      }
+    )
+  }
+
+  /**
+   * Wiki domain tools over the project's `.kleron/wiki/` vault. Reads
+   * (wiki_read/wiki_list/wiki_search) are auto-allowed; writes (wiki_create/wiki_update)
+   * and navigation (open_doc) go through the gated broker. Path confinement is
+   * enforced inside WikiService — no duplicate checks needed here.
+   */
+  private registerWikiTools(mcp: McpServer, binding: McpSessionBinding): void {
+    mcp.registerTool(
+      'kleron_wiki_list',
+      {
+        description:
+          'List all wiki documents in the `.kleron/wiki/` vault. Returns an empty array when no vault exists yet.',
+        inputSchema: {}
+      },
+      async () => {
+        try {
+          return textResult(JSON.stringify(wikiService.list()))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_wiki_read',
+      {
+        description:
+          'Read a single wiki document by its vault-relative name (without the `.md` extension). Returns null when not found.',
+        inputSchema: {
+          name: z
+            .string()
+            .describe('Vault-relative document name, e.g. "architecture" or "notes/setup"')
+        }
+      },
+      async ({ name }) => {
+        try {
+          return textResult(JSON.stringify(wikiService.read(name)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_wiki_search',
+      {
+        description:
+          'Search wiki documents and board cards by title and content. Returns scored results.',
+        inputSchema: {
+          query: z.string().describe('Search query')
+        }
+      },
+      async ({ query }) => {
+        try {
+          return textResult(JSON.stringify(wikiService.search(query)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_wiki_create',
+      {
+        description:
+          'Create a new wiki document in the vault. The vault is created lazily on first write. Requires user approval.',
+        inputSchema: {
+          title: z.string().describe('Document title (required)'),
+          name: z
+            .string()
+            .optional()
+            .describe('Explicit vault-relative name/slug. Derived from title when omitted.'),
+          body: z.string().optional().describe('Initial markdown body')
+        }
+      },
+      async ({ title, name, body }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_wiki_create',
+          { title, name },
+          `Agent wants to create wiki doc: "${title}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('create the wiki doc', gate.message)
+        try {
+          const doc = wikiService.create({ title, name, body })
+          return textResult(JSON.stringify(doc))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_wiki_update',
+      {
+        description:
+          'Update the title or body of an existing wiki document. The filename is immutable so wikilinks stay valid. Requires user approval.',
+        inputSchema: {
+          name: z.string().describe('Vault-relative document name (immutable identifier)'),
+          title: z.string().optional().describe('New document title'),
+          body: z.string().optional().describe('Replacement markdown body')
+        }
+      },
+      async ({ name, title, body }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_wiki_update',
+          { name },
+          `Agent wants to update wiki doc: "${name}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('update the wiki doc', gate.message)
+        try {
+          const doc = wikiService.update(name, { title, body })
+          return textResult(JSON.stringify(doc))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_open_doc',
+      {
+        description:
+          'Focus the Wiki panel and open a document in the UI. Falls back to a plain file-open until the Wiki panel ships. Requires user approval.',
+        inputSchema: {
+          path: z.string().describe('Vault-relative document name to open in the UI')
+        }
+      },
+      async ({ path: docPath }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_open_doc',
+          { path: docPath },
+          `Agent wants to open wiki doc: "${docPath}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('open the wiki doc', gate.message)
+
+        broadcast(KLERON_OPEN_DOC_CHANNEL, { path: docPath })
+        slog('open-doc-broadcast', {
+          conversationId: binding.conversationId,
+          path: docPath
+        })
+        return textResult(
+          JSON.stringify({
+            path: docPath,
+            channel: KLERON_OPEN_DOC_CHANNEL,
+            openRequested: true
           })
         )
       }
