@@ -478,6 +478,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-plus'
   },
   {
+    id: 'kanban:fire-todo',
+    label: 'Fire All To-Do Cards',
+    category: 'Kanban',
+    icon: 'i-lucide-rocket'
+  },
+  {
     id: 'kanban:kickoff-card',
     label: 'Kick Off Pinned Kanban Card',
     category: 'Kanban',
@@ -573,6 +579,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'settings:open-mcp-marketplace': 'settings.openMcpMarketplace',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
+  'kanban:fire-todo': 'kanban.fireTodo',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

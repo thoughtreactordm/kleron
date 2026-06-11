@@ -1108,6 +1108,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
   {
+    key: 'kanban.swarmConcurrency',
+    valueType: 'number',
+    default: 3,
+    description: 'Maximum number of To Do cards the Fire To-Do swarm dispatch queue runs at once',
+    group: 'projectManagement',
+    min: 1,
+    max: 10
+  },
+  {
     key: 'kanban.cardDensity',
     valueType: 'string',
     default: 'comfortable',
