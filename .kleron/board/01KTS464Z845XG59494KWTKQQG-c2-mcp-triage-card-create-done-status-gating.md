@@ -1,7 +1,7 @@
 ---
 taskId: 01KTS464Z845XG59494KWTKQQG
 title: 'C2 — MCP: triage card create + done-status gating'
-status: in-review
+status: done
 priority: high
 labels:
   - phase-c
@@ -10,7 +10,7 @@ labels:
   - openai
 order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T00:27:29.049Z'
+updated: '2026-06-11T17:48:39.033Z'
 agent: openai/gpt-5.3-codex
 effort: high
 branch: 0.9/c-kanban-panel

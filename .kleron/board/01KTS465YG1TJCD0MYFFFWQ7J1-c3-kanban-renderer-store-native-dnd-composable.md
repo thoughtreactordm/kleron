@@ -1,15 +1,15 @@
 ---
 taskId: 01KTS465YG1TJCD0MYFFFWQ7J1
 title: C3 — Kanban renderer store + native DnD composable
-status: in-review
+status: done
 priority: high
 labels:
   - phase-c
   - renderer
   - openai
-order: 2
+order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T00:27:31.017Z'
+updated: '2026-06-11T17:48:44.417Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/c-kanban-panel

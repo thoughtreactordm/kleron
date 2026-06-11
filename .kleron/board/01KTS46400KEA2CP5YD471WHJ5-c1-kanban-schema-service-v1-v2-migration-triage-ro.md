@@ -1,7 +1,7 @@
 ---
 taskId: 01KTS46400KEA2CP5YD471WHJ5
 title: C1 — Kanban schema + service v1→v2 migration & triage round-trip
-status: in-review
+status: done
 priority: high
 labels:
   - phase-c
@@ -10,7 +10,7 @@ labels:
   - foundation
 order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T00:27:25.719Z'
+updated: '2026-06-11T17:48:36.679Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/c-kanban-panel
