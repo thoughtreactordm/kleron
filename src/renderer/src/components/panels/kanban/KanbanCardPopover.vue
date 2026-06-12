@@ -180,6 +180,16 @@
             size="sm"
             variant="ghost"
             color="neutral"
+            icon="i-lucide-book-open-text"
+            label="Open in Wiki"
+            class="justify-start"
+            @click="onOpenInWiki"
+          />
+          <UButton
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
             icon="i-lucide-pin"
             label="Pin to Chat"
             class="justify-start"
@@ -254,6 +264,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ card: KanbanCard }>()
@@ -270,6 +281,7 @@ const capStore = useCapabilitiesStore()
 const previewSessions = usePreviewSessionsStore()
 const { agents } = useAgentConfig()
 const { kickoffCard } = useKickoff()
+const { openWiki } = useWikiPanel()
 const toast = useToast()
 
 const cw = useCardWorktree(toRef(() => props.card.taskId))
@@ -438,5 +450,20 @@ function onDeleteWorktree(): void {
 function focusChat(): void {
   const convId = cw.binding.value?.conversationId
   if (convId) void chatStore.switchConversation(convId)
+}
+
+/** Open this card's `.md` in the WikiPanel (browser-style tab + wikilinks). */
+async function onOpenInWiki(): Promise<void> {
+  try {
+    const path = await window.api.kanbanGetCardPath(props.card.taskId)
+    if (path) openWiki(path)
+  } catch (err) {
+    toast.add({
+      title: 'Could not open in Wiki',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
 }
 </script>

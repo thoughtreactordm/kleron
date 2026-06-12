@@ -1,0 +1,107 @@
+<template>
+  <section
+    class="wiki-backlinks shrink-0 border-t border-default px-6 py-4"
+    aria-label="Backlinks"
+  >
+    <div class="flex items-center gap-2 mb-2">
+      <UIcon
+        name="i-lucide-link"
+        class="size-4 text-dimmed"
+      />
+      <h2 class="type-supporting font-medium text-muted">
+        {{ backlinks.length }} {{ backlinks.length === 1 ? 'backlink' : 'backlinks' }}
+      </h2>
+    </div>
+
+    <p
+      v-if="!loading && backlinks.length === 0"
+      class="type-supporting text-dimmed"
+    >
+      No other documents link here yet.
+    </p>
+
+    <ul
+      v-else
+      class="flex flex-col gap-1.5"
+    >
+      <li
+        v-for="bl in backlinks"
+        :key="bl.source.id"
+      >
+        <button
+          type="button"
+          class="group flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-elevated"
+          @click="onClick(bl.source.path, bl.source.title)"
+        >
+          <UIcon
+            :name="bl.source.kind === 'card' ? 'i-lucide-square-kanban' : 'i-lucide-file-text'"
+            class="mt-0.5 size-4 shrink-0 text-dimmed group-hover:text-primary"
+          />
+          <span class="min-w-0 flex-1">
+            <span class="block truncate text-sm text-default group-hover:text-primary">
+              {{ bl.source.title }}
+            </span>
+            <span
+              v-if="bl.links[0]?.raw"
+              class="block truncate type-supporting text-dimmed"
+            >
+              {{ bl.links[0].raw }}
+            </span>
+          </span>
+        </button>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { onBeforeUnmount, ref, watch } from 'vue'
+import type { WikiBacklink } from '@shared/wiki'
+
+const props = defineProps<{
+  /** Resolution target for the current doc (filename base / title / ULID). */
+  target: string
+}>()
+
+const emit = defineEmits<{
+  navigate: [path: string, title?: string]
+}>()
+
+const backlinks = ref<WikiBacklink[]>([])
+const loading = ref(false)
+
+async function load(): Promise<void> {
+  const target = props.target?.trim()
+  if (!target) {
+    backlinks.value = []
+    return
+  }
+  loading.value = true
+  try {
+    backlinks.value = await window.api.wikiGetBacklinks(target)
+  } catch {
+    backlinks.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+function onClick(path: string, title?: string): void {
+  if (path) emit('navigate', path, title)
+}
+
+watch(
+  () => props.target,
+  () => void load(),
+  { immediate: true }
+)
+
+// Backlinks shift as docs/cards are edited or created.
+const offWiki = window.api.onWikiChanged(() => void load())
+const offKanban = window.api.onKanbanChanged(() => void load())
+
+onBeforeUnmount(() => {
+  offWiki()
+  offKanban()
+})
+</script>

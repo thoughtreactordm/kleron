@@ -69,6 +69,8 @@ import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
+import { useWikiCommands } from '@renderer/composables/useWikiCommands'
+import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
@@ -78,6 +80,7 @@ import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import TopMenu from './components/TopMenu.vue'
@@ -228,6 +231,8 @@ onMounted(async () => {
   useAgentCommands()
   useGitCommands()
   useKanbanCommands()
+  useWikiCommands()
+  useWikiOpenHandlers()
   useEditorCommands()
   initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
@@ -261,47 +266,6 @@ const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
 // widgets (Monaco, xterm) consume keydown events before the app sees them.
 // This capture-phase listener intercepts shortcuts before any child element
 // can swallow them, and implements chord (multi-key sequence) detection.
-
-function keyFromCode(code: string): string {
-  const c = code.toLowerCase()
-  if (c.startsWith('key')) return c.slice(3)
-  if (c.startsWith('digit')) return c.slice(5)
-  const map: Record<string, string> = {
-    period: '.',
-    comma: ',',
-    slash: '/',
-    semicolon: ';',
-    quote: "'",
-    bracketleft: '[',
-    bracketright: ']',
-    backslash: '\\',
-    minus: '-',
-    equal: '=',
-    backquote: '`',
-    space: ' ',
-    backspace: 'backspace',
-    enter: 'enter',
-    tab: 'tab',
-    escape: 'escape'
-  }
-  return map[c] ?? c
-}
-
-function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean {
-  if (!shortcut) return false
-  const parts = shortcut.toLowerCase().split('_')
-  const key = parts.pop()!
-  const mods = new Set(parts)
-  const isMac = /Mac/.test(navigator.platform)
-  if ((isMac ? e.metaKey : e.ctrlKey) !== mods.has('ctrl')) return false
-  if (e.shiftKey !== mods.has('shift')) return false
-  if (e.altKey !== mods.has('alt')) return false
-  if (e.key.toLowerCase() === key) return true
-  // Shift changes punctuation characters (e.g. Shift+. → >), so fall back
-  // to the physical key via e.code when Shift is held.
-  if (mods.has('shift')) return keyFromCode(e.code) === key
-  return false
-}
 
 function eventToBinding(e: KeyboardEvent): string {
   const key = e.key.toLowerCase()

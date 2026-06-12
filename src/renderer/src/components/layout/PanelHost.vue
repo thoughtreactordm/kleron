@@ -26,6 +26,7 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
@@ -41,6 +42,7 @@ export default {
     agentsPanel: AgentsPanelWrapper,
     gitPanel: GitPanel,
     markdownPanel: MarkdownPanel,
+    wikiPanel: WikiPanel,
     editorPanel: EditorPanel,
     previewPanel: PreviewPanel,
     insightsPanel: InsightsPanel,
