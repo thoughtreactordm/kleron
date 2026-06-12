@@ -142,7 +142,19 @@ async function fetchPiper() {
   // (NOT named `piper`) so flattening the binary up doesn't collide with the
   // archive's own `piper/` directory name.
   console.log('Extracting…')
-  execFileSync('tar', ['-xf', archive, '-C', stage], { stdio: 'inherit' })
+  if (platform === 'win32' && archive.endsWith('.zip')) {
+    execFileSync(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-Command',
+        `Expand-Archive -Path '${archive}' -DestinationPath '${stage}' -Force`
+      ],
+      { stdio: 'inherit' }
+    )
+  } else {
+    execFileSync('tar', ['-xf', archive, '-C', stage], { stdio: 'inherit' })
+  }
   const top = path.join(stage, 'piper')
   const srcDir = fs.existsSync(top) && fs.statSync(top).isDirectory() ? top : stage
   for (const entry of fs.readdirSync(srcDir)) {
