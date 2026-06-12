@@ -105,10 +105,8 @@
             v-else
             #default
           >
-            <ChatMessageItem
-              v-for="msg in chatStore.messages"
-              :key="msg.id"
-              :msg="msg"
+            <ChatMessageList
+              :messages="chatStore.messages"
               @select-choice="submitChoice"
               @select-binary-choice="submitBinaryChoice"
               @approve-plan="approvePlan"
@@ -417,7 +415,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
-import ChatMessageItem from '@renderer/components/chat/ChatMessageItem.vue'
+import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
 import AgentSelectorBar from '@renderer/components/chat/AgentSelectorBar.vue'
