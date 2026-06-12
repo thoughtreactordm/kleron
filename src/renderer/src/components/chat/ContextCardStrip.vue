@@ -160,8 +160,9 @@ function onDrop(e: DragEvent): void {
   if (!raw) return
 
   try {
-    const card = JSON.parse(raw) as ContextCard
-    store.add(card)
+    const parsed = JSON.parse(raw) as ContextCard | ContextCard[]
+    const cards = Array.isArray(parsed) ? parsed : [parsed]
+    for (const card of cards) store.add(card)
   } catch {
     // Ignore malformed drop payloads
   }

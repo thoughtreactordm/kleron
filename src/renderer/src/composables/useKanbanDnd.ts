@@ -15,6 +15,8 @@
 import { ref } from 'vue'
 import { KANBAN_CARD_MIME } from '@shared/kanban'
 import type { KanbanCard, KanbanCardDragPayload } from '@shared/kanban'
+import { CONTEXT_CARD_MIME } from '@shared/contextCards'
+import type { ContextCard } from '@shared/contextCards'
 import { useKanbanStore } from '../stores/kanban'
 
 /** The card currently being dragged, shared across card/column instances. */
@@ -56,6 +58,30 @@ export function useKanbanDnd() {
   const dropIndex = ref<number | null>(null)
 
   // ── drag source (card) ──────────────────────────────────────────────────────
+
+  function buildContextCard(c: KanbanCard): ContextCard {
+    const col = kanban.columns.find((x) => x.id === c.status)
+    return {
+      id: `kanban-${c.taskId}`,
+      type: 'kanban-card',
+      title: c.title,
+      summary: `${col?.title ?? c.status} · ${c.priority}`,
+      content: c.body,
+      preview: [
+        `**${c.title}**`,
+        `Status: ${col?.title ?? c.status}`,
+        `Priority: ${c.priority}`,
+        c.labels.length ? `Labels: ${c.labels.join(', ')}` : '',
+        c.body ? `\n${c.body.slice(0, 400)}` : ''
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      source: { panelId: 'kanban', metadata: { taskId: c.taskId } },
+      pinned: true,
+      createdAt: Date.now()
+    }
+  }
+
   function onCardDragStart(e: DragEvent, card: KanbanCard): void {
     // Dragging an unselected card selects just it; dragging a selected card moves
     // the whole current selection.
@@ -70,7 +96,21 @@ export function useKanbanDnd() {
     activeDrag.value = payload
     if (e.dataTransfer) {
       e.dataTransfer.setData(KANBAN_CARD_MIME, JSON.stringify(payload))
-      e.dataTransfer.effectAllowed = 'move'
+
+      // Also set the context-card MIME so the chat ContextCardStrip accepts this
+      // drag as a pin-to-chat drop target.
+      const dragCards = isGroup
+        ? taskIds
+            .map((id) => kanban.allCards.find((c) => c.taskId === id))
+            .filter((c): c is KanbanCard => !!c)
+            .map(buildContextCard)
+        : [buildContextCard(card)]
+      e.dataTransfer.setData(
+        CONTEXT_CARD_MIME,
+        JSON.stringify(dragCards.length === 1 ? dragCards[0] : dragCards)
+      )
+
+      e.dataTransfer.effectAllowed = 'copyMove'
       // Show a "N cards" pill rather than a single-card ghost for group drags.
       if (isGroup) {
         const ghost = buildMultiDragImage(taskIds.length)
