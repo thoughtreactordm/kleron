@@ -1137,103 +1137,121 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
   const convId = chatStore.currentConversationId
   if (!convId) return
 
-  const isAlive = await window.api.claudeStreamIsAlive(convId)
   const terminalId = `stream:${convId}`
   let effectivePrompt = prompt
 
-  if (!isAlive) {
-    const effort = chatStore.selectedEffort
-    const session = chatStore.chatSession
-
-    // Capture resume eligibility BEFORE resolving the worktree — creating a
-    // fresh worktree binds the agent id into chatSession, and we don't want
-    // that to retroactively change this turn's resume decision.
-    const resumeSessionId =
-      agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-        ? session.claudeSessionId
-        : undefined
-
-    // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
-    // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
-    const streamCwd = await resolveStreamCwd({
-      agent,
-      conversationId: convId,
-      terminalId,
-      fafo: chatStore.fafoMode
-    })
-
-    const hasHistory = chatStore.messages.some(
-      (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
-    )
-
-    const initPromise =
-      resumeSessionId && hasHistory
-        ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
-        : null
-
-    // Codex wants the normalized reasoning-effort token (`-c
-    // model_reasoning_effort`); Claude takes the raw `--effort` level.
-    const startEffort =
-      agent.brand === 'openai' && agent.capability && effort
-        ? normalizeReasoningEffort(agent.capability, effort)
-        : effort
-
-    await window.api.claudeStreamStart({
-      conversationId: convId,
-      cwd: streamCwd,
-      model: agent.model,
-      effort: startEffort ?? undefined,
-      resumeSessionId,
-      brand: agent.brand,
-      agentLabel: agent.label
-    })
-
-    chatStore.persistentStreamConvIds.add(convId)
-    chatStore.clearSessionEndState(convId)
-    // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
-    // session before its first turn. Written to stdin ahead of the user message
-    // below, so the CLI is in the right mode when the turn is processed.
-    chatStore.syncPermissionMode(convId)
-
-    let needsContextInjection = false
-
-    if (initPromise) {
-      try {
-        const initEvent = await initPromise
-        needsContextInjection = initEvent.sessionId !== resumeSessionId
-      } catch {
-        needsContextInjection = true
-      }
-    } else {
-      needsContextInjection = hasHistory
-    }
-
-    if (needsContextInjection) {
-      effectivePrompt = buildContextEnrichedPrompt(prompt, chatStore.messages)
-    }
-  }
-
-  // Emulated plan mode (Codex): prepend the read-only planning discipline so the
-  // agent designs a plan and calls kleron_propose_plan instead of implementing.
-  // Claude's plan flow is CLI-native (set_permission_mode), so this never fires
-  // for it — Claude stays bit-identical.
-  const adapter = adapterOf(agent)
-  if (
-    adapter?.capabilities.planFlow === 'emulated' &&
-    settingsStore.get('agents.planFlow.enabled') &&
-    chatStore.focusedPermissionMode === 'plan'
-  ) {
-    effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
-  }
-
+  // Show the agent's generating placeholder up front so the UI reflects activity
+  // during the (potentially slow) worktree-create + process-spawn below, rather
+  // than only once the session is live. Empty-content placeholders are excluded
+  // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
   chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-  const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
-  if (!sent) {
+
+  try {
+    const isAlive = await window.api.claudeStreamIsAlive(convId)
+
+    if (!isAlive) {
+      const effort = chatStore.selectedEffort
+      const session = chatStore.chatSession
+
+      // Capture resume eligibility BEFORE resolving the worktree — creating a
+      // fresh worktree binds the agent id into chatSession, and we don't want
+      // that to retroactively change this turn's resume decision.
+      const resumeSessionId =
+        agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
+          ? session.claudeSessionId
+          : undefined
+
+      // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
+      // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
+      const streamCwd = await resolveStreamCwd({
+        agent,
+        conversationId: convId,
+        terminalId,
+        fafo: chatStore.fafoMode
+      })
+
+      const hasHistory = chatStore.messages.some(
+        (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
+      )
+
+      const initPromise =
+        resumeSessionId && hasHistory
+          ? waitForParserEvent(terminalId, ['agent:started', 'turn:start'], 30_000)
+          : null
+
+      // Codex wants the normalized reasoning-effort token (`-c
+      // model_reasoning_effort`); Claude takes the raw `--effort` level.
+      const startEffort =
+        agent.brand === 'openai' && agent.capability && effort
+          ? normalizeReasoningEffort(agent.capability, effort)
+          : effort
+
+      await window.api.claudeStreamStart({
+        conversationId: convId,
+        cwd: streamCwd,
+        model: agent.model,
+        effort: startEffort ?? undefined,
+        resumeSessionId,
+        brand: agent.brand,
+        agentLabel: agent.label
+      })
+
+      chatStore.persistentStreamConvIds.add(convId)
+      chatStore.clearSessionEndState(convId)
+      // Re-apply the conversation's permission mode (Plan/Auto) to the fresh
+      // session before its first turn. Written to stdin ahead of the user message
+      // below, so the CLI is in the right mode when the turn is processed.
+      chatStore.syncPermissionMode(convId)
+
+      let needsContextInjection = false
+
+      if (initPromise) {
+        try {
+          const initEvent = await initPromise
+          needsContextInjection = initEvent.sessionId !== resumeSessionId
+        } catch {
+          needsContextInjection = true
+        }
+      } else {
+        needsContextInjection = hasHistory
+      }
+
+      if (needsContextInjection) {
+        effectivePrompt = buildContextEnrichedPrompt(prompt, chatStore.messages)
+      }
+    }
+
+    // Emulated plan mode (Codex): prepend the read-only planning discipline so the
+    // agent designs a plan and calls kleron_propose_plan instead of implementing.
+    // Claude's plan flow is CLI-native (set_permission_mode), so this never fires
+    // for it — Claude stays bit-identical.
+    const adapter = adapterOf(agent)
+    if (
+      adapter?.capabilities.planFlow === 'emulated' &&
+      settingsStore.get('agents.planFlow.enabled') &&
+      chatStore.focusedPermissionMode === 'plan'
+    ) {
+      effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
+    }
+
+    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
+    if (!sent) {
+      chatStore.completeAgentMessage(terminalId, false, 'error')
+      toast.add({
+        title: 'Send failed',
+        description:
+          'Agent session rejected the message — it may still be processing the previous turn.',
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+    }
+  } catch (err) {
+    // Worktree-create or process-spawn failed: clear the placeholder so it
+    // doesn't hang as a perpetual spinner, and surface the error.
     chatStore.completeAgentMessage(terminalId, false, 'error')
     toast.add({
-      title: 'Send failed',
-      description:
-        'Agent session rejected the message — it may still be processing the previous turn.',
+      title: 'Failed to start agent',
+      description: err instanceof Error ? err.message : String(err),
       color: 'error',
       icon: 'i-lucide-alert-circle'
     })
