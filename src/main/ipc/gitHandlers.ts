@@ -1,6 +1,5 @@
 import { ipcMain } from 'electron'
-import simpleGit from 'simple-git'
-import { getGit } from '../git/gitService'
+import { createGit, getGit } from '../git/gitService'
 import type { GitRef, GitRefType, RawGraphCommit } from '../../shared/gitGraph'
 
 function assertSafeRef(name: string): string {
@@ -291,7 +290,7 @@ export function registerGitHandlers(): void {
   })
 
   ipcMain.handle('git:diffPatch', async (_e, { ref, cwd }: { ref: string; cwd?: string }) => {
-    const g = cwd ? simpleGit(cwd) : getGit()
+    const g = cwd ? createGit(cwd) : getGit()
     const safeRef = assertSafeRef(ref)
     const summary = await g.diffSummary([safeRef])
     if (summary.files.length === 0) return []
