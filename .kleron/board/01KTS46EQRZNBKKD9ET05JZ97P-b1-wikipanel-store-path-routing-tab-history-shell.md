@@ -8,9 +8,9 @@ labels:
   - renderer
   - ui
   - anthropic
-order: 4
+order: 0
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T20:40:47.521Z'
+updated: '2026-06-11T22:04:26.113Z'
 agent: anthropic/claude-opus-4-8
 effort: high
 branch: 0.9/b-wiki-panel

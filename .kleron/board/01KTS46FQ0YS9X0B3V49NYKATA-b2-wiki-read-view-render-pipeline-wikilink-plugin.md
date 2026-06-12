@@ -8,9 +8,9 @@ labels:
   - renderer
   - ui
   - openai
-order: 5
+order: 1
 created: '2026-06-10T19:17:26.863Z'
-updated: '2026-06-11T20:41:49.463Z'
+updated: '2026-06-11T22:04:27.389Z'
 agent: openai/gpt-5.4
 effort: high
 branch: 0.9/b-wiki-panel
