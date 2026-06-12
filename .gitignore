@@ -21,6 +21,9 @@ components.d.ts
 # Agent worktrees
 .claude/worktrees/
 
+# Kanban card files (operational state, accessed via MCP tools)
+.kleron/board/*.md
+
 # Fetched Piper binaries + voices (populated by scripts/fetch-piper.cjs at build)
 resources/piper/
 resources/voices/
