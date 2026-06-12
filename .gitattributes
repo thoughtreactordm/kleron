@@ -1,0 +1,36 @@
+# Enforce LF line endings in the repo for all text files (matches .editorconfig).
+# Prevents Windows CRLF churn from showing the whole tree as modified.
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF to run correctly.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Treat known binary assets as binary so Git never tries to normalize them.
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.webp  binary
+*.ico   binary
+*.icns  binary
+*.svg   text
+*.woff  binary
+*.woff2 binary
+*.ttf   binary
+*.otf   binary
+*.eot   binary
+*.wasm  binary
+*.node  binary
+*.onnx  binary
+*.gguf  binary
+*.bin   binary
+*.zip   binary
+*.gz    binary
+*.7z    binary
+*.mp3   binary
+*.wav   binary
+*.ogg   binary
+*.mp4   binary
+*.webm  binary
+*.pdf   binary
