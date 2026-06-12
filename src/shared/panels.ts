@@ -70,6 +70,13 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     minWidth: 240
   },
+  wiki: {
+    id: 'wiki',
+    title: 'Wiki',
+    icon: 'i-lucide-book-open-text',
+    defaultSlot: 'right',
+    minWidth: 320
+  },
   editor: {
     id: 'editor',
     title: 'Editor',

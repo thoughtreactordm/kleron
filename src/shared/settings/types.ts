@@ -346,6 +346,12 @@ export interface SettingsSchema {
   'wiki.autoCreateVault': boolean
   /** Per-doc char cap when expanding wikilinks into card kickoff payloads */
   'wiki.kickoffLinkExpansionLimit': number
+  /** View mode a wiki doc opens in by default (WikiPanel) */
+  'wiki.defaultMode': 'read' | 'edit'
+  /** Show the table-of-contents rail in the wiki read view */
+  'wiki.showToc': boolean
+  /** Show the backlinks footer in the wiki read view */
+  'wiki.showBacklinks': boolean
 
   // Dependencies / feature gating
   /**

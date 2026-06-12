@@ -471,6 +471,9 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Agent-driven navigation (0.9 — B3)
+      onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void
+      onKleronOpenCard: (callback: (payload: { taskId: string }) => void) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

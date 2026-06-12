@@ -27,6 +27,7 @@ export type CommandCategory =
   | 'Agent'
   | 'Chat'
   | 'Kanban'
+  | 'Wiki'
 
 /** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
@@ -40,7 +41,8 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Git',
   'Agent',
   'Chat',
-  'Kanban'
+  'Kanban',
+  'Wiki'
 ]
 
 export interface Command {
@@ -498,6 +500,49 @@ const KANBAN_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Wiki command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const WIKI_SEEDS: CommandSeed[] = [
+  {
+    id: 'wiki:open-panel',
+    label: 'Open Wiki Panel',
+    category: 'Wiki',
+    icon: 'i-lucide-book-open-text'
+  },
+  {
+    id: 'wiki:new-doc',
+    label: 'New Wiki Doc',
+    category: 'Wiki',
+    icon: 'i-lucide-file-plus'
+  },
+  {
+    id: 'wiki:toggle-edit',
+    label: 'Toggle Wiki Read/Edit Mode',
+    category: 'Wiki',
+    icon: 'i-lucide-pencil'
+  },
+  {
+    id: 'wiki:search',
+    label: 'Search Wiki',
+    category: 'Wiki',
+    icon: 'i-lucide-search'
+  },
+  {
+    id: 'wiki:back',
+    label: 'Wiki: Back',
+    category: 'Wiki',
+    icon: 'i-lucide-arrow-left'
+  },
+  {
+    id: 'wiki:forward',
+    label: 'Wiki: Forward',
+    category: 'Wiki',
+    icon: 'i-lucide-arrow-right'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Settings command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -550,6 +595,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...GIT_SEEDS,
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
+  ...WIKI_SEEDS,
   ...SETTINGS_SEEDS
 ]
 
@@ -580,6 +626,9 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',
+  // Wiki
+  'wiki:back': 'wiki.back',
+  'wiki:forward': 'wiki.forward',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',
