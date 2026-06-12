@@ -2,7 +2,7 @@ import MarkdownIt from 'markdown-it'
 import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin } from './markdownFileRef'
-import { getHighlighter, currentTheme } from './shiki'
+import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
 const md = new MarkdownIt({
   html: false,
@@ -17,7 +17,8 @@ export async function initMarkdown(): Promise<void> {
   const highlighter = await getHighlighter()
   md.use(
     fromHighlighter(highlighter, {
-      theme: currentTheme.value
+      theme: currentTheme.value,
+      ...MARKDOWN_HIGHLIGHT_OPTIONS
     })
   )
 }
@@ -26,7 +27,8 @@ export async function syncMarkdownTheme(): Promise<void> {
   const highlighter = await getHighlighter()
   md.use(
     fromHighlighter(highlighter, {
-      theme: currentTheme.value
+      theme: currentTheme.value,
+      ...MARKDOWN_HIGHLIGHT_OPTIONS
     })
   )
 }

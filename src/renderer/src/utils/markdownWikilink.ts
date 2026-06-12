@@ -20,7 +20,7 @@ import { fromHighlighter } from '@shikijs/markdown-it'
 import taskLists from 'markdown-it-task-lists'
 import { WIKILINK_PATTERN } from '@shared/wiki'
 import type { WikiNodeKind } from '@shared/wiki'
-import { getHighlighter, currentTheme } from './shiki'
+import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
 /** Styling state for a wikilink span at render time. */
 export type WikilinkStyle = WikiNodeKind | 'broken' | 'unknown'
@@ -197,7 +197,9 @@ let shikiApplied = false
  */
 export async function syncWikiMarkdownTheme(): Promise<void> {
   const highlighter = await getHighlighter()
-  wikiMd.use(fromHighlighter(highlighter, { theme: currentTheme.value }))
+  wikiMd.use(
+    fromHighlighter(highlighter, { theme: currentTheme.value, ...MARKDOWN_HIGHLIGHT_OPTIONS })
+  )
   shikiApplied = true
 }
 

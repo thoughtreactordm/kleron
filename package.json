@@ -1,11 +1,9 @@
 {
   "name": "kleron",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "Bespoke AI-centric code editor for solo projects",
   "main": "./out/main/index.js",
-  "workspaces": [
-    "packages/*"
-  ],
+  "workspaces": ["packages/*"],
   "author": "Michael DeLally",
   "homepage": "https://michaeldelally.com",
   "scripts": {

@@ -31,6 +31,21 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
   htm: 'html'
 }
 
+/**
+ * Options handed to `@shikijs/markdown-it`'s `fromHighlighter` at every call
+ * site. Without these, a fence whose language isn't in {@link SHIKI_LANGUAGES}
+ * makes Shiki throw mid-render, which the doc renderers' try/catch swallows into
+ * a full-document plaintext dump. `langAlias` maps near-misses onto loaded
+ * grammars; `fallbackLanguage` renders any remaining unknown lang as plain
+ * (uncolored) code instead of poisoning the whole document.
+ */
+export const MARKDOWN_HIGHLIGHT_OPTIONS = {
+  langAlias: { jsonc: 'json', json5: 'json' },
+  // `text` is Shiki's built-in no-highlight grammar (always available without
+  // loading); it isn't in the `BundledLanguage` union, hence the cast.
+  fallbackLanguage: 'text' as BundledLanguage
+}
+
 const DEFAULT_THEME: BundledTheme = 'one-dark-pro'
 
 const MONACO_TO_SHIKI: Record<string, BundledTheme> = {
