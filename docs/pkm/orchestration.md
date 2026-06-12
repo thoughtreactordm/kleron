@@ -101,7 +101,48 @@ These are the seams where two parallel cards meet — settle the shape before bo
 - **D1 ↔ D3** — the binding IPC surface (`task:bindWorktree`/`unbindWorktree`/`listBindings` + `task:bindings-changed`).
 - **D3 ↔ A3** — the injected kickoff resolver signature (`(body: string) => Promise<string>` or equivalent). D3 ships a no-op of this exact shape; A3 replaces the implementation only.
 - **A1 ↔ B2** — the single-source wikilink regex and `wikiGetIndex` payload `{ name, title, kind }`. B2 imports the regex from `src/shared/wiki.ts`; never re-derives it.
-- **B1 ↔ B2/B3** — the `stores/wiki.ts` tab/history shape and the read/edit view mount-point props.
+- **B1 ↔ B2/B3** — the `stores/wiki.ts` tab/history shape and the read/edit view mount-point props. **Finalized below** (B1 shipped the shell).
+
+### B1 contract (shipped) — what B2/B3 build against
+
+**Tab/history model** (`src/renderer/src/types/wiki.ts`):
+
+```ts
+type WikiMode = 'read' | 'edit'
+interface WikiTab {
+  id: string
+  title: string          // filename base until a view loads real frontmatter title
+  history: string[]      // back/forward stack of ABSOLUTE file paths
+  historyIndex: number   // current entry = history[historyIndex]
+  mode: WikiMode
+  isDirty: boolean
+}
+```
+
+History entries are **absolute file paths** (wiki docs AND board cards — anything under `.kleron/`). The current path is `history[historyIndex]`; a fresh unsaved doc holds a single `''` entry until B3 assigns a path on first save.
+
+**Store API** (`useWikiStore`, `src/renderer/src/stores/wiki.ts`):
+
+- State/getters: `tabs`, `activeTabId`, `activeTab`, `activePath`, `hasDirtyTabs`, `currentPath(tab)`, `getTab(id)`, `findByPath(path)` (matches a tab whose *current* entry is `path`), `canGoBack(tab)`, `canGoForward(tab)`.
+- Open/create: `openTab({path,title?,mode?})` (reuse-on-`findByPath`, returns id), `openInNewTab({...})` (always new — ctrl-click), `newDoc()` (edit-mode unsaved tab).
+- Navigate: `navigate(tabId, path, title?)` (push onto history, truncating forward entries; no-op if already showing `path`; clears dirty — **callers must resolve dirty edits first**), `back(tabId)`, `forward(tabId)`, `setActive(id)`.
+- Mutate: `setMode`, `toggleMode`, `setTitle`, `setDirty(tabId, bool)`, `closeTab(id)`, `clearAll()` (auto-runs on project close).
+
+Routing (`useFileOpen` → `useWikiPanel.openWiki(path, {mode?, newTab?})`) sends any `.md` inside `.kleron/` here; everything else still goes to MarkdownPanel (untouched).
+
+**View mount points** (in `WikiPanel.vue`, replace the `PanelEmpty` placeholder):
+
+- **B2 read view**: `<WikiReadView :tab="activeTab" :show-toc="tocVisible" @navigate="(path, title?) => wikiStore.navigate(activeTab.id, path, title)" />` — render markdown for `currentPath`; wikilink click → `navigate` (same tab) or `openInNewTab` (ctrl-click); the toolbar already owns the TOC toggle via `tocVisible`.
+- **B3 edit view**: `<WikiEditView :tab="activeTab" @dirty="(d) => wikiStore.setDirty(activeTab.id, d)" />` — drive `isDirty` (surfaces as the tab dirty dot) from the Monaco model; `WikiToolbar`'s `@open-search` is the WikiSearchPopover trigger.
+
+Palette: `wiki:open-panel`, `wiki:new-doc`, `wiki:toggle-edit`, `wiki:back`, `wiki:forward`, `wiki:search`. Shortcuts: `wiki.back`/`wiki.forward` = Alt+Left/Right, panel-scoped in `WikiPanel.vue`. Settings: `wiki.defaultMode` ('read'), `wiki.showToc` (true), `wiki.showBacklinks` (true) — all shipped in the B1 frontload so B2/B3 only consume them.
+
+### B2/B3 integration decisions (shipped)
+
+Two deviations from the literal card text, made to keep the shared-model + frontmatter invariants safe — flag if either should change:
+
+- **Edit-view save writes the full file via `fsWriteFile`, not `wikiUpdate(name,{body})`.** The Monaco model (shared with EditorPanel via the registry) holds the entire file, and the read view loads the full file via `fsReadFile`; a raw full-file write is lossless (preserves frontmatter + foreign `extra` keys) and keeps the shared-model invariant. Trade-off: it does not bump the WikiService `updated` timestamp — the WikiWatcher still reindexes on the file change. New docs still go through `wikiCreate` then `assignPath`.
+- **Backlink/open-card resolution keys off the filename base / ULID** through `useWikiIndex.entryFor` (+ `kanbanGetCardPath` as the authoritative card-path source). Known minor UX gap: toggling read⇄edit does not flush the unsaved edit buffer into the read view (read view reads from disk) — acceptable for 0.9, a candidate follow-up.
 
 ## Cross-phase standing rules
 
