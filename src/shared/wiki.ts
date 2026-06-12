@@ -65,6 +65,42 @@ export function parseWikilinks(text: string): WikiLink[] {
   return links
 }
 
+// ── Link resolution primitives (single source of truth) ─────────────────────
+//
+// Both the authoritative resolver (main: `WikiService.resolveTarget`) AND the
+// renderer's best-effort styling mirror (`useWikiIndex`) MUST share these — a
+// `[[Page Title]]` link is "resolved" iff its normalized key equals a node's
+// normalized filename/title key. When the two sides normalize differently they
+// disagree on broken-vs-resolved, which renders a valid link red ("Create").
+
+/**
+ * Normalize a link target / filename / title to a comparable slug key: lowercase
+ * and collapse every run of non-alphanumerics to a single `-`, trimming edges.
+ * So `[[Kleron Overview]]`, `kleron-overview`, and `Kleron  Overview!` all map to
+ * the one key `kleron-overview`.
+ */
+export function normalizeWikiKey(value: string): string {
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+/** Basename of a (possibly nested) vault-relative name, posix-style. */
+export function wikiBaseName(name: string): string {
+  const parts = name.split('/')
+  return parts[parts.length - 1]
+}
+
+/** True when `target` is a (case-insensitive) prefix of a card's ULID. */
+export function isUlidPrefixMatch(target: string, taskId?: string): boolean {
+  if (!taskId) return false
+  const t = target.trim().toUpperCase()
+  if (!t || !/^[0-9A-HJKMNP-TV-Z]+$/.test(t)) return false
+  return taskId.toUpperCase().startsWith(t)
+}
+
 // ── Documents ───────────────────────────────────────────────────────────────
 
 /**

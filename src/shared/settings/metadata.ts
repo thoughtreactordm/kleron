@@ -1159,6 +1159,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Maximum characters to inline from each resolved wiki doc when assembling a card kickoff payload (~8k default; total cap is 32k across all expanded links)',
     group: 'projectManagement'
   },
+  {
+    key: 'wiki.defaultMode',
+    valueType: 'string',
+    default: 'read',
+    description:
+      'View mode a wiki doc opens in by default — read (polished reader) or edit (in-panel Monaco)',
+    group: 'projectManagement',
+    enum: ['read', 'edit']
+  },
+  {
+    key: 'wiki.showToc',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the table-of-contents rail alongside the wiki read view',
+    group: 'projectManagement'
+  },
+  {
+    key: 'wiki.showBacklinks',
+    valueType: 'boolean',
+    default: true,
+    description: 'Show the backlinks footer (docs/cards that link here) in the wiki read view',
+    group: 'projectManagement'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

@@ -811,6 +811,25 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Max characters per wiki doc inlined into card kickoff payloads wikilink expansion limit truncation'
   },
+  {
+    id: 'wiki.defaultMode',
+    section: 'projectManagement',
+    label: 'Default View Mode',
+    description: 'Wiki doc default view mode read edit reader monaco wiki panel open'
+  },
+  {
+    id: 'wiki.showToc',
+    section: 'projectManagement',
+    label: 'Show Table of Contents',
+    description: 'Wiki read view table of contents toc rail scroll spy headings outline'
+  },
+  {
+    id: 'wiki.showBacklinks',
+    section: 'projectManagement',
+    label: 'Show Backlinks',
+    description:
+      'Wiki read view backlinks footer references docs cards that link here incoming links'
+  },
 
   // AI / Local Models
   {

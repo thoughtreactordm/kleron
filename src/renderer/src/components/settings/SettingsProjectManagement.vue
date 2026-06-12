@@ -129,6 +129,39 @@
             class="w-32"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('wiki.defaultMode')"
+          label="Default View Mode"
+          description="Which view a wiki doc opens in by default — Read (polished reader) or Edit (in-panel Monaco). Switchable live from the wiki toolbar."
+        >
+          <USelect
+            v-model="wikiDefaultMode"
+            :items="WIKI_MODE_ITEMS"
+            value-key="value"
+            :disabled="!wikiEnabled"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('wiki.showToc')"
+          label="Show Table of Contents"
+          description="Show the table-of-contents rail alongside the wiki read view. Also toggleable live from the wiki toolbar."
+        >
+          <USwitch
+            v-model="wikiShowToc"
+            :disabled="!wikiEnabled"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('wiki.showBacklinks')"
+          label="Show Backlinks"
+          description="Show the backlinks footer (docs and cards that link here) in the wiki read view."
+        >
+          <USwitch
+            v-model="wikiShowBacklinks"
+            :disabled="!wikiEnabled"
+          />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -137,6 +170,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { KanbanCardDensity } from '@shared/kanban'
+import type { WikiMode } from '@renderer/types/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
 
@@ -144,6 +178,11 @@ const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },
   { label: 'Comfortable', value: 'comfortable' },
   { label: 'Detailed', value: 'detailed' }
+]
+
+const WIKI_MODE_ITEMS = [
+  { label: 'Read', value: 'read' },
+  { label: 'Edit', value: 'edit' }
 ]
 
 const props = defineProps<{
@@ -207,5 +246,20 @@ const wikiAutoCreateVault = computed({
 const wikiKickoffLinkExpansionLimit = computed({
   get: () => settingsStore.get('wiki.kickoffLinkExpansionLimit') as number,
   set: (v: number) => settingsStore.set('wiki.kickoffLinkExpansionLimit', v)
+})
+
+const wikiDefaultMode = computed({
+  get: () => settingsStore.get('wiki.defaultMode') as WikiMode,
+  set: (v: WikiMode) => settingsStore.set('wiki.defaultMode', v)
+})
+
+const wikiShowToc = computed({
+  get: () => settingsStore.get('wiki.showToc') as boolean,
+  set: (v: boolean) => settingsStore.set('wiki.showToc', v)
+})
+
+const wikiShowBacklinks = computed({
+  get: () => settingsStore.get('wiki.showBacklinks') as boolean,
+  set: (v: boolean) => settingsStore.set('wiki.showBacklinks', v)
 })
 </script>

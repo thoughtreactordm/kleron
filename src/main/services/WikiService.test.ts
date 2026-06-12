@@ -196,6 +196,18 @@ describe('WikiService', () => {
       expect(res.target!.name).toBe('architecture')
     })
 
+    it('tier 1: resolves a wiki doc by its title form (caps + spaces → filename)', () => {
+      // `[[Kleron Overview]]` must resolve to the doc whose filename base is
+      // `kleron-overview`: the link target and the name normalize to one key.
+      // This is the shared normalization the renderer's styling mirror also uses
+      // (regression: title-form links rendered red/"Create" when the two drifted).
+      svc.create({ title: 'Kleron Overview' })
+      const res = svc.resolveLink('Kleron Overview')
+      expect(res.status).toBe('wiki')
+      expect(res.via).toBe('wiki-filename')
+      expect(res.target!.name).toBe('kleron-overview')
+    })
+
     it('tier 2: resolves a card filename', () => {
       const card = kanban.createCard({ title: 'Build the engine' })
       const file = path.basename(kanban.getCardPath(card.taskId)!, '.md')

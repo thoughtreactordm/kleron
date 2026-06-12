@@ -813,6 +813,23 @@ const api = {
     }
   },
 
+  // Agent-driven navigation (0.9 — B3) — KleronMcpService broadcasts these when
+  // a live agent asks Kleron to surface a wiki doc / kanban card.
+  onKleronOpenDoc: (callback: (payload: { path: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { path: string }): void => callback(payload)
+    ipcRenderer.on('kleron:open-doc', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-doc', handler)
+    }
+  },
+  onKleronOpenCard: (callback: (payload: { taskId: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { taskId: string }): void => callback(payload)
+    ipcRenderer.on('kleron:open-card', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-card', handler)
+    }
+  },
+
   // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,

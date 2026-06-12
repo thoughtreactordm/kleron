@@ -58,6 +58,8 @@ export type ShortcutAction =
   | 'git.discardAll'
   | 'kanban.newCard'
   | 'kanban.fireTodo'
+  | 'wiki.back'
+  | 'wiki.forward'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -122,5 +124,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'git.discardAll': '',
   // Kanban — bindable but unbound by default
   'kanban.newCard': '',
-  'kanban.fireTodo': ''
+  'kanban.fireTodo': '',
+  // Wiki — browser-style history, active only while the WikiPanel is focused
+  'wiki.back': 'alt_arrowleft',
+  'wiki.forward': 'alt_arrowright'
 }

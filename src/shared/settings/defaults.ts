@@ -187,6 +187,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.enabled': true,
   'wiki.autoCreateVault': false,
   'wiki.kickoffLinkExpansionLimit': 8192,
+  'wiki.defaultMode': 'read',
+  'wiki.showToc': true,
+  'wiki.showBacklinks': true,
 
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,

@@ -34,6 +34,9 @@ import { KLERON_DIR, KANBAN_CARDS_DIR } from '../../shared/kanban'
 import {
   WIKI_DIR,
   parseWikilinks,
+  normalizeWikiKey as normalizeKey,
+  wikiBaseName as baseName,
+  isUlidPrefixMatch,
   type WikiBacklink,
   type WikiDoc,
   type WikiDocCreate,
@@ -577,29 +580,6 @@ function slugify(title: string): string {
     .slice(0, 80)
     .replace(/-+$/g, '')
   return slug || 'untitled'
-}
-
-/** Normalize a link target / name / title to a comparable slug key. */
-function normalizeKey(value: string): string {
-  return value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-}
-
-/** Basename of a (possibly nested) vault-relative name, posix-style. */
-function baseName(name: string): string {
-  const parts = name.split('/')
-  return parts[parts.length - 1]
-}
-
-/** True when `target` is a (case-insensitive) prefix of a card's ULID. */
-function isUlidPrefixMatch(target: string, taskId?: string): boolean {
-  if (!taskId) return false
-  const t = target.trim().toUpperCase()
-  if (!t || !/^[0-9A-HJKMNP-TV-Z]+$/.test(t)) return false
-  return taskId.toUpperCase().startsWith(t)
 }
 
 /** First markdown H1/H2 heading text in a body, or null. */
