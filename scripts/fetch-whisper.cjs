@@ -181,7 +181,15 @@ async function fetchWindowsPrebuilt(arch, work) {
   verify(zip, 'whisper-bin-x64.zip')
 
   console.log('→ extracting')
-  run('tar', ['-xf', zip, '-C', work]) // bsdtar (Windows/macOS host) handles .zip
+  if (process.platform === 'win32') {
+    run('powershell.exe', [
+      '-NoProfile',
+      '-Command',
+      `Expand-Archive -Path '${zip}' -DestinationPath '${work}' -Force`
+    ])
+  } else {
+    run('tar', ['-xf', zip, '-C', work])
+  }
 
   const dest = outDir('win32', arch)
   fs.mkdirSync(dest, { recursive: true })
