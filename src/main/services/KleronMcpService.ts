@@ -152,6 +152,9 @@ function validateForceAssignment(workstream: string | undefined): string | null 
   let forceAssignment = false
   let streams: { tag: string; name: string }[] = []
   try {
+    // The feature toggle gates enforcement — when workstreams are off, cards
+    // are never forced to belong to one (matches the renderer + tool gating).
+    if (!settingsService.get('workstreams.enabled')) return null
     const snapshot = workstreamService.getSnapshot()
     forceAssignment = snapshot.config.forceAssignment
     streams = snapshot.workstreams.map((w) => ({ tag: w.tag, name: w.name }))
@@ -450,7 +453,9 @@ export class KleronMcpService {
     this.registerPreviewTools(mcp, binding)
     if (this.kanbanEnabled()) {
       this.registerKanbanTools(mcp, binding)
-      this.registerWorkstreamTools(mcp, binding)
+      if (this.workstreamsEnabled()) {
+        this.registerWorkstreamTools(mcp, binding)
+      }
     }
     if (this.wikiEnabled()) {
       this.registerWikiTools(mcp, binding)
@@ -464,6 +469,14 @@ export class KleronMcpService {
       return settingsService.get('kanban.enabled')
     } catch {
       return true
+    }
+  }
+
+  private workstreamsEnabled(): boolean {
+    try {
+      return settingsService.get('workstreams.enabled')
+    } catch {
+      return false
     }
   }
 
