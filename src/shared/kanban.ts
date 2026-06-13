@@ -53,6 +53,19 @@ export interface KanbanCard {
   triageKind?: KanbanTriageKind
   priority: KanbanPriority
   labels: string[]
+  /**
+   * Tag of the workstream this card is assigned to (e.g. `WA`). One per card.
+   * Omitted from frontmatter when empty (precedent: {@link triageKind}).
+   */
+  workstream?: string
+  /**
+   * Re-sequenced static tag id allocated by `WorkstreamService` (e.g. `WA-12`).
+   * Retired and re-minted from the target stream's counter on reassignment;
+   * retired numbers are never reused.
+   */
+  workstreamId?: string
+  /** Workstream tags this card depends on (many). Informational in v1. */
+  workstreamDependsOn?: string[]
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -78,6 +91,9 @@ export interface KanbanCardCreate {
   triageKind?: KanbanTriageKind
   priority?: KanbanPriority
   labels?: string[]
+  /** Workstream tag to assign — allocates a `workstreamId` from that stream. */
+  workstream?: string
+  workstreamDependsOn?: string[]
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -90,6 +106,12 @@ export interface KanbanCardUpdate {
   triageKind?: KanbanTriageKind
   priority?: KanbanPriority
   labels?: string[]
+  /**
+   * Reassign the card's workstream. Passing a different tag re-sequences the
+   * `workstreamId` from the target stream; passing an empty value clears both.
+   */
+  workstream?: string
+  workstreamDependsOn?: string[]
   body?: string
   order?: number
 }
@@ -129,6 +151,126 @@ export const KANBAN_CARDS_DIR = 'board'
 
 /** Renderer ⇆ main broadcast channel fired when the on-disk store changes. */
 export const KANBAN_CHANGED_CHANNEL = 'kanban:changed'
+
+// ---------------------------------------------------------------------------
+// Workstreams (Phase W) — a higher-order grouping bucket (JIRA Epic/Story style)
+// ---------------------------------------------------------------------------
+// A workstream groups related cards and gives each a stable, human-readable
+// static tag (`WA-12` = the 12th card assigned to Workstream A). The registry +
+// per-stream card counters live in `.kleron/workstreams.json` (git-tracked,
+// lazy-created on first write, like `board.json`). A card belongs to one
+// workstream and may depend on many. See WorkstreamService for the data layer.
+// ---------------------------------------------------------------------------
+
+/**
+ * How a workstream's tag suffix renders. This is a flat label format, NOT a
+ * hierarchy — all workstreams are siblings regardless of model.
+ * - `alpha`   — bijective base-26: 1→A, 26→Z, 27→AA, 28→AB (28th stream = `WAB`)
+ * - `integer` — `W1`, `W2`, …
+ * - `decimal` — auto-increments the integer major (`W1`, `W2`); the user may
+ *   manually enter a `major.minor` subsection (`W2.4`). Siblings sort by parse.
+ */
+export type WorkstreamNumberingModel = 'alpha' | 'integer' | 'decimal'
+
+/** A single workstream in the registry. */
+export interface Workstream {
+  /** Stable, human-readable tag (e.g. `WA`). Unique within the registry. */
+  tag: string
+  name: string
+  description?: string
+  /** Nuxt UI color token (e.g. `blue`). */
+  color?: string
+  /** Display order, ascending. */
+  order: number
+  /** Monotonic per-stream counter; the static id is `${tag}-${cardCounter}`. */
+  cardCounter: number
+  /** Workstream tags this workstream depends on (many). */
+  dependsOn?: string[]
+}
+
+/**
+ * The workstream type's naming + numbering behaviour. Sourced from global
+ * settings defaults, optionally overridden per-project (see {@link WorkstreamStore}).
+ */
+export interface WorkstreamConfig {
+  /** Display noun, e.g. `Workstream` / `Phase` / `Epic`. */
+  typeName: string
+  /** Tag prefix, e.g. `W`. */
+  typeInitial: string
+  numberingModel: WorkstreamNumberingModel
+  /** When true, every card must be assigned to a workstream. */
+  forceAssignment: boolean
+}
+
+/** The registry persisted to `.kleron/workstreams.json`. */
+export interface WorkstreamStore {
+  /** Schema version for forward migrations. */
+  version: number
+  /**
+   * Per-project config override. Present ONLY when a project has unlocked the
+   * override; otherwise the global settings defaults apply.
+   */
+  config?: WorkstreamConfig
+  workstreams: Workstream[]
+}
+
+/** Fields accepted when creating a workstream. `name` is required. */
+export interface WorkstreamCreate {
+  name: string
+  /**
+   * Explicit tag (e.g. a `decimal` manual minor `W2.4`). When omitted the tag
+   * is auto-generated from the numbering model and the next ordinal.
+   */
+  tag?: string
+  description?: string
+  color?: string
+  dependsOn?: string[]
+}
+
+/** Mutable fields on an existing workstream. All optional. The tag is immutable. */
+export interface WorkstreamUpdate {
+  name?: string
+  description?: string
+  color?: string
+  order?: number
+  dependsOn?: string[]
+}
+
+/**
+ * The effective registry: workstreams plus the *resolved* config (project
+ * override when active, else global defaults). Returned to the renderer / MCP.
+ */
+export interface WorkstreamSnapshot {
+  version: number
+  config: WorkstreamConfig
+  workstreams: Workstream[]
+  /** True when the project's `config` override is in effect. */
+  projectOverrideActive: boolean
+}
+
+/** The global config + override gate that drives effective-config resolution. */
+export interface GlobalWorkstreamConfig extends WorkstreamConfig {
+  /** Whether projects are permitted to override the global config. */
+  allowProjectOverride: boolean
+}
+
+/** Built-in fallback global config — mirrors the `workstreams.*` settings defaults. */
+export const DEFAULT_WORKSTREAM_CONFIG: GlobalWorkstreamConfig = {
+  typeName: 'Workstream',
+  typeInitial: 'W',
+  numberingModel: 'alpha',
+  forceAssignment: false,
+  allowProjectOverride: true
+}
+
+/** Current workstream store schema version. */
+export const WORKSTREAM_STORE_VERSION = 1
+
+/** Workstream registry file, relative to `KLERON_DIR`. */
+export const WORKSTREAMS_FILE = 'workstreams.json'
+
+/** Renderer ⇆ main broadcast channel fired when the workstream registry changes. */
+export const WORKSTREAMS_CHANGED_CHANNEL = 'workstreams:changed'
 
 // ---------------------------------------------------------------------------
 // Task ↔ worktree bindings (D1)

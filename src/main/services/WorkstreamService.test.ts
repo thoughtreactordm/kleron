@@ -1,0 +1,250 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import { WorkstreamService } from './WorkstreamService'
+import {
+  KLERON_DIR,
+  WORKSTREAMS_FILE,
+  WORKSTREAM_STORE_VERSION,
+  type GlobalWorkstreamConfig
+} from '../../shared/kanban'
+
+describe('WorkstreamService', () => {
+  let tmp: string
+
+  /** A service whose global config is a known fixture (not the real settings). */
+  const make = (global?: Partial<GlobalWorkstreamConfig>): WorkstreamService => {
+    const resolved: GlobalWorkstreamConfig = {
+      typeName: 'Workstream',
+      typeInitial: 'W',
+      numberingModel: 'alpha',
+      forceAssignment: false,
+      allowProjectOverride: true,
+      ...global
+    }
+    return new WorkstreamService(
+      () => tmp,
+      () => resolved
+    )
+  }
+
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-workstream-'))
+  })
+
+  afterEach(() => {
+    fs.rmSync(tmp, { recursive: true, force: true })
+  })
+
+  const storeFile = (): string => path.join(tmp, KLERON_DIR, WORKSTREAMS_FILE)
+  const readRaw = (): Record<string, unknown> => JSON.parse(fs.readFileSync(storeFile(), 'utf8'))
+
+  describe('lazy-create', () => {
+    it('returns an empty registry without writing the file', () => {
+      const svc = make()
+      const store = svc.readStore()
+      expect(store).toEqual({ version: WORKSTREAM_STORE_VERSION, workstreams: [] })
+      expect(svc.listWorkstreams()).toEqual([])
+      expect(fs.existsSync(storeFile())).toBe(false)
+    })
+
+    it('creates the file on the first mutation', () => {
+      const svc = make()
+      svc.createWorkstream({ name: 'Authentication' })
+      expect(fs.existsSync(storeFile())).toBe(true)
+      expect(readRaw().version).toBe(WORKSTREAM_STORE_VERSION)
+    })
+
+    it('throws when no project is open', () => {
+      const orphan = new WorkstreamService(() => null)
+      expect(() => orphan.createWorkstream({ name: 'X' })).toThrow(/No project is open/)
+    })
+  })
+
+  describe('tag generation', () => {
+    it('alpha — bijective base-26 with rollover (28th = WAB)', () => {
+      const svc = make({ numberingModel: 'alpha' })
+      const tags = Array.from({ length: 28 }, (_, i) => svc.createWorkstream({ name: `S${i}` }).tag)
+      expect(tags[0]).toBe('WA')
+      expect(tags[25]).toBe('WZ')
+      expect(tags[26]).toBe('WAA')
+      expect(tags[27]).toBe('WAB')
+    })
+
+    it('integer — W1, W2, …', () => {
+      const svc = make({ numberingModel: 'integer' })
+      expect(svc.createWorkstream({ name: 'A' }).tag).toBe('W1')
+      expect(svc.createWorkstream({ name: 'B' }).tag).toBe('W2')
+      expect(svc.createWorkstream({ name: 'C' }).tag).toBe('W3')
+    })
+
+    it('decimal — auto major increments; manual minor accepted', () => {
+      const svc = make({ numberingModel: 'decimal' })
+      expect(svc.createWorkstream({ name: 'A' }).tag).toBe('W1')
+      expect(svc.createWorkstream({ name: 'B' }).tag).toBe('W2')
+      // The user may pin a manual major.minor subsection.
+      const minor = svc.createWorkstream({ name: 'B.4', tag: 'W2.4' })
+      expect(minor.tag).toBe('W2.4')
+    })
+
+    it('honours a custom typeInitial', () => {
+      const svc = make({ numberingModel: 'integer', typeInitial: 'P' })
+      expect(svc.createWorkstream({ name: 'Phase one' }).tag).toBe('P1')
+    })
+
+    it('rejects a duplicate explicit tag', () => {
+      const svc = make({ numberingModel: 'integer' })
+      svc.createWorkstream({ name: 'A', tag: 'W1' })
+      expect(() => svc.createWorkstream({ name: 'B', tag: 'W1' })).toThrow(/already exists/)
+    })
+
+    it('gap-fills around an explicit tag without colliding', () => {
+      const svc = make({ numberingModel: 'integer' })
+      svc.createWorkstream({ name: 'A', tag: 'W1' })
+      // Auto-gen would try W2 (length+1); free, so it lands there.
+      expect(svc.createWorkstream({ name: 'B' }).tag).toBe('W2')
+    })
+  })
+
+  describe('counter allocation', () => {
+    it('mints sequential static ids and persists the counter', () => {
+      const svc = make({ numberingModel: 'integer' })
+      svc.createWorkstream({ name: 'A', tag: 'W1' })
+      expect(svc.allocateCardId('W1')).toBe('W1-1')
+      expect(svc.allocateCardId('W1')).toBe('W1-2')
+      expect(svc.getWorkstream('W1')?.cardCounter).toBe(2)
+    })
+
+    it('re-sequences on reassign without reusing the source counter', () => {
+      const svc = make({ numberingModel: 'integer' })
+      svc.createWorkstream({ name: 'A', tag: 'W1' })
+      svc.createWorkstream({ name: 'B', tag: 'W2' })
+      expect(svc.allocateCardId('W1')).toBe('W1-1')
+      expect(svc.allocateCardId('W1')).toBe('W1-2')
+      // Reassign a card to W2 — pulls W2's next counter.
+      expect(svc.allocateCardId('W2')).toBe('W2-1')
+      // W1's counter is untouched; its next allocation is W1-3 (never reuses 1/2).
+      expect(svc.allocateCardId('W1')).toBe('W1-3')
+      expect(svc.getWorkstream('W1')?.cardCounter).toBe(3)
+      expect(svc.getWorkstream('W2')?.cardCounter).toBe(1)
+    })
+
+    it('throws when allocating against an unknown workstream', () => {
+      const svc = make()
+      expect(() => svc.allocateCardId('WZ')).toThrow(/No workstream found/)
+    })
+  })
+
+  describe('config resolution', () => {
+    const projectConfig = {
+      typeName: 'Phase',
+      typeInitial: 'P',
+      numberingModel: 'integer' as const,
+      forceAssignment: true
+    }
+
+    it('project config wins when override is allowed and present', () => {
+      const svc = make({ allowProjectOverride: true })
+      svc.setProjectConfig(projectConfig)
+      expect(svc.resolveConfig()).toEqual(projectConfig)
+      expect(svc.getSnapshot().projectOverrideActive).toBe(true)
+    })
+
+    it('global defaults win when override is locked, even with a stored config', () => {
+      const svc = make({ allowProjectOverride: false, typeInitial: 'W', numberingModel: 'alpha' })
+      svc.setProjectConfig(projectConfig)
+      const cfg = svc.resolveConfig()
+      expect(cfg.typeInitial).toBe('W')
+      expect(cfg.numberingModel).toBe('alpha')
+      expect(Object.prototype.hasOwnProperty.call(cfg, 'allowProjectOverride')).toBe(false)
+      expect(svc.getSnapshot().projectOverrideActive).toBe(false)
+    })
+
+    it('global defaults apply when no project config is stored', () => {
+      const svc = make({ typeInitial: 'W', numberingModel: 'alpha' })
+      expect(svc.resolveConfig().typeInitial).toBe('W')
+      expect(svc.getSnapshot().projectOverrideActive).toBe(false)
+    })
+
+    it('clearing the project config falls back to global defaults', () => {
+      const svc = make({ allowProjectOverride: true })
+      svc.setProjectConfig(projectConfig)
+      svc.setProjectConfig(null)
+      expect(Object.prototype.hasOwnProperty.call(readRaw(), 'config')).toBe(false)
+      expect(svc.resolveConfig().typeInitial).toBe('W')
+    })
+  })
+
+  describe('CRUD + round-trip', () => {
+    it('round-trips a created workstream through disk', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const created = svc.createWorkstream({
+        name: 'Authentication',
+        description: 'Login + sessions',
+        color: 'blue',
+        dependsOn: ['W9', 'W9', '  '] // de-duped + trimmed
+      })
+      // A fresh service instance re-reads the same file.
+      const fresh = make({ numberingModel: 'integer' })
+      const fetched = fresh.getWorkstream(created.tag)
+      expect(fetched).toEqual({
+        tag: 'W1',
+        name: 'Authentication',
+        description: 'Login + sessions',
+        color: 'blue',
+        order: 0,
+        cardCounter: 0,
+        dependsOn: ['W9']
+      })
+    })
+
+    it('assigns ascending order to new workstreams', () => {
+      const svc = make({ numberingModel: 'integer' })
+      expect(svc.createWorkstream({ name: 'A' }).order).toBe(0)
+      expect(svc.createWorkstream({ name: 'B' }).order).toBe(1)
+    })
+
+    it('patches mutable fields and clears removable ones', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'A', description: 'old', color: 'red' })
+      const updated = svc.updateWorkstream(ws.tag, {
+        name: 'Renamed',
+        description: '',
+        color: 'green',
+        order: 5
+      })
+      expect(updated.name).toBe('Renamed')
+      expect(updated.color).toBe('green')
+      expect(updated.order).toBe(5)
+      expect(Object.prototype.hasOwnProperty.call(updated, 'description')).toBe(false)
+    })
+
+    it('throws when updating a missing workstream', () => {
+      const svc = make()
+      expect(() => svc.updateWorkstream('WZ', { name: 'X' })).toThrow(/No workstream found/)
+    })
+
+    it('deletes a workstream and reports missing ones', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const ws = svc.createWorkstream({ name: 'A' })
+      expect(svc.deleteWorkstream(ws.tag)).toBe(true)
+      expect(svc.getWorkstream(ws.tag)).toBeNull()
+      expect(svc.deleteWorkstream('nope')).toBe(false)
+    })
+
+    it('sorts workstreams by order on read', () => {
+      const svc = make({ numberingModel: 'integer' })
+      const a = svc.createWorkstream({ name: 'A' }) // order 0
+      const b = svc.createWorkstream({ name: 'B' }) // order 1
+      svc.updateWorkstream(a.tag, { order: 10 })
+      expect(svc.listWorkstreams().map((w) => w.tag)).toEqual([b.tag, a.tag])
+    })
+
+    it('throws on invalid JSON', () => {
+      fs.mkdirSync(path.dirname(storeFile()), { recursive: true })
+      fs.writeFileSync(storeFile(), '{ not json')
+      expect(() => make().readStore()).toThrow(/not valid JSON/)
+    })
+  })
+})

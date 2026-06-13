@@ -23,6 +23,7 @@ import path from 'path'
 import matter from 'gray-matter'
 import { ulid } from 'ulid'
 import { getCurrentProjectPath } from './projectState'
+import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
 import {
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
@@ -47,6 +48,9 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'priority',
   'labels',
   'triageKind',
+  'workstream',
+  'workstreamId',
+  'workstreamDependsOn',
   'order',
   'created',
   'updated'
@@ -67,7 +71,11 @@ const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
 ])
 
 export class KanbanService {
-  constructor(private readonly resolveRoot: () => string | null = getCurrentProjectPath) {}
+  constructor(
+    private readonly resolveRoot: () => string | null = getCurrentProjectPath,
+    /** Allocates workstream static ids on assign/reassign. */
+    private readonly workstreams: WorkstreamAllocator = workstreamService
+  ) {}
 
   // ── Path helpers ─────────────────────────────────────────────────────────
 
@@ -224,6 +232,7 @@ export class KanbanService {
     const priority = this.normalizePriority(input.priority)
     const now = new Date().toISOString()
     const order = input.order ?? this.nextOrderInColumn(status)
+    const workstream = input.workstream?.trim() || undefined
     const card: KanbanCard = {
       taskId: ulid(),
       title,
@@ -231,6 +240,10 @@ export class KanbanService {
       triageKind: this.normalizeTriageKind(input.triageKind),
       priority,
       labels: Array.isArray(input.labels) ? input.labels.filter((l) => typeof l === 'string') : [],
+      workstream,
+      // Allocate a re-sequenced static id from the assigned stream's counter.
+      workstreamId: workstream ? this.workstreams.allocateCardId(workstream) : undefined,
+      workstreamDependsOn: normalizeWorkstreamTags(input.workstreamDependsOn),
       created: now,
       updated: now,
       order,
@@ -262,6 +275,18 @@ export class KanbanService {
     if (patch.priority !== undefined) card.priority = this.normalizePriority(patch.priority)
     if (patch.labels !== undefined) {
       card.labels = patch.labels.filter((l) => typeof l === 'string')
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'workstream')) {
+      const next = patch.workstream?.trim() || undefined
+      if (next !== card.workstream) {
+        // Reassign: retire the old id and mint a fresh one from the TARGET
+        // stream's counter (the source is never decremented — no reuse).
+        card.workstream = next
+        card.workstreamId = next ? this.workstreams.allocateCardId(next) : undefined
+      }
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'workstreamDependsOn')) {
+      card.workstreamDependsOn = normalizeWorkstreamTags(patch.workstreamDependsOn)
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
@@ -375,6 +400,12 @@ export class KanbanService {
       triageKind: this.normalizeTriageKind(fm.triageKind as KanbanTriageKind | undefined),
       priority: this.normalizePriority(fm.priority as KanbanPriority | undefined),
       labels: Array.isArray(fm.labels) ? fm.labels.filter((l) => typeof l === 'string') : [],
+      workstream: typeof fm.workstream === 'string' && fm.workstream ? fm.workstream : undefined,
+      workstreamId:
+        typeof fm.workstreamId === 'string' && fm.workstreamId ? fm.workstreamId : undefined,
+      workstreamDependsOn: normalizeWorkstreamTags(
+        Array.isArray(fm.workstreamDependsOn) ? (fm.workstreamDependsOn as string[]) : undefined
+      ),
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
       updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
       order: typeof fm.order === 'number' ? fm.order : 0,
@@ -413,6 +444,11 @@ function serializeCard(card: KanbanCard): string {
     ...(card.priority !== 'none' ? { priority: card.priority } : {}),
     labels: card.labels,
     ...(card.triageKind ? { triageKind: card.triageKind } : {}),
+    ...(card.workstream ? { workstream: card.workstream } : {}),
+    ...(card.workstreamId ? { workstreamId: card.workstreamId } : {}),
+    ...(card.workstreamDependsOn && card.workstreamDependsOn.length > 0
+      ? { workstreamDependsOn: card.workstreamDependsOn }
+      : {}),
     order: card.order,
     created: card.created,
     updated: card.updated
@@ -422,6 +458,20 @@ function serializeCard(card: KanbanCard): string {
   }
   const body = card.body.trim()
   return matter.stringify(body ? `${body}\n` : '', frontmatter)
+}
+
+/** Trim, drop empties, and de-dupe a workstream tag list; undefined when empty. */
+function normalizeWorkstreamTags(tags?: string[]): string[] | undefined {
+  if (!Array.isArray(tags)) return undefined
+  const cleaned = [
+    ...new Set(
+      tags
+        .filter((t) => typeof t === 'string')
+        .map((t) => t.trim())
+        .filter(Boolean)
+    )
+  ]
+  return cleaned.length > 0 ? cleaned : undefined
 }
 
 /** Filesystem-safe slug derived from a card title (cosmetic — id ensures uniqueness). */

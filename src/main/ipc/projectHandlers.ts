@@ -16,6 +16,7 @@ import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { initGit, clearGit } from '../git/gitService'
 import { kanbanWatcher } from '../services/KanbanWatcher'
+import { workstreamWatcher } from '../services/WorkstreamWatcher'
 import { wikiWatcher } from '../services/WikiWatcher'
 import { maybeAutoInitKanban } from './kanbanHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
@@ -63,6 +64,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     if (pathOrNull) {
       fileWatcherService.start(pathOrNull)
       kanbanWatcher.start(pathOrNull)
+      workstreamWatcher.start(pathOrNull)
       wikiWatcher.start(pathOrNull)
       maybeAutoInitKanban()
       // Drop bindings whose worktree no longer exists in the opened project.
@@ -70,6 +72,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     } else {
       fileWatcherService.stop()
       kanbanWatcher.stop()
+      workstreamWatcher.stop()
       wikiWatcher.stop()
     }
   })
@@ -85,6 +88,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
     fileWatcherService.start(result.filePaths[0])
     kanbanWatcher.start(result.filePaths[0])
+    workstreamWatcher.start(result.filePaths[0])
     wikiWatcher.start(result.filePaths[0])
     maybeAutoInitKanban()
     void pruneStaleBindings(result.filePaths[0])

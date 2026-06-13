@@ -759,6 +759,41 @@ const api = {
     }
   },
 
+  // Workstreams (Phase W — .kleron/workstreams.json registry)
+  workstreamGetSnapshot: () =>
+    ipcRenderer.invoke('workstream:getSnapshot') as Promise<
+      import('../shared/kanban').WorkstreamSnapshot
+    >,
+  workstreamList: () =>
+    ipcRenderer.invoke('workstream:list') as Promise<import('../shared/kanban').Workstream[]>,
+  workstreamGet: (tag: string) =>
+    ipcRenderer.invoke('workstream:get', tag) as Promise<
+      import('../shared/kanban').Workstream | null
+    >,
+  workstreamResolveConfig: () =>
+    ipcRenderer.invoke('workstream:resolveConfig') as Promise<
+      import('../shared/kanban').WorkstreamConfig
+    >,
+  workstreamCreate: (input: import('../shared/kanban').WorkstreamCreate) =>
+    ipcRenderer.invoke('workstream:create', input) as Promise<
+      import('../shared/kanban').Workstream
+    >,
+  workstreamUpdate: (tag: string, patch: import('../shared/kanban').WorkstreamUpdate) =>
+    ipcRenderer.invoke('workstream:update', tag, patch) as Promise<
+      import('../shared/kanban').Workstream
+    >,
+  workstreamDelete: (tag: string) =>
+    ipcRenderer.invoke('workstream:delete', tag) as Promise<boolean>,
+  workstreamSetProjectConfig: (config: import('../shared/kanban').WorkstreamConfig | null) =>
+    ipcRenderer.invoke('workstream:setProjectConfig', config) as Promise<void>,
+  onWorkstreamsChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('workstreams:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('workstreams:changed', handler)
+    }
+  },
+
   // Task ↔ worktree bindings (0.9 — D1)
   taskBindWorktree: (input: import('../shared/kanban').TaskWorktreeBindInput) =>
     ipcRenderer.invoke('task:bindWorktree', input) as Promise<

@@ -447,6 +447,23 @@ declare global {
       kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
+      // Workstreams (Phase W — .kleron/workstreams.json registry)
+      workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
+      workstreamList: () => Promise<import('../shared/kanban').Workstream[]>
+      workstreamGet: (tag: string) => Promise<import('../shared/kanban').Workstream | null>
+      workstreamResolveConfig: () => Promise<import('../shared/kanban').WorkstreamConfig>
+      workstreamCreate: (
+        input: import('../shared/kanban').WorkstreamCreate
+      ) => Promise<import('../shared/kanban').Workstream>
+      workstreamUpdate: (
+        tag: string,
+        patch: import('../shared/kanban').WorkstreamUpdate
+      ) => Promise<import('../shared/kanban').Workstream>
+      workstreamDelete: (tag: string) => Promise<boolean>
+      workstreamSetProjectConfig: (
+        config: import('../shared/kanban').WorkstreamConfig | null
+      ) => Promise<void>
+      onWorkstreamsChanged: (callback: () => void) => () => void
       // Task ↔ worktree bindings (0.9 — D1)
       taskBindWorktree: (
         input: import('../shared/kanban').TaskWorktreeBindInput

@@ -4,6 +4,7 @@ import os from 'os'
 import path from 'path'
 import matter from 'gray-matter'
 import { KanbanService } from './KanbanService'
+import { WorkstreamService } from './WorkstreamService'
 import {
   KANBAN_BOARD_VERSION,
   KLERON_DIR,
@@ -359,6 +360,92 @@ describe('KanbanService', () => {
       expect(Object.hasOwn(parsed.data, 'triageKind')).toBe(false)
       expect(raw.includes('triageKind:')).toBe(false)
       expect(svc.getCard(created.taskId)?.triageKind).toBeUndefined()
+    })
+  })
+
+  describe('workstream frontmatter', () => {
+    // Wire the kanban service to a real WorkstreamService over the same tmp dir
+    // so static-id allocation round-trips through `.kleron/workstreams.json`.
+    let wsSvc: WorkstreamService
+    let kanban: KanbanService
+
+    beforeEach(() => {
+      wsSvc = new WorkstreamService(
+        () => tmp,
+        () => ({
+          typeName: 'Workstream',
+          typeInitial: 'W',
+          numberingModel: 'integer',
+          forceAssignment: false,
+          allowProjectOverride: true
+        })
+      )
+      kanban = new KanbanService(() => tmp, wsSvc)
+      wsSvc.createWorkstream({ name: 'Auth', tag: 'W1' })
+      wsSvc.createWorkstream({ name: 'Billing', tag: 'W2' })
+    })
+
+    it('allocates a workstreamId on create and round-trips the fields', () => {
+      const created = kanban.createCard({
+        title: 'Login form',
+        workstream: 'W1',
+        workstreamDependsOn: ['W2']
+      })
+      expect(created.workstream).toBe('W1')
+      expect(created.workstreamId).toBe('W1-1')
+      expect(created.workstreamDependsOn).toEqual(['W2'])
+
+      const file = cardPath(created.taskId, 'login-form')
+      const fm = matter(fs.readFileSync(file, 'utf8')).data
+      expect(fm.workstream).toBe('W1')
+      expect(fm.workstreamId).toBe('W1-1')
+      expect(fm.workstreamDependsOn).toEqual(['W2'])
+
+      const fetched = kanban.getCard(created.taskId)!
+      expect(fetched.workstream).toBe('W1')
+      expect(fetched.workstreamId).toBe('W1-1')
+      expect(fetched.workstreamDependsOn).toEqual(['W2'])
+    })
+
+    it('omits the workstream fields when empty', () => {
+      const created = kanban.createCard({ title: 'No stream' })
+      const file = cardPath(created.taskId, 'no-stream')
+      const raw = fs.readFileSync(file, 'utf8')
+      expect(raw.includes('workstream:')).toBe(false)
+      expect(raw.includes('workstreamId:')).toBe(false)
+      expect(raw.includes('workstreamDependsOn:')).toBe(false)
+      expect(created.workstream).toBeUndefined()
+      expect(created.workstreamId).toBeUndefined()
+      expect(created.workstreamDependsOn).toBeUndefined()
+    })
+
+    it('re-sequences the id on reassign and never reuses the source counter', () => {
+      const a = kanban.createCard({ title: 'A', workstream: 'W1' }) // W1-1
+      const b = kanban.createCard({ title: 'B', workstream: 'W1' }) // W1-2
+      expect(a.workstreamId).toBe('W1-1')
+      expect(b.workstreamId).toBe('W1-2')
+
+      const moved = kanban.updateCard(a.taskId, { workstream: 'W2' })
+      expect(moved.workstream).toBe('W2')
+      expect(moved.workstreamId).toBe('W2-1')
+
+      // The next W1 assignment skips the retired 1/2 — no reuse.
+      const c = kanban.createCard({ title: 'C', workstream: 'W1' })
+      expect(c.workstreamId).toBe('W1-3')
+    })
+
+    it('keeps the existing id when the workstream is unchanged', () => {
+      const card = kanban.createCard({ title: 'A', workstream: 'W1' }) // W1-1
+      const updated = kanban.updateCard(card.taskId, { workstream: 'W1', priority: 'high' })
+      expect(updated.workstreamId).toBe('W1-1')
+      expect(updated.priority).toBe('high')
+    })
+
+    it('clears both fields when the workstream is removed', () => {
+      const card = kanban.createCard({ title: 'A', workstream: 'W1' })
+      const cleared = kanban.updateCard(card.taskId, { workstream: '' })
+      expect(cleared.workstream).toBeUndefined()
+      expect(cleared.workstreamId).toBeUndefined()
     })
   })
 })
