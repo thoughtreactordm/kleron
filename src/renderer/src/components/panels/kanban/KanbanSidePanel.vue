@@ -1,6 +1,5 @@
 <template>
   <div
-    ref="containerRef"
     class="flex h-full shrink-0 border-l border-default"
     :style="{ width: `${width}px` }"
   >
@@ -36,7 +35,7 @@
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { onUnmounted } from 'vue'
 import { MIN_WIDTH, MAX_WIDTH_ABS, MAX_WIDTH_RATIO } from '@renderer/composables/useKanbanSidePanel'
 
 const props = withDefaults(
@@ -51,8 +50,6 @@ const emit = defineEmits<{
   close: []
   'update:width': [width: number]
 }>()
-
-const containerRef = ref<HTMLElement | null>(null)
 
 let resizing = false
 let startX = 0

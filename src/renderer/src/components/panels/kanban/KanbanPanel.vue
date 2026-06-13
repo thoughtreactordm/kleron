@@ -126,95 +126,15 @@
             @close="sidePanel.close()"
             @update:width="sidePanel.setWidth($event)"
           >
-            <!-- Card detail (placeholder until CP4 card editor) -->
+            <!-- Card editor (CP4) -->
             <template v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value">
-              <div class="p-4 space-y-4">
-                <!-- Status + Priority -->
-                <div class="flex items-center gap-2 flex-wrap">
-                  <UBadge
-                    :label="sidePanelColumnTitle"
-                    variant="subtle"
-                    size="sm"
-                  />
-                  <UBadge
-                    v-if="sidePanel.editingCard.value.priority !== 'none'"
-                    :label="sidePanel.editingCard.value.priority"
-                    :color="sidePanelPriorityColor"
-                    variant="subtle"
-                    size="sm"
-                  />
-                </div>
-
-                <!-- Labels -->
-                <div
-                  v-if="sidePanel.editingCard.value.labels.length"
-                  class="flex items-center gap-1 flex-wrap"
-                >
-                  <UBadge
-                    v-for="label in sidePanel.editingCard.value.labels"
-                    :key="label"
-                    :label="label"
-                    variant="outline"
-                    size="xs"
-                    color="neutral"
-                  />
-                </div>
-
-                <!-- Workstream -->
-                <div
-                  v-if="sidePanel.editingCard.value.workstream"
-                  class="flex items-center gap-1.5 text-xs text-muted"
-                >
-                  <UIcon
-                    name="i-lucide-git-branch"
-                    class="size-3.5"
-                  />
-                  <span>{{ sidePanel.editingCard.value.workstream }}</span>
-                </div>
-
-                <!-- Body -->
-                <div v-if="sidePanel.editingCard.value.body">
-                  <div class="border-t border-default pt-3">
-                    <MarkdownViewer
-                      :content="sidePanel.editingCard.value.body"
-                      class="text-sm"
-                    />
-                  </div>
-                </div>
-                <p
-                  v-else
-                  class="text-xs text-muted italic"
-                >
-                  No description.
-                </p>
-
-                <!-- Actions -->
-                <div class="border-t border-default pt-3 flex items-center gap-2">
-                  <UButton
-                    icon="i-lucide-pencil"
-                    label="Edit"
-                    size="xs"
-                    variant="soft"
-                    @click="openEdit(sidePanel.editingCard.value!)"
-                  />
-                  <UButton
-                    icon="i-lucide-external-link"
-                    label="Open file"
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    @click="openFile(sidePanel.editingCard.value!)"
-                  />
-                  <UButton
-                    icon="i-lucide-pin"
-                    label="Pin to chat"
-                    size="xs"
-                    variant="ghost"
-                    color="neutral"
-                    @click="pinToChat(sidePanel.editingCard.value!)"
-                  />
-                </div>
-              </div>
+              <KanbanCardEditor
+                :card="sidePanel.editingCard.value"
+                :columns="columns"
+                @save="saveCardInline"
+                @open-file="openFile(sidePanel.editingCard.value!)"
+                @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
+              />
             </template>
 
             <!-- Empty card state -->
@@ -349,7 +269,7 @@ import KanbanCardEditModal from './KanbanCardEditModal.vue'
 import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 import KanbanWorkstreamManager from './KanbanWorkstreamManager.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'
-import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
+import KanbanCardEditor from './KanbanCardEditor.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
@@ -399,28 +319,11 @@ const sidePanelTitle = computed(() => {
   if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'
   return sidePanel.editingCard.value?.title ?? 'Card Detail'
 })
-const sidePanelColumnTitle = computed(() => {
-  const card = sidePanel.editingCard.value
-  if (!card) return ''
-  return columns.value.find((c) => c.id === card.status)?.title ?? card.status
-})
-const sidePanelPriorityColor = computed(() => {
-  const card = sidePanel.editingCard.value
-  if (!card) return 'neutral' as const
-  const map: Record<string, 'error' | 'warning' | 'info' | 'neutral'> = {
-    urgent: 'error',
-    high: 'warning',
-    medium: 'info',
-    low: 'neutral'
-  }
-  return map[card.priority] ?? ('neutral' as const)
-})
-
 watch(
   () => kanban.selectedCardIds,
   (ids) => {
-    if (ids.length === 1) {
-      sidePanel.openCard(ids[0])
+    if (ids.size === 1) {
+      sidePanel.openCard(ids.values().next().value!)
     }
   }
 )
@@ -520,6 +423,31 @@ async function saveCard(
     } else {
       await kanban.updateCard(taskId, data as KanbanCardUpdate)
     }
+  } catch (e) {
+    toast.add({
+      title: 'Could not save card',
+      description: e instanceof Error ? e.message : String(e),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+async function saveCardInline(
+  taskId: string | null,
+  data: KanbanCardCreate | KanbanCardUpdate
+): Promise<void> {
+  try {
+    if (taskId === null) {
+      await kanban.createCard(data as KanbanCardCreate)
+    } else {
+      await kanban.updateCard(taskId, data as KanbanCardUpdate)
+    }
+    toast.add({
+      title: 'Card saved',
+      icon: 'i-lucide-check',
+      color: 'success'
+    })
   } catch (e) {
     toast.add({
       title: 'Could not save card',
