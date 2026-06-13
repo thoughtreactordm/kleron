@@ -59,6 +59,7 @@ export type ShortcutAction =
   | 'kanban.newCard'
   | 'kanban.fireTodo'
   | 'kanban.toggleStreamsView'
+  | 'kanban.manageWorkstreams'
   | 'wiki.back'
   | 'wiki.forward'
 
@@ -127,6 +128,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'kanban.newCard': '',
   'kanban.fireTodo': '',
   'kanban.toggleStreamsView': '',
+  'kanban.manageWorkstreams': '',
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
   'wiki.forward': 'alt_arrowright'

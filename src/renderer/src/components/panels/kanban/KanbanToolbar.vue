@@ -27,6 +27,18 @@
       />
     </UButtonGroup>
     <div class="flex items-center gap-0.5 ml-auto">
+      <UTooltip
+        v-if="workstreamsEnabled"
+        text="Manage workstreams"
+      >
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-layers"
+          @click="emit('manage-workstreams')"
+        />
+      </UTooltip>
       <UButton
         v-if="kanban.hasCardSelection"
         size="xs"
@@ -155,6 +167,7 @@ const emit = defineEmits<{
   'update:view-mode': [value: KanbanViewMode]
   'toggle-column': [columnId: string]
   'fire-todo': []
+  'manage-workstreams': []
   refresh: []
   'open-folder': []
   'delete-selected': []

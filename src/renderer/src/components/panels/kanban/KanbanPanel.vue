@@ -80,6 +80,7 @@
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
           @fire-todo="swarm.openDialog()"
+          @manage-workstreams="workstreamManager.openManager()"
           @refresh="refresh"
           @open-folder="openFolder"
           @delete-selected="requestDeleteSelected"
@@ -129,6 +130,8 @@
         :cards="todoCards"
         @update:open="onSwarmDialogOpenChange"
       />
+
+      <KanbanWorkstreamManager v-if="workstreamsEnabled" />
 
       <!-- Delete confirm -->
       <UModal
@@ -209,6 +212,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
+import { useWorkstreamManager } from '@renderer/composables/useWorkstreamManager'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
@@ -216,12 +220,14 @@ import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
 import KanbanCardEditModal from './KanbanCardEditModal.vue'
 import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
+import KanbanWorkstreamManager from './KanbanWorkstreamManager.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const kanban = useKanbanStore()
 const swarm = useSwarmDispatch()
+const workstreamManager = useWorkstreamManager()
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store

@@ -498,6 +498,18 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-rocket'
   },
   {
+    id: 'kanban:manage-workstreams',
+    label: 'Manage Workstreams',
+    category: 'Kanban',
+    icon: 'i-lucide-layers'
+  },
+  {
+    id: 'kanban:new-workstream',
+    label: 'New Workstream',
+    category: 'Kanban',
+    icon: 'i-lucide-plus'
+  },
+  {
     id: 'kanban:open-board-folder',
     label: 'Open Kanban Board Folder',
     category: 'Kanban',
@@ -633,6 +645,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',
   'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
+  'kanban:manage-workstreams': 'kanban.manageWorkstreams',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',

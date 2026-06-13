@@ -91,3 +91,6 @@ export function workstreamColorClasses(token: string | undefined): WorkstreamCol
   if (!token) return NEUTRAL
   return COLOR_MAP[token.toLowerCase()] ?? NEUTRAL
 }
+
+/** The supported workstream color tokens, in palette order — for color pickers. */
+export const WORKSTREAM_COLORS: string[] = Object.keys(COLOR_MAP)
