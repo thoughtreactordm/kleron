@@ -92,28 +92,154 @@
           @accept="onAcceptTriage"
           @dismiss="onDismissTriage"
         />
-        <KanbanBoard
-          v-if="effectiveView === 'board'"
-          :columns="visibleColumns"
-          :cards="filteredBoardCards"
-          :density="cardDensity"
-          :has-hidden-columns="hiddenColumnIds.length > 0"
-          @edit="openEdit"
-          @open-file="openFile"
-          @pin-to-chat="pinToChat"
-          @delete="requestDelete"
-          @create="createCard"
-          @hide-column="setColumnHidden($event, true)"
-          @delete-selected="requestDeleteSelected"
-        />
-        <KanbanStreamsView
-          v-else
-          :workstreams="kanban.workstreams"
-          :cards="filteredBoardCards"
-          :columns="columns"
-          :filter-empty="filter.trim().length > 0"
-          @edit="openEdit"
-        />
+        <div class="flex flex-1 min-h-0 overflow-hidden">
+          <div class="flex-1 min-w-0 overflow-x-auto">
+            <KanbanBoard
+              v-if="effectiveView === 'board'"
+              class="min-w-[480px]"
+              :columns="visibleColumns"
+              :cards="filteredBoardCards"
+              :density="cardDensity"
+              :has-hidden-columns="hiddenColumnIds.length > 0"
+              @edit="openEdit"
+              @open-file="openFile"
+              @pin-to-chat="pinToChat"
+              @delete="requestDelete"
+              @create="createCard"
+              @hide-column="setColumnHidden($event, true)"
+              @delete-selected="requestDeleteSelected"
+            />
+            <KanbanStreamsView
+              v-else
+              class="min-w-[480px]"
+              :workstreams="kanban.workstreams"
+              :cards="filteredBoardCards"
+              :columns="columns"
+              :filter-empty="filter.trim().length > 0"
+              @edit="openEdit"
+            />
+          </div>
+          <KanbanSidePanel
+            v-if="sidePanel.activePanel.value !== null"
+            :title="sidePanelTitle"
+            :width="sidePanel.width.value"
+            @close="sidePanel.close()"
+            @update:width="sidePanel.setWidth($event)"
+          >
+            <!-- Card detail (placeholder until CP4 card editor) -->
+            <template v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value">
+              <div class="p-4 space-y-4">
+                <!-- Status + Priority -->
+                <div class="flex items-center gap-2 flex-wrap">
+                  <UBadge
+                    :label="sidePanelColumnTitle"
+                    variant="subtle"
+                    size="sm"
+                  />
+                  <UBadge
+                    v-if="sidePanel.editingCard.value.priority !== 'none'"
+                    :label="sidePanel.editingCard.value.priority"
+                    :color="sidePanelPriorityColor"
+                    variant="subtle"
+                    size="sm"
+                  />
+                </div>
+
+                <!-- Labels -->
+                <div
+                  v-if="sidePanel.editingCard.value.labels.length"
+                  class="flex items-center gap-1 flex-wrap"
+                >
+                  <UBadge
+                    v-for="label in sidePanel.editingCard.value.labels"
+                    :key="label"
+                    :label="label"
+                    variant="outline"
+                    size="xs"
+                    color="neutral"
+                  />
+                </div>
+
+                <!-- Workstream -->
+                <div
+                  v-if="sidePanel.editingCard.value.workstream"
+                  class="flex items-center gap-1.5 text-xs text-muted"
+                >
+                  <UIcon
+                    name="i-lucide-git-branch"
+                    class="size-3.5"
+                  />
+                  <span>{{ sidePanel.editingCard.value.workstream }}</span>
+                </div>
+
+                <!-- Body -->
+                <div v-if="sidePanel.editingCard.value.body">
+                  <div class="border-t border-default pt-3">
+                    <MarkdownViewer
+                      :content="sidePanel.editingCard.value.body"
+                      class="text-sm"
+                    />
+                  </div>
+                </div>
+                <p
+                  v-else
+                  class="text-xs text-muted italic"
+                >
+                  No description.
+                </p>
+
+                <!-- Actions -->
+                <div class="border-t border-default pt-3 flex items-center gap-2">
+                  <UButton
+                    icon="i-lucide-pencil"
+                    label="Edit"
+                    size="xs"
+                    variant="soft"
+                    @click="openEdit(sidePanel.editingCard.value!)"
+                  />
+                  <UButton
+                    icon="i-lucide-external-link"
+                    label="Open file"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    @click="openFile(sidePanel.editingCard.value!)"
+                  />
+                  <UButton
+                    icon="i-lucide-pin"
+                    label="Pin to chat"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    @click="pinToChat(sidePanel.editingCard.value!)"
+                  />
+                </div>
+              </div>
+            </template>
+
+            <!-- Empty card state -->
+            <template v-else-if="sidePanel.activePanel.value === 'card'">
+              <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
+                <UIcon
+                  name="i-lucide-mouse-pointer-click"
+                  class="size-8 mb-2"
+                />
+                <p class="text-xs">Select a card to view details</p>
+              </div>
+            </template>
+
+            <!-- Workstreams placeholder (CP5) -->
+            <template v-else-if="sidePanel.activePanel.value === 'workstreams'">
+              <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
+                <UIcon
+                  name="i-lucide-layers"
+                  class="size-8 mb-2"
+                />
+                <p class="text-xs">Workstream manager (CP5)</p>
+              </div>
+            </template>
+          </KanbanSidePanel>
+        </div>
       </template>
 
       <!-- Edit / create modal -->
@@ -201,7 +327,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
@@ -213,6 +339,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useWorkstreamManager } from '@renderer/composables/useWorkstreamManager'
+import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
@@ -221,6 +348,8 @@ import KanbanStreamsView from './KanbanStreamsView.vue'
 import KanbanCardEditModal from './KanbanCardEditModal.vue'
 import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 import KanbanWorkstreamManager from './KanbanWorkstreamManager.vue'
+import KanbanSidePanel from './KanbanSidePanel.vue'
+import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
@@ -228,6 +357,7 @@ const contextCardsStore = useContextCardsStore()
 const kanban = useKanbanStore()
 const swarm = useSwarmDispatch()
 const workstreamManager = useWorkstreamManager()
+const sidePanel = useKanbanSidePanel()
 const toast = useToast()
 
 // The board snapshot, columns, and card groupings all live in the kanban store
@@ -264,6 +394,36 @@ const effectiveView = computed<KanbanViewMode>(() =>
 )
 
 const columns = computed<KanbanColumn[]>(() => kanban.columns)
+
+const sidePanelTitle = computed(() => {
+  if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'
+  return sidePanel.editingCard.value?.title ?? 'Card Detail'
+})
+const sidePanelColumnTitle = computed(() => {
+  const card = sidePanel.editingCard.value
+  if (!card) return ''
+  return columns.value.find((c) => c.id === card.status)?.title ?? card.status
+})
+const sidePanelPriorityColor = computed(() => {
+  const card = sidePanel.editingCard.value
+  if (!card) return 'neutral' as const
+  const map: Record<string, 'error' | 'warning' | 'info' | 'neutral'> = {
+    urgent: 'error',
+    high: 'warning',
+    medium: 'info',
+    low: 'neutral'
+  }
+  return map[card.priority] ?? ('neutral' as const)
+})
+
+watch(
+  () => kanban.selectedCardIds,
+  (ids) => {
+    if (ids.length === 1) {
+      sidePanel.openCard(ids[0])
+    }
+  }
+)
 
 // Hidden columns persist in settings as a local view preference (like density) —
 // driven by the toolbar's Columns menu and each column's hide button, not the
