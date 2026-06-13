@@ -831,6 +831,48 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Wiki read view backlinks footer references docs cards that link here incoming links'
   },
 
+  // Workstreams
+  {
+    id: 'workstreams.enabled',
+    section: 'projectManagement',
+    label: 'Workstreams',
+    description:
+      'Enable workstreams higher-order grouping buckets epic story tracks phases stable card tags streams view project management'
+  },
+  {
+    id: 'workstreams.typeName',
+    section: 'projectManagement',
+    label: 'Workstream Type Name',
+    description: 'Display noun for a workstream workstream phase epic track project management'
+  },
+  {
+    id: 'workstreams.typeInitial',
+    section: 'projectManagement',
+    label: 'Workstream Tag Prefix',
+    description: 'Tag prefix initial letter prepended to workstream tags WA WB project management'
+  },
+  {
+    id: 'workstreams.numberingModel',
+    section: 'projectManagement',
+    label: 'Workstream Numbering Model',
+    description:
+      'How workstream tag suffix is generated alpha base-26 integer decimal major minor project management'
+  },
+  {
+    id: 'workstreams.forceAssignment',
+    section: 'projectManagement',
+    label: 'Require Workstream Assignment',
+    description:
+      'Require every card to be assigned to a workstream force assignment mandatory project management'
+  },
+  {
+    id: 'workstreams.allowProjectOverride',
+    section: 'projectManagement',
+    label: 'Allow Workstream Project Override',
+    description:
+      'Allow individual projects to override global workstream defaults per-project config project management'
+  },
+
   // AI / Local Models
   {
     id: 'ollama.baseUrl',

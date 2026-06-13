@@ -32,6 +32,7 @@ import { registerWikiHandlers } from './ipc/wikiHandlers'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
+import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
@@ -126,6 +127,15 @@ app.whenReady().then(() => {
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
   registerWorkstreamHandlers()
+  // Resolve the effective workstream config from the live `workstreams.*`
+  // settings (WorkstreamService stays settings-free; main owns the wiring).
+  workstreamService.setGlobalConfigResolver(() => ({
+    typeName: settingsService.get('workstreams.typeName'),
+    typeInitial: settingsService.get('workstreams.typeInitial'),
+    numberingModel: settingsService.get('workstreams.numberingModel'),
+    forceAssignment: settingsService.get('workstreams.forceAssignment'),
+    allowProjectOverride: settingsService.get('workstreams.allowProjectOverride')
+  }))
 
   registerProjectHandlers(fileWatcherService)
   registerTerminalHandlers()

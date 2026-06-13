@@ -164,12 +164,80 @@
         </UFormField>
       </div>
     </UCard>
+
+    <UCard>
+      <div class="space-y-4">
+        <p class="type-section-label text-muted">Workstreams</p>
+        <UFormField
+          v-show="vis('workstreams.enabled')"
+          label="Workstreams"
+          description="Group related cards into higher-order workstreams (JIRA Epic/Story style). Each card gets a stable, human-readable tag (e.g. WA-12) and an optional Board ⇄ Streams view. Off → workstreams are hidden everywhere."
+        >
+          <USwitch v-model="workstreamsEnabled" />
+        </UFormField>
+        <UFormField
+          v-show="vis('workstreams.typeName')"
+          label="Type Name"
+          description="The noun used for a workstream throughout the UI — e.g. Workstream, Phase, Epic, or Track."
+        >
+          <UInput
+            v-model="workstreamsTypeName"
+            :disabled="!workstreamsEnabled"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('workstreams.typeInitial')"
+          label="Tag Prefix"
+          description="Letter(s) prepended to each workstream's generated tag — e.g. 'W' yields WA, WB; 'E' yields E1, E2."
+        >
+          <UInput
+            v-model="workstreamsTypeInitial"
+            :disabled="!workstreamsEnabled"
+            class="w-24"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('workstreams.numberingModel')"
+          label="Numbering Model"
+          description="How a workstream's tag suffix is generated — Alpha (WA, WB … WAA), Integer (W1, W2), or Decimal (auto major plus manual minor like W2.4)."
+        >
+          <USelect
+            v-model="workstreamsNumberingModel"
+            :items="NUMBERING_MODEL_ITEMS"
+            value-key="value"
+            :disabled="!workstreamsEnabled"
+            class="w-48"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('workstreams.forceAssignment')"
+          label="Require Assignment"
+          description="Require every card to belong to a workstream. New cards prompt for one and agents are blocked from creating unassigned cards. Projects can override this when overrides are allowed."
+        >
+          <USwitch
+            v-model="workstreamsForceAssignment"
+            :disabled="!workstreamsEnabled"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('workstreams.allowProjectOverride')"
+          label="Allow Project Override"
+          description="Let individual projects override these global defaults (type name, prefix, numbering model, require-assignment) from their .kleron/workstreams.json. Off → every project uses the global defaults above."
+        >
+          <USwitch
+            v-model="workstreamsAllowProjectOverride"
+            :disabled="!workstreamsEnabled"
+          />
+        </UFormField>
+      </div>
+    </UCard>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { KanbanCardDensity } from '@shared/kanban'
+import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban'
 import type { WikiMode } from '@renderer/types/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
@@ -183,6 +251,12 @@ const CARD_DENSITY_ITEMS = [
 const WIKI_MODE_ITEMS = [
   { label: 'Read', value: 'read' },
   { label: 'Edit', value: 'edit' }
+]
+
+const NUMBERING_MODEL_ITEMS = [
+  { label: 'Alpha (WA, WB, WC)', value: 'alpha' },
+  { label: 'Integer (W1, W2, W3)', value: 'integer' },
+  { label: 'Decimal (W1, W2.4)', value: 'decimal' }
 ]
 
 const props = defineProps<{
@@ -261,5 +335,35 @@ const wikiShowToc = computed({
 const wikiShowBacklinks = computed({
   get: () => settingsStore.get('wiki.showBacklinks') as boolean,
   set: (v: boolean) => settingsStore.set('wiki.showBacklinks', v)
+})
+
+const workstreamsEnabled = computed({
+  get: () => settingsStore.get('workstreams.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('workstreams.enabled', v)
+})
+
+const workstreamsTypeName = computed({
+  get: () => settingsStore.get('workstreams.typeName') as string,
+  set: (v: string) => settingsStore.set('workstreams.typeName', v)
+})
+
+const workstreamsTypeInitial = computed({
+  get: () => settingsStore.get('workstreams.typeInitial') as string,
+  set: (v: string) => settingsStore.set('workstreams.typeInitial', v)
+})
+
+const workstreamsNumberingModel = computed({
+  get: () => settingsStore.get('workstreams.numberingModel') as WorkstreamNumberingModel,
+  set: (v: WorkstreamNumberingModel) => settingsStore.set('workstreams.numberingModel', v)
+})
+
+const workstreamsForceAssignment = computed({
+  get: () => settingsStore.get('workstreams.forceAssignment') as boolean,
+  set: (v: boolean) => settingsStore.set('workstreams.forceAssignment', v)
+})
+
+const workstreamsAllowProjectOverride = computed({
+  get: () => settingsStore.get('workstreams.allowProjectOverride') as boolean,
+  set: (v: boolean) => settingsStore.set('workstreams.allowProjectOverride', v)
 })
 </script>

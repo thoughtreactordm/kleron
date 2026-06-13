@@ -1183,6 +1183,65 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
 
+  // ── Project Management — Workstreams ──────────────────────────────────────
+  {
+    key: 'workstreams.enabled',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Enable workstreams — higher-order grouping buckets (JIRA Epic/Story style) that give each card a stable, human-readable tag (e.g. WA-12) and an optional Streams view',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.typeName',
+    valueType: 'string',
+    default: 'Workstream',
+    description:
+      'Display noun for a workstream throughout the UI (e.g. Workstream, Phase, Epic, Track)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.typeInitial',
+    valueType: 'string',
+    default: 'W',
+    description:
+      'Tag prefix prepended to each workstream\'s generated suffix (e.g. "W" yields WA, WB; "E" yields E1, E2)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.numberingModel',
+    valueType: 'string',
+    default: 'alpha',
+    description:
+      "How a workstream's tag suffix is generated — alpha (bijective base-26: WA, WB … WAA), integer (W1, W2), or decimal (auto major + manual minor like W2.4)",
+    group: 'projectManagement',
+    enum: ['alpha', 'integer', 'decimal']
+  },
+  {
+    key: 'workstreams.forceAssignment',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Require every card to be assigned to a workstream — new cards prompt for one and agents are blocked from creating unassigned cards',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.allowProjectOverride',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Allow individual projects to override these global workstream defaults (type name, tag prefix, numbering model, force assignment) via their .kleron/workstreams.json',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.streamsColumns',
+    valueType: 'record',
+    default: {},
+    description:
+      'Per-column visibility for the Streams view table, keyed by column id — managed from the Streams view toolbar, not edited here',
+    group: 'projectManagement'
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',

@@ -191,6 +191,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.showToc': true,
   'wiki.showBacklinks': true,
 
+  // Project Management — Workstreams
+  'workstreams.enabled': false,
+  'workstreams.typeName': 'Workstream',
+  'workstreams.typeInitial': 'W',
+  'workstreams.numberingModel': 'alpha',
+  'workstreams.forceAssignment': false,
+  'workstreams.allowProjectOverride': true,
+  'workstreams.streamsColumns': {},
+
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 

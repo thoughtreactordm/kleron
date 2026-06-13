@@ -56,10 +56,20 @@ export interface WorkstreamAllocator {
 export class WorkstreamService {
   constructor(
     private readonly resolveRoot: () => string | null = getCurrentProjectPath,
-    private readonly resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
+    private resolveGlobalConfig: () => GlobalWorkstreamConfig = () => ({
       ...DEFAULT_WORKSTREAM_CONFIG
     })
   ) {}
+
+  /**
+   * Replace the global-config resolver after construction. Main wires this to
+   * the live `workstreams.*` settings here so the service stays free of any
+   * Electron / settings imports (the built-in {@link DEFAULT_WORKSTREAM_CONFIG}
+   * remains the fallback for tests and pre-wire reads).
+   */
+  setGlobalConfigResolver(resolver: () => GlobalWorkstreamConfig): void {
+    this.resolveGlobalConfig = resolver
+  }
 
   // ── Path helpers ─────────────────────────────────────────────────────────
 

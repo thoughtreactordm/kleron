@@ -5,7 +5,7 @@
 import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
-import type { KanbanCardDensity } from '../kanban'
+import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -352,6 +352,22 @@ export interface SettingsSchema {
   'wiki.showToc': boolean
   /** Show the backlinks footer in the wiki read view */
   'wiki.showBacklinks': boolean
+
+  // Project Management — Workstreams (.kleron/workstreams.json registry)
+  /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
+  'workstreams.enabled': boolean
+  /** Display noun for a workstream (e.g. Workstream, Phase, Epic) */
+  'workstreams.typeName': string
+  /** Tag prefix prepended to a workstream's generated suffix (e.g. "W" → WA) */
+  'workstreams.typeInitial': string
+  /** How a workstream's tag suffix is generated (alpha base-26, integer, or decimal) */
+  'workstreams.numberingModel': WorkstreamNumberingModel
+  /** Require every card to be assigned to a workstream */
+  'workstreams.forceAssignment': boolean
+  /** Allow individual projects to override these global workstream defaults via .kleron/workstreams.json */
+  'workstreams.allowProjectOverride': boolean
+  /** Per-column visibility for the Streams view table, keyed by column id (toolbar-managed, not edited here) */
+  'workstreams.streamsColumns': Record<string, boolean>
 
   // Dependencies / feature gating
   /**
