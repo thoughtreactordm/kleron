@@ -338,9 +338,14 @@ async function saveCard(
   }
 }
 
-async function createCard(status: string, title: string): Promise<void> {
+async function createCard(status: string, title: string, workstream?: string): Promise<void> {
   try {
-    await kanban.createCard({ title, status })
+    const input: KanbanCardCreate = { title, status }
+    if (workstream) {
+      input.workstream = workstream
+      kanban.setLastUsedWorkstream(workstream)
+    }
+    await kanban.createCard(input)
   } catch (e) {
     toast.add({
       title: 'Could not create card',

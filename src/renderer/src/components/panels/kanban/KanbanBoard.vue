@@ -16,7 +16,7 @@
       @open-file="emit('open-file', $event)"
       @pin-to-chat="emit('pin-to-chat', $event)"
       @delete="emit('delete', $event)"
-      @create="(status, title) => emit('create', status, title)"
+      @create="(status, title, workstream) => emit('create', status, title, workstream)"
       @hide="emit('hide-column', $event)"
     />
 
@@ -51,7 +51,7 @@ const emit = defineEmits<{
   'open-file': [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
   delete: [card: KanbanCard]
-  create: [status: string, title: string]
+  create: [status: string, title: string, workstream?: string]
   'hide-column': [columnId: string]
   'delete-selected': []
 }>()

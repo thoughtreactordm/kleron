@@ -51,6 +51,37 @@
           />
         </UFormField>
 
+        <template v-if="workstreamsEnabled">
+          <div class="grid grid-cols-2 gap-4">
+            <UFormField
+              :label="workstreamConfig.typeName"
+              :required="forceAssignment"
+              :error="workstreamError ? `${workstreamConfig.typeName} is required` : undefined"
+            >
+              <USelect
+                v-model="form.workstream"
+                :items="workstreamItems"
+                value-key="value"
+                :placeholder="`Assign a ${workstreamConfig.typeName.toLowerCase()}`"
+                class="w-full"
+              />
+            </UFormField>
+            <UFormField
+              label="Depends on"
+              description="Other workstreams"
+            >
+              <USelect
+                v-model="form.workstreamDependsOn"
+                :items="dependsOnItems"
+                value-key="value"
+                multiple
+                placeholder="None"
+                class="w-full"
+              />
+            </UFormField>
+          </div>
+        </template>
+
         <UFormField label="Body">
           <div class="space-y-2">
             <div class="flex items-center gap-2">
@@ -89,7 +120,7 @@
         />
         <UButton
           label="Save"
-          :disabled="!form.title.trim()"
+          :disabled="!form.title.trim() || workstreamError"
           @click="save"
         />
       </div>
@@ -102,6 +133,8 @@ import { ref, computed, reactive } from 'vue'
 import type { KanbanCard, KanbanColumn } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 
 const props = defineProps<{
   card: KanbanCard | null
@@ -113,6 +146,9 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
+
 const isNew = computed(() => props.card === null)
 const previewMode = ref(false)
 
@@ -120,10 +156,39 @@ const form = reactive({
   title: props.card?.title ?? '',
   status: props.card?.status ?? props.columns[0]?.id ?? 'backlog',
   priority: props.card?.priority ?? 'none',
+  // A new card defaults to the last-used stream (quick-add parity) when forced.
+  workstream:
+    props.card?.workstream ??
+    (props.card === null && kanban.workstreamConfig.forceAssignment
+      ? (kanban.lastUsedWorkstream ?? '')
+      : ''),
+  workstreamDependsOn: [...(props.card?.workstreamDependsOn ?? [])] as string[],
   body: props.card?.body ?? ''
 })
 
 const labelsText = ref(props.card?.labels.join(', ') ?? '')
+
+// ── workstreams (W4) ────────────────────────────────────────────────────────
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
+const workstreamConfig = computed(() => kanban.workstreamConfig)
+const forceAssignment = computed(() => workstreamConfig.value.forceAssignment)
+
+// `''` is the explicit "unassigned" choice — only offered when not forced.
+const workstreamItems = computed(() => {
+  const streams = kanban.workstreams.map((w) => ({ label: `${w.tag} · ${w.name}`, value: w.tag }))
+  return forceAssignment.value ? streams : [{ label: 'No workstream', value: '' }, ...streams]
+})
+
+// Depends-on offers every OTHER stream (a card can't depend on its own stream).
+const dependsOnItems = computed(() =>
+  kanban.workstreams
+    .filter((w) => w.tag !== form.workstream)
+    .map((w) => ({ label: `${w.tag} · ${w.name}`, value: w.tag }))
+)
+
+const workstreamError = computed(
+  () => workstreamsEnabled.value && forceAssignment.value && !form.workstream.trim()
+)
 
 const statusItems = computed(() => props.columns.map((c) => ({ label: c.title, value: c.id })))
 
@@ -142,16 +207,24 @@ const renderedBody = computed(() => {
 
 function save(): void {
   if (!form.title.trim()) return
+  if (workstreamError.value) return
   const labels = labelsText.value
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean)
-  const data = {
+  const data: KanbanCardCreate | KanbanCardUpdate = {
     title: form.title.trim(),
     status: form.status,
     priority: form.priority as KanbanCard['priority'],
     labels,
     body: form.body
+  }
+  // Only thread workstream fields through when the feature is on — otherwise an
+  // empty value would clear an assignment a non-workstream user never sees.
+  if (workstreamsEnabled.value) {
+    data.workstream = form.workstream
+    data.workstreamDependsOn = form.workstreamDependsOn.filter((t) => t !== form.workstream)
+    if (form.workstream.trim()) kanban.setLastUsedWorkstream(form.workstream)
   }
   emit('save', props.card?.taskId ?? null, data)
 }

@@ -9,6 +9,18 @@
     @click.stop="onCardClick"
     @dblclick.stop="emit('edit', card)"
   >
+    <div
+      v-if="showWorkstream"
+      class="flex items-center gap-1 mb-1.5"
+    >
+      <span
+        class="type-supporting inline-flex items-center max-w-full truncate rounded px-1.5 py-0.5 ring-1 ring-inset font-medium"
+        :class="workstreamBadge.classes.badge"
+      >
+        {{ workstreamBadge.label }}
+      </span>
+    </div>
+
     <div class="flex gap-1.5 items-center">
       <UTooltip
         v-if="card.priority !== 'none' && density === 'compact'"
@@ -86,6 +98,34 @@
     </div>
 
     <div
+      v-if="showWorkstream && (workstreamId || workstreamDependsOn.length)"
+      class="flex items-center flex-wrap gap-1 mt-2"
+    >
+      <span
+        v-if="workstreamId"
+        class="type-supporting font-mono text-muted bg-elevated rounded px-1 py-0.5 leading-none"
+      >
+        [{{ workstreamId }}]
+      </span>
+      <UTooltip
+        v-for="dep in workstreamDependsOn"
+        :key="dep"
+        :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
+      >
+        <span
+          class="type-supporting inline-flex items-center gap-1 rounded px-1 py-0.5 ring-1 ring-inset leading-none"
+          :class="workstreamColorClasses(kanban.workstreamByTag(dep)?.color).badge"
+        >
+          <UIcon
+            name="i-lucide-link"
+            class="size-3 shrink-0"
+          />
+          {{ dep }}
+        </span>
+      </UTooltip>
+    </div>
+
+    <div
       v-if="density !== 'compact' && hasMeta"
       class="flex items-center flex-wrap gap-1.5 mt-2"
     >
@@ -156,6 +196,8 @@ import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { workstreamColorClasses } from '@renderer/utils/workstreamColor'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 
 const props = defineProps<{
@@ -182,7 +224,29 @@ const inGroupDrag = computed(() => {
 // Selection: single click selects (Cmd/Ctrl toggles, Shift range-selects);
 // double-click (or the ⋯ menu) opens the editor.
 const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
 const isSelected = computed(() => kanban.isCardSelected(props.card.taskId))
+
+// ── workstream surface (W4) ─────────────────────────────────────────────────
+// All workstream chrome is gated on the global toggle AND the card actually
+// being assigned; an unassigned card renders exactly as before.
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
+const workstream = computed(() => kanban.workstreamByTag(props.card.workstream))
+const showWorkstream = computed(() => workstreamsEnabled.value && !!props.card.workstream)
+
+/** Top badge: tag + name in the stream's color (e.g. `WA · Authentication`). */
+const workstreamBadge = computed(() => {
+  const ws = workstream.value
+  const tag = props.card.workstream ?? ''
+  const label = ws?.name ? `${tag} · ${ws.name}` : tag
+  return { label, classes: workstreamColorClasses(ws?.color) }
+})
+
+/** Bottom chip: the static re-sequenced id, e.g. `[WA-12]`. */
+const workstreamId = computed(() => props.card.workstreamId ?? '')
+
+/** Depends-on chips: the other stream tags this card waits on. */
+const workstreamDependsOn = computed(() => props.card.workstreamDependsOn ?? [])
 function onCardClick(e: MouseEvent): void {
   const mode = e.metaKey || e.ctrlKey ? 'toggle' : e.shiftKey ? 'range' : 'replace'
   kanban.selectCard(props.card.taskId, mode)

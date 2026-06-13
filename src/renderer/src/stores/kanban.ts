@@ -19,15 +19,21 @@ import type {
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
-  KanbanTriageKind
+  KanbanTriageKind,
+  Workstream,
+  WorkstreamConfig,
+  WorkstreamSnapshot
 } from '@shared/kanban'
-import { TRIAGE_STATUS } from '@shared/kanban'
+import { TRIAGE_STATUS, DEFAULT_WORKSTREAM_CONFIG } from '@shared/kanban'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
 
 /** Triage kinds in display order — also the grouping keys for {@link triageByKind}. */
 const TRIAGE_KINDS: KanbanTriageKind[] = ['bug', 'suggestion', 'human-verify']
+
+/** Bucket key in {@link cardsByWorkstream} for cards with no workstream. */
+export const UNASSIGNED_WORKSTREAM = '__unassigned__'
 
 export const useKanbanStore = defineStore('kanban', () => {
   // ── state ──────────────────────────────────────────────────────────────────
@@ -54,6 +60,17 @@ export const useKanbanStore = defineStore('kanban', () => {
 
   let unsubscribe: (() => void) | null = null
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+
+  // ── workstreams (W4) ────────────────────────────────────────────────────────
+  /** The effective workstream registry snapshot (registry + resolved config). */
+  const workstreamSnapshot = ref<WorkstreamSnapshot | null>(null)
+  /**
+   * Tag last assigned via create/edit, used to default the inline quick-add when
+   * `forceAssignment` is on. Resets to null when that stream is deleted.
+   */
+  const lastUsedWorkstream = ref<string | null>(null)
+
+  let wsUnsubscribe: (() => void) | null = null
 
   // ── getters ────────────────────────────────────────────────────────────────
   const board = computed(() => snapshot.value?.board ?? null)
@@ -104,6 +121,43 @@ export const useKanbanStore = defineStore('kanban', () => {
   const cardByTaskId = computed(() => {
     const index = new Map(allCards.value.map((c) => [c.taskId, c]))
     return (taskId: string): KanbanCard | undefined => index.get(taskId)
+  })
+
+  // ── workstream getters ──────────────────────────────────────────────────────
+  /** The resolved workstreams (registry order), empty until the snapshot loads. */
+  const workstreams = computed<Workstream[]>(() =>
+    [...(workstreamSnapshot.value?.workstreams ?? [])].sort((a, b) => a.order - b.order)
+  )
+
+  /**
+   * Effective config — the project override when active, else the global
+   * defaults. Falls back to the built-in defaults before the snapshot lands so
+   * `forceAssignment` reads false rather than throwing.
+   */
+  const workstreamConfig = computed<WorkstreamConfig>(
+    () => workstreamSnapshot.value?.config ?? DEFAULT_WORKSTREAM_CONFIG
+  )
+
+  /** tag → Workstream lookup (undefined for unknown/cleared tags). */
+  const workstreamByTag = computed(() => {
+    const index = new Map(workstreams.value.map((w) => [w.tag, w]))
+    return (tag: string | undefined): Workstream | undefined => (tag ? index.get(tag) : undefined)
+  })
+
+  /**
+   * Board cards grouped by workstream tag, plus an `__unassigned__` bucket for
+   * cards with no workstream. Excludes triage cards (they aren't on the board).
+   */
+  const cardsByWorkstream = computed<Record<string, KanbanCard[]>>(() => {
+    const map: Record<string, KanbanCard[]> = { [UNASSIGNED_WORKSTREAM]: [] }
+    for (const w of workstreams.value) map[w.tag] = []
+    for (const card of allCards.value) {
+      if (card.status === TRIAGE_STATUS) continue
+      const key = card.workstream ?? UNASSIGNED_WORKSTREAM
+      ;(map[key] ??= []).push(card)
+    }
+    for (const id of Object.keys(map)) map[id].sort(compareCards)
+    return map
   })
 
   /** Predicate getter: is this card selected? */
@@ -200,6 +254,28 @@ export const useKanbanStore = defineStore('kanban', () => {
   async function initBoard(): Promise<void> {
     await window.api.kanbanInit()
     await load()
+  }
+
+  /** Fetch the workstream registry snapshot (silent — workstreams are optional). */
+  async function loadWorkstreams(): Promise<void> {
+    try {
+      const snap = await window.api.workstreamGetSnapshot()
+      workstreamSnapshot.value = snap
+      // Drop a stale last-used pointer if its stream no longer exists.
+      if (
+        lastUsedWorkstream.value &&
+        !snap.workstreams.some((w) => w.tag === lastUsedWorkstream.value)
+      ) {
+        lastUsedWorkstream.value = null
+      }
+    } catch {
+      // Keep the current snapshot; the next change event will retry.
+    }
+  }
+
+  /** Record the tag last assigned via create/edit (for quick-add defaulting). */
+  function setLastUsedWorkstream(tag: string | null): void {
+    lastUsedWorkstream.value = tag && tag.trim() ? tag : null
   }
 
   /**
@@ -333,20 +409,27 @@ export const useKanbanStore = defineStore('kanban', () => {
     return ok
   }
 
-  /** Load the board and subscribe to the watcher (idempotent). */
+  /** Load the board + workstreams and subscribe to both watchers (idempotent). */
   async function init(): Promise<void> {
-    await load()
-    if (unsubscribe) return
-    unsubscribe = window.api.onKanbanChanged(() => {
-      if (debounceTimer) clearTimeout(debounceTimer)
-      debounceTimer = setTimeout(() => {
-        debounceTimer = null
-        void refresh()
-      }, REFRESH_DEBOUNCE_MS)
-    })
+    await Promise.all([load(), loadWorkstreams()])
+    if (!unsubscribe) {
+      unsubscribe = window.api.onKanbanChanged(() => {
+        if (debounceTimer) clearTimeout(debounceTimer)
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null
+          void refresh()
+        }, REFRESH_DEBOUNCE_MS)
+      })
+    }
+    // The registry is small and changes rarely; refetch wholesale on each event.
+    if (!wsUnsubscribe) {
+      wsUnsubscribe = window.api.onWorkstreamsChanged(() => {
+        void loadWorkstreams()
+      })
+    }
   }
 
-  /** Drop the watcher subscription and any pending debounce. */
+  /** Drop both watcher subscriptions and any pending debounce. */
   function teardown(): void {
     if (debounceTimer) {
       clearTimeout(debounceTimer)
@@ -354,6 +437,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     }
     unsubscribe?.()
     unsubscribe = null
+    wsUnsubscribe?.()
+    wsUnsubscribe = null
   }
 
   return {
@@ -366,6 +451,9 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     addingInColumnId,
+    // workstream state
+    workstreamSnapshot,
+    lastUsedWorkstream,
     // getters
     board,
     columns,
@@ -378,6 +466,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCount,
     isCardSelected,
     selectedCards,
+    // workstream getters
+    workstreams,
+    workstreamConfig,
+    workstreamByTag,
+    cardsByWorkstream,
     // actions
     load,
     refresh,
@@ -391,6 +484,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectColumn,
     clearSelection,
     setAddingColumn,
+    loadWorkstreams,
+    setLastUsedWorkstream,
     init,
     teardown
   }

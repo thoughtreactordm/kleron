@@ -136,6 +136,7 @@ import { ref, computed } from 'vue'
 import type { KanbanCard as KanbanCardType, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -149,7 +150,7 @@ const emit = defineEmits<{
   'open-file': [card: KanbanCardType]
   'pin-to-chat': [card: KanbanCardType]
   delete: [card: KanbanCardType]
-  create: [status: string, title: string]
+  create: [status: string, title: string, workstream?: string]
   hide: [columnId: string]
 }>()
 
@@ -158,6 +159,7 @@ const emit = defineEmits<{
 const { dropIndex, onColumnDragOver, onColumnDragLeave, onColumnDrop } = useKanbanDnd()
 
 const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
 const isColumnSelected = computed(() => kanban.selectedColumnId === props.column.id)
 
 // The inline "add card" input is store-driven so the board's Enter shortcut can
@@ -181,9 +183,18 @@ function startAdd(): void {
   kanban.setAddingColumn(props.column.id)
 }
 
+// When workstreams force assignment, seed the quick-add with the last-used
+// stream so the card lands assigned (editable after); fall back to the first
+// stream so the card is never orphaned. Otherwise leave it unassigned.
+function quickAddWorkstream(): string | undefined {
+  const cfg = kanban.workstreamConfig
+  if (!settingsStore.get('workstreams.enabled') || !cfg.forceAssignment) return undefined
+  return kanban.lastUsedWorkstream ?? kanban.workstreams[0]?.tag
+}
+
 function confirmAdd(): void {
   const title = newCardTitle.value.trim()
-  if (title) emit('create', props.column.id, title)
+  if (title) emit('create', props.column.id, title, quickAddWorkstream())
   cancelAdd()
 }
 
