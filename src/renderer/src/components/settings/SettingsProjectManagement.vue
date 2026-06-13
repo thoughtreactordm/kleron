@@ -94,7 +94,7 @@
       </div>
     </UCard>
 
-    <UCard>
+    <UCard class="mt-4">
       <div class="space-y-4">
         <p class="type-section-label text-muted">Wiki</p>
         <UFormField
@@ -165,7 +165,7 @@
       </div>
     </UCard>
 
-    <UCard>
+    <UCard class="mt-4">
       <div class="space-y-4">
         <p class="type-section-label text-muted">Workstreams</p>
         <UFormField

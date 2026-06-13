@@ -14,7 +14,7 @@
       class="flex items-center gap-1 mb-1.5"
     >
       <span
-        class="type-supporting inline-flex items-center max-w-full truncate rounded px-1.5 py-0.5 ring-1 ring-inset font-medium"
+        class="type-supporting inline-flex items-center max-w-full truncate rounded-sm px-1.5 py-0.5 ring-1 ring-inset font-medium"
         :class="workstreamBadge.classes.badge"
       >
         {{ workstreamBadge.label }}
@@ -103,7 +103,7 @@
     >
       <span
         v-if="workstreamId"
-        class="type-supporting font-mono text-muted bg-elevated rounded px-1 py-0.5 leading-none"
+        class="type-supporting font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
       >
         [{{ workstreamId }}]
       </span>
@@ -113,7 +113,7 @@
         :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
       >
         <span
-          class="type-supporting inline-flex items-center gap-1 rounded px-1 py-0.5 ring-1 ring-inset leading-none"
+          class="type-supporting inline-flex items-center gap-1 rounded-sm px-1 py-0.5 ring-1 ring-inset leading-none"
           :class="workstreamColorClasses(kanban.workstreamByTag(dep)?.color).badge"
         >
           <UIcon

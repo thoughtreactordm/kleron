@@ -39,7 +39,7 @@
             />
             <span
               v-if="group.workstream"
-              class="type-supporting inline-flex items-center rounded px-1.5 py-0.5 ring-1 ring-inset font-medium"
+              class="type-supporting inline-flex items-center rounded-sm px-1.5 py-0.5 ring-1 ring-inset font-medium"
               :class="workstreamColorClasses(group.workstream.color).badge"
             >
               {{ group.workstream.tag }}
@@ -63,7 +63,7 @@
             :column-visibility="columnVisibility"
             :get-row-id="getRowId"
             :empty="filterEmpty ? 'No matching cards' : 'No cards in this stream'"
-            :ui="{ td: 'py-2', th: 'py-2', root: 'rounded-md ring ring-default' }"
+            :ui="{ td: 'py-2', th: 'py-2', root: 'rounded-lg ring ring-default' }"
             class="text-sm"
             @select="onSelect"
           >
@@ -137,7 +137,7 @@
                   :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
                 >
                   <span
-                    class="type-supporting inline-flex items-center gap-1 rounded px-1 py-0.5 ring-1 ring-inset leading-none"
+                    class="type-supporting inline-flex items-center gap-1 rounded-sm px-1 py-0.5 ring-1 ring-inset leading-none"
                     :class="workstreamColorClasses(kanban.workstreamByTag(dep)?.color).badge"
                   >
                     <UIcon

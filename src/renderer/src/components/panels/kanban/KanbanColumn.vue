@@ -4,7 +4,7 @@
     :class="{ 'self-start': collapsed }"
   >
     <div
-      class="group flex items-center gap-1.5 px-1 pt-1 pb-2 shrink-0 rounded-md transition-colors"
+      class="group flex items-center gap-1.5 p-1 mb-1 shrink-0 rounded-md transition-colors"
       :class="{ 'bg-primary/5': isColumnSelected }"
     >
       <UButton
@@ -43,20 +43,20 @@
       <UBadge
         v-else
         :label="String(columnCards.length)"
-        variant="soft"
-        color="neutral"
+        variant="subtle"
+        :color="isColumnSelected ? 'primary' : 'neutral'"
         size="sm"
       />
     </div>
 
     <div
       v-if="!collapsed"
-      class="flex flex-col gap-1.5 px-0.5 pt-0.5 pb-1 min-h-0 flex-1 overflow-y-auto rounded-md ring-1 ring-inset transition-colors"
+      class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto rounded-lg ring-2 ring-inset transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/40 ring-primary/40'
           : isColumnSelected
-            ? 'ring-primary/20'
+            ? 'ring-muted/50'
             : 'ring-transparent'
       "
       @click.self="onSelectColumn"

@@ -21,7 +21,7 @@
         <!-- Bound worktree status line -->
         <div
           v-if="cw.state.value !== 'unbound'"
-          class="flex flex-col gap-1.5 rounded-md bg-elevated/50 px-2 py-1.5"
+          class="flex flex-col gap-1.5 rounded-lg bg-elevated/50 px-2 py-1.5"
         >
           <div class="flex items-center justify-between gap-2">
             <UBadge

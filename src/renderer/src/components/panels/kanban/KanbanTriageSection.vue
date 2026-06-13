@@ -22,7 +22,7 @@
           <div
             v-for="card in groupedCards"
             :key="card.taskId"
-            class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-md"
+            class="flex items-center justify-between gap-2 px-2 py-1 bg-elevated/50 rounded-lg"
           >
             <div class="flex items-center gap-2 min-w-0 flex-1">
               <span class="text-sm text-default italic truncate">{{ card.title }}</span>

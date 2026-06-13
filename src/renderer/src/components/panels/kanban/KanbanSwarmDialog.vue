@@ -135,7 +135,7 @@
             <div
               v-for="entry in activeEntries"
               :key="entry.id"
-              class="flex items-center gap-3 rounded-md border border-default px-3 py-2"
+              class="flex items-center gap-3 rounded-lg border border-default px-3 py-2"
             >
               <div class="min-w-0 flex-1">
                 <p class="type-item-title truncate">{{ entry.card.title }}</p>
@@ -168,7 +168,7 @@
             <div
               v-for="entry in queuedEntries"
               :key="entry.id"
-              class="flex items-center gap-3 rounded-md border border-default px-3 py-2"
+              class="flex items-center gap-3 rounded-lg border border-default px-3 py-2"
             >
               <div class="min-w-0 flex-1">
                 <p class="type-item-title truncate">{{ entry.card.title }}</p>
