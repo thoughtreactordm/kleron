@@ -32,6 +32,7 @@ import type { PreviewSession } from '../../shared/preview/preview'
 import { kanbanService } from './KanbanService'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../shared/kanban'
 import { wikiService } from './WikiService'
+import { workstreamService } from './WorkstreamService'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
@@ -137,6 +138,35 @@ function validateDoneStatusChange(
     'Agents cannot set status to "done" without humanInstructed:true. Legitimate done paths: ' +
     'Kleron merge automation after a verified merge, a human drag in the UI, or ' +
     'humanInstructed:true only when the user asked in-conversation.'
+  )
+}
+
+/**
+ * When the effective `forceAssignment` is on, every card must belong to a
+ * workstream. Returns an instructive error (listing the existing streams) when a
+ * create omits `workstream`, so the agent assigns one or mints a new stream via
+ * `kleron_workstream_create` instead of silently creating an unassigned card.
+ */
+function validateForceAssignment(workstream: string | undefined): string | null {
+  if (workstream?.trim()) return null
+  let forceAssignment = false
+  let streams: { tag: string; name: string }[] = []
+  try {
+    const snapshot = workstreamService.getSnapshot()
+    forceAssignment = snapshot.config.forceAssignment
+    streams = snapshot.workstreams.map((w) => ({ tag: w.tag, name: w.name }))
+  } catch {
+    // No project open / unreadable registry — let the create path surface that.
+    return null
+  }
+  if (!forceAssignment) return null
+  const existing = streams.length
+    ? `Existing workstreams: ${streams.map((w) => `${w.tag} (${w.name})`).join(', ')}.`
+    : 'No workstreams exist yet.'
+  return (
+    'Workstream assignment is required: every card must belong to a workstream. ' +
+    `Pass "workstream" with one of the existing tags, or create a new one via ` +
+    `kleron_workstream_create first. ${existing}`
   )
 }
 
@@ -420,6 +450,7 @@ export class KleronMcpService {
     this.registerPreviewTools(mcp, binding)
     if (this.kanbanEnabled()) {
       this.registerKanbanTools(mcp, binding)
+      this.registerWorkstreamTools(mcp, binding)
     }
     if (this.wikiEnabled()) {
       this.registerWikiTools(mcp, binding)
@@ -707,16 +738,37 @@ export class KleronMcpService {
             .describe('Required when status is "triage": "bug", "suggestion", or "human-verify"'),
           priority: priorityEnum.optional().describe('Card priority (defaults to "none")'),
           labels: z.array(z.string()).optional().describe('Freeform labels'),
+          workstream: z
+            .string()
+            .optional()
+            .describe(
+              'Workstream tag to assign (e.g. "WA"); allocates a static id from that stream'
+            ),
+          workstreamDependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('Workstream tags this card depends on'),
           body: z.string().optional().describe('Markdown description / body of the card')
         }
       },
-      async ({ title, status, triageKind, priority, labels, body }) => {
+      async ({
+        title,
+        status,
+        triageKind,
+        priority,
+        labels,
+        workstream,
+        workstreamDependsOn,
+        body
+      }) => {
         const validationError = validateTriageCardCreate(status, triageKind)
         if (validationError) return textResult(validationError, true)
+        const forceError = validateForceAssignment(workstream)
+        if (forceError) return textResult(forceError, true)
         const gate = await this.gateOr(
           binding,
           'kleron_kanban_create_card',
-          { title, status, triageKind },
+          { title, status, triageKind, workstream },
           `Agent wants to create a card: "${title}"`
         )
         if ('error' in gate) return gate.error
@@ -728,6 +780,8 @@ export class KleronMcpService {
             triageKind,
             priority,
             labels,
+            workstream,
+            workstreamDependsOn,
             body
           })
           return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -754,6 +808,14 @@ export class KleronMcpService {
             ),
           priority: priorityEnum.optional(),
           labels: z.array(z.string()).optional(),
+          workstream: z
+            .string()
+            .optional()
+            .describe('Reassign the workstream tag (re-sequences the static id); "" clears it'),
+          workstreamDependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('Replace the workstream tags this card depends on'),
           body: z.string().optional().describe('Replace the markdown body'),
           order: z.number().optional().describe('Position within the column'),
           humanInstructed: z
@@ -762,13 +824,24 @@ export class KleronMcpService {
             .describe('Required for status:"done" only when the user asked in-conversation')
         }
       },
-      async ({ taskId, title, status, priority, labels, body, order, humanInstructed }) => {
+      async ({
+        taskId,
+        title,
+        status,
+        priority,
+        labels,
+        workstream,
+        workstreamDependsOn,
+        body,
+        order,
+        humanInstructed
+      }) => {
         const validationError = validateDoneStatusChange(status, humanInstructed)
         if (validationError) return textResult(validationError, true)
         const gate = await this.gateOr(
           binding,
           'kleron_kanban_update_card',
-          { taskId, status, humanInstructed },
+          { taskId, status, workstream, humanInstructed },
           'Agent wants to update a kanban card'
         )
         if ('error' in gate) return gate.error
@@ -779,6 +852,8 @@ export class KleronMcpService {
             status,
             priority,
             labels,
+            ...(workstream !== undefined ? { workstream } : {}),
+            ...(workstreamDependsOn !== undefined ? { workstreamDependsOn } : {}),
             body,
             order
           })
@@ -1055,6 +1130,132 @@ export class KleronMcpService {
             openRequested: true
           })
         )
+      }
+    )
+  }
+
+  /**
+   * Workstream registry tools over `.kleron/workstreams.json`. The list tool is
+   * auto-allowed (read-only, like the wiki/kanban readers); create + update go
+   * through the gated broker + always-allow. `kleron_workstream_create` mirrors
+   * the kanban `humanInstructed` pattern: an auto-fallback minting (the agent
+   * inventing a stream) still gets the normal gated approval, while
+   * `humanInstructed:true` (the user asked in-conversation) skips a redundant
+   * per-stream prompt and uses a single standard approval.
+   */
+  private registerWorkstreamTools(mcp: McpServer, binding: McpSessionBinding): void {
+    mcp.registerTool(
+      'kleron_workstream_list',
+      {
+        description:
+          'List the workstreams (higher-order card groupings) plus the effective config ' +
+          '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
+        inputSchema: {}
+      },
+      async () => {
+        try {
+          return textResult(JSON.stringify(workstreamService.getSnapshot()))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_workstream_create',
+      {
+        description:
+          'Create a workstream. The tag is auto-generated from the numbering model unless one is ' +
+          'supplied. Set humanInstructed:true only when the user explicitly asked for this stream ' +
+          'in-conversation. Requires user approval.',
+        inputSchema: {
+          name: z.string().describe('Workstream name (required)'),
+          tag: z
+            .string()
+            .optional()
+            .describe('Explicit tag (e.g. a decimal minor "W2.4"); auto-generated when omitted'),
+          description: z.string().optional(),
+          color: z.string().optional().describe('Nuxt UI color token (e.g. "blue")'),
+          dependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('Workstream tags this workstream depends on'),
+          humanInstructed: z
+            .boolean()
+            .optional()
+            .describe(
+              'True only when the user explicitly asked to create this workstream in-conversation'
+            )
+        }
+      },
+      async ({ name, tag, description, color, dependsOn, humanInstructed }) => {
+        // Auto-fallback minting (the agent inventing a stream) and an explicit
+        // user request both surface a single standard approval card; the
+        // humanInstructed flag is carried through to the card so the renderer /
+        // always-allow can distinguish them.
+        const gate = await this.gateOr(
+          binding,
+          'kleron_workstream_create',
+          { name, tag, humanInstructed: !!humanInstructed },
+          humanInstructed
+            ? `Agent wants to create the workstream the user asked for: "${name}"`
+            : `Agent wants to create a new workstream: "${name}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('create the workstream', gate.message)
+        try {
+          const ws = workstreamService.createWorkstream({
+            name,
+            tag,
+            description,
+            color,
+            dependsOn
+          })
+          return textResult(JSON.stringify(ws))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_workstream_update',
+      {
+        description:
+          'Update fields on a workstream (the tag is immutable). Requires user approval.',
+        inputSchema: {
+          tag: z.string().describe('The tag of the workstream to update (immutable identifier)'),
+          name: z.string().optional(),
+          description: z.string().optional(),
+          color: z.string().optional().describe('Nuxt UI color token'),
+          order: z.number().optional().describe('Display order'),
+          dependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('Replace the workstream tags this workstream depends on')
+        }
+      },
+      async ({ tag, name, description, color, order, dependsOn }) => {
+        const gate = await this.gateOr(
+          binding,
+          'kleron_workstream_update',
+          { tag },
+          `Agent wants to update the workstream "${tag}"`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('update the workstream', gate.message)
+        try {
+          const ws = workstreamService.updateWorkstream(tag, {
+            ...(name !== undefined ? { name } : {}),
+            ...(description !== undefined ? { description } : {}),
+            ...(color !== undefined ? { color } : {}),
+            ...(order !== undefined ? { order } : {}),
+            ...(dependsOn !== undefined ? { dependsOn } : {})
+          })
+          return textResult(JSON.stringify(ws))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
       }
     )
   }
