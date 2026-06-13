@@ -2,43 +2,37 @@
   <div class="wiki-read-view flex h-full min-h-0 flex-col overflow-hidden">
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Rendered document -->
-      <div
-        ref="scrollEl"
-        class="min-w-0 flex-1 overflow-auto"
-      >
-        <article
-          ref="contentEl"
-          class="wiki-prose mx-auto max-w-3xl px-6 py-6"
-          @click="onContentClick"
-          @keydown.enter="onContentClick"
-          v-html="html"
-        />
-
-        <WikiBacklinks
-          v-if="showBacklinks && currentPath"
-          :target="backlinkTarget"
-          @navigate="(p, t) => emit('navigate', p, t)"
-        />
-      </div>
+      <MarkdownViewer
+        ref="viewerRef"
+        :content="docBody"
+        :wikilink-resolver="resolver"
+        @wikilink-click="onWikilinkClick"
+      />
 
       <!-- Right-rail TOC -->
       <WikiToc
         v-if="showToc"
-        :container="contentEl"
-        :rebuild-key="rebuildKey"
+        :container="viewerContentEl"
+        :rebuild-key="viewerRebuildKey"
       />
     </div>
+
+    <WikiBacklinks
+      v-if="showBacklinks && currentPath"
+      :target="backlinkTarget"
+      @navigate="(p, t) => emit('navigate', p, t)"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
 import { WIKI_DIR } from '@shared/wiki'
-import { currentTheme } from '@renderer/utils/shiki'
-import { renderWikiMarkdown, syncWikiMarkdownTheme } from '@renderer/utils/markdownWikilink'
+import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import WikiToc from './WikiToc.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
 
@@ -56,15 +50,14 @@ const emit = defineEmits<{
 const wikiIndex = useWikiIndex()
 const appStore = useAppStore()
 
-const scrollEl = ref<HTMLElement | null>(null)
-const contentEl = ref<HTMLElement | null>(null)
-const html = ref('')
-// Bumped on every (re)render so WikiToc rebuilds its heading list + observer.
-const rebuildKey = ref(0)
+const viewerRef = ref<InstanceType<typeof MarkdownViewer> | null>(null)
+const docBody = ref('')
+
+const viewerContentEl = computed(() => viewerRef.value?.contentEl ?? null)
+const viewerRebuildKey = computed(() => viewerRef.value?.rebuildKey ?? 0)
 
 const currentPath = computed(() => props.tab.history[props.tab.historyIndex] ?? '')
 
-/** Backlink lookup key = the doc's filename base (sans `.md`). */
 const backlinkTarget = computed(() => {
   const p = currentPath.value
   if (!p) return ''
@@ -72,62 +65,36 @@ const backlinkTarget = computed(() => {
   return file.replace(/\.md$/i, '')
 })
 
-// ── Frontmatter ────────────────────────────────────────────────────────────
-// Obsidian/Kleron docs lead with a YAML `--- … ---` block; strip it for read
-// rendering (the title/metadata surface via the toolbar + frontmatter UI).
+const resolver = computed<WikilinkResolver | undefined>(() => {
+  if (!wikiIndex.ready.value) return undefined
+  void wikiIndex.entries.value
+  return (target: string) => wikiIndex.resolveSync(target)
+})
+
 const FRONTMATTER_RE = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n?/
 
 function stripFrontmatter(raw: string): string {
   return raw.replace(FRONTMATTER_RE, '')
 }
 
-// ── Render ─────────────────────────────────────────────────────────────────
-let docBody = ''
-
-function render(): void {
-  // resolveSync mirrors server precedence for STYLING only; click-time
-  // navigation re-resolves authoritatively via window.api.wikiResolveLink.
-  html.value = renderWikiMarkdown(docBody, (target) =>
-    wikiIndex.ready.value ? wikiIndex.resolveSync(target) : 'unknown'
-  )
-  rebuildKey.value++
-  void nextTick(() => {
-    if (scrollEl.value) scrollEl.value.scrollTop = 0
-  })
-}
-
 async function loadDoc(): Promise<void> {
   const path = currentPath.value
   if (!path) {
-    docBody = ''
-    html.value = ''
+    docBody.value = ''
     return
   }
   try {
     const raw = await window.api.fsReadFile(path)
-    docBody = stripFrontmatter(raw)
+    docBody.value = stripFrontmatter(raw)
   } catch {
-    docBody = '_Could not read this document._'
+    docBody.value = '_Could not read this document._'
   }
-  render()
 }
 
-// Ensure Shiki highlighting is wired into the wiki markdown instance, then load.
-void syncWikiMarkdownTheme().finally(() => void loadDoc())
+void loadDoc()
 
-// Reload when the displayed path changes (history nav / tab switch).
 watch(currentPath, () => void loadDoc())
 
-// Re-render (no re-read) when the index mirror flips ready or its entries
-// change — upgrades `unknown` wikilinks to resolved/broken styling in place.
-watch([wikiIndex.ready, wikiIndex.entries], () => render())
-
-// Re-highlight + re-render on theme change so code fences track the editor theme.
-watch(currentTheme, () => {
-  void syncWikiMarkdownTheme().finally(() => render())
-})
-
-// On-disk content edits to the open doc (saved from the edit view or externally).
 const offWiki = window.api.onWikiChanged(() => void loadDoc())
 onBeforeUnmount(() => offWiki())
 
@@ -137,16 +104,10 @@ function buildWikiPath(name: string): string {
   return `${root}/${WIKI_DIR}/${name}.md`
 }
 
-async function onContentClick(event: MouseEvent | KeyboardEvent): Promise<void> {
-  const el = (event.target as HTMLElement | null)?.closest<HTMLElement>('[data-wikilink-target]')
-  if (!el) return
-  event.preventDefault()
-
-  const target = el.getAttribute('data-wikilink-target')
-  if (!target) return
-
-  const newTab = (event as MouseEvent).ctrlKey || (event as MouseEvent).metaKey
-
+async function onWikilinkClick(
+  target: string,
+  meta: { heading?: string; ctrlKey: boolean }
+): Promise<void> {
   let result
   try {
     result = await window.api.wikiResolveLink(target)
@@ -155,15 +116,12 @@ async function onContentClick(event: MouseEvent | KeyboardEvent): Promise<void> 
   }
 
   if (result.status !== 'broken' && result.target) {
-    fire(result.target.path, result.target.title, newTab)
+    fire(result.target.path, result.target.title, meta.ctrlKey)
     return
   }
 
-  // Broken link → create the doc, then navigate to it.
   try {
     const created = await window.api.wikiCreate({ title: target })
-    // Prefer the authoritative path from a re-resolve; fall back to a derived
-    // vault path if the index hasn't caught up to the new file yet.
     let path = buildWikiPath(created.name)
     try {
       const re = await window.api.wikiResolveLink(target)
@@ -171,7 +129,7 @@ async function onContentClick(event: MouseEvent | KeyboardEvent): Promise<void> 
     } catch {
       /* keep derived path */
     }
-    fire(path, created.title, newTab)
+    fire(path, created.title, meta.ctrlKey)
   } catch {
     /* creation failed — leave the user in place */
   }
