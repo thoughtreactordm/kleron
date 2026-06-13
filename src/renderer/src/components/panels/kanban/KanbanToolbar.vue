@@ -7,6 +7,25 @@
       placeholder="Filter cards…"
       class="flex-1 max-w-60"
     />
+    <UButtonGroup
+      v-if="workstreamsEnabled"
+      size="xs"
+    >
+      <UButton
+        :variant="viewMode === 'board' ? 'solid' : 'outline'"
+        :color="viewMode === 'board' ? 'primary' : 'neutral'"
+        icon="i-lucide-columns-3"
+        label="Board"
+        @click="emit('update:view-mode', 'board')"
+      />
+      <UButton
+        :variant="viewMode === 'streams' ? 'solid' : 'outline'"
+        :color="viewMode === 'streams' ? 'primary' : 'neutral'"
+        icon="i-lucide-table-2"
+        label="Streams"
+        @click="emit('update:view-mode', 'streams')"
+      />
+    </UButtonGroup>
     <div class="flex items-center gap-0.5 ml-auto">
       <UButton
         v-if="kanban.hasCardSelection"
@@ -101,7 +120,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
-import type { KanbanCardDensity, KanbanColumn } from '@shared/kanban'
+import type { KanbanCardDensity, KanbanColumn, KanbanViewMode } from '@shared/kanban'
 import { KANBAN_CARD_DENSITIES } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 
@@ -111,6 +130,8 @@ const props = withDefaults(
     density: KanbanCardDensity
     columns: KanbanColumn[]
     hiddenColumnIds: string[]
+    viewMode?: KanbanViewMode
+    workstreamsEnabled?: boolean
     refreshing?: boolean
     swarmTotal?: number
     swarmQueuedCount?: number
@@ -118,6 +139,8 @@ const props = withDefaults(
     canFireTodo?: boolean
   }>(),
   {
+    viewMode: 'board',
+    workstreamsEnabled: false,
     refreshing: false,
     swarmTotal: 0,
     swarmQueuedCount: 0,
@@ -129,6 +152,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:filter': [value: string]
   'update:density': [value: KanbanCardDensity]
+  'update:view-mode': [value: KanbanViewMode]
   'toggle-column': [columnId: string]
   'fire-todo': []
   refresh: []

@@ -22,6 +22,12 @@ export type KanbanCardDensity = 'compact' | 'comfortable' | 'detailed'
 /** Selectable densities, ordered least → most information. */
 export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortable', 'detailed']
 
+/**
+ * Kanban panel layout: the column board, or the per-workstream Streams tables.
+ * Streams is only available when workstreams are enabled.
+ */
+export type KanbanViewMode = 'board' | 'streams'
+
 /** A board column (kanban lane). `id` is the value stored in a card's `status`. */
 export interface KanbanColumn {
   id: string

@@ -1133,6 +1133,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Column IDs hidden from the board view — toggled from the Kanban toolbar Columns menu, not edited here',
     group: 'projectManagement'
   },
+  {
+    key: 'kanban.viewMode',
+    valueType: 'string',
+    default: 'board',
+    description:
+      'Active Kanban layout — board (columns) or streams (a collapsible table per workstream) — switched from the toolbar toggle, not edited here',
+    group: 'projectManagement',
+    enum: ['board', 'streams']
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {

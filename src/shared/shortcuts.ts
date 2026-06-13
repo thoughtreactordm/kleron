@@ -58,6 +58,7 @@ export type ShortcutAction =
   | 'git.discardAll'
   | 'kanban.newCard'
   | 'kanban.fireTodo'
+  | 'kanban.toggleStreamsView'
   | 'wiki.back'
   | 'wiki.forward'
 
@@ -125,6 +126,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Kanban — bindable but unbound by default
   'kanban.newCard': '',
   'kanban.fireTodo': '',
+  'kanban.toggleStreamsView': '',
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
   'wiki.forward': 'alt_arrowright'

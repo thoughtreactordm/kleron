@@ -338,6 +338,8 @@ export interface SettingsSchema {
   'kanban.cardDensity': KanbanCardDensity
   /** Column IDs hidden from the board view (toggled from the toolbar's Columns menu) */
   'kanban.hiddenColumns': string[]
+  /** Active Kanban layout — board columns or per-workstream streams tables (toolbar toggle) */
+  'kanban.viewMode': 'board' | 'streams'
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

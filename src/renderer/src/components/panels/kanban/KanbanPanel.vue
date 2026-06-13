@@ -68,6 +68,8 @@
           :density="cardDensity"
           :columns="columns"
           :hidden-column-ids="hiddenColumnIds"
+          :view-mode="effectiveView"
+          :workstreams-enabled="workstreamsEnabled"
           :refreshing="refreshing"
           :swarm-total="swarmTotalCount"
           :swarm-queued-count="swarmQueuedCount"
@@ -75,6 +77,7 @@
           :can-fire-todo="todoCards.length > 0 || swarmTotalCount > 0"
           @update:filter="filter = $event"
           @update:density="cardDensity = $event"
+          @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
           @fire-todo="swarm.openDialog()"
           @refresh="refresh"
@@ -89,6 +92,7 @@
           @dismiss="onDismissTriage"
         />
         <KanbanBoard
+          v-if="effectiveView === 'board'"
           :columns="visibleColumns"
           :cards="filteredBoardCards"
           :density="cardDensity"
@@ -100,6 +104,14 @@
           @create="createCard"
           @hide-column="setColumnHidden($event, true)"
           @delete-selected="requestDeleteSelected"
+        />
+        <KanbanStreamsView
+          v-else
+          :workstreams="kanban.workstreams"
+          :cards="filteredBoardCards"
+          :columns="columns"
+          :filter-empty="filter.trim().length > 0"
+          @edit="openEdit"
         />
       </template>
 
@@ -188,7 +200,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
-import type { KanbanCard, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
+import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
 import type { ContextCard } from '@shared/contextCards'
@@ -201,6 +213,7 @@ import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
 import KanbanBoard from './KanbanBoard.vue'
+import KanbanStreamsView from './KanbanStreamsView.vue'
 import KanbanCardEditModal from './KanbanCardEditModal.vue'
 import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
 
@@ -230,6 +243,19 @@ const cardDensity = computed<KanbanCardDensity>({
 const editingCard = ref<KanbanCard | null | undefined>(undefined)
 const deletingCard = ref<KanbanCard | null>(null)
 const bulkDeleteOpen = ref(false)
+
+// Board ⇄ Streams layout. The chosen mode persists in settings (like density),
+// so the palette toggle and the toolbar segmented control share one source. The
+// Streams view only exists when workstreams are on, so the effective view falls
+// back to the board when that toggle is off.
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
+const viewMode = computed<KanbanViewMode>({
+  get: () => settingsStore.get('kanban.viewMode') as KanbanViewMode,
+  set: (v: KanbanViewMode) => settingsStore.set('kanban.viewMode', v)
+})
+const effectiveView = computed<KanbanViewMode>(() =>
+  workstreamsEnabled.value ? viewMode.value : 'board'
+)
 
 const columns = computed<KanbanColumn[]>(() => kanban.columns)
 

@@ -2,6 +2,7 @@ import { useCommandRegistry } from './useCommandRegistry'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
@@ -15,6 +16,7 @@ export function useKanbanCommands(): void {
   const appStore = useAppStore()
   const layoutStore = useLayoutStore()
   const kanbanStore = useKanbanStore()
+  const settingsStore = useSettingsStore()
   const chatStore = useChatStore()
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
@@ -138,6 +140,28 @@ export function useKanbanCommands(): void {
         icon: 'i-lucide-rocket'
       })
     }
+  })
+
+  // Flip the board ⇄ streams layout. The Streams view only exists when
+  // workstreams are enabled, so warn (and stay on the board) otherwise. Focuses
+  // the panel first so the result is visible even when triggered from elsewhere.
+  registerAction('kanban:toggle-streams-view', () => {
+    if (noProject()) return
+    if (!settingsStore.get('workstreams.enabled')) {
+      toast.add({
+        title: 'Workstreams are off',
+        description: 'Enable workstreams in settings to use the Streams view.',
+        color: 'warning',
+        icon: 'i-lucide-layers'
+      })
+      return
+    }
+    const api = dockviewApi.value
+    if (!api) return
+    if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
+    else api.getPanel('kanban')?.focus()
+    const next = settingsStore.get('kanban.viewMode') === 'streams' ? 'board' : 'streams'
+    settingsStore.set('kanban.viewMode', next)
   })
 
   registerAction('kanban:open-board-folder', async () => {

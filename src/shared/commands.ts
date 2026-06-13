@@ -486,6 +486,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-rocket'
   },
   {
+    id: 'kanban:toggle-streams-view',
+    label: 'Toggle Streams View',
+    category: 'Kanban',
+    icon: 'i-lucide-table-2'
+  },
+  {
     id: 'kanban:kickoff-card',
     label: 'Kick Off Pinned Kanban Card',
     category: 'Kanban',
@@ -626,6 +632,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',
+  'kanban:toggle-streams-view': 'kanban.toggleStreamsView',
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',

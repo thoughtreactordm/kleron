@@ -182,6 +182,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.swarmConcurrency': 3,
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
+  'kanban.viewMode': 'board',
 
   // Project Management — Wiki
   'wiki.enabled': true,
