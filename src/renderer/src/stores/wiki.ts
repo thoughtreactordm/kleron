@@ -22,6 +22,13 @@ function filenameBase(path: string): string {
 // in-flight edits.
 const saveHandlers = new Map<string, () => Promise<void>>()
 
+// Per-tab in-flight editor content. WikiPanel only mounts the active tab's
+// view, so an unsaved doc's text would be lost when its edit view unmounts on a
+// tab switch — most visibly a new "Untitled" doc, whose body lives nowhere on
+// disk yet. The edit view writes its draft here on every change and restores it
+// on remount; entries are cleared once the edit is saved or its path changes.
+const draftContents = new Map<string, string>()
+
 /**
  * WikiPanel state (B1) — browser-style tabs with per-tab back/forward history
  * over every `.kleron/` markdown file. The read view (B2) and edit view (B3)
@@ -183,6 +190,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.historyIndex = tab.history.length - 1
     tab.title = title ?? filenameBase(path)
     tab.isDirty = false
+    draftContents.delete(tabId)
     recordVisit(path)
   }
 
@@ -196,6 +204,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.history.splice(tab.historyIndex, 1, path)
     tab.title = title ?? filenameBase(path)
     tab.isDirty = false
+    draftContents.delete(tabId)
   }
 
   function canGoBack(tab: WikiTab): boolean {
@@ -212,6 +221,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.historyIndex--
     tab.title = filenameBase(currentPath(tab))
     tab.isDirty = false
+    draftContents.delete(tabId)
   }
 
   function forward(tabId: string): void {
@@ -220,6 +230,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.historyIndex++
     tab.title = filenameBase(currentPath(tab))
     tab.isDirty = false
+    draftContents.delete(tabId)
   }
 
   function setMode(tabId: string, mode: WikiMode): void {
@@ -251,6 +262,20 @@ export const useWikiStore = defineStore('wiki', () => {
     saveHandlers.delete(tabId)
   }
 
+  /** Stash a tab's unsaved editor content so a tab switch can't discard it. */
+  function setDraft(tabId: string, content: string): void {
+    draftContents.set(tabId, content)
+  }
+
+  /** Restore a tab's stashed draft (`undefined` when it has none). */
+  function getDraft(tabId: string): string | undefined {
+    return draftContents.get(tabId)
+  }
+
+  function clearDraft(tabId: string): void {
+    draftContents.delete(tabId)
+  }
+
   /** Run a tab's registered save handler (no-op when none is registered). */
   async function runSave(tabId: string): Promise<void> {
     const fn = saveHandlers.get(tabId)
@@ -262,6 +287,7 @@ export const useWikiStore = defineStore('wiki', () => {
     if (idx === -1) return
     tabs.value.splice(idx, 1)
     saveHandlers.delete(id)
+    draftContents.delete(id)
     if (activeTabId.value === id) {
       const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? null
       activeTabId.value = next ? next.id : null
@@ -272,6 +298,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tabs.value = []
     activeTabId.value = null
     saveHandlers.clear()
+    draftContents.clear()
   }
 
   const lifecycle = useProjectLifecycle()
@@ -313,6 +340,9 @@ export const useWikiStore = defineStore('wiki', () => {
     registerSaveHandler,
     clearSaveHandler,
     runSave,
+    setDraft,
+    getDraft,
+    clearDraft,
     closeTab,
     clearAll
   }

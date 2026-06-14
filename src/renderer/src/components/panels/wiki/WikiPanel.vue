@@ -20,9 +20,11 @@
           :mode="activeTab.mode"
           :can-go-back="wikiStore.canGoBack(activeTab)"
           :can-go-forward="wikiStore.canGoForward(activeTab)"
+          :is-dirty="activeTab.isDirty"
           :toc-visible="tocVisible"
           @back="onBack"
           @forward="onForward"
+          @save="onSave"
           @toggle-mode="activeTab && wikiStore.toggleMode(activeTab.id)"
           @toggle-toc="tocVisible = !tocVisible"
           @open-search="onOpenSearch"
@@ -165,6 +167,11 @@ function onBack(): void {
 function onForward(): void {
   const tab = activeTab.value
   if (tab) void guarded(tab.id, () => wikiStore.forward(tab.id))
+}
+
+function onSave(): void {
+  const tab = activeTab.value
+  if (tab) void wikiStore.runSave(tab.id)
 }
 
 function onNavigate(path: string, title?: string): void {

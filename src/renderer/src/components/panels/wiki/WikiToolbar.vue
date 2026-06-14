@@ -78,6 +78,23 @@
       />
     </UTooltip>
 
+    <!-- Save (edit mode only) -->
+    <UTooltip
+      v-if="mode === 'edit'"
+      text="Save"
+      :kbds="['meta', 's']"
+    >
+      <UButton
+        icon="i-lucide-save"
+        size="xs"
+        :color="isDirty ? 'primary' : 'neutral'"
+        variant="ghost"
+        :disabled="!isDirty"
+        aria-label="Save document"
+        @click="emit('save')"
+      />
+    </UTooltip>
+
     <!-- Read ⇄ Edit toggle -->
     <UTooltip :text="mode === 'read' ? 'Edit' : 'Read'">
       <UButton
@@ -102,6 +119,8 @@ const props = defineProps<{
   mode: WikiMode
   canGoBack: boolean
   canGoForward: boolean
+  /** Whether the active tab has unsaved edits (drives the Save button). */
+  isDirty?: boolean
   /** Whether the read-view TOC rail is currently shown (B2). */
   tocVisible?: boolean
 }>()
@@ -109,6 +128,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   back: []
   forward: []
+  save: []
   'toggle-mode': []
   'toggle-toc': []
   'open-search': []

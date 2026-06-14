@@ -19,7 +19,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiStore } from '@renderer/stores/wiki'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
@@ -34,6 +34,11 @@ const isNewDoc = computed(() => currentPath.value === '')
 const editorRef = ref<InstanceType<typeof MarkdownEditor> | null>(null)
 const content = ref('')
 const loadError = ref<string | null>(null)
+
+// The text this doc was loaded with (on-disk content, or the new-doc seed).
+// Edits are persisted to the store only while they diverge from this, so the
+// dirty dot and draft stash both reflect genuine unsaved changes.
+const originalSeed = ref('')
 
 let saveInFlight: Promise<void> | null = null
 
@@ -61,13 +66,17 @@ async function doSave(): Promise<void> {
     if (appPath) {
       wikiStore.assignPath(props.tab.id, appPath, doc.title)
     }
+    originalSeed.value = value
     editorRef.value?.resetBaseline(value)
+    wikiStore.clearDraft(props.tab.id)
     wikiStore.setDirty(props.tab.id, false)
     return
   }
 
   await window.api.fsWriteFile(currentPath.value, value)
+  originalSeed.value = value
   editorRef.value?.resetBaseline(value)
+  wikiStore.clearDraft(props.tab.id)
   wikiStore.setDirty(props.tab.id, false)
 }
 
@@ -101,8 +110,23 @@ onMounted(async () => {
       return
     }
   }
-  content.value = seed
+  originalSeed.value = seed
+  // Restore an unsaved draft stashed before this view was unmounted on a tab
+  // switch; otherwise start from the on-disk (or new-doc) seed.
+  const draft = wikiStore.getDraft(props.tab.id)
+  content.value = draft ?? seed
+  // Baseline tracks the loaded text, so a restored draft shows as dirty while a
+  // freshly loaded doc shows as clean.
+  await nextTick()
+  editorRef.value?.resetBaseline(seed)
   wikiStore.registerSaveHandler(props.tab.id, save)
+})
+
+// Mirror in-flight edits into the store so a tab switch (which unmounts this
+// view) can't discard them. Cleared once the content matches the loaded seed.
+watch(content, (value) => {
+  if (value === originalSeed.value) wikiStore.clearDraft(props.tab.id)
+  else wikiStore.setDraft(props.tab.id, value)
 })
 
 onUnmounted(() => {
