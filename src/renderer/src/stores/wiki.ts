@@ -3,6 +3,11 @@ import { ref, computed } from 'vue'
 import type { WikiTab, WikiMode } from '../types/wiki'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useSettingsStore } from './settings'
+import { useAppStore } from './app'
+import { WIKI_DIR } from '@shared/wiki'
+
+/** Max wiki docs remembered in the per-project "recently visited" list. */
+const MAX_RECENTS = 10
 
 /** Filename base (no directory, no `.md`) for a tab title fallback. */
 function filenameBase(path: string): string {
@@ -27,6 +32,58 @@ export const useWikiStore = defineStore('wiki', () => {
   const tabs = ref<WikiTab[]>([])
   const activeTabId = ref<string | null>(null)
   const settingsStore = useSettingsStore()
+  const appStore = useAppStore()
+
+  // ── Recently-visited wiki docs (per project, persisted) ────────────────────
+  // A newest-first list of vault-relative wiki doc NAMES (no `.md`). Names — not
+  // titles — are stored so the list survives renames/title edits; the empty
+  // state resolves the display title at render time. Persisted to localStorage,
+  // keyed by project path, so it survives reloads and stays project-scoped.
+  const recents = ref<string[]>([])
+
+  function recentsKey(): string | null {
+    const path = appStore.currentProject?.path
+    return path ? `kleron-wiki-recents:${path}` : null
+  }
+
+  function loadRecents(): void {
+    const key = recentsKey()
+    if (!key) {
+      recents.value = []
+      return
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      const parsed = raw ? JSON.parse(raw) : []
+      recents.value = Array.isArray(parsed) ? parsed.filter((n) => typeof n === 'string') : []
+    } catch {
+      recents.value = []
+    }
+  }
+
+  function persistRecents(): void {
+    const key = recentsKey()
+    if (key) localStorage.setItem(key, JSON.stringify(recents.value))
+  }
+
+  /**
+   * Record a visit to whatever wiki doc an absolute `path` points at. No-op for
+   * empty paths (unsaved new docs) and for non-wiki files (e.g. kanban cards
+   * under `.kleron/board/`), so the recents list stays wiki-only.
+   */
+  function recordVisit(path: string): void {
+    if (!path) return
+    const marker = `/${WIKI_DIR}/`
+    const idx = path.replace(/\\/g, '/').indexOf(marker)
+    if (idx === -1) return
+    const name = path
+      .replace(/\\/g, '/')
+      .slice(idx + marker.length)
+      .replace(/\.md$/i, '')
+    if (!name) return
+    recents.value = [name, ...recents.value.filter((n) => n !== name)].slice(0, MAX_RECENTS)
+    persistRecents()
+  }
 
   const activeTab = computed<WikiTab | null>(() =>
     activeTabId.value ? (tabs.value.find((t) => t.id === activeTabId.value) ?? null) : null
@@ -68,6 +125,7 @@ export const useWikiStore = defineStore('wiki', () => {
     if (existing) {
       if (opts.mode) existing.mode = opts.mode
       activeTabId.value = existing.id
+      recordVisit(opts.path)
       return existing.id
     }
     return pushTab(opts.path, opts.title, opts.mode)
@@ -89,6 +147,7 @@ export const useWikiStore = defineStore('wiki', () => {
       isDirty: false
     })
     activeTabId.value = id
+    recordVisit(path)
     return id
   }
 
@@ -124,6 +183,7 @@ export const useWikiStore = defineStore('wiki', () => {
     tab.historyIndex = tab.history.length - 1
     tab.title = title ?? filenameBase(path)
     tab.isDirty = false
+    recordVisit(path)
   }
 
   /**
@@ -217,7 +277,13 @@ export const useWikiStore = defineStore('wiki', () => {
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
     clearAll()
+    recents.value = []
   })
+  lifecycle.onProjectOpen(() => {
+    loadRecents()
+  })
+  // Hydrate immediately in case a project is already open when the store inits.
+  loadRecents()
 
   return {
     tabs,
@@ -225,6 +291,8 @@ export const useWikiStore = defineStore('wiki', () => {
     activeTab,
     activePath,
     hasDirtyTabs,
+    recents,
+    recordVisit,
     currentPath,
     getTab,
     findByPath,

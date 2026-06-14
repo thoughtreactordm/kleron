@@ -49,12 +49,7 @@
         </div>
       </template>
 
-      <PanelEmpty
-        v-else
-        icon="i-lucide-book-open-text"
-        title="Open a .kleron/ markdown file to start browsing the wiki"
-        description="Wiki docs and board cards open here with browser-style tabs and history."
-      />
+      <WikiEmptyState v-else />
     </div>
 
     <WikiSearchPopover v-model:open="searchOpen" />
@@ -102,7 +97,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import DockviewProviders from '../DockviewProviders.vue'
-import PanelEmpty from '../_shared/PanelEmpty.vue'
+import WikiEmptyState from './WikiEmptyState.vue'
 import WikiTabBar from './WikiTabBar.vue'
 import WikiToolbar from './WikiToolbar.vue'
 import WikiReadView from './WikiReadView.vue'
