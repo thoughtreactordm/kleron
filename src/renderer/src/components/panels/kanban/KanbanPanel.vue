@@ -1,6 +1,10 @@
 <template>
   <DockviewProviders>
-    <div class="w-full h-full flex flex-col overflow-hidden bg-default">
+    <div
+      class="w-full h-full flex flex-col overflow-hidden bg-default"
+      tabindex="-1"
+      @keydown="onPanelKeydown"
+    >
       <!-- No project open -->
       <div
         v-if="!appStore.currentProject"
@@ -80,7 +84,7 @@
           @update:view-mode="viewMode = $event"
           @toggle-column="toggleColumnVisibility"
           @fire-todo="swarm.openDialog()"
-          @manage-workstreams="workstreamManager.openManager()"
+          @manage-workstreams="sidePanel.openWorkstreams()"
           @refresh="refresh"
           @open-folder="openFolder"
           @delete-selected="requestDeleteSelected"
@@ -93,7 +97,7 @@
           @dismiss="onDismissTriage"
         />
         <div class="flex flex-1 min-h-0 overflow-hidden">
-          <div class="flex-1 min-w-0 overflow-x-auto">
+          <div class="flex flex-col flex-1 min-w-0 overflow-x-auto overflow-y-hidden">
             <KanbanBoard
               v-if="effectiveView === 'board'"
               class="min-w-[480px]"
@@ -101,7 +105,7 @@
               :cards="filteredBoardCards"
               :density="cardDensity"
               :has-hidden-columns="hiddenColumnIds.length > 0"
-              @edit="openEdit"
+              @edit="(card) => sidePanel.openCard(card.taskId)"
               @open-file="openFile"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
@@ -116,68 +120,62 @@
               :cards="filteredBoardCards"
               :columns="columns"
               :filter-empty="filter.trim().length > 0"
-              @edit="openEdit"
+              @edit="(card) => sidePanel.openCard(card.taskId)"
             />
           </div>
-          <KanbanSidePanel
-            v-if="sidePanel.activePanel.value !== null"
-            :title="sidePanelTitle"
-            :width="sidePanel.width.value"
-            @close="sidePanel.close()"
-            @update:width="sidePanel.setWidth($event)"
+          <Transition
+            enter-active-class="transition-[transform,opacity] duration-200 ease-out"
+            enter-from-class="translate-x-3 opacity-0"
+            enter-to-class="translate-x-0 opacity-100"
+            leave-active-class="transition-[transform,opacity] duration-150 ease-in"
+            leave-from-class="translate-x-0 opacity-100"
+            leave-to-class="translate-x-3 opacity-0"
           >
-            <!-- Card editor (CP4) -->
-            <template v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value">
-              <KanbanCardEditor
-                :card="sidePanel.editingCard.value"
-                :columns="columns"
-                @save="saveCardInline"
-                @open-file="openFile(sidePanel.editingCard.value!)"
-                @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
-              />
-            </template>
-
-            <!-- Empty card state -->
-            <template v-else-if="sidePanel.activePanel.value === 'card'">
-              <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
-                <UIcon
-                  name="i-lucide-mouse-pointer-click"
-                  class="size-8 mb-2"
+            <KanbanSidePanel
+              v-if="sidePanel.activePanel.value !== null"
+              :title="sidePanelTitle"
+              :width="sidePanel.width.value"
+              @close="sidePanel.close()"
+              @update:width="sidePanel.setWidth($event)"
+            >
+              <!-- Card editor (CP4) -->
+              <template
+                v-if="sidePanel.activePanel.value === 'card' && sidePanel.editingCard.value"
+              >
+                <KanbanCardEditor
+                  :card="sidePanel.editingCard.value"
+                  :columns="columns"
+                  @save="saveCardInline"
+                  @open-file="openFile(sidePanel.editingCard.value!)"
+                  @pin-to-chat="pinToChat(sidePanel.editingCard.value!)"
                 />
-                <p class="text-xs">Select a card to view details</p>
-              </div>
-            </template>
+              </template>
 
-            <!-- Workstreams placeholder (CP5) -->
-            <template v-else-if="sidePanel.activePanel.value === 'workstreams'">
-              <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
-                <UIcon
-                  name="i-lucide-layers"
-                  class="size-8 mb-2"
-                />
-                <p class="text-xs">Workstream manager (CP5)</p>
-              </div>
-            </template>
-          </KanbanSidePanel>
+              <!-- Empty card state -->
+              <template v-else-if="sidePanel.activePanel.value === 'card'">
+                <div class="flex-1 flex flex-col items-center justify-center p-6 text-muted">
+                  <UIcon
+                    name="i-lucide-mouse-pointer-click"
+                    class="size-8 mb-2"
+                  />
+                  <p class="text-xs">Select a card to view details</p>
+                </div>
+              </template>
+
+              <!-- Workstream manager (CP5) -->
+              <template v-else-if="sidePanel.activePanel.value === 'workstreams'">
+                <KanbanWorkstreamPanel />
+              </template>
+            </KanbanSidePanel>
+          </Transition>
         </div>
       </template>
-
-      <!-- Edit / create modal -->
-      <KanbanCardEditModal
-        v-if="editingCard !== undefined"
-        :card="editingCard"
-        :columns="columns"
-        @save="saveCard"
-        @close="editingCard = undefined"
-      />
 
       <KanbanSwarmDialog
         :open="swarmDialogOpen"
         :cards="todoCards"
         @update:open="onSwarmDialogOpenChange"
       />
-
-      <KanbanWorkstreamManager v-if="workstreamsEnabled" />
 
       <!-- Delete confirm -->
       <UModal
@@ -206,6 +204,35 @@
               color="error"
               label="Delete"
               @click="confirmDelete"
+            />
+          </div>
+        </template>
+      </UModal>
+
+      <!-- Discard unsaved changes confirm -->
+      <UModal
+        :open="sidePanel.confirmDiscardOpen.value"
+        title="Discard changes?"
+        @update:open="
+          (v) => {
+            if (!v) sidePanel.resolveDiscard(false)
+          }
+        "
+      >
+        <template #body>
+          <p class="text-sm text-default">You have unsaved changes in this card. Discard them?</p>
+        </template>
+        <template #footer>
+          <div class="flex items-center justify-end gap-2">
+            <UButton
+              variant="ghost"
+              label="Keep editing"
+              @click="sidePanel.resolveDiscard(false)"
+            />
+            <UButton
+              color="error"
+              label="Discard"
+              @click="sidePanel.resolveDiscard(true)"
             />
           </div>
         </template>
@@ -258,25 +285,22 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
-import { useWorkstreamManager } from '@renderer/composables/useWorkstreamManager'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import DockviewProviders from '../DockviewProviders.vue'
 import KanbanToolbar from './KanbanToolbar.vue'
 import KanbanTriageSection from './KanbanTriageSection.vue'
 import KanbanBoard from './KanbanBoard.vue'
 import KanbanStreamsView from './KanbanStreamsView.vue'
-import KanbanCardEditModal from './KanbanCardEditModal.vue'
 import KanbanSwarmDialog from './KanbanSwarmDialog.vue'
-import KanbanWorkstreamManager from './KanbanWorkstreamManager.vue'
 import KanbanSidePanel from './KanbanSidePanel.vue'
 import KanbanCardEditor from './KanbanCardEditor.vue'
+import KanbanWorkstreamPanel from './KanbanWorkstreamPanel.vue'
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 const kanban = useKanbanStore()
 const swarm = useSwarmDispatch()
-const workstreamManager = useWorkstreamManager()
 const sidePanel = useKanbanSidePanel()
 const toast = useToast()
 
@@ -295,8 +319,6 @@ const cardDensity = computed<KanbanCardDensity>({
   set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
 })
 
-// undefined = modal closed; null = creating new; KanbanCard = editing existing
-const editingCard = ref<KanbanCard | null | undefined>(undefined)
 const deletingCard = ref<KanbanCard | null>(null)
 const bulkDeleteOpen = ref(false)
 
@@ -319,6 +341,20 @@ const sidePanelTitle = computed(() => {
   if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'
   return sidePanel.editingCard.value?.title ?? 'Card Detail'
 })
+
+// Escape closes the open side panel (card editor / workstream manager). Scoped
+// to the panel root so it only fires while the kanban panel has focus — and we
+// bail when an overlay (select menu, popover, or any confirm modal) is open so
+// Escape dismisses that first. `close()` runs the dirty-guard, prompting before
+// discarding unsaved edits. When no side panel is open this is a no-op and the
+// board's own Escape (clear selection) handles it.
+function onPanelKeydown(e: KeyboardEvent): void {
+  if (e.key !== 'Escape' || sidePanel.activePanel.value === null) return
+  if (document.querySelector('[role="listbox"],[role="menu"],[role="dialog"]')) return
+  e.preventDefault()
+  e.stopPropagation()
+  sidePanel.close()
+}
 watch(
   () => kanban.selectedCardIds,
   (ids) => {
@@ -399,38 +435,9 @@ async function openFolder(): Promise<void> {
   }
 }
 
-function openEdit(card: KanbanCard): void {
-  editingCard.value = card
-}
-
-function openNew(): void {
-  editingCard.value = null
-}
-
 function onSwarmDialogOpenChange(next: boolean): void {
   if (next) swarm.openDialog()
   else swarm.closeDialog()
-}
-
-async function saveCard(
-  taskId: string | null,
-  data: KanbanCardCreate | KanbanCardUpdate
-): Promise<void> {
-  editingCard.value = undefined
-  try {
-    if (taskId === null) {
-      await kanban.createCard(data as KanbanCardCreate)
-    } else {
-      await kanban.updateCard(taskId, data as KanbanCardUpdate)
-    }
-  } catch (e) {
-    toast.add({
-      title: 'Could not save card',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-  }
 }
 
 async function saveCardInline(
@@ -612,7 +619,4 @@ onMounted(() => {
 onBeforeUnmount(() => {
   kanban.teardown()
 })
-
-// Expose openNew for toolbar (future: palette-triggered new-card while panel open)
-defineExpose({ openNew })
 </script>

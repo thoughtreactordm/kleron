@@ -677,6 +677,7 @@ export class KleronMcpService {
   private registerKanbanTools(mcp: McpServer, binding: McpSessionBinding): void {
     const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
     const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
+    const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
 
     mcp.registerTool(
       'kleron_kanban_get_board',
@@ -761,6 +762,15 @@ export class KleronMcpService {
             .array(z.string())
             .optional()
             .describe('Workstream tags this card depends on'),
+          dependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('taskIds of other cards this card depends on / is blocked by'),
+          agent: z
+            .string()
+            .optional()
+            .describe('Preferred kickoff agent id from the catalog (e.g. "claude-opus-4.8")'),
+          effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
           body: z.string().optional().describe('Markdown description / body of the card')
         }
       },
@@ -772,6 +782,9 @@ export class KleronMcpService {
         labels,
         workstream,
         workstreamDependsOn,
+        dependsOn,
+        agent,
+        effort,
         body
       }) => {
         const validationError = validateTriageCardCreate(status, triageKind)
@@ -795,6 +808,9 @@ export class KleronMcpService {
             labels,
             workstream,
             workstreamDependsOn,
+            dependsOn,
+            agent,
+            effort,
             body
           })
           return textResult(JSON.stringify(kanbanCardSummary(card)))
@@ -829,6 +845,15 @@ export class KleronMcpService {
             .array(z.string())
             .optional()
             .describe('Replace the workstream tags this card depends on'),
+          dependsOn: z
+            .array(z.string())
+            .optional()
+            .describe('Replace the taskIds of cards this card depends on / is blocked by'),
+          agent: z
+            .string()
+            .optional()
+            .describe('Preferred kickoff agent id from the catalog; "" clears it'),
+          effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
           body: z.string().optional().describe('Replace the markdown body'),
           order: z.number().optional().describe('Position within the column'),
           humanInstructed: z
@@ -845,6 +870,9 @@ export class KleronMcpService {
         labels,
         workstream,
         workstreamDependsOn,
+        dependsOn,
+        agent,
+        effort,
         body,
         order,
         humanInstructed
@@ -867,6 +895,9 @@ export class KleronMcpService {
             labels,
             ...(workstream !== undefined ? { workstream } : {}),
             ...(workstreamDependsOn !== undefined ? { workstreamDependsOn } : {}),
+            ...(dependsOn !== undefined ? { dependsOn } : {}),
+            ...(agent !== undefined ? { agent } : {}),
+            ...(effort !== undefined ? { effort } : {}),
             body,
             order
           })

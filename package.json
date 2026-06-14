@@ -1,11 +1,11 @@
 {
-  "name": "kleron",
-  "version": "0.9.3",
-  "description": "Bespoke AI-centric code editor for solo projects",
+  "name": "Kleron",
+  "version": "0.9.4",
+  "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": ["packages/*"],
-  "author": "Michael DeLally",
-  "homepage": "https://michaeldelally.com",
+  "author": "Thought Reactor",
+  "homepage": "https://thoughtreactor.dev",
   "scripts": {
     "audit:typography": "node scripts/audit-typography.mjs",
     "format": "prettier --write .",

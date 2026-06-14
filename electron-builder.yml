@@ -71,6 +71,7 @@ linux:
     - snap
     - deb
   icon: resources/icons
+  description: Hybrid IDE for solo devs
   maintainer: electronjs.org
   category: Utility
   # Bundle the Linux (x64) Piper binary + default voice for offline TTS.

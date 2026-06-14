@@ -1,11 +1,13 @@
 <template>
   <div
-    class="flex h-full shrink-0 border-l border-default"
-    :style="{ width: `${width}px` }"
+    class="relative flex h-full shrink-0 border-l border-default"
+    :style="{ width: `${activeWidth}px` }"
   >
-    <!-- Resize handle -->
+    <!-- Resize handle: overlaid on the left edge (not an inset flex column) so
+         the content spans the full width and the header border meets the panel
+         edge instead of leaving a corner gap. -->
     <div
-      class="w-1 shrink-0 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors"
+      class="absolute inset-y-0 left-0 z-10 w-1 cursor-col-resize hover:bg-primary/30 active:bg-primary/50 transition-colors"
       @mousedown="onResizeStart"
     />
 
@@ -35,8 +37,8 @@
 </template>
 
 <script setup lang="ts">
-import { onUnmounted } from 'vue'
-import { MIN_WIDTH, MAX_WIDTH_ABS, MAX_WIDTH_RATIO } from '@renderer/composables/useKanbanSidePanel'
+import { computed, onUnmounted, ref } from 'vue'
+import { MIN_WIDTH, MAX_WIDTH_ABS, MIN_BOARD_WIDTH } from '@renderer/composables/useKanbanSidePanel'
 
 const props = withDefaults(
   defineProps<{
@@ -51,20 +53,22 @@ const emit = defineEmits<{
   'update:width': [width: number]
 }>()
 
-let resizing = false
+const dragWidth = ref<number | null>(null)
+const activeWidth = computed(() => dragWidth.value ?? props.width)
+
 let startX = 0
 let startWidth = 0
 
 function clampWidth(px: number): number {
-  const maxW = Math.min(MAX_WIDTH_ABS, window.innerWidth * MAX_WIDTH_RATIO)
+  const maxW = Math.min(MAX_WIDTH_ABS, window.innerWidth - MIN_BOARD_WIDTH)
   return Math.min(maxW, Math.max(MIN_WIDTH, px))
 }
 
 function onResizeStart(e: MouseEvent): void {
   e.preventDefault()
-  resizing = true
   startX = e.clientX
   startWidth = props.width
+  dragWidth.value = props.width
   document.addEventListener('mousemove', onResizeMove)
   document.addEventListener('mouseup', onResizeEnd)
   document.body.style.cursor = 'col-resize'
@@ -72,13 +76,15 @@ function onResizeStart(e: MouseEvent): void {
 }
 
 function onResizeMove(e: MouseEvent): void {
-  if (!resizing) return
-  const delta = startX - e.clientX
-  emit('update:width', clampWidth(startWidth + delta))
+  if (dragWidth.value === null) return
+  dragWidth.value = clampWidth(startWidth + (startX - e.clientX))
 }
 
 function onResizeEnd(): void {
-  resizing = false
+  if (dragWidth.value !== null) {
+    emit('update:width', dragWidth.value)
+  }
+  dragWidth.value = null
   document.removeEventListener('mousemove', onResizeMove)
   document.removeEventListener('mouseup', onResizeEnd)
   document.body.style.cursor = ''
@@ -86,6 +92,6 @@ function onResizeEnd(): void {
 }
 
 onUnmounted(() => {
-  if (resizing) onResizeEnd()
+  if (dragWidth.value !== null) onResizeEnd()
 })
 </script>

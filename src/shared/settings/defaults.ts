@@ -183,6 +183,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kanban.cardDensity': 'comfortable',
   'kanban.hiddenColumns': [],
   'kanban.viewMode': 'board',
+  'kanban.sidePanelWidth': 380,
 
   // Project Management — Wiki
   'wiki.enabled': true,

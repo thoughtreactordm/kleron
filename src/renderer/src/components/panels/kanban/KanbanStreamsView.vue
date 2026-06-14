@@ -37,13 +37,13 @@
               :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
               class="size-3.5 text-muted shrink-0"
             />
-            <span
+            <UBadge
               v-if="group.workstream"
-              class="type-supporting inline-flex items-center rounded-sm px-1.5 py-0.5 ring-1 ring-inset font-medium"
-              :class="workstreamColorClasses(group.workstream.color).badge"
-            >
-              {{ group.workstream.tag }}
-            </span>
+              :color="workstreamBadgeColor(group.workstream.color)"
+              variant="subtle"
+              :label="group.workstream.tag"
+              class="rounded-sm px-1.5 py-0.5 text-xs font-medium"
+            />
             <span class="type-item-title text-highlighted truncate">
               {{ group.workstream ? group.workstream.name : 'Unassigned' }}
             </span>
@@ -136,16 +136,13 @@
                   :key="dep"
                   :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
                 >
-                  <span
-                    class="type-supporting inline-flex items-center gap-1 rounded-sm px-1 py-0.5 ring-1 ring-inset leading-none"
-                    :class="workstreamColorClasses(kanban.workstreamByTag(dep)?.color).badge"
-                  >
-                    <UIcon
-                      name="i-lucide-link"
-                      class="size-3 shrink-0"
-                    />
-                    {{ dep }}
-                  </span>
+                  <UBadge
+                    :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
+                    variant="subtle"
+                    leading-icon="i-lucide-link"
+                    :label="dep"
+                    class="rounded-sm px-1 py-0.5 text-xs"
+                  />
                 </UTooltip>
               </div>
               <span
@@ -171,7 +168,7 @@ import type { TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { workstreamColorClasses } from '@renderer/utils/workstreamColor'
+import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 
 const props = defineProps<{
   /** Workstreams in registry order (drives one table each). */

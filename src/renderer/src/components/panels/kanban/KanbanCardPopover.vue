@@ -299,8 +299,12 @@ const {
 } = useWorktreeActions()
 
 // ── Agent + effort selection (mirrors the AgentSelectorBar controls) ─────────
-const selectedAgentId = ref<string | null>(chatStore.selectedAgent?.id ?? null)
-const selectedEffort = ref<EffortLevel | null>(chatStore.selectedEffort ?? null)
+// A card's persisted `agent`/`effort` (set in the editor) wins over the current
+// chat-bar selection so an assignment on the card pre-fills the kickoff picker.
+const selectedAgentId = ref<string | null>(props.card.agent ?? chatStore.selectedAgent?.id ?? null)
+const selectedEffort = ref<EffortLevel | null>(
+  props.card.effort ?? chatStore.selectedEffort ?? null
+)
 
 const availableAgents = computed(() =>
   agents.value.filter((a) => {

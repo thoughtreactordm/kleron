@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "workstreams": [
+    {
+      "tag": "WB",
+      "name": "Test 2",
+      "description": "Test test test test",
+      "color": "cyan",
+      "order": 1,
+      "cardCounter": 0
+    },
+    {
+      "tag": "WA",
+      "name": "Test",
+      "description": "Test test",
+      "color": "red",
+      "order": 0,
+      "cardCounter": 1
+    },
+    {
+      "tag": "WC",
+      "name": "Test 3",
+      "description": "Test test test test test test",
+      "color": "fuchsia",
+      "order": 2,
+      "cardCounter": 0,
+      "dependsOn": [
+        "WB"
+      ]
+    }
+  ]
+}

@@ -9,26 +9,49 @@ export interface UseKanbanSidePanelResult {
   activePanel: Ref<SidePanelKind>
   editingCard: ComputedRef<KanbanCard | null>
   width: ComputedRef<number>
-  openCard: (taskId: string) => boolean
-  openWorkstreams: () => boolean
-  close: () => boolean
+  workstreamCreateOnOpen: Ref<boolean>
+  confirmDiscardOpen: Ref<boolean>
+  openCard: (taskId: string) => void
+  openWorkstreams: (opts?: { create?: boolean }) => void
+  close: () => void
+  resolveDiscard: (confirmed: boolean) => void
   setWidth: (px: number) => void
   registerDirty: (isDirty: Ref<boolean>) => void
 }
 
 export const MIN_WIDTH = 360
-export const MAX_WIDTH_ABS = 720
-export const MAX_WIDTH_RATIO = 0.7
+export const MAX_WIDTH_ABS = 1200
+export const MIN_BOARD_WIDTH = 480
 
 const activePanel = ref<SidePanelKind>(null)
 const cardId = ref<string | null>(null)
+const workstreamCreateOnOpen = ref(false)
+const confirmDiscardOpen = ref(false)
 let _dirtyRef: Ref<boolean> | null = null
+let _pendingAction: (() => void) | null = null
 
-function guardDirty(): boolean {
-  if (!_dirtyRef?.value) return true
-  const ok = window.confirm('You have unsaved changes. Discard them?')
-  if (ok) _dirtyRef.value = false
-  return ok
+// Runs `action` immediately when the open panel has no unsaved changes;
+// otherwise stashes it and opens the discard-confirm modal, replaying it only
+// if the user confirms. We deliberately avoid window.confirm() here: the native
+// dialog blocks the Electron renderer's JS thread and can render invisibly,
+// freezing the whole app (no console reachable) until it's dismissed.
+function guardDirty(action: () => void): void {
+  if (!_dirtyRef?.value) {
+    action()
+    return
+  }
+  _pendingAction = action
+  confirmDiscardOpen.value = true
+}
+
+function resolveDiscard(confirmed: boolean): void {
+  confirmDiscardOpen.value = false
+  const action = _pendingAction
+  _pendingAction = null
+  // Closing unmounts the editor and switching cards re-inits its form, so the
+  // dirty ref resets on its own — no need to mutate it here (it's a readonly
+  // computed in the editor anyway).
+  if (confirmed) action?.()
 }
 
 export function useKanbanSidePanel(): UseKanbanSidePanelResult {
@@ -45,36 +68,37 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     return kanban.allCards.find((c) => c.taskId === cardId.value) ?? null
   })
 
-  function openCard(taskId: string): boolean {
-    if (activePanel.value === 'card' && cardId.value === taskId) return true
-    if (activePanel.value !== null && !guardDirty()) return false
-    cardId.value = taskId
-    activePanel.value = 'card'
-    return true
+  function openCard(taskId: string): void {
+    if (activePanel.value === 'card' && cardId.value === taskId) return
+    guardDirty(() => {
+      cardId.value = taskId
+      activePanel.value = 'card'
+    })
   }
 
-  function openWorkstreams(): boolean {
-    if (activePanel.value === 'workstreams') return true
-    if (activePanel.value !== null && !guardDirty()) return false
-    activePanel.value = 'workstreams'
-    cardId.value = null
-    return true
+  function openWorkstreams(opts?: { create?: boolean }): void {
+    if (activePanel.value === 'workstreams') {
+      if (opts?.create) workstreamCreateOnOpen.value = true
+      return
+    }
+    guardDirty(() => {
+      workstreamCreateOnOpen.value = !!opts?.create
+      activePanel.value = 'workstreams'
+      cardId.value = null
+    })
   }
 
-  function close(): boolean {
-    if (activePanel.value === null) return true
-    if (!guardDirty()) return false
-    activePanel.value = null
-    cardId.value = null
-    return true
+  function close(): void {
+    if (activePanel.value === null) return
+    guardDirty(() => {
+      activePanel.value = null
+      cardId.value = null
+    })
   }
 
   function setWidth(px: number): void {
-    const clamped = Math.min(
-      Math.min(MAX_WIDTH_ABS, window.innerWidth * MAX_WIDTH_RATIO),
-      Math.max(MIN_WIDTH, px)
-    )
-    width.value = clamped
+    const maxW = Math.min(MAX_WIDTH_ABS, window.innerWidth - MIN_BOARD_WIDTH)
+    width.value = Math.min(maxW, Math.max(MIN_WIDTH, px))
   }
 
   function registerDirty(isDirty: Ref<boolean>): void {
@@ -85,9 +109,12 @@ export function useKanbanSidePanel(): UseKanbanSidePanelResult {
     activePanel,
     editingCard,
     width,
+    workstreamCreateOnOpen,
+    confirmDiscardOpen,
     openCard,
     openWorkstreams,
     close,
+    resolveDiscard,
     setWidth,
     registerDirty
   }

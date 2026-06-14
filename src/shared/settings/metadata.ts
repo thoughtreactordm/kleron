@@ -1142,6 +1142,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement',
     enum: ['board', 'streams']
   },
+  {
+    key: 'kanban.sidePanelWidth',
+    valueType: 'number',
+    default: 380,
+    description:
+      'Width in pixels of the Kanban side panel (card editor / workstream manager) — set by dragging the panel resize handle, not edited here',
+    group: 'projectManagement',
+    min: 360,
+    max: 1200
+  },
 
   // ── Project Management — Wiki ─────────────────────────────────────────────
   {

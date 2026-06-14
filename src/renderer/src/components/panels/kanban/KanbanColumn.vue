@@ -1,6 +1,6 @@
 <template>
   <div
-    class="flex flex-col flex-1 min-w-66 max-h-full overflow-hidden"
+    class="flex flex-col flex-1 min-w-66 max-h-full"
     :class="{ 'self-start': collapsed }"
   >
     <div
@@ -51,7 +51,7 @@
 
     <div
       v-if="!collapsed"
-      class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto rounded-lg ring-2 ring-inset transition-colors"
+      class="flex flex-col min-h-0 flex-1 rounded-lg ring-2 transition-colors"
       :class="
         dropIndex !== null
           ? 'bg-elevated/40 ring-primary/40'
@@ -64,67 +64,75 @@
       @dragleave="onColumnDragLeave"
       @drop="onColumnDrop($event, column.id)"
     >
-      <template
-        v-for="(card, idx) in columnCards"
-        :key="card.taskId"
+      <div
+        ref="scrollEl"
+        class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+        :class="canScrollDown ? FADE_MASK : ''"
+        @scroll="updateScrollFade"
+        @click.self="onSelectColumn"
       >
+        <template
+          v-for="(card, idx) in columnCards"
+          :key="card.taskId"
+        >
+          <div
+            v-if="dropIndex === idx"
+            class="h-0.5 -my-0.5 rounded-full bg-secondary"
+          />
+          <KanbanCard
+            :card="card"
+            :density="density"
+            @edit="emit('edit', $event)"
+            @open-file="emit('open-file', $event)"
+            @pin-to-chat="emit('pin-to-chat', $event)"
+            @delete="emit('delete', $event)"
+          />
+        </template>
         <div
-          v-if="dropIndex === idx"
+          v-if="dropIndex === columnCards.length"
           class="h-0.5 -my-0.5 rounded-full bg-secondary"
         />
-        <KanbanCard
-          :card="card"
-          :density="density"
-          @edit="emit('edit', $event)"
-          @open-file="emit('open-file', $event)"
-          @pin-to-chat="emit('pin-to-chat', $event)"
-          @delete="emit('delete', $event)"
-        />
-      </template>
-      <div
-        v-if="dropIndex === columnCards.length"
-        class="h-0.5 -my-0.5 rounded-full bg-secondary"
-      />
 
-      <UButton
-        v-if="!adding"
-        icon="i-lucide-plus"
-        label="Add card"
-        size="xs"
-        variant="ghost"
-        color="neutral"
-        block
-        class="justify-start"
-        @click.stop="startAdd"
-      />
-      <div
-        v-else
-        class="py-0.5"
-      >
-        <UInput
-          v-model="newCardTitle"
-          autofocus
-          size="sm"
-          placeholder="Card title…"
-          class="w-full"
-          @keydown.enter.prevent="confirmAdd"
-          @keydown.escape="cancelAdd"
-          @blur="cancelAdd"
+        <UButton
+          v-if="!adding"
+          icon="i-lucide-plus"
+          label="Add card"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          block
+          class="justify-start"
+          @click.stop="startAdd"
         />
-        <div class="flex gap-1 mt-1">
-          <UButton
-            size="xs"
-            label="Add"
-            :disabled="!newCardTitle.trim()"
-            @mousedown.prevent="confirmAdd"
+        <div
+          v-else
+          class="py-0.5"
+        >
+          <UInput
+            v-model="newCardTitle"
+            autofocus
+            size="sm"
+            placeholder="Card title…"
+            class="w-full"
+            @keydown.enter.prevent="confirmAdd"
+            @keydown.escape="cancelAdd"
+            @blur="cancelAdd"
           />
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            label="Cancel"
-            @mousedown.prevent="cancelAdd"
-          />
+          <div class="flex gap-1 mt-1">
+            <UButton
+              size="xs"
+              label="Add"
+              :disabled="!newCardTitle.trim()"
+              @mousedown.prevent="confirmAdd"
+            />
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              label="Cancel"
+              @mousedown.prevent="cancelAdd"
+            />
+          </div>
         </div>
       </div>
     </div>
@@ -132,7 +140,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
 import type { KanbanCard as KanbanCardType, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useKanbanStore } from '@renderer/stores/kanban'
@@ -170,6 +178,45 @@ const collapsed = ref(false)
 const newCardTitle = ref('')
 
 const columnCards = computed(() => [...props.cards].sort((a, b) => a.order - b.order))
+
+// Soft gradient fade on the bottom edge of the scroll area, shown only while
+// there's more to scroll — it signals overflow and softens the hard cut-off
+// without dimming the last card / Add button once you've reached the bottom.
+// Tailwind arbitrary mask utility (no scoped CSS); -webkit- pair for safety.
+const FADE_MASK =
+  '[mask-image:linear-gradient(to_bottom,black_90%,transparent)] ' +
+  '[-webkit-mask-image:linear-gradient(to_bottom,black_90%,transparent)]'
+
+const scrollEl = ref<HTMLElement | null>(null)
+const canScrollDown = ref(false)
+
+function updateScrollFade(): void {
+  const el = scrollEl.value
+  canScrollDown.value = !!el && el.scrollHeight - el.scrollTop - el.clientHeight > 4
+}
+
+// Re-evaluate whenever the card list changes (height shifts without a scroll or
+// element-size change). The ResizeObserver below covers column resize.
+watch(columnCards, () => nextTick(updateScrollFade))
+
+// (Re)attach to the scroll element — the ref flips to null/back when the column
+// is collapsed/expanded, so observe it here rather than in onMounted.
+let resizeObserver: ResizeObserver | null = null
+watch(
+  scrollEl,
+  (el) => {
+    resizeObserver?.disconnect()
+    if (el) {
+      resizeObserver = new ResizeObserver(() => updateScrollFade())
+      resizeObserver.observe(el)
+      nextTick(updateScrollFade)
+    } else {
+      canScrollDown.value = false
+    }
+  },
+  { flush: 'post' }
+)
+onBeforeUnmount(() => resizeObserver?.disconnect())
 
 function onSelectColumn(): void {
   kanban.selectColumn(props.column.id)

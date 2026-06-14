@@ -3,6 +3,7 @@ import { defineConfig } from 'electron-vite'
 import vue from '@vitejs/plugin-vue'
 import ui from '@nuxt/ui/vite'
 import { version } from './package.json'
+import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
 
 export default defineConfig({
   main: {
@@ -49,10 +50,17 @@ export default defineConfig({
     plugins: [
       vue(),
       ui({
+        // Register the full chromatic Tailwind palette as theme colors so every
+        // color-aware component (UBadge variants, etc.) accepts them via `color`.
+        theme: {
+          colors: THEME_COLORS
+        },
         ui: {
           colors: {
             primary: 'amber',
-            neutral: 'stone'
+            neutral: 'stone',
+            // Each palette maps to itself → emits --ui-<name> / --ui-color-<name>-*
+            ...PALETTE_COLOR_MAP
           },
           header: {
             slots: {

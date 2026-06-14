@@ -7,26 +7,36 @@
       placeholder="Filter cards…"
       class="flex-1 max-w-60"
     />
-    <UButtonGroup
+    <UFieldGroup
       v-if="workstreamsEnabled"
       size="xs"
     >
       <UButton
-        :variant="viewMode === 'board' ? 'solid' : 'outline'"
+        :variant="viewMode === 'board' ? 'subtle' : 'outline'"
         :color="viewMode === 'board' ? 'primary' : 'neutral'"
         icon="i-lucide-columns-3"
         label="Board"
         @click="emit('update:view-mode', 'board')"
       />
       <UButton
-        :variant="viewMode === 'streams' ? 'solid' : 'outline'"
+        :variant="viewMode === 'streams' ? 'subtle' : 'outline'"
         :color="viewMode === 'streams' ? 'primary' : 'neutral'"
-        icon="i-lucide-table-2"
+        icon="i-lucide-table-properties"
         label="Streams"
         @click="emit('update:view-mode', 'streams')"
       />
-    </UButtonGroup>
+    </UFieldGroup>
     <div class="flex items-center gap-0.5 ml-auto">
+      <UButton
+        v-if="kanban.hasCardSelection && kanban.selectedCount > 1"
+        size="xs"
+        variant="soft"
+        color="error"
+        icon="i-lucide-trash-2"
+        :label="`Delete ${kanban.selectedCount}`"
+        class="mr-1"
+        @click="emit('delete-selected')"
+      />
       <UTooltip
         v-if="workstreamsEnabled"
         text="Manage workstreams"
@@ -36,19 +46,10 @@
           variant="ghost"
           color="neutral"
           icon="i-lucide-layers"
+          label="Manage Workstreams"
           @click="emit('manage-workstreams')"
         />
       </UTooltip>
-      <UButton
-        v-if="kanban.hasCardSelection"
-        size="xs"
-        variant="soft"
-        color="error"
-        icon="i-lucide-trash-2"
-        :label="`Delete ${kanban.selectedCount}`"
-        class="mr-1"
-        @click="emit('delete-selected')"
-      />
       <UDropdownMenu
         :items="densityItems"
         :content="{ align: 'end' }"

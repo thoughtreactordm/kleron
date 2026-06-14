@@ -38,8 +38,10 @@ import {
   type KanbanCardUpdate,
   type KanbanColumn,
   type KanbanPriority,
-  type KanbanTriageKind
+  type KanbanTriageKind,
+  KANBAN_AGENT_EFFORTS
 } from '../../shared/kanban'
+import type { ReasoningEffort } from '../../shared/modelCapabilities'
 
 const KNOWN_FRONTMATTER_KEYS = new Set([
   'taskId',
@@ -51,6 +53,9 @@ const KNOWN_FRONTMATTER_KEYS = new Set([
   'workstream',
   'workstreamId',
   'workstreamDependsOn',
+  'dependsOn',
+  'agent',
+  'effort',
   'order',
   'created',
   'updated'
@@ -69,6 +74,22 @@ const VALID_TRIAGE_KINDS: ReadonlySet<KanbanTriageKind> = new Set([
   'suggestion',
   'human-verify'
 ])
+
+const VALID_EFFORTS: ReadonlySet<ReasoningEffort> = new Set(KANBAN_AGENT_EFFORTS)
+
+/** Trim an agent id (drop empties); undefined when blank. */
+function normalizeAgent(agent?: string): string | undefined {
+  if (typeof agent !== 'string') return undefined
+  const trimmed = agent.trim()
+  return trimmed || undefined
+}
+
+/** Validate a reasoning-effort token against the known set; undefined otherwise. */
+function normalizeEffort(effort?: string): ReasoningEffort | undefined {
+  return typeof effort === 'string' && VALID_EFFORTS.has(effort as ReasoningEffort)
+    ? (effort as ReasoningEffort)
+    : undefined
+}
 
 export class KanbanService {
   constructor(
@@ -244,6 +265,9 @@ export class KanbanService {
       // Allocate a re-sequenced static id from the assigned stream's counter.
       workstreamId: workstream ? this.workstreams.allocateCardId(workstream) : undefined,
       workstreamDependsOn: normalizeWorkstreamTags(input.workstreamDependsOn),
+      dependsOn: normalizeWorkstreamTags(input.dependsOn),
+      agent: normalizeAgent(input.agent),
+      effort: normalizeEffort(input.effort),
       created: now,
       updated: now,
       order,
@@ -287,6 +311,15 @@ export class KanbanService {
     }
     if (Object.prototype.hasOwnProperty.call(patch, 'workstreamDependsOn')) {
       card.workstreamDependsOn = normalizeWorkstreamTags(patch.workstreamDependsOn)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'dependsOn')) {
+      card.dependsOn = normalizeWorkstreamTags(patch.dependsOn)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'agent')) {
+      card.agent = normalizeAgent(patch.agent)
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, 'effort')) {
+      card.effort = normalizeEffort(patch.effort)
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
@@ -406,6 +439,11 @@ export class KanbanService {
       workstreamDependsOn: normalizeWorkstreamTags(
         Array.isArray(fm.workstreamDependsOn) ? (fm.workstreamDependsOn as string[]) : undefined
       ),
+      dependsOn: normalizeWorkstreamTags(
+        Array.isArray(fm.dependsOn) ? (fm.dependsOn as string[]) : undefined
+      ),
+      agent: normalizeAgent(typeof fm.agent === 'string' ? fm.agent : undefined),
+      effort: normalizeEffort(typeof fm.effort === 'string' ? fm.effort : undefined),
       created: typeof fm.created === 'string' ? fm.created : fallbackTime,
       updated: typeof fm.updated === 'string' ? fm.updated : fallbackTime,
       order: typeof fm.order === 'number' ? fm.order : 0,
@@ -449,6 +487,9 @@ function serializeCard(card: KanbanCard): string {
     ...(card.workstreamDependsOn && card.workstreamDependsOn.length > 0
       ? { workstreamDependsOn: card.workstreamDependsOn }
       : {}),
+    ...(card.dependsOn && card.dependsOn.length > 0 ? { dependsOn: card.dependsOn } : {}),
+    ...(card.agent ? { agent: card.agent } : {}),
+    ...(card.effort ? { effort: card.effort } : {}),
     order: card.order,
     created: card.created,
     updated: card.updated

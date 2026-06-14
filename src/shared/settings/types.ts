@@ -340,6 +340,8 @@ export interface SettingsSchema {
   'kanban.hiddenColumns': string[]
   /** Active Kanban layout — board columns or per-workstream streams tables (toolbar toggle) */
   'kanban.viewMode': 'board' | 'streams'
+  /** Persisted pixel width of the right-docked card detail side panel */
+  'kanban.sidePanelWidth': number
 
   // Project Management — Wiki (.kleron/wiki/ vault)
   /** Enable the wiki vault and its `kleron_wiki_*` agent tools */

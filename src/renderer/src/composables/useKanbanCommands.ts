@@ -7,7 +7,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
 import { useSwarmDispatch } from './useSwarmDispatch'
-import { useWorkstreamManager } from './useWorkstreamManager'
+import { useKanbanSidePanel } from './useKanbanSidePanel'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -22,7 +22,7 @@ export function useKanbanCommands(): void {
   const contextCardsStore = useContextCardsStore()
   const { kickoffCard } = useKickoff()
   const swarm = useSwarmDispatch()
-  const workstreamManager = useWorkstreamManager()
+  const sidePanel = useKanbanSidePanel()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -166,11 +166,7 @@ export function useKanbanCommands(): void {
     settingsStore.set('kanban.viewMode', next)
   })
 
-  // Open the workstream manager (CRUD + per-project config). Like the Streams
-  // view, workstreams must be enabled; warn and bail otherwise. Focuses the board
-  // panel first so the modal appears over a visible board. `create` jumps straight
-  // to the new-workstream form.
-  function openManager(create: boolean): void {
+  function openWorkstreams(create: boolean): void {
     if (noProject()) return
     if (!settingsStore.get('workstreams.enabled')) {
       toast.add({
@@ -186,11 +182,11 @@ export function useKanbanCommands(): void {
       if (!api.getPanel('kanban')) layoutStore.togglePanel('kanban')
       else api.getPanel('kanban')?.focus()
     }
-    workstreamManager.openManager({ create })
+    sidePanel.openWorkstreams({ create })
   }
 
-  registerAction('kanban:manage-workstreams', () => openManager(false))
-  registerAction('kanban:new-workstream', () => openManager(true))
+  registerAction('kanban:manage-workstreams', () => openWorkstreams(false))
+  registerAction('kanban:new-workstream', () => openWorkstreams(true))
 
   registerAction('kanban:open-board-folder', async () => {
     if (noProject()) return

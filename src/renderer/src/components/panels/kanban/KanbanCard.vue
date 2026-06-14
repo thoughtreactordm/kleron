@@ -10,15 +10,15 @@
     @dblclick.stop="emit('edit', card)"
   >
     <div
-      v-if="showWorkstream"
+      v-if="showWorkstream && density !== 'compact'"
       class="flex items-center gap-1 mb-1.5"
     >
-      <span
-        class="type-supporting inline-flex items-center max-w-full truncate rounded-sm px-1.5 py-0.5 ring-1 ring-inset font-medium"
-        :class="workstreamBadge.classes.badge"
-      >
-        {{ workstreamBadge.label }}
-      </span>
+      <UBadge
+        :color="workstreamBadge.color"
+        variant="subtle"
+        :label="workstreamBadge.label"
+        class="max-w-full rounded-sm px-1.5 py-0.5 text-xs font-medium"
+      />
     </div>
 
     <div class="flex gap-1.5 items-center">
@@ -98,7 +98,7 @@
     </div>
 
     <div
-      v-if="showWorkstream && (workstreamId || workstreamDependsOn.length)"
+      v-if="showWorkstream && (workstreamId || workstreamDependsOn.length) && density !== 'compact'"
       class="flex items-center flex-wrap gap-1 mt-2"
     >
       <span
@@ -112,16 +112,13 @@
         :key="dep"
         :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
       >
-        <span
-          class="type-supporting inline-flex items-center gap-1 rounded-sm px-1 py-0.5 ring-1 ring-inset leading-none"
-          :class="workstreamColorClasses(kanban.workstreamByTag(dep)?.color).badge"
-        >
-          <UIcon
-            name="i-lucide-link"
-            class="size-3 shrink-0"
-          />
-          {{ dep }}
-        </span>
+        <UBadge
+          :color="workstreamBadgeColor(kanban.workstreamByTag(dep)?.color)"
+          variant="subtle"
+          leading-icon="i-lucide-link"
+          :label="dep"
+          class="rounded-sm px-1 py-0.5 text-xs"
+        />
       </UTooltip>
     </div>
 
@@ -197,7 +194,7 @@ import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { workstreamColorClasses } from '@renderer/utils/workstreamColor'
+import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import KanbanCardPopover from './KanbanCardPopover.vue'
 
 const props = defineProps<{
@@ -239,7 +236,7 @@ const workstreamBadge = computed(() => {
   const ws = workstream.value
   const tag = props.card.workstream ?? ''
   const label = ws?.name ? `${tag} · ${ws.name}` : tag
-  return { label, classes: workstreamColorClasses(ws?.color) }
+  return { label, color: workstreamBadgeColor(ws?.color) }
 })
 
 /** Bottom chip: the static re-sequenced id, e.g. `[WA-12]`. */

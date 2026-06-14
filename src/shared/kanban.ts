@@ -7,6 +7,18 @@
 // process (KanbanService, IPC, MCP tools) and the renderer (future board panel).
 // ---------------------------------------------------------------------------
 
+import type { ReasoningEffort } from './modelCapabilities'
+
+/** Reasoning-effort tokens accepted on a card's `effort` field (validation set). */
+export const KANBAN_AGENT_EFFORTS: ReasoningEffort[] = [
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultracode'
+]
+
 /** Card priority. `none` is the default and is omitted from frontmatter. */
 export type KanbanPriority = 'none' | 'low' | 'medium' | 'high' | 'urgent'
 export type KanbanTriageKind = 'bug' | 'suggestion' | 'human-verify'
@@ -72,6 +84,16 @@ export interface KanbanCard {
   workstreamId?: string
   /** Workstream tags this card depends on (many). Informational in v1. */
   workstreamDependsOn?: string[]
+  /** taskIds of other cards this card depends on / is blocked by (many). Informational in v1. */
+  dependsOn?: string[]
+  /**
+   * Preferred agent for kicking this card off — an `AgentConfig` id from the
+   * renderer's agent catalog (e.g. `claude-opus-4.8`). Pre-selects the kickoff
+   * picker; omitted when unset.
+   */
+  agent?: string
+  /** Preferred reasoning effort for kickoff, paired with {@link agent}. */
+  effort?: ReasoningEffort
   /** ISO-8601 timestamps. */
   created: string
   updated: string
@@ -100,6 +122,12 @@ export interface KanbanCardCreate {
   /** Workstream tag to assign — allocates a `workstreamId` from that stream. */
   workstream?: string
   workstreamDependsOn?: string[]
+  /** taskIds of other cards this card depends on / is blocked by. */
+  dependsOn?: string[]
+  /** Preferred agent for kickoff — an `AgentConfig` id (e.g. `claude-opus-4.8`). */
+  agent?: string
+  /** Preferred reasoning effort for kickoff, paired with `agent`. */
+  effort?: ReasoningEffort
   body?: string
   /** Defaults to the end of the target column. */
   order?: number
@@ -118,6 +146,12 @@ export interface KanbanCardUpdate {
    */
   workstream?: string
   workstreamDependsOn?: string[]
+  /** taskIds of other cards this card depends on / is blocked by. */
+  dependsOn?: string[]
+  /** Preferred agent for kickoff — an `AgentConfig` id (e.g. `claude-opus-4.8`). */
+  agent?: string
+  /** Preferred reasoning effort for kickoff, paired with `agent`. */
+  effort?: ReasoningEffort
   body?: string
   order?: number
 }
