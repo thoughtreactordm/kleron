@@ -1,6 +1,6 @@
 {
   "name": "Kleron",
-  "version": "0.9.5",
+  "version": "0.9.6",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
   "workspaces": ["packages/*"],
