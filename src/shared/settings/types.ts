@@ -354,6 +354,8 @@ export interface SettingsSchema {
   'wiki.defaultMode': 'read' | 'edit'
   /** Show the table-of-contents rail in the wiki read view */
   'wiki.showToc': boolean
+  /** Show the frontmatter metadata rail in the wiki read view */
+  'wiki.showMeta': boolean
   /** Show the backlinks footer in the wiki read view */
   'wiki.showBacklinks': boolean
 

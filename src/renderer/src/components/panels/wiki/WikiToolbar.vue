@@ -53,6 +53,18 @@
       />
     </UTooltip>
 
+    <!-- Frontmatter metadata toggle (left-rail key/value aside) -->
+    <UTooltip text="Toggle metadata">
+      <UButton
+        icon="i-lucide-info"
+        size="xs"
+        :color="metaVisible ? 'primary' : 'neutral'"
+        variant="ghost"
+        aria-label="Toggle metadata"
+        @click="emit('toggle-meta')"
+      />
+    </UTooltip>
+
     <!-- TOC toggle (B2 read-view table of contents) -->
     <UTooltip text="Toggle table of contents">
       <UButton
@@ -123,6 +135,8 @@ const props = defineProps<{
   isDirty?: boolean
   /** Whether the read-view TOC rail is currently shown (B2). */
   tocVisible?: boolean
+  /** Whether the read-view frontmatter metadata rail is currently shown. */
+  metaVisible?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -131,6 +145,7 @@ const emit = defineEmits<{
   save: []
   'toggle-mode': []
   'toggle-toc': []
+  'toggle-meta': []
   'open-search': []
 }>()
 

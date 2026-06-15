@@ -153,6 +153,16 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('wiki.showMeta')"
+          label="Show Metadata"
+          description="Show the frontmatter metadata rail (key/value properties) alongside the wiki read view. Also toggleable live from the wiki toolbar."
+        >
+          <USwitch
+            v-model="wikiShowMeta"
+            :disabled="!wikiEnabled"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('wiki.showBacklinks')"
           label="Show Backlinks"
           description="Show the backlinks footer (docs and cards that link here) in the wiki read view."
@@ -330,6 +340,11 @@ const wikiDefaultMode = computed({
 const wikiShowToc = computed({
   get: () => settingsStore.get('wiki.showToc') as boolean,
   set: (v: boolean) => settingsStore.set('wiki.showToc', v)
+})
+
+const wikiShowMeta = computed({
+  get: () => settingsStore.get('wiki.showMeta') as boolean,
+  set: (v: boolean) => settingsStore.set('wiki.showMeta', v)
 })
 
 const wikiShowBacklinks = computed({

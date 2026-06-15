@@ -824,6 +824,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Wiki read view table of contents toc rail scroll spy headings outline'
   },
   {
+    id: 'wiki.showMeta',
+    section: 'projectManagement',
+    label: 'Show Metadata',
+    description: 'Wiki read view frontmatter metadata properties rail key value info aside'
+  },
+  {
     id: 'wiki.showBacklinks',
     section: 'projectManagement',
     label: 'Show Backlinks',

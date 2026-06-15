@@ -191,6 +191,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.kickoffLinkExpansionLimit': 8192,
   'wiki.defaultMode': 'read',
   'wiki.showToc': true,
+  'wiki.showMeta': false,
   'wiki.showBacklinks': true,
 
   // Project Management — Workstreams

@@ -1195,6 +1195,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
   {
+    key: 'wiki.showMeta',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Show the frontmatter metadata rail (key/value properties) alongside the wiki read view',
+    group: 'projectManagement'
+  },
+  {
     key: 'wiki.showBacklinks',
     valueType: 'boolean',
     default: true,

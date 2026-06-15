@@ -22,11 +22,13 @@
           :can-go-forward="wikiStore.canGoForward(activeTab)"
           :is-dirty="activeTab.isDirty"
           :toc-visible="tocVisible"
+          :meta-visible="metaVisible"
           @back="onBack"
           @forward="onForward"
           @save="onSave"
           @toggle-mode="activeTab && wikiStore.toggleMode(activeTab.id)"
           @toggle-toc="tocVisible = !tocVisible"
+          @toggle-meta="metaVisible = !metaVisible"
           @open-search="onOpenSearch"
         />
 
@@ -39,6 +41,7 @@
             :key="`read:${currentPath}`"
             :tab="activeTab"
             :show-toc="tocVisible"
+            :show-meta="metaVisible"
             :show-backlinks="showBacklinks"
             @navigate="onNavigate"
             @navigate-new-tab="onNavigateNewTab"
@@ -118,6 +121,7 @@ const currentPath = computed(() => (activeTab.value ? wikiStore.currentPath(acti
 // Read-view TOC visibility — seeded from the setting, then a live toolbar
 // override. Backlinks visibility is driven straight from the setting.
 const tocVisible = ref<boolean>(settingsStore.get('wiki.showToc') as boolean)
+const metaVisible = ref<boolean>(settingsStore.get('wiki.showMeta') as boolean)
 const showBacklinks = computed(() => settingsStore.get('wiki.showBacklinks') as boolean)
 
 // ── Dirty-navigation guard ────────────────────────────────────────────────

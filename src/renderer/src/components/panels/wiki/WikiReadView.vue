@@ -1,6 +1,12 @@
 <template>
   <div class="wiki-read-view flex h-full min-h-0 flex-col overflow-hidden">
     <div class="flex min-h-0 flex-1 overflow-hidden">
+      <!-- Left-rail frontmatter metadata -->
+      <WikiFrontmatter
+        v-if="showMeta"
+        :entries="frontmatter"
+      />
+
       <!-- Rendered document -->
       <MarkdownViewer
         ref="viewerRef"
@@ -32,13 +38,16 @@ import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
 import { WIKI_DIR } from '@shared/wiki'
 import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
+import { parseFrontmatter, type FrontmatterEntry } from '@renderer/utils/frontmatter'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import WikiToc from './WikiToc.vue'
+import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
 
 const props = defineProps<{
   tab: WikiTab
   showToc: boolean
+  showMeta: boolean
   showBacklinks: boolean
 }>()
 
@@ -52,6 +61,7 @@ const appStore = useAppStore()
 
 const viewerRef = ref<InstanceType<typeof MarkdownViewer> | null>(null)
 const docBody = ref('')
+const frontmatter = ref<FrontmatterEntry[]>([])
 
 const viewerContentEl = computed(() => viewerRef.value?.contentEl ?? null)
 const viewerRebuildKey = computed(() => viewerRef.value?.rebuildKey ?? 0)
@@ -81,13 +91,16 @@ async function loadDoc(): Promise<void> {
   const path = currentPath.value
   if (!path) {
     docBody.value = ''
+    frontmatter.value = []
     return
   }
   try {
     const raw = await window.api.fsReadFile(path)
     docBody.value = stripFrontmatter(raw)
+    frontmatter.value = parseFrontmatter(raw)
   } catch {
     docBody.value = '_Could not read this document._'
+    frontmatter.value = []
   }
 }
 
