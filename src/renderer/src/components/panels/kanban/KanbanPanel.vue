@@ -97,9 +97,10 @@
           @dismiss="onDismissTriage"
         />
         <div class="flex flex-1 min-h-0 overflow-hidden">
-          <div class="flex flex-col flex-1 min-w-0 overflow-x-auto overflow-y-hidden">
+          <div class="flex flex-col flex-1 min-w-0 overflow-hidden">
             <KanbanBoard
               v-if="effectiveView === 'board'"
+              ref="boardRef"
               class="min-w-[480px]"
               :columns="visibleColumns"
               :cards="filteredBoardCards"
@@ -274,7 +275,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
@@ -319,6 +320,7 @@ const cardDensity = computed<KanbanCardDensity>({
   set: (v: KanbanCardDensity) => settingsStore.set('kanban.cardDensity', v)
 })
 
+const boardRef = ref<InstanceType<typeof KanbanBoard> | null>(null)
 const deletingCard = ref<KanbanCard | null>(null)
 const bulkDeleteOpen = ref(false)
 
@@ -341,6 +343,15 @@ const sidePanelTitle = computed(() => {
   if (sidePanel.activePanel.value === 'workstreams') return 'Workstreams'
   return sidePanel.editingCard.value?.title ?? 'Card Detail'
 })
+
+watch(
+  () => sidePanel.activePanel.value,
+  (panel, oldPanel) => {
+    if (!panel || oldPanel) return
+    const col = sidePanel.editingCard.value?.status ?? kanban.selectedColumnId
+    if (col) boardRef.value?.setScrollTarget(col)
+  }
+)
 
 // Escape closes the open side panel (card editor / workstream manager). Scoped
 // to the panel root so it only fires while the kanban panel has focus — and we

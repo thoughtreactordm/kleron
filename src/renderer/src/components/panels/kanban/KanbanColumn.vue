@@ -1,7 +1,8 @@
 <template>
   <div
-    class="flex flex-col flex-1 min-w-66 max-h-full"
+    class="flex flex-col flex-1 min-w-66 max-h-full scroll-m-3"
     :class="{ 'self-start': collapsed }"
+    :data-column-id="column.id"
   >
     <div
       class="group flex items-center gap-1.5 p-1 mb-1 shrink-0 rounded-md transition-colors"

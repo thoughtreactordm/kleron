@@ -34,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
 import type { KanbanCard, KanbanColumn as KanbanColumnDef, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import KanbanColumn from './KanbanColumn.vue'
@@ -108,4 +108,29 @@ watch(
     }
   }
 )
+
+function scrollColumnIntoView(columnId: string): void {
+  boardEl.value
+    ?.querySelector(`[data-column-id="${columnId}"]`)
+    ?.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' })
+}
+
+let _scrollTarget: string | null = null
+const resizeObs = new ResizeObserver(() => {
+  const id = _scrollTarget
+  if (!id) return
+  _scrollTarget = null
+  scrollColumnIntoView(id)
+})
+
+onMounted(() => {
+  if (boardEl.value) resizeObs.observe(boardEl.value)
+})
+onBeforeUnmount(() => resizeObs.disconnect())
+
+function setScrollTarget(columnId: string): void {
+  _scrollTarget = columnId
+}
+
+defineExpose({ scrollColumnIntoView, setScrollTarget })
 </script>
