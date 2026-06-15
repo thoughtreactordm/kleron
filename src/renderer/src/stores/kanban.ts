@@ -20,12 +20,18 @@ import type {
   KanbanCardCreate,
   KanbanCardUpdate,
   KanbanColumnFilter,
+  KanbanColumnSort,
   KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
   WorkstreamSnapshot
 } from '@shared/kanban'
-import { TRIAGE_STATUS, DEFAULT_WORKSTREAM_CONFIG } from '@shared/kanban'
+import {
+  TRIAGE_STATUS,
+  DEFAULT_WORKSTREAM_CONFIG,
+  DEFAULT_KANBAN_COLUMN_SORT,
+  KANBAN_PRIORITY_RANK
+} from '@shared/kanban'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
 const REFRESH_DEBOUNCE_MS = 150
@@ -59,6 +65,13 @@ export const useKanbanStore = defineStore('kanban', () => {
    * written back to a card, and not persisted across sessions.
    */
   const columnFilters = ref<Record<string, KanbanColumnFilter>>({})
+
+  /**
+   * Per-column display sorts, keyed by column id. A column absent from the map
+   * (or set back to manual `order`) sorts by drag order. View-only state — never
+   * written back to a card, and not persisted across sessions.
+   */
+  const columnSort = ref<Record<string, KanbanColumnSort>>({})
 
   /**
    * taskIds with an in-flight optimistic move. A watcher refetch must not clobber
@@ -467,6 +480,50 @@ export const useKanbanStore = defineStore('kanban', () => {
     )
   }
 
+  // ── per-column display sort ──────────────────────────────────────────────────
+  /** The active sort for a column (manual drag order when none is set). */
+  function columnSortFor(columnId: string): KanbanColumnSort {
+    return columnSort.value[columnId] ?? DEFAULT_KANBAN_COLUMN_SORT
+  }
+
+  /** Predicate getter: is a non-manual display sort active on this column? */
+  const isColumnSorted = computed(
+    () =>
+      (columnId: string): boolean =>
+        (columnSort.value[columnId]?.key ?? 'order') !== 'order'
+  )
+
+  /** Set a column's display sort; a manual ascending sort drops the entry (default). */
+  function setColumnSort(columnId: string, sort: KanbanColumnSort): void {
+    const next = { ...columnSort.value }
+    if (sort.key === 'order' && sort.dir === 'asc') delete next[columnId]
+    else next[columnId] = sort
+    columnSort.value = next
+  }
+
+  /**
+   * Apply a column's display sort to a card list, returning a NEW array (never
+   * mutates the input). Manual (`order`) falls back to the canonical within-column
+   * comparison; other keys sort by the chosen field with a stable `order` tiebreak
+   * so equal keys keep their drag order.
+   */
+  function sortColumnCards(columnId: string, cards: KanbanCard[]): KanbanCard[] {
+    const s = columnSort.value[columnId]
+    const sorted = [...cards]
+    if (!s || s.key === 'order') return sorted.sort(compareCards)
+    const dir = s.dir === 'desc' ? -1 : 1
+    return sorted.sort((a, b) => {
+      let cmp = 0
+      if (s.key === 'created') cmp = a.created.localeCompare(b.created)
+      else if (s.key === 'title')
+        cmp = a.title.localeCompare(b.title, undefined, { sensitivity: 'base' })
+      else if (s.key === 'priority')
+        cmp = KANBAN_PRIORITY_RANK[a.priority] - KANBAN_PRIORITY_RANK[b.priority]
+      if (cmp === 0) return compareCards(a, b)
+      return cmp * dir
+    })
+  }
+
   /** Create a card, then reconcile. Rethrows on failure. */
   async function createCard(input: KanbanCardCreate): Promise<KanbanCard> {
     const card = await window.api.kanbanCreateCard(input)
@@ -532,6 +589,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId,
     // per-column view state
     columnFilters,
+    columnSort,
     // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
@@ -571,6 +629,10 @@ export const useKanbanStore = defineStore('kanban', () => {
     setColumnFilter,
     clearColumnFilter,
     filterColumnCards,
+    columnSortFor,
+    isColumnSorted,
+    setColumnSort,
+    sortColumnCards,
     loadWorkstreams,
     setLastUsedWorkstream,
     init,

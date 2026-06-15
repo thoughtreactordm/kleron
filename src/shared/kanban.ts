@@ -54,6 +54,34 @@ export interface KanbanColumnFilter {
   priority?: KanbanPriority
 }
 
+/**
+ * Per-column display sort key. `order` is the manual drag order (the default) —
+ * choosing any other key overlays a non-destructive display sort that leaves the
+ * persisted `order` untouched.
+ */
+export type KanbanColumnSortKey = 'order' | 'created' | 'title' | 'priority'
+
+/** Sort direction for a column's display sort. */
+export type KanbanSortDir = 'asc' | 'desc'
+
+/** Per-column display sort (renderer view state — never persisted to a card). */
+export interface KanbanColumnSort {
+  key: KanbanColumnSortKey
+  dir: KanbanSortDir
+}
+
+/** The default sort: manual drag order, ascending. */
+export const DEFAULT_KANBAN_COLUMN_SORT: KanbanColumnSort = { key: 'order', dir: 'asc' }
+
+/** Priority ordering for sorts/comparisons: none < low < medium < high < urgent. */
+export const KANBAN_PRIORITY_RANK: Record<KanbanPriority, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  urgent: 4
+}
+
 /** A board column (kanban lane). `id` is the value stored in a card's `status`. */
 export interface KanbanColumn {
   id: string

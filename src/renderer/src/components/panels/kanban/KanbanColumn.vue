@@ -128,6 +128,23 @@
           </div>
         </template>
       </UPopover>
+      <UDropdownMenu
+        :items="sortMenuItems"
+        :content="{ align: 'end' }"
+      >
+        <UTooltip text="Sort cards">
+          <UButton
+            icon="i-lucide-arrow-up-down"
+            size="xs"
+            variant="ghost"
+            :color="sortActive ? 'primary' : 'neutral'"
+            :aria-label="sortActive ? 'Edit column sort' : 'Sort column'"
+            class="transition focus-visible:opacity-100"
+            :class="sortActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+            @click.stop
+          />
+        </UTooltip>
+      </UDropdownMenu>
       <UTooltip
         v-if="columnCards.length > 0"
         :text="allSelected ? 'Clear selection' : 'Select all'"
@@ -263,11 +280,13 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import type {
   KanbanCard as KanbanCardType,
   KanbanColumn,
   KanbanCardDensity,
   KanbanColumnFilter,
+  KanbanColumnSortKey,
   KanbanPriority
 } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
@@ -307,11 +326,11 @@ const adding = computed(() => kanban.addingInColumnId === props.column.id)
 const collapsed = ref(false)
 const newCardTitle = ref('')
 
-// Display list: the column's cards narrowed by its per-column filter, then sorted
-// by drag order. The spread guards `props.cards` from in-place `.sort` mutation
-// when the filter is a no-op (the store returns the same array reference then).
+// Display list: the column's cards narrowed by its per-column filter, then laid
+// out by its display sort. Manual sort falls back to drag order; both store
+// helpers are pure (no `props.cards` mutation).
 const columnCards = computed(() =>
-  [...kanban.filterColumnCards(props.column.id, props.cards)].sort((a, b) => a.order - b.order)
+  kanban.sortColumnCards(props.column.id, kanban.filterColumnCards(props.column.id, props.cards))
 )
 
 // ── per-column filter ─────────────────────────────────────────────────────────
@@ -372,6 +391,36 @@ const hasFilterOptions = computed(
 function setFilter(patch: Partial<KanbanColumnFilter>): void {
   kanban.setColumnFilter(props.column.id, patch)
 }
+
+// ── per-column sort ───────────────────────────────────────────────────────────
+const sort = computed(() => kanban.columnSortFor(props.column.id))
+const sortActive = computed(() => kanban.isColumnSorted(props.column.id))
+
+const SORT_OPTIONS: { key: KanbanColumnSortKey; label: string; icon: string }[] = [
+  { key: 'order', label: 'Manual', icon: 'i-lucide-grip-vertical' },
+  { key: 'created', label: 'Date created', icon: 'i-lucide-calendar' },
+  { key: 'title', label: 'Name', icon: 'i-lucide-case-sensitive' },
+  { key: 'priority', label: 'Priority', icon: 'i-lucide-flag' }
+]
+
+// First group picks the key (check-marked when active); the second group toggles
+// direction (disabled under Manual, where order is the persisted drag sequence).
+const sortMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const s = sort.value
+  const keyItems: DropdownMenuItem[] = SORT_OPTIONS.map((o) => ({
+    label: o.label,
+    icon: o.key === s.key ? 'i-lucide-check' : o.icon,
+    onSelect: () => kanban.setColumnSort(props.column.id, { key: o.key, dir: s.dir })
+  }))
+  const dirItem: DropdownMenuItem = {
+    label: s.dir === 'asc' ? 'Ascending' : 'Descending',
+    icon: s.dir === 'asc' ? 'i-lucide-arrow-up-narrow-wide' : 'i-lucide-arrow-down-wide-narrow',
+    disabled: s.key === 'order',
+    onSelect: () =>
+      kanban.setColumnSort(props.column.id, { key: s.key, dir: s.dir === 'asc' ? 'desc' : 'asc' })
+  }
+  return [keyItems, [dirItem]]
+})
 
 // True when every card in this column is selected — drives the Select-All
 // button's active state and clear-vs-select toggle label.
