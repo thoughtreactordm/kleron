@@ -5,82 +5,82 @@ updated: '2026-06-15T00:20:32.791Z'
 ---
 # Pre 1.0 Backlog items - priority given
 
- - Ollama Kleron Runtime Adapter integration (MCP and rich UIs for models that can support it)
+- Ollama Kleron Runtime Adapter integration (MCP and rich UIs for models that can support it)
   - High priority
- - Context menu audit
+- Context menu audit
   - High priority
   - Native context menu does not work at all (might be by design); we leverage Nuxt UI context menu in various spots, but we don't have a fallback for native operations like text actions, or any actual context sensitive actions we might need
   - An audit would discover opportunities to add more context menus and address the global/native fallback solution
- - Preset saving is not persisting Dockview edge groups
+- Preset saving is not persisting Dockview edge groups
   - High priority
- - New default layout presets
+- New default layout presets
   - Medium priority
- - Monaco polish, split editors
+- Monaco polish, split editors
   - Medium priority
- - Preview mode is broken on Mac build; renders webview way off screen and it cannot be scrolled into view
+- Preview mode is broken on Mac build; renders webview way off screen and it cannot be scrolled into view
   - Low priority
- - Usage hardening and parity (via KRA MCP?)
+- Usage hardening and parity (via KRA MCP?)
   - High priority
- - Chat UI/UZ polish
+- Chat UI/UZ polish
   - Low priority
   - Smooth entrance/exit animations for chat items and rich UIs
   - Chat Density modes
-   - Spacious (more space between elements and thinking blocks auto collapsed)
-   - Compact (thinking blocks autocollapse)
-   - Quiet (supress tool and thinking calls, only relay agent messages and rich UI)
- - Terminal tab naming polish
- - Pasted and dragged images are not being detected as pinned in chats; location is not found, so maybe a temp location issue?
+    - Spacious (more space between elements and thinking blocks auto collapsed)
+    - Compact (thinking blocks autocollapse)
+    - Quiet (supress tool and thinking calls, only relay agent messages and rich UI)
+- Terminal tab naming polish
+- Pasted and dragged images are not being detected as pinned in chats; location is not found, so maybe a temp location issue?
   - Medium priority
- - Onboarding Wizard
+- Onboarding Wizard
   - High priority
   - Initial first app launch guided settings & config
   - Model and CLI config
   - Appearance and basic editor settings
   - Skippable to defer to defaults (if available)
   - Feature tour
- - ACP Integration (with KRA/via KRA?)
+- ACP Integration (with KRA/via KRA?)
   - Low priority
- - Open Router
+- Open Router
   - Low
- - Kimi
+- Kimi
   - Medium
- - MCP Marketplace - give it love or axe altogether?
+- MCP Marketplace - give it love or axe altogether?
   - Medium
- - Professor Learning Reinforcement feature (via KRA MCP)
+- Professor Learning Reinforcement feature (via KRA MCP)
   - High
- - Panel Widgets API
+- Panel Widgets API
   - High
   - Extension of widgets API for custom panels
- - Top Menu audit and extendion
+- Top Menu audit and extendion
   - High
   - Lots of broken or placeholder top menu options; needs audit and meaningful ones added
- - Media Panel for previewing audio, image, and video files (web codecs)
+- Media Panel for previewing audio, image, and video files (web codecs)
   - Medium
- - Chat "BTW"/Interjections and Queued Messages (no more disabling chat mid sesh)
+- Chat "BTW"/Interjections and Queued Messages (no more disabling chat mid sesh)
   - High
- - Elevate panels into multi-panels like Terminal panels
+- Elevate panels into multi-panels like Terminal panels
   - High
   - Chat defaults to omnipresent with a locked lock icon in the upper right, clicking to unlock reactivates the panels tab row and allows for multiple chat windows to then be opened (from Agents panel or chat sidebar) and placed anywhere or made into their own window like any panel
   - Same for editor and wiki panels
- - Upgrade model selector to NuxtUI UPopover w/ command pallete to filter through list of providers and models
+- Upgrade model selector to NuxtUI UPopover w/ command pallete to filter through list of providers and models
   - Medium
- - Delegator -> use KRA to route certain lower-end tasks/tool use to cheaper models and return results to higher reasoning orchestrator models
+- Delegator -> use KRA to route certain lower-end tasks/tool use to cheaper models and return results to higher reasoning orchestrator models
   - Medium
- - Agent panel responsive design pass
+- Agent panel responsive design pass
   - Medium
- - Editor panel saving is inconsistent - maybe large file formatting problem?
+- Editor panel saving is inconsistent - maybe large file formatting problem?
   - High
   - Save is slow on Ctrl + S, but fast when focusing the window elsewhere
- - Pinning most things should suffice as a prompt - it is silly to have to say "work this card" when the pinned card says its a card, for instance
+- Pinning most things should suffice as a prompt - it is silly to have to say "work this card" when the pinned card says its a card, for instance
   - Medium
- - Tabs normalization
+- Tabs normalization
   - Low
- - Move + Panel icon to left action container to cap off tabs instead of current spot in right action container
+- Move + Panel icon to left action container to cap off tabs instead of current spot in right action container
   - Low
- - Welcome Chat UI issues
+- Welcome Chat UI issues
   - Medium
   - As chat grows it overflows the screen and does not scroll
   - Prompt box should hug the bottom and the chat overflow should scroll without pushing the prompt box down past the bottom of the screen
- - Welcome Chat MCP improvements
+- Welcome Chat MCP improvements
   - Medium
   - Would be nice to have MCP tools so the welcome chat can open a created project or make changes to settings (good in general, but great for onboarding a project)
