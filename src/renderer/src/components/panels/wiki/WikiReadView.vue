@@ -2,10 +2,12 @@
   <div class="wiki-read-view flex h-full min-h-0 flex-col overflow-hidden">
     <div class="flex min-h-0 flex-1 overflow-hidden">
       <!-- Left-rail frontmatter metadata -->
-      <WikiFrontmatter
-        v-if="showMeta"
-        :entries="frontmatter"
-      />
+      <Transition name="wiki-aside-l">
+        <WikiFrontmatter
+          v-if="showMeta"
+          :entries="frontmatter"
+        />
+      </Transition>
 
       <!-- Rendered document -->
       <MarkdownViewer
@@ -16,11 +18,13 @@
       />
 
       <!-- Right-rail TOC -->
-      <WikiToc
-        v-if="showToc"
-        :container="viewerContentEl"
-        :rebuild-key="viewerRebuildKey"
-      />
+      <Transition name="wiki-aside-r">
+        <WikiToc
+          v-if="showToc"
+          :container="viewerContentEl"
+          :rebuild-key="viewerRebuildKey"
+        />
+      </Transition>
     </div>
 
     <WikiBacklinks
@@ -329,5 +333,42 @@ function fire(path: string, title: string | undefined, newTab: boolean): void {
 .wiki-prose .wiki-callout--success,
 .wiki-prose .wiki-callout--note {
   border-left-color: var(--ui-color-success-500, var(--ui-primary));
+}
+
+/* ---------------------------------------------------------------------------
+ * Aside open/close transitions — the frontmatter rail (left) and TOC rail
+ * (right) slide + fade from their docked edge while their width collapses, so
+ * the central MarkdownViewer reflows smoothly instead of snapping. Global (not
+ * scoped) so the <Transition> classes reach the aside components' root nodes.
+ * ------------------------------------------------------------------------- */
+.wiki-aside-l-enter-active,
+.wiki-aside-l-leave-active,
+.wiki-aside-r-enter-active,
+.wiki-aside-r-leave-active {
+  transition:
+    width 0.2s ease,
+    opacity 0.2s ease,
+    transform 0.2s ease;
+  overflow: hidden;
+}
+.wiki-aside-l-enter-from,
+.wiki-aside-l-leave-to {
+  width: 0 !important;
+  opacity: 0;
+  transform: translateX(-0.75rem);
+}
+.wiki-aside-r-enter-from,
+.wiki-aside-r-leave-to {
+  width: 0 !important;
+  opacity: 0;
+  transform: translateX(0.75rem);
+}
+@media (prefers-reduced-motion: reduce) {
+  .wiki-aside-l-enter-active,
+  .wiki-aside-l-leave-active,
+  .wiki-aside-r-enter-active,
+  .wiki-aside-r-leave-active {
+    transition: none;
+  }
 }
 </style>

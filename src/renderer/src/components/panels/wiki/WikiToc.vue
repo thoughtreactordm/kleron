@@ -1,11 +1,13 @@
 <template>
   <nav
-    v-if="headings.length > 0"
     class="wiki-toc shrink-0 w-56 overflow-auto border-l border-default px-3 py-4"
     aria-label="Table of contents"
   >
     <p class="type-supporting text-dimmed uppercase tracking-wide mb-2 px-2">On this page</p>
-    <ul class="flex flex-col gap-0.5">
+    <ul
+      v-if="headings.length > 0"
+      class="flex flex-col gap-0.5"
+    >
       <li
         v-for="h in headings"
         :key="h.id"
@@ -24,6 +26,12 @@
         </button>
       </li>
     </ul>
+    <p
+      v-else
+      class="type-supporting text-dimmed px-2 italic"
+    >
+      No headings
+    </p>
   </nav>
 </template>
 
