@@ -19,6 +19,7 @@ import type {
   KanbanColumn,
   KanbanCardCreate,
   KanbanCardUpdate,
+  KanbanColumnFilter,
   KanbanTriageKind,
   Workstream,
   WorkstreamConfig,
@@ -51,6 +52,13 @@ export const useKanbanStore = defineStore('kanban', () => {
   const selectionAnchor = ref<string | null>(null)
   /** Column whose inline "add card" input is open (e.g. Enter on a selected column). */
   const addingInColumnId = ref<string | null>(null)
+
+  /**
+   * Per-column display filters, keyed by column id. A column absent from the map
+   * (or with an all-empty filter) shows every card. View-only state — never
+   * written back to a card, and not persisted across sessions.
+   */
+  const columnFilters = ref<Record<string, KanbanColumnFilter>>({})
 
   /**
    * taskIds with an in-flight optimistic move. A watcher refetch must not clobber
@@ -406,6 +414,59 @@ export const useKanbanStore = defineStore('kanban', () => {
     addingInColumnId.value = columnId
   }
 
+  // ── per-column display filter ────────────────────────────────────────────────
+  /** The active filter for a column (empty object when none is set). */
+  function columnFilterFor(columnId: string): KanbanColumnFilter {
+    return columnFilters.value[columnId] ?? {}
+  }
+
+  /** Predicate getter: does this column have any active filter constraint? */
+  const isColumnFiltered = computed(() => (columnId: string): boolean => {
+    const f = columnFilters.value[columnId]
+    return !!f && (!!f.agent || !!f.workstream || !!f.priority)
+  })
+
+  /**
+   * Merge a partial filter into a column's filter, pruning emptied fields. Pass a
+   * field as `undefined`/`''` to clear just that dimension; when every field ends
+   * up empty the column's entry is dropped entirely (back to "show all").
+   */
+  function setColumnFilter(columnId: string, patch: Partial<KanbanColumnFilter>): void {
+    const merged = { ...columnFilters.value[columnId], ...patch }
+    const cleaned: KanbanColumnFilter = {}
+    if (merged.agent) cleaned.agent = merged.agent
+    if (merged.workstream) cleaned.workstream = merged.workstream
+    if (merged.priority) cleaned.priority = merged.priority
+    const next = { ...columnFilters.value }
+    if (Object.keys(cleaned).length) next[columnId] = cleaned
+    else delete next[columnId]
+    columnFilters.value = next
+  }
+
+  /** Clear a column's filter outright (show every card again). */
+  function clearColumnFilter(columnId: string): void {
+    if (!columnFilters.value[columnId]) return
+    const next = { ...columnFilters.value }
+    delete next[columnId]
+    columnFilters.value = next
+  }
+
+  /**
+   * Apply a column's display filter to a card list, returning the input unchanged
+   * when no filter is set. Pure over the passed list, so it composes on top of the
+   * board-wide search filter the panel already applied.
+   */
+  function filterColumnCards(columnId: string, cards: KanbanCard[]): KanbanCard[] {
+    const f = columnFilters.value[columnId]
+    if (!f || (!f.agent && !f.workstream && !f.priority)) return cards
+    return cards.filter(
+      (c) =>
+        (!f.agent || c.agent === f.agent) &&
+        (!f.workstream || c.workstream === f.workstream) &&
+        (!f.priority || c.priority === f.priority)
+    )
+  }
+
   /** Create a card, then reconcile. Rethrows on failure. */
   async function createCard(input: KanbanCardCreate): Promise<KanbanCard> {
     const card = await window.api.kanbanCreateCard(input)
@@ -469,6 +530,8 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedCardIds,
     selectedColumnId,
     addingInColumnId,
+    // per-column view state
+    columnFilters,
     // workstream state
     workstreamSnapshot,
     lastUsedWorkstream,
@@ -503,6 +566,11 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectAllInColumn,
     clearSelection,
     setAddingColumn,
+    columnFilterFor,
+    isColumnFiltered,
+    setColumnFilter,
+    clearColumnFilter,
+    filterColumnCards,
     loadWorkstreams,
     setLastUsedWorkstream,
     init,

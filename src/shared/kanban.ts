@@ -40,6 +40,20 @@ export const KANBAN_CARD_DENSITIES: KanbanCardDensity[] = ['compact', 'comfortab
  */
 export type KanbanViewMode = 'board' | 'streams'
 
+/**
+ * Per-column display filter (renderer view state — never persisted to a card).
+ * Each field narrows the column to cards matching that value; an empty field
+ * imposes no constraint, so an all-empty filter shows every card.
+ */
+export interface KanbanColumnFilter {
+  /** Match cards whose `agent` equals this AgentConfig id. */
+  agent?: string
+  /** Match cards assigned to this workstream tag. */
+  workstream?: string
+  /** Match cards at this priority. */
+  priority?: KanbanPriority
+}
+
 /** A board column (kanban lane). `id` is the value stored in a card's `status`. */
 export interface KanbanColumn {
   id: string

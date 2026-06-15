@@ -22,6 +22,112 @@
         @click.stop="onSelectColumn"
         >{{ column.title }}</span
       >
+      <UPopover :content="{ align: 'end' }">
+        <UTooltip text="Filter cards">
+          <UButton
+            icon="i-lucide-filter"
+            size="xs"
+            variant="ghost"
+            :color="filterActive ? 'primary' : 'neutral'"
+            :aria-label="filterActive ? 'Edit column filter' : 'Filter column'"
+            class="transition focus-visible:opacity-100"
+            :class="filterActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+            @click.stop
+          />
+        </UTooltip>
+        <template #content>
+          <div
+            class="w-60 p-2.5 flex flex-col gap-3"
+            @click.stop
+          >
+            <template v-if="hasFilterOptions">
+              <div
+                v-if="priorityOptions.length"
+                class="flex flex-col gap-1.5"
+              >
+                <p class="type-section-label text-muted">Priority</p>
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-for="opt in priorityOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :icon="opt.icon"
+                    size="xs"
+                    :variant="filter.priority === opt.value ? 'soft' : 'subtle'"
+                    :color="filter.priority === opt.value ? 'primary' : 'neutral'"
+                    @click="
+                      setFilter({ priority: filter.priority === opt.value ? undefined : opt.value })
+                    "
+                  />
+                </div>
+              </div>
+
+              <div
+                v-if="agentOptions.length"
+                class="flex flex-col gap-1.5"
+              >
+                <p class="type-section-label text-muted">Agent</p>
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-for="opt in agentOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    :icon="opt.icon"
+                    size="xs"
+                    :variant="filter.agent === opt.value ? 'soft' : 'subtle'"
+                    :color="filter.agent === opt.value ? 'primary' : 'neutral'"
+                    @click="
+                      setFilter({ agent: filter.agent === opt.value ? undefined : opt.value })
+                    "
+                  />
+                </div>
+              </div>
+
+              <div
+                v-if="workstreamsEnabled && workstreamOptions.length"
+                class="flex flex-col gap-1.5"
+              >
+                <p class="type-section-label text-muted">Workstream</p>
+                <div class="flex flex-wrap gap-1">
+                  <UButton
+                    v-for="opt in workstreamOptions"
+                    :key="opt.value"
+                    :label="opt.label"
+                    icon="i-lucide-layers"
+                    size="xs"
+                    :variant="filter.workstream === opt.value ? 'soft' : 'subtle'"
+                    :color="filter.workstream === opt.value ? 'primary' : 'neutral'"
+                    @click="
+                      setFilter({
+                        workstream: filter.workstream === opt.value ? undefined : opt.value
+                      })
+                    "
+                  />
+                </div>
+              </div>
+            </template>
+            <p
+              v-else
+              class="type-supporting text-muted"
+            >
+              No cards to filter.
+            </p>
+
+            <template v-if="filterActive">
+              <USeparator />
+              <UButton
+                block
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                icon="i-lucide-filter-x"
+                label="Clear filters"
+                @click="kanban.clearColumnFilter(column.id)"
+              />
+            </template>
+          </div>
+        </template>
+      </UPopover>
       <UTooltip
         v-if="columnCards.length > 0"
         :text="allSelected ? 'Clear selection' : 'Select all'"
@@ -49,8 +155,8 @@
         />
       </UTooltip>
       <UBadge
-        v-if="column.wipLimit && columnCards.length >= column.wipLimit"
-        :label="`${columnCards.length}/${column.wipLimit}`"
+        v-if="column.wipLimit && totalCount >= column.wipLimit"
+        :label="`${totalCount}/${column.wipLimit}`"
         variant="soft"
         color="warning"
         size="sm"
@@ -58,10 +164,11 @@
       />
       <UBadge
         v-else
-        :label="String(columnCards.length)"
+        :label="countLabel"
         variant="subtle"
-        :color="isColumnSelected ? 'primary' : 'neutral'"
+        :color="filterActive || isColumnSelected ? 'primary' : 'neutral'"
         size="sm"
+        :title="filterActive ? `${columnCards.length} of ${totalCount} shown` : undefined"
       />
     </div>
 
@@ -156,10 +263,17 @@
 
 <script setup lang="ts">
 import { ref, computed, nextTick, watch, onBeforeUnmount } from 'vue'
-import type { KanbanCard as KanbanCardType, KanbanColumn, KanbanCardDensity } from '@shared/kanban'
+import type {
+  KanbanCard as KanbanCardType,
+  KanbanColumn,
+  KanbanCardDensity,
+  KanbanColumnFilter,
+  KanbanPriority
+} from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import KanbanCard from './KanbanCard.vue'
 
 const props = defineProps<{
@@ -182,7 +296,9 @@ const { dropIndex, onColumnDragOver, onColumnDragLeave, onColumnDrop } = useKanb
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
+const { getAgentById } = useAgentConfig()
 const isColumnSelected = computed(() => kanban.selectedColumnId === props.column.id)
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
 
 // The inline "add card" input is store-driven so the board's Enter shortcut can
 // open it on the selected column.
@@ -191,7 +307,71 @@ const adding = computed(() => kanban.addingInColumnId === props.column.id)
 const collapsed = ref(false)
 const newCardTitle = ref('')
 
-const columnCards = computed(() => [...props.cards].sort((a, b) => a.order - b.order))
+// Display list: the column's cards narrowed by its per-column filter, then sorted
+// by drag order. The spread guards `props.cards` from in-place `.sort` mutation
+// when the filter is a no-op (the store returns the same array reference then).
+const columnCards = computed(() =>
+  [...kanban.filterColumnCards(props.column.id, props.cards)].sort((a, b) => a.order - b.order)
+)
+
+// ── per-column filter ─────────────────────────────────────────────────────────
+// The active filter + whether any dimension is constrained drive the header
+// button's active state and the count badge's filtered/total readout.
+const filter = computed(() => kanban.columnFilterFor(props.column.id))
+const filterActive = computed(() => kanban.isColumnFiltered(props.column.id))
+
+// `totalCount` is the column's card count before its own filter (but after the
+// board-wide search) — the denominator for the badge and the WIP comparison.
+const totalCount = computed(() => props.cards.length)
+const countLabel = computed(() =>
+  filterActive.value ? `${columnCards.value.length}/${totalCount.value}` : String(totalCount.value)
+)
+
+// Filter options derive from the column's UNFILTERED cards, so narrowing one
+// dimension never empties the choices offered for another.
+const PRIORITY_FILTER_META: Record<KanbanPriority, { label: string; icon: string }> = {
+  none: { label: 'None', icon: 'i-lucide-minus' },
+  low: { label: 'Low', icon: 'i-lucide-chevrons-down' },
+  medium: { label: 'Medium', icon: 'i-lucide-equal' },
+  high: { label: 'High', icon: 'i-lucide-chevrons-up' },
+  urgent: { label: 'Urgent', icon: 'i-lucide-flame' }
+}
+const PRIORITY_FILTER_ORDER: KanbanPriority[] = ['urgent', 'high', 'medium', 'low', 'none']
+
+const priorityOptions = computed(() => {
+  const present = new Set(props.cards.map((c) => c.priority))
+  return PRIORITY_FILTER_ORDER.filter((p) => present.has(p)).map((p) => ({
+    value: p,
+    label: PRIORITY_FILTER_META[p].label,
+    icon: PRIORITY_FILTER_META[p].icon
+  }))
+})
+
+const agentOptions = computed(() => {
+  const ids = new Set<string>()
+  for (const c of props.cards) if (c.agent) ids.add(c.agent)
+  return [...ids].map((id) => {
+    const a = getAgentById(id)
+    return { value: id, label: a?.label ?? id, icon: a?.icon ?? 'i-lucide-bot' }
+  })
+})
+
+const workstreamOptions = computed(() => {
+  const tags = new Set<string>()
+  for (const c of props.cards) if (c.workstream) tags.add(c.workstream)
+  return [...tags].map((tag) => ({ value: tag, label: kanban.workstreamByTag(tag)?.name ?? tag }))
+})
+
+const hasFilterOptions = computed(
+  () =>
+    priorityOptions.value.length > 0 ||
+    agentOptions.value.length > 0 ||
+    (workstreamsEnabled.value && workstreamOptions.value.length > 0)
+)
+
+function setFilter(patch: Partial<KanbanColumnFilter>): void {
+  kanban.setColumnFilter(props.column.id, patch)
+}
 
 // True when every card in this column is selected — drives the Select-All
 // button's active state and clear-vs-select toggle label.
