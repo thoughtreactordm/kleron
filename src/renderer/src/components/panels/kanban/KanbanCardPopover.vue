@@ -595,7 +595,10 @@ function focusChat(): void {
 async function onOpenInWiki(): Promise<void> {
   try {
     const path = await window.api.kanbanGetCardPath(props.card.taskId)
-    if (path) openWiki(path)
+    if (path) {
+      openWiki(path)
+      popoverOpen.value = false
+    }
   } catch (err) {
     toast.add({
       title: 'Could not open in Wiki',
