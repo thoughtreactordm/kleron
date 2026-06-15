@@ -1,9 +1,11 @@
 {
   "name": "Kleron",
-  "version": "0.9.6",
+  "version": "0.9.7",
   "description": "Agentic IDE for solo devs focusing on the human loop",
   "main": "./out/main/index.js",
-  "workspaces": ["packages/*"],
+  "workspaces": [
+    "packages/*"
+  ],
   "author": "Thought Reactor",
   "homepage": "https://thoughtreactor.dev",
   "scripts": {
