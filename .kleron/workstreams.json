@@ -2,31 +2,18 @@
   "version": 1,
   "workstreams": [
     {
-      "tag": "WB",
-      "name": "Test 2",
-      "description": "Test test test test",
-      "color": "cyan",
-      "order": 1,
-      "cardCounter": 0
-    },
-    {
-      "tag": "WA",
-      "name": "Test",
-      "description": "Test test",
-      "color": "red",
+      "tag": "WS1",
+      "name": "PKM Polish",
+      "description": "Polish pass on the wiki + kanban PKM layer: wiki article seeding, list-rendering fix, frontmatter aside, card-menu redesign, per-column select/filter/sort, and richer chat rendering of Kleron MCP tool calls. Sourced from the \"Remaining PKM Work items\" wiki.",
+      "color": "emerald",
       "order": 0,
-      "cardCounter": 1
-    },
-    {
-      "tag": "WC",
-      "name": "Test 3",
-      "description": "Test test test test test test",
-      "color": "fuchsia",
-      "order": 2,
-      "cardCounter": 0,
-      "dependsOn": [
-        "WB"
-      ]
+      "cardCounter": 10
     }
-  ]
+  ],
+  "config": {
+    "typeName": "Workstream",
+    "typeInitial": "WS",
+    "numberingModel": "decimal",
+    "forceAssignment": true
+  }
 }
