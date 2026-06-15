@@ -30,6 +30,7 @@ import { getCurrentProjectPath } from './projectState'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import type { PreviewSession } from '../../shared/preview/preview'
 import { kanbanService } from './KanbanService'
+import { getBindingForConversation } from './TaskWorktreeService'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../shared/kanban'
 import { wikiService } from './WikiService'
 import { workstreamService } from './WorkstreamService'
@@ -59,6 +60,12 @@ export interface McpSessionBinding {
   buffer: { event: StreamEvent; at: number }[]
   /** Temp --mcp-config file to delete on revoke (Claude shell-quoted spawns). */
   configFilePath?: string
+  /**
+   * Kanban card this chat is working, resolved from the D1 card↔worktree binding
+   * (keyed by conversationId) and cached once found — the mapping is stable for
+   * the session. Undefined until first resolved; absent for non-task chats.
+   */
+  boundTaskId?: string
   createdAt: number
 }
 
@@ -668,6 +675,84 @@ export class KleronMcpService {
   }
 
   /**
+   * Resolve the kanban card this chat session is working, via the D1
+   * card↔worktree binding (keyed by conversationId). Cached once found — the
+   * taskId mapping is stable for the session (the card's *status* is not, so
+   * callers re-read the card). Returns null for non-task chats. Retries until a
+   * binding exists, so an early tool call before kickoff finishes binding still
+   * resolves on a later call.
+   */
+  private resolveBoundTaskId(binding: McpSessionBinding): string | null {
+    if (binding.boundTaskId) return binding.boundTaskId
+    try {
+      const projectPath = getCurrentProjectPath()
+      if (!projectPath) return null
+      const bound = getBindingForConversation(projectPath, binding.conversationId)
+      if (bound) binding.boundTaskId = bound.taskId
+      return bound?.taskId ?? null
+    } catch {
+      return null
+    }
+  }
+
+  /** The bound card, freshly read, or null when this chat isn't working a card. */
+  private boundCard(binding: McpSessionBinding): KanbanCard | null {
+    const taskId = this.resolveBoundTaskId(binding)
+    if (!taskId) return null
+    try {
+      return kanbanService.getCard(taskId)
+    } catch {
+      return null
+    }
+  }
+
+  /**
+   * A one-line lifecycle reminder for the bound card, keyed off its current
+   * status. Piggybacks on tool results the agent already reads (board/card reads,
+   * progress notes) so the kickoff lifecycle rules stay salient as the transcript
+   * grows — instead of decaying in the first-message preamble. Null for non-task
+   * chats and terminal states (done) where there's nothing left to nudge.
+   */
+  private lifecycleNudge(binding: McpSessionBinding): string | null {
+    const card = this.boundCard(binding)
+    if (!card) return null
+    const ref = card.workstreamId || card.taskId
+    switch (card.status) {
+      case 'in-progress':
+        return (
+          `You're working card ${ref} ("${card.title}"). When your branch is pushed, call ` +
+          `kleron_task_in_review to move it to In Review — never set it Done yourself. ` +
+          `If you get stuck, call kleron_task_blocked with a reason.`
+        )
+      case 'in-review':
+        return `Card ${ref} is In Review awaiting human sign-off — no further board action needed.`
+      case 'blocked':
+        return `Card ${ref} is Blocked. Once unblocked, move it back to In Progress with kleron_kanban_move_card.`
+      case 'done':
+        return null
+      default:
+        return (
+          `Heads up: you're working card ${ref} ("${card.title}") but it's still in ` +
+          `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.`
+        )
+    }
+  }
+
+  /**
+   * Append the lifecycle nudge (when there is one) as a second text block, so the
+   * tool's primary JSON payload stays cleanly parseable. Skipped on error results.
+   */
+  private withNudge(binding: McpSessionBinding, result: CallToolResult): CallToolResult {
+    if (result.isError) return result
+    const nudge = this.lifecycleNudge(binding)
+    if (!nudge) return result
+    return {
+      ...result,
+      content: [...result.content, { type: 'text', text: `[Kleron lifecycle] ${nudge}` }]
+    }
+  }
+
+  /**
    * Kanban domain tools over the project's `.kleron/` store. Reads
    * (get_board/list_cards/get_card) are auto-allowed; writes
    * (create/update/move/delete_card) go through the gated broker + always-allow,
@@ -689,7 +774,7 @@ export class KleronMcpService {
       },
       async () => {
         try {
-          return textResult(JSON.stringify(kanbanService.getBoard()))
+          return this.withNudge(binding, textResult(JSON.stringify(kanbanService.getBoard())))
         } catch (err) {
           return textResult(errMessage(err), true)
         }
@@ -711,8 +796,9 @@ export class KleronMcpService {
       },
       async ({ status }) => {
         try {
-          return textResult(
-            JSON.stringify(kanbanService.listCards(status ? { status } : undefined))
+          return this.withNudge(
+            binding,
+            textResult(JSON.stringify(kanbanService.listCards(status ? { status } : undefined)))
           )
         } catch (err) {
           return textResult(errMessage(err), true)
@@ -730,7 +816,7 @@ export class KleronMcpService {
       },
       async ({ taskId }) => {
         try {
-          return textResult(JSON.stringify(kanbanService.getCard(taskId)))
+          return this.withNudge(binding, textResult(JSON.stringify(kanbanService.getCard(taskId))))
         } catch (err) {
           return textResult(errMessage(err), true)
         }
@@ -1017,6 +1103,114 @@ export class KleronMcpService {
             highlightRequested: true
           })
         )
+      }
+    )
+
+    this.registerCardLifecycleTools(mcp, binding)
+  }
+
+  /**
+   * Card-bound lifecycle tools (D1 card-awareness). These resolve the card from
+   * the session's worktree binding, so the agent never has to echo a taskId — the
+   * top source of missed and mis-targeted status moves. `kleron_task_status` is
+   * the zero-arg reader; `kleron_task_in_review` and `kleron_task_blocked` are the
+   * two transitions agents most often forget. All act ONLY on the bound card and
+   * gate through the same broker identity as `kleron_kanban_move_card`, so an
+   * existing always-allow for moves covers them too.
+   */
+  private registerCardLifecycleTools(mcp: McpServer, binding: McpSessionBinding): void {
+    const noCardError =
+      'This chat is not linked to a kanban card, so there is no card to move. Use ' +
+      'kleron_kanban_move_card with an explicit taskId instead.'
+
+    mcp.registerTool(
+      'kleron_task_status',
+      {
+        description:
+          'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
+          'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
+          'to a card.',
+        inputSchema: {}
+      },
+      async () => {
+        const card = this.boundCard(binding)
+        if (!card) {
+          return textResult(
+            JSON.stringify({
+              bound: false,
+              message:
+                'This chat is not linked to a kanban card. Use kleron_kanban_get_card with an explicit taskId instead.'
+            })
+          )
+        }
+        return textResult(JSON.stringify({ bound: true, ...kanbanCardSummary(card) }))
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_task_in_review',
+      {
+        description:
+          'Move the card THIS chat is working to In Review — call it right after you push your ' +
+          'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
+          'Requires user approval.',
+        inputSchema: {}
+      },
+      async () => {
+        const taskId = this.resolveBoundTaskId(binding)
+        if (!taskId) return textResult(noCardError, true)
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_move_card',
+          { taskId, status: 'in-review' },
+          'Agent wants to move its card to In Review'
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('move the card to In Review', gate.message)
+        try {
+          return textResult(
+            JSON.stringify(kanbanCardSummary(kanbanService.moveCard(taskId, 'in-review')))
+          )
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
+      }
+    )
+
+    mcp.registerTool(
+      'kleron_task_blocked',
+      {
+        description:
+          'Move the card THIS chat is working to Blocked when you hit a blocker you cannot resolve, ' +
+          'and surface the reason to the user in chat. No taskId needed (resolved from the worktree ' +
+          'binding). Requires user approval.',
+        inputSchema: {
+          reason: z.string().describe('Short explanation of what is blocking the work')
+        }
+      },
+      async ({ reason }) => {
+        const taskId = this.resolveBoundTaskId(binding)
+        if (!taskId) return textResult(noCardError, true)
+        const gate = await this.gateOr(
+          binding,
+          'kleron_kanban_move_card',
+          { taskId, status: 'blocked', reason },
+          `Agent is blocked: ${reason}`
+        )
+        if ('error' in gate) return gate.error
+        if (!gate.allowed) return declined('move the card to Blocked', gate.message)
+        try {
+          const card = kanbanService.moveCard(taskId, 'blocked')
+          // Surface *why* in the chat transcript so the user can unblock it.
+          this.emit(binding, {
+            type: 'agent:reasoning',
+            message: `Blocked: ${reason}`,
+            content: `Blocked: ${reason}`
+          })
+          return textResult(JSON.stringify(kanbanCardSummary(card)))
+        } catch (err) {
+          return textResult(errMessage(err), true)
+        }
       }
     )
   }
@@ -1533,7 +1727,7 @@ export class KleronMcpService {
           message,
           content: message
         })
-        return textResult(JSON.stringify({ ok: true }))
+        return this.withNudge(binding, textResult(JSON.stringify({ ok: true })))
       }
     )
   }

@@ -96,11 +96,11 @@ function buildKickoffPreamble(card: Pick<KanbanCard, 'taskId' | 'title'>): strin
     '</task>',
     '',
     '## Lifecycle & sign-off rules',
-    '- This card is now **In Progress**. When you push your branch, move the card to **In Review** — do not mark it Done yourself.',
-    '- If you get stuck or hit a blocker you cannot resolve, move the card to **Blocked** and explain why in a comment.',
+    '- This card is now **In Progress**. When you push your branch, call `kleron_task_in_review` to move it to **In Review** — do not mark it Done yourself.',
+    '- If you get stuck or hit a blocker you cannot resolve, call `kleron_task_blocked` with a short reason.',
     '- **Done is gated**: only a human sign-off or a verified merge moves a card to Done. Never set a card to Done directly.',
     '- Surface follow-up work as triage cards (kind: `bug`, `suggestion`, or `human-verify`) rather than expanding this task’s scope.',
-    '- Use the Kleron kanban MCP tools to read and update card status.',
+    '- `kleron_task_status`, `kleron_task_in_review`, and `kleron_task_blocked` act on THIS card — no taskId needed.',
     '',
     '## Task details'
   ].join('\n')

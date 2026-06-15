@@ -46,7 +46,8 @@ describe('assembleCardPayload', () => {
     expect(payload).toContain('<task id="TASK-42">')
     expect(payload).toContain('Title: Fix login')
     expect(payload).toContain('In Review')
-    expect(payload).toContain('Blocked')
+    expect(payload).toContain('kleron_task_in_review')
+    expect(payload).toContain('kleron_task_blocked')
     expect(payload).toContain('Done is gated')
     expect(payload).toMatch(/triage/i)
     // Body is included untouched, after the preamble.

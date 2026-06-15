@@ -26,6 +26,8 @@ export interface BindingStore {
   all(): TaskWorktreeBinding[]
   /** The binding for a worktree id, or null. */
   byWorktreeId(worktreeId: string): TaskWorktreeBinding | null
+  /** The binding whose kickoff conversation matches, or null. */
+  byConversationId(conversationId: string): TaskWorktreeBinding | null
 }
 
 // --- Storage-agnostic operations -------------------------------------------
@@ -64,6 +66,14 @@ export function findByWorktreeId(
   worktreeId: string
 ): TaskWorktreeBinding | null {
   return store.byWorktreeId(worktreeId)
+}
+
+/** Look up the binding for a kickoff conversation id (drives MCP card-awareness). */
+export function findByConversationId(
+  store: BindingStore,
+  conversationId: string
+): TaskWorktreeBinding | null {
+  return store.byConversationId(conversationId)
 }
 
 /**
@@ -137,6 +147,17 @@ export class SqliteBindingStore implements BindingStore {
     const row = this.db
       .prepare('SELECT * FROM task_worktrees WHERE worktree_id = ? ORDER BY created_at ASC LIMIT 1')
       .get(worktreeId) as TaskWorktreeRow | undefined
+    return row ? rowToBinding(row) : null
+  }
+
+  byConversationId(conversationId: string): TaskWorktreeBinding | null {
+    // Most recent first: a re-kickoff repoints the binding, and the latest
+    // conversation→card mapping is the live one.
+    const row = this.db
+      .prepare(
+        'SELECT * FROM task_worktrees WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1'
+      )
+      .get(conversationId) as TaskWorktreeRow | undefined
     return row ? rowToBinding(row) : null
   }
 }

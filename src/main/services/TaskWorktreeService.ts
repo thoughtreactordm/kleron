@@ -26,6 +26,7 @@ import {
   unbindWorktree,
   listBindings,
   findByWorktreeId,
+  findByConversationId,
   pruneBindings,
   type BindingStore
 } from './taskWorktreeBindings'
@@ -79,6 +80,22 @@ export function unbindTaskWorktree(projectPath: string, taskId: string): void {
 
 export function listTaskBindings(projectPath: string): TaskWorktreeBinding[] {
   return listBindings(storeFor(projectPath))
+}
+
+/**
+ * The card binding for a kickoff conversation, or null. Lets the MCP layer
+ * resolve which kanban card a chat session is working without the agent passing
+ * a taskId. Read-only and best-effort — never throws.
+ */
+export function getBindingForConversation(
+  projectPath: string,
+  conversationId: string
+): TaskWorktreeBinding | null {
+  try {
+    return findByConversationId(storeFor(projectPath), conversationId)
+  } catch {
+    return null
+  }
 }
 
 // --- Worktree lifecycle automation ------------------------------------------

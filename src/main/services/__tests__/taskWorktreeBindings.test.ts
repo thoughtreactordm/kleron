@@ -4,6 +4,7 @@ import {
   unbindWorktree,
   listBindings,
   findByWorktreeId,
+  findByConversationId,
   pruneBindings,
   type BindingStore
 } from '../taskWorktreeBindings'
@@ -33,6 +34,11 @@ class MemoryBindingStore implements BindingStore {
 
   byWorktreeId(worktreeId: string): TaskWorktreeBinding | null {
     return this.all().find((b) => b.worktreeId === worktreeId) ?? null
+  }
+
+  byConversationId(conversationId: string): TaskWorktreeBinding | null {
+    // Most recent first, mirroring the SQLite store's `ORDER BY created_at DESC`.
+    return [...this.all()].reverse().find((b) => b.conversationId === conversationId) ?? null
   }
 }
 
@@ -96,6 +102,26 @@ describe('task↔worktree binding CRUD', () => {
 
     expect(findByWorktreeId(store, 'wt-2')?.taskId).toBe('t2')
     expect(findByWorktreeId(store, 'wt-missing')).toBeNull()
+  })
+
+  it('looks up a binding by kickoff conversation id, preferring the most recent', () => {
+    bindWorktree(store, {
+      taskId: 't1',
+      worktreeId: 'wt-1',
+      conversationId: 'c1',
+      createdAt: '2026-06-01T00:00:00.000Z'
+    })
+    // A re-kickoff of the same card points a new conversation at a new worktree.
+    bindWorktree(store, {
+      taskId: 't2',
+      worktreeId: 'wt-2',
+      conversationId: 'c2',
+      createdAt: '2026-06-02T00:00:00.000Z'
+    })
+
+    expect(findByConversationId(store, 'c1')?.taskId).toBe('t1')
+    expect(findByConversationId(store, 'c2')?.taskId).toBe('t2')
+    expect(findByConversationId(store, 'c-missing')).toBeNull()
   })
 
   it('prunes bindings whose worktree is no longer live, returning the pruned set', () => {
