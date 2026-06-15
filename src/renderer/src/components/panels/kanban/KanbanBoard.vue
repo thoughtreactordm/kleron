@@ -13,7 +13,6 @@
       :cards="cardsByStatus[col.id] ?? []"
       :density="density"
       @edit="emit('edit', $event)"
-      @open-file="emit('open-file', $event)"
       @pin-to-chat="emit('pin-to-chat', $event)"
       @delete="emit('delete', $event)"
       @create="(status, title, workstream) => emit('create', status, title, workstream)"
@@ -48,7 +47,6 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   edit: [card: KanbanCard]
-  'open-file': [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
   delete: [card: KanbanCard]
   create: [status: string, title: string, workstream?: string]

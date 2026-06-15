@@ -54,7 +54,6 @@
         :card="card"
         :class="{ 'self-start': density !== 'compact' }"
         @edit="emit('edit', card)"
-        @open-file="emit('open-file', card)"
         @pin-to-chat="emit('pin-to-chat', card)"
         @delete="emit('delete', card)"
       />
@@ -203,7 +202,6 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   edit: [card: KanbanCard]
-  'open-file': [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
   delete: [card: KanbanCard]
 }>()

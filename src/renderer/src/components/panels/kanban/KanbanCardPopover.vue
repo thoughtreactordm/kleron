@@ -1,5 +1,6 @@
 <template>
   <UPopover
+    v-model:open="popoverOpen"
     :content="{ align: 'end' }"
     @click.stop
   >
@@ -54,59 +55,9 @@
           </div>
         </div>
 
-        <!-- Kickoff controls (unbound) -->
-        <div
-          v-if="cw.state.value === 'unbound'"
-          class="flex flex-col gap-1.5"
-        >
-          <p class="type-section-label text-muted">Kick off</p>
-          <div class="flex items-center gap-1.5">
-            <UDropdownMenu
-              :items="agentMenuItems"
-              :modal="false"
-              :content="{ align: 'start' }"
-              :ui="{ content: 'min-w-44' }"
-            >
-              <UButton
-                :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
-                :label="selectedAgent?.label ?? 'Select agent'"
-                trailing-icon="i-lucide-chevron-down"
-                variant="soft"
-                color="neutral"
-                size="xs"
-              />
-            </UDropdownMenu>
-            <UDropdownMenu
-              v-if="selectedAgent?.supportsEffort"
-              :items="effortMenuItems"
-              :modal="false"
-              :content="{ align: 'start' }"
-            >
-              <UButton
-                icon="i-lucide-brain"
-                :label="effortLabel"
-                trailing-icon="i-lucide-chevron-down"
-                variant="soft"
-                color="neutral"
-                size="xs"
-              />
-            </UDropdownMenu>
-          </div>
-          <UButton
-            block
-            icon="i-lucide-rocket"
-            label="Kick off"
-            color="primary"
-            size="sm"
-            :loading="kicking"
-            :disabled="!selectedAgent"
-            @click="onKickoff(false)"
-          />
-        </div>
-
         <!-- Bound-card actions -->
         <div
-          v-else
+          v-if="cw.state.value !== 'unbound'"
           class="flex flex-col gap-1.5"
         >
           <div class="grid grid-cols-3 gap-1.5">
@@ -170,16 +121,6 @@
             size="sm"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-external-link"
-            label="Open file"
-            class="justify-start"
-            @click="emit('open-file', card)"
-          />
-          <UButton
-            block
-            size="sm"
-            variant="ghost"
-            color="neutral"
             icon="i-lucide-book-open-text"
             label="Open in Wiki"
             class="justify-start"
@@ -195,6 +136,60 @@
             class="justify-start"
             @click="emit('pin-to-chat', card)"
           />
+
+          <!-- Quick-set submenus -->
+          <UDropdownMenu
+            :items="setStatusMenuItems"
+            :modal="false"
+            :content="{ align: 'start' }"
+          >
+            <UButton
+              block
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-columns-3"
+              label="Set status"
+              trailing-icon="i-lucide-chevron-right"
+              class="justify-start"
+            />
+          </UDropdownMenu>
+
+          <UDropdownMenu
+            :items="setAgentMenuItems"
+            :modal="false"
+            :content="{ align: 'start' }"
+          >
+            <UButton
+              block
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-bot"
+              label="Set agent"
+              trailing-icon="i-lucide-chevron-right"
+              class="justify-start"
+            />
+          </UDropdownMenu>
+
+          <UDropdownMenu
+            v-if="workstreamsEnabled"
+            :items="setWorkstreamMenuItems"
+            :modal="false"
+            :content="{ align: 'start' }"
+          >
+            <UButton
+              block
+              size="sm"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-layers"
+              label="Set workstream"
+              trailing-icon="i-lucide-chevron-right"
+              class="justify-start"
+            />
+          </UDropdownMenu>
+
           <UButton
             block
             size="sm"
@@ -206,6 +201,56 @@
             @click="emit('delete', card)"
           />
         </div>
+
+        <!-- Kick off section (unbound only, at bottom) -->
+        <template v-if="cw.state.value === 'unbound'">
+          <USeparator />
+          <div class="flex flex-col gap-1.5">
+            <p class="type-section-label text-muted">Kick off</p>
+            <UDropdownMenu
+              :items="agentMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+              :ui="{ content: 'min-w-44' }"
+            >
+              <UButton
+                block
+                :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
+                :label="selectedAgent?.label ?? 'Select agent'"
+                trailing-icon="i-lucide-chevron-down"
+                variant="soft"
+                color="neutral"
+                size="sm"
+              />
+            </UDropdownMenu>
+            <UDropdownMenu
+              v-if="selectedAgent?.supportsEffort"
+              :items="effortMenuItems"
+              :modal="false"
+              :content="{ align: 'start' }"
+            >
+              <UButton
+                block
+                icon="i-lucide-brain"
+                :label="effortLabel"
+                trailing-icon="i-lucide-chevron-down"
+                variant="soft"
+                color="neutral"
+                size="sm"
+              />
+            </UDropdownMenu>
+            <UButton
+              block
+              icon="i-lucide-rocket"
+              label="Kick off"
+              color="primary"
+              size="sm"
+              :loading="kicking"
+              :disabled="!selectedAgent"
+              @click="onKickoff(false)"
+            />
+          </div>
+        </template>
       </div>
     </template>
   </UPopover>
@@ -255,6 +300,7 @@ import { computed, ref, toRef } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
 import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { DropdownMenuItem } from '@nuxt/ui'
+import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
@@ -264,13 +310,14 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
+import { useKanbanStore } from '@renderer/stores/kanban'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ card: KanbanCard }>()
 const emit = defineEmits<{
   edit: [card: KanbanCard]
-  'open-file': [card: KanbanCard]
   'pin-to-chat': [card: KanbanCard]
   delete: [card: KanbanCard]
 }>()
@@ -279,11 +326,14 @@ const appStore = useAppStore()
 const chatStore = useChatStore()
 const capStore = useCapabilitiesStore()
 const previewSessions = usePreviewSessionsStore()
+const kanban = useKanbanStore()
+const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()
 const { kickoffCard } = useKickoff()
 const { openWiki } = useWikiPanel()
 const toast = useToast()
 
+const popoverOpen = ref(false)
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(
   () => CARD_WORKTREE_BADGE[cw.state.value as Exclude<typeof cw.state.value, 'unbound'>]
@@ -387,6 +437,89 @@ const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
       }
     }))
   ]
+})
+
+// ── Quick-set submenus ────────────────────────────────────────────────────────
+
+const STATUS_META: Record<string, { icon: string; color: string }> = {
+  backlog: { icon: 'i-lucide-inbox', color: 'text-dimmed' },
+  blocked: { icon: 'i-lucide-octagon-alert', color: 'text-red-500' },
+  todo: { icon: 'i-lucide-circle', color: 'text-muted' },
+  'in-progress': { icon: 'i-lucide-circle-dot', color: 'text-blue-500' },
+  'in-review': { icon: 'i-lucide-eye', color: 'text-violet-500' },
+  done: { icon: 'i-lucide-circle-check', color: 'text-green-500' },
+  triage: { icon: 'i-lucide-flag', color: 'text-amber-500' }
+}
+
+const setStatusMenuItems = computed<DropdownMenuItem[][]>(() => [
+  DEFAULT_KANBAN_COLUMNS.map((col) => {
+    const meta = STATUS_META[col.id] ?? { icon: 'i-lucide-columns-3', color: 'text-muted' }
+    return {
+      label: col.title,
+      icon: meta.icon,
+      onSelect: () => {
+        void kanban.moveCard(props.card.taskId, col.id)
+        popoverOpen.value = false
+      }
+    }
+  })
+])
+
+const setAgentMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const groups = new Map<string, AgentConfig[]>()
+  for (const agent of agents.value) {
+    const key = agent.brand ?? 'other'
+    const list = groups.get(key) ?? []
+    list.push(agent)
+    groups.set(key, list)
+  }
+  const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
+    const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+    const label = BRAND_LABELS[brand] ?? brand
+    const icon = brandAgents[0]?.icon
+    if (cap && !capStore.isAvailable(cap)) {
+      return {
+        label: `${label} · not installed`,
+        icon,
+        description: CAPABILITY_META[cap].hint,
+        disabled: true
+      }
+    }
+    return {
+      label,
+      icon,
+      children: brandAgents.map((agent) => ({
+        label: agent.label,
+        onSelect: () => {
+          void kanban.updateCard(props.card.taskId, { agent: agent.id })
+          popoverOpen.value = false
+        }
+      }))
+    }
+  })
+  return [items]
+})
+
+const workstreamsEnabled = computed(() => settingsStore.get('workstreams.enabled'))
+
+const setWorkstreamMenuItems = computed<DropdownMenuItem[][]>(() => {
+  const streamItems: DropdownMenuItem[] = kanban.workstreams.map((w) => ({
+    label: w.name,
+    icon: 'i-lucide-layers',
+    onSelect: () => {
+      void kanban.updateCard(props.card.taskId, { workstream: w.tag })
+      popoverOpen.value = false
+    }
+  }))
+  const clearItem: DropdownMenuItem = {
+    label: 'Clear',
+    icon: 'i-lucide-x',
+    onSelect: () => {
+      void kanban.updateCard(props.card.taskId, { workstream: '' })
+      popoverOpen.value = false
+    }
+  }
+  return [streamItems, [clearItem]]
 })
 
 // ── Actions ───────────────────────────────────────────────────────────────────

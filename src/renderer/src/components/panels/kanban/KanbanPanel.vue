@@ -107,7 +107,6 @@
               :density="cardDensity"
               :has-hidden-columns="hiddenColumnIds.length > 0"
               @edit="(card) => sidePanel.openCard(card.taskId)"
-              @open-file="openFile"
               @pin-to-chat="pinToChat"
               @delete="requestDelete"
               @create="createCard"
