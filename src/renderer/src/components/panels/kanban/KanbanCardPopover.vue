@@ -102,7 +102,7 @@
           />
         </div>
 
-        <USeparator />
+        <USeparator v-if="cw.state.value !== 'unbound'" />
 
         <!-- Standard card actions -->
         <div class="flex flex-col">
@@ -141,7 +141,7 @@
           <UDropdownMenu
             :items="setStatusMenuItems"
             :modal="false"
-            :content="{ align: 'start' }"
+            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
           >
             <UButton
               block
@@ -158,7 +158,7 @@
           <UDropdownMenu
             :items="setAgentMenuItems"
             :modal="false"
-            :content="{ align: 'start' }"
+            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
           >
             <UButton
               block
@@ -176,7 +176,7 @@
             v-if="workstreamsEnabled"
             :items="setWorkstreamMenuItems"
             :modal="false"
-            :content="{ align: 'start' }"
+            :content="{ side: 'right', align: 'start', sideOffset: 8 }"
           >
             <UButton
               block
@@ -206,39 +206,41 @@
         <template v-if="cw.state.value === 'unbound'">
           <USeparator />
           <div class="flex flex-col gap-1.5">
-            <p class="type-section-label text-muted">Kick off</p>
-            <UDropdownMenu
-              :items="agentMenuItems"
-              :modal="false"
-              :content="{ align: 'start' }"
-              :ui="{ content: 'min-w-44' }"
-            >
-              <UButton
-                block
-                :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
-                :label="selectedAgent?.label ?? 'Select agent'"
-                trailing-icon="i-lucide-chevron-down"
-                variant="soft"
-                color="neutral"
-                size="sm"
-              />
-            </UDropdownMenu>
-            <UDropdownMenu
-              v-if="selectedAgent?.supportsEffort"
-              :items="effortMenuItems"
-              :modal="false"
-              :content="{ align: 'start' }"
-            >
-              <UButton
-                block
-                icon="i-lucide-brain"
-                :label="effortLabel"
-                trailing-icon="i-lucide-chevron-down"
-                variant="soft"
-                color="neutral"
-                size="sm"
-              />
-            </UDropdownMenu>
+            <div class="flex items-center justify-between gap-1">
+              <p class="type-section-label text-muted">Kick off</p>
+              <div class="flex items-center gap-0.5 flex-wrap justify-end">
+                <UDropdownMenu
+                  :items="agentMenuItems"
+                  :modal="false"
+                  :content="{ align: 'end' }"
+                  :ui="{ content: 'min-w-44' }"
+                >
+                  <UButton
+                    :icon="selectedAgent?.icon ?? 'i-lucide-bot'"
+                    :label="selectedAgent?.label ?? 'Agent'"
+                    trailing-icon="i-lucide-chevron-down"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                  />
+                </UDropdownMenu>
+                <UDropdownMenu
+                  v-if="selectedAgent?.supportsEffort"
+                  :items="effortMenuItems"
+                  :modal="false"
+                  :content="{ align: 'end' }"
+                >
+                  <UButton
+                    icon="i-lucide-brain"
+                    :label="effortLabel"
+                    trailing-icon="i-lucide-chevron-down"
+                    variant="ghost"
+                    color="neutral"
+                    size="xs"
+                  />
+                </UDropdownMenu>
+              </div>
+            </div>
             <UButton
               block
               icon="i-lucide-rocket"

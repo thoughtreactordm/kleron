@@ -11,7 +11,7 @@
   >
     <div
       v-if="showWorkstream && density !== 'compact'"
-      class="flex items-center gap-1 mb-1.5"
+      class="flex items-center gap-1 mb-1.5 pr-6"
     >
       <UBadge
         :color="workstreamBadge.color"
@@ -21,7 +21,24 @@
       />
     </div>
 
-    <div class="flex gap-1.5 items-center">
+    <!-- Card menu — anchored to the card body, independent of the title flow so
+         it stays in the upper-right corner across densities (vertically centred
+         in compact, where the card is a single line). The wrapper carries the
+         positioning because KanbanCardPopover has multiple roots (popover +
+         dialogs) and can't inherit a fallthrough class. -->
+    <div
+      class="absolute right-1.5 z-10"
+      :class="density === 'compact' ? 'top-1/2 -translate-y-1/2' : 'top-1.5'"
+    >
+      <KanbanCardPopover
+        :card="card"
+        @edit="emit('edit', card)"
+        @pin-to-chat="emit('pin-to-chat', card)"
+        @delete="emit('delete', card)"
+      />
+    </div>
+
+    <div class="flex gap-1.5 items-center pr-6">
       <UTooltip
         v-if="card.priority !== 'none' && density === 'compact'"
         :text="`${priorityLabel} priority`"
@@ -50,13 +67,6 @@
           ]"
         />
       </UTooltip>
-      <KanbanCardPopover
-        :card="card"
-        :class="{ 'self-start': density !== 'compact' }"
-        @edit="emit('edit', card)"
-        @pin-to-chat="emit('pin-to-chat', card)"
-        @delete="emit('delete', card)"
-      />
     </div>
 
     <p
@@ -271,7 +281,7 @@ const cardClass = computed(() => [
 // Override UCard's roomy default padding (p-4/p-6) for dense board cards, and
 // tighten the corner radius to match the rest of the board chrome.
 const cardUi = computed(() => ({
-  body: props.density === 'compact' ? 'px-1! py-1!' : 'px-2.5! py-2.5!',
+  body: props.density === 'compact' ? 'relative px-1! py-1!' : 'relative px-2.5! py-2.5!',
   header: 'p-0!',
   footer: 'p-0!'
 }))
