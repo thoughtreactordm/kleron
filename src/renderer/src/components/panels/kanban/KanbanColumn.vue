@@ -22,6 +22,19 @@
         @click.stop="onSelectColumn"
         >{{ column.title }}</span
       >
+      <UTooltip :text="allSelected ? 'Clear selection' : 'Select all'">
+        <UButton
+          icon="i-lucide-check-check"
+          size="xs"
+          variant="ghost"
+          :color="allSelected ? 'primary' : 'neutral'"
+          :aria-label="allSelected ? 'Clear selection' : 'Select all cards in column'"
+          :disabled="columnCards.length === 0"
+          class="transition focus-visible:opacity-100"
+          :class="allSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
+          @click.stop="kanban.selectAllInColumn(column.id)"
+        />
+      </UTooltip>
       <UTooltip text="Hide column">
         <UButton
           icon="i-lucide-eye-off"
@@ -177,6 +190,14 @@ const collapsed = ref(false)
 const newCardTitle = ref('')
 
 const columnCards = computed(() => [...props.cards].sort((a, b) => a.order - b.order))
+
+// True when every card in this column is selected — drives the Select-All
+// button's active state and clear-vs-select toggle label.
+const allSelected = computed(
+  () =>
+    columnCards.value.length > 0 &&
+    columnCards.value.every((c) => kanban.selectedCardIds.has(c.taskId))
+)
 
 // Soft gradient fade on the bottom edge of the scroll area, shown only while
 // there's more to scroll — it signals overflow and softens the hard cut-off

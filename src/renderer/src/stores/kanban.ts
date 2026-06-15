@@ -375,6 +375,24 @@ export const useKanbanStore = defineStore('kanban', () => {
     selectedColumnId.value = columnId
   }
 
+  /**
+   * Select every card in a column; if the column is already fully selected,
+   * clear instead (toggle). Also marks the column as the active selection.
+   */
+  function selectAllInColumn(columnId: string): void {
+    const ids = cardsByColumn.value[columnId]?.map((c) => c.taskId) ?? []
+    const allSelected = ids.length > 0 && ids.every((id) => selectedCardIds.value.has(id))
+    if (allSelected) {
+      selectedCardIds.value = new Set()
+      selectionAnchor.value = null
+    } else {
+      selectedCardIds.value = new Set(ids)
+      selectionAnchor.value = ids[ids.length - 1] ?? null
+    }
+    selectedColumnId.value = columnId
+    addingInColumnId.value = null
+  }
+
   /** Clear all selection and any open inline add. */
   function clearSelection(): void {
     selectedCardIds.value = new Set()
@@ -482,6 +500,7 @@ export const useKanbanStore = defineStore('kanban', () => {
     deleteCard,
     selectCard,
     selectColumn,
+    selectAllInColumn,
     clearSelection,
     setAddingColumn,
     loadWorkstreams,
