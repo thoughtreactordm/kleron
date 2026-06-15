@@ -209,6 +209,24 @@ function fire(path: string, title: string | undefined, newTab: boolean): void {
   margin: 0.7rem 0;
   padding-left: 1.5rem;
 }
+.wiki-prose ul {
+  list-style: disc;
+}
+.wiki-prose ul ul {
+  list-style: circle;
+}
+.wiki-prose ul ul ul {
+  list-style: square;
+}
+.wiki-prose ol {
+  list-style: decimal;
+}
+.wiki-prose ol ol {
+  list-style: lower-alpha;
+}
+.wiki-prose ol ol ol {
+  list-style: lower-roman;
+}
 .wiki-prose li {
   margin: 0.25rem 0;
 }
