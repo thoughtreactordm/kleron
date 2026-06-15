@@ -1,37 +1,40 @@
 <template>
   <nav
-    class="wiki-toc shrink-0 w-56 overflow-auto border-l border-default px-3 py-4"
+    class="wiki-toc shrink-0 w-56 overflow-hidden border-l border-default"
     aria-label="Table of contents"
   >
-    <p class="type-supporting text-dimmed uppercase tracking-wide mb-2 px-2">On this page</p>
-    <ul
-      v-if="headings.length > 0"
-      class="flex flex-col gap-0.5"
-    >
-      <li
-        v-for="h in headings"
-        :key="h.id"
+    <!-- Fixed-width inner so content never reflows while the rail animates -->
+    <div class="w-56 h-full overflow-auto px-3 py-4">
+      <p class="type-supporting text-dimmed uppercase tracking-wide mb-2 px-2">On this page</p>
+      <ul
+        v-if="headings.length > 0"
+        class="flex flex-col gap-0.5"
       >
-        <button
-          type="button"
-          class="wiki-toc__item block w-full text-left truncate rounded px-2 py-1 type-supporting transition-colors hover:bg-elevated"
-          :class="[
-            h.id === activeId ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
-            h.level === 2 ? 'pl-4' : h.level === 3 ? 'pl-6' : ''
-          ]"
-          :title="h.text"
-          @click="scrollTo(h.id)"
+        <li
+          v-for="h in headings"
+          :key="h.id"
         >
-          {{ h.text }}
-        </button>
-      </li>
-    </ul>
-    <p
-      v-else
-      class="type-supporting text-dimmed px-2 italic"
-    >
-      No headings
-    </p>
+          <button
+            type="button"
+            class="wiki-toc__item block w-full text-left truncate rounded px-2 py-1 type-supporting transition-colors hover:bg-elevated"
+            :class="[
+              h.id === activeId ? 'text-primary font-medium bg-elevated/60' : 'text-muted',
+              h.level === 2 ? 'pl-4' : h.level === 3 ? 'pl-6' : ''
+            ]"
+            :title="h.text"
+            @click="scrollTo(h.id)"
+          >
+            {{ h.text }}
+          </button>
+        </li>
+      </ul>
+      <p
+        v-else
+        class="type-supporting text-dimmed px-2 italic"
+      >
+        No headings
+      </p>
+    </div>
   </nav>
 </template>
 

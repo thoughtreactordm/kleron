@@ -347,21 +347,15 @@ function fire(path: string, title: string | undefined, newTab: boolean): void {
 .wiki-aside-r-leave-active {
   transition:
     width 0.2s ease,
-    opacity 0.2s ease,
-    transform 0.2s ease;
+    opacity 0.2s ease;
   overflow: hidden;
 }
 .wiki-aside-l-enter-from,
-.wiki-aside-l-leave-to {
-  width: 0 !important;
-  opacity: 0;
-  transform: translateX(-0.75rem);
-}
+.wiki-aside-l-leave-to,
 .wiki-aside-r-enter-from,
 .wiki-aside-r-leave-to {
   width: 0 !important;
   opacity: 0;
-  transform: translateX(0.75rem);
 }
 @media (prefers-reduced-motion: reduce) {
   .wiki-aside-l-enter-active,
