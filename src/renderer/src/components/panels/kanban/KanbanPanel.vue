@@ -274,7 +274,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
@@ -355,14 +355,6 @@ function onPanelKeydown(e: KeyboardEvent): void {
   e.stopPropagation()
   sidePanel.close()
 }
-watch(
-  () => kanban.selectedCardIds,
-  (ids) => {
-    if (ids.size === 1) {
-      sidePanel.openCard(ids.values().next().value!)
-    }
-  }
-)
 
 // Hidden columns persist in settings as a local view preference (like density) —
 // driven by the toolbar's Columns menu and each column's hide button, not the
