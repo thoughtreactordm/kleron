@@ -679,7 +679,67 @@ class AgentParser {
       const cmd = (input?.command ?? '') as string
       return `Shell: ${cmd.slice(0, 80)}${cmd.length > 80 ? '\u2026' : ''}`
     }
+    if (name.startsWith('mcp__kleron__kleron_')) {
+      return this.formatKleronTool(name, input)
+    }
     return name
+  }
+
+  private formatKleronTool(name: string, input?: Record<string, unknown>): string {
+    const op = name.slice('mcp__kleron__kleron_'.length)
+    const str = (v: unknown): string => (typeof v === 'string' ? v : '')
+    switch (op) {
+      case 'kanban_create_card':
+        return `Create card: ${str(input?.title) || 'untitled'}`
+      case 'kanban_delete_card':
+        return 'Delete card'
+      case 'kanban_get_board':
+        return 'Get board'
+      case 'kanban_get_card':
+        return 'Get card'
+      case 'kanban_list_cards':
+        return input?.status ? `List cards: ${str(input.status)}` : 'List cards'
+      case 'kanban_move_card':
+        return `Move card \u2192 ${str(input?.status) || '?'}`
+      case 'kanban_update_card':
+        return 'Update card'
+      case 'wiki_create':
+        return `Create doc: ${str(input?.title) || 'untitled'}`
+      case 'wiki_list':
+        return 'List docs'
+      case 'wiki_read':
+        return `Read doc: ${str(input?.name) || '?'}`
+      case 'wiki_search':
+        return `Search: ${str(input?.query)?.slice(0, 40) || '?'}`
+      case 'wiki_update':
+        return `Update doc: ${str(input?.name) || '?'}`
+      case 'open_card':
+        return 'Open card'
+      case 'open_doc':
+        return `Open doc: ${str(input?.path) || '?'}`
+      case 'task_blocked':
+        return `Blocked: ${str(input?.reason)?.slice(0, 60) || '?'}`
+      case 'task_in_review':
+        return '\u2192 In Review'
+      case 'task_status':
+        return 'Task status'
+      case 'preview_start':
+        return 'Start preview'
+      case 'preview_status':
+        return 'Preview status'
+      case 'preview_stop':
+        return 'Stop preview'
+      case 'workstream_create':
+        return `Create workstream: ${str(input?.name) || '?'}`
+      case 'workstream_list':
+        return 'List workstreams'
+      case 'workstream_update':
+        return `Update workstream: ${str(input?.tag) || '?'}`
+      case 'report_progress':
+        return str(input?.message)?.slice(0, 80) || 'Progress'
+      default:
+        return op.replace(/_/g, ' ')
+    }
   }
 
   private buildCostData(): AgentCostData {
