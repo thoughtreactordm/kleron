@@ -22,14 +22,16 @@
         @click.stop="onSelectColumn"
         >{{ column.title }}</span
       >
-      <UTooltip :text="allSelected ? 'Clear selection' : 'Select all'">
+      <UTooltip
+        v-if="columnCards.length > 0"
+        :text="allSelected ? 'Clear selection' : 'Select all'"
+      >
         <UButton
           icon="i-lucide-check-check"
           size="xs"
           variant="ghost"
           :color="allSelected ? 'primary' : 'neutral'"
           :aria-label="allSelected ? 'Clear selection' : 'Select all cards in column'"
-          :disabled="columnCards.length === 0"
           class="transition focus-visible:opacity-100"
           :class="allSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'"
           @click.stop="kanban.selectAllInColumn(column.id)"
