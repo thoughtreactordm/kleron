@@ -7,7 +7,95 @@
       "description": "Polish pass on the wiki + kanban PKM layer: wiki article seeding, list-rendering fix, frontmatter aside, card-menu redesign, per-column select/filter/sort, and richer chat rendering of Kleron MCP tool calls. Sourced from the \"Remaining PKM Work items\" wiki.",
       "color": "emerald",
       "order": 0,
-      "cardCounter": 10
+      "cardCounter": 11
+    },
+    {
+      "tag": "WS2",
+      "name": "KRA Runtime (HTTP providers)",
+      "description": "Provider-agnostic in-process agentic runtime that promotes raw HTTP chat-completions providers (Ollama first, then OpenRouter, Kimi) from chat-only to first-class agents. Builds the in-process tool-execution loop (no CLI to spawn), per-model tool-capability auto-detection, Kleron MCP tool exposure, marker-grammar fallback for tool-less models, and rich-chat-UI parity. Each provider is an adapter on the shared core. Epic chunked from the Pre-1.0 backlog.",
+      "color": "violet",
+      "order": 1,
+      "cardCounter": 3
+    },
+    {
+      "tag": "WS3",
+      "name": "Panel Widgets API",
+      "description": "Extend the embedded AllUrBase-style widget system (manifest.json + index.js) into a first-class Panel Widgets API: rebrand off 'AllUrBase' to a Kleron name, and let user/third-party-authored widgets register and dock in Dockview natively, exactly like built-in panels. Covers manifest extensions for panel registration, widget lifecycle, capability/sandbox model, and back-compat for existing widgets. Epic chunked from the Pre-1.0 backlog.",
+      "color": "amber",
+      "order": 2,
+      "cardCounter": 1
+    },
+    {
+      "tag": "WS4",
+      "name": "Onboarding",
+      "description": "First-run experience and welcome surface. Guided onboarding wizard (model/CLI config — must verify ≥1 working agent before completion; appearance/editor settings; skip-to-defaults), re-launchable via palette/settings, separate coachmark/spotlight feature tour. Absorbs welcome-chat work: the /welcome route scroll/prompt-pinning bug (Item 29) and general Kleron MCP tools for open/create project + curated settings writes (Item 30).",
+      "color": "sky",
+      "order": 3,
+      "cardCounter": 7
+    },
+    {
+      "tag": "WS5",
+      "name": "Professor",
+      "description": "Professor Learning Reinforcement: an intertwined teaching layer that also learns from your feedback. Dedicated Professor panel + periodic review sessions; captures concepts/skills, your agent-corrections, project knowledge, and learning goals; reinforces via SRS quizzes + contextual surfacing + proactive tips. Lessons agent-driven-primary (user-editable) via Kleron MCP tools, stored in SQLite. Corrections graduate into durable agent guidance only after user approval. Phased: store+MCP+panel → SRS/reviews → contextual+tips → approval→injection.",
+      "color": "pink",
+      "order": 4,
+      "cardCounter": 4
+    },
+    {
+      "tag": "WS6",
+      "name": "Multi-Panel",
+      "description": "Elevate Chat, Editor, and Wiki into multi-instance panels (generalizing the existing Terminal pattern; window pop-out already exists). Chat's lock is special — it gates spawn/accept-tabs, not width — and chat tabs need meaningful naming/context. Spike-first: pin the multi-instance architecture, then per-panel cards (Chat, Editor multi-instance, Wiki).",
+      "color": "cyan",
+      "order": 5,
+      "cardCounter": 1
+    },
+    {
+      "tag": "WS7",
+      "name": "Delegator",
+      "description": "Cost-routing delegation: an orchestrator calls an explicit Kleron 'delegate' MCP tool to hand both discrete subtasks and specific tool operations to cheaper models (the KRA HTTP providers), returning results to the higher-reasoning orchestrator. Depends on WS2 KRA Runtime. Cards: delegate MCP tool, tool-op routing, orchestrator↔cheap-model pairing/config, result hand-back, chat surfacing, settings.",
+      "color": "orange",
+      "order": 6,
+      "cardCounter": 4
+    },
+    {
+      "tag": "WS8",
+      "name": "Editor & Monaco",
+      "description": "Monaco editor improvements: within-panel split view (VS Code-like; multi-instance lives in Multi-Panel), a Monaco polish audit+fix pass (IntelliSense/language features, find/replace, breadcrumbs/sticky-scroll), and the high-priority save-slow-on-Ctrl+S bug (format-on-save blocking the explicit save path).",
+      "color": "blue",
+      "order": 7,
+      "cardCounter": 3
+    },
+    {
+      "tag": "WS9",
+      "name": "Layout & Panels",
+      "description": "Panel system, layout presets, and panel chrome. Dockview edge-group preset persistence bug, reworked default layout presets (5 new replacing the old 4), Preview-webview-off-screen-on-Mac bug, new Media panel (audio/image/video), AgentsPanel responsive pass, in-panel tab normalization (→ UTabs, Wiki-styled, close icon visible), and relocating the add-tab '+' to cap the tab row.",
+      "color": "green",
+      "order": 8,
+      "cardCounter": 8
+    },
+    {
+      "tag": "WS10",
+      "name": "Chat Experience",
+      "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
+      "color": "rose",
+      "order": 9,
+      "cardCounter": 6
+    },
+    {
+      "tag": "WS11",
+      "name": "Agents & Models",
+      "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
+      "color": "indigo",
+      "order": 10,
+      "cardCounter": 5
+    },
+    {
+      "tag": "WS12",
+      "name": "Menus & Chrome",
+      "description": "App-wide menu chrome. Context menu audit + ship a renderer-side Nuxt UI global fallback (copy/cut/paste/select-all) for plain DOM surfaces, and a top-menu audit + extension (fix/remove broken placeholders, add meaningful actions, add new top-level menus like Edit/Agent/Help).",
+      "color": "slate",
+      "order": 11,
+      "cardCounter": 2
     }
   ],
   "config": {
