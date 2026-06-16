@@ -5,36 +5,57 @@
       <span class="type-supporting text-muted">
         {{ groups.length }} {{ groups.length === 1 ? 'stream' : 'streams' }}
       </span>
-      <UDropdownMenu
-        :items="columnMenuItems"
-        :content="{ align: 'end' }"
-        :ui="{ content: 'w-44' }"
-        class="ml-auto"
-      >
-        <UTooltip text="Show or hide table columns">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-table-2"
-            label="Columns"
-            trailing-icon="i-lucide-chevron-down"
-          />
-        </UTooltip>
-      </UDropdownMenu>
+      <div class="ml-auto flex items-center gap-1">
+        <UButton
+          v-if="sorting.length || isPinned"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-list-restart"
+          label="Reset view"
+          @click="resetView"
+        />
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          :icon="anyOpen ? 'i-lucide-chevrons-down-up' : 'i-lucide-chevrons-up-down'"
+          :label="anyOpen ? 'Collapse all' : 'Show all'"
+          @click="toggleAll"
+        />
+        <UDropdownMenu
+          :items="columnMenuItems"
+          :content="{ align: 'end' }"
+          :ui="{ content: 'w-44' }"
+        >
+          <UTooltip text="Show or hide table columns">
+            <UButton
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              icon="i-lucide-table-2"
+              label="Columns"
+              trailing-icon="i-lucide-chevron-down"
+            />
+          </UTooltip>
+        </UDropdownMenu>
+      </div>
     </div>
 
-    <!-- One collapsible table per workstream (+ an unassigned bucket) -->
+    <!-- One collapsible table per workstream (+ an unassigned bucket). Each table
+         scrolls within its own capped height with a sticky header; uniform fixed
+         column widths keep the stacked tables reading as one aligned grid. -->
     <div class="flex-1 min-h-0 overflow-auto px-3 py-2 space-y-2">
       <UCollapsible
         v-for="group in groups"
         :key="group.key"
-        :default-open="true"
+        :open="isOpen(group.key)"
+        @update:open="setOpen(group.key, $event)"
       >
-        <template #default="{ open: isOpen }">
+        <template #default="{ open: groupOpen }">
           <div class="flex items-center gap-1.5 px-1 py-1.5 w-full cursor-pointer select-none">
             <UIcon
-              :name="isOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              :name="groupOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
               class="size-3.5 text-muted shrink-0"
             />
             <UBadge
@@ -58,12 +79,21 @@
 
         <template #content>
           <UTable
+            v-model:sorting="sorting"
+            v-model:column-pinning="columnPinning"
             :data="group.cards"
             :columns="tableColumns"
             :column-visibility="columnVisibility"
             :get-row-id="getRowId"
+            :meta="{ class: { tr: 'group' } }"
+            sticky="header"
             :empty="filterEmpty ? 'No matching cards' : 'No cards in this stream'"
-            :ui="{ td: 'py-2', th: 'py-2', root: 'rounded-lg ring ring-default' }"
+            :ui="{
+              root: 'rounded-lg ring ring-default max-h-[22rem]',
+              base: 'min-w-full table-fixed',
+              th: 'py-1.5 px-3',
+              td: 'py-2 px-3'
+            }"
             class="text-sm"
             @select="onSelect"
           >
@@ -82,7 +112,7 @@
             </template>
 
             <template #title-cell="{ row }">
-              <span class="text-default">{{ row.original.title }}</span>
+              <span class="block truncate text-default">{{ row.original.title }}</span>
             </template>
 
             <template #status-cell="{ row }">
@@ -91,6 +121,7 @@
                 variant="soft"
                 color="neutral"
                 size="sm"
+                class="truncate"
               />
             </template>
 
@@ -101,7 +132,7 @@
               >
                 <UIcon
                   :name="priorityIcon(row.original.priority)"
-                  :class="['size-3.5', priorityColor(row.original.priority)]"
+                  :class="['size-3.5 shrink-0', priorityColor(row.original.priority)]"
                 />
                 <span class="capitalize">{{ row.original.priority }}</span>
               </span>
@@ -115,7 +146,7 @@
             <template #agent-cell="{ row }">
               <span
                 v-if="agentOf(row.original)"
-                class="text-muted truncate"
+                class="block truncate text-muted"
               >
                 {{ agentOf(row.original) }}
               </span>
@@ -155,6 +186,17 @@
             <template #updated-cell="{ row }">
               <span class="text-muted">{{ relativeUpdated(row.original.updated) }}</span>
             </template>
+
+            <template #actions-cell="{ row }">
+              <div class="flex justify-end">
+                <KanbanCardPopover
+                  :card="row.original"
+                  @edit="emit('edit', row.original)"
+                  @pin-to-chat="emit('pin-to-chat', row.original)"
+                  @delete="emit('delete', row.original)"
+                />
+              </div>
+            </template>
           </UTable>
         </template>
       </UCollapsible>
@@ -163,12 +205,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, h, ref, resolveComponent, type VNode } from 'vue'
 import type { TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
+import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-table'
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
 import { useKanbanStore, UNASSIGNED_WORKSTREAM } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
+import KanbanCardPopover from './KanbanCardPopover.vue'
 
 const props = defineProps<{
   /** Workstreams in registry order (drives one table each). */
@@ -181,35 +225,215 @@ const props = defineProps<{
   filterEmpty?: boolean
 }>()
 
-const emit = defineEmits<{ edit: [card: KanbanCard] }>()
+const emit = defineEmits<{
+  edit: [card: KanbanCard]
+  'pin-to-chat': [card: KanbanCard]
+  delete: [card: KanbanCard]
+}>()
 
 const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 
+const UDropdownMenu = resolveComponent('UDropdownMenu')
+const UButton = resolveComponent('UButton')
+
 // ── columns ─────────────────────────────────────────────────────────────────
 // Each table renders the same column set; cells are filled via the matching
-// `#<id>-cell` slots above. The ids double as the `columnVisibility` keys.
-const STREAM_COLUMN_META: { id: string; label: string }[] = [
-  { id: 'workstreamId', label: 'ID' },
-  { id: 'title', label: 'Title' },
-  { id: 'status', label: 'Status' },
-  { id: 'priority', label: 'Priority' },
-  { id: 'agent', label: 'Agent' },
-  { id: 'deps', label: 'Depends on' },
-  { id: 'updated', label: 'Updated' }
+// `#<id>-cell` slots above. The ids double as the `columnVisibility` keys. Every
+// column carries a fixed `size` + width class so the stacked tables align as one
+// grid (Title is the single flexible column, clamped via truncate). Sortable
+// headers (`accessorFn` feeds the sort) open a per-column sort + pin menu.
+const STREAM_COLUMN_META: {
+  id: string
+  label: string
+  accessor: (c: KanbanCard) => string | number
+  width: string
+  size: number
+}[] = [
+  {
+    id: 'workstreamId',
+    label: 'ID',
+    accessor: (c) => c.workstreamId ?? '',
+    width: 'w-[88px]',
+    size: 88
+  },
+  {
+    id: 'title',
+    label: 'Title',
+    accessor: (c) => c.title.toLowerCase(),
+    width: 'min-w-[180px]',
+    size: 220
+  },
+  {
+    id: 'status',
+    label: 'Status',
+    accessor: (c) => statusOrder.value[c.status] ?? Number.MAX_SAFE_INTEGER,
+    width: 'w-[120px]',
+    size: 120
+  },
+  {
+    id: 'priority',
+    label: 'Priority',
+    accessor: (c) => PRIORITY_RANK[c.priority] ?? 0,
+    width: 'w-[120px]',
+    size: 120
+  },
+  {
+    id: 'agent',
+    label: 'Agent',
+    accessor: (c) => agentOf(c).toLowerCase(),
+    width: 'w-[132px]',
+    size: 132
+  },
+  {
+    id: 'deps',
+    label: 'Depends on',
+    accessor: (c) => (c.workstreamDependsOn ?? []).length,
+    width: 'w-[140px]',
+    size: 140
+  },
+  {
+    id: 'updated',
+    label: 'Updated',
+    accessor: (c) => Date.parse(c.updated) || 0,
+    width: 'w-[108px]',
+    size: 108
+  }
 ]
 
-const tableColumns: TableColumn<KanbanCard>[] = STREAM_COLUMN_META.map((c) => ({
-  id: c.id,
-  header: c.label
-}))
+const tableColumns = computed<TableColumn<KanbanCard>[]>(() => [
+  ...STREAM_COLUMN_META.map(
+    (c): TableColumn<KanbanCard> => ({
+      id: c.id,
+      accessorFn: c.accessor,
+      enableSorting: true,
+      size: c.size,
+      header: ({ column }) => columnHeader(column, c.label),
+      meta: { class: { th: c.width, td: c.width } }
+    })
+  ),
+  {
+    id: 'actions',
+    header: '',
+    enableSorting: false,
+    enableHiding: false,
+    size: 52,
+    meta: { class: { th: 'w-[52px]', td: 'w-[52px]' } }
+  }
+])
 
-// Per-column visibility persists to `workstreams.streamsColumns` (W2 pref): a
-// column is visible unless explicitly stored `false`. Shared across every stream
-// table so toggling once applies everywhere.
+/** Sortable + pinnable header: a button (showing sort state) opening a menu. */
+function columnHeader(column: Column<KanbanCard>, label: string): VNode {
+  const sorted = column.getIsSorted() // 'asc' | 'desc' | false
+  const pinned = column.getIsPinned() // 'left' | 'right' | false
+  const sortIcon =
+    sorted === 'asc'
+      ? 'i-lucide-arrow-up-narrow-wide'
+      : sorted === 'desc'
+        ? 'i-lucide-arrow-down-wide-narrow'
+        : 'i-lucide-chevrons-up-down'
+
+  const items: DropdownMenuItem[][] = [
+    [
+      {
+        label: 'Sort ascending',
+        icon: 'i-lucide-arrow-up-narrow-wide',
+        type: 'checkbox',
+        checked: sorted === 'asc',
+        onSelect: (e: Event) => {
+          e.preventDefault()
+          column.toggleSorting(false)
+        }
+      },
+      {
+        label: 'Sort descending',
+        icon: 'i-lucide-arrow-down-wide-narrow',
+        type: 'checkbox',
+        checked: sorted === 'desc',
+        onSelect: (e: Event) => {
+          e.preventDefault()
+          column.toggleSorting(true)
+        }
+      },
+      {
+        label: 'Clear sort',
+        icon: 'i-lucide-x',
+        disabled: !sorted,
+        onSelect: () => column.clearSorting()
+      }
+    ],
+    [
+      {
+        label: pinned === 'left' ? 'Unpin' : 'Pin left',
+        icon: 'i-lucide-arrow-left-to-line',
+        onSelect: () => column.pin(pinned === 'left' ? false : 'left')
+      },
+      {
+        label: pinned === 'right' ? 'Unpin' : 'Pin right',
+        icon: 'i-lucide-arrow-right-to-line',
+        onSelect: () => column.pin(pinned === 'right' ? false : 'right')
+      }
+    ]
+  ]
+
+  return h(
+    UDropdownMenu,
+    { items, content: { align: 'start' }, ui: { content: 'w-44' } },
+    {
+      default: () =>
+        h(UButton, {
+          label,
+          icon: sortIcon,
+          color: sorted || pinned ? 'primary' : 'neutral',
+          variant: 'ghost',
+          size: 'xs',
+          class: '-mx-2 font-semibold data-[state=open]:bg-elevated',
+          'aria-label': `${label} column options`
+        })
+    }
+  )
+}
+
+// ── shared view state (sort + pinning + visibility), persisted to settings ────
+// One shared state instance drives every stream table so they sort/pin in lockstep
+// and read as a single grid. All three persist as W2 prefs and are managed from
+// the table itself, not the settings panel.
 const columnVisibility = computed<Record<string, boolean>>(
   () => settingsStore.get('workstreams.streamsColumns') ?? {}
 )
+
+const sorting = computed<SortingState>({
+  get() {
+    const s = settingsStore.get('workstreams.streamsSort')
+    return s && s.id ? [{ id: s.id, desc: !!s.desc }] : []
+  },
+  set(value) {
+    const first = value[0]
+    settingsStore.set('workstreams.streamsSort', first ? { id: first.id, desc: first.desc } : {})
+  }
+})
+
+const columnPinning = computed<ColumnPinningState>({
+  get() {
+    const p = settingsStore.get('workstreams.streamsPinning')
+    return { left: p?.left ?? [], right: p?.right ?? [] }
+  },
+  set(value) {
+    settingsStore.set('workstreams.streamsPinning', {
+      left: value.left ?? [],
+      right: value.right ?? []
+    })
+  }
+})
+
+const isPinned = computed(
+  () => (columnPinning.value.left?.length ?? 0) + (columnPinning.value.right?.length ?? 0) > 0
+)
+
+function resetView(): void {
+  sorting.value = []
+  columnPinning.value = {}
+}
 
 function isColumnVisible(id: string): boolean {
   return columnVisibility.value[id] !== false
@@ -235,6 +459,14 @@ const columnMenuItems = computed<DropdownMenuItem[]>(() => [
 ])
 
 // ── grouping ──────────────────────────────────────────────────────────────────
+const PRIORITY_RANK: Record<string, number> = {
+  none: 0,
+  low: 1,
+  medium: 2,
+  high: 3,
+  urgent: 4
+}
+
 const statusOrder = computed<Record<string, number>>(() => {
   const map: Record<string, number> = {}
   props.columns.forEach((c, i) => (map[c.id] = i))
@@ -259,7 +491,8 @@ interface StreamGroup {
  * One group per workstream (registry order) plus a trailing Unassigned bucket
  * when any card lacks a stream (or points at a deleted one). Empty workstreams
  * still render so the structure stays visible; the unassigned bucket only shows
- * when it has cards.
+ * when it has cards. Cards are seeded in the board's manual order; an active
+ * column sort (shared across tables) overrides this per-table via TanStack.
  */
 const groups = computed<StreamGroup[]>(() => {
   const byTag = new Map<string, KanbanCard[]>()
@@ -286,6 +519,28 @@ const groups = computed<StreamGroup[]>(() => {
   }
   return result
 })
+
+// ── collapse state ──────────────────────────────────────────────────────────
+// Streams default to open; we track the collapsed keys so the toolbar can
+// collapse/expand every stream in one click. Held in memory (per session).
+const collapsed = ref<Set<string>>(new Set())
+
+function isOpen(key: string): boolean {
+  return !collapsed.value.has(key)
+}
+
+function setOpen(key: string, open: boolean): void {
+  const next = new Set(collapsed.value)
+  if (open) next.delete(key)
+  else next.add(key)
+  collapsed.value = next
+}
+
+const anyOpen = computed(() => groups.value.some((g) => isOpen(g.key)))
+
+function toggleAll(): void {
+  collapsed.value = anyOpen.value ? new Set(groups.value.map((g) => g.key)) : new Set()
+}
 
 // ── cell helpers ──────────────────────────────────────────────────────────────
 const PRIORITY_ICONS: Record<string, string> = {

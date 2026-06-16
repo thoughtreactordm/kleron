@@ -202,6 +202,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.forceAssignment': false,
   'workstreams.allowProjectOverride': true,
   'workstreams.streamsColumns': {},
+  'workstreams.streamsSort': {},
+  'workstreams.streamsPinning': {},
 
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,

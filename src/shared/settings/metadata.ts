@@ -1268,6 +1268,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Per-column visibility for the Streams view table, keyed by column id — managed from the Streams view toolbar, not edited here',
     group: 'projectManagement'
   },
+  {
+    key: 'workstreams.streamsSort',
+    valueType: 'record',
+    default: {},
+    description:
+      'Active sort (column id + direction) for the Streams view tables — managed from the column headers, not edited here',
+    group: 'projectManagement'
+  },
+  {
+    key: 'workstreams.streamsPinning',
+    valueType: 'record',
+    default: {},
+    description:
+      'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here',
+    group: 'projectManagement'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

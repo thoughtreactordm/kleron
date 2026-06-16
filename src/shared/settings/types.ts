@@ -374,6 +374,10 @@ export interface SettingsSchema {
   'workstreams.allowProjectOverride': boolean
   /** Per-column visibility for the Streams view table, keyed by column id (toolbar-managed, not edited here) */
   'workstreams.streamsColumns': Record<string, boolean>
+  /** Active sort (column id + direction) for the Streams view tables (header-managed, not edited here) */
+  'workstreams.streamsSort': { id?: string; desc?: boolean }
+  /** Pinned columns (left/right) for the Streams view tables (header-managed, not edited here) */
+  'workstreams.streamsPinning': { left?: string[]; right?: string[] }
 
   // Dependencies / feature gating
   /**

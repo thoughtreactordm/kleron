@@ -121,6 +121,8 @@
               :columns="columns"
               :filter-empty="filter.trim().length > 0"
               @edit="(card) => sidePanel.openCard(card.taskId)"
+              @pin-to-chat="pinToChat"
+              @delete="requestDelete"
             />
           </div>
           <Transition
