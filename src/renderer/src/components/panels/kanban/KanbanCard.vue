@@ -3,6 +3,7 @@
     variant="subtle"
     :ui="cardUi"
     :class="cardClass"
+    :style="cardStyle"
     draggable="true"
     @dragstart="(onCardDragStart($event, card), (dragging = true))"
     @dragend="(onCardDragEnd(), (dragging = false))"
@@ -272,11 +273,31 @@ const worktreeBadge = computed(() => {
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent
 // `bg-elevated/50` fill, no ring — so it reads as a quiet surface rather than a
 // bold raised block. `group` enables the popover button's `group-hover` reveal.
+// In compact mode with an active workstream, a background tint replaces the
+// normal hover highlight (inline style wins specificity, so hover:bg-elevated
+// would be a no-op anyway).
+const compactWorkstreamActive = computed(
+  () => props.density === 'compact' && showWorkstream.value && !isSelected.value
+)
+
 const cardClass = computed(() => [
-  'group shrink-0 cursor-pointer select-none transition hover:bg-elevated',
+  'group shrink-0 cursor-pointer select-none transition',
+  !compactWorkstreamActive.value && 'hover:bg-elevated',
   (dragging.value || inGroupDrag.value) && 'opacity-40',
   isSelected.value && 'ring-2 ring-inset ring-primary bg-elevated'
 ])
+
+// Tint the whole card in the workstream color for compact mode — the badge row
+// is suppressed at this density, so color is the only workstream signal.
+const cardStyle = computed(() => {
+  if (!compactWorkstreamActive.value) return {}
+  const color = workstreamBadge.value.color
+  if (color === 'neutral') return {}
+  return {
+    backgroundColor: `color-mix(in oklch, var(--ui-${color}) 15%, transparent)`,
+    boxShadow: `inset 0 0 0 1px color-mix(in oklch, var(--ui-${color}) 40%, transparent)`
+  }
+})
 
 // Override UCard's roomy default padding (p-4/p-6) for dense board cards, and
 // tighten the corner radius to match the rest of the board chrome.
