@@ -26,6 +26,20 @@ export function getMainWindow(): BrowserWindow | null {
   return mainWindow
 }
 
+function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl)
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
+
+    // In dev the renderer itself is served over http(s); keep same-origin
+    // navigations inside Electron and delegate everything else to the OS.
+    const current = currentUrl ? new URL(currentUrl) : null
+    return !current || target.origin !== current.origin
+  } catch {
+    return false
+  }
+}
+
 function kbdsToAccelerator(kbds: string[]): string {
   return kbds
     .map((k) => {
@@ -162,6 +176,12 @@ export function createWindow(): void {
       // Malformed URL — ignore
     }
     return { action: 'deny' }
+  })
+
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (!isHttpExternalNavigation(url, mainWindow?.webContents.getURL() ?? '')) return
+    event.preventDefault()
+    void shell.openExternal(url)
   })
 
   // Intercept Ctrl+W before Chromium's built-in "close window" behavior fires.

@@ -26,6 +26,7 @@ const api = {
   windowsBuild,
 
   openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
+  openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url) as Promise<void>,
   setWindowTitle: (title: string) => ipcRenderer.invoke('window:setTitle', title) as Promise<void>,
   readDirectory: (dirPath: string) =>
     ipcRenderer.invoke('fs:readDirectory', dirPath) as Promise<

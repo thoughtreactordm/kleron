@@ -19,6 +19,32 @@ addCollection(deviconPlain)
 addCollection(simpleIcons)
 initMarkdown()
 
+function installExternalLinkHandler(): void {
+  document.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target as HTMLElement | null
+      const anchor = target?.closest<HTMLAnchorElement>('a[href]')
+      if (!anchor) return
+
+      try {
+        const url = new URL(anchor.href)
+        if (url.protocol !== 'http:' && url.protocol !== 'https:') return
+        if (url.origin === window.location.origin) return
+
+        event.preventDefault()
+        event.stopPropagation()
+        void window.api.openExternal(url.toString())
+      } catch {
+        // Malformed links can fall through to the browser's default behavior.
+      }
+    },
+    { capture: true }
+  )
+}
+
+installExternalLinkHandler()
+
 const popoutPanelId = new URLSearchParams(window.location.search).get('popout')
 
 if (popoutPanelId) {

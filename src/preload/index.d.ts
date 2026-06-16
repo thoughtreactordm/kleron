@@ -12,6 +12,7 @@ declare global {
       platform: NodeJS.Platform
       windowsBuild: number
       openFolder: () => Promise<string | null>
+      openExternal: (url: string) => Promise<void>
       setWindowTitle: (title: string) => Promise<void>
       readDirectory: (path: string) => Promise<
         Array<{

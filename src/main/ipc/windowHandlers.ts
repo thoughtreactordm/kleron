@@ -7,7 +7,7 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, shell } from 'electron'
 import os from 'os'
 import { getMainWindow } from '../window/WindowManager'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
@@ -38,5 +38,13 @@ export function registerWindowHandlers(): void {
     for (const win of targets) {
       win.setTitleBarOverlay(overlay)
     }
+  })
+
+  ipcMain.handle('shell:openExternal', async (_event, url: string) => {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      throw new Error('Only HTTP(S) links can be opened')
+    }
+    await shell.openExternal(parsed.toString())
   })
 }

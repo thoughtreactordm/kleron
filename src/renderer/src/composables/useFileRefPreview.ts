@@ -81,6 +81,21 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
   function onMarkdownClick(event: MouseEvent): void {
     const target = event.target as HTMLElement
 
+    const anchor = target.closest<HTMLAnchorElement>('a[href]')
+    if (anchor) {
+      try {
+        const url = new URL(anchor.href)
+        if (url.protocol === 'http:' || url.protocol === 'https:') {
+          event.preventDefault()
+          event.stopPropagation()
+          void window.api.openExternal(url.toString())
+          return
+        }
+      } catch {
+        // Let malformed or nonstandard links fall through to the browser.
+      }
+    }
+
     // Code block copy button
     const copyBtn = target.closest<HTMLElement>('.code-copy-btn')
     if (copyBtn) {

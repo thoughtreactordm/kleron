@@ -1,4 +1,4 @@
-import { BrowserWindow, ipcMain } from 'electron'
+import { BrowserWindow, ipcMain, shell } from 'electron'
 import path from 'path'
 import { is } from '@electron-toolkit/utils'
 import type { PopoutBounds } from '@shared/popout'
@@ -25,6 +25,18 @@ function saveBounds(panelId: string, bounds: PopoutBounds): void {
     (settingsService.get('layout.popoutBounds') as Record<string, PopoutBounds> | undefined) ?? {}
   all[panelId] = bounds
   settingsService.set('layout.popoutBounds' as never, all as never)
+}
+
+function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolean {
+  try {
+    const target = new URL(targetUrl)
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
+
+    const current = currentUrl ? new URL(currentUrl) : null
+    return !current || target.origin !== current.origin
+  } catch {
+    return false
+  }
 }
 
 export function createPopoutWindow(
@@ -66,6 +78,24 @@ export function createPopoutWindow(
       contextIsolation: true,
       nodeIntegration: false
     }
+  })
+
+  win.webContents.setWindowOpenHandler((details) => {
+    try {
+      const parsed = new URL(details.url)
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        void shell.openExternal(parsed.toString())
+      }
+    } catch {
+      // Malformed URL — ignore
+    }
+    return { action: 'deny' }
+  })
+
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!isHttpExternalNavigation(url, win.webContents.getURL())) return
+    event.preventDefault()
+    void shell.openExternal(url)
   })
 
   // F12 for dev tools, Ctrl+W to dock back
