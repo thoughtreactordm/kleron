@@ -19,8 +19,10 @@ updated: '2026-06-15T00:20:32.791Z'
   - Medium priority
 - Preview mode is broken on Mac build; renders webview way off screen and it cannot be scrolled into view
   - Low priority
-- Usage hardening and parity (via KRA MCP?)
+- Usage tracking hardening and parity (via KRA MCP?)
   - High priority
+  - Claude context % still inaccurate
+  - No other models have insights into usage baked in to UI
 - Chat UI/UZ polish
   - Low priority
   - Smooth entrance/exit animations for chat items and rich UIs
