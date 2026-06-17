@@ -8,12 +8,11 @@
 // model identifier, so the marketplace UI and any other consumer stay in sync
 // regardless of which component is mounted (mirrors useSpeechToText).
 //
-// After any successful pull or delete we refresh both the canonical installed
-// list AND the chat store's `ollamaModels`, so the AgentSelectorBar brand menu
-// and the Settings dropdowns reflect the change immediately.
+// After any successful pull or delete we refresh the canonical installed list,
+// so the AgentSelectorBar brand menu (which synthesizes an AgentConfig per
+// installed model) and the Settings dropdowns reflect the change immediately.
 
 import { reactive, ref } from 'vue'
-import { useChatStore } from '../stores/chat'
 import type { OllamaInstallCommand, OllamaPullProgress, OllamaStatus } from '@shared/ollamaRegistry'
 
 export interface InstalledModel {
@@ -115,7 +114,6 @@ async function pull(model: string): Promise<void> {
       delete pulls[model]
       if (!res.aborted) {
         await listInstalled()
-        await useChatStore().fetchOllamaModels()
       }
     } else {
       pulls[model] = { status: 'error', progress: null, error: res.error.message }
@@ -142,7 +140,6 @@ async function deleteModel(model: string): Promise<boolean> {
   const res = await window.api.ollamaDelete(model)
   if (res.ok) {
     await listInstalled()
-    await useChatStore().fetchOllamaModels()
     return true
   }
   return false

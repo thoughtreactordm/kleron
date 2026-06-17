@@ -12,16 +12,9 @@ import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractS
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 import type { PermissionRequest } from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
+import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { reportCritical } from '@shared/errorStrategy'
-
-/**
- * Brands served by the in-process HTTP-agentic runtime. These surface real
- * prompts via the structured `kleron_ask_user` tool, so the plain-text MCQ /
- * binary-choice heuristics (which guess intent from prose formatting) are gated
- * OFF for them — they only produce false positives on ordinary lists. Likely
- * removed entirely once every agent path leads to tool-use `ask_user`.
- */
-const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set(['ollama', 'openrouter', 'kimi'])
 
 export interface SlashCommand {
   name: string
@@ -31,7 +24,6 @@ export interface SlashCommand {
   source: string
 }
 
-const OLLAMA_PREFIX = 'ollama:'
 const STREAM_PREFIX = 'stream:'
 
 /**
@@ -101,7 +93,6 @@ export const useChatStore = defineStore('chat', () => {
   interface ConversationState {
     messages: ChatMessage[]
     chatSession: ChatSession
-    ollamaSessionId: string | null
     /** Terminal tab ID of a streaming one-shot agent response in this conversation. */
     activeTerminalId: string | null
     /** Terminal ID of the active turn within this conversation's stream-session. */
@@ -116,7 +107,6 @@ export const useChatStore = defineStore('chat', () => {
     return {
       messages: [],
       chatSession: {},
-      ollamaSessionId: null,
       activeTerminalId: null,
       streamingTurnTerminalId: null,
       softStopTerminal: null,
@@ -214,12 +204,6 @@ export const useChatStore = defineStore('chat', () => {
     get: () => readState(_currentConvId.value).chatSession,
     set: (v) => {
       readState(_currentConvId.value).chatSession = v
-    }
-  })
-  const ollamaSessionId = computed<string | null>({
-    get: () => readState(_currentConvId.value).ollamaSessionId,
-    set: (v) => {
-      readState(_currentConvId.value).ollamaSessionId = v
     }
   })
   const activeTerminalId = computed<string | null>({
@@ -569,9 +553,11 @@ export const useChatStore = defineStore('chat', () => {
     const b = conversationBrand(convKey)
     if (b) return HTTP_AGENTIC_BRANDS.has(b)
     // No branded message yet (fresh draft): fall back to the composer's current
-    // Ollama selection for the focused conversation, so the permission mode
-    // resolves correctly before the first turn lands a message.
-    return convKey === keyFor(_currentConvId.value) && !!selectedOllamaId.value
+    // agent brand for the focused conversation, so the permission mode resolves
+    // correctly before the first turn lands a message.
+    return (
+      convKey === keyFor(_currentConvId.value) && isHttpAgenticBrand(selectedAgent.value?.brand)
+    )
   }
 
   /** Route an incoming permission request to its owning conversation's queue. */
@@ -1080,41 +1066,6 @@ export const useChatStore = defineStore('chat', () => {
     return { userMsg, agentMsg }
   }
 
-  // ── Ollama state (persists across ChatPanel remounts) ───────────────────
-  const ollamaModels = ref<Array<{ name: string }>>([])
-  const selectedOllamaId = ref<string | null>(null)
-  const ollamaContextSize = ref<number | null>(null)
-
-  function isOllamaSelection(id: string): boolean {
-    return id.startsWith(OLLAMA_PREFIX)
-  }
-
-  function ollamaModelName(id: string): string {
-    return id.slice(OLLAMA_PREFIX.length)
-  }
-
-  async function fetchOllamaModels(): Promise<void> {
-    try {
-      const res = await window.api.ollamaListModels()
-      if (res.ok) {
-        ollamaModels.value = res.result.map((m) => ({ name: m.name }))
-      }
-    } catch {
-      ollamaModels.value = []
-    }
-  }
-
-  /** Abort the ollama turn for a conversation (defaults to the focused one). */
-  function abortOllama(convId?: string): void {
-    const state =
-      convId !== undefined ? convStates.get(keyFor(convId)) : readState(_currentConvId.value)
-    if (state?.ollamaSessionId) {
-      window.api.ollamaChatAbort(state.ollamaSessionId)
-      completeAgentMessage(state.ollamaSessionId)
-      state.ollamaSessionId = null
-    }
-  }
-
   /**
    * Stop a conversation's streaming agent turn and return the original prompt so
    * the caller can offer to reinstate it. Targets the conversation identified by
@@ -1135,9 +1086,7 @@ export const useChatStore = defineStore('chat', () => {
     // here in B6 so the "reinstate the prompt into the input box" path works).
     const prompt = state.lastSubmittedPrompt
 
-    if (state.ollamaSessionId) {
-      abortOllama(convId)
-    } else if (state.streamingTurnTerminalId) {
+    if (state.streamingTurnTerminalId) {
       // Interrupt the agent (SIGINT) so it actually stops working.
       // Also set the soft-stop discard flag — if the process survives
       // the signal, remaining output is silently dropped until the
@@ -1158,47 +1107,6 @@ export const useChatStore = defineStore('chat', () => {
 
     state.lastSubmittedPrompt = ''
     return prompt
-  }
-
-  async function submitOllamaChat(model: string): Promise<void> {
-    const sessionId = crypto.randomUUID()
-    const state = readState(_currentConvId.value)
-    state.ollamaSessionId = sessionId
-
-    const history: Array<{ role: string; content: string }> = state.messages
-      .filter((m) => (m.role === 'user' || m.role === 'agent') && m.content.trim())
-      .map((m) => ({
-        role: m.role === 'user' ? 'user' : 'assistant',
-        content: m.content
-      }))
-
-    startAgentMessage(sessionId, model, 'simple-icons:ollama', model)
-
-    const res = await window.api.ollamaChatStream(
-      sessionId,
-      history,
-      model,
-      ollamaContextSize.value ?? undefined
-    )
-
-    if (!res.ok) {
-      completeAgentMessage(sessionId)
-      state.ollamaSessionId = null
-      _lastOllamaError.value =
-        res.error.type === 'MODEL_NOT_FOUND'
-          ? `Model '${res.error.model}' not found. Run \`ollama pull ${res.error.model}\` first.`
-          : res.error.type === 'NOT_INSTALLED'
-            ? 'Ollama is not installed. Install it from ollama.com.'
-            : res.error.message
-    }
-  }
-
-  const _lastOllamaError = ref<string | null>(null)
-
-  function consumeOllamaError(): string | null {
-    const err = _lastOllamaError.value
-    _lastOllamaError.value = null
-    return err
   }
 
   // ── Slash commands (persists across ChatPanel remounts) ─────────────────
@@ -1407,7 +1315,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function deleteConversation(conversationId: string): Promise<void> {
-    // Tear down any live stream/terminal/ollama session for this conversation.
+    // Tear down any live stream/terminal session for this conversation.
     const state = convStates.get(conversationId)
     if (state) {
       if (state.streamingTurnTerminalId) {
@@ -1415,9 +1323,6 @@ export const useChatStore = defineStore('chat', () => {
       }
       if (state.activeTerminalId) {
         window.api.terminalKill({ id: state.activeTerminalId })
-      }
-      if (state.ollamaSessionId) {
-        window.api.ollamaChatAbort(state.ollamaSessionId)
       }
     }
     if (persistentStreamConvIds.has(conversationId)) {
@@ -1483,7 +1388,6 @@ export const useChatStore = defineStore('chat', () => {
           ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
           : {}
       }
-      state.ollamaSessionId = null
     }
 
     _currentConvId.value = conversationId
@@ -1506,29 +1410,13 @@ export const useChatStore = defineStore('chat', () => {
     if (_initialized) return
     _initialized = true
 
-    fetchOllamaModels()
+    useOllamaModels().listInstalled()
     loadSlashCommands()
 
     // Populate conversation summaries up front so anything that derives from
     // them (e.g. the Agents panel's run titles) works even if the chat sidebar
     // has never mounted. Not awaited — init() should not block on it.
     loadConversations()
-
-    window.api.onOllamaChatToken((payload) => {
-      // Route to the conversation that owns this ollama session.
-      const key = ownerKeyOf(payload.sessionId)
-      const state = key ? convStates.get(key) : undefined
-      if (!state || state.ollamaSessionId !== payload.sessionId) return
-
-      if (payload.done) {
-        state.ollamaSessionId = null
-        completeAgentMessage(payload.sessionId)
-        return
-      }
-      if (payload.token) {
-        appendPart(payload.sessionId, { type: 'text', text: payload.token })
-      }
-    })
 
     // Clean up persistent stream state when a session ends via idle timeout.
     // Finalize the turn regardless of focus so a backgrounded stream can't leave
@@ -1607,10 +1495,6 @@ export const useChatStore = defineStore('chat', () => {
     replayTerminalId,
     lastSubmittedPrompt,
     chatSession,
-    ollamaModels,
-    ollamaSessionId,
-    selectedOllamaId,
-    ollamaContextSize,
     slashCommands,
     activeSkillSuggestions,
     clearSkillSuggestions,
@@ -1625,13 +1509,7 @@ export const useChatStore = defineStore('chat', () => {
     setClaudeSessionId,
     clearChat,
     removeLastTurn,
-    isOllamaSelection,
-    ollamaModelName,
-    fetchOllamaModels,
-    abortOllama,
     stopCurrentTurn,
-    submitOllamaChat,
-    consumeOllamaError,
     loadSlashCommands,
     currentConversationId,
     ensureConversation,

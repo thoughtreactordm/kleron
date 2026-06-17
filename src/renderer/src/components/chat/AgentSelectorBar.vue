@@ -120,25 +120,6 @@
           />
         </div>
       </UTooltip>
-      <div
-        v-if="showOllamaContextSlider"
-        class="flex items-center gap-2 ml-2"
-      >
-        <UIcon
-          name="i-lucide-memory-stick"
-          class="size-3.5 text-muted shrink-0"
-        />
-        <USlider
-          v-model="ollamaCtxValue"
-          :min="0"
-          :max="ollamaCtxSteps.length - 1"
-          :step="1"
-          size="xs"
-          class="w-24"
-          :disabled="chatStore.isStreaming"
-        />
-        <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
-      </div>
     </div>
     <div class="flex items-center gap-1">
       <GagGifPickerModal
@@ -177,7 +158,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
-import { getAdapter } from '@shared/adapters'
+import { isHttpAgenticBrand } from '@shared/adapters'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
@@ -267,17 +248,6 @@ const agentMenuItems = computed(() => {
     }
   )
 
-  if (chatStore.ollamaModels.length > 0) {
-    brandItems.push({
-      label: BRAND_LABELS.ollama,
-      icon: 'simple-icons:ollama',
-      children: chatStore.ollamaModels.map((m) => ({
-        label: m.name,
-        onSelect: () => emit('agentChange', `ollama:${m.name}`)
-      }))
-    })
-  }
-
   return brandItems
 })
 
@@ -293,9 +263,7 @@ const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
   { value: 'low', label: 'Low' }
 ]
 
-const showEffortPicker = computed(
-  () => chatStore.selectedAgent?.supportsEffort && !chatStore.selectedOllamaId
-)
+const showEffortPicker = computed(() => chatStore.selectedAgent?.supportsEffort)
 
 const effortLabel = computed(
   () => EFFORT_OPTIONS.find((o) => o.value === chatStore.selectedEffort)?.label ?? 'Default'
@@ -368,27 +336,23 @@ const onStreamPipeline = computed(() => {
   if (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)) {
     return true
   }
+  // HTTP-agentic brands (Ollama/OpenRouter/Kimi) run on the in-process loop,
+  // which presents the same persistent stream-session surface.
+  if (isHttpAgenticBrand(agent.brand)) return true
   return (
     selectedAdapter.value?.capabilities.multiTurn === 'resume-exec' &&
     (settingsStore.get('chat.codexMultiTurn') as boolean)
   )
 })
 
-/**
- * Adapter that drives the permission selector. Ollama is selected via
- * `selectedOllamaId` (not `selectedAgent`), so resolve its descriptor directly
- * — the in-process loop gates writes through the same card and now exposes
- * Default ⇄ Auto.
- */
-const permissionAdapter = computed(() =>
-  chatStore.selectedOllamaId ? getAdapter('ollama') : selectedAdapter.value
-)
+/** Adapter that drives the permission selector. */
+const permissionAdapter = computed(() => selectedAdapter.value)
 
 const ollama = useOllamaModels()
 
-/** The selected Ollama model id (full name), or null when an agent is selected. */
+/** The selected Ollama model name, or null when a non-Ollama agent is selected. */
 const selectedOllamaModel = computed(() =>
-  chatStore.selectedOllamaId ? chatStore.ollamaModelName(chatStore.selectedOllamaId) : null
+  chatStore.selectedAgent?.brand === 'ollama' ? (chatStore.selectedAgent.model ?? null) : null
 )
 
 // Probe the selected Ollama model's tool support so Plan mode can gate on it.
@@ -415,9 +379,7 @@ const availablePermissionModes = computed(() => {
 })
 
 const showPermissionMode = computed(
-  () =>
-    (onStreamPipeline.value || !!chatStore.selectedOllamaId) &&
-    availablePermissionModes.value.length > 0
+  () => onStreamPipeline.value && availablePermissionModes.value.length > 0
 )
 
 const permissionMode = computed(() => chatStore.focusedPermissionMode)
@@ -442,36 +404,7 @@ const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
   }))
 ])
 
-// ── Ollama context size slider ───────────────────────────────────────────
+const selectedAgentIcon = computed(() => chatStore.selectedAgent?.icon ?? 'i-lucide-bot')
 
-const ollamaCtxSteps = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
-
-const showOllamaContextSlider = computed(() => !!chatStore.selectedOllamaId)
-
-const ollamaCtxValue = computed({
-  get: () => {
-    const ctx = chatStore.ollamaContextSize
-    if (ctx === null) return 2
-    const idx = ollamaCtxSteps.indexOf(ctx)
-    return idx >= 0 ? idx : 2
-  },
-  set: (idx: number) => {
-    chatStore.ollamaContextSize = ollamaCtxSteps[idx] ?? null
-  }
-})
-
-const ollamaCtxLabel = computed(() => {
-  const val = ollamaCtxSteps[ollamaCtxValue.value] ?? 8192
-  return val >= 1024 ? `${val / 1024}k` : String(val)
-})
-
-const selectedAgentIcon = computed(() => {
-  if (chatStore.selectedOllamaId) return 'simple-icons:ollama'
-  return chatStore.selectedAgent?.icon ?? 'i-lucide-bot'
-})
-
-const selectedAgentLabel = computed(() => {
-  if (chatStore.selectedOllamaId) return chatStore.ollamaModelName(chatStore.selectedOllamaId)
-  return chatStore.selectedAgent?.label ?? 'Select agent'
-})
+const selectedAgentLabel = computed(() => chatStore.selectedAgent?.label ?? 'Select agent')
 </script>

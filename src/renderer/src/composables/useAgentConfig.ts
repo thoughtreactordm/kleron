@@ -9,6 +9,10 @@ import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
 import { getAdapter } from '@shared/adapters'
 import type { KleronAgentAdapter } from '@shared/adapters/types'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+
+/** Stable id prefix for synthesized Ollama agents (model name follows). */
+export const OLLAMA_AGENT_PREFIX = 'ollama:'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -229,6 +233,31 @@ function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
     }))
 }
 
+/**
+ * Synthesize an AgentConfig for each installed Ollama model so Ollama uses the
+ * same `selectedAgent` path as every other brand. These have no CLI (the
+ * in-process HTTP-agentic loop runs them) — `cliCommand` is nominal and unused.
+ * The list is empty when Ollama isn't running / has no models, which is what
+ * gates the brand in the picker (`ollama` is intentionally absent from
+ * BRAND_CAPABILITY, so `isAgentAvailable` fails open).
+ */
+function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
+  return models.map((m) => ({
+    id: `${OLLAMA_AGENT_PREFIX}${m.name}`,
+    label: m.name,
+    model: m.name,
+    brand: 'ollama' as const,
+    icon: 'simple-icons:ollama',
+    cliCommand: 'ollama',
+    shell: AGENT_SHELL,
+    supportsRemoteControl: false,
+    supportsResume: false,
+    supportsEffort: false,
+    supportsStreamInput: false,
+    supportsVision: false
+  }))
+}
+
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
@@ -246,12 +275,17 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
 export function useAgentConfig() {
   const settingsStore = useSettingsStore()
   const capStore = useCapabilitiesStore()
+  const ollama = useOllamaModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
     const piModels = (settingsStore.get('pi.models') as PiModelEntry[]) ?? []
-    return [...PHASE1_AGENTS, ...buildPiAgents(piModels)]
+    return [
+      ...PHASE1_AGENTS,
+      ...buildPiAgents(piModels),
+      ...buildOllamaAgents(ollama.installed.value)
+    ]
   })
 
   /** Whether an agent's gating CLI is detected (fails open before detection). */

@@ -33,3 +33,18 @@ export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
 export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
   return ADAPTERS[brand]
 }
+
+/**
+ * Brands served by the in-process HTTP-agentic runtime (no CLI process) — they
+ * share the `HttpAgenticSession` transport and route through `streamSessionKickoff`.
+ */
+export const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set([
+  'ollama',
+  'openrouter',
+  'kimi'
+])
+
+/** Whether a brand runs on the in-process HTTP-agentic runtime. */
+export function isHttpAgenticBrand(brand: AgentBrand | undefined): boolean {
+  return !!brand && HTTP_AGENTIC_BRANDS.has(brand)
+}

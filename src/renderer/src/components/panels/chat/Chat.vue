@@ -407,7 +407,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import { buildEmulatedPlanPrompt } from '@shared/adapters'
+import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -488,6 +488,9 @@ const promptHistory = usePromptHistory()
  */
 function usesStreamSession(agent: AgentConfig): boolean {
   if (agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput')) return true
+  // HTTP-agentic brands (Ollama/OpenRouter/Kimi) run on the in-process
+  // HttpAgenticSession, which presents the same stream-session surface.
+  if (isHttpAgenticBrand(agent.brand)) return true
   const adapter = adapterOf(agent)
   return (
     adapter?.capabilities.multiTurn === 'resume-exec' && !!settingsStore.get('chat.codexMultiTurn')
@@ -671,19 +674,12 @@ function applyAgentSwitch(id: string): void {
   // live session — its run finalizes to 'done' and the new model starts a fresh
   // run on its next turn (see the agentRuns store). No-op when nothing changed
   // or the conversation has no live session.
-  const currentId = chatStore.selectedOllamaId ?? chatStore.selectedAgent?.id ?? null
+  const currentId = chatStore.selectedAgent?.id ?? null
   const convId = chatStore.currentConversationId
   if (convId && id !== currentId) {
     chatStore.endSession(convId)
   }
 
-  if (chatStore.isOllamaSelection(id)) {
-    chatStore.setSelectedAgent(null)
-    chatStore.selectedOllamaId = id
-    chatStore.selectedEffort = null
-    return
-  }
-  chatStore.selectedOllamaId = null
   const agent = agents.value.find((a) => a.id === id)
   if (agent) {
     chatStore.setSelectedAgent(agent)
@@ -1065,14 +1061,6 @@ async function onSubmit(): Promise<void> {
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
 
-  if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
-    // Card-3 live-test bridge: drive the agentic loop instead of the legacy
-    // one-shot ollamaChatStream. See ollamaAgenticKickoff (a card-6 slice).
-    const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
-    await ollamaAgenticKickoff(model, agentPrompt)
-    return
-  }
-
   const agent = chatStore.selectedAgent
   if (agent) {
     const normalizedEffort =
@@ -1139,7 +1127,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
   // during the (potentially slow) worktree-create + process-spawn below, rather
   // than only once the session is live. Empty-content placeholders are excluded
   // by hasHistory / buildContextEnrichedPrompt, so this never affects the turn.
-  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
+  chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '', agent.brand)
 
   try {
     const isAlive = await window.api.claudeStreamIsAlive(convId)
@@ -1216,13 +1204,21 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
       }
     }
 
-    // Emulated plan mode (Codex): prepend the read-only planning discipline so the
-    // agent designs a plan and calls kleron_propose_plan instead of implementing.
-    // Claude's plan flow is CLI-native (set_permission_mode), so this never fires
-    // for it — Claude stays bit-identical.
+    // Emulated plan mode (Codex/Ollama): prepend the read-only planning discipline
+    // so the agent designs a plan and calls kleron_propose_plan instead of
+    // implementing. Claude's plan flow is CLI-native (set_permission_mode), so this
+    // never fires for it — Claude stays bit-identical.
+    //
+    // Ollama's STATIC descriptor planFlow is 'none' — the 'emulated' value is
+    // per-MODEL (effective caps from the /api/show probe, known only in main), so
+    // the gate uses the per-model tool-support signal, not the static planFlow.
     const adapter = adapterOf(agent)
+    const planEmulated =
+      agent.brand === 'ollama'
+        ? await ollamaModels.ensureToolSupport(agent.model ?? '')
+        : adapter?.capabilities.planFlow === 'emulated'
     if (
-      adapter?.capabilities.planFlow === 'emulated' &&
+      planEmulated &&
       settingsStore.get('agents.planFlow.enabled') &&
       chatStore.focusedPermissionMode === 'plan'
     ) {
@@ -1246,67 +1242,6 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     chatStore.completeAgentMessage(terminalId, false, 'error')
     toast.add({
       title: 'Failed to start agent',
-      description: err instanceof Error ? err.message : String(err),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-  }
-}
-
-/**
- * Route a selected Ollama model through the in-process HTTP-agentic runtime
- * (HttpAgenticSession → tool loop + core tools). This is the card-3 live-test
- * entry point: a deliberately minimal slice of WS2 card 6. Unlike
- * streamSessionKickoff it skips worktree isolation, --resume, and context
- * injection — it runs on the live project dir and relies on the session's own
- * in-memory prompt-replay history for multi-turn. Card 6 generalizes this
- * (Ollama AgentConfig, worktree decision, retiring submitOllamaChat).
- */
-async function ollamaAgenticKickoff(model: string, prompt: string): Promise<void> {
-  const convId = chatStore.currentConversationId
-  if (!convId) return
-  const terminalId = `stream:${convId}`
-  chatStore.startAgentMessage(terminalId, model, 'simple-icons:ollama', model, 'ollama')
-  try {
-    const isAlive = await window.api.claudeStreamIsAlive(convId)
-    if (!isAlive) {
-      await window.api.claudeStreamStart({
-        conversationId: convId,
-        cwd: appStore.currentProject?.path ?? '',
-        model,
-        brand: 'ollama',
-        agentLabel: model
-      })
-      chatStore.persistentStreamConvIds.add(convId)
-      chatStore.clearSessionEndState(convId)
-    }
-    // Emulated plan mode: a tool-capable model gets the read-only planning
-    // discipline prepended so it designs a plan and calls kleron_propose_plan
-    // instead of implementing (mirrors the Codex stream path). Gated on tool
-    // support so non-tool models — which can't call propose_plan — never get it.
-    let effectivePrompt = prompt
-    if (
-      settingsStore.get('agents.planFlow.enabled') &&
-      chatStore.focusedPermissionMode === 'plan' &&
-      (await ollamaModels.ensureToolSupport(model))
-    ) {
-      effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${prompt}`
-    }
-
-    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
-    if (!sent) {
-      chatStore.completeAgentMessage(terminalId, false, 'error')
-      toast.add({
-        title: 'Send failed',
-        description: 'Ollama session rejected the message — it may still be processing.',
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-    }
-  } catch (err) {
-    chatStore.completeAgentMessage(terminalId, false, 'error')
-    toast.add({
-      title: 'Failed to start Ollama agent',
       description: err instanceof Error ? err.message : String(err),
       color: 'error',
       icon: 'i-lucide-alert-circle'
