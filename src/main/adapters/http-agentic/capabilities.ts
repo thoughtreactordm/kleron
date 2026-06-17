@@ -31,6 +31,9 @@ function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): Adapte
   return {
     ...base,
     planFlow: base.planFlow === 'none' ? 'emulated' : base.planFlow,
+    permissionModes: base.permissionModes.includes('plan')
+      ? base.permissionModes
+      : [...base.permissionModes, 'plan'],
     taskSource: base.taskSource === 'none' ? 'mcp' : base.taskSource,
     usesMarkerFallback: false
   }

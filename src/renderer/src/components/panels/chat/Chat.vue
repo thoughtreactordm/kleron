@@ -404,7 +404,6 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
@@ -433,7 +432,6 @@ const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
-const ollamaModels = useOllamaModels()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
 // At the start of an embedded chat (no messages yet), crunch the composer to
@@ -1204,21 +1202,16 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
       }
     }
 
-    // Emulated plan mode (Codex/Ollama): prepend the read-only planning discipline
-    // so the agent designs a plan and calls kleron_propose_plan instead of
-    // implementing. Claude's plan flow is CLI-native (set_permission_mode), so this
-    // never fires for it — Claude stays bit-identical.
-    //
-    // Ollama's STATIC descriptor planFlow is 'none' — the 'emulated' value is
-    // per-MODEL (effective caps from the /api/show probe, known only in main), so
-    // the gate uses the per-model tool-support signal, not the static planFlow.
+    // Emulated plan mode (Codex): prepend the read-only planning discipline so
+    // the agent designs a plan and calls kleron_propose_plan instead of
+    // implementing. Claude's plan flow is CLI-native (set_permission_mode), so
+    // this never fires for it. HTTP-agentic brands (Ollama/OpenRouter/Kimi)
+    // inject the instruction server-side via setPermissionMode → syncPlanInstruction,
+    // so skip them here to avoid double-injection.
     const adapter = adapterOf(agent)
-    const planEmulated =
-      agent.brand === 'ollama'
-        ? await ollamaModels.ensureToolSupport(agent.model ?? '')
-        : adapter?.capabilities.planFlow === 'emulated'
     if (
-      planEmulated &&
+      !isHttpAgenticBrand(agent.brand) &&
+      adapter?.capabilities.planFlow === 'emulated' &&
       settingsStore.get('agents.planFlow.enabled') &&
       chatStore.focusedPermissionMode === 'plan'
     ) {

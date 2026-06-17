@@ -20,7 +20,12 @@ import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
 import type { StreamSessionStartOpts } from '../../services/ClaudeStreamSession'
 import type { StreamEvent } from '../../../shared/streamEvents'
-import type { AdapterCapabilities, AgentBrand } from '../../../shared/adapters/types'
+import type {
+  AdapterCapabilities,
+  AgentBrand,
+  PermissionMode
+} from '../../../shared/adapters/types'
+import { buildEmulatedPlanPrompt } from '../../../shared/adapters/planPrompt'
 import { resolveCapabilities } from './capabilities'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
@@ -81,6 +86,8 @@ interface HttpSessionEntry {
   totalOutputTokens: number
   /** Monotonic counter for synthesizing marker-directive callIds. */
   markerCallSeq: number
+  /** Active permission mode — 'plan' injects read-only discipline into the system prompt. */
+  permissionMode: PermissionMode
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -155,7 +162,8 @@ export class HttpAgenticSession {
       startedAt: Date.now(),
       totalInputTokens: 0,
       totalOutputTokens: 0,
-      markerCallSeq: 0
+      markerCallSeq: 0,
+      permissionMode: 'default'
     }
     const systemPrompt = this.buildSystemPrompt(kleronGate, capabilities)
     if (systemPrompt) entry.history.push({ role: 'system', content: systemPrompt })
@@ -280,6 +288,33 @@ export class HttpAgenticSession {
       )
     }
     return lines.join('\n')
+  }
+
+  /**
+   * Sentinel at the start of the injected plan-mode system message so we can
+   * find and replace it in the history without false-matching the base prompt.
+   */
+  private static readonly PLAN_SENTINEL = '<kleron_plan_mode>'
+
+  /**
+   * Ensure the plan-discipline system message is present in the history when in
+   * Plan mode and absent otherwise. Appended as a trailing system message so it
+   * overrides the base system prompt without mutating it.
+   */
+  private syncPlanInstruction(entry: HttpSessionEntry): void {
+    const planIdx = entry.history.findIndex(
+      (m) => m.role === 'system' && m.content.startsWith(HttpAgenticSession.PLAN_SENTINEL)
+    )
+    if (entry.permissionMode === 'plan' && entry.capabilities.planFlow === 'emulated') {
+      const block = buildEmulatedPlanPrompt()
+      if (planIdx >= 0) {
+        entry.history[planIdx].content = block
+      } else {
+        entry.history.push({ role: 'system', content: block })
+      }
+    } else if (planIdx >= 0) {
+      entry.history.splice(planIdx, 1)
+    }
   }
 
   /** Append the user message to history and run one turn. */
@@ -564,11 +599,25 @@ export class HttpAgenticSession {
   }
 
   /**
-   * HTTP-agentic brands expose no permission modes (the descriptor's
-   * `permissionModes` is empty), so the selector is hidden and this is a no-op
-   * success to satisfy the facade surface.
+   * Store the permission mode on the session and sync the system prompt. In Plan
+   * mode the plan-discipline block is appended so the model calls
+   * `kleron_propose_plan` instead of implementing; switching away removes it.
+   *
+   * The facade passes `ClaudePermissionMode` (CLI-centric); we map to the
+   * adapter-level `PermissionMode` used internally.
    */
-  setPermissionMode(): boolean {
+  setPermissionMode(conversationId: string, mode: string): boolean {
+    const entry = this.sessions.get(conversationId)
+    if (!entry) return false
+    const mapped: PermissionMode =
+      mode === 'plan'
+        ? 'plan'
+        : mode === 'acceptEdits' || mode === 'bypassPermissions'
+          ? 'auto'
+          : 'default'
+    entry.permissionMode = mapped
+    this.syncPlanInstruction(entry)
+    slog('setPermissionMode', conversationId, { mode: mapped })
     return true
   }
 

@@ -437,15 +437,11 @@ export const useChatStore = defineStore('chat', () => {
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
-    // HTTP-agentic brands enforce the mode renderer-side (ingestPermissionRequest)
-    // and have no CLI control channel, so skip the IPC entirely.
-    if (isHttpAgenticConv(convKey)) return
-    // Only Claude's CLI has a live `set_permission_mode` control channel. For
-    // emulated-plan brands (Codex) the mode is store-only — the plan prompt is
-    // prepended at send time and the kleron_propose_plan card gates approval —
-    // so skip the IPC entirely rather than round-trip a no-op.
+    // Codex has no live control channel — the mode is store-only (plan prompt is
+    // prepended at send time). Skip the IPC to avoid a no-op round-trip.
     const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
-    if (adapter && !adapter.capabilities.nativeInteractionTools) return
+    if (adapter && !adapter.capabilities.nativeInteractionTools && !isHttpAgenticConv(convKey))
+      return
     void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
   }
 
