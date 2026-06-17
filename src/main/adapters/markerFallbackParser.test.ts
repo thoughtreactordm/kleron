@@ -1,0 +1,236 @@
+import { describe, expect, it } from 'vitest'
+import { flushMarkerScan, initialMarkerScanState, scanMarkers } from './markerFallbackParser'
+import {
+  formatMarkerResult,
+  type MarkerDirective,
+  type MarkerScanState
+} from '../../shared/adapters/markerGrammar'
+
+/** Feed `chunks` through the streaming scanner; return accumulated output. */
+function run(chunks: string[]): { directives: MarkerDirective[]; cleaned: string } {
+  const state: MarkerScanState = initialMarkerScanState()
+  const directives: MarkerDirective[] = []
+  let cleaned = ''
+  for (const chunk of chunks) {
+    const res = scanMarkers(chunk, state)
+    directives.push(...res.directives)
+    cleaned += res.cleanedText
+    state.inFence = res.state.inFence
+    state.carry = res.state.carry
+  }
+  cleaned += flushMarkerScan(state)
+  return { directives, cleaned }
+}
+
+/** Convenience: scan a whole string delivered as one chunk. */
+function scanWhole(text: string): { directives: MarkerDirective[]; cleaned: string } {
+  return run([text])
+}
+
+describe('scanMarkers — basic parsing', () => {
+  it('parses a glyph directive and strips it from the displayed text', () => {
+    const { directives, cleaned } = scanWhole(
+      'Working ⟦KLERON:progress {"message":"halfway"}⟧ on it.'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('progress')
+    expect(directives[0].payload).toEqual({ message: 'halfway' })
+    expect(cleaned).toBe('Working  on it.')
+  })
+
+  it('parses the ASCII alias form', () => {
+    const { directives, cleaned } = scanWhole('Ask: [[KLERON:progress {"message":"hi"}]] done')
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('progress')
+    expect(directives[0].payload).toEqual({ message: 'hi' })
+    expect(cleaned).toBe('Ask:  done')
+  })
+
+  it('parses multiple directives in one chunk', () => {
+    const { directives, cleaned } = scanWhole(
+      '⟦KLERON:progress {"message":"a"}⟧ mid ⟦KLERON:progress {"message":"b"}⟧'
+    )
+    expect(directives.map((d) => (d.payload as { message: string }).message)).toEqual(['a', 'b'])
+    expect(cleaned).toBe(' mid ')
+  })
+
+  it('leaves plain text untouched', () => {
+    const { directives, cleaned } = scanWhole('just some prose with no markers')
+    expect(directives).toHaveLength(0)
+    expect(cleaned).toBe('just some prose with no markers')
+  })
+
+  it('records a zero-width span at the strip point', () => {
+    const { directives } = scanWhole('ab⟦KLERON:progress {"message":"x"}⟧cd')
+    expect(directives[0].start).toBe(2)
+    expect(directives[0].end).toBe(2)
+  })
+})
+
+describe('scanMarkers — every verb payload', () => {
+  const cases: { verb: string; json: string; expected: unknown }[] = [
+    {
+      verb: 'ask_user',
+      json: '{"questions":[{"question":"Tabs or spaces?","options":[{"label":"Tabs"},{"label":"Spaces"}]}]}',
+      expected: {
+        questions: [
+          { question: 'Tabs or spaces?', options: [{ label: 'Tabs' }, { label: 'Spaces' }] }
+        ]
+      }
+    },
+    {
+      verb: 'propose_plan',
+      json: '{"plan":"step 1\\nstep 2"}',
+      expected: { plan: 'step 1\nstep 2' }
+    },
+    {
+      verb: 'task_create',
+      json: '{"subject":"Refactor auth","activeForm":"Refactoring auth"}',
+      expected: { subject: 'Refactor auth', activeForm: 'Refactoring auth' }
+    },
+    {
+      verb: 'task_update',
+      json: '{"taskId":"T1","status":"in_progress"}',
+      expected: { taskId: 'T1', status: 'in_progress' }
+    },
+    { verb: 'progress', json: '{"message":"done"}', expected: { message: 'done' } },
+    { verb: 'read_file', json: '{"path":"package.json"}', expected: { path: 'package.json' } },
+    {
+      verb: 'write_file',
+      json: '{"path":"a.txt","content":"hi"}',
+      expected: { path: 'a.txt', content: 'hi' }
+    },
+    {
+      verb: 'edit_file',
+      json: '{"path":"a.ts","old_string":"x","new_string":"y","replace_all":true}',
+      expected: { path: 'a.ts', old_string: 'x', new_string: 'y', replace_all: true }
+    },
+    { verb: 'list_dir', json: '{"path":"src"}', expected: { path: 'src' } },
+    {
+      verb: 'bash',
+      json: '{"command":"git status","timeout_ms":5000}',
+      expected: { command: 'git status', timeout_ms: 5000 }
+    }
+  ]
+
+  for (const { verb, json, expected } of cases) {
+    it(`parses ${verb}`, () => {
+      const { directives } = scanWhole(`⟦KLERON:${verb} ${json}⟧`)
+      expect(directives).toHaveLength(1)
+      expect(directives[0].verb).toBe(verb)
+      expect(directives[0].payload).toEqual(expected)
+    })
+  }
+})
+
+describe('scanMarkers — streaming across chunks', () => {
+  it('reassembles a directive split mid-opener', () => {
+    const { directives, cleaned } = run(['before ⟦KLE', 'RON:progress {"message":"ok"}⟧ after'])
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ message: 'ok' })
+    expect(cleaned).toBe('before  after')
+  })
+
+  it('reassembles a directive split inside the JSON payload', () => {
+    const { directives, cleaned } = run([
+      '⟦KLERON:write_file {"path":"a.txt","con',
+      'tent":"hello world"}⟧'
+    ])
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ path: 'a.txt', content: 'hello world' })
+    expect(cleaned).toBe('')
+  })
+
+  it('reassembles a directive split right before the closer', () => {
+    const { directives } = run(['⟦KLERON:progress {"message":"x"}', '⟧'])
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ message: 'x' })
+  })
+
+  it('does not emit a partial opener as display text prematurely', () => {
+    const state = initialMarkerScanState()
+    const first = scanMarkers('text ⟦KLER', state)
+    expect(first.cleanedText).toBe('text ')
+    expect(first.state.carry).toBe('⟦KLER')
+  })
+
+  it('one char at a time still parses exactly once', () => {
+    const src = 'go ⟦KLERON:task_create {"subject":"Do it"}⟧ now'
+    const { directives, cleaned } = run([...src])
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('task_create')
+    expect(cleaned).toBe('go  now')
+  })
+})
+
+describe('scanMarkers — fenced code suppression', () => {
+  it('ignores a directive inside a fenced block', () => {
+    const src = ['```\n', '⟦KLERON:progress {"message":"nope"}⟧\n', '```'].join('')
+    const { directives, cleaned } = scanWhole(src)
+    expect(directives).toHaveLength(0)
+    expect(cleaned).toBe(src)
+  })
+
+  it('parses a directive after a fence closes', () => {
+    const { directives, cleaned } = scanWhole(
+      '```\ncode ⟦KLERON:progress {"message":"in"}⟧\n```\n⟦KLERON:progress {"message":"out"}⟧'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ message: 'out' })
+    expect(cleaned).toBe('```\ncode ⟦KLERON:progress {"message":"in"}⟧\n```\n')
+  })
+
+  it('tracks fence state across a chunk boundary that splits the fence', () => {
+    const { directives } = run(['text ``', '`\n⟦KLERON:progress {"message":"hidden"}⟧\n```'])
+    expect(directives).toHaveLength(0)
+  })
+
+  it('does not treat backticks inside a directive JSON as a fence', () => {
+    const { directives, cleaned } = scanWhole('⟦KLERON:bash {"command":"echo ```hi```"}⟧ done')
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ command: 'echo ```hi```' })
+    expect(cleaned).toBe(' done')
+  })
+})
+
+describe('scanMarkers — malformed input is preserved', () => {
+  it('keeps a directive with invalid JSON verbatim', () => {
+    const { directives, cleaned } = scanWhole('⟦KLERON:progress {not json}⟧')
+    expect(directives).toHaveLength(0)
+    expect(cleaned).toBe('⟦KLERON:progress {not json}⟧')
+  })
+
+  it('keeps an unknown verb verbatim', () => {
+    const { directives, cleaned } = scanWhole('⟦KLERON:teleport {"x":1}⟧')
+    expect(directives).toHaveLength(0)
+    expect(cleaned).toBe('⟦KLERON:teleport {"x":1}⟧')
+  })
+
+  it('recovers an opener that is never a real directive', () => {
+    const { directives, cleaned } = scanWhole('see ⟦KLERON: the set {a} and {b} end')
+    expect(directives).toHaveLength(0)
+    expect(cleaned).toBe('see ⟦KLERON: the set {a} and {b} end')
+  })
+
+  it('does not let a `]]` inside JSON truncate an ASCII directive', () => {
+    const { directives, cleaned } = scanWhole(
+      '[[KLERON:ask_user {"questions":[{"question":"q","options":[{"label":"a"}]}]}]] x'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('ask_user')
+    expect(cleaned).toBe(' x')
+  })
+})
+
+describe('formatMarkerResult', () => {
+  it('renders the canonical glyph result envelope', () => {
+    const out = formatMarkerResult('ask_user', { choice: 'Tabs' })
+    expect(out).toBe('⟦KLERON:result {"verb":"ask_user","payload":{"choice":"Tabs"}}⟧')
+  })
+
+  it('round-trips back through the scanner-agnostic JSON envelope', () => {
+    const out = formatMarkerResult('bash', { exitCode: 0, output: 'ok' })
+    const inner = out.slice('⟦KLERON:result '.length, -'⟧'.length)
+    expect(JSON.parse(inner)).toEqual({ verb: 'bash', payload: { exitCode: 0, output: 'ok' } })
+  })
+})
