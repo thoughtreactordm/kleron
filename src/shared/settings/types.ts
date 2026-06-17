@@ -314,6 +314,8 @@ export interface SettingsSchema {
   'agents.mcp.alwaysAllow': string[]
   /** Generalize plan mode to non-Claude brands via prompt discipline + kleron_propose_plan */
   'agents.planFlow.enabled': boolean
+  /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
+  'agents.httpAgentic.temperature': number
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */
@@ -476,4 +478,6 @@ export interface SettingMetadata {
   enum?: readonly string[]
   min?: number
   max?: number
+  /** Numeric increment for slider/number controls (e.g. 0.1 for temperature). */
+  step?: number
 }

@@ -1043,6 +1043,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.httpAgentic.temperature',
+    valueType: 'number',
+    default: 0.3,
+    min: 0,
+    max: 2,
+    step: 0.1,
+    description:
+      'Sampling temperature for the local chat agent (Ollama/OpenRouter/Kimi tool loop). Lower = more focused and deterministic tool use; raise for more varied prose. Does not affect Insights/tab-naming/commit features.',
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.alwaysAllow',
     valueType: 'record',
     default: [],

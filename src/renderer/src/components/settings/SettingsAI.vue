@@ -80,6 +80,28 @@
           </div>
         </div>
       </UCard>
+
+      <UCard v-show="vis('agents.httpAgentic.temperature')">
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="type-item-title">Chat agent temperature</label>
+            <span class="text-xs text-muted tabular-nums">{{ temperature.toFixed(1) }}</span>
+          </div>
+          <USlider
+            v-model="temperature"
+            :min="0"
+            :max="2"
+            :step="0.1"
+            size="sm"
+          />
+          <p class="text-xs text-muted mt-2">
+            Sampling temperature for the local chat agent (Ollama / OpenRouter / Kimi tool loop).
+            Lower is more focused and deterministic — better for reliable tool use; raise it for
+            more varied prose. Does not affect Insights, tab-naming, or commit-draft features.
+            Default: 0.3
+          </p>
+        </div>
+      </UCard>
     </div>
   </SettingsSection>
 </template>
@@ -99,6 +121,14 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const ollama = useOllamaModels()
+
+const temperature = computed<number>({
+  get: () => settingsStore.get('agents.httpAgentic.temperature') as number,
+  // USlider emits the value as a single-element array ([0.3]); unwrap to a scalar
+  // so the schema's number validator accepts it.
+  set: (v: number | number[]) =>
+    settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
+})
 
 // The installed-model list is owned by the shared composable, so the override
 // dropdowns here, the model manager, and the chat brand menu all reflect

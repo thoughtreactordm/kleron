@@ -33,6 +33,8 @@ export interface NormalizedRequest {
   messages: ChatMessage[]
   /** Native tool catalog — empty in the skeleton (no-tool single turn). */
   tools?: ToolDefinition[]
+  /** Sampling temperature; omitted leaves the provider/model default in place. */
+  temperature?: number
 }
 
 /**
@@ -48,5 +50,10 @@ export function buildChatBody(req: NormalizedRequest): Record<string, unknown> {
     stream_options: { include_usage: true }
   }
   if (req.tools && req.tools.length > 0) body.tools = req.tools
+  // Only send temperature when the caller set one, so an unset/NaN value never
+  // overrides a model's own default (all three providers honor it on /v1).
+  if (typeof req.temperature === 'number' && Number.isFinite(req.temperature)) {
+    body.temperature = req.temperature
+  }
   return body
 }

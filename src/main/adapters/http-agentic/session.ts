@@ -156,28 +156,47 @@ export class HttpAgenticSession {
     }
   }
 
+  /** User-tunable sampling temperature for the loop (undefined → provider default). */
+  private samplingTemperature(): number | undefined {
+    try {
+      return settingsService.get('agents.httpAgentic.temperature')
+    } catch {
+      return undefined
+    }
+  }
+
   /**
    * The session's system prompt. Unlike the CLI brands (whose harness owns this),
-   * the http loop sends none by default — so we instruct the model to route
-   * decisions through the structured `kleron_ask_user` question card (when it's
-   * exposed) instead of asking in free-text prose, which the renderer no longer
-   * scrapes for HTTP-agentic brands. Returns null when no tools are available.
+   * the http loop sends none by default. The guardrails here matter most for the
+   * smaller local models this loop targets: handed a large tool menu, they tend to
+   * confabulate multi-step workflows (e.g. "make a card" → inventing a wiki
+   * dashboard). So we steer them to do exactly what's asked with the single most
+   * direct tool, and to route genuine ambiguity through the structured
+   * `kleron_ask_user` card (when exposed) rather than free-text prose, which the
+   * renderer no longer scrapes for HTTP-agentic brands.
    */
   private buildSystemPrompt(kleronGate: KleronToolGateInput | null): string | null {
     const lines = [
-      'You are an AI coding agent working inside Kleron, a desktop development workspace.',
-      'You have tools to read and modify files in the project and to run shell commands.',
-      'Use them to inspect and change the codebase; keep the user informed in prose as you work.'
+      'You are an agent operating inside Kleron, a desktop development workspace.',
+      'Your tools let you read and modify files, run shell commands, and manage Kleron itself' +
+        (kleronGate ? ' (its kanban board, wiki, and live preview).' : '.'),
+      'Follow these rules strictly:',
+      '- Do exactly what the user asks — nothing more. Never invent extra work, files, or' +
+        ' multi-step plans they did not request.',
+      '- Choose the single most direct tool for the task and call it once. To create a kanban' +
+        ' card, call the create-card tool with the title; do not chain unrelated tools or build' +
+        ' surrounding artifacts.',
+      '- When the tool succeeds, briefly confirm what you did in one or two sentences, then stop.',
+      '- If you are unsure what the user wants, ask before acting.'
     ]
     // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
     if (kleronGate && !kleronGate.nativeInteractionTools) {
       lines.push(
-        'When you need a decision, clarification, or preference from the user, call the ' +
-          'kleron_ask_user tool to ask a structured multiple-choice question — do not ask in ' +
-          'prose. For everything else, reply normally in prose.'
+        '- For any decision, clarification, or preference, call the kleron_ask_user tool to ask a' +
+          ' structured multiple-choice question instead of asking in prose.'
       )
     }
-    return lines.join(' ')
+    return lines.join('\n')
   }
 
   /** Append the user message to history and run one turn. */
@@ -226,6 +245,7 @@ export class HttpAgenticSession {
       model: entry.model,
       messages: entry.history, // mutated in place across iterations (prompt-replay)
       tools: buildToolCatalog(entry.kleronGate),
+      temperature: this.samplingTemperature(),
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal)
