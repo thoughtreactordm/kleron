@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { runLoop } from '../loop'
 import { OpenAiCompatProvider } from '../providers/openaiCompat'
 import type { ChatMessage, ToolCall } from '../request'
+import type { MarkerDirective } from '../../../../shared/adapters/markerGrammar'
 
 /** A fetch that returns each queued SSE body once, in order. */
 function stubFetchSequence(bodies: string[]): void {
@@ -81,5 +82,118 @@ describe('runLoop', () => {
     const toolCalls = messages.filter((m) => m.role === 'tool')
     expect(toolCalls).toHaveLength(3) // exactly the guard count, then stop
     expect(messages[messages.length - 1].content).toContain('3-iteration tool limit')
+  })
+})
+
+/** SSE `content` delta line. */
+function content(text: string): string {
+  return `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n`
+}
+
+describe('runLoop — marker fallback path', () => {
+  it('strips a directive from display, executes it, and injects the result', async () => {
+    stubFetchSequence([
+      content('Reading ⟦KLERON:read_file {"path":"a.txt"}⟧ now.') + 'data: [DONE]\n',
+      content('All done.') + 'data: [DONE]\n'
+    ])
+
+    const seen: MarkerDirective[] = []
+    let displayed = ''
+    const messages: ChatMessage[] = [{ role: 'user', content: 'read a.txt' }]
+
+    await runLoop({
+      provider,
+      model: 'm',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: { text: (d) => (displayed += d), usage: () => {} },
+      runTool: async () => ({ content: '', isError: false }),
+      runMarkerDirective: async (d) => {
+        seen.push(d)
+        return { content: 'file body', isError: false }
+      }
+    })
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0].verb).toBe('read_file')
+    expect(seen[0].payload).toEqual({ path: 'a.txt' })
+    expect(displayed).toBe('Reading  now.All done.') // directive stripped from view
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(messages[1].content).toContain('⟦KLERON:read_file') // raw markers kept in history
+    expect(messages[2].content).toBe(
+      '⟦KLERON:result {"verb":"read_file","payload":{"result":"file body","isError":false}}⟧'
+    )
+    expect(messages[3].content).toBe('All done.')
+  })
+
+  it('reassembles a directive split across stream deltas and runs it once', async () => {
+    stubFetchSequence([
+      content('Hi ⟦KLERON:bash {"comm') + content('and":"ls"}⟧') + 'data: [DONE]\n',
+      content('ok') + 'data: [DONE]\n'
+    ])
+    const seen: MarkerDirective[] = []
+
+    await runLoop({
+      provider,
+      model: 'm',
+      messages: [{ role: 'user', content: 'list' }],
+      tools: [],
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async () => ({ content: '', isError: false }),
+      runMarkerDirective: async (d) => {
+        seen.push(d)
+        return { content: 'a\nb', isError: false }
+      }
+    })
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0].verb).toBe('bash')
+    expect(seen[0].payload).toEqual({ command: 'ls' })
+  })
+
+  it('returns without acting when a turn emits no directives', async () => {
+    stubFetchSequence([content('Just a plain answer, no tools.') + 'data: [DONE]\n'])
+    const runMarkerDirective = vi.fn(async () => ({ content: '', isError: false }))
+    const messages: ChatMessage[] = [{ role: 'user', content: 'hi' }]
+
+    await runLoop({
+      provider,
+      model: 'm',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async () => ({ content: '', isError: false }),
+      runMarkerDirective
+    })
+
+    expect(runMarkerDirective).not.toHaveBeenCalled()
+    expect(messages).toHaveLength(2)
+    expect(messages[1]).toEqual({ role: 'assistant', content: 'Just a plain answer, no tools.' })
+  })
+
+  it('feeds an isError result back to the model', async () => {
+    stubFetchSequence([
+      content('⟦KLERON:bash {"command":"nope"}⟧') + 'data: [DONE]\n',
+      content('handled') + 'data: [DONE]\n'
+    ])
+    const messages: ChatMessage[] = [{ role: 'user', content: 'run' }]
+
+    await runLoop({
+      provider,
+      model: 'm',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async () => ({ content: '', isError: false }),
+      runMarkerDirective: async () => ({ content: 'boom', isError: true })
+    })
+
+    expect(messages[2].content).toBe(
+      '⟦KLERON:result {"verb":"bash","payload":{"result":"boom","isError":true}}⟧'
+    )
   })
 })

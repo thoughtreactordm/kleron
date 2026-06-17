@@ -37,6 +37,26 @@ import {
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
+import type { MarkerDirective, MarkerVerb } from '../../../shared/adapters/markerGrammar'
+
+/**
+ * Maps a marker-fallback verb to the tool that backs it. Core verbs are 1:1
+ * with the core tools; the interaction/PM verbs route to their `kleron_*` tool —
+ * so a directive executes through the exact same path (events, gating, dispatch)
+ * as a native tool call.
+ */
+const MARKER_VERB_TO_TOOL: Record<MarkerVerb, string> = {
+  read_file: 'read_file',
+  write_file: 'write_file',
+  edit_file: 'edit_file',
+  list_dir: 'list_dir',
+  bash: 'bash',
+  ask_user: 'kleron_ask_user',
+  propose_plan: 'kleron_propose_plan',
+  task_create: 'kleron_task_create',
+  task_update: 'kleron_task_update',
+  progress: 'kleron_report_progress'
+}
 
 interface HttpSessionEntry {
   conversationId: string
@@ -59,6 +79,8 @@ interface HttpSessionEntry {
   /** Running token totals across the session's turns. */
   totalInputTokens: number
   totalOutputTokens: number
+  /** Monotonic counter for synthesizing marker-directive callIds. */
+  markerCallSeq: number
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -132,9 +154,10 @@ export class HttpAgenticSession {
       idleTimer: null,
       startedAt: Date.now(),
       totalInputTokens: 0,
-      totalOutputTokens: 0
+      totalOutputTokens: 0,
+      markerCallSeq: 0
     }
-    const systemPrompt = this.buildSystemPrompt(kleronGate)
+    const systemPrompt = this.buildSystemPrompt(kleronGate, capabilities)
     if (systemPrompt) entry.history.push({ role: 'system', content: systemPrompt })
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
@@ -192,7 +215,10 @@ export class HttpAgenticSession {
    * `kleron_ask_user` card (when exposed) rather than free-text prose, which the
    * renderer no longer scrapes for HTTP-agentic brands.
    */
-  private buildSystemPrompt(kleronGate: KleronToolGateInput | null): string | null {
+  private buildSystemPrompt(
+    kleronGate: KleronToolGateInput | null,
+    capabilities: AdapterCapabilities
+  ): string | null {
     const lines = [
       'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
         ' modify files, run shell commands' +
@@ -201,10 +227,47 @@ export class HttpAgenticSession {
         ' confirm what you did. Never invent extra work, files, or multi-step plans they did not' +
         ' request.'
     ]
-    // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
-    if (kleronGate && !kleronGate.nativeInteractionTools) {
+    if (capabilities.usesMarkerFallback) {
+      // Tool-less model: teach the marker grammar (the only way it can act).
+      lines.push(this.buildMarkerGrammarPrompt(!!kleronGate))
+    } else if (kleronGate && !kleronGate.nativeInteractionTools) {
+      // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
       lines.push(
         'For any decision or clarification you need, call kleron_ask_user instead of asking in prose.'
+      )
+    }
+    return lines.join('\n')
+  }
+
+  /**
+   * Instructions for tool-less models, which cannot emit native tool calls: they
+   * act by writing marker directives inline. Mirrors `KLERON_MARKER_GRAMMAR` —
+   * keep the verb/payload examples in sync with `markerGrammar.ts`.
+   */
+  private buildMarkerGrammarPrompt(kleronTools: boolean): string {
+    const lines = [
+      '',
+      'You cannot call tools directly. To take an action, write a directive on its own line:',
+      '⟦KLERON:<verb> <one-line JSON>⟧',
+      'After writing your directive(s), STOP and wait. Each result comes back in the next message as',
+      '⟦KLERON:result {"verb":"<verb>","payload":{…}}⟧ — read it, then continue or finish.',
+      'Rules: one directive per line; the JSON must be valid and on a single line; never put a',
+      'directive inside a code fence (it will be ignored there).',
+      'File & shell verbs:',
+      '- read_file {"path":"src/x.ts"}',
+      '- write_file {"path":"notes.txt","content":"…"}',
+      '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}',
+      '- list_dir {"path":"src"}',
+      '- bash {"command":"git status --short"}'
+    ]
+    if (kleronTools) {
+      lines.push(
+        'Interaction & task verbs:',
+        '- ask_user {"questions":[{"question":"…","options":[{"label":"…"},{"label":"…"}]}]}',
+        '- propose_plan {"plan":"…markdown plan…"}',
+        '- task_create {"subject":"…","activeForm":"…"}',
+        '- task_update {"taskId":"…","status":"in_progress"}',
+        '- progress {"message":"…"}'
       )
     }
     return lines.join('\n')
@@ -251,16 +314,26 @@ export class HttpAgenticSession {
 
     slog('turn-start', conversationId, { historyLength: entry.history.length, model: entry.model })
 
+    // Tool-less models drive the loop through marker directives (taught in the
+    // system prompt), so the native tool catalog is omitted to save context.
+    const useMarkers = entry.capabilities.usesMarkerFallback
+
     runLoop({
       provider: entry.provider,
       model: entry.model,
       messages: entry.history, // mutated in place across iterations (prompt-replay)
-      tools: buildToolCatalog(entry.kleronGate),
+      tools: useMarkers ? [] : buildToolCatalog(entry.kleronGate),
       temperature: this.samplingTemperature(),
       numCtx: this.contextWindow(),
       signal: controller.signal,
       emit: emitter,
-      runTool: (call) => this.runTool(entry, call, controller.signal)
+      runTool: (call) => this.runTool(entry, call, controller.signal),
+      ...(useMarkers
+        ? {
+            runMarkerDirective: (directive) =>
+              this.runMarkerDirective(entry, directive, controller.signal)
+          }
+        : {})
     })
       .then(() => {
         this.emit(entry, { type: 'turn:end', message: '' })
@@ -360,6 +433,37 @@ export class HttpAgenticSession {
     const result = await dispatchToolCall(toolName, input, { cwd: entry.cwd, signal })
     this.emitToolResult(entry, call.id, result.content, result.isError)
     return result
+  }
+
+  /**
+   * Execute one marker-fallback directive (tool-less models). Maps the verb to
+   * its backing tool, synthesizes a ToolCall, and runs it through `runTool` so
+   * the rich-UI events, permission gating, and dispatch are identical to the
+   * native path. Returns the tool result for the loop to inject as a marker
+   * result envelope.
+   */
+  private async runMarkerDirective(
+    entry: HttpSessionEntry,
+    directive: MarkerDirective,
+    signal: AbortSignal
+  ): Promise<{ content: string; isError: boolean }> {
+    const toolName = MARKER_VERB_TO_TOOL[directive.verb]
+    if (!toolName) {
+      return { content: `Unknown directive verb: ${directive.verb}`, isError: true }
+    }
+    // The PM verbs are backed by Kleron MCP tools — unavailable when MCP is off.
+    if (isKleronTool(toolName) && !entry.kleronGate) {
+      return {
+        content: `The ${directive.verb} directive is unavailable (Kleron tools are disabled).`,
+        isError: true
+      }
+    }
+    const call: ToolCall = {
+      id: `marker-${entry.conversationId}-${++entry.markerCallSeq}`,
+      type: 'function',
+      function: { name: toolName, arguments: JSON.stringify(directive.payload ?? {}) }
+    }
+    return this.runTool(entry, call, signal)
   }
 
   /** The per-session context the shared Kleron tool handlers run against. */

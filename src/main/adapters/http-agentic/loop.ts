@@ -17,6 +17,8 @@
 // maps it to a clean turn end.
 
 import { createStreamState } from './stream'
+import { flushMarkerScan, initialMarkerScanState, scanMarkers } from '../markerFallbackParser'
+import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from './request'
 import type { ToolResult } from './tools/dispatcher'
@@ -44,6 +46,12 @@ export interface RunLoopArgs {
   emit: TurnEmitter
   /** Execute one model-requested tool call (events + permission + dispatch). */
   runTool(call: ToolCall): Promise<ToolResult>
+  /**
+   * Tool-less models: when set, the loop runs the marker-fallback path instead
+   * of native tool calls — streamed text is scanned for `⟦KLERON:…⟧` directives,
+   * each is executed here, and the results are injected as the next user turn.
+   */
+  runMarkerDirective?(directive: MarkerDirective): Promise<ToolResult>
   /** Guard against runaway tool loops. */
   maxIterations?: number
 }
@@ -57,15 +65,27 @@ interface OnceResult {
 }
 
 /**
+ * Intercepts raw text deltas before they reach the UI. `scan` returns the text
+ * to actually display (directives stripped); `flush` returns any held-back tail
+ * at stream end. The full RAW text is still returned by `streamOnce` for history.
+ */
+interface TextScanner {
+  scan(delta: string): string
+  flush(): string
+}
+
+/**
  * One provider call: POST, stream the response, emit text deltas live, and
  * return the full assistant text + assembled tool calls + usage. Throws on a
- * non-OK HTTP response or an aborted fetch.
+ * non-OK HTTP response or an aborted fetch. When `scanner` is set, displayed
+ * text is routed through it (marker-fallback path); `text` stays raw.
  */
 async function streamOnce(
   provider: HttpProvider,
   body: unknown,
   signal: AbortSignal,
-  emit: TurnEmitter
+  emit: TurnEmitter,
+  scanner?: TextScanner
 ): Promise<OnceResult> {
   const res = await fetch(provider.baseUrl() + provider.chatPath, {
     method: 'POST',
@@ -96,10 +116,16 @@ async function streamOnce(
     const delta = provider.parseStreamChunk(decoder.decode(value, { stream: true }), state)
     if (delta.textDelta) {
       text += delta.textDelta
-      emit.text(delta.textDelta)
+      const display = scanner ? scanner.scan(delta.textDelta) : delta.textDelta
+      if (display) emit.text(display)
     }
     if (delta.usage) usage = { ...usage, ...delta.usage }
     if (delta.toolCalls) toolCalls.push(...delta.toolCalls)
+  }
+
+  if (scanner) {
+    const tail = scanner.flush()
+    if (tail) emit.text(tail)
   }
 
   return { text, toolCalls, usage }
@@ -111,6 +137,8 @@ async function streamOnce(
  * error) on fetch failure / interrupt.
  */
 export async function runLoop(args: RunLoopArgs): Promise<void> {
+  if (args.runMarkerDirective) return runMarkerLoop(args)
+
   const { provider, model, messages, tools, temperature, numCtx, signal, emit, runTool } = args
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
@@ -133,9 +161,75 @@ export async function runLoop(args: RunLoopArgs): Promise<void> {
     }
   }
 
-  // Guard tripped — stop cleanly with a note rather than spinning forever.
-  const notice = `\n\n_(Stopped: reached the ${maxIterations}-iteration tool limit.)_`
-  emit.text(notice)
+  emitIterationLimit(emit, messages, maxIterations)
+}
+
+/** A `scanMarkers`-backed TextScanner that accumulates directives into `sink`. */
+function makeMarkerScanner(sink: MarkerDirective[]): TextScanner {
+  let state = initialMarkerScanState()
+  return {
+    scan(delta) {
+      const res = scanMarkers(delta, state)
+      sink.push(...res.directives)
+      state = res.state
+      return res.cleanedText
+    },
+    flush() {
+      return flushMarkerScan(state)
+    }
+  }
+}
+
+/**
+ * The marker-fallback variant of the loop for tool-less models. Each iteration
+ * streams a turn, scanning the text for `⟦KLERON:…⟧` directives (stripped from
+ * the displayed deltas). Directives are executed via `runMarkerDirective`, and
+ * their results are injected as a synthetic user turn so the model can react —
+ * mirroring how the native loop feeds `tool`-role replies back. The RAW
+ * assistant text (markers included) is kept in history for replay fidelity.
+ */
+async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
+  const { provider, model, messages, tools, temperature, numCtx, signal, emit } = args
+  const runMarkerDirective = args.runMarkerDirective!
+  const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
+
+  for (let iteration = 0; iteration < maxIterations; iteration++) {
+    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
+    const directives: MarkerDirective[] = []
+    const { text, usage } = await streamOnce(
+      provider,
+      body,
+      signal,
+      emit,
+      makeMarkerScanner(directives)
+    )
+    if (usage) emit.usage(usage)
+
+    messages.push({ role: 'assistant', content: text })
+    if (directives.length === 0) return
+
+    // Execute directives in order (a permission/ask_user gate may block on the
+    // user), then feed every result back as one synthetic user turn.
+    const results: string[] = []
+    for (const directive of directives) {
+      const result = await runMarkerDirective(directive)
+      results.push(
+        formatMarkerResult(directive.verb, { result: result.content, isError: result.isError })
+      )
+    }
+    messages.push({ role: 'user', content: results.join('\n') })
+  }
+
+  emitIterationLimit(emit, messages, maxIterations)
+}
+
+/** Shared runaway-loop stop: a user-visible note + a terse history marker. */
+function emitIterationLimit(
+  emit: TurnEmitter,
+  messages: ChatMessage[],
+  maxIterations: number
+): void {
+  emit.text(`\n\n_(Stopped: reached the ${maxIterations}-iteration tool limit.)_`)
   messages.push({
     role: 'assistant',
     content: `(stopped: reached the ${maxIterations}-iteration tool limit)`
