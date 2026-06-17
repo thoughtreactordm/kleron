@@ -16,6 +16,13 @@ import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
 import { isAbsolute, relative, resolve, sep } from 'path'
 
+/** The normalized result every tool (core + Kleron) returns to the loop. */
+export interface ToolResult {
+  /** Text injected back into the model's context as the tool-role reply. */
+  content: string
+  isError: boolean
+}
+
 /** Resolved context the session threads into every tool execution. */
 export interface ToolExecContext {
   /** Project root every path is resolved against and confined to. */

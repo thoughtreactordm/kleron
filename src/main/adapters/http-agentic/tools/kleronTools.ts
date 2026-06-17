@@ -1,0 +1,1373 @@
+// kleronTools.ts — the shared KleronToolRegistry (KRA WS2-9).
+//
+// Single source of truth for the Kleron MCP tool family (kanban / wiki /
+// preview / workstream + the parity verbs ask_user / propose_plan / task_* /
+// report_progress). Consumed by BOTH:
+//   • KleronMcpService.buildServerFor — registers each gated tool on the MCP
+//     server CLI brands (Claude/Codex) attach to per spawn; and
+//   • the in-process http-agentic dispatcher/catalog — exposes the same tools to
+//     the Ollama/OpenRouter/Kimi tool loop, with no CLI in the path.
+//
+// Each tool's handler is brand-agnostic: it touches only the services
+// (kanban/wiki/workstream/preview) plus a small `KleronToolContext` the consumer
+// supplies (emit a StreamEvent, request a blocking decision via the interaction
+// broker, identify the conversation). Tool invocations therefore emit the EXACT
+// same StreamEvent shapes regardless of consumer, so every rich-UI card (plan /
+// question / task / diff / permission) lights up unchanged. See
+// [[kra-runtime-design]] Q5/Q6.
+
+import { z } from 'zod'
+import { broadcast } from '../../../services/windowBroadcast'
+import { settingsService } from '../../../services/SettingsService'
+import { getCurrentProjectPath } from '../../../services/projectState'
+import { getPreviewSessionManager } from '../../../preview/PreviewSessionManager'
+import { kanbanService } from '../../../services/KanbanService'
+import { wikiService } from '../../../services/WikiService'
+import { workstreamService } from '../../../services/WorkstreamService'
+import { getBindingForConversation } from '../../../services/TaskWorktreeService'
+import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
+import type { PreviewSession } from '../../../../shared/preview/preview'
+import type { StreamEvent } from '../../../../shared/streamEvents'
+import type { AdapterCapabilities, AgentBrand } from '../../../../shared/adapters/types'
+import type { PermissionDecision } from '../../../services/ClaudeStreamSession'
+import type { ToolResult } from './coreTools'
+
+// ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
+
+const KANBAN_STATUS_LIFECYCLE_HINT =
+  'Use "blocked" when stuck and "in-review" after work is pushed.'
+const KANBAN_TRIAGE_LIFECYCLE_HINT =
+  'Use status:"triage" with triageKind "bug", "suggestion", or "human-verify".'
+const KANBAN_DONE_LIFECYCLE_HINT =
+  '"done" stays human-gated; agents need humanInstructed:true only when the user explicitly asked in-conversation.'
+
+const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
+const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
+
+function slog(event: string, meta?: Record<string, unknown>): void {
+  console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
+}
+
+// ── Per-consumer context ───────────────────────────────────────────────────
+
+/**
+ * Everything a tool handler needs that differs between the MCP server (CLI
+ * brands) and the in-process http loop. The services themselves are imported
+ * directly — only emission, the blocking-decision dance, and the conversation
+ * identity vary per consumer.
+ */
+export interface KleronToolContext {
+  conversationId: string
+  brand: AgentBrand
+  /** Emit a synthetic StreamEvent (buffered for one-shot MCP, broadcast for http). */
+  emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
+  /**
+   * Surface a blocking permission/interaction card and resolve to the user's
+   * decision. Throws on timeout/cancellation, after broadcasting the cancel so
+   * the renderer drops the now-dead card. Both consumers wire this to
+   * `kleronMcpInteractionBroker`; they differ only in how the card is emitted
+   * and which sessionToken scopes cancellation.
+   */
+  requestDecision(req: {
+    toolName: string
+    toolInput: Record<string, unknown>
+    message: string
+  }): Promise<PermissionDecision>
+}
+
+// ── Result + error helpers (mirror the former module helpers) ────────────────
+
+function textResult(text: string, isError = false): ToolResult {
+  return { content: text, isError }
+}
+
+function errMessage(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/** Standard "user declined a gated tool" result, optionally carrying feedback. */
+function declined(action: string, message?: string): ToolResult {
+  return textResult(
+    `The user declined to ${action}.${message ? ` Feedback: ${message}` : ''}`,
+    true
+  )
+}
+
+/** Trim a card to the fields worth echoing back to the agent after a write. */
+function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
+  return {
+    taskId: card.taskId,
+    title: card.title,
+    status: card.status,
+    priority: card.priority,
+    labels: card.labels,
+    order: card.order
+  }
+}
+
+function validateTriageCardCreate(
+  status: string | undefined,
+  triageKind: KanbanTriageKind | undefined
+): string | null {
+  if (status === TRIAGE_STATUS && !triageKind) {
+    return 'Triage cards require triageKind: "bug", "suggestion", or "human-verify".'
+  }
+  if (status !== TRIAGE_STATUS && triageKind) {
+    return `triageKind is only allowed when status is "${TRIAGE_STATUS}". Omit it for board columns.`
+  }
+  return null
+}
+
+function validateDoneStatusChange(
+  status: string | undefined,
+  humanInstructed: boolean | undefined
+): string | null {
+  if (status !== 'done' || humanInstructed) return null
+  return (
+    'Agents cannot set status to "done" without humanInstructed:true. Legitimate done paths: ' +
+    'Kleron merge automation after a verified merge, a human drag in the UI, or ' +
+    'humanInstructed:true only when the user asked in-conversation.'
+  )
+}
+
+/**
+ * When the effective `forceAssignment` is on, every card must belong to a
+ * workstream. Returns an instructive error (listing the existing streams) when a
+ * create omits `workstream`, so the agent assigns one or mints a new stream via
+ * `kleron_workstream_create` instead of silently creating an unassigned card.
+ */
+function validateForceAssignment(workstream: string | undefined): string | null {
+  if (workstream?.trim()) return null
+  let forceAssignment = false
+  let streams: { tag: string; name: string }[] = []
+  try {
+    if (!settingsService.get('workstreams.enabled')) return null
+    const snapshot = workstreamService.getSnapshot()
+    forceAssignment = snapshot.config.forceAssignment
+    streams = snapshot.workstreams.map((w) => ({ tag: w.tag, name: w.name }))
+  } catch {
+    return null
+  }
+  if (!forceAssignment) return null
+  const existing = streams.length
+    ? `Existing workstreams: ${streams.map((w) => `${w.tag} (${w.name})`).join(', ')}.`
+    : 'No workstreams exist yet.'
+  return (
+    'Workstream assignment is required: every card must belong to a workstream. ' +
+    `Pass "workstream" with one of the existing tags, or create a new one via ` +
+    `kleron_workstream_create first. ${existing}`
+  )
+}
+
+/**
+ * Wrap `ctx.requestDecision` so tool handlers stay flat: returns the decision, or
+ * an `{ error }` result when the broker times out / is cancelled.
+ */
+async function gateOr(
+  ctx: KleronToolContext,
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  message: string
+): Promise<{ allowed: boolean; message?: string } | { error: ToolResult }> {
+  try {
+    const decision = await ctx.requestDecision({ toolName, toolInput, message })
+    return { allowed: decision.behavior === 'allow', message: decision.message }
+  } catch (err) {
+    return { error: textResult(errMessage(err), true) }
+  }
+}
+
+// ── Card-binding + nudge + task counters (conversation-scoped module state) ──
+
+/** taskId of the card a conversation is working, once resolved (stable for the session). */
+const boundTaskIdCache = new Map<string, string>()
+/** Sequential task ids per conversation — mirrors "the Nth TaskCreate is id N". */
+const taskCounters = new Map<string, number>()
+
+/** Drop a conversation's cached binding + task counter (on revoke / session end). */
+export function clearKleronToolConversation(conversationId: string): void {
+  boundTaskIdCache.delete(conversationId)
+  taskCounters.delete(conversationId)
+}
+
+function nextTaskId(conversationId: string): number {
+  const count = (taskCounters.get(conversationId) ?? 0) + 1
+  taskCounters.set(conversationId, count)
+  return count
+}
+
+/**
+ * Resolve the kanban card a chat is working, via the D1 card↔worktree binding
+ * (keyed by conversationId). Cached once found — the taskId mapping is stable for
+ * the session (the card's *status* is not, so callers re-read the card). Returns
+ * null for non-task chats; retries until a binding exists.
+ */
+function resolveBoundTaskId(conversationId: string): string | null {
+  const cached = boundTaskIdCache.get(conversationId)
+  if (cached) return cached
+  try {
+    const projectPath = getCurrentProjectPath()
+    if (!projectPath) return null
+    const bound = getBindingForConversation(projectPath, conversationId)
+    if (bound) boundTaskIdCache.set(conversationId, bound.taskId)
+    return bound?.taskId ?? null
+  } catch {
+    return null
+  }
+}
+
+/** The bound card, freshly read, or null when this chat isn't working a card. */
+function boundCard(conversationId: string): KanbanCard | null {
+  const taskId = resolveBoundTaskId(conversationId)
+  if (!taskId) return null
+  try {
+    return kanbanService.getCard(taskId)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * A one-line lifecycle reminder for the bound card, keyed off its current status.
+ * Piggybacks on tool results the agent already reads (board/card reads, progress
+ * notes) so the kickoff lifecycle rules stay salient as the transcript grows.
+ * Null for non-task chats and terminal (done) states. Consumed by the adapters,
+ * which append it to a successful result for tools flagged `appendNudge`.
+ */
+export function lifecycleNudge(conversationId: string): string | null {
+  const card = boundCard(conversationId)
+  if (!card) return null
+  const ref = card.workstreamId || card.taskId
+  switch (card.status) {
+    case 'in-progress':
+      return (
+        `You're working card ${ref} ("${card.title}"). When your branch is pushed, call ` +
+        `kleron_task_in_review to move it to In Review — never set it Done yourself. ` +
+        `If you get stuck, call kleron_task_blocked with a reason.`
+      )
+    case 'in-review':
+      return `Card ${ref} is In Review awaiting human sign-off — no further board action needed.`
+    case 'blocked':
+      return `Card ${ref} is Blocked. Once unblocked, move it back to In Progress with kleron_kanban_move_card.`
+    case 'done':
+      return null
+    default:
+      return (
+        `Heads up: you're working card ${ref} ("${card.title}") but it's still in ` +
+        `"${card.status}". Move it to In Progress with kleron_kanban_move_card while you work it.`
+      )
+  }
+}
+
+/** Live preview sessions scoped to the open project (or all if none open). */
+function previewSessionsForProject(): PreviewSession[] {
+  const projectRoot = getCurrentProjectPath()
+  const sessions = getPreviewSessionManager().list()
+  return projectRoot ? sessions.filter((s) => s.projectRoot === projectRoot) : sessions
+}
+
+// ── Gating ───────────────────────────────────────────────────────────────────
+
+/** The capability/settings inputs each tool's `gate` predicate consults. */
+export interface KleronToolGateInput {
+  /** Brand ships native AskUserQuestion/Task* tools (skip the parity verbs). */
+  nativeInteractionTools: boolean
+  /**
+   * 'stream-session' = persistent transport (Claude stream / the http loop);
+   * 'one-shot' = single PTY spawn. Blocking interaction tools only flow on
+   * stream sessions. The http-agentic loop is always 'stream-session'.
+   */
+  transport: 'one-shot' | 'stream-session'
+  planFlow: AdapterCapabilities['planFlow']
+  planFlowEnabled: boolean
+  kanbanEnabled: boolean
+  workstreamsEnabled: boolean
+  wikiEnabled: boolean
+}
+
+function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
+  try {
+    return settingsService.get(key) as boolean
+  } catch {
+    return fallback
+  }
+}
+
+/**
+ * Build the gate input from the brand-specific bits the caller knows, reading the
+ * feature toggles from settings (with the same defaults the former
+ * KleronMcpService used). Shared so the MCP server and the http catalog gate
+ * identically.
+ */
+export function kleronToolGateInput(opts: {
+  nativeInteractionTools: boolean
+  transport: 'one-shot' | 'stream-session'
+  planFlow: AdapterCapabilities['planFlow']
+}): KleronToolGateInput {
+  return {
+    ...opts,
+    planFlowEnabled: safeBool('agents.planFlow.enabled', true),
+    kanbanEnabled: safeBool('kanban.enabled', true),
+    workstreamsEnabled: safeBool('workstreams.enabled', false),
+    wikiEnabled: safeBool('wiki.enabled', true)
+  }
+}
+
+// ── Tool definition ──────────────────────────────────────────────────────────
+
+export interface KleronTool {
+  name: string
+  description: string
+  /** zod raw shape — the MCP `inputSchema` AND the source the catalog renders to JSON Schema. */
+  inputSchema: z.ZodRawShape
+  /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
+  appendNudge?: boolean
+  /** Whether to expose this tool given the effective capabilities + settings. */
+  gate(g: KleronToolGateInput): boolean
+  handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
+}
+
+/** Typed authoring helper — preserves per-tool arg typing while erasing to KleronTool. */
+function defineTool<S extends z.ZodRawShape>(spec: {
+  name: string
+  description: string
+  inputSchema: S
+  appendNudge?: boolean
+  gate(g: KleronToolGateInput): boolean
+  handler(args: z.infer<z.ZodObject<S>>, ctx: KleronToolContext): Promise<ToolResult>
+}): KleronTool {
+  return spec as unknown as KleronTool
+}
+
+// Shared enums.
+const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
+const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
+const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
+
+// Gate predicates (named for readability at the registration sites).
+const gateKanban = (g: KleronToolGateInput): boolean => g.kanbanEnabled
+const gateWorkstreams = (g: KleronToolGateInput): boolean => g.kanbanEnabled && g.workstreamsEnabled
+const gateWiki = (g: KleronToolGateInput): boolean => g.wikiEnabled
+const gateAlways = (): boolean => true
+const gateAskUser = (g: KleronToolGateInput): boolean =>
+  !(g.nativeInteractionTools && g.transport === 'stream-session')
+const gateTaskTools = (g: KleronToolGateInput): boolean => !g.nativeInteractionTools
+const gateProposePlan = (g: KleronToolGateInput): boolean =>
+  g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
+
+const noCardError =
+  'This chat is not linked to a kanban card, so there is no card to move. Use ' +
+  'kleron_kanban_move_card with an explicit taskId instead.'
+
+// ── Preview tools ──────────────────────────────────────────────────────────
+
+const previewStatus = defineTool({
+  name: 'kleron_preview_status',
+  description:
+    "Check whether a live preview (dev server) is running for the user's project. " +
+    'Returns the running state and the localhost URL when available.',
+  inputSchema: {},
+  gate: gateAlways,
+  async handler() {
+    const sessions = previewSessionsForProject()
+    const live = sessions.find((s) => s.status === 'ready' || s.status === 'starting')
+    return textResult(
+      JSON.stringify({
+        running: !!live,
+        status: live?.status ?? sessions[0]?.status ?? 'idle',
+        url: live?.url ?? null,
+        sessionCount: sessions.length
+      })
+    )
+  }
+})
+
+const previewStart = defineTool({
+  name: 'kleron_preview_start',
+  description:
+    "Start (or resume) the live preview dev server for the user's project and return its " +
+    'localhost URL. Requires user approval. Use after making changes the user should see running.',
+  inputSchema: {},
+  gate: gateAlways,
+  async handler(_args, ctx) {
+    const projectRoot = getCurrentProjectPath()
+    if (!projectRoot) return textResult('No project is open in Kleron.', true)
+
+    const gate = await gateOr(
+      ctx,
+      'kleron_preview_start',
+      { projectRoot },
+      'Agent wants to start the live preview'
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('start the preview', gate.message)
+
+    const manager = getPreviewSessionManager()
+    try {
+      let session = previewSessionsForProject().find((s) => s.status !== 'crashed')
+      if (!session) {
+        const support = await manager.detectSupport(projectRoot)
+        if (!support.devCommand) {
+          return textResult(
+            'No dev command could be detected for this project — start the preview from the Kleron UI first.',
+            true
+          )
+        }
+        session = manager.create({
+          worktreeId: `kleron-mcp-${ctx.conversationId}`,
+          projectRoot,
+          devCommand: support.devCommand,
+          projectSupport: support
+        })
+      }
+      const started = await manager.start(session.id)
+      return textResult(
+        JSON.stringify({ url: started.url, status: started.status, sessionId: started.id })
+      )
+    } catch (err) {
+      return textResult(`Failed to start preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewStop = defineTool({
+  name: 'kleron_preview_stop',
+  description:
+    "Stop the running live preview dev server(s) for the user's project. Requires user approval.",
+  inputSchema: {},
+  gate: gateAlways,
+  async handler(_args, ctx) {
+    const sessions = previewSessionsForProject()
+    if (sessions.length === 0) return textResult(JSON.stringify({ stopped: 0 }))
+
+    const gate = await gateOr(
+      ctx,
+      'kleron_preview_stop',
+      { sessions: sessions.length },
+      'Agent wants to stop the live preview'
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('stop the preview', gate.message)
+
+    const manager = getPreviewSessionManager()
+    let stopped = 0
+    for (const s of sessions) {
+      try {
+        await manager.stop(s.id)
+        stopped++
+      } catch {
+        // best-effort — report what we managed to stop
+      }
+    }
+    return textResult(JSON.stringify({ stopped }))
+  }
+})
+
+// ── Kanban tools ─────────────────────────────────────────────────────────────
+
+const kanbanGetBoard = defineTool({
+  name: 'kleron_kanban_get_board',
+  description:
+    "Read the user's Kleron kanban board: its columns and every card. Returns null when " +
+    'no board has been created yet. Use this to understand the current state before making changes.',
+  inputSchema: {},
+  appendNudge: true,
+  gate: gateKanban,
+  async handler() {
+    try {
+      return textResult(JSON.stringify(kanbanService.getBoard()))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanListCards = defineTool({
+  name: 'kleron_kanban_list_cards',
+  description:
+    'List kanban cards, optionally filtered to a single column (status). Returns cards ' +
+    'sorted by column then position.',
+  inputSchema: {
+    status: z
+      .string()
+      .optional()
+      .describe('Column id to filter by (e.g. "todo" or "triage"). Omit to list all cards.')
+  },
+  appendNudge: true,
+  gate: gateKanban,
+  async handler({ status }) {
+    try {
+      return textResult(JSON.stringify(kanbanService.listCards(status ? { status } : undefined)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanGetCard = defineTool({
+  name: 'kleron_kanban_get_card',
+  description: 'Read a single kanban card by its taskId. Returns null if not found.',
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card')
+  },
+  appendNudge: true,
+  gate: gateKanban,
+  async handler({ taskId }) {
+    try {
+      return textResult(JSON.stringify(kanbanService.getCard(taskId)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanCreateCard = defineTool({
+  name: 'kleron_kanban_create_card',
+  description: `Create a kanban card. ${KANBAN_TRIAGE_LIFECYCLE_HINT} Requires user approval.`,
+  inputSchema: {
+    title: z.string().describe('Card title (required)'),
+    status: z.string().optional().describe('Column id, or "triage" for an off-board triage card'),
+    triageKind: triageKindEnum
+      .optional()
+      .describe('Required when status is "triage": "bug", "suggestion", or "human-verify"'),
+    priority: priorityEnum.optional().describe('Card priority (defaults to "none")'),
+    labels: z.array(z.string()).optional().describe('Freeform labels'),
+    workstream: z
+      .string()
+      .optional()
+      .describe('Workstream tag to assign (e.g. "WA"); allocates a static id from that stream'),
+    workstreamDependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('Workstream tags this card depends on'),
+    dependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('taskIds of other cards this card depends on / is blocked by'),
+    agent: z
+      .string()
+      .optional()
+      .describe('Preferred kickoff agent id from the catalog (e.g. "claude-opus-4.8")'),
+    effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    body: z.string().optional().describe('Markdown description / body of the card')
+  },
+  gate: gateKanban,
+  async handler(
+    {
+      title,
+      status,
+      triageKind,
+      priority,
+      labels,
+      workstream,
+      workstreamDependsOn,
+      dependsOn,
+      agent,
+      effort,
+      body
+    },
+    ctx
+  ) {
+    const validationError = validateTriageCardCreate(status, triageKind)
+    if (validationError) return textResult(validationError, true)
+    const forceError = validateForceAssignment(workstream)
+    if (forceError) return textResult(forceError, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_create_card',
+      { title, status, triageKind, workstream },
+      `Agent wants to create a card: "${title}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('create the card', gate.message)
+    try {
+      const card = kanbanService.createCard({
+        title,
+        status,
+        triageKind,
+        priority,
+        labels,
+        workstream,
+        workstreamDependsOn,
+        dependsOn,
+        agent,
+        effort,
+        body
+      })
+      return textResult(JSON.stringify(kanbanCardSummary(card)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanUpdateCard = defineTool({
+  name: 'kleron_kanban_update_card',
+  description:
+    `Update fields on a kanban card. ${KANBAN_STATUS_LIFECYCLE_HINT} ` +
+    `${KANBAN_DONE_LIFECYCLE_HINT} Requires user approval.`,
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card to update'),
+    title: z.string().optional(),
+    status: z
+      .string()
+      .optional()
+      .describe(
+        'Move the card to this column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+      ),
+    priority: priorityEnum.optional(),
+    labels: z.array(z.string()).optional(),
+    workstream: z
+      .string()
+      .optional()
+      .describe('Reassign the workstream tag (re-sequences the static id); "" clears it'),
+    workstreamDependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('Replace the workstream tags this card depends on'),
+    dependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('Replace the taskIds of cards this card depends on / is blocked by'),
+    agent: z
+      .string()
+      .optional()
+      .describe('Preferred kickoff agent id from the catalog; "" clears it'),
+    effort: effortEnum.optional().describe('Preferred reasoning effort for kickoff'),
+    body: z.string().optional().describe('Replace the markdown body'),
+    order: z.number().optional().describe('Position within the column'),
+    humanInstructed: z
+      .boolean()
+      .optional()
+      .describe('Required for status:"done" only when the user asked in-conversation')
+  },
+  gate: gateKanban,
+  async handler(
+    {
+      taskId,
+      title,
+      status,
+      priority,
+      labels,
+      workstream,
+      workstreamDependsOn,
+      dependsOn,
+      agent,
+      effort,
+      body,
+      order,
+      humanInstructed
+    },
+    ctx
+  ) {
+    const validationError = validateDoneStatusChange(status, humanInstructed)
+    if (validationError) return textResult(validationError, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_update_card',
+      { taskId, status, workstream, humanInstructed },
+      'Agent wants to update a kanban card'
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('update the card', gate.message)
+    try {
+      const card = kanbanService.updateCard(taskId, {
+        title,
+        status,
+        priority,
+        labels,
+        ...(workstream !== undefined ? { workstream } : {}),
+        ...(workstreamDependsOn !== undefined ? { workstreamDependsOn } : {}),
+        ...(dependsOn !== undefined ? { dependsOn } : {}),
+        ...(agent !== undefined ? { agent } : {}),
+        ...(effort !== undefined ? { effort } : {}),
+        body,
+        order
+      })
+      return textResult(JSON.stringify(kanbanCardSummary(card)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanMoveCard = defineTool({
+  name: 'kleron_kanban_move_card',
+  description:
+    `Move a kanban card to a different column. ${KANBAN_STATUS_LIFECYCLE_HINT} ` +
+    `${KANBAN_DONE_LIFECYCLE_HINT} Requires user approval.`,
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card to move'),
+    status: z
+      .string()
+      .describe(
+        'Destination column id; use "blocked" when stuck, "in-review" after push, and "done" only with humanInstructed:true'
+      ),
+    order: z.number().optional().describe('Position within the destination column'),
+    humanInstructed: z
+      .boolean()
+      .optional()
+      .describe('Required for status:"done" only when the user asked in-conversation')
+  },
+  gate: gateKanban,
+  async handler({ taskId, status, order, humanInstructed }, ctx) {
+    const validationError = validateDoneStatusChange(status, humanInstructed)
+    if (validationError) return textResult(validationError, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_move_card',
+      { taskId, status, humanInstructed },
+      `Agent wants to move a card to "${status}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('move the card', gate.message)
+    try {
+      const card = kanbanService.moveCard(taskId, status, order)
+      return textResult(JSON.stringify(kanbanCardSummary(card)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanDeleteCard = defineTool({
+  name: 'kleron_kanban_delete_card',
+  description:
+    'Delete a kanban card by its taskId. Requires user approval. Returns whether a card was removed.',
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card to delete')
+  },
+  gate: gateKanban,
+  async handler({ taskId }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_delete_card',
+      { taskId },
+      'Agent wants to delete a kanban card'
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('delete the card', gate.message)
+    try {
+      return textResult(JSON.stringify({ deleted: kanbanService.deleteCard(taskId) }))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const openCard = defineTool({
+  name: 'kleron_open_card',
+  description:
+    'Focus the Kanban panel and highlight a card in the UI. Until richer navigation lands, ' +
+    'this primarily brings the board forward. Requires user approval.',
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card to surface in the UI')
+  },
+  gate: gateKanban,
+  async handler({ taskId }, ctx) {
+    let card: KanbanCard | null
+    try {
+      card = kanbanService.getCard(taskId)
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+    if (!card) return textResult(`No card found with taskId "${taskId}".`, true)
+
+    const gate = await gateOr(
+      ctx,
+      'kleron_open_card',
+      { taskId },
+      `Agent wants to open the kanban card "${card.title}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('open the card', gate.message)
+
+    broadcast(KLERON_OPEN_CARD_CHANNEL, { taskId })
+    slog('open-card-broadcast', { conversationId: ctx.conversationId, taskId })
+    return textResult(
+      JSON.stringify({
+        taskId,
+        title: card.title,
+        channel: KLERON_OPEN_CARD_CHANNEL,
+        highlightRequested: true
+      })
+    )
+  }
+})
+
+// ── Card-bound lifecycle tools (D1 card-awareness) ───────────────────────────
+
+const taskStatus = defineTool({
+  name: 'kleron_task_status',
+  description:
+    'Read the status of the kanban card THIS chat is working — resolved from the worktree ' +
+    'binding, so no taskId is needed. Returns { bound: false } when this chat is not linked ' +
+    'to a card.',
+  inputSchema: {},
+  gate: gateKanban,
+  async handler(_args, ctx) {
+    const card = boundCard(ctx.conversationId)
+    if (!card) {
+      return textResult(
+        JSON.stringify({
+          bound: false,
+          message:
+            'This chat is not linked to a kanban card. Use kleron_kanban_get_card with an explicit taskId instead.'
+        })
+      )
+    }
+    return textResult(JSON.stringify({ bound: true, ...kanbanCardSummary(card) }))
+  }
+})
+
+const taskInReview = defineTool({
+  name: 'kleron_task_in_review',
+  description:
+    'Move the card THIS chat is working to In Review — call it right after you push your ' +
+    'branch. No taskId needed (resolved from the worktree binding). Never marks a card Done. ' +
+    'Requires user approval.',
+  inputSchema: {},
+  gate: gateKanban,
+  async handler(_args, ctx) {
+    const taskId = resolveBoundTaskId(ctx.conversationId)
+    if (!taskId) return textResult(noCardError, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_move_card',
+      { taskId, status: 'in-review' },
+      'Agent wants to move its card to In Review'
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('move the card to In Review', gate.message)
+    try {
+      return textResult(
+        JSON.stringify(kanbanCardSummary(kanbanService.moveCard(taskId, 'in-review')))
+      )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const taskBlocked = defineTool({
+  name: 'kleron_task_blocked',
+  description:
+    'Move the card THIS chat is working to Blocked when you hit a blocker you cannot resolve, ' +
+    'and surface the reason to the user in chat. No taskId needed (resolved from the worktree ' +
+    'binding). Requires user approval.',
+  inputSchema: {
+    reason: z.string().describe('Short explanation of what is blocking the work')
+  },
+  gate: gateKanban,
+  async handler({ reason }, ctx) {
+    const taskId = resolveBoundTaskId(ctx.conversationId)
+    if (!taskId) return textResult(noCardError, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_move_card',
+      { taskId, status: 'blocked', reason },
+      `Agent is blocked: ${reason}`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('move the card to Blocked', gate.message)
+    try {
+      const card = kanbanService.moveCard(taskId, 'blocked')
+      // Surface *why* in the chat transcript so the user can unblock it.
+      ctx.emit({
+        type: 'agent:reasoning',
+        message: `Blocked: ${reason}`,
+        content: `Blocked: ${reason}`
+      })
+      return textResult(JSON.stringify(kanbanCardSummary(card)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+// ── Wiki tools ─────────────────────────────────────────────────────────────
+
+const wikiList = defineTool({
+  name: 'kleron_wiki_list',
+  description:
+    'List all wiki documents in the `.kleron/wiki/` vault. Returns an empty array when no vault exists yet.',
+  inputSchema: {},
+  gate: gateWiki,
+  async handler() {
+    try {
+      return textResult(JSON.stringify(wikiService.list()))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const wikiRead = defineTool({
+  name: 'kleron_wiki_read',
+  description:
+    'Read a single wiki document by its vault-relative name (without the `.md` extension). Returns null when not found.',
+  inputSchema: {
+    name: z.string().describe('Vault-relative document name, e.g. "architecture" or "notes/setup"')
+  },
+  gate: gateWiki,
+  async handler({ name }) {
+    try {
+      return textResult(JSON.stringify(wikiService.read(name)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const wikiSearch = defineTool({
+  name: 'kleron_wiki_search',
+  description:
+    'Search wiki documents and board cards by title and content. Returns scored results.',
+  inputSchema: {
+    query: z.string().describe('Search query')
+  },
+  gate: gateWiki,
+  async handler({ query }) {
+    try {
+      return textResult(JSON.stringify(wikiService.search(query)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const wikiCreate = defineTool({
+  name: 'kleron_wiki_create',
+  description:
+    'Create a new wiki document in the vault. The vault is created lazily on first write. Requires user approval.',
+  inputSchema: {
+    title: z.string().describe('Document title (required)'),
+    name: z
+      .string()
+      .optional()
+      .describe('Explicit vault-relative name/slug. Derived from title when omitted.'),
+    body: z.string().optional().describe('Initial markdown body')
+  },
+  gate: gateWiki,
+  async handler({ title, name, body }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_wiki_create',
+      { title, name },
+      `Agent wants to create wiki doc: "${title}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('create the wiki doc', gate.message)
+    try {
+      const doc = wikiService.create({ title, name, body })
+      return textResult(JSON.stringify(doc))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const wikiUpdate = defineTool({
+  name: 'kleron_wiki_update',
+  description:
+    'Update the title or body of an existing wiki document. The filename is immutable so wikilinks stay valid. Requires user approval.',
+  inputSchema: {
+    name: z.string().describe('Vault-relative document name (immutable identifier)'),
+    title: z.string().optional().describe('New document title'),
+    body: z.string().optional().describe('Replacement markdown body')
+  },
+  gate: gateWiki,
+  async handler({ name, title, body }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_wiki_update',
+      { name },
+      `Agent wants to update wiki doc: "${name}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('update the wiki doc', gate.message)
+    try {
+      const doc = wikiService.update(name, { title, body })
+      return textResult(JSON.stringify(doc))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const openDoc = defineTool({
+  name: 'kleron_open_doc',
+  description:
+    'Focus the Wiki panel and open a document in the UI. Falls back to a plain file-open until the Wiki panel ships. Requires user approval.',
+  inputSchema: {
+    path: z.string().describe('Vault-relative document name to open in the UI')
+  },
+  gate: gateWiki,
+  async handler({ path: docPath }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_open_doc',
+      { path: docPath },
+      `Agent wants to open wiki doc: "${docPath}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('open the wiki doc', gate.message)
+
+    broadcast(KLERON_OPEN_DOC_CHANNEL, { path: docPath })
+    slog('open-doc-broadcast', { conversationId: ctx.conversationId, path: docPath })
+    return textResult(
+      JSON.stringify({ path: docPath, channel: KLERON_OPEN_DOC_CHANNEL, openRequested: true })
+    )
+  }
+})
+
+// ── Workstream tools ─────────────────────────────────────────────────────────
+
+const workstreamList = defineTool({
+  name: 'kleron_workstream_list',
+  description:
+    'List the workstreams (higher-order card groupings) plus the effective config ' +
+    '(type name, tag prefix, numbering model, forceAssignment). Returns the registry snapshot.',
+  inputSchema: {},
+  gate: gateWorkstreams,
+  async handler() {
+    try {
+      return textResult(JSON.stringify(workstreamService.getSnapshot()))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const workstreamCreate = defineTool({
+  name: 'kleron_workstream_create',
+  description:
+    'Create a workstream. The tag is auto-generated from the numbering model unless one is ' +
+    'supplied. Set humanInstructed:true only when the user explicitly asked for this stream ' +
+    'in-conversation. Requires user approval.',
+  inputSchema: {
+    name: z.string().describe('Workstream name (required)'),
+    tag: z
+      .string()
+      .optional()
+      .describe('Explicit tag (e.g. a decimal minor "W2.4"); auto-generated when omitted'),
+    description: z.string().optional(),
+    color: z.string().optional().describe('Nuxt UI color token (e.g. "blue")'),
+    dependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('Workstream tags this workstream depends on'),
+    humanInstructed: z
+      .boolean()
+      .optional()
+      .describe(
+        'True only when the user explicitly asked to create this workstream in-conversation'
+      )
+  },
+  gate: gateWorkstreams,
+  async handler({ name, tag, description, color, dependsOn, humanInstructed }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_workstream_create',
+      { name, tag, humanInstructed: !!humanInstructed },
+      humanInstructed
+        ? `Agent wants to create the workstream the user asked for: "${name}"`
+        : `Agent wants to create a new workstream: "${name}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('create the workstream', gate.message)
+    try {
+      const ws = workstreamService.createWorkstream({ name, tag, description, color, dependsOn })
+      return textResult(JSON.stringify(ws))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const workstreamUpdate = defineTool({
+  name: 'kleron_workstream_update',
+  description: 'Update fields on a workstream (the tag is immutable). Requires user approval.',
+  inputSchema: {
+    tag: z.string().describe('The tag of the workstream to update (immutable identifier)'),
+    name: z.string().optional(),
+    description: z.string().optional(),
+    color: z.string().optional().describe('Nuxt UI color token'),
+    order: z.number().optional().describe('Display order'),
+    dependsOn: z
+      .array(z.string())
+      .optional()
+      .describe('Replace the workstream tags this workstream depends on')
+  },
+  gate: gateWorkstreams,
+  async handler({ tag, name, description, color, order, dependsOn }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_workstream_update',
+      { tag },
+      `Agent wants to update the workstream "${tag}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('update the workstream', gate.message)
+    try {
+      const ws = workstreamService.updateWorkstream(tag, {
+        ...(name !== undefined ? { name } : {}),
+        ...(description !== undefined ? { description } : {}),
+        ...(color !== undefined ? { color } : {}),
+        ...(order !== undefined ? { order } : {}),
+        ...(dependsOn !== undefined ? { dependsOn } : {})
+      })
+      return textResult(JSON.stringify(ws))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+// ── Parity verbs: propose_plan / ask_user / task_* / report_progress ─────────
+
+const proposePlan = defineTool({
+  name: 'kleron_propose_plan',
+  description:
+    'Present your implementation plan to the user for approval and wait for their decision. ' +
+    'Call this when you are in plan mode and the plan is ready. ' +
+    'If the user requests changes, the result tells you their feedback — revise and call again. ' +
+    'Do not begin implementation until a later turn.',
+  inputSchema: {
+    plan: z.string().describe('The complete implementation plan as markdown for the user to review')
+  },
+  gate: gateProposePlan,
+  async handler({ plan }, ctx) {
+    try {
+      // Shaped exactly like Claude's native ExitPlanMode can_use_tool request so
+      // the existing plan-review card renders it with zero UI changes.
+      const decision = await ctx.requestDecision({
+        toolName: 'ExitPlanMode',
+        toolInput: { plan },
+        message: 'Plan ready for review'
+      })
+      if (decision.behavior === 'allow') {
+        return textResult(
+          JSON.stringify({
+            approved: true,
+            message:
+              'The user approved the plan. Stop here — implementation begins on the next user turn.'
+          })
+        )
+      }
+      return textResult(
+        JSON.stringify({
+          approved: false,
+          feedback:
+            decision.message ??
+            'The user requested changes. Revise the plan and call kleron_propose_plan again.'
+        })
+      )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const askUser = defineTool({
+  name: 'kleron_ask_user',
+  description:
+    'Ask the user one or more multiple-choice questions through the Kleron UI and wait for their answers. ' +
+    'Use this whenever you need a decision, clarification, or preference from the user mid-task. ' +
+    'Returns a JSON object mapping each question to the chosen option label(s), plus optional free-text notes.',
+  inputSchema: {
+    questions: z
+      .array(
+        z.object({
+          question: z.string().describe('The complete question to ask the user'),
+          header: z.string().optional().describe('Very short label/chip (max ~12 chars)'),
+          multiSelect: z.boolean().optional().describe('Allow selecting multiple options'),
+          options: z
+            .array(
+              z.object({
+                label: z.string().describe('Concise display text for this choice'),
+                description: z.string().optional().describe('What this option means or implies')
+              })
+            )
+            .min(2)
+            .describe('2-4 distinct choices; the user can always answer free-form')
+        })
+      )
+      .min(1)
+      .max(4)
+  },
+  gate: gateAskUser,
+  async handler({ questions }, ctx) {
+    try {
+      const decision = await ctx.requestDecision({
+        toolName: 'AskUserQuestion',
+        toolInput: { questions },
+        message: 'Question from agent'
+      })
+      if (decision.behavior === 'allow') {
+        const input = decision.updatedInput ?? {}
+        return textResult(
+          JSON.stringify({
+            answers: input.answers ?? {},
+            ...(input.annotations ? { annotations: input.annotations } : {})
+          })
+        )
+      }
+      return textResult(
+        `The user declined to answer.${decision.message ? ` Feedback: ${decision.message}` : ''}`
+      )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const taskCreate = defineTool({
+  name: 'kleron_task_create',
+  description:
+    'Add a task to the live checklist Kleron shows the user above the chat composer. ' +
+    'Create tasks when starting multi-step work so the user can follow progress. ' +
+    'Returns the taskId to use with kleron_task_update.',
+  inputSchema: {
+    subject: z.string().describe('Brief task title in imperative form'),
+    activeForm: z
+      .string()
+      .optional()
+      .describe('Present-continuous form shown while in progress (e.g. "Running tests")')
+  },
+  gate: gateTaskTools,
+  async handler({ subject, activeForm }, ctx) {
+    const count = nextTaskId(ctx.conversationId)
+    ctx.emit({
+      type: 'agent:tool-use',
+      toolName: 'TaskCreate',
+      toolInput: { subject, activeForm },
+      message: `Task created: ${subject}`
+    })
+    return textResult(JSON.stringify({ taskId: String(count) }))
+  }
+})
+
+const taskUpdate = defineTool({
+  name: 'kleron_task_update',
+  description:
+    "Update a task on the user's live checklist — set status to in_progress when starting " +
+    'and completed when done. Only mark completed when fully accomplished.',
+  inputSchema: {
+    taskId: z.string().describe('Id returned by kleron_task_create'),
+    status: z.enum(['pending', 'in_progress', 'completed']).optional(),
+    subject: z.string().optional().describe('New task title'),
+    activeForm: z.string().optional().describe('New present-continuous form')
+  },
+  gate: gateTaskTools,
+  async handler({ taskId, status, subject, activeForm }, ctx) {
+    ctx.emit({
+      type: 'agent:tool-use',
+      toolName: 'TaskUpdate',
+      toolInput: { taskId, status, subject, activeForm },
+      message: `Task ${taskId} updated`
+    })
+    return textResult(JSON.stringify({ ok: true }))
+  }
+})
+
+const reportProgress = defineTool({
+  name: 'kleron_report_progress',
+  description:
+    'Surface a short progress note to the user in the Kleron chat transcript. ' +
+    'Use sparingly for meaningful milestones during long-running work.',
+  inputSchema: {
+    message: z.string().describe('One-line progress note')
+  },
+  appendNudge: true,
+  gate: gateAlways,
+  async handler({ message }, ctx) {
+    ctx.emit({ type: 'agent:reasoning', message, content: message })
+    return textResult(JSON.stringify({ ok: true }))
+  }
+})
+
+/**
+ * The registry. Order mirrors the former `buildServerFor` registration order so
+ * the catalog presents tools to the model in a familiar sequence. Each tool's
+ * `gate` is consulted by both consumers to decide exposure.
+ */
+export const KLERON_TOOLS: KleronTool[] = [
+  // Parity verbs first (gated by capabilities/transport).
+  askUser,
+  taskCreate,
+  taskUpdate,
+  proposePlan,
+  reportProgress,
+  // Domain tools.
+  previewStatus,
+  previewStart,
+  previewStop,
+  kanbanGetBoard,
+  kanbanListCards,
+  kanbanGetCard,
+  kanbanCreateCard,
+  kanbanUpdateCard,
+  kanbanMoveCard,
+  kanbanDeleteCard,
+  openCard,
+  taskStatus,
+  taskInReview,
+  taskBlocked,
+  workstreamList,
+  workstreamCreate,
+  workstreamUpdate,
+  wikiList,
+  wikiRead,
+  wikiSearch,
+  wikiCreate,
+  wikiUpdate,
+  openDoc
+]
+
+const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))
+
+/** Look up a Kleron tool by name. */
+export function getKleronTool(name: string): KleronTool | undefined {
+  return KLERON_TOOL_BY_NAME.get(name)
+}
+
+/** True when the name belongs to the shared Kleron MCP tool registry. */
+export function isKleronTool(name: string): boolean {
+  return KLERON_TOOL_BY_NAME.has(name)
+}
+
+/**
+ * Execute a Kleron tool call in the http loop: validate the args against the
+ * tool's zod schema, run the (self-gating, self-emitting) handler, and append the
+ * bound-card lifecycle nudge to a successful read/progress result — exactly as
+ * the MCP server does. Never throws: a failure becomes an error result.
+ */
+export async function dispatchKleronTool(
+  name: string,
+  input: Record<string, unknown>,
+  ctx: KleronToolContext
+): Promise<ToolResult> {
+  const tool = getKleronTool(name)
+  if (!tool) return textResult(`Unknown tool '${name}'.`, true)
+
+  let parsed: Record<string, unknown>
+  try {
+    parsed = z.object(tool.inputSchema).parse(input) as Record<string, unknown>
+  } catch (err) {
+    return textResult(`Invalid arguments for '${name}': ${errMessage(err)}`, true)
+  }
+
+  let result: ToolResult
+  try {
+    result = await tool.handler(parsed, ctx)
+  } catch (err) {
+    return textResult(errMessage(err), true)
+  }
+
+  if (!result.isError && tool.appendNudge) {
+    const nudge = lifecycleNudge(ctx.conversationId)
+    if (nudge) return { ...result, content: `${result.content}\n\n[Kleron lifecycle] ${nudge}` }
+  }
+  return result
+}

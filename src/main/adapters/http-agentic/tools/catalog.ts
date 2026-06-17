@@ -1,19 +1,37 @@
 // tools/catalog.ts — builds the tool catalog presented to the model, as OpenAI
-// `tools[]` (native). The core agentic tools (read/write/edit/list/bash) make a
-// tool-capable model an agent; the Kleron MCP set (kanban/wiki/…) and the
-// marker-grammar (tool-less) rendering layer on in card 5 / card 2, gated by
-// effective capabilities + `agents.mcp.enabled`.
+// `tools[]` (native). Two families:
+//   • the core agentic tools (read/write/edit/list/bash) that make a tool-capable
+//     model an agent; always present; and
+//   • the shared Kleron MCP tools (kanban/wiki/preview/workstream + parity verbs),
+//     gated by the effective capabilities + settings (`KleronToolGateInput`) and
+//     only when `agents.mcp.enabled`. Their zod `inputSchema` (the same source the
+//     MCP server registers) is rendered to JSON Schema here so both consumers
+//     stay in sync. See [[kra-runtime-design]] Q5.
 //
 // NOTE: the catalog is sent unconditionally for now — a model that lacks native
 // tool support simply won't emit `tool_calls`. The capability probe (card 4)
 // will gate native-vs-marker per selected model.
 
+import { z } from 'zod'
 import { CORE_TOOLS } from './coreTools'
+import { KLERON_TOOLS, type KleronToolGateInput } from './kleronTools'
 import type { ToolDefinition } from '../request'
 
-/** Native OpenAI `tools[]` for the turn. */
-export function buildToolCatalog(): ToolDefinition[] {
-  return CORE_TOOLS.map((tool) => ({
+/** Render a zod raw shape to the JSON Schema OpenAI-compat `function.parameters` expects. */
+function zodShapeToParameters(shape: z.ZodRawShape): Record<string, unknown> {
+  const schema = z.toJSONSchema(z.object(shape)) as Record<string, unknown>
+  // `$schema` is meta the chat endpoints don't want inside function.parameters.
+  delete schema.$schema
+  return schema
+}
+
+/**
+ * Native OpenAI `tools[]` for the turn. Pass `kleronGate` to include the gated
+ * Kleron MCP tools; pass `null`/omit (e.g. `agents.mcp.enabled` is off) for the
+ * core tools alone.
+ */
+export function buildToolCatalog(kleronGate?: KleronToolGateInput | null): ToolDefinition[] {
+  const tools: ToolDefinition[] = CORE_TOOLS.map((tool) => ({
     type: 'function',
     function: {
       name: tool.name,
@@ -21,4 +39,20 @@ export function buildToolCatalog(): ToolDefinition[] {
       parameters: tool.parameters
     }
   }))
+
+  if (kleronGate) {
+    for (const tool of KLERON_TOOLS) {
+      if (!tool.gate(kleronGate)) continue
+      tools.push({
+        type: 'function',
+        function: {
+          name: tool.name,
+          description: tool.description,
+          parameters: zodShapeToParameters(tool.inputSchema)
+        }
+      })
+    }
+  }
+
+  return tools
 }

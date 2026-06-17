@@ -26,6 +26,14 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
+import {
+  clearKleronToolConversation,
+  dispatchKleronTool,
+  isKleronTool,
+  kleronToolGateInput,
+  type KleronToolContext,
+  type KleronToolGateInput
+} from './tools/kleronTools'
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
@@ -39,6 +47,8 @@ interface HttpSessionEntry {
   agentLabel: string
   provider: HttpProvider
   capabilities: AdapterCapabilities
+  /** Gate for the shared Kleron MCP tools, or null when `agents.mcp.enabled` is off. */
+  kleronGate: KleronToolGateInput | null
   /** Replayed in full on each turn (prompt-replay multi-turn strategy). */
   history: ChatMessage[]
   /** The in-flight turn's controller, or null between turns. */
@@ -93,6 +103,16 @@ export class HttpAgenticSession {
     // falls back to the configured Ollama default when the renderer omits one.
     const model = opts.model || settingsService.get('ollama.model')
     const provider = resolveProvider(brand) // throws for unconfigured brands
+    const capabilities = resolveCapabilities(brand)
+    // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
+    // is a persistent stream session, so it gates as 'stream-session'.
+    const kleronGate = this.mcpEnabled()
+      ? kleronToolGateInput({
+          nativeInteractionTools: capabilities.nativeInteractionTools,
+          transport: 'stream-session',
+          planFlow: capabilities.planFlow
+        })
+      : null
 
     const entry: HttpSessionEntry = {
       conversationId,
@@ -102,7 +122,8 @@ export class HttpAgenticSession {
       model,
       agentLabel: opts.agentLabel ?? brand,
       provider,
-      capabilities: resolveCapabilities(brand),
+      capabilities,
+      kleronGate,
       history: [],
       abort: null,
       dead: false,
@@ -111,10 +132,52 @@ export class HttpAgenticSession {
       totalInputTokens: 0,
       totalOutputTokens: 0
     }
+    const systemPrompt = this.buildSystemPrompt(kleronGate)
+    if (systemPrompt) entry.history.push({ role: 'system', content: systemPrompt })
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
     slog('start', conversationId, { terminalId, brand, model })
     return terminalId
+  }
+
+  private mcpEnabled(): boolean {
+    try {
+      return settingsService.get('agents.mcp.enabled')
+    } catch {
+      return true
+    }
+  }
+
+  private interactionTimeoutMinutes(): number {
+    try {
+      return settingsService.get('agents.mcp.interactionTimeoutMinutes')
+    } catch {
+      return 30
+    }
+  }
+
+  /**
+   * The session's system prompt. Unlike the CLI brands (whose harness owns this),
+   * the http loop sends none by default — so we instruct the model to route
+   * decisions through the structured `kleron_ask_user` question card (when it's
+   * exposed) instead of asking in free-text prose, which the renderer no longer
+   * scrapes for HTTP-agentic brands. Returns null when no tools are available.
+   */
+  private buildSystemPrompt(kleronGate: KleronToolGateInput | null): string | null {
+    const lines = [
+      'You are an AI coding agent working inside Kleron, a desktop development workspace.',
+      'You have tools to read and modify files in the project and to run shell commands.',
+      'Use them to inspect and change the codebase; keep the user informed in prose as you work.'
+    ]
+    // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
+    if (kleronGate && !kleronGate.nativeInteractionTools) {
+      lines.push(
+        'When you need a decision, clarification, or preference from the user, call the ' +
+          'kleron_ask_user tool to ask a structured multiple-choice question — do not ask in ' +
+          'prose. For everything else, reply normally in prose.'
+      )
+    }
+    return lines.join(' ')
   }
 
   /** Append the user message to history and run one turn. */
@@ -162,7 +225,7 @@ export class HttpAgenticSession {
       provider: entry.provider,
       model: entry.model,
       messages: entry.history, // mutated in place across iterations (prompt-replay)
-      tools: buildToolCatalog(),
+      tools: buildToolCatalog(entry.kleronGate),
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal)
@@ -208,6 +271,10 @@ export class HttpAgenticSession {
    * rich-UI event (diff card / shell card / tool chip), gates mutating tools
    * through the permission broker, dispatches, and surfaces the result. Never
    * throws — a failure becomes an error tool-result the model sees.
+   *
+   * Kleron MCP tools are handled separately: they self-gate and emit their own
+   * semantic StreamEvents (plan/question/task cards), so we run them via the
+   * shared registry without a generic tool-use chip or a consumer-side gate.
    */
   private async runTool(
     entry: HttpSessionEntry,
@@ -224,6 +291,12 @@ export class HttpAgenticSession {
       const content = `Invalid JSON arguments for '${toolName}': ${call.function.arguments}`
       this.emitToolResult(entry, call.id, content, true)
       return { content, isError: true }
+    }
+
+    if (isKleronTool(toolName)) {
+      // Self-gating, self-emitting — the handler owns its rich-UI events; we just
+      // thread the context and return the result text for the model's history.
+      return dispatchKleronTool(toolName, input, this.kleronCtx(entry))
     }
 
     // Mutating tools gate FIRST so a denied tool never shows a misleading
@@ -257,24 +330,60 @@ export class HttpAgenticSession {
     return result
   }
 
-  /** Emit a synthetic `agent:permission-request` and block on the broker's decision. */
+  /** The per-session context the shared Kleron tool handlers run against. */
+  private kleronCtx(entry: HttpSessionEntry): KleronToolContext {
+    return {
+      conversationId: entry.conversationId,
+      brand: entry.brand,
+      emit: (partial) => this.emit(entry, partial),
+      requestDecision: (req) => this.requestDecision(entry, req)
+    }
+  }
+
+  /**
+   * Emit a synthetic `agent:permission-request` and block on the broker's
+   * decision. Throws on timeout/cancellation after broadcasting the cancel so the
+   * renderer drops the dead card. Backs both the core-tool consumer gate
+   * (`requestPermission`) and the self-gating Kleron tool handlers (via `kleronCtx`).
+   */
+  private async requestDecision(
+    entry: HttpSessionEntry,
+    req: { toolName: string; toolInput: Record<string, unknown>; message: string }
+  ): Promise<PermissionDecision> {
+    const requestId = kleronMcpInteractionBroker.nextRequestId()
+    this.emit(entry, {
+      type: 'agent:permission-request',
+      message: req.message,
+      permission: { requestId, toolName: req.toolName, toolInput: req.toolInput }
+    })
+    try {
+      return await kleronMcpInteractionBroker.wait({
+        requestId,
+        conversationId: entry.conversationId,
+        sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
+        toolName: req.toolName,
+        timeoutMinutes: this.interactionTimeoutMinutes()
+      })
+    } catch (err) {
+      broadcast('kleronMcp:interaction-cancelled', {
+        conversationId: entry.conversationId,
+        requestId
+      })
+      throw err
+    }
+  }
+
+  /** Consumer-side allow/deny gate for mutating CORE tools (never throws). */
   private async requestPermission(
     entry: HttpSessionEntry,
     toolName: string,
     toolInput: Record<string, unknown>
   ): Promise<{ allowed: boolean; updatedInput?: Record<string, unknown>; message?: string }> {
-    const requestId = kleronMcpInteractionBroker.nextRequestId()
-    this.emit(entry, {
-      type: 'agent:permission-request',
-      message: describeToolUse(toolName, toolInput),
-      permission: { requestId, toolName, toolInput }
-    })
     try {
-      const decision: PermissionDecision = await kleronMcpInteractionBroker.wait({
-        requestId,
-        conversationId: entry.conversationId,
-        sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
-        toolName
+      const decision = await this.requestDecision(entry, {
+        toolName,
+        toolInput,
+        message: describeToolUse(toolName, toolInput)
       })
       return {
         allowed: decision.behavior === 'allow',
@@ -282,10 +391,6 @@ export class HttpAgenticSession {
         message: decision.message
       }
     } catch (err) {
-      broadcast('kleronMcp:interaction-cancelled', {
-        conversationId: entry.conversationId,
-        requestId
-      })
       return { allowed: false, message: err instanceof Error ? err.message : 'Cancelled' }
     }
   }
@@ -331,6 +436,7 @@ export class HttpAgenticSession {
     entry.dead = true
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
+    clearKleronToolConversation(conversationId)
     entry.abort?.abort()
     this.sessions.delete(conversationId)
 
