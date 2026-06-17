@@ -674,7 +674,7 @@ const api = {
   // Kleron MCP bridge (0.9 — runtime adapter)
   kleronMcpIssueSession: (opts: {
     conversationId: string
-    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
     agentLabel?: string
     transport?: 'one-shot' | 'stream-session'
     terminalId?: string

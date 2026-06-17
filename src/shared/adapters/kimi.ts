@@ -1,0 +1,28 @@
+import { NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
+import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
+
+/**
+ * Kimi (Moonshot) — HTTP-agentic brand served by the in-process runtime
+ * (`src/main/adapters/http-agentic/`), reachable directly via Moonshot's
+ * OpenAI-compat API or routed through OpenRouter. No CLI spawn, so MCP
+ * attachment doesn't apply. Descriptor-only floor; the full provider adapter
+ * (direct + via-OpenRouter routing) lands in a later WS2 card (see
+ * [[kra-runtime-design]] card 10).
+ *
+ * `parser: 'ollama'` is vestigial — the runtime emits StreamEvents directly.
+ */
+export const KIMI_ADAPTER: KleronAgentAdapter = {
+  brand: 'kimi',
+  parser: 'ollama',
+  capabilities: {
+    nativeInteractionTools: false,
+    mcp: 'none',
+    planFlow: 'none', // becomes 'emulated' when the tool loop resolves native tools
+    multiTurn: 'prompt-replay',
+    permissionModes: [],
+    taskSource: 'none',
+    usesMarkerFallback: true
+  },
+  mcpInjection: NO_MCP_INJECTION,
+  markerGrammar: KLERON_MARKER_GRAMMAR
+}

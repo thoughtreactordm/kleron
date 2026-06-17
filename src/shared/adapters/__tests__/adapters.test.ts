@@ -12,7 +12,15 @@ const ENDPOINT: KleronMcpEndpoint = {
 
 describe('adapter registry', () => {
   it('covers every brand and round-trips through getAdapter', () => {
-    const brands: AgentBrand[] = ['claude', 'openai', 'cursor', 'ollama', 'pi']
+    const brands: AgentBrand[] = [
+      'claude',
+      'openai',
+      'cursor',
+      'ollama',
+      'pi',
+      'openrouter',
+      'kimi'
+    ]
     for (const brand of brands) {
       expect(getAdapter(brand)).toBe(ADAPTERS[brand])
       expect(ADAPTERS[brand].brand).toBe(brand)
@@ -21,8 +29,13 @@ describe('adapter registry', () => {
 
   it('keeps capabilityId aligned with BRAND_CAPABILITY', () => {
     for (const adapter of Object.values(ADAPTERS)) {
-      if (adapter.brand === 'ollama') {
-        // Ollama is model-gated, not CLI-gated (BRAND_CAPABILITY omits it).
+      // HTTP-agentic brands are model-gated, not CLI-gated (BRAND_CAPABILITY
+      // omits them).
+      if (
+        adapter.brand === 'ollama' ||
+        adapter.brand === 'openrouter' ||
+        adapter.brand === 'kimi'
+      ) {
         expect(adapter.capabilityId).toBeUndefined()
         continue
       }
@@ -77,7 +90,7 @@ describe('codex injection recipe', () => {
 
 describe('brands without MCP attachment', () => {
   it('return empty injection args', () => {
-    for (const brand of ['cursor', 'ollama', 'pi'] as const) {
+    for (const brand of ['cursor', 'ollama', 'pi', 'openrouter', 'kimi'] as const) {
       expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
       expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
     }

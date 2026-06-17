@@ -15,7 +15,7 @@ export interface AgentConfig {
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
   /** Brand the model is delivered through — used to group agents in pickers. */
-  brand?: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+  brand?: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
   /** CLI binary name, expected on PATH (e.g. 'claude', 'agent') */
   cliCommand: string
   /** Model alias passed via --model flag (e.g. 'opus', 'sonnet', 'haiku'). When set, appended to headlessFlags. */

@@ -14,9 +14,16 @@
 import type { CapabilityId } from '../capabilities'
 import type { MarkerGrammarSpec } from './markerGrammar'
 
-export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi'
+export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
 
-/** Parser dispatch key consumed by StreamParserService.attach(). */
+/**
+ * Parser dispatch key consumed by StreamParserService.attach().
+ *
+ * The HTTP-agentic brands (ollama/openrouter/kimi) do NOT dispatch a parser —
+ * the in-process runtime synthesizes StreamEvents directly (see
+ * `kra-runtime-design` Q6). They reuse the vestigial `'ollama'` kind for
+ * descriptor parity only; `attach()` is never called for them.
+ */
 export type ParserKind = 'claude' | 'codex' | 'cursor' | 'ollama' | 'pi'
 
 /**

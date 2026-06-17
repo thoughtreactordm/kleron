@@ -129,7 +129,9 @@ const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   cursor: 'Cursor',
   ollama: 'Ollama',
   openai: 'OpenAI',
-  pi: 'Pi'
+  pi: 'Pi',
+  openrouter: 'OpenRouter',
+  kimi: 'Kimi'
 }
 
 const kickOffItems = computed<DropdownMenuItem[][]>(() => {
