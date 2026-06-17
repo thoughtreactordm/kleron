@@ -79,7 +79,7 @@
       "description": "Chat UX work: entrance/exit animations for chat items + rich UIs, chat density modes (Default/Cozy, Spacious, Compact, Quiet — global setting), the clipboard-paste/browser-drag image pinning bug (persistent attachments store), never-disable-chat queue + capability-gated interrupt for mid-turn steering, and pinning-as-implicit-prompt (hybrid hint chip, per-type defaults).",
       "color": "rose",
       "order": 9,
-      "cardCounter": 6
+      "cardCounter": 7
     },
     {
       "tag": "WS11",
