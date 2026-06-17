@@ -43,7 +43,62 @@ describe('parseOpenAiCompatChunk', () => {
   })
 })
 
+describe('parseOpenAiCompatChunk — tool_calls', () => {
+  it('accumulates streamed argument fragments and assembles on finish_reason', () => {
+    const state = createStreamState()
+    parseOpenAiCompatChunk(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"read_file","arguments":""}}]}}]}\n',
+      state
+    )
+    parseOpenAiCompatChunk(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\\"pa"}}]}}]}\n',
+      state
+    )
+    const last = parseOpenAiCompatChunk(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"th\\":\\"x.ts\\"}"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n',
+      state
+    )
+    expect(last.toolCalls).toEqual([
+      {
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'read_file', arguments: '{"path":"x.ts"}' }
+      }
+    ])
+    expect(state.toolCallParts.size).toBe(0) // drained
+  })
+
+  it('assembles on [DONE] when no finish_reason chunk arrives', () => {
+    const state = createStreamState()
+    const delta = parseOpenAiCompatChunk(
+      'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","type":"function","function":{"name":"bash","arguments":"{}"}}]}}]}\n' +
+        'data: [DONE]\n',
+      state
+    )
+    expect(delta.toolCalls).toEqual([
+      { id: 'c', type: 'function', function: { name: 'bash', arguments: '{}' } }
+    ])
+    expect(delta.done).toBe(true)
+  })
+})
+
 describe('parseOllamaNdjsonChunk (native fallback)', () => {
+  it('normalizes native object-valued tool_calls to the OpenAI string shape', () => {
+    const state = createStreamState()
+    const delta = parseOllamaNdjsonChunk(
+      '{"message":{"content":"","tool_calls":[{"function":{"name":"list_dir","arguments":{"path":"src"}}}]}}\n',
+      state
+    )
+    expect(delta.toolCalls).toEqual([
+      {
+        id: 'call_0',
+        type: 'function',
+        function: { name: 'list_dir', arguments: '{"path":"src"}' }
+      }
+    ])
+  })
+
   it('extracts message content and final usage', () => {
     const state = createStreamState()
     const a = parseOllamaNdjsonChunk('{"message":{"content":"hi"}}\n', state)

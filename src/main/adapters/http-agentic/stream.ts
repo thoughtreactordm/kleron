@@ -16,7 +16,7 @@ import type { ToolCall } from './request'
 export interface NormalizedDelta {
   /** Assistant text appended this chunk. */
   textDelta?: string
-  /** Fully-assembled tool calls — populated by the tool loop (card 3). */
+  /** Fully-assembled tool calls — emitted on the chunk that ends the turn. */
   toolCalls?: ToolCall[]
   /** Usage totals, present on the terminal chunk. */
   usage?: { inputTokens?: number; outputTokens?: number }
@@ -36,13 +36,28 @@ export function createStreamState(): StreamState {
   return { buffer: '', toolCallParts: new Map() }
 }
 
+/** A streamed OpenAI tool_call fragment — `arguments` arrives across chunks. */
+interface OpenAiToolCallDelta {
+  index: number
+  id?: string
+  type?: string
+  function?: { name?: string; arguments?: string }
+}
+
 interface OpenAiSseChunk {
-  choices?: Array<{ delta?: { content?: string } }>
+  choices?: Array<{
+    delta?: { content?: string; tool_calls?: OpenAiToolCallDelta[] }
+    finish_reason?: string | null
+  }>
   usage?: { prompt_tokens?: number; completion_tokens?: number }
 }
 
+interface OllamaNativeToolCall {
+  function?: { name?: string; arguments?: unknown }
+}
+
 interface OllamaNdjsonChunk {
-  message?: { content?: string }
+  message?: { content?: string; tool_calls?: OllamaNativeToolCall[] }
   done?: boolean
   prompt_eval_count?: number
   eval_count?: number
@@ -51,7 +66,26 @@ interface OllamaNdjsonChunk {
 function append(merged: NormalizedDelta, part: NormalizedDelta): void {
   if (part.textDelta) merged.textDelta = (merged.textDelta ?? '') + part.textDelta
   if (part.usage) merged.usage = { ...merged.usage, ...part.usage }
+  if (part.toolCalls) merged.toolCalls = [...(merged.toolCalls ?? []), ...part.toolCalls]
   if (part.done) merged.done = true
+}
+
+/**
+ * Drain the cross-chunk tool_call accumulator into fully-assembled ToolCalls,
+ * ordered by streamed index, and reset it. Called once the provider signals the
+ * assistant turn requested tools (`finish_reason: 'tool_calls'` / `done`).
+ */
+function drainToolCalls(state: StreamState): ToolCall[] {
+  const calls: ToolCall[] = []
+  for (const [index, part] of [...state.toolCallParts.entries()].sort((a, b) => a[0] - b[0])) {
+    calls.push({
+      id: part.id || `call_${index}`,
+      type: 'function',
+      function: { name: part.name ?? '', arguments: part.args }
+    })
+  }
+  state.toolCallParts.clear()
+  return calls
 }
 
 /**
@@ -73,6 +107,9 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
     if (!line || !line.startsWith('data:')) continue // skip blank lines / SSE comments
     const payload = line.slice(5).trim()
     if (payload === '[DONE]') {
+      // A `[DONE]` after tool_call fragments with no `finish_reason` chunk
+      // (some shims) — assemble whatever accumulated so it isn't dropped.
+      if (state.toolCallParts.size > 0) append(merged, { toolCalls: drainToolCalls(state) })
       merged.done = true
       continue
     }
@@ -82,8 +119,19 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
     } catch {
       continue // a `data:` line should be whole once newline-terminated; skip noise
     }
-    const content = obj.choices?.[0]?.delta?.content
+    const choice = obj.choices?.[0]
+    const content = choice?.delta?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
+    for (const tc of choice?.delta?.tool_calls ?? []) {
+      const part = state.toolCallParts.get(tc.index) ?? { args: '' }
+      if (tc.id) part.id = tc.id
+      if (tc.function?.name) part.name = tc.function.name
+      if (tc.function?.arguments) part.args += tc.function.arguments
+      state.toolCallParts.set(tc.index, part)
+    }
+    if (choice?.finish_reason === 'tool_calls' && state.toolCallParts.size > 0) {
+      append(merged, { toolCalls: drainToolCalls(state) })
+    }
     if (obj.usage) {
       append(merged, {
         usage: {
@@ -110,6 +158,24 @@ export function parseOllamaNdjsonChunk(raw: string, state: StreamState): Normali
     }
     const content = obj.message?.content
     if (typeof content === 'string' && content) append(merged, { textDelta: content })
+    // Ollama-native returns complete tool_calls in one message (no fragments)
+    // with object-valued arguments and no id — normalize to the OpenAI shape.
+    const nativeCalls = obj.message?.tool_calls
+    if (nativeCalls && nativeCalls.length > 0) {
+      append(merged, {
+        toolCalls: nativeCalls.map((tc, i) => ({
+          id: `call_${i}`,
+          type: 'function' as const,
+          function: {
+            name: tc.function?.name ?? '',
+            arguments:
+              typeof tc.function?.arguments === 'string'
+                ? tc.function.arguments
+                : JSON.stringify(tc.function?.arguments ?? {})
+          }
+        }))
+      })
+    }
     if (obj.done) {
       append(merged, {
         done: true,

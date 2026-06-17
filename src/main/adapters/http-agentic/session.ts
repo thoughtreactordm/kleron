@@ -24,9 +24,11 @@ import type { AdapterCapabilities, AgentBrand } from '../../../shared/adapters/t
 import { resolveCapabilities } from './capabilities'
 import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
-import { runTurn, type TurnEmitter } from './loop'
+import { runLoop, type TurnEmitter } from './loop'
+import { dispatchToolCall, getTool } from './tools/dispatcher'
 import type { HttpProvider } from './providers/types'
-import type { ChatMessage } from './request'
+import type { ChatMessage, ToolCall } from './request'
+import type { PermissionDecision } from '../../services/ClaudeStreamSession'
 
 interface HttpSessionEntry {
   conversationId: string
@@ -57,6 +59,17 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
 
 function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
+}
+
+/** Short one-line summary for a tool-use / permission card (e.g. "Edit: src/x.ts"). */
+function describeToolUse(toolName: string, input: Record<string, unknown>): string {
+  const path = input.path ?? input.file_path
+  if (typeof path === 'string') return `${toolName}: ${path}`
+  if (typeof input.command === 'string') {
+    const cmd = input.command
+    return `${toolName}: ${cmd.length > 80 ? cmd.slice(0, 80) + '…' : cmd}`
+  }
+  return toolName
 }
 
 export class HttpAgenticSession {
@@ -124,10 +137,8 @@ export class HttpAgenticSession {
     entry.abort = controller
     this.emit(entry, { type: 'turn:start', message: '', model: entry.model })
 
-    let assistantText = ''
     const emitter: TurnEmitter = {
       text: (delta) => {
-        assistantText += delta
         this.emit(entry, { type: 'agent:reasoning', message: '', content: delta })
       },
       usage: (u) => {
@@ -147,17 +158,18 @@ export class HttpAgenticSession {
 
     slog('turn-start', conversationId, { historyLength: entry.history.length, model: entry.model })
 
-    runTurn({
+    runLoop({
       provider: entry.provider,
-      request: { model: entry.model, messages: entry.history, tools: buildToolCatalog() },
+      model: entry.model,
+      messages: entry.history, // mutated in place across iterations (prompt-replay)
+      tools: buildToolCatalog(),
       signal: controller.signal,
-      emit: emitter
+      emit: emitter,
+      runTool: (call) => this.runTool(entry, call, controller.signal)
     })
       .then(() => {
-        // Persist the assistant turn so the next turn replays it (prompt-replay).
-        entry.history.push({ role: 'assistant', content: assistantText })
         this.emit(entry, { type: 'turn:end', message: '' })
-        slog('turn-end', conversationId, { chars: assistantText.length })
+        slog('turn-end', conversationId, { historyLength: entry.history.length })
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) {
@@ -184,7 +196,113 @@ export class HttpAgenticSession {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
     slog('interrupt', conversationId)
+    // Cancel any tool-permission card awaiting the user, then abort the fetch.
+    kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Interrupted')
     entry.abort?.abort()
+  }
+
+  // ── Tool execution: events + permission gating + dispatch ───────────────────
+
+  /**
+   * Run one model-requested tool call. Surfaces the invocation as the right
+   * rich-UI event (diff card / shell card / tool chip), gates mutating tools
+   * through the permission broker, dispatches, and surfaces the result. Never
+   * throws — a failure becomes an error tool-result the model sees.
+   */
+  private async runTool(
+    entry: HttpSessionEntry,
+    call: ToolCall,
+    signal: AbortSignal
+  ): Promise<{ content: string; isError: boolean }> {
+    const toolName = call.function.name
+    const tool = getTool(toolName)
+
+    let input: Record<string, unknown>
+    try {
+      input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
+    } catch {
+      const content = `Invalid JSON arguments for '${toolName}': ${call.function.arguments}`
+      this.emitToolResult(entry, call.id, content, true)
+      return { content, isError: true }
+    }
+
+    // Mutating tools gate FIRST so a denied tool never shows a misleading
+    // edited/ran chip. The renderer auto-allows per Auto mode / always-allow.
+    if (tool?.mutating) {
+      const decision = await this.requestPermission(entry, toolName, input)
+      if (!decision.allowed) {
+        const content = decision.message || 'Denied by user'
+        this.emitToolResult(entry, call.id, content, true)
+        return { content, isError: true }
+      }
+      if (decision.updatedInput) input = decision.updatedInput
+    }
+
+    const eventType =
+      tool?.surface === 'file-edit'
+        ? 'agent:file-edit'
+        : tool?.surface === 'shell-cmd'
+          ? 'agent:shell-cmd'
+          : 'agent:tool-use'
+    this.emit(entry, {
+      type: eventType,
+      toolName,
+      toolInput: input,
+      callId: call.id,
+      message: describeToolUse(toolName, input)
+    })
+
+    const result = await dispatchToolCall(toolName, input, { cwd: entry.cwd, signal })
+    this.emitToolResult(entry, call.id, result.content, result.isError)
+    return result
+  }
+
+  /** Emit a synthetic `agent:permission-request` and block on the broker's decision. */
+  private async requestPermission(
+    entry: HttpSessionEntry,
+    toolName: string,
+    toolInput: Record<string, unknown>
+  ): Promise<{ allowed: boolean; updatedInput?: Record<string, unknown>; message?: string }> {
+    const requestId = kleronMcpInteractionBroker.nextRequestId()
+    this.emit(entry, {
+      type: 'agent:permission-request',
+      message: describeToolUse(toolName, toolInput),
+      permission: { requestId, toolName, toolInput }
+    })
+    try {
+      const decision: PermissionDecision = await kleronMcpInteractionBroker.wait({
+        requestId,
+        conversationId: entry.conversationId,
+        sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
+        toolName
+      })
+      return {
+        allowed: decision.behavior === 'allow',
+        updatedInput: decision.updatedInput,
+        message: decision.message
+      }
+    } catch (err) {
+      broadcast('kleronMcp:interaction-cancelled', {
+        conversationId: entry.conversationId,
+        requestId
+      })
+      return { allowed: false, message: err instanceof Error ? err.message : 'Cancelled' }
+    }
+  }
+
+  private emitToolResult(
+    entry: HttpSessionEntry,
+    callId: string,
+    content: string,
+    isError: boolean
+  ): void {
+    this.emit(entry, {
+      type: 'agent:tool-result',
+      callId,
+      content: content.slice(0, 2000),
+      isError,
+      message: isError ? 'Tool error' : 'Tool result'
+    })
   }
 
   /**
@@ -197,9 +315,10 @@ export class HttpAgenticSession {
   }
 
   /**
-   * No native `can_use_tool` channel exists yet — core-tool permission prompts
-   * will route through the Kleron MCP broker (card 3). Returning false flags an
-   * unexpected direct call.
+   * Core-tool permission prompts route through the Kleron MCP broker — their
+   * `kleron-mcp:`-prefixed requestIds are resolved directly by `claudeStreamIpc`
+   * (→ `kleronMcpInteractionBroker.resolve`), never reaching this facade method.
+   * Returning false flags an unexpected direct call.
    */
   respondToPermission(): boolean {
     return false
@@ -211,6 +330,7 @@ export class HttpAgenticSession {
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     entry.dead = true
     this.clearIdleTimer(entry)
+    kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
     entry.abort?.abort()
     this.sessions.delete(conversationId)
 
