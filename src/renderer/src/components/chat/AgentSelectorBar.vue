@@ -59,6 +59,25 @@
           />
         </UTooltip>
       </UDropdownMenu>
+      <div
+        v-if="showOllamaContextSlider"
+        class="flex items-center gap-1.5 px-1"
+      >
+        <UIcon
+          name="i-lucide-brain-cog"
+          class="size-3.5 text-muted shrink-0"
+        />
+        <USlider
+          v-model="ollamaCtxIndex"
+          :min="0"
+          :max="OLLAMA_CTX_STEPS.length - 1"
+          :step="1"
+          size="xs"
+          class="w-24"
+          :disabled="chatStore.isStreaming"
+        />
+        <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
+      </div>
       <UTooltip
         v-if="!embedded"
         :text="fafoTooltip"
@@ -403,6 +422,28 @@ const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
     }
   }))
 ])
+
+// ── Ollama context-window slider ─────────────────────────────────────────
+
+const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
+
+const showOllamaContextSlider = computed(() => chatStore.selectedAgent?.brand === 'ollama')
+
+const ollamaCtxIndex = computed({
+  get: () => {
+    const ctx = settingsStore.get('ollama.numCtx') as number
+    const idx = OLLAMA_CTX_STEPS.indexOf(ctx)
+    return idx >= 0 ? idx : 2
+  },
+  set: (idx: number) => {
+    settingsStore.set('ollama.numCtx', OLLAMA_CTX_STEPS[idx] ?? 8192)
+  }
+})
+
+const ollamaCtxLabel = computed(() => {
+  const val = OLLAMA_CTX_STEPS[ollamaCtxIndex.value] ?? 8192
+  return val >= 1024 ? `${val / 1024}k` : String(val)
+})
 
 const selectedAgentIcon = computed(() => chatStore.selectedAgent?.icon ?? 'i-lucide-bot')
 
