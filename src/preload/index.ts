@@ -398,6 +398,8 @@ const api = {
       | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
       | { ok: false; error: { type: string; message: string } }
     >,
+  ollamaModelCapabilities: (model: string) =>
+    ipcRenderer.invoke('ollama:modelCapabilities', { model }) as Promise<{ tools: boolean }>,
   // Ollama models (install / update / delete / detect)
   ollamaPull: (model: string) =>
     ipcRenderer.invoke('ollama:pull', { model }) as Promise<

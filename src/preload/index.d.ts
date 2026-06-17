@@ -221,6 +221,7 @@ declare global {
         | { ok: true; result: Array<{ name: string; size: number; modified_at: string }> }
         | { ok: false; error: { type: string; message: string } }
       >
+      ollamaModelCapabilities: (model: string) => Promise<{ tools: boolean }>
       // Ollama models (install / update / delete / detect)
       ollamaPull: (model: string) => Promise<import('@shared/ollamaRegistry').OllamaPullResult>
       ollamaPullAbort: (model: string) => void

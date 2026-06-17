@@ -404,6 +404,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { buildEmulatedPlanPrompt } from '@shared/adapters'
@@ -432,6 +433,7 @@ const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
+const ollamaModels = useOllamaModels()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
 // At the start of an embedded chat (no messages yet), crunch the composer to
@@ -1278,7 +1280,20 @@ async function ollamaAgenticKickoff(model: string, prompt: string): Promise<void
       chatStore.persistentStreamConvIds.add(convId)
       chatStore.clearSessionEndState(convId)
     }
-    const sent = await window.api.claudeStreamSendUser(convId, prompt)
+    // Emulated plan mode: a tool-capable model gets the read-only planning
+    // discipline prepended so it designs a plan and calls kleron_propose_plan
+    // instead of implementing (mirrors the Codex stream path). Gated on tool
+    // support so non-tool models — which can't call propose_plan — never get it.
+    let effectivePrompt = prompt
+    if (
+      settingsStore.get('agents.planFlow.enabled') &&
+      chatStore.focusedPermissionMode === 'plan' &&
+      (await ollamaModels.ensureToolSupport(model))
+    ) {
+      effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${prompt}`
+    }
+
+    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
     if (!sent) {
       chatStore.completeAgentMessage(terminalId, false, 'error')
       toast.add({

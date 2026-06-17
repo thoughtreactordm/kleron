@@ -36,6 +36,27 @@ const installedLoading = ref(false)
 const installedError = ref(false)
 const status = ref<OllamaStatus | null>(null)
 
+// Per-model native tool-call support (from `/api/show`), cached reactively so the
+// composer can gate the agentic Plan mode + selector on it without re-probing.
+const toolSupport = reactive<Record<string, boolean>>({})
+
+/** Probe + cache a model's tool support (no-op if already known). Returns it. */
+async function ensureToolSupport(model: string): Promise<boolean> {
+  if (model in toolSupport) return toolSupport[model]
+  try {
+    const { tools } = await window.api.ollamaModelCapabilities(model)
+    toolSupport[model] = tools
+    return tools
+  } catch {
+    return false // transient failure — leave uncached so a later select retries
+  }
+}
+
+/** Cached tool-support answer for a model (false until probed by ensureToolSupport). */
+function supportsTools(model: string): boolean {
+  return toolSupport[model] === true
+}
+
 // Lazily wire the progress subscription once; a progress event only fires
 // during an active pull, so routing it into `pulls` is always safe.
 let unsubscribeProgress: (() => void) | null = null
@@ -151,6 +172,8 @@ export function useOllamaModels(): {
   deleteModel: typeof deleteModel
   installCommand: typeof installCommand
   openExternal: typeof openExternal
+  ensureToolSupport: typeof ensureToolSupport
+  supportsTools: typeof supportsTools
 } {
   return {
     installed,
@@ -167,6 +190,8 @@ export function useOllamaModels(): {
     dismissPullError,
     deleteModel,
     installCommand,
-    openExternal
+    openExternal,
+    ensureToolSupport,
+    supportsTools
   }
 }

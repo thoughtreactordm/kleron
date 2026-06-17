@@ -170,8 +170,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
@@ -383,9 +384,33 @@ const permissionAdapter = computed(() =>
   chatStore.selectedOllamaId ? getAdapter('ollama') : selectedAdapter.value
 )
 
+const ollama = useOllamaModels()
+
+/** The selected Ollama model id (full name), or null when an agent is selected. */
+const selectedOllamaModel = computed(() =>
+  chatStore.selectedOllamaId ? chatStore.ollamaModelName(chatStore.selectedOllamaId) : null
+)
+
+// Probe the selected Ollama model's tool support so Plan mode can gate on it.
+watch(
+  selectedOllamaModel,
+  (model) => {
+    if (model) void ollama.ensureToolSupport(model)
+  },
+  { immediate: true }
+)
+
+/** Plan mode is only meaningful for tool-capable Ollama models (kleron_propose_plan). */
+const ollamaSupportsPlan = computed(
+  () => !!selectedOllamaModel.value && ollama.supportsTools(selectedOllamaModel.value)
+)
+
 /** Permission modes this brand exposes, in canonical order. */
 const availablePermissionModes = computed(() => {
-  const allowed = permissionAdapter.value?.capabilities.permissionModes ?? []
+  const allowed = [...(permissionAdapter.value?.capabilities.permissionModes ?? [])]
+  // Ollama's descriptor floor omits 'plan' (it depends on the model). Add it for
+  // tool-capable models so they get the read-only-plan → propose_plan flow.
+  if (ollamaSupportsPlan.value && !allowed.includes('plan')) allowed.push('plan')
   return PERMISSION_MODES.filter((m) => allowed.includes(m.value))
 })
 

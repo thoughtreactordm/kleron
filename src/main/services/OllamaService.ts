@@ -6,6 +6,8 @@ export class OllamaService {
   private startingProcess: ChildProcess | null = null
   private activeStreams = new Map<string, AbortController>()
   private activePulls = new Map<string, AbortController>()
+  /** Cache of `/api/show` tool-capability results — stable per installed model. */
+  private toolSupportCache = new Map<string, boolean>()
 
   private getBaseUrl(): string {
     return (settingsService.get('ollama.baseUrl') as string) || 'http://localhost:11434'
@@ -157,6 +159,42 @@ export class OllamaService {
   }
 
   /**
+   * `/api/show` for a model — its `capabilities` array reports native features
+   * (`"tools"`, `"vision"`, `"thinking"`, …). The native endpoint is the source
+   * of truth; the OpenAI-compat `/v1` path exposes no such metadata.
+   */
+  async showModel(name: string): Promise<{ capabilities?: string[] }> {
+    return this.callWithAutoStart(async () => {
+      const res = await fetch(`${this.getBaseUrl()}/api/show`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name })
+      })
+      if (!res.ok) throw new Error(`Ollama show failed: ${res.status}`)
+      return res.json()
+    })
+  }
+
+  /**
+   * Whether a model supports native tool-calling (`capabilities` includes
+   * `"tools"`). Cached per model — the answer is stable until the model is
+   * re-pulled or deleted (both invalidate the cache). Failures resolve to false
+   * (treat as tool-less) and are NOT cached, so a transient error can retry.
+   */
+  async supportsTools(model: string): Promise<boolean> {
+    const cached = this.toolSupportCache.get(model)
+    if (cached !== undefined) return cached
+    try {
+      const info = await this.showModel(model)
+      const supported = Array.isArray(info.capabilities) && info.capabilities.includes('tools')
+      this.toolSupportCache.set(model, supported)
+      return supported
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * Pull a model, streaming NDJSON progress from `/api/pull`. Ollama reports
    * per-layer `completed`/`total` byte counts plus textual `status` phases
    * (pulling manifest → downloading → verifying → success). Abortable via
@@ -222,6 +260,8 @@ export class OllamaService {
       })
     } finally {
       this.activePulls.delete(model)
+      // A re-pull can change capabilities — drop any stale tool-support answer.
+      this.toolSupportCache.delete(model)
     }
   }
 
@@ -245,6 +285,7 @@ export class OllamaService {
         if (res.status === 404) throw new OllamaModelNotFoundError(model)
         throw new Error(`Ollama delete failed: ${res.status} ${res.statusText}`)
       }
+      this.toolSupportCache.delete(model)
     })
   }
 

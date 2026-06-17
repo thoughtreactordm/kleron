@@ -60,14 +60,20 @@ export class OllamaProvider implements HttpProvider {
     return parseOllamaNdjsonChunk(raw, state)
   }
 
-  // Probe/list land with the capability card; tool-less default keeps the
-  // no-tool path well-defined until then.
-  async probeModel(): Promise<ModelCapabilities> {
-    return { tools: false }
+  /**
+   * Native `/api/show` tool-capability probe (cached in OllamaService).
+   * OllamaService is imported lazily so this module stays free of the
+   * electron-bound service graph at load time (keeps it unit-testable).
+   */
+  async probeModel(model: string): Promise<ModelCapabilities> {
+    const { ollamaService } = await import('../../../services/OllamaService')
+    return { tools: await ollamaService.supportsTools(model) }
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    return []
+    const { ollamaService } = await import('../../../services/OllamaService')
+    const models = await ollamaService.listModels()
+    return models.map((m) => ({ id: m.name, label: m.name }))
   }
 }
 

@@ -103,7 +103,9 @@ export class HttpAgenticSession {
     // falls back to the configured Ollama default when the renderer omits one.
     const model = opts.model || settingsService.get('ollama.model')
     const provider = resolveProvider(brand) // throws for unconfigured brands
-    const capabilities = resolveCapabilities(brand)
+    // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
+    // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.
+    const capabilities = await resolveCapabilities(provider, brand, model)
     // Expose the shared Kleron MCP tools only when MCP is enabled. The http loop
     // is a persistent stream session, so it gates as 'stream-session'.
     const kleronGate = this.mcpEnabled()
