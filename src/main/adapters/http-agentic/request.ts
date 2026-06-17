@@ -35,6 +35,12 @@ export interface NormalizedRequest {
   tools?: ToolDefinition[]
   /** Sampling temperature; omitted leaves the provider/model default in place. */
   temperature?: number
+  /**
+   * Context-window size (Ollama `options.num_ctx`). Honored only by the native
+   * Ollama provider — the OpenAI-compat `/v1` shim ignores it, which is why a
+   * small default window silently truncated multi-turn history + the tool catalog.
+   */
+  numCtx?: number
 }
 
 /**

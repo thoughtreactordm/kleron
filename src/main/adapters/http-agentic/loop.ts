@@ -38,6 +38,8 @@ export interface RunLoopArgs {
   tools: ToolDefinition[]
   /** Sampling temperature applied to every call (undefined = provider default). */
   temperature?: number
+  /** Context-window size for the native Ollama provider (ignored by others). */
+  numCtx?: number
   signal: AbortSignal
   emit: TurnEmitter
   /** Execute one model-requested tool call (events + permission + dispatch). */
@@ -109,11 +111,11 @@ async function streamOnce(
  * error) on fetch failure / interrupt.
  */
 export async function runLoop(args: RunLoopArgs): Promise<void> {
-  const { provider, model, messages, tools, temperature, signal, emit, runTool } = args
+  const { provider, model, messages, tools, temperature, numCtx, signal, emit, runTool } = args
   const maxIterations = args.maxIterations ?? DEFAULT_MAX_ITERATIONS
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
-    const body = provider.buildBody({ model, messages, tools, temperature })
+    const body = provider.buildBody({ model, messages, tools, temperature, numCtx })
     const { text, toolCalls, usage } = await streamOnce(provider, body, signal, emit)
     if (usage) emit.usage(usage)
 

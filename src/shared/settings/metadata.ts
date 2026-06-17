@@ -1318,6 +1318,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Per-feature model overrides (insights, tabNaming, commitDraft)',
     group: 'ai'
   },
+  {
+    key: 'ollama.numCtx',
+    valueType: 'number',
+    default: 8192,
+    min: 2048,
+    max: 131072,
+    step: 1024,
+    description:
+      'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
+    group: 'ai'
+  },
 
   // ── Wellbeing ───────────────────────────────────────────────────────────────
   {

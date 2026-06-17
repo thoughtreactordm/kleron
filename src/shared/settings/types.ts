@@ -396,6 +396,8 @@ export interface SettingsSchema {
   'ollama.model': string
   /** Per-feature model overrides */
   'ollama.models': Record<string, string>
+  /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
+  'ollama.numCtx': number
 
   // Wellbeing
   /** Master toggle — all wellbeing features are disabled when false */

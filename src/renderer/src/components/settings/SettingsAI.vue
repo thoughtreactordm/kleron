@@ -100,6 +100,29 @@
             more varied prose. Does not affect Insights, tab-naming, or commit-draft features.
             Default: 0.3
           </p>
+
+          <div
+            v-show="vis('ollama.numCtx')"
+            class="mt-4 pt-4 border-t border-default"
+          >
+            <label class="block type-item-title mb-1">Ollama context window (num_ctx)</label>
+            <UInput
+              :model-value="numCtx"
+              type="number"
+              size="sm"
+              :min="2048"
+              :max="131072"
+              :step="1024"
+              class="w-40"
+              @update:model-value="setNumCtx($event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              Tokens of context the local agent keeps. The model default is often just 4096 — too
+              small once the tools, system prompt, and a few turns stack up, which makes the agent
+              forget earlier messages mid-conversation. Larger windows use more memory. Default:
+              8192
+            </p>
+          </div>
         </div>
       </UCard>
     </div>
@@ -129,6 +152,14 @@ const temperature = computed<number>({
   set: (v: number | number[]) =>
     settingsStore.set('agents.httpAgentic.temperature', Array.isArray(v) ? v[0] : v)
 })
+
+const numCtx = computed(() => settingsStore.get('ollama.numCtx') as number)
+
+function setNumCtx(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
+}
 
 // The installed-model list is owned by the shared composable, so the override
 // dropdowns here, the model manager, and the chat brand menu all reflect

@@ -213,6 +213,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.baseUrl': 'http://localhost:11434',
   'ollama.model': 'llama3.2',
   'ollama.models': {},
+  'ollama.numCtx': 8192,
 
   // Wellbeing
   'wellbeing.enabled': false,

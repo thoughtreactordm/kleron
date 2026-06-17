@@ -166,6 +166,21 @@ export class HttpAgenticSession {
   }
 
   /**
+   * Context window (Ollama `num_ctx`). The default model window is small enough
+   * that the tool catalog + system prompt + a few turns overflow it, so we set a
+   * roomier one here; the native Ollama provider applies it (the `/v1` shim could
+   * not). Undefined falls back to the model default.
+   */
+  private contextWindow(): number | undefined {
+    try {
+      const n = settingsService.get('ollama.numCtx')
+      return typeof n === 'number' && n > 0 ? n : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
    * The session's system prompt. Unlike the CLI brands (whose harness owns this),
    * the http loop sends none by default. The guardrails here matter most for the
    * smaller local models this loop targets: handed a large tool menu, they tend to
@@ -177,23 +192,17 @@ export class HttpAgenticSession {
    */
   private buildSystemPrompt(kleronGate: KleronToolGateInput | null): string | null {
     const lines = [
-      'You are an agent operating inside Kleron, a desktop development workspace.',
-      'Your tools let you read and modify files, run shell commands, and manage Kleron itself' +
-        (kleronGate ? ' (its kanban board, wiki, and live preview).' : '.'),
-      'Follow these rules strictly:',
-      '- Do exactly what the user asks — nothing more. Never invent extra work, files, or' +
-        ' multi-step plans they did not request.',
-      '- Choose the single most direct tool for the task and call it once. To create a kanban' +
-        ' card, call the create-card tool with the title; do not chain unrelated tools or build' +
-        ' surrounding artifacts.',
-      '- When the tool succeeds, briefly confirm what you did in one or two sentences, then stop.',
-      '- If you are unsure what the user wants, ask before acting.'
+      'You are an agent inside Kleron, a desktop development workspace. You have tools to read and' +
+        ' modify files, run shell commands' +
+        (kleronGate ? ', and manage the kanban board and wiki.' : '.'),
+      'Do exactly what the user asks: pick the single most direct tool, call it once, then briefly' +
+        ' confirm what you did. Never invent extra work, files, or multi-step plans they did not' +
+        ' request.'
     ]
     // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
     if (kleronGate && !kleronGate.nativeInteractionTools) {
       lines.push(
-        '- For any decision, clarification, or preference, call the kleron_ask_user tool to ask a' +
-          ' structured multiple-choice question instead of asking in prose.'
+        'For any decision or clarification you need, call kleron_ask_user instead of asking in prose.'
       )
     }
     return lines.join('\n')
@@ -246,6 +255,7 @@ export class HttpAgenticSession {
       messages: entry.history, // mutated in place across iterations (prompt-replay)
       tools: buildToolCatalog(entry.kleronGate),
       temperature: this.samplingTemperature(),
+      numCtx: this.contextWindow(),
       signal: controller.signal,
       emit: emitter,
       runTool: (call) => this.runTool(entry, call, controller.signal)
