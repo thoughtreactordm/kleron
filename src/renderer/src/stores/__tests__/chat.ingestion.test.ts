@@ -112,12 +112,12 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalled()
   })
 
-  it('HTTP-agentic brands never silently approve off inherited Auto — they surface a card', () => {
+  it('HTTP-agentic brands do NOT inherit a cross-brand Auto default — they surface a card', () => {
     const convId = 'conv-auto-ollama'
     const term = streamTerminal(convId)
     chat.currentConversationId = convId
-    // Ollama exposes no permission-mode selector, so 'auto' here is only inherited
-    // from the global sticky default — it must NOT silently approve writes.
+    // Global default is Auto (set on, say, a Claude thread), but Ollama must not
+    // inherit it — getPermissionMode defaults HTTP-agentic threads to 'default'.
     chat.startAgentMessage(term, 'qwen', 'simple-icons:ollama', 'qwen', 'ollama')
     useSettingsStore().set('chat.permissionMode', 'auto')
 
@@ -132,6 +132,28 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     )
     expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['r2'])
     expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
+  })
+
+  it('HTTP-agentic brands honor an Auto mode the user explicitly chose for the thread', () => {
+    const convId = 'conv-explicit-auto-ollama'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'qwen', 'simple-icons:ollama', 'qwen', 'ollama')
+    // Deliberate per-thread choice on the (now-exposed) Ollama selector.
+    chat.focusedPermissionMode = 'auto'
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'r3',
+          toolName: 'kleron_kanban_create_card',
+          toolInput: { title: 'Y' }
+        }
+      })
+    )
+    // Explicit Auto → silent approve, no card.
+    expect(chat.focusedPermissions).toHaveLength(0)
+    expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalled()
   })
 
   it('agent:error finalizes with an error session-end state', () => {

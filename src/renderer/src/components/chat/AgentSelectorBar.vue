@@ -176,6 +176,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
+import { getAdapter } from '@shared/adapters'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
@@ -372,17 +373,26 @@ const onStreamPipeline = computed(() => {
   )
 })
 
+/**
+ * Adapter that drives the permission selector. Ollama is selected via
+ * `selectedOllamaId` (not `selectedAgent`), so resolve its descriptor directly
+ * — the in-process loop gates writes through the same card and now exposes
+ * Default ⇄ Auto.
+ */
+const permissionAdapter = computed(() =>
+  chatStore.selectedOllamaId ? getAdapter('ollama') : selectedAdapter.value
+)
+
 /** Permission modes this brand exposes, in canonical order. */
 const availablePermissionModes = computed(() => {
-  const allowed = selectedAdapter.value?.capabilities.permissionModes ?? []
+  const allowed = permissionAdapter.value?.capabilities.permissionModes ?? []
   return PERMISSION_MODES.filter((m) => allowed.includes(m.value))
 })
 
 const showPermissionMode = computed(
   () =>
-    onStreamPipeline.value &&
-    availablePermissionModes.value.length > 0 &&
-    !chatStore.selectedOllamaId
+    (onStreamPipeline.value || !!chatStore.selectedOllamaId) &&
+    availablePermissionModes.value.length > 0
 )
 
 const permissionMode = computed(() => chatStore.focusedPermissionMode)

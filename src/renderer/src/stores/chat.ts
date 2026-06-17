@@ -437,17 +437,25 @@ export const useChatStore = defineStore('chat', () => {
   const permissionModes = reactive(new Map<string, PermissionMode>())
 
   function getPermissionMode(convKey: string): PermissionMode {
-    // Fall back to the persisted default (chat.permissionMode) so the mode the
-    // user last left the composer in survives app restarts and seeds any
+    const override = permissionModes.get(convKey)
+    if (override) return override
+    // HTTP-agentic brands have their own selector now, but must NOT inherit the
+    // global sticky default the user set for another brand (e.g. flipping Claude
+    // to Auto). Default them to 'default' (prompt) so writes stay gated until the
+    // user opts into Auto on the Ollama composer itself.
+    if (isHttpAgenticConv(convKey)) return 'default'
+    // Otherwise fall back to the persisted default (chat.permissionMode) so the
+    // mode the user last left the composer in survives restarts and seeds any
     // conversation without its own override.
-    return (
-      permissionModes.get(convKey) ?? (settingsStore.get('chat.permissionMode') as PermissionMode)
-    )
+    return settingsStore.get('chat.permissionMode') as PermissionMode
   }
 
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
+    // HTTP-agentic brands enforce the mode renderer-side (ingestPermissionRequest)
+    // and have no CLI control channel, so skip the IPC entirely.
+    if (isHttpAgenticConv(convKey)) return
     // Only Claude's CLI has a live `set_permission_mode` control channel. For
     // emulated-plan brands (Codex) the mode is store-only — the plan prompt is
     // prepended at send time and the kleron_propose_plan card gates approval —
@@ -559,7 +567,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function isHttpAgenticConv(convKey: string): boolean {
     const b = conversationBrand(convKey)
-    return !!b && HTTP_AGENTIC_BRANDS.has(b)
+    if (b) return HTTP_AGENTIC_BRANDS.has(b)
+    // No branded message yet (fresh draft): fall back to the composer's current
+    // Ollama selection for the focused conversation, so the permission mode
+    // resolves correctly before the first turn lands a message.
+    return convKey === keyFor(_currentConvId.value) && !!selectedOllamaId.value
   }
 
   /** Route an incoming permission request to its owning conversation's queue. */
@@ -574,14 +586,10 @@ export const useChatStore = defineStore('chat', () => {
     const alwaysAllowed =
       !interactive &&
       (settingsStore.get('agents.mcp.alwaysAllow') as string[]).includes(req.toolName)
-    // HTTP-agentic brands (Ollama/OpenRouter/Kimi) expose no permission-mode
-    // selector, so a thread can't be deliberately put in Auto — it would only
-    // INHERIT the global sticky default the user last set for some other brand
-    // (e.g. Claude). Silently auto-approving their gated writes off that
-    // invisible mode is a footgun, so they always surface a card unless the
-    // specific tool was explicitly marked always-allow.
-    const autoMode = !isHttpAgenticConv(convKey) && getPermissionMode(convKey) === 'auto'
-    if (!interactive && (alwaysAllowed || autoMode)) {
+    // Auto silently allows generic gated tools. HTTP-agentic brands are safe here
+    // because getPermissionMode never hands them an INHERITED Auto — only one the
+    // user explicitly chose on the Ollama composer's own selector.
+    if (!interactive && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
       respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
