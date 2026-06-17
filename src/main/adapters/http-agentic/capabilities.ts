@@ -1,8 +1,14 @@
 // capabilities.ts — effective per-model capability resolution. The static brand
 // descriptor (`getAdapter(brand).capabilities`) is the FLOOR; a per-model probe
 // flips the tool-related flags when the selected model supports native tool
-// calls (Q3). Results are cached per {brand, baseUrl, model} since a model's
-// capabilities are stable until it's re-pulled.
+// calls (Q3).
+//
+// No cache lives here: the probe itself is cached by the provider (Ollama's
+// `OllamaService.supportsTools`, invalidated on pull/delete), so a second cache
+// keyed on the effective caps would only go stale on a re-pull. resolve runs
+// once per session start, and the flip is a pure cheap transform — so we probe
+// (cache-hit) + flip each time. The follow-up card adds TTL / manual override at
+// the probe layer where invalidation already lives.
 
 import { getAdapter } from '../../../shared/adapters'
 import type { AdapterCapabilities, AgentBrand } from '../../../shared/adapters/types'
@@ -13,8 +19,6 @@ export interface ModelCapabilities {
   /** Model supports native OpenAI-compat `tools[]` / `tool_calls`. */
   tools: boolean
 }
-
-const cache = new Map<string, AdapterCapabilities>()
 
 /**
  * Layer a model's probed capabilities on top of the static descriptor. A
@@ -35,8 +39,8 @@ function applyProbe(base: AdapterCapabilities, probe: ModelCapabilities): Adapte
 /**
  * Resolve the EFFECTIVE capabilities for a brand's selected model. Probes the
  * provider for native tool support and layers the result on the static
- * descriptor (cached). On probe failure, returns the static floor unchanged so
- * the no-tool path stays well-defined.
+ * descriptor. On probe failure, returns the static floor unchanged so the
+ * no-tool path stays well-defined.
  */
 export async function resolveCapabilities(
   provider: HttpProvider,
@@ -44,16 +48,11 @@ export async function resolveCapabilities(
   model: string
 ): Promise<AdapterCapabilities> {
   const base = getAdapter(brand).capabilities
-  const key = `${brand}:${provider.baseUrl()}:${model}`
-  const cached = cache.get(key)
-  if (cached) return cached
   let probe: ModelCapabilities
   try {
     probe = await provider.probeModel(model)
   } catch {
-    return base // transient probe failure — don't cache, retry next session
+    return base // transient probe failure — fall back to the floor
   }
-  const effective = applyProbe(base, probe)
-  cache.set(key, effective)
-  return effective
+  return applyProbe(base, probe)
 }
