@@ -11,7 +11,17 @@ import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 import type { PermissionRequest } from '@shared/streamEvents'
+import type { AgentBrand } from '@shared/adapters/types'
 import { reportCritical } from '@shared/errorStrategy'
+
+/**
+ * Brands served by the in-process HTTP-agentic runtime. These surface real
+ * prompts via the structured `kleron_ask_user` tool, so the plain-text MCQ /
+ * binary-choice heuristics (which guess intent from prose formatting) are gated
+ * OFF for them — they only produce false positives on ordinary lists. Likely
+ * removed entirely once every agent path leads to tool-use `ask_user`.
+ */
+const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set(['ollama', 'openrouter', 'kimi'])
 
 export interface SlashCommand {
   name: string
@@ -694,7 +704,8 @@ export const useChatStore = defineStore('chat', () => {
     terminalId: string,
     agentLabel: string,
     agentIcon?: string,
-    model = ''
+    model = '',
+    brand?: AgentBrand
   ): string {
     const streamTerminal = isStreamTerminal(terminalId)
     const convKey = streamTerminal
@@ -717,6 +728,7 @@ export const useChatStore = defineStore('chat', () => {
       terminalId,
       agentLabel,
       agentIcon,
+      brand,
       parts: [],
       streaming: true
     }
@@ -789,8 +801,13 @@ export const useChatStore = defineStore('chat', () => {
           (r) => r.toolName === 'ExitPlanMode'
         )
         injectPlanPart(msg, planHandledLive, planDecision)
-        injectMCQPart(msg)
-        injectBinaryChoicePart(msg)
+        // Text-heuristic interactivity (MCQ / binary choice) is for brands with
+        // no structured question channel. HTTP-agentic brands have kleron_ask_user,
+        // so skip the scraping to avoid false positives on ordinary lists.
+        if (!(msg.brand && HTTP_AGENTIC_BRANDS.has(msg.brand))) {
+          injectMCQPart(msg)
+          injectBinaryChoicePart(msg)
+        }
         if (
           !msg.content &&
           msg.parts.some((p) => p.type === 'tool-use' || p.type === 'tool-result')

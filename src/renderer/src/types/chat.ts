@@ -1,3 +1,5 @@
+import type { AgentBrand } from '@shared/adapters/types'
+
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
 export interface ChatGagGif {
@@ -92,6 +94,13 @@ export interface ChatMessage {
   agentLabel?: string
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   agentIcon?: string
+  /**
+   * Brand that produced this agent message. Used to gate the plain-text MCQ /
+   * binary-choice heuristics off for the in-process HTTP-agentic runtime
+   * (ollama/openrouter/kimi), which surfaces real prompts via the structured
+   * `kleron_ask_user` tool instead of having intent scraped from prose.
+   */
+  brand?: AgentBrand
   /** Structured message parts — used for agent messages with rich content. */
   parts?: ChatMessagePart[]
   /** True while the agent is still streaming output. */

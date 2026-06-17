@@ -1264,7 +1264,7 @@ async function ollamaAgenticKickoff(model: string, prompt: string): Promise<void
   const convId = chatStore.currentConversationId
   if (!convId) return
   const terminalId = `stream:${convId}`
-  chatStore.startAgentMessage(terminalId, model, 'simple-icons:ollama', model)
+  chatStore.startAgentMessage(terminalId, model, 'simple-icons:ollama', model, 'ollama')
   try {
     const isAlive = await window.api.claudeStreamIsAlive(convId)
     if (!isAlive) {
