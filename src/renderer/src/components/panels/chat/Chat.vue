@@ -1064,17 +1064,10 @@ async function onSubmit(): Promise<void> {
     .catch((err) => console.error('[chat-persist] user message:', err))
 
   if (chatStore.selectedOllamaId && chatStore.isOllamaSelection(chatStore.selectedOllamaId)) {
+    // Card-3 live-test bridge: drive the agentic loop instead of the legacy
+    // one-shot ollamaChatStream. See ollamaAgenticKickoff (a card-6 slice).
     const model = chatStore.ollamaModelName(chatStore.selectedOllamaId)
-    await chatStore.submitOllamaChat(model)
-    const err = chatStore.consumeOllamaError()
-    if (err) {
-      toast.add({
-        title: 'Ollama error',
-        description: err,
-        color: 'error',
-        icon: 'i-lucide-alert-circle'
-      })
-    }
+    await ollamaAgenticKickoff(model, agentPrompt)
     return
   }
 
@@ -1251,6 +1244,54 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
     chatStore.completeAgentMessage(terminalId, false, 'error')
     toast.add({
       title: 'Failed to start agent',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+/**
+ * Route a selected Ollama model through the in-process HTTP-agentic runtime
+ * (HttpAgenticSession → tool loop + core tools). This is the card-3 live-test
+ * entry point: a deliberately minimal slice of WS2 card 6. Unlike
+ * streamSessionKickoff it skips worktree isolation, --resume, and context
+ * injection — it runs on the live project dir and relies on the session's own
+ * in-memory prompt-replay history for multi-turn. Card 6 generalizes this
+ * (Ollama AgentConfig, worktree decision, retiring submitOllamaChat).
+ */
+async function ollamaAgenticKickoff(model: string, prompt: string): Promise<void> {
+  const convId = chatStore.currentConversationId
+  if (!convId) return
+  const terminalId = `stream:${convId}`
+  chatStore.startAgentMessage(terminalId, model, 'simple-icons:ollama', model)
+  try {
+    const isAlive = await window.api.claudeStreamIsAlive(convId)
+    if (!isAlive) {
+      await window.api.claudeStreamStart({
+        conversationId: convId,
+        cwd: appStore.currentProject?.path ?? '',
+        model,
+        brand: 'ollama',
+        agentLabel: model
+      })
+      chatStore.persistentStreamConvIds.add(convId)
+      chatStore.clearSessionEndState(convId)
+    }
+    const sent = await window.api.claudeStreamSendUser(convId, prompt)
+    if (!sent) {
+      chatStore.completeAgentMessage(terminalId, false, 'error')
+      toast.add({
+        title: 'Send failed',
+        description: 'Ollama session rejected the message — it may still be processing.',
+        color: 'error',
+        icon: 'i-lucide-alert-circle'
+      })
+    }
+  } catch (err) {
+    chatStore.completeAgentMessage(terminalId, false, 'error')
+    toast.add({
+      title: 'Failed to start Ollama agent',
       description: err instanceof Error ? err.message : String(err),
       color: 'error',
       icon: 'i-lucide-alert-circle'
