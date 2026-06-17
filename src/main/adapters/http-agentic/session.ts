@@ -227,6 +227,15 @@ export class HttpAgenticSession {
         ' confirm what you did. Never invent extra work, files, or multi-step plans they did not' +
         ' request.'
     ]
+    // Small models routinely create a task then declare it done in prose without
+    // ever updating its status — leaving a stuck checklist. Make the lifecycle
+    // explicit whenever the task tools are exposed.
+    if (kleronGate) {
+      lines.push(
+        'If you track work with tasks, set a task to in_progress when you start it and to completed' +
+          ' only after you have actually finished it — never say a task is done without updating its status.'
+      )
+    }
     if (capabilities.usesMarkerFallback) {
       // Tool-less model: teach the marker grammar (the only way it can act).
       lines.push(this.buildMarkerGrammarPrompt(!!kleronGate))
@@ -300,6 +309,12 @@ export class HttpAgenticSession {
       usage: (u) => {
         entry.totalInputTokens += u.inputTokens ?? 0
         entry.totalOutputTokens += u.outputTokens ?? 0
+        // The chat HUD's context-window bar is driven by contextUsedTokens /
+        // contextLimit. History is replayed each turn, so this turn's prompt
+        // (inputTokens) already reflects the whole conversation; + the response
+        // ≈ how full the window is now. The limit is the Ollama num_ctx.
+        const contextUsedTokens = (u.inputTokens ?? 0) + (u.outputTokens ?? 0)
+        const contextLimit = this.contextWindow()
         this.emit(entry, {
           type: 'agent:usage',
           message: '',
@@ -307,7 +322,9 @@ export class HttpAgenticSession {
           turnInputTokens: u.inputTokens,
           turnOutputTokens: u.outputTokens,
           inputTokens: entry.totalInputTokens,
-          outputTokens: entry.totalOutputTokens
+          outputTokens: entry.totalOutputTokens,
+          ...(contextUsedTokens > 0 && { contextUsedTokens }),
+          ...(contextLimit && { contextLimit })
         })
       }
     }
