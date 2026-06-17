@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
+import { useSettingsStore } from '../settings'
 import { useUsageStore } from '../usage'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 
@@ -91,6 +92,46 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     // turn:end does NOT record a session-end reason — the process stays alive.
     expect(chat.persistentStreamConvIds.has(convId)).toBe(true)
     expect(chat.getSessionStatus(convId)).toBe('idle')
+  })
+
+  it('Auto mode silently approves a gated write for a selector-bearing brand (Claude)', () => {
+    const convId = 'conv-auto-claude'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'opus', 'claude')
+    // Seed Auto via the sticky global default (avoids the composer setter's IPC).
+    useSettingsStore().set('chat.permissionMode', 'auto')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: { requestId: 'r1', toolName: 'write_file', toolInput: { path: 'x' } }
+      })
+    )
+    // Auto is a mode the user can see/control for Claude → silent approve, no card.
+    expect(chat.focusedPermissions).toHaveLength(0)
+    expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalled()
+  })
+
+  it('HTTP-agentic brands never silently approve off inherited Auto — they surface a card', () => {
+    const convId = 'conv-auto-ollama'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    // Ollama exposes no permission-mode selector, so 'auto' here is only inherited
+    // from the global sticky default — it must NOT silently approve writes.
+    chat.startAgentMessage(term, 'qwen', 'simple-icons:ollama', 'qwen', 'ollama')
+    useSettingsStore().set('chat.permissionMode', 'auto')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'r2',
+          toolName: 'kleron_kanban_create_card',
+          toolInput: { title: 'X' }
+        }
+      })
+    )
+    expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['r2'])
+    expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
   })
 
   it('agent:error finalizes with an error session-end state', () => {

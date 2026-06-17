@@ -540,6 +540,28 @@ export const useChatStore = defineStore('chat', () => {
     focusedPermissionMode.value = 'auto'
   }
 
+  /** The brand driving a conversation, from its most recent branded message. */
+  function conversationBrand(convKey: string): AgentBrand | undefined {
+    const state = convStates.get(convKey)
+    if (!state) return undefined
+    for (let i = state.messages.length - 1; i >= 0; i--) {
+      const b = state.messages[i].brand
+      if (b) return b
+    }
+    return undefined
+  }
+
+  /**
+   * True when a conversation runs on the in-process HTTP-agentic loop
+   * (Ollama/OpenRouter/Kimi). These brands expose no permission-mode selector, so
+   * Auto isn't a state the user can see or control for them — callers use this to
+   * avoid silently auto-approving and to remember "always allow" per-tool instead.
+   */
+  function isHttpAgenticConv(convKey: string): boolean {
+    const b = conversationBrand(convKey)
+    return !!b && HTTP_AGENTIC_BRANDS.has(b)
+  }
+
   /** Route an incoming permission request to its owning conversation's queue. */
   function ingestPermissionRequest(terminalId: string, req: PermissionRequest): void {
     const convKey = ownerKeyOf(terminalId)
@@ -552,7 +574,14 @@ export const useChatStore = defineStore('chat', () => {
     const alwaysAllowed =
       !interactive &&
       (settingsStore.get('agents.mcp.alwaysAllow') as string[]).includes(req.toolName)
-    if (!interactive && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
+    // HTTP-agentic brands (Ollama/OpenRouter/Kimi) expose no permission-mode
+    // selector, so a thread can't be deliberately put in Auto — it would only
+    // INHERIT the global sticky default the user last set for some other brand
+    // (e.g. Claude). Silently auto-approving their gated writes off that
+    // invisible mode is a footgun, so they always surface a card unless the
+    // specific tool was explicitly marked always-allow.
+    const autoMode = !isHttpAgenticConv(convKey) && getPermissionMode(convKey) === 'auto'
+    if (!interactive && (alwaysAllowed || autoMode)) {
       respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
@@ -1636,6 +1665,7 @@ export const useChatStore = defineStore('chat', () => {
     allowFocusedAlways,
     addAlwaysAllowTool,
     clearAlwaysAllowTools,
+    isHttpAgenticConv,
     init
   }
 })

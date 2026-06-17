@@ -90,6 +90,8 @@ export function createApiMock(): ApiMock {
     claudeStreamInterrupt: vi.fn(),
     claudeStreamStart: vi.fn(async () => {}),
     claudeStreamSendUser: vi.fn(async () => true),
+    claudeStreamSetPermissionMode: vi.fn(async () => true),
+    claudeStreamRespondToPermission: vi.fn(async () => true),
 
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),

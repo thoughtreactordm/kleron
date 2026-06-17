@@ -434,9 +434,10 @@ function allowAlways(req: PermissionRequest): void {
   store.allowPermission(convKey.value, req.requestId)
   // Kleron domain tools (kleron_preview_*, kleron_kanban_*) are remembered
   // per-tool in agents.mcp.alwaysAllow — they auto-approve on future prompts
-  // without flipping the whole thread to Auto. Everything else keeps the
-  // original "switch this thread to Auto" semantics.
-  if (req.toolName.startsWith('kleron_')) {
+  // without flipping the whole thread to Auto. HTTP-agentic brands
+  // (Ollama/OpenRouter/Kimi) have no Auto mode to flip, so ALL their tools use
+  // the per-tool list too. Everything else keeps the "switch to Auto" semantics.
+  if (req.toolName.startsWith('kleron_') || store.isHttpAgenticConv(convKey.value)) {
     store.addAlwaysAllowTool(req.toolName)
   } else {
     store.focusedPermissionMode = 'auto'

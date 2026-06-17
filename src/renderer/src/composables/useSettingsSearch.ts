@@ -892,6 +892,19 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Per-Feature Model Overrides',
     description: 'Insights Tab Naming Commit Draft model overrides'
   },
+  {
+    id: 'agents.httpAgentic.temperature',
+    section: 'ai',
+    label: 'Chat Agent Temperature',
+    description:
+      'Ollama OpenRouter Kimi local chat agent sampling temperature deterministic tool use'
+  },
+  {
+    id: 'ollama.numCtx',
+    section: 'ai',
+    label: 'Ollama Context Window (num_ctx)',
+    description: 'Ollama context window num_ctx tokens history multi-turn truncation memory'
+  },
 
   // Pi Agent
   {
