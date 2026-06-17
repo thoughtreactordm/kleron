@@ -15,7 +15,7 @@
       "description": "Provider-agnostic in-process agentic runtime that promotes raw HTTP chat-completions providers (Ollama first, then OpenRouter, Kimi) from chat-only to first-class agents. Builds the in-process tool-execution loop (no CLI to spawn), per-model tool-capability auto-detection, Kleron MCP tool exposure, marker-grammar fallback for tool-less models, and rich-chat-UI parity. Each provider is an adapter on the shared core. Epic chunked from the Pre-1.0 backlog.",
       "color": "violet",
       "order": 1,
-      "cardCounter": 3
+      "cardCounter": 11
     },
     {
       "tag": "WS3",
