@@ -844,8 +844,12 @@ export const useChatStore = defineStore('chat', () => {
       // Persist only to a real conversation row — the draft has no SQLite id yet.
       const realConvId = convKey !== DRAFT_KEY ? convKey : null
       if (realConvId) {
+        // Stream-session agents (persistent Claude + every HTTP-agentic brand)
+        // have no TerminalTab to carry a cwd, so resolve it from the
+        // conversation's worktree (or the open project root) for the diff card.
+        const streamCwd = state.chatSession.worktreePath ?? useAppStore().currentProject?.path
         enhancePlanContent(msg)
-          .then(() => injectDiffCard(terminalId, msg, state.messages))
+          .then(() => injectDiffCard(terminalId, msg, state.messages, streamCwd))
           .then(() => persistMessage(realConvId, msg))
           .then(() => {
             maybeAutoTitle(realConvId)
@@ -1603,22 +1607,45 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
 async function injectDiffCard(
   terminalId: string,
   msg: import('../types').ChatMessage,
-  allMessages: import('../types').ChatMessage[]
+  allMessages: import('../types').ChatMessage[],
+  streamCwd?: string
 ): Promise<void> {
   const terminalStore = useTerminalStore()
   const tab = terminalStore.allTabs.find((t) => t.id === terminalId)
-  if (!tab) return
 
-  // Prefer the per-message baseline (set at user submit time) over the tab-level
-  // baseline so sequential one-shot turns each show only their own changes.
-  const userMsg = tab.userMsgId ? allMessages.find((m) => m.id === tab.userMsgId) : undefined
-  const baselineSha = userMsg?.baselineSha ?? tab.baselineSha
-  const untrackedBaseline = userMsg?.untrackedBaseline ?? tab.untrackedBaseline
+  // Resolve the baseline + cwd from two possible sources:
+  //  - One-shot (PTY) sessions carry both on the TerminalTab.
+  //  - Stream sessions (persistent Claude + every HTTP-agentic brand) have no
+  //    tab, so recover the cwd from the caller and the baseline from the user
+  //    message that triggered this turn (captured at submit time in onSubmit).
+  // Without this fallback the diff card was silently dead for every stream
+  // session, because `allTabs.find(stream:<convId>)` never matched a tab.
+  let baselineSha: string | undefined
+  let untrackedBaseline: string[] | undefined
+  let cwd: string | undefined
 
-  if (!baselineSha) return
+  if (tab) {
+    // Prefer the per-message baseline (set at user submit time) over the
+    // tab-level baseline so sequential one-shot turns each show only their
+    // own changes.
+    const userMsg = tab.userMsgId ? allMessages.find((m) => m.id === tab.userMsgId) : undefined
+    baselineSha = userMsg?.baselineSha ?? tab.baselineSha
+    untrackedBaseline = userMsg?.untrackedBaseline ?? tab.untrackedBaseline
+    cwd = tab.cwd
+  } else {
+    const idx = allMessages.indexOf(msg)
+    const triggering = (idx >= 0 ? allMessages.slice(0, idx) : allMessages)
+      .filter((m) => m.role === 'user')
+      .at(-1)
+    baselineSha = triggering?.baselineSha
+    untrackedBaseline = triggering?.untrackedBaseline
+    cwd = streamCwd
+  }
+
+  if (!baselineSha || !cwd) return
 
   try {
-    const allFiles = await window.api.gitDiffPatch(baselineSha, tab.cwd)
+    const allFiles = await window.api.gitDiffPatch(baselineSha, cwd)
     // Filter out files that were already dirty before the agent ran so we only
     // show changes the agent actually made.
     const preExisting = new Set(untrackedBaseline ?? [])
@@ -1629,7 +1656,7 @@ async function injectDiffCard(
     msg.parts.push({
       type: 'diff-card',
       baselineSha,
-      cwd: tab.cwd,
+      cwd,
       files
     })
     msg.content = buildFlatContent(msg.parts)
