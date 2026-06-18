@@ -163,6 +163,7 @@ import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from '
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
@@ -172,12 +173,25 @@ const props = defineProps<{ run: AgentRun }>()
 // starts or stops a stream (D-PANEL). Action buttons stop propagation so they
 // don't also trigger this.
 const chatStore = useChatStore()
+const layoutStore = useLayoutStore()
 function focusConversation(): void {
-  // Use switchConversation (not the currentConversationId setter) so a cold
-  // conversation reloads its messages from SQLite. The bare setter only ensures
-  // an empty in-memory state, which left cleared conversations blank until an
-  // app relaunch.
-  void chatStore.switchConversation(props.run.conversationId)
+  const convId = props.run.conversationId
+
+  // If a spawned chat panel is bound to this conversation, focus it instead
+  // of switching the primary chat panel's conversation.
+  const api = dockviewApi.value
+  if (api) {
+    for (const panel of api.panels) {
+      if (panel.id.startsWith('chat-') && panel.params?.conversationId === convId) {
+        panel.api.setActive()
+        return
+      }
+    }
+  }
+
+  // No spawned panel — switch the primary chat and focus it.
+  void chatStore.switchConversation(convId)
+  layoutStore.focusPanel('chat')
 }
 
 // A run is deletable from history only once it's terminal — never while live.
