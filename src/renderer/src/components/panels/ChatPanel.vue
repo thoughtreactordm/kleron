@@ -1,7 +1,10 @@
 <template>
   <DockviewProviders>
     <div class="panel-body">
-      <Chat :bound-conversation-id="boundConversationId" />
+      <Chat
+        :bound-conversation-id="boundConversationId"
+        :is-spawned="isSpawned"
+      />
     </div>
   </DockviewProviders>
 </template>
@@ -22,6 +25,7 @@ const props = defineProps<{
 
 const chatStore = useChatStore()
 
+const isSpawned = computed(() => !!props.params?.params?.instanceId)
 const boundConversationId = computed(() => props.params?.params?.conversationId ?? null)
 
 const convTitle = computed(() => {

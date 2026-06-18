@@ -1571,6 +1571,7 @@ export const useChatStore = defineStore('chat', () => {
     getPermissionsFor,
     getTasksFor,
     addMessageTo,
+    ensureConvState,
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,

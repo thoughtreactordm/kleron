@@ -10,7 +10,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && !embedded && !isSpawned"
+        v-if="chatStore.sidebarOpen && !embedded && !isSpawnedPanel"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -430,6 +430,7 @@ import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const props = defineProps<{
   boundConversationId?: string | null
+  isSpawned?: boolean
 }>()
 
 const chatStore = useChatStore()
@@ -439,11 +440,25 @@ const settingsStore = useSettingsStore()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
 
-const isSpawned = computed(() => !!props.boundConversationId)
-const effectiveConvId = computed(() => props.boundConversationId ?? chatStore.currentConversationId)
+// Spawned panels track their own conversation independently of the primary's
+// focus pointer. When bound to an existing conversation (sidebar → "Open in new
+// panel"), the ID is set immediately. When spawned fresh (PanelActions → "New
+// Chat Panel"), it starts null and is assigned on first message send.
+const spawnedConvId = ref<string | null>(props.boundConversationId ?? null)
+const isSpawnedPanel = computed(() => !!props.isSpawned)
 
-const convMessages = computed(() => chatStore.getMessagesFor(effectiveConvId.value))
-const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
+const effectiveConvId = computed(() =>
+  isSpawnedPanel.value ? spawnedConvId.value : chatStore.currentConversationId
+)
+
+const convMessages = computed<ChatMessage[]>(() => {
+  if (isSpawnedPanel.value && !spawnedConvId.value) return []
+  return chatStore.getMessagesFor(effectiveConvId.value)
+})
+const convIsStreaming = computed(() => {
+  if (isSpawnedPanel.value && !spawnedConvId.value) return false
+  return chatStore.isStreamingFor(effectiveConvId.value)
+})
 const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConvId.value))
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
@@ -1052,8 +1067,22 @@ async function onSubmit(): Promise<void> {
     baselineSha: msgBaselineSha ?? undefined,
     untrackedBaseline: msgUntrackedBaseline
   }
-  if (!isSpawned.value && freshMode.value && chatStore.currentConversationId) {
+  if (!isSpawnedPanel.value && freshMode.value && chatStore.currentConversationId) {
     chatStore.startNewChat()
+  }
+
+  // Spawned panels with no conversation yet: create one before adding messages
+  if (isSpawnedPanel.value && !spawnedConvId.value) {
+    const id = crypto.randomUUID()
+    const title = text.slice(0, 80) || 'New conversation'
+    await window.api.chatCreateConversation({
+      id,
+      title,
+      agentIcon: chatStore.selectedAgent?.icon ?? ''
+    })
+    chatStore.ensureConvState(id)
+    spawnedConvId.value = id
+    await chatStore.loadConversations()
   }
 
   chatStore.addMessageTo(effectiveConvId.value, userMsg)
@@ -1066,7 +1095,9 @@ async function onSubmit(): Promise<void> {
 
   // For spawned panels the conversation already exists; for the primary panel
   // ensureConversation converts the draft to a real conversation if needed.
-  const convId = isSpawned.value ? effectiveConvId.value! : await chatStore.ensureConversation(text)
+  const convId = isSpawnedPanel.value
+    ? effectiveConvId.value!
+    : await chatStore.ensureConversation(text)
   chatStore
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
