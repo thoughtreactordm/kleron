@@ -2,24 +2,38 @@
   <Teleport to="body">
     <div
       v-if="onboarding.isTourActive"
-      class="fixed inset-0 z-[200]"
+      class="fixed inset-0 z-[200] pointer-events-none"
     >
-      <!-- Spotlight: a transparent cut-out over the target, dimming everything
-           else via a huge box-shadow. Falls back to a full dim when the target
-           isn't on screen (e.g. its panel is closed or no project is open). -->
-      <div
-        v-if="rect"
-        class="absolute rounded-lg ring-2 ring-primary transition-all duration-200"
-        :style="holeStyle"
-      />
-      <div
-        v-else
-        class="absolute inset-0 bg-black/55"
-      />
+      <!-- Blur + dim everything except the highlighted element. Four panes tile
+           the viewport around the spotlight so the target itself stays crisp. No
+           target (e.g. the command-palette step) → no panes; the palette's own
+           backdrop handles dimming. -->
+      <template v-if="rect">
+        <div
+          class="absolute bg-black/40 backdrop-blur-sm"
+          :style="paneTop"
+        />
+        <div
+          class="absolute bg-black/40 backdrop-blur-sm"
+          :style="paneBottom"
+        />
+        <div
+          class="absolute bg-black/40 backdrop-blur-sm"
+          :style="paneLeft"
+        />
+        <div
+          class="absolute bg-black/40 backdrop-blur-sm"
+          :style="paneRight"
+        />
+        <div
+          class="absolute rounded-lg ring-2 ring-primary transition-all duration-150"
+          :style="ringStyle"
+        />
+      </template>
 
       <!-- Coachmark -->
       <div
-        class="absolute w-80 max-w-[calc(100vw-1rem)]"
+        class="absolute w-80 max-w-[calc(100vw-1rem)] pointer-events-auto"
         :style="cardStyle"
       >
         <div class="rounded-lg border border-default bg-default p-4 shadow-lg space-y-3">
@@ -70,6 +84,7 @@ import { computed, nextTick, ref, watch, onUnmounted, type CSSProperties } from 
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 interface TourStep {
   id: string
@@ -124,13 +139,14 @@ const steps: TourStep[] = [
     icon: 'i-lucide-command',
     title: 'Command Palette',
     description:
-      'Press Ctrl+P anytime to jump to files, run commands, switch layouts, and trigger almost anything in Kleron.'
+      'This is the command palette — press Ctrl+P anytime to jump to files, run commands, switch layouts, and trigger almost anything in Kleron.'
   }
 ]
 
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 const layoutStore = useLayoutStore()
+const commandPalette = useCommandPaletteStore()
 
 const index = ref(0)
 const current = computed(() => steps[index.value])
@@ -164,16 +180,55 @@ const rect = ref<Rect | null>(null)
 
 const PAD = 6
 
-const holeStyle = computed<CSSProperties>(() => {
+// Padded spotlight bounds, shared by the ring and the four blur panes.
+const hole = computed(() => {
   const r = rect.value
-  if (!r) return {}
+  if (!r) return null
   return {
-    top: `${r.top - PAD}px`,
-    left: `${r.left - PAD}px`,
-    width: `${r.width + PAD * 2}px`,
-    height: `${r.height + PAD * 2}px`,
-    boxShadow: '0 0 0 9999px rgba(0, 0, 0, 0.55)'
+    x0: r.left - PAD,
+    y0: r.top - PAD,
+    x1: r.left + r.width + PAD,
+    y1: r.top + r.height + PAD
   }
+})
+
+const ringStyle = computed<CSSProperties>(() => {
+  const h = hole.value
+  if (!h) return {}
+  return {
+    top: `${h.y0}px`,
+    left: `${h.x0}px`,
+    width: `${h.x1 - h.x0}px`,
+    height: `${h.y1 - h.y0}px`
+  }
+})
+
+// Four panes around the hole: top/bottom span full width, left/right fill the gap
+// beside the hole. Trailing edges use inset 0 so they always reach the viewport.
+const paneTop = computed<CSSProperties>(() => {
+  const h = hole.value
+  if (!h) return {}
+  return { top: '0', left: '0', right: '0', height: `${Math.max(0, h.y0)}px` }
+})
+const paneBottom = computed<CSSProperties>(() => {
+  const h = hole.value
+  if (!h) return {}
+  return { top: `${h.y1}px`, left: '0', right: '0', bottom: '0' }
+})
+const paneLeft = computed<CSSProperties>(() => {
+  const h = hole.value
+  if (!h) return {}
+  return {
+    top: `${h.y0}px`,
+    left: '0',
+    width: `${Math.max(0, h.x0)}px`,
+    height: `${h.y1 - h.y0}px`
+  }
+})
+const paneRight = computed<CSSProperties>(() => {
+  const h = hole.value
+  if (!h) return {}
+  return { top: `${h.y0}px`, left: `${h.x1}px`, right: '0', height: `${h.y1 - h.y0}px` }
 })
 
 // Position the coachmark *beside* the spotlighted element so it never covers it:
@@ -246,6 +301,9 @@ function ensurePanel(panelId?: string): void {
 }
 
 async function enterStep(): Promise<void> {
+  // The command-palette step actually opens the palette; other steps close it.
+  if (current.value.id === 'palette') commandPalette.open('command')
+  else commandPalette.close()
   if (current.value.id === 'kanban') showKanbanBoardForTour()
   ensurePanel(current.value.panel)
   rect.value = null
@@ -274,6 +332,7 @@ function prev(): void {
 
 /** Exit the tour (Skip / Esc / Done) and mark it shown so it won't auto-start. */
 function end(): void {
+  commandPalette.close()
   restoreKanbanViewMode()
   void settingsStore.set('onboarding.tourShown', true)
   onboarding.endTour()
@@ -284,7 +343,14 @@ function onKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape') {
     e.preventDefault()
     end()
-  } else if (e.key === 'ArrowRight') {
+    return
+  }
+  // Don't hijack arrows while the user is typing (e.g. in the open palette).
+  const el = document.activeElement as HTMLElement | null
+  const typing =
+    !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+  if (typing) return
+  if (e.key === 'ArrowRight') {
     e.preventDefault()
     nextOrDone()
   } else if (e.key === 'ArrowLeft') {
