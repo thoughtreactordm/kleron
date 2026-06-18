@@ -136,6 +136,23 @@ const index = ref(0)
 const current = computed(() => steps[index.value])
 const isLast = computed(() => index.value === steps.length - 1)
 
+// The Kanban step should showcase the board. If the user runs the Streams view,
+// switch to the board for the tour and restore their choice on exit.
+const savedKanbanViewMode = ref<'board' | 'streams' | null>(null)
+
+function showKanbanBoardForTour(): void {
+  if (!settingsStore.get('workstreams.enabled')) return
+  if (settingsStore.get('kanban.viewMode') !== 'streams') return
+  if (savedKanbanViewMode.value === null) savedKanbanViewMode.value = 'streams'
+  void settingsStore.set('kanban.viewMode', 'board')
+}
+
+function restoreKanbanViewMode(): void {
+  if (savedKanbanViewMode.value === null) return
+  void settingsStore.set('kanban.viewMode', savedKanbanViewMode.value)
+  savedKanbanViewMode.value = null
+}
+
 interface Rect {
   top: number
   left: number
@@ -159,22 +176,48 @@ const holeStyle = computed<CSSProperties>(() => {
   }
 })
 
-// Position the coachmark: below the target if there's room, else above; centered
-// horizontally on the target and clamped to the viewport. No target → centered.
+// Position the coachmark *beside* the spotlighted element so it never covers it:
+// prefer right, then left, then below, then above. When nothing fits (a large or
+// centered target), dock to the viewport corner opposite the target. No target →
+// bottom-center, out of the way.
+const CARD_W = 320
+const CARD_H = 190
+const GAP = 14
+const MARGIN = 8
+
 const cardStyle = computed<CSSProperties>(() => {
   const r = rect.value
-  if (!r) {
-    return { top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }
-  }
-  const CARD_W = 320
-  const CARD_H = 180
   const vw = window.innerWidth
   const vh = window.innerHeight
-  const below = r.bottom + 12
-  const placeBelow = below + CARD_H < vh
-  const top = placeBelow ? below : Math.max(8, r.top - 12 - CARD_H)
-  const left = Math.min(Math.max(8, r.left + r.width / 2 - CARD_W / 2), vw - CARD_W - 8)
-  return { top: `${top}px`, left: `${left}px` }
+  if (!r) {
+    return { bottom: '24px', left: '50%', transform: 'translateX(-50%)' }
+  }
+  const clampTop = (t: number): number => Math.min(Math.max(MARGIN, t), vh - CARD_H - MARGIN)
+  const clampLeft = (l: number): number => Math.min(Math.max(MARGIN, l), vw - CARD_W - MARGIN)
+  const midTop = clampTop(r.top + r.height / 2 - CARD_H / 2)
+  const midLeft = clampLeft(r.left + r.width / 2 - CARD_W / 2)
+
+  if (vw - r.left - r.width >= CARD_W + GAP + MARGIN) {
+    return { top: `${midTop}px`, left: `${r.left + r.width + GAP}px` }
+  }
+  if (r.left >= CARD_W + GAP + MARGIN) {
+    return { top: `${midTop}px`, left: `${r.left - GAP - CARD_W}px` }
+  }
+  if (vh - r.bottom >= CARD_H + GAP + MARGIN) {
+    return { top: `${r.bottom + GAP}px`, left: `${midLeft}px` }
+  }
+  if (r.top >= CARD_H + GAP + MARGIN) {
+    return { top: `${r.top - GAP - CARD_H}px`, left: `${midLeft}px` }
+  }
+  // Nothing fits beside — dock to the corner opposite the target's center.
+  const cx = r.left + r.width / 2
+  const cy = r.top + r.height / 2
+  const corner: CSSProperties = {}
+  if (cy < vh / 2) corner.bottom = '24px'
+  else corner.top = '24px'
+  if (cx < vw / 2) corner.right = '24px'
+  else corner.left = '24px'
+  return corner
 })
 
 function readRect(): void {
@@ -203,6 +246,7 @@ function ensurePanel(panelId?: string): void {
 }
 
 async function enterStep(): Promise<void> {
+  if (current.value.id === 'kanban') showKanbanBoardForTour()
   ensurePanel(current.value.panel)
   rect.value = null
   // Let Dockview mount/focus the panel, then measure. Two frames + a short
@@ -230,6 +274,7 @@ function prev(): void {
 
 /** Exit the tour (Skip / Esc / Done) and mark it shown so it won't auto-start. */
 function end(): void {
+  restoreKanbanViewMode()
   void settingsStore.set('onboarding.tourShown', true)
   onboarding.endTour()
 }
@@ -252,11 +297,14 @@ function onReflow(): void {
   if (onboarding.isTourActive) readRect()
 }
 
+// immediate: the tour can already be active when this component mounts (App.vue
+// starts it during onMounted, before the appReady gate renders FeatureTour).
 watch(
   () => onboarding.isTourActive,
   (active) => {
     if (active) {
       index.value = 0
+      savedKanbanViewMode.value = null
       window.addEventListener('keydown', onKeydown, true)
       window.addEventListener('resize', onReflow)
       window.addEventListener('scroll', onReflow, true)
@@ -267,7 +315,8 @@ watch(
       window.removeEventListener('scroll', onReflow, true)
       rect.value = null
     }
-  }
+  },
+  { immediate: true }
 )
 
 onUnmounted(() => {
