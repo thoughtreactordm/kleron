@@ -62,7 +62,7 @@ const title = computed(() =>
     ? (props.params?.api?.title ?? meta.value?.title ?? 'Panel')
     : (meta.value?.title ?? props.params?.api?.title ?? 'Panel')
 )
-const closeable = computed(() => meta.value?.closeable !== false)
+const closeable = computed(() => isSuffixed.value || meta.value?.closeable !== false)
 
 const contextKey = ref(0)
 function refreshContextKey(): void {
