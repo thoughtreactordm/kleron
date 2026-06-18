@@ -46,7 +46,9 @@ import {
   type ProfessorReviewSession,
   type ProfessorReviewSessionOptions,
   type ProfessorReviewResult,
-  type ProfessorReviewStatus
+  type ProfessorReviewStatus,
+  type ProfessorContextualLessonQuery,
+  type ProfessorContextualLessonMatch
 } from '../../shared/professor'
 
 const nodeRequire = createRequire(__filename)
@@ -251,6 +253,151 @@ function assertQuality(quality: number): asserts quality is ProfessorReviewQuali
   if (!Number.isInteger(quality) || quality < 0 || quality > 5) {
     throw new Error('Review quality must be an integer from 0 to 5.')
   }
+}
+
+// ── Contextual matching ──────────────────────────────────────────────────────
+
+const DEFAULT_CONTEXTUAL_LIMIT = 5
+const DEFAULT_CONTEXTUAL_MIN_CONFIDENCE = 0.45
+const MAX_CONTEXTUAL_LIMIT = 10
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value))
+}
+
+function roundConfidence(value: number): number {
+  return Math.round(clamp01(value) * 100) / 100
+}
+
+function normalizeText(value: string | null | undefined): string {
+  return (value ?? '').toLowerCase().trim()
+}
+
+function normalizeTerm(value: string | null | undefined): string {
+  return normalizeText(value).replace(/^#/, '').trim()
+}
+
+function normalizeFileExt(value: string | null | undefined): string | null {
+  const ext = normalizeTerm(value).replace(/^\./, '')
+  return ext || null
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function containsTerm(haystack: string, term: string): boolean {
+  if (!haystack || !term) return false
+  if (/^[a-z0-9_-]+$/.test(term)) {
+    return new RegExp(`(^|[^a-z0-9_-])${escapeRegExp(term)}($|[^a-z0-9_-])`, 'i').test(haystack)
+  }
+  return haystack.includes(term)
+}
+
+function uniqueTerms(values: string[]): string[] {
+  return [...new Set(values.map(normalizeTerm).filter(Boolean))]
+}
+
+function topicTerms(topic: string | undefined): string[] {
+  const normalized = normalizeText(topic)
+  if (!normalized) return []
+  return uniqueTerms([normalized, ...(normalized.match(/[a-z0-9][a-z0-9._-]{1,}/g) ?? [])])
+}
+
+function commandTerms(command: string | undefined): string[] {
+  const normalized = normalizeText(command)
+  if (!normalized) return []
+  const words = normalized.match(/[a-z0-9][a-z0-9._:-]{1,}/g) ?? []
+  const terms = [normalized, ...words]
+  if (words.length >= 3 && words[1] === 'run') terms.push(`${words[0]} run ${words[2]}`, words[2])
+  return uniqueTerms(terms)
+}
+
+function priorityRank(priority: ProfessorLessonPriority): number {
+  switch (priority) {
+    case 'high':
+      return 3
+    case 'medium':
+      return 2
+    case 'low':
+      return 1
+  }
+}
+
+function scoreContextualLesson(
+  lesson: ProfessorLesson,
+  input: ProfessorContextualLessonQuery
+): ProfessorContextualLessonMatch | null {
+  const rawTags = lesson.tags.map(normalizeTerm).filter(Boolean)
+  const tagTerms = new Set<string>([
+    ...rawTags,
+    ...rawTags.map((tag) => tag.replace(/^\./, '')).filter(Boolean)
+  ])
+  const title = normalizeText(lesson.title)
+  const content = normalizeText(lesson.content)
+  const haystack = `${title}\n${content}\n${rawTags.join('\n')}`
+  const reasons: string[] = []
+  const matchedTerms: string[] = []
+  let score = 0
+
+  const add = (amount: number, reason: string, term: string): void => {
+    score += amount
+    if (!reasons.includes(reason)) reasons.push(reason)
+    const normalized = normalizeTerm(term)
+    if (normalized && !matchedTerms.includes(normalized)) matchedTerms.push(normalized)
+  }
+
+  const fileExt = normalizeFileExt(input.fileExt)
+  if (fileExt) {
+    const dotted = `.${fileExt}`
+    if (tagTerms.has(fileExt) || tagTerms.has(dotted)) {
+      add(0.7, `tagged for ${dotted}`, fileExt)
+    } else if (containsTerm(haystack, dotted)) {
+      add(0.5, `mentions ${dotted}`, dotted)
+    } else if (containsTerm(title, fileExt) || containsTerm(content, fileExt)) {
+      add(0.35, `mentions ${fileExt}`, fileExt)
+    }
+  }
+
+  const cmdTerms = commandTerms(input.command)
+  if (cmdTerms.length > 0) {
+    const full = cmdTerms[0]
+    if (containsTerm(title, full) || containsTerm(content, full) || tagTerms.has(full)) {
+      add(0.55, `matches command "${full}"`, full)
+    }
+    for (const term of cmdTerms.slice(1)) {
+      if (tagTerms.has(term)) add(0.35, `tagged for command term "${term}"`, term)
+      else if (containsTerm(haystack, term)) add(0.12, `mentions command term "${term}"`, term)
+    }
+  }
+
+  const terms = topicTerms(input.topic)
+  if (terms.length > 0) {
+    const topic = terms[0]
+    if (containsTerm(title, topic)) add(0.5, `title matches "${topic}"`, topic)
+    else if (containsTerm(content, topic)) add(0.4, `content matches "${topic}"`, topic)
+    else if (tagTerms.has(topic)) add(0.45, `tagged for "${topic}"`, topic)
+
+    for (const term of terms.slice(1)) {
+      if (tagTerms.has(term)) add(0.22, `tagged for "${term}"`, term)
+      else if (containsTerm(haystack, term)) add(0.08, `mentions "${term}"`, term)
+    }
+  }
+
+  if (score <= 0) return null
+  score += lesson.priority === 'high' ? 0.05 : lesson.priority === 'medium' ? 0.02 : 0
+
+  return {
+    lesson,
+    confidence: roundConfidence(score),
+    reasons,
+    matchedTerms
+  }
+}
+
+function contextualLimit(limit: number | undefined): number {
+  if (!Number.isFinite(limit)) return DEFAULT_CONTEXTUAL_LIMIT
+  return Math.max(1, Math.min(MAX_CONTEXTUAL_LIMIT, Math.floor(limit as number)))
 }
 
 // ── Service ──────────────────────────────────────────────────────────────────
@@ -723,6 +870,36 @@ export class ProfessorService {
       frequencyHours: settings.frequencyHours,
       sessionSize: settings.sessionSize
     }
+  }
+
+  /**
+   * Return approved lessons that are likely relevant to the current file,
+   * terminal command, or topic. This is intentionally local/deterministic so the
+   * Professor can surface tips while the user works without blocking on a model.
+   */
+  findContextualLessons(
+    input: ProfessorContextualLessonQuery = {}
+  ): ProfessorContextualLessonMatch[] {
+    const hasContext = !!(
+      normalizeFileExt(input.fileExt) ||
+      normalizeText(input.command) ||
+      normalizeText(input.topic)
+    )
+    if (!hasContext) return []
+
+    const minConfidence = clamp01(input.minConfidence ?? DEFAULT_CONTEXTUAL_MIN_CONFIDENCE)
+    const limit = contextualLimit(input.limit)
+    return this.listLessons({ approvalStatus: 'approved', scope: 'all' })
+      .map((lesson) => scoreContextualLesson(lesson, input))
+      .filter(
+        (match): match is ProfessorContextualLessonMatch =>
+          !!match && match.confidence >= minConfidence
+      )
+      .sort((a, b) => {
+        if (b.confidence !== a.confidence) return b.confidence - a.confidence
+        return priorityRank(b.lesson.priority) - priorityRank(a.lesson.priority)
+      })
+      .slice(0, limit)
   }
 
   private notifyChanged(): void {

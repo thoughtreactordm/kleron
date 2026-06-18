@@ -494,6 +494,9 @@ declare global {
       professorListLessons: (
         filter?: import('../shared/professor').ProfessorLessonFilter
       ) => Promise<import('../shared/professor').ProfessorLesson[]>
+      professorFindContextualLessons: (
+        input?: import('../shared/professor').ProfessorContextualLessonQuery
+      ) => Promise<import('../shared/professor').ProfessorContextualLessonMatch[]>
       professorGetLesson: (
         id: string
       ) => Promise<import('../shared/professor').ProfessorLesson | null>

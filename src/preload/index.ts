@@ -856,6 +856,12 @@ const api = {
     ipcRenderer.invoke('professor:list', filter) as Promise<
       import('../shared/professor').ProfessorLesson[]
     >,
+  professorFindContextualLessons: (
+    input?: import('../shared/professor').ProfessorContextualLessonQuery
+  ) =>
+    ipcRenderer.invoke('professor:contextual', input) as Promise<
+      import('../shared/professor').ProfessorContextualLessonMatch[]
+    >,
   professorGetLesson: (id: string) =>
     ipcRenderer.invoke('professor:get', id) as Promise<
       import('../shared/professor').ProfessorLesson | null

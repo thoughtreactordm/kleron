@@ -6,7 +6,8 @@ import type {
   ProfessorLessonFilter,
   ProfessorGuidanceTarget,
   ProfessorReviewResultInput,
-  ProfessorReviewSessionOptions
+  ProfessorReviewSessionOptions,
+  ProfessorContextualLessonQuery
 } from '../../shared/professor'
 
 /**
@@ -17,6 +18,10 @@ import type {
 export function registerProfessorHandlers(): void {
   ipcMain.handle('professor:list', (_event, filter?: ProfessorLessonFilter) =>
     professorService.listLessons(filter)
+  )
+
+  ipcMain.handle('professor:contextual', (_event, input?: ProfessorContextualLessonQuery) =>
+    professorService.findContextualLessons(input)
   )
 
   ipcMain.handle('professor:get', (_event, id: string) => professorService.getLesson(id))

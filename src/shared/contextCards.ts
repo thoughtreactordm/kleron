@@ -8,6 +8,7 @@ export type ContextCardType =
   | 'insight'
   | 'git-diff'
   | 'kanban-card'
+  | 'professor-tip'
   | 'widget-output'
   | 'image'
   | 'pasted-text'
