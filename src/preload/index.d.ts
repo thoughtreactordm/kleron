@@ -506,6 +506,13 @@ declare global {
       ) => Promise<import('../shared/professor').ProfessorLesson>
       professorApproveLesson: (id: string) => Promise<import('../shared/professor').ProfessorLesson>
       professorDeleteLesson: (id: string) => Promise<boolean>
+      professorReviewStatus: () => Promise<import('../shared/professor').ProfessorReviewStatus>
+      professorScheduleReviewSession: (
+        options?: import('../shared/professor').ProfessorReviewSessionOptions
+      ) => Promise<import('../shared/professor').ProfessorReviewSession>
+      professorRecordReviewResult: (
+        input: import('../shared/professor').ProfessorReviewResultInput
+      ) => Promise<import('../shared/professor').ProfessorReviewResult>
       onProfessorChanged: (callback: () => void) => () => void
       // Agent-driven navigation (0.9 — B3)
       onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void

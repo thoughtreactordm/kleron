@@ -1230,6 +1230,33 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Enable the Professor learning store and its kleron_professor_* agent tools (record, list, read, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel.',
     group: 'projectManagement'
   },
+  {
+    key: 'professor.reviews.enabled',
+    valueType: 'boolean',
+    default: true,
+    description: 'Enable Professor spaced-repetition review sessions for approved lessons',
+    group: 'projectManagement'
+  },
+  {
+    key: 'professor.reviews.frequencyHours',
+    valueType: 'number',
+    default: 24,
+    description: 'Minimum hours between periodic Professor review-session prompts',
+    group: 'projectManagement',
+    min: 1,
+    max: 720,
+    step: 1
+  },
+  {
+    key: 'professor.reviews.sessionSize',
+    valueType: 'number',
+    default: 5,
+    description: 'Maximum approved lessons included in one Professor review session',
+    group: 'projectManagement',
+    min: 1,
+    max: 20,
+    step: 1
+  },
 
   // ── Project Management — Workstreams ──────────────────────────────────────
   {

@@ -18,7 +18,11 @@ import {
   type ProfessorLesson,
   type ProfessorLessonType,
   type ProfessorLessonCreate,
-  type ProfessorLessonUpdate
+  type ProfessorLessonUpdate,
+  type ProfessorReviewQuality,
+  type ProfessorReviewResult,
+  type ProfessorReviewSession,
+  type ProfessorReviewStatus
 } from '@shared/professor'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
@@ -35,6 +39,12 @@ export const useProfessorStore = defineStore('professor', () => {
   const lessons = ref<ProfessorLesson[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
+  const reviewStatus = ref<ProfessorReviewStatus | null>(null)
+  const reviewSession = ref<ProfessorReviewSession | null>(null)
+  const reviewQualityByLessonId = ref<Record<string, ProfessorReviewQuality>>({})
+  const reviewStartedAt = ref<number | null>(null)
+  const reviewSummary = ref<ProfessorReviewResult[]>([])
+  const reviewLoading = ref(false)
 
   /** The lesson currently open in the inline editor (null = editor closed). */
   const selectedId = ref<string | null>(null)
@@ -63,6 +73,16 @@ export const useProfessorStore = defineStore('professor', () => {
     () => lessons.value.find((l) => l.id === selectedId.value) ?? null
   )
 
+  const reviewDueCount = computed(() => reviewStatus.value?.dueCount ?? 0)
+  const hasReviewSession = computed(() => (reviewSession.value?.lessons.length ?? 0) > 0)
+  const canFinishReview = computed(() => {
+    const session = reviewSession.value
+    if (!session || session.lessons.length === 0) return false
+    return session.lessons.every(
+      (card) => reviewQualityByLessonId.value[card.lesson.id] !== undefined
+    )
+  })
+
   // ── actions ────────────────────────────────────────────────────────────────────
   /** Initial fetch (replaces state wholesale; surfaces errors). */
   async function load(): Promise<void> {
@@ -70,6 +90,7 @@ export const useProfessorStore = defineStore('professor', () => {
     error.value = null
     try {
       lessons.value = await window.api.professorListLessons()
+      reviewStatus.value = await window.api.professorReviewStatus()
     } catch (e) {
       error.value = e instanceof Error ? e.message : String(e)
     } finally {
@@ -81,6 +102,7 @@ export const useProfessorStore = defineStore('professor', () => {
   async function refresh(): Promise<void> {
     try {
       lessons.value = await window.api.professorListLessons()
+      reviewStatus.value = await window.api.professorReviewStatus()
     } catch {
       // Silent — the next watcher event will retry.
     }
@@ -113,6 +135,71 @@ export const useProfessorStore = defineStore('professor', () => {
     if (selectedId.value === id) selectedId.value = null
     await refresh()
     return ok
+  }
+
+  /** Load just the compact review status. */
+  async function loadReviewStatus(): Promise<void> {
+    reviewStatus.value = await window.api.professorReviewStatus()
+  }
+
+  /** Start an on-demand review session from currently due approved lessons. */
+  async function startReviewSession(force = true): Promise<ProfessorReviewSession> {
+    reviewLoading.value = true
+    try {
+      const session = await window.api.professorScheduleReviewSession({ force })
+      reviewSession.value = session
+      reviewStartedAt.value = Date.now()
+      reviewSummary.value = []
+      reviewQualityByLessonId.value = Object.fromEntries(
+        session.lessons.map((card) => [card.lesson.id, 3 as ProfessorReviewQuality])
+      ) as Record<string, ProfessorReviewQuality>
+      await loadReviewStatus()
+      return session
+    } finally {
+      reviewLoading.value = false
+    }
+  }
+
+  function setReviewQuality(lessonId: string, quality: ProfessorReviewQuality): void {
+    reviewQualityByLessonId.value = { ...reviewQualityByLessonId.value, [lessonId]: quality }
+  }
+
+  /** Persist the current session's quality scores and show a short summary. */
+  async function finishReviewSession(): Promise<ProfessorReviewResult[]> {
+    const session = reviewSession.value
+    if (!session || !canFinishReview.value) return []
+    reviewLoading.value = true
+    try {
+      const startedAt = reviewStartedAt.value ?? Date.now()
+      const elapsed = Math.max(0, Date.now() - startedAt)
+      const timeTaken = Math.round(elapsed / Math.max(1, session.lessons.length))
+      const results: ProfessorReviewResult[] = []
+      for (const card of session.lessons) {
+        const quality = reviewQualityByLessonId.value[card.lesson.id]
+        if (quality === undefined) continue
+        results.push(
+          await window.api.professorRecordReviewResult({
+            lessonId: card.lesson.id,
+            quality,
+            timeTaken
+          })
+        )
+      }
+      reviewSummary.value = results
+      reviewSession.value = null
+      reviewQualityByLessonId.value = {}
+      reviewStartedAt.value = null
+      await refresh()
+      return results
+    } finally {
+      reviewLoading.value = false
+    }
+  }
+
+  function cancelReviewSession(): void {
+    reviewSession.value = null
+    reviewQualityByLessonId.value = {}
+    reviewStartedAt.value = null
   }
 
   // ── selection / editor ──────────────────────────────────────────────────────
@@ -150,6 +237,12 @@ export const useProfessorStore = defineStore('professor', () => {
     lessons,
     loading,
     error,
+    reviewStatus,
+    reviewSession,
+    reviewQualityByLessonId,
+    reviewStartedAt,
+    reviewSummary,
+    reviewLoading,
     selectedId,
     // getters
     pendingLessons,
@@ -158,6 +251,9 @@ export const useProfessorStore = defineStore('professor', () => {
     lessonsByType,
     hasData,
     selectedLesson,
+    reviewDueCount,
+    hasReviewSession,
+    canFinishReview,
     // actions
     load,
     refresh,
@@ -165,6 +261,11 @@ export const useProfessorStore = defineStore('professor', () => {
     updateLesson,
     approveLesson,
     deleteLesson,
+    loadReviewStatus,
+    startReviewSession,
+    setReviewQuality,
+    finishReviewSession,
+    cancelReviewSession,
     select,
     init,
     teardown

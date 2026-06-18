@@ -175,18 +175,10 @@
       </div>
     </UCard>
 
-    <UCard class="mt-4">
-      <div class="space-y-4">
-        <p class="type-section-label text-muted">Professor</p>
-        <UFormField
-          v-show="vis('professor.enabled')"
-          label="Professor"
-          description="Enable the Professor learning store and its kleron_professor_* agent tools (record, list, read, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel. Turn off to hide the panel and remove the agent tools."
-        >
-          <USwitch v-model="professorEnabled" />
-        </UFormField>
-      </div>
-    </UCard>
+    <SettingsProfessor
+      class="mt-4"
+      :filter="props.filter"
+    />
 
     <UCard class="mt-4">
       <div class="space-y-4">
@@ -264,6 +256,7 @@ import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban
 import type { WikiMode } from '@renderer/types/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
+import SettingsProfessor from './SettingsProfessor.vue'
 
 const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },
@@ -363,11 +356,6 @@ const wikiShowMeta = computed({
 const wikiShowBacklinks = computed({
   get: () => settingsStore.get('wiki.showBacklinks') as boolean,
   set: (v: boolean) => settingsStore.set('wiki.showBacklinks', v)
-})
-
-const professorEnabled = computed({
-  get: () => settingsStore.get('professor.enabled') as boolean,
-  set: (v: boolean) => settingsStore.set('professor.enabled', v)
 })
 
 const workstreamsEnabled = computed({

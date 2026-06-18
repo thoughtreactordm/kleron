@@ -1388,6 +1388,23 @@ const professorReadLesson = defineTool({
   }
 })
 
+const professorReviewStatus = defineTool({
+  name: 'kleron_professor_review_status',
+  description:
+    'Read Professor spaced-repetition review status for the active project/global scope: ' +
+    'reviews enabled, due count, next-review range, periodic-ready time, frequency, and session size.',
+  inputSchema: {},
+  appendNudge: true,
+  gate: gateProfessor,
+  async handler() {
+    try {
+      return textResult(JSON.stringify(professorService.getReviewStatus()))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
 const professorApproveLesson = defineTool({
   name: 'kleron_professor_approve_lesson',
   description:
@@ -1478,6 +1495,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   professorRecordLesson,
   professorListLessons,
   professorReadLesson,
+  professorReviewStatus,
   professorApproveLesson,
   professorDeleteLesson
 ]

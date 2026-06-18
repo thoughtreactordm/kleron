@@ -364,6 +364,12 @@ export interface SettingsSchema {
   // Project Management — Professor (global learning store)
   /** Enable the Professor learning store and its `kleron_professor_*` agent tools */
   'professor.enabled': boolean
+  /** Enable scheduled Professor review sessions */
+  'professor.reviews.enabled': boolean
+  /** Minimum hours between periodic review-session prompts */
+  'professor.reviews.frequencyHours': number
+  /** Maximum lessons in one review session */
+  'professor.reviews.sessionSize': number
 
   // Project Management — Workstreams (.kleron/workstreams.json registry)
   /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
