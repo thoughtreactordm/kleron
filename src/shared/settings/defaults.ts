@@ -9,6 +9,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'startup.reopenLastProject': true,
   'startup.openAgents': false,
 
+  // Onboarding
+  'onboarding.completed': false,
+
   // General
   'general.skipDeleteConfirm': false,
   'general.confirmBeforeCheckout': true,

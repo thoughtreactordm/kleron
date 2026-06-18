@@ -598,6 +598,19 @@ const SETTINGS_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Onboarding command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const ONBOARDING_SEEDS: CommandSeed[] = [
+  {
+    id: 'onboarding:start',
+    label: 'Run Setup Wizard',
+    category: 'General',
+    icon: 'i-lucide-zap'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Combined seed registry
 // ---------------------------------------------------------------------------
 
@@ -614,7 +627,8 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...TERMINAL_SEEDS,
   ...KANBAN_SEEDS,
   ...WIKI_SEEDS,
-  ...SETTINGS_SEEDS
+  ...SETTINGS_SEEDS,
+  ...ONBOARDING_SEEDS
 ]
 
 // ---------------------------------------------------------------------------

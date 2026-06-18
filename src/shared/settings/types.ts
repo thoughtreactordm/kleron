@@ -52,6 +52,10 @@ export interface SettingsSchema {
   /** Automatically open the Agents panel when a project is opened */
   'startup.openAgents': boolean
 
+  // Onboarding
+  /** Whether the first-run onboarding wizard has been completed (suppresses auto-open) */
+  'onboarding.completed': boolean
+
   // General
   /** Delete files immediately without confirmation dialog */
   'general.skipDeleteConfirm': boolean

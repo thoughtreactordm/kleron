@@ -29,6 +29,21 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('onboarding.completed')"
+        label="Setup wizard"
+        description="Re-run the first-launch onboarding wizard to reconfigure agents and preferences."
+      >
+        <UButton
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          icon="i-lucide-zap"
+          label="Re-run wizard"
+          @click="rerunOnboarding"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('dependencies.gatingEnabled')"
         label="Respect installed dependencies"
         description="Show agent and speech options disabled when their CLI or binary isn't detected on this machine. Turn off to force-enable everything (useful if a tool is installed on a nonstandard PATH)."
@@ -54,6 +69,8 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useOnboardingStore } from '@renderer/stores/onboarding'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -64,6 +81,14 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
+const onboarding = useOnboardingStore()
+const settingsNavigation = useSettingsNavigationStore()
+
+function rerunOnboarding(): void {
+  // Close settings so the wizard isn't stacked behind the slideover.
+  settingsNavigation.close()
+  onboarding.open()
+}
 
 const gatingEnabled = computed({
   get: () => settingsStore.get('dependencies.gatingEnabled'),

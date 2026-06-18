@@ -21,6 +21,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'startup'
   },
 
+  // ── Onboarding ───────────────────────────────────────────────────────────
+  {
+    key: 'onboarding.completed',
+    valueType: 'boolean',
+    default: false,
+    description: 'Whether the first-run onboarding wizard has been completed',
+    group: 'startup'
+  },
+
   // ── General ──────────────────────────────────────────────────────────────
   {
     key: 'general.skipDeleteConfirm',
