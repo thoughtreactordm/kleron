@@ -72,6 +72,7 @@ import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
+import { useProfessorContext } from '@renderer/composables/useProfessorContext'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -161,6 +162,7 @@ let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
+let teardownProfessorContext: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -234,6 +236,7 @@ onMounted(async () => {
   useWikiCommands()
   useWikiOpenHandlers()
   useEditorCommands()
+  teardownProfessorContext = useProfessorContext()
   initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
 
@@ -253,6 +256,7 @@ onUnmounted(() => {
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
+  teardownProfessorContext?.()
   taskBindingsStore.teardown()
 })
 

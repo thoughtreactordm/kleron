@@ -97,6 +97,99 @@
             description="Agents capture lessons as you work, or add one with New Lesson."
           />
 
+          <!-- Contextual Tips -->
+          <section v-if="professor.hasContextualTips">
+            <div class="flex items-center gap-2 mb-2">
+              <h3 class="type-section-label text-muted">Contextual Tips</h3>
+              <span
+                class="type-micro bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
+              >
+                {{ professor.contextualTips.length }}
+              </span>
+            </div>
+            <div class="space-y-1.5">
+              <div
+                v-for="tip in professor.recentContextualTips"
+                :key="tip.id"
+                class="flex items-start gap-2 px-2 py-1.5 rounded-md bg-elevated/50"
+                :class="tip.dismissed && 'opacity-60'"
+              >
+                <UIcon
+                  name="i-lucide-graduation-cap"
+                  class="text-base text-muted shrink-0 mt-0.5"
+                />
+                <div class="flex-1 min-w-0">
+                  <p class="text-sm text-highlighted truncate">{{ tip.lesson.title }}</p>
+                  <p class="text-xs text-muted truncate">{{ contextLabel(tip) }}</p>
+                  <p
+                    v-if="tip.lesson.content"
+                    class="text-xs text-muted line-clamp-2 mt-0.5"
+                  >
+                    {{ tip.lesson.content }}
+                  </p>
+                  <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                    <UBadge
+                      :label="confidenceLabel(tip)"
+                      size="xs"
+                      variant="subtle"
+                      color="neutral"
+                    />
+                    <UBadge
+                      v-if="tip.dismissed"
+                      label="dismissed"
+                      size="xs"
+                      variant="subtle"
+                      color="neutral"
+                    />
+                    <span
+                      v-for="term in tip.matchedTerms.slice(0, 3)"
+                      :key="term"
+                      class="type-micro text-dimmed"
+                    >
+                      #{{ term }}
+                    </span>
+                  </div>
+                </div>
+                <div class="flex items-center gap-0.5 shrink-0">
+                  <UPopover :content="{ side: 'left', align: 'start', sideOffset: 8 }">
+                    <UTooltip text="Why this tip?">
+                      <UButton
+                        icon="i-lucide-circle-help"
+                        size="xs"
+                        variant="ghost"
+                        color="neutral"
+                        title="Why this tip?"
+                      />
+                    </UTooltip>
+                    <template #content>
+                      <div class="max-w-64 p-3 space-y-2">
+                        <p class="type-item-title text-highlighted">Why this tip?</p>
+                        <ul class="space-y-1">
+                          <li
+                            v-for="reason in tip.reasons"
+                            :key="reason"
+                            class="text-xs text-muted"
+                          >
+                            {{ reason }}
+                          </li>
+                        </ul>
+                      </div>
+                    </template>
+                  </UPopover>
+                  <UButton
+                    v-if="!tip.dismissed"
+                    icon="i-lucide-x"
+                    size="xs"
+                    variant="ghost"
+                    color="neutral"
+                    title="Dismiss"
+                    @click="dismissTip(tip.id)"
+                  />
+                </div>
+              </div>
+            </div>
+          </section>
+
           <!-- Pending Approvals -->
           <section v-if="professor.pendingLessons.length > 0">
             <div class="flex items-center gap-2 mb-2">
@@ -277,7 +370,8 @@ import {
   PROFESSOR_LESSON_PRIORITIES,
   type ProfessorLesson,
   type ProfessorLessonType,
-  type ProfessorLessonPriority
+  type ProfessorLessonPriority,
+  type ProfessorContextualTip
 } from '@shared/professor'
 
 const professor = useProfessorStore()
@@ -391,6 +485,25 @@ async function approve(id: string): Promise<void> {
 async function remove(id: string): Promise<void> {
   if (draft.value?.id === id) draft.value = null
   await professor.deleteLesson(id)
+}
+
+function confidenceLabel(tip: ProfessorContextualTip): string {
+  return `${Math.round(tip.confidence * 100)}%`
+}
+
+function contextLabel(tip: ProfessorContextualTip): string {
+  switch (tip.context.type) {
+    case 'file':
+      return `Opened ${tip.context.label}`
+    case 'terminal':
+      return `Ran ${tip.context.label}`
+    case 'topic':
+      return `Topic ${tip.context.label}`
+  }
+}
+
+function dismissTip(id: string): void {
+  professor.dismissContextualTip(id)
 }
 
 onMounted(() => {

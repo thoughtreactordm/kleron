@@ -18,7 +18,10 @@ import {
   type ProfessorLesson,
   type ProfessorLessonType,
   type ProfessorLessonCreate,
-  type ProfessorLessonUpdate
+  type ProfessorLessonUpdate,
+  type ProfessorContextualLessonQuery,
+  type ProfessorContextualLessonMatch,
+  type ProfessorContextualTip
 } from '@shared/professor'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
@@ -30,9 +33,21 @@ export interface ProfessorTypeGroup {
   lessons: ProfessorLesson[]
 }
 
+export interface ProfessorTipRecordResult {
+  tip: ProfessorContextualTip
+  isNew: boolean
+}
+
+const MAX_CONTEXTUAL_TIPS = 30
+
+function contextualTipId(lessonId: string, context: ProfessorContextualTip['context']): string {
+  return `professor-tip:${lessonId}:${context.type}:${context.label}`
+}
+
 export const useProfessorStore = defineStore('professor', () => {
   // ── state ────────────────────────────────────────────────────────────────────
   const lessons = ref<ProfessorLesson[]>([])
+  const contextualTips = ref<ProfessorContextualTip[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
 
@@ -58,6 +73,8 @@ export const useProfessorStore = defineStore('professor', () => {
   )
 
   const hasData = computed(() => lessons.value.length > 0)
+  const hasContextualTips = computed(() => contextualTips.value.length > 0)
+  const recentContextualTips = computed(() => contextualTips.value.slice(0, 8))
 
   const selectedLesson = computed(
     () => lessons.value.find((l) => l.id === selectedId.value) ?? null
@@ -115,6 +132,51 @@ export const useProfessorStore = defineStore('professor', () => {
     return ok
   }
 
+  /** Read-only contextual lookup used by ambient UI and agent-facing tools. */
+  async function findContextualLessons(
+    input: ProfessorContextualLessonQuery
+  ): Promise<ProfessorContextualLessonMatch[]> {
+    return window.api.professorFindContextualLessons(input)
+  }
+
+  /** Log a surfaced contextual tip. Existing lesson/context pairs are not duplicated. */
+  function recordContextualTip(
+    match: ProfessorContextualLessonMatch,
+    context: ProfessorContextualTip['context']
+  ): ProfessorTipRecordResult {
+    const id = contextualTipId(match.lesson.id, context)
+    const existing = contextualTips.value.find((tip) => tip.id === id)
+    if (existing) {
+      existing.lesson = match.lesson
+      existing.confidence = match.confidence
+      existing.reasons = match.reasons
+      existing.matchedTerms = match.matchedTerms
+      return { tip: existing, isNew: false }
+    }
+
+    const tip: ProfessorContextualTip = {
+      id,
+      lessonId: match.lesson.id,
+      lesson: match.lesson,
+      confidence: match.confidence,
+      reasons: match.reasons,
+      matchedTerms: match.matchedTerms,
+      context,
+      dismissed: false,
+      createdAt: Date.now()
+    }
+    contextualTips.value.unshift(tip)
+    if (contextualTips.value.length > MAX_CONTEXTUAL_TIPS) {
+      contextualTips.value.splice(MAX_CONTEXTUAL_TIPS)
+    }
+    return { tip, isNew: true }
+  }
+
+  function dismissContextualTip(id: string): void {
+    const tip = contextualTips.value.find((t) => t.id === id)
+    if (tip) tip.dismissed = true
+  }
+
   // ── selection / editor ──────────────────────────────────────────────────────
   function select(id: string | null): void {
     selectedId.value = id
@@ -148,6 +210,7 @@ export const useProfessorStore = defineStore('professor', () => {
   return {
     // state
     lessons,
+    contextualTips,
     loading,
     error,
     selectedId,
@@ -157,6 +220,8 @@ export const useProfessorStore = defineStore('professor', () => {
     pendingCount,
     lessonsByType,
     hasData,
+    hasContextualTips,
+    recentContextualTips,
     selectedLesson,
     // actions
     load,
@@ -165,6 +230,9 @@ export const useProfessorStore = defineStore('professor', () => {
     updateLesson,
     approveLesson,
     deleteLesson,
+    findContextualLessons,
+    recordContextualTip,
+    dismissContextualTip,
     select,
     init,
     teardown

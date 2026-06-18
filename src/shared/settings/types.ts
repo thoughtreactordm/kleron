@@ -362,7 +362,7 @@ export interface SettingsSchema {
   'wiki.showBacklinks': boolean
 
   // Project Management — Professor (global learning store)
-  /** Enable the Professor learning store and its `kleron_professor_*` agent tools */
+  /** Enable the Professor learning store, contextual tips, and `kleron_professor_*` agent tools */
   'professor.enabled': boolean
 
   // Project Management — Workstreams (.kleron/workstreams.json registry)

@@ -181,7 +181,7 @@
         <UFormField
           v-show="vis('professor.enabled')"
           label="Professor"
-          description="Enable the Professor learning store and its kleron_professor_* agent tools (record, list, read, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel. Turn off to hide the panel and remove the agent tools."
+          description="Enable the Professor learning store, contextual tips, and its kleron_professor_* agent tools (record, list, read, contextual tips, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel. Turn off to hide the panel and remove the agent tools."
         >
           <USwitch v-model="professorEnabled" />
         </UFormField>

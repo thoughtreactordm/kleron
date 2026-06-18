@@ -106,5 +106,50 @@ export interface ProfessorLessonFilter {
   tags?: string[]
 }
 
+/** Context an editor, terminal, or agent can provide when asking for just-in-time lessons. */
+export interface ProfessorContextualLessonQuery {
+  /** File extension currently in focus. Accepts "vue" or ".vue". */
+  fileExt?: string
+  /** Shell command being run or discussed. */
+  command?: string
+  /** Freeform topic, API, component, or concept currently being worked. */
+  topic?: string
+  /** Maximum matches to return. Defaults to 5; callers may request fewer. */
+  limit?: number
+  /** Minimum confidence to surface. Defaults to the Professor service threshold. */
+  minConfidence?: number
+}
+
+/** A confidence-gated contextual lesson result. */
+export interface ProfessorContextualLessonMatch {
+  lesson: ProfessorLesson
+  /** 0..1 confidence score. */
+  confidence: number
+  /** Human-readable explanations for why the lesson matched. */
+  reasons: string[]
+  /** Normalized tags/terms that contributed to the match. */
+  matchedTerms: string[]
+}
+
+/** Renderer-side log entry for a contextual Professor tip. */
+export interface ProfessorContextualTip {
+  id: string
+  lessonId: string
+  lesson: ProfessorLesson
+  confidence: number
+  reasons: string[]
+  matchedTerms: string[]
+  context: {
+    type: 'file' | 'terminal' | 'topic'
+    label: string
+    filePath?: string
+    fileExt?: string
+    command?: string
+    topic?: string
+  }
+  dismissed: boolean
+  createdAt: number
+}
+
 /** Renderer ⇆ main broadcast channel fired when the lesson store changes. */
 export const PROFESSOR_CHANGED_CHANNEL = 'professor:changed'

@@ -1372,6 +1372,49 @@ const professorListLessons = defineTool({
   }
 })
 
+const professorContextualTips = defineTool({
+  name: 'kleron_professor_contextual_tips',
+  description:
+    'Return approved Professor lessons relevant to the current file, terminal command, or topic. ' +
+    'Pass any available context; the tool returns the top matches with confidence and reasons, ' +
+    'suppressing low-confidence tips by default.',
+  inputSchema: {
+    fileExt: z
+      .string()
+      .optional()
+      .describe('Focused file extension, with or without leading dot (e.g. "vue" or ".ts")'),
+    command: z.string().optional().describe('Shell command being run or discussed'),
+    topic: z.string().optional().describe('Freeform API, concept, component, or topic'),
+    limit: z
+      .number()
+      .optional()
+      .describe('Maximum matches to return. Defaults to 3 for agent calls.'),
+    minConfidence: z
+      .number()
+      .optional()
+      .describe('Minimum confidence from 0 to 1. Defaults to the Professor threshold.')
+  },
+  appendNudge: true,
+  gate: gateProfessor,
+  async handler({ fileExt, command, topic, limit, minConfidence }) {
+    try {
+      return textResult(
+        JSON.stringify(
+          professorService.findContextualLessons({
+            fileExt,
+            command,
+            topic,
+            limit: limit ?? 3,
+            minConfidence
+          })
+        )
+      )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
 const professorReadLesson = defineTool({
   name: 'kleron_professor_read_lesson',
   description: 'Read a single Professor lesson by its id. Returns null when not found.',
@@ -1477,6 +1520,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   openDoc,
   professorRecordLesson,
   professorListLessons,
+  professorContextualTips,
   professorReadLesson,
   professorApproveLesson,
   professorDeleteLesson
