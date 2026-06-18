@@ -911,6 +911,15 @@ const api = {
       ipcRenderer.removeListener('kleron:open-card', handler)
     }
   },
+  onKleronOpenProject: (
+    callback: (payload: { path: string; name: string }) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: { path: string; name: string }): void => callback(payload)
+    ipcRenderer.on('kleron:open-project', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-project', handler)
+    }
+  },
 
   // Popout window IPC (Phase 3)
   popoutCreate: (

@@ -518,6 +518,9 @@ declare global {
       // Agent-driven navigation (0.9 — B3)
       onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void
       onKleronOpenCard: (callback: (payload: { taskId: string }) => void) => () => void
+      onKleronOpenProject: (
+        callback: (payload: { path: string; name: string }) => void
+      ) => () => void
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,

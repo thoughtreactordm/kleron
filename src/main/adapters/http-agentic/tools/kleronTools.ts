@@ -17,16 +17,21 @@
 // [[kra-runtime-design]] Q5/Q6.
 
 import { z } from 'zod'
+import { app } from 'electron'
+import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'fs'
+import { basename, join, resolve } from 'path'
 import { broadcast } from '../../../services/windowBroadcast'
 import { settingsService } from '../../../services/SettingsService'
 import { getCurrentProjectPath } from '../../../services/projectState'
 import { getPreviewSessionManager } from '../../../preview/PreviewSessionManager'
-import { kanbanService } from '../../../services/KanbanService'
+import { createGit } from '../../../git/gitService'
+import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
 import { workstreamService } from '../../../services/WorkstreamService'
 import { professorService } from '../../../services/ProfessorService'
 import { getBindingForConversation } from '../../../services/TaskWorktreeService'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
+import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import type { AdapterCapabilities, AgentBrand } from '../../../../shared/adapters/types'
@@ -44,6 +49,7 @@ const KANBAN_DONE_LIFECYCLE_HINT =
 
 const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
+const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
 
 function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
@@ -1440,6 +1446,166 @@ const professorDeleteLesson = defineTool({
   }
 })
 
+// ── General tools: open / create project, change settings ───────────────────
+// Always exposed (gateAlways) — not behind a domain feature toggle — so an agent
+// can help a user open or scaffold a project and tweak safe preferences from
+// chat, which is especially useful in the welcome / onboarding flow.
+
+/** The curated, safe subset of settings keys an agent may change via chat. */
+const SAFE_SETTINGS_KEYS = [
+  'chat.defaultModel',
+  'appearance.primaryColor',
+  'appearance.secondaryColor',
+  'editor.fontSize',
+  'editor.fontFamily',
+  'editor.tabSize',
+  'editor.formatOnSave'
+] as const
+
+const safeSettingsShape = {
+  'chat.defaultModel': z
+    .string()
+    .optional()
+    .describe('Default chat model id (e.g. "claude-sonnet")'),
+  'appearance.primaryColor': z
+    .string()
+    .optional()
+    .describe('Primary theme color — a Tailwind color token (e.g. "amber", "blue")'),
+  'appearance.secondaryColor': z
+    .string()
+    .optional()
+    .describe('Secondary theme color — a Tailwind color token (e.g. "sky", "emerald")'),
+  'editor.fontSize': z.number().optional().describe('Editor font size in px'),
+  'editor.fontFamily': z.string().optional().describe('Editor font family stack'),
+  'editor.tabSize': z.number().optional().describe('Editor tab width in spaces'),
+  'editor.formatOnSave': z.boolean().optional().describe('Format files on save')
+}
+
+/** Apply one curated setting; SettingsService.set validates type/range/enum and throws. */
+function applySafeSetting(key: keyof SettingsSchema, value: unknown): void {
+  ;(settingsService.set as (k: keyof SettingsSchema, v: never) => void)(key, value as never)
+}
+
+const openProject = defineTool({
+  name: 'kleron_open_project',
+  description:
+    'Open an existing project folder in Kleron by its absolute path. The path must exist and ' +
+    'be a directory. Non-destructive — no approval required. Returns { path, name, opened }.',
+  inputSchema: {
+    projectPath: z.string().describe('Absolute path to the project folder to open')
+  },
+  gate: gateAlways,
+  async handler({ projectPath }, ctx) {
+    let resolved: string
+    try {
+      resolved = realpathSync(resolve(projectPath))
+      if (!statSync(resolved).isDirectory()) {
+        return textResult(`"${projectPath}" is not a directory.`, true)
+      }
+    } catch {
+      return textResult(`No directory exists at "${projectPath}".`, true)
+    }
+    const name = basename(resolved)
+    broadcast(KLERON_OPEN_PROJECT_CHANNEL, { path: resolved, name })
+    slog('open-project-broadcast', { conversationId: ctx.conversationId, path: resolved })
+    return textResult(JSON.stringify({ path: resolved, name, opened: true }))
+  }
+})
+
+const createProject = defineTool({
+  name: 'kleron_create_project',
+  description:
+    'Create a new project: makes the folder, runs `git init`, scaffolds the Kleron kanban board, ' +
+    'and opens it in Kleron. `path` is the optional parent directory (defaults to the home folder). ' +
+    'Non-destructive — fails rather than overwriting an existing non-empty folder. ' +
+    'Returns { path, name, created }.',
+  inputSchema: {
+    name: z.string().describe('Project name — also used as the new folder name'),
+    path: z
+      .string()
+      .optional()
+      .describe('Absolute parent directory to create the project in (defaults to the home folder)')
+  },
+  gate: gateAlways,
+  async handler({ name, path: parentPath }, ctx) {
+    const folder = name.trim()
+    if (!folder) return textResult('A project name is required.', true)
+    if (/[/\\]/.test(folder) || folder === '.' || folder === '..') {
+      return textResult('Project name must be a plain folder name (no path separators).', true)
+    }
+
+    let parent: string
+    try {
+      parent = realpathSync(resolve(parentPath ?? app.getPath('home')))
+      if (!statSync(parent).isDirectory()) {
+        return textResult(`Parent path "${parentPath}" is not a directory.`, true)
+      }
+    } catch {
+      return textResult(`Parent directory does not exist: "${parentPath}".`, true)
+    }
+
+    const target = join(parent, folder)
+    if (existsSync(target) && readdirSync(target).length > 0) {
+      return textResult(`A non-empty folder already exists at "${target}".`, true)
+    }
+
+    try {
+      mkdirSync(target, { recursive: true })
+      await createGit(target).init()
+      // Scaffold the board into the NEW project (not the currently-open one) by
+      // pointing a one-off KanbanService at the target root.
+      new KanbanService(() => target).init()
+    } catch (err) {
+      return textResult(`Failed to create project: ${errMessage(err)}`, true)
+    }
+
+    broadcast(KLERON_OPEN_PROJECT_CHANNEL, { path: target, name: folder })
+    slog('create-project-broadcast', { conversationId: ctx.conversationId, path: target })
+    return textResult(JSON.stringify({ path: target, name: folder, created: true }))
+  }
+})
+
+const changeSettings = defineTool({
+  name: 'kleron_change_settings',
+  description:
+    'Change a curated, safe subset of Kleron settings. Only these keys are accepted — sensitive, ' +
+    'credential, and destructive settings cannot be changed through this tool. Pass only the keys ' +
+    `you want to change. Requires user approval. Returns { applied }. Safe keys: ${SAFE_SETTINGS_KEYS.join(', ')}.`,
+  inputSchema: safeSettingsShape,
+  gate: gateAlways,
+  async handler(args, ctx) {
+    const changes = Object.entries(args).filter(([, v]) => v !== undefined) as [
+      keyof SettingsSchema,
+      unknown
+    ][]
+    if (changes.length === 0) {
+      return textResult('No settings were provided to change.', true)
+    }
+
+    const summary = changes.map(([k, v]) => `${k}=${JSON.stringify(v)}`).join(', ')
+    const gate = await gateOr(
+      ctx,
+      'kleron_change_settings',
+      { changes: Object.fromEntries(changes) },
+      `Agent wants to change settings: ${summary}`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('change the settings', gate.message)
+
+    const applied: Record<string, unknown> = {}
+    try {
+      for (const [key, value] of changes) {
+        applySafeSetting(key, value)
+        applied[key] = value
+      }
+    } catch (err) {
+      // Surface a partial apply honestly: report what landed plus the failure.
+      return textResult(JSON.stringify({ applied, error: errMessage(err) }), true)
+    }
+    return textResult(JSON.stringify({ applied }))
+  }
+})
+
 /**
  * The registry. Order mirrors the former `buildServerFor` registration order so
  * the catalog presents tools to the model in a familiar sequence. Each tool's
@@ -1452,6 +1618,10 @@ export const KLERON_TOOLS: KleronTool[] = [
   taskUpdate,
   proposePlan,
   reportProgress,
+  // General tools (always available — open/create project, change safe settings).
+  openProject,
+  createProject,
+  changeSettings,
   // Domain tools.
   previewStatus,
   previewStart,

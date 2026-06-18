@@ -71,6 +71,7 @@ import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
+import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
@@ -233,6 +234,7 @@ onMounted(async () => {
   useKanbanCommands()
   useWikiCommands()
   useWikiOpenHandlers()
+  useProjectOpenHandler()
   useEditorCommands()
   initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
