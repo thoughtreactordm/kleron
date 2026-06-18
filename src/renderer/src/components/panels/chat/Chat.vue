@@ -133,6 +133,7 @@
       <div
         class="shrink-0 w-full px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] relative"
         :class="embedded ? '' : 'border-t border-default bg-default'"
+        data-tour-id="chat-bar"
         @paste="onPaste"
       >
         <ContextCardStrip @action="onContextCardAction" />
