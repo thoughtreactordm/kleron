@@ -22,6 +22,7 @@
 
       <!-- Coachmark -->
       <div
+        ref="cardRef"
         class="absolute w-80 max-w-[calc(100vw-1rem)] pointer-events-auto"
         :style="cardStyle"
       >
@@ -206,20 +207,29 @@ const dimStyle = computed<CSSProperties>(() => {
 // centered target), dock to the viewport corner opposite the target. No target →
 // bottom-center, out of the way.
 const CARD_W = 320
-const CARD_H = 190
 const GAP = 14
 const MARGIN = 8
+
+// Measured card height — the copy length varies per step, so a fixed estimate
+// under-reserves vertical space and clips tall cards. Defaults until measured.
+const cardRef = ref<HTMLElement | null>(null)
+const cardH = ref(190)
+
+function measureCard(): void {
+  if (cardRef.value) cardH.value = cardRef.value.offsetHeight
+}
 
 const cardStyle = computed<CSSProperties>(() => {
   const r = rect.value
   const vw = window.innerWidth
   const vh = window.innerHeight
+  const ch = cardH.value
   if (!r) {
     return { bottom: '24px', left: '50%', transform: 'translateX(-50%)' }
   }
-  const clampTop = (t: number): number => Math.min(Math.max(MARGIN, t), vh - CARD_H - MARGIN)
+  const clampTop = (t: number): number => Math.min(Math.max(MARGIN, t), vh - ch - MARGIN)
   const clampLeft = (l: number): number => Math.min(Math.max(MARGIN, l), vw - CARD_W - MARGIN)
-  const midTop = clampTop(r.top + r.height / 2 - CARD_H / 2)
+  const midTop = clampTop(r.top + r.height / 2 - ch / 2)
   const midLeft = clampLeft(r.left + r.width / 2 - CARD_W / 2)
 
   if (vw - r.left - r.width >= CARD_W + GAP + MARGIN) {
@@ -228,11 +238,11 @@ const cardStyle = computed<CSSProperties>(() => {
   if (r.left >= CARD_W + GAP + MARGIN) {
     return { top: `${midTop}px`, left: `${r.left - GAP - CARD_W}px` }
   }
-  if (vh - r.bottom >= CARD_H + GAP + MARGIN) {
+  if (vh - r.bottom >= ch + GAP + MARGIN) {
     return { top: `${r.bottom + GAP}px`, left: `${midLeft}px` }
   }
-  if (r.top >= CARD_H + GAP + MARGIN) {
-    return { top: `${r.top - GAP - CARD_H}px`, left: `${midLeft}px` }
+  if (r.top >= ch + GAP + MARGIN) {
+    return { top: `${r.top - GAP - ch}px`, left: `${midLeft}px` }
   }
   // Nothing fits beside — dock to the corner opposite the target's center.
   const cx = r.left + r.width / 2
@@ -280,9 +290,14 @@ async function enterStep(): Promise<void> {
   // Let Dockview mount/focus the panel, then measure. Two frames + a short
   // settle covers most panel-open animations without a visible jump.
   await nextTick()
+  measureCard()
   await new Promise((r) => requestAnimationFrame(() => r(null)))
+  measureCard()
   readRect()
-  setTimeout(readRect, 180)
+  setTimeout(() => {
+    measureCard()
+    readRect()
+  }, 180)
 }
 
 function nextOrDone(): void {
@@ -330,7 +345,9 @@ function onKeydown(e: KeyboardEvent): void {
 }
 
 function onReflow(): void {
-  if (onboarding.isTourActive) readRect()
+  if (!onboarding.isTourActive) return
+  measureCard()
+  readRect()
 }
 
 // immediate: the tour can already be active when this component mounts (App.vue
