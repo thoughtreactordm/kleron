@@ -31,6 +31,8 @@
 
         <SettingsSlideover />
 
+        <OnboardingWizard />
+
         <RemoteControlModal
           v-model:open="rcModalOpen"
           :url="rcModalUrl"
@@ -57,6 +59,7 @@ import { useDialog } from '@renderer/composables/useDialog'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
@@ -69,6 +72,7 @@ import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
+import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
@@ -85,6 +89,7 @@ import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutPar
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
+import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
 import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
@@ -103,6 +108,7 @@ const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
+const onboardingStore = useOnboardingStore()
 const speech = useSpeech()
 const dictation = useSpeechToText()
 const wellbeingStore = useWellbeingStore()
@@ -234,6 +240,7 @@ onMounted(async () => {
   useAgentCommands()
   useGitCommands()
   useKanbanCommands()
+  useOnboardingCommands()
   useWikiCommands()
   useWikiOpenHandlers()
   useProjectOpenHandler()
@@ -241,6 +248,12 @@ onMounted(async () => {
   teardownProfessorContext = useProfessorContext()
   initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
+
+  // First-launch onboarding — settings are hydrated above, so the flag is
+  // authoritative here. Re-launch is available via palette + Settings.
+  if (!settingsStore.get('onboarding.completed')) {
+    onboardingStore.open()
+  }
 
   appReady.value = true
 })
