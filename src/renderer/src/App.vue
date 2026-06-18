@@ -153,6 +153,28 @@ watch(
   { immediate: true }
 )
 
+/**
+ * Feature tour trigger: fires once, the first time a project is opened or
+ * created. The tour spotlights real panels, so it's meaningless without a
+ * project. Gated on `appReady` (so it never fires mid-boot before settings
+ * hydrate) and on the wizard being closed (so it doesn't overlap onboarding).
+ */
+function maybeStartFeatureTour(): void {
+  if (!appReady.value) return
+  if (settingsStore.get('onboarding.tourShown')) return
+  if (onboardingStore.isOpen) return
+  onboardingStore.startTour()
+}
+
+// Subsequent (mid-session) project opens — the startup-restored case is handled
+// explicitly at the end of onMounted, once appReady flips true.
+watch(
+  () => store.currentProject,
+  (project) => {
+    if (project) maybeStartFeatureTour()
+  }
+)
+
 const rcModalOpen = ref(false)
 const rcModalUrl = ref('')
 
@@ -257,13 +279,14 @@ onMounted(async () => {
   // authoritative here. Re-launch is available via palette + Settings.
   if (!settingsStore.get('onboarding.completed')) {
     onboardingStore.open()
-  } else if (!settingsStore.get('onboarding.tourShown')) {
-    // Already onboarded but never saw the tour (e.g. completed pre-tour) — run it
-    // once. Fresh users get it via the wizard's completion hand-off instead.
-    onboardingStore.startTour()
   }
 
   appReady.value = true
+
+  // Feature tour fires on first project open. If a project was already restored
+  // on startup (above), that counts — the currentProject watch won't have fired
+  // the tour yet because appReady was still false. Re-launch via palette anytime.
+  if (store.currentProject) maybeStartFeatureTour()
 })
 
 onUnmounted(() => {

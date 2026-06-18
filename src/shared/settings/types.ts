@@ -55,7 +55,7 @@ export interface SettingsSchema {
   // Onboarding
   /** Whether the first-run onboarding wizard has been completed (suppresses auto-open) */
   'onboarding.completed': boolean
-  /** Whether the post-wizard feature tour has been shown (suppresses auto-start) */
+  /** Whether the feature tour has run (fires once on first project open; suppresses re-fire) */
   'onboarding.tourShown': boolean
 
   // General
