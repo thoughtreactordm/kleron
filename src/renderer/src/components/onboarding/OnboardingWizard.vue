@@ -47,12 +47,16 @@
 
     <template #footer>
       <div class="flex w-full items-center justify-between gap-2">
+        <!-- Skip only on skippable steps (never the model/CLI step, which always
+             requires ≥1 agent). Spacer keeps the right group right-aligned. -->
         <UButton
+          v-if="currentStep.skippable"
           variant="ghost"
           color="neutral"
-          label="Skip for now"
-          @click="finish"
+          label="Skip"
+          @click="skip"
         />
+        <span v-else />
         <div class="flex items-center gap-2">
           <UButton
             v-if="stepIndex > 0"
@@ -99,6 +103,8 @@ interface OnboardingStep {
   description: string
   icon: string
   body: string
+  /** Whether this step offers a Skip affordance (advance without configuring). */
+  skippable?: boolean
 }
 
 // Scaffold steps. The model/CLI (WS4-4), appearance (WS4-5), skip-to-defaults
@@ -124,7 +130,8 @@ const steps: OnboardingStep[] = [
     title: 'Appearance & Editor',
     description: 'Make it yours',
     icon: 'i-lucide-palette',
-    body: 'Theme and basic editor preferences will live here.\n\n(Coming soon — adjust later from Settings → Appearance.)'
+    body: 'Theme and basic editor preferences will live here.\n\n(Coming soon — adjust later from Settings → Appearance.)',
+    skippable: true
   },
   {
     key: 'done',
@@ -168,6 +175,17 @@ function next(): void {
 
 function back(): void {
   if (stepIndex.value > 0) stepIndex.value--
+}
+
+/**
+ * Skip the current (skippable) step: advance without configuring it. Settings
+ * are left untouched (defaults persist unless the user changed something). Only
+ * rendered on skippable steps, so this never bypasses the model/CLI gate.
+ */
+function skip(): void {
+  if (!currentStep.value.skippable) return
+  if (isLastStep.value) finish()
+  else stepIndex.value++
 }
 
 /** Mark onboarding done and close. Used by Finish, Skip, and dismissal. */
