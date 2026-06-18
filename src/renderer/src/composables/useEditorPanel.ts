@@ -37,17 +37,23 @@ export function useEditorPanel(): {
   function ensureVisible(): void {
     const api = dockviewApi.value
     if (!api) return
-    const panel = api.getPanel('editor')
+    const targetId = codeStore.activeInstanceId
+    const panel = api.getPanel(targetId)
     if (panel) {
       panel.api.setActive()
     } else {
-      api.addPanel({
-        id: 'editor',
-        component: 'editorPanel',
-        title: 'Editor',
-        tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
-      })
+      const primary = api.getPanel('editor')
+      if (primary) {
+        primary.api.setActive()
+      } else {
+        api.addPanel({
+          id: 'editor',
+          component: 'editorPanel',
+          title: 'Editor',
+          tabComponent: 'panelTab',
+          position: { direction: 'right', referencePanel: 'chat' }
+        })
+      }
     }
   }
 
@@ -61,18 +67,6 @@ export function useEditorPanel(): {
     ensureVisible()
   }
 
-  /**
-   * Open a diff tab in EditorPanel comparing `original` (e.g. HEAD content)
-   * with `modified` (e.g. working-copy content or an agent-proposed change).
-   *
-   * If a diff tab for the same `filePath` is already open its content is
-   * updated in-place and the tab is re-activated.
-   *
-   * @param filePath  Absolute path to the file being diffed (used for tab title and language detection)
-   * @param original  The baseline ("before") content
-   * @param modified  The new ("after") content
-   * @param options   `readOnly` (default `true`) — set to `false` for agent-proposed changes
-   */
   function openDiff(
     filePath: string,
     original: string,

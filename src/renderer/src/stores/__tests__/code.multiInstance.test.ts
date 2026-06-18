@@ -1,0 +1,294 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { setupHarness } from './_harness'
+import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '../code'
+import { PANEL_METADATA } from '@shared/panels'
+
+// ---------------------------------------------------------------------------
+// Integration tests: editor multi-instance panels.
+//
+// What IS tested here (pure store logic, runs in Node):
+//   • Panel metadata invariants (multiInstance: true)
+//   • Instance lifecycle — ensure / get / remove
+//   • Per-instance tab isolation
+//   • Cross-instance file dedup
+//   • Backward-compatible sugar delegates to active instance
+//   • Tab movement between instances
+//   • Active-instance tracking through setActive / setActiveDiff
+//   • clearAll resets all instances
+//
+// What is NOT tested here (requires DOM + Dockview + Monaco):
+//   • EditorPanel component receiving instanceId from Dockview params
+//   • Monaco editor ref registration / reveal / font options
+//   • Drag-to-move UI interactions
+// ---------------------------------------------------------------------------
+
+describe('editor multi-instance — panel metadata', () => {
+  it('editor panel supports multi-instance', () => {
+    expect(PANEL_METADATA.editor.multiInstance).toBe(true)
+  })
+})
+
+describe('editor multi-instance — instance lifecycle', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+  })
+
+  it('ensureInstance creates a new instance on first call', () => {
+    const inst = code.ensureInstance('editor-2')
+    expect(inst.id).toBe('editor-2')
+    expect(inst.tabs).toEqual([])
+    expect(inst.diffTabs).toEqual([])
+    expect(inst.activeTabId).toBeNull()
+  })
+
+  it('ensureInstance returns existing instance on repeat call', () => {
+    code.ensureInstance('editor-2')
+    code.openFile('/a.ts', 'content', 'typescript', { instanceId: 'editor-2' })
+    const inst = code.ensureInstance('editor-2')
+    expect(inst.tabs).toHaveLength(1)
+  })
+
+  it('getInstance returns undefined for unknown id', () => {
+    expect(code.getInstance('editor-99')).toBeUndefined()
+  })
+
+  it('removeInstance cleans up and falls back to primary', () => {
+    code.ensureInstance('editor-2')
+    code.setActiveInstance('editor-2')
+    expect(code.activeInstanceId).toBe('editor-2')
+
+    code.removeInstance('editor-2')
+    expect(code.getInstance('editor-2')).toBeUndefined()
+    expect(code.activeInstanceId).toBe(PRIMARY_EDITOR_INSTANCE_ID)
+  })
+
+  it('removeInstance is a no-op for unknown id', () => {
+    expect(() => code.removeInstance('editor-99')).not.toThrow()
+  })
+})
+
+describe('editor multi-instance — per-instance tab isolation', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('openFile targets the specified instance', () => {
+    code.openFile('/a.ts', 'a', 'typescript', { instanceId: PRIMARY_EDITOR_INSTANCE_ID })
+    code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
+
+    const primary = code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!
+    const second = code.getInstance('editor-2')!
+
+    expect(primary.tabs).toHaveLength(1)
+    expect(primary.tabs[0].filepath).toBe('/a.ts')
+    expect(second.tabs).toHaveLength(1)
+    expect(second.tabs[0].filepath).toBe('/b.ts')
+  })
+
+  it('closeTab only affects the owning instance', () => {
+    const idA = code.openFile('/a.ts', 'a', 'typescript', {
+      instanceId: PRIMARY_EDITOR_INSTANCE_ID
+    })
+    code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
+
+    code.closeTab(idA)
+
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs).toHaveLength(0)
+    expect(code.getInstance('editor-2')!.tabs).toHaveLength(1)
+  })
+
+  it('openDiff targets the specified instance', () => {
+    code.openDiff('/c.ts', 'old', 'new', { instanceId: 'editor-2' })
+    expect(code.getInstance('editor-2')!.diffTabs).toHaveLength(1)
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.diffTabs).toHaveLength(0)
+  })
+})
+
+describe('editor multi-instance — cross-instance file dedup', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('opening a file already open in another instance focuses it there', () => {
+    code.openFile('/shared.ts', 'content', 'typescript', {
+      instanceId: PRIMARY_EDITOR_INSTANCE_ID
+    })
+    code.setActiveInstance('editor-2')
+
+    const tabId = code.openFile('/shared.ts', 'content', 'typescript', { instanceId: 'editor-2' })
+
+    expect(code.activeInstanceId).toBe(PRIMARY_EDITOR_INSTANCE_ID)
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.activeTabId).toBe(tabId)
+    expect(code.getInstance('editor-2')!.tabs).toHaveLength(0)
+  })
+
+  it('findTabAcrossInstances locates a tab in any instance', () => {
+    code.openFile('/find-me.ts', 'content', 'typescript', { instanceId: 'editor-2' })
+    const result = code.findTabAcrossInstances('/find-me.ts')
+    expect(result).not.toBeNull()
+    expect(result!.instance.id).toBe('editor-2')
+    expect(result!.tab.filepath).toBe('/find-me.ts')
+  })
+
+  it('findTabAcrossInstances returns null when file is not open', () => {
+    expect(code.findTabAcrossInstances('/nope.ts')).toBeNull()
+  })
+})
+
+describe('editor multi-instance — backward-compatible sugar', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('sugar properties delegate to the active instance', () => {
+    code.openFile('/a.ts', 'a', 'typescript', { instanceId: PRIMARY_EDITOR_INSTANCE_ID })
+    code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
+
+    code.setActiveInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    expect(code.tabs).toHaveLength(1)
+    expect(code.tabs[0].filepath).toBe('/a.ts')
+    expect(code.activeTab?.filepath).toBe('/a.ts')
+
+    code.setActiveInstance('editor-2')
+    expect(code.tabs).toHaveLength(1)
+    expect(code.tabs[0].filepath).toBe('/b.ts')
+    expect(code.activeTab?.filepath).toBe('/b.ts')
+  })
+
+  it('activeTabKind defaults to editor when instance has no tabs', () => {
+    code.setActiveInstance('editor-2')
+    expect(code.activeTabKind).toBe('editor')
+    expect(code.activeTabId).toBeNull()
+  })
+})
+
+describe('editor multi-instance — tab movement', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('moveTabToInstance moves a code tab between instances', () => {
+    const tabId = code.openFile('/move-me.ts', 'content', 'typescript', {
+      instanceId: PRIMARY_EDITOR_INSTANCE_ID
+    })
+    code.moveTabToInstance(tabId, 'editor-2')
+
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs).toHaveLength(0)
+    expect(code.getInstance('editor-2')!.tabs).toHaveLength(1)
+    expect(code.getInstance('editor-2')!.tabs[0].filepath).toBe('/move-me.ts')
+    expect(code.getInstance('editor-2')!.activeTabId).toBe(tabId)
+  })
+
+  it('moveTabToInstance is a no-op when source and target are the same', () => {
+    const tabId = code.openFile('/stay.ts', 'content', 'typescript', {
+      instanceId: PRIMARY_EDITOR_INSTANCE_ID
+    })
+    code.moveTabToInstance(tabId, PRIMARY_EDITOR_INSTANCE_ID)
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.tabs).toHaveLength(1)
+  })
+
+  it('moveTabToInstance moves a diff tab between instances', () => {
+    const tabId = code.openDiff('/diff.ts', 'old', 'new', {
+      instanceId: PRIMARY_EDITOR_INSTANCE_ID
+    })
+    code.moveTabToInstance(tabId, 'editor-2')
+
+    expect(code.getInstance(PRIMARY_EDITOR_INSTANCE_ID)!.diffTabs).toHaveLength(0)
+    expect(code.getInstance('editor-2')!.diffTabs).toHaveLength(1)
+    expect(code.getInstance('editor-2')!.activeTabId).toBe(tabId)
+  })
+})
+
+describe('editor multi-instance — active instance tracking', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('setActive switches activeInstanceId to the tab owner', () => {
+    const tabId = code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
+    code.setActiveInstance(PRIMARY_EDITOR_INSTANCE_ID)
+
+    code.setActive(tabId)
+    expect(code.activeInstanceId).toBe('editor-2')
+  })
+
+  it('setActiveDiff switches activeInstanceId to the tab owner', () => {
+    const tabId = code.openDiff('/d.ts', 'old', 'new', { instanceId: 'editor-2' })
+    code.setActiveInstance(PRIMARY_EDITOR_INSTANCE_ID)
+
+    code.setActiveDiff(tabId)
+    expect(code.activeInstanceId).toBe('editor-2')
+  })
+})
+
+describe('editor multi-instance — clearAll', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+  })
+
+  it('clearAll removes all instances and resets activeInstanceId', () => {
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+    code.openFile('/a.ts', 'a', 'typescript', { instanceId: PRIMARY_EDITOR_INSTANCE_ID })
+    code.openFile('/b.ts', 'b', 'typescript', { instanceId: 'editor-2' })
+    code.setActiveInstance('editor-2')
+
+    code.clearAll()
+
+    expect(code.instances).toHaveLength(0)
+    expect(code.activeInstanceId).toBe(PRIMARY_EDITOR_INSTANCE_ID)
+    expect(code.tabs).toHaveLength(0)
+  })
+})
+
+describe('editor multi-instance — saveAllDirty across instances', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('markDirty / getTab work across instances', () => {
+    const tabId = code.openFile('/x.ts', 'original', 'typescript', { instanceId: 'editor-2' })
+    code.markDirty(tabId, 'modified')
+
+    const tab = code.getTab(tabId)
+    expect(tab).not.toBeNull()
+    expect(tab!.isDirty).toBe(true)
+    expect(tab!.content).toBe('modified')
+  })
+})

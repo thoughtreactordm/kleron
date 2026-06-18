@@ -5,7 +5,7 @@
         <UTabs
           v-if="allTabs.length > 0"
           :items="tabItems"
-          :model-value="codeStore.activeTabId ?? undefined"
+          :model-value="instance?.activeTabId ?? undefined"
           :unmount-on-hide="false"
           color="neutral"
           variant="link"
@@ -30,7 +30,7 @@
 
           <!-- Regular editor tabs -->
           <template
-            v-for="tab in codeStore.tabs"
+            v-for="tab in instance?.tabs ?? []"
             #[tab.id]
             :key="tab.id"
           >
@@ -41,7 +41,7 @@
 
           <!-- Diff tabs -->
           <template
-            v-for="tab in codeStore.diffTabs"
+            v-for="tab in instance?.diffTabs ?? []"
             #[tab.id]
             :key="tab.id"
           >
@@ -88,45 +88,86 @@
 
 <script setup lang="ts">
 import type { TabsItem } from '@nuxt/ui'
-import { computed, ref } from 'vue'
-import { useCodeStore } from '@renderer/stores/code'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 
+const props = defineProps<{
+  params?: {
+    api?: {
+      id: string
+      onDidActiveChange?: (cb: (e: { isActive: boolean }) => void) => { dispose: () => void }
+    }
+    params?: { instanceId?: string }
+    containerApi?: unknown
+  }
+}>()
+
 const codeStore = useCodeStore()
+
+const instanceId = computed(
+  () => props.params?.params?.instanceId ?? props.params?.api?.id ?? PRIMARY_EDITOR_INSTANCE_ID
+)
+
+const instance = computed(() => codeStore.getInstance(instanceId.value))
+
+let disposeActiveWatch: { dispose: () => void } | null = null
+
+onMounted(() => {
+  codeStore.ensureInstance(instanceId.value)
+  disposeActiveWatch =
+    props.params?.api?.onDidActiveChange?.((e) => {
+      if (e.isActive) codeStore.setActiveInstance(instanceId.value)
+    }) ?? null
+})
+
+onUnmounted(() => {
+  disposeActiveWatch?.dispose()
+  if (instanceId.value !== PRIMARY_EDITOR_INSTANCE_ID) {
+    codeStore.removeInstance(instanceId.value)
+  }
+})
 
 const closeConfirmOpen = ref(false)
 const tabToClose = ref<string | null>(null)
 const tabToCloseKind = ref<'editor' | 'diff'>('editor')
 
-/** Unified ordered list of all open tabs (editors first, then diffs) */
-const allTabs = computed(() => [...codeStore.tabs, ...codeStore.diffTabs])
+const allTabs = computed(() => {
+  const inst = instance.value
+  if (!inst) return []
+  return [...inst.tabs, ...inst.diffTabs]
+})
 
-const tabItems = computed<TabsItem[]>(() => [
-  ...codeStore.tabs.map((tab) => ({
-    value: tab.id,
-    label: tab.title + (tab.isDirty ? ' ●' : ''),
-    slot: tab.id,
-    ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
-  })),
-  ...codeStore.diffTabs.map((tab) => ({
-    value: tab.id,
-    // ⟷ prefix visually distinguishes diff tabs from regular editor tabs
-    label: `⟷ ${tab.title}`,
-    slot: tab.id
-  }))
-])
+const tabItems = computed<TabsItem[]>(() => {
+  const inst = instance.value
+  if (!inst) return []
+  return [
+    ...inst.tabs.map((tab) => ({
+      value: tab.id,
+      label: tab.title + (tab.isDirty ? ' ●' : ''),
+      slot: tab.id,
+      ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
+    })),
+    ...inst.diffTabs.map((tab) => ({
+      value: tab.id,
+      label: `⟷ ${tab.title}`,
+      slot: tab.id
+    }))
+  ]
+})
 
 function onTabSelect(value: string | number): void {
   const id = String(value)
-  // Check if it's a diff tab first
-  if (codeStore.diffTabs.some((t) => t.id === id)) {
-    codeStore.setActiveDiff(id)
+  const inst = instance.value
+  if (!inst) return
+  if (inst.diffTabs.some((t) => t.id === id)) {
+    codeStore.setActiveDiff(id, instanceId.value)
     return
   }
-  codeStore.setActive(id)
+  codeStore.setActive(id, instanceId.value)
   const tab = codeStore.getTab(id)
   if (tab?.preview) {
     codeStore.pinTab(id)
@@ -134,10 +175,9 @@ function onTabSelect(value: string | number): void {
 }
 
 function onCloseTab(id: string): void {
-  // Diff tabs close without a dirty-check prompt
   const diffTab = codeStore.getDiffTab(id)
   if (diffTab) {
-    codeStore.closeDiffTab(id)
+    codeStore.closeDiffTab(id, instanceId.value)
     return
   }
 
@@ -149,7 +189,7 @@ function onCloseTab(id: string): void {
     closeConfirmOpen.value = true
     return
   }
-  codeStore.closeTab(id)
+  codeStore.closeTab(id, instanceId.value)
 }
 
 function cancelClose(): void {
@@ -160,9 +200,9 @@ function cancelClose(): void {
 function confirmClose(): void {
   if (tabToClose.value) {
     if (tabToCloseKind.value === 'diff') {
-      codeStore.closeDiffTab(tabToClose.value)
+      codeStore.closeDiffTab(tabToClose.value, instanceId.value)
     } else {
-      codeStore.closeTab(tabToClose.value)
+      codeStore.closeTab(tabToClose.value, instanceId.value)
     }
     tabToClose.value = null
   }
