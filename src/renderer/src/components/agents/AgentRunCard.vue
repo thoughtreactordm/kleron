@@ -163,7 +163,7 @@ import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from '
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useChatStore } from '@renderer/stores/chat'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
@@ -179,14 +179,10 @@ function focusConversation(): void {
 
   // If a spawned chat panel is bound to this conversation, focus it instead
   // of switching the primary chat panel's conversation.
-  const api = dockviewApi.value
-  if (api) {
-    for (const panel of api.panels) {
-      if (panel.id.startsWith('chat-') && panel.params?.conversationId === convId) {
-        panel.api.setActive()
-        return
-      }
-    }
+  const spawnedPanelId = chatStore.findSpawnedPanelForConversation(convId)
+  if (spawnedPanelId) {
+    layoutStore.focusPanel(spawnedPanelId)
+    return
   }
 
   // No spawned panel — switch the primary chat and focus it.

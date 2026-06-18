@@ -357,6 +357,27 @@ export const useChatStore = defineStore('chat', () => {
     () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
   )
 
+  // ── Spawned chat panel registry (multi-instance) ─────────────────────────
+  // Maps Dockview panel IDs (e.g. 'chat-2') to the conversation they display.
+  // Updated by ChatPanel when a conversation is bound (from params or on first
+  // message). Used by AgentRunCard to focus the right panel.
+  const spawnedPanelConvs = reactive(new Map<string, string>())
+
+  function registerSpawnedPanel(panelId: string, conversationId: string): void {
+    spawnedPanelConvs.set(panelId, conversationId)
+  }
+
+  function unregisterSpawnedPanel(panelId: string): void {
+    spawnedPanelConvs.delete(panelId)
+  }
+
+  function findSpawnedPanelForConversation(conversationId: string): string | null {
+    for (const [panelId, convId] of spawnedPanelConvs) {
+      if (convId === conversationId) return panelId
+    }
+    return null
+  }
+
   // ── Per-conversation accessors (multi-instance panels) ──────────────────
   // These bypass the foreground focus pointer so spawned Chat panels can read
   // and mutate state for their bound conversation independently.
@@ -1572,6 +1593,9 @@ export const useChatStore = defineStore('chat', () => {
     getTasksFor,
     addMessageTo,
     ensureConvState,
+    registerSpawnedPanel,
+    unregisterSpawnedPanel,
+    findSpawnedPanelForConversation,
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,
