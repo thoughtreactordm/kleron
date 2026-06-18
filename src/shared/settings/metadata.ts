@@ -29,6 +29,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Whether the first-run onboarding wizard has been completed',
     group: 'startup'
   },
+  {
+    key: 'onboarding.tourShown',
+    valueType: 'boolean',
+    default: false,
+    description: 'Whether the post-wizard feature tour has been shown',
+    group: 'startup'
+  },
 
   // ── General ──────────────────────────────────────────────────────────────
   {

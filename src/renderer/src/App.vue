@@ -33,6 +33,8 @@
 
         <OnboardingWizard />
 
+        <FeatureTour />
+
         <RemoteControlModal
           v-model:open="rcModalOpen"
           :url="rcModalUrl"
@@ -90,6 +92,7 @@ import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
 import SettingsSlideover from './components/settings/SettingsSlideover.vue'
 import OnboardingWizard from './components/onboarding/OnboardingWizard.vue'
+import FeatureTour from './components/onboarding/FeatureTour.vue'
 import TopMenu from './components/TopMenu.vue'
 import PanelHost from './components/layout/PanelHost.vue'
 import BottomBar from './components/layout/BottomBar.vue'
@@ -253,6 +256,10 @@ onMounted(async () => {
   // authoritative here. Re-launch is available via palette + Settings.
   if (!settingsStore.get('onboarding.completed')) {
     onboardingStore.open()
+  } else if (!settingsStore.get('onboarding.tourShown')) {
+    // Already onboarded but never saw the tour (e.g. completed pre-tour) — run it
+    // once. Fresh users get it via the wizard's completion hand-off instead.
+    onboardingStore.startTour()
   }
 
   appReady.value = true

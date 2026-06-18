@@ -3,6 +3,7 @@
     <div
       class="w-full h-full flex flex-col overflow-hidden bg-default"
       tabindex="-1"
+      data-tour-id="kanban"
       @keydown="onPanelKeydown"
     >
       <!-- No project open -->

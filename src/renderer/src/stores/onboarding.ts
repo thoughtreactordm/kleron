@@ -27,6 +27,20 @@ export const useOnboardingStore = defineStore('onboarding', () => {
    */
   const stepValidity = reactive<Record<string, boolean>>({})
 
+  /**
+   * Whether the feature tour (spotlight/coachmark overlay) is running. Separate
+   * from the config wizard — the tour overlays real UI and can run on its own.
+   */
+  const isTourActive = ref(false)
+
+  function startTour(): void {
+    isTourActive.value = true
+  }
+
+  function endTour(): void {
+    isTourActive.value = false
+  }
+
   function open(): void {
     // Reset transient wizard state on each (re)open so a prior run never leaks.
     pendingDefaultModel.value = null
@@ -48,5 +62,15 @@ export const useOnboardingStore = defineStore('onboarding', () => {
     return stepValidity[key] !== false
   }
 
-  return { isOpen, pendingDefaultModel, open, close, setStepValid, isStepValid }
+  return {
+    isOpen,
+    pendingDefaultModel,
+    open,
+    close,
+    setStepValid,
+    isStepValid,
+    isTourActive,
+    startTour,
+    endTour
+  }
 })

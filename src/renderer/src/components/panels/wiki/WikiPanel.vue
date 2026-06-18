@@ -3,6 +3,7 @@
     <div
       class="flex flex-col h-full overflow-hidden bg-default"
       tabindex="-1"
+      data-tour-id="wiki"
       @keydown="onKeydown"
     >
       <template v-if="instance && instance.tabs.length > 0">
