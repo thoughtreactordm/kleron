@@ -1050,10 +1050,14 @@ async function onSubmit(): Promise<void> {
   // The UI always shows the original text; the prefixed version is only
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
   const contextPrefix = contextCardsStore.serialize(chatStore.selectedAgent?.supportsVision)
+  const guidancePrefix =
+    chatStore.selectedAgent && !isHttpAgenticBrand(chatStore.selectedAgent.brand)
+      ? await loadProfessorGuidancePrompt()
+      : ''
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const basePrompt = retry ? retry.content : promptBody
-  const agentPrompt = contextPrefix ? `${contextPrefix}\n\n${basePrompt}` : basePrompt
+  const agentPrompt = [guidancePrefix, contextPrefix, basePrompt].filter(Boolean).join('\n\n')
 
   // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
   const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
@@ -1122,7 +1126,8 @@ async function onSubmit(): Promise<void> {
         prompt: agentPrompt,
         effort: normalizedEffort,
         fafo: chatStore.fafoMode,
-        userMsgId: userMsg.id
+        userMsgId: userMsg.id,
+        skipProfessorGuidance: true
       })
     }
   }
@@ -1151,6 +1156,15 @@ function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage
     `Continue the conversation naturally, taking the full history into account.\n\n` +
     currentPrompt
   )
+}
+
+async function loadProfessorGuidancePrompt(): Promise<string> {
+  if (!settingsStore.get('professor.enabled')) return ''
+  try {
+    return await window.api.professorGetGuidancePrompt()
+  } catch {
+    return ''
+  }
 }
 
 /**

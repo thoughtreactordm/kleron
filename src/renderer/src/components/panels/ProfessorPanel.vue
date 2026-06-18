@@ -148,14 +148,22 @@
                     </span>
                   </div>
                 </div>
-                <div class="flex items-center gap-0.5 shrink-0">
+                <div class="flex items-center gap-1 shrink-0">
+                  <USelect
+                    v-if="lesson.type === 'correction'"
+                    v-model="pendingGuidanceTargets[lesson.id]"
+                    :items="GUIDANCE_TARGET_ITEMS"
+                    value-key="value"
+                    size="xs"
+                    class="w-32"
+                  />
                   <UButton
                     icon="i-lucide-check"
                     size="xs"
                     variant="ghost"
                     color="success"
                     title="Approve"
-                    @click="approve(lesson.id)"
+                    @click="approve(lesson)"
                   />
                   <UButton
                     icon="i-lucide-pencil"
@@ -239,6 +247,15 @@
                     </div>
                     <div class="flex items-center gap-0.5 shrink-0">
                       <UButton
+                        v-if="lesson.type === 'correction'"
+                        icon="i-lucide-undo-2"
+                        size="xs"
+                        variant="ghost"
+                        color="warning"
+                        title="Unapprove and withdraw guidance"
+                        @click="withdraw(lesson.id)"
+                      />
+                      <UButton
                         icon="i-lucide-pencil"
                         size="xs"
                         variant="ghost"
@@ -267,7 +284,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import { useProfessorStore } from '@renderer/stores/professor'
@@ -275,6 +292,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import {
   PROFESSOR_LESSON_TYPES,
   PROFESSOR_LESSON_PRIORITIES,
+  type ProfessorGuidanceTarget,
   type ProfessorLesson,
   type ProfessorLessonType,
   type ProfessorLessonPriority
@@ -282,6 +300,7 @@ import {
 
 const professor = useProfessorStore()
 const settingsStore = useSettingsStore()
+const toast = useToast()
 
 const enabled = computed(() => settingsStore.get('professor.enabled') as boolean)
 
@@ -311,6 +330,15 @@ const SCOPE_ITEMS = [
   { label: 'This project', value: 'project' },
   { label: 'Global (all projects)', value: 'global' }
 ]
+const GUIDANCE_TARGET_LABELS: Record<ProfessorGuidanceTarget, string> = {
+  claude_md: 'CLAUDE.md',
+  system_prompt: 'System prompt',
+  settings_key: 'Settings key'
+}
+const GUIDANCE_TARGET_ITEMS = Object.entries(GUIDANCE_TARGET_LABELS).map(([value, label]) => ({
+  label,
+  value
+}))
 
 /** Working copy for the inline editor. `id === null` → creating a new lesson. */
 interface Draft {
@@ -324,6 +352,7 @@ interface Draft {
 }
 
 const draft = ref<Draft | null>(null)
+const pendingGuidanceTargets = ref<Record<string, ProfessorGuidanceTarget>>({})
 
 const canSave = computed(() => !!draft.value && draft.value.title.trim().length > 0)
 
@@ -384,8 +413,48 @@ async function saveDraft(): Promise<void> {
   draft.value = null
 }
 
-async function approve(id: string): Promise<void> {
-  await professor.approveLesson(id)
+async function approve(lesson: ProfessorLesson): Promise<void> {
+  if (lesson.type !== 'correction') {
+    await professor.approveLesson(lesson.id)
+    return
+  }
+
+  const target = pendingGuidanceTargets.value[lesson.id] ?? 'claude_md'
+  try {
+    const result = await professor.approveCorrectionGuidance(lesson.id, target)
+    delete pendingGuidanceTargets.value[lesson.id]
+    toast.add({
+      title: 'Correction guidance approved',
+      description: `Injected into ${GUIDANCE_TARGET_LABELS[result.target]}.`,
+      color: 'success',
+      icon: 'i-lucide-check'
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Approval failed',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+async function withdraw(id: string): Promise<void> {
+  try {
+    await professor.withdrawCorrectionGuidance(id)
+    toast.add({
+      title: 'Correction guidance withdrawn',
+      color: 'warning',
+      icon: 'i-lucide-undo-2'
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Withdraw failed',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
 }
 
 async function remove(id: string): Promise<void> {
@@ -396,6 +465,22 @@ async function remove(id: string): Promise<void> {
 onMounted(() => {
   void professor.init()
 })
+
+watch(
+  () => professor.pendingLessons.map((lesson) => ({ id: lesson.id, type: lesson.type })),
+  (lessons) => {
+    const pendingIds = new Set(lessons.map((lesson) => lesson.id))
+    for (const key of Object.keys(pendingGuidanceTargets.value)) {
+      if (!pendingIds.has(key)) delete pendingGuidanceTargets.value[key]
+    }
+    for (const lesson of lessons) {
+      if (lesson.type === 'correction' && !pendingGuidanceTargets.value[lesson.id]) {
+        pendingGuidanceTargets.value[lesson.id] = 'claude_md'
+      }
+    }
+  },
+  { immediate: true }
+)
 
 onBeforeUnmount(() => {
   professor.teardown()

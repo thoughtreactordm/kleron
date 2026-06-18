@@ -1391,8 +1391,9 @@ const professorReadLesson = defineTool({
 const professorApproveLesson = defineTool({
   name: 'kleron_professor_approve_lesson',
   description:
-    'Approve a pending lesson so it becomes active Professor guidance. Requires user approval ' +
-    "(approval is the user's decision). Returns the updated lesson.",
+    "Approve a pending lesson. Requires user approval (approval is the user's decision). " +
+    'Correction lessons are not injected into durable agent guidance from this tool; the user ' +
+    'chooses that target from the Professor panel. Returns the updated lesson.',
   inputSchema: {
     lessonId: z.string().describe('The ULID id of the lesson to approve')
   },

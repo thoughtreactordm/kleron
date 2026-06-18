@@ -3,7 +3,8 @@ import { professorService } from '../services/ProfessorService'
 import type {
   ProfessorLessonCreate,
   ProfessorLessonUpdate,
-  ProfessorLessonFilter
+  ProfessorLessonFilter,
+  ProfessorGuidanceTarget
 } from '../../shared/professor'
 
 /**
@@ -28,6 +29,18 @@ export function registerProfessorHandlers(): void {
   )
 
   ipcMain.handle('professor:approve', (_event, id: string) => professorService.approveLesson(id))
+
+  ipcMain.handle(
+    'professor:approveCorrectionGuidance',
+    (_event, id: string, target?: ProfessorGuidanceTarget) =>
+      professorService.approveCorrectionGuidance(id, target)
+  )
+
+  ipcMain.handle('professor:withdrawCorrectionGuidance', (_event, id: string) =>
+    professorService.withdrawCorrectionGuidance(id)
+  )
+
+  ipcMain.handle('professor:guidancePrompt', () => professorService.getGuidancePrompt())
 
   ipcMain.handle('professor:delete', (_event, id: string) => professorService.deleteLesson(id))
 }

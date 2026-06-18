@@ -21,15 +21,23 @@ import type Database from 'better-sqlite3'
 import { applyMigrations } from './migrations/MigrationRunner'
 import { broadcast } from './windowBroadcast'
 import { getCurrentProjectPath } from './projectState'
+import { settingsService } from './SettingsService'
 import {
   PROFESSOR_CHANGED_CHANNEL,
+  formatGuidanceRuleLine,
+  formatProfessorGuidancePrompt,
+  lessonToGuidanceRule,
   type ProfessorLesson,
   type ProfessorLessonType,
   type ProfessorLessonPriority,
   type ProfessorApprovalStatus,
   type ProfessorLessonCreate,
   type ProfessorLessonUpdate,
-  type ProfessorLessonFilter
+  type ProfessorLessonFilter,
+  type ProfessorGuidanceTarget,
+  type ProfessorGuidanceRule,
+  type ProfessorGuidanceRules,
+  type ProfessorGuidanceInjectionResult
 } from '../../shared/professor'
 
 const nodeRequire = createRequire(__filename)
@@ -120,6 +128,106 @@ function rowToLesson(row: LessonRow): ProfessorLesson {
 
 function serializeTags(tags: string[]): string | null {
   return tags.length > 0 ? JSON.stringify(tags) : null
+}
+
+// ── Correction guidance helpers ─────────────────────────────────────────────
+
+const DEFAULT_GUIDANCE_TARGET: ProfessorGuidanceTarget = 'claude_md'
+const GUIDANCE_HEADING = '## Agent Corrections & Guidance'
+const GUIDANCE_START = '<!-- kleron-professor-guidance:start -->'
+const GUIDANCE_END = '<!-- kleron-professor-guidance:end -->'
+
+function isGuidanceTarget(value: unknown): value is ProfessorGuidanceTarget {
+  return value === 'system_prompt' || value === 'claude_md' || value === 'settings_key'
+}
+
+function readGuidanceRules(): ProfessorGuidanceRules {
+  const value = settingsService.get('agents.guidanceRules')
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+
+  const rules: ProfessorGuidanceRules = {}
+  for (const [lessonId, raw] of Object.entries(value as Record<string, unknown>)) {
+    if (!raw || typeof raw !== 'object') continue
+    const candidate = raw as Partial<ProfessorGuidanceRule>
+    if (
+      candidate.lessonId === lessonId &&
+      typeof candidate.title === 'string' &&
+      typeof candidate.content === 'string' &&
+      isGuidanceTarget(candidate.target) &&
+      (typeof candidate.projectId === 'string' || candidate.projectId === null) &&
+      typeof candidate.createdAt === 'number' &&
+      typeof candidate.updatedAt === 'number'
+    ) {
+      rules[lessonId] = candidate as ProfessorGuidanceRule
+    }
+  }
+  return rules
+}
+
+function rulesEqual(a: ProfessorGuidanceRule | undefined, b: ProfessorGuidanceRule): boolean {
+  return (
+    !!a &&
+    a.lessonId === b.lessonId &&
+    a.title === b.title &&
+    a.content === b.content &&
+    a.target === b.target &&
+    a.projectId === b.projectId &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  )
+}
+
+function guidanceFilePath(): string | null {
+  const projectPath = getCurrentProjectPath()
+  return projectPath ? path.join(projectPath, '.claude', 'CLAUDE.md') : null
+}
+
+function escapeRegex(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function managedSectionRegex(): RegExp {
+  return new RegExp(
+    `(?:^|\\n)${escapeRegex(GUIDANCE_HEADING)}\\n\\n${escapeRegex(GUIDANCE_START)}\\n[\\s\\S]*?\\n${escapeRegex(GUIDANCE_END)}\\n?`
+  )
+}
+
+function renderManagedGuidanceSection(rules: ProfessorGuidanceRules): string {
+  const claudeRules = Object.values(rules)
+    .filter((rule) => rule.target === 'claude_md')
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.lessonId.localeCompare(b.lessonId))
+
+  if (claudeRules.length === 0) return ''
+
+  return [
+    GUIDANCE_HEADING,
+    '',
+    GUIDANCE_START,
+    ...claudeRules.map(
+      (rule) => `- <!-- professor-guidance:${rule.lessonId} --> ${formatGuidanceRuleLine(rule)}`
+    ),
+    GUIDANCE_END
+  ].join('\n')
+}
+
+function upsertManagedGuidanceSection(raw: string, section: string): string {
+  const pattern = managedSectionRegex()
+  if (!section) {
+    return raw
+      .replace(pattern, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trimEnd()
+  }
+
+  if (pattern.test(raw)) {
+    return raw.replace(pattern, (match) => {
+      const prefix = match.startsWith('\n') ? '\n' : ''
+      return `${prefix}${section}\n`
+    })
+  }
+
+  const trimmed = raw.trimEnd()
+  return `${trimmed}${trimmed ? '\n\n' : ''}${section}\n`
 }
 
 // ── Service ──────────────────────────────────────────────────────────────────
@@ -268,6 +376,10 @@ export class ProfessorService {
 
     const lesson = this.getLesson(id)
     if (!lesson) throw new Error(`Lesson not found: ${id}`)
+    const guidance = readGuidanceRules()[id]
+    if (guidance && lesson.type === 'correction' && lesson.approvalStatus === 'approved') {
+      this.injectCorrectionGuidance(lesson, guidance.target)
+    }
     return lesson
   }
 
@@ -276,11 +388,116 @@ export class ProfessorService {
     return this.updateLesson(id, { approvalStatus: 'approved' })
   }
 
+  /**
+   * Store an approved correction as durable guidance and sync any file-backed
+   * target. Idempotent for repeated approvals of the same lesson/target.
+   */
+  injectCorrectionGuidance(
+    lesson: ProfessorLesson,
+    target: ProfessorGuidanceTarget = DEFAULT_GUIDANCE_TARGET
+  ): ProfessorGuidanceInjectionResult {
+    if (lesson.type !== 'correction') {
+      throw new Error('Only correction lessons can be injected as agent guidance.')
+    }
+    if (target === 'claude_md' && !guidanceFilePath()) {
+      throw new Error('Cannot inject CLAUDE.md guidance without an open project.')
+    }
+
+    const rules = readGuidanceRules()
+    const existing = rules[lesson.id]
+    const now = Date.now()
+    const rule = lessonToGuidanceRule(lesson, target, now)
+    rule.createdAt = existing?.createdAt ?? now
+    if (
+      existing &&
+      existing.title === rule.title &&
+      existing.content === rule.content &&
+      existing.target === rule.target &&
+      existing.projectId === rule.projectId
+    ) {
+      rule.updatedAt = existing.updatedAt
+    }
+    const changed = !rulesEqual(existing, rule)
+
+    if (changed) {
+      settingsService.set('agents.guidanceRules', { ...rules, [lesson.id]: rule })
+    }
+    this.syncClaudeMdGuidance(changed ? { ...rules, [lesson.id]: rule } : rules)
+
+    return { lesson, rule, target, changed }
+  }
+
+  /** Approve a pending correction and inject its durable guidance. */
+  approveCorrectionGuidance(
+    id: string,
+    target: ProfessorGuidanceTarget = DEFAULT_GUIDANCE_TARGET
+  ): ProfessorGuidanceInjectionResult {
+    const lesson = this.getLesson(id)
+    if (!lesson) throw new Error(`Lesson not found: ${id}`)
+    if (lesson.type !== 'correction') {
+      throw new Error('Only correction lessons can be approved as agent guidance.')
+    }
+
+    const approved =
+      lesson.approvalStatus === 'approved'
+        ? lesson
+        : this.updateLesson(id, { approvalStatus: 'approved' })
+    return this.injectCorrectionGuidance(approved, target)
+  }
+
+  /** Remove a correction from durable guidance and move it back to pending. */
+  withdrawCorrectionGuidance(id: string): ProfessorLesson | null {
+    const rules = readGuidanceRules()
+    const next = { ...rules }
+    const hadGuidance = id in next
+    if (hadGuidance) {
+      delete next[id]
+      settingsService.set('agents.guidanceRules', next)
+      this.syncClaudeMdGuidance(next)
+    }
+
+    const lesson = this.getLesson(id)
+    if (!lesson) return null
+    if (lesson.type === 'correction' && lesson.approvalStatus === 'approved') {
+      return this.updateLesson(id, { approvalStatus: 'pending' })
+    }
+    if (hadGuidance) this.notifyChanged()
+    return lesson
+  }
+
+  /** Formatted Professor guidance block for new agent runs. */
+  getGuidancePrompt(): string {
+    return formatProfessorGuidancePrompt(readGuidanceRules())
+  }
+
   /** Delete a lesson by id. Returns whether a row was removed. */
   deleteLesson(id: string): boolean {
     const info = getDb().prepare('DELETE FROM lessons WHERE id = ?').run(id)
-    if (info.changes > 0) this.notifyChanged()
+    if (info.changes > 0) {
+      const rules = readGuidanceRules()
+      if (id in rules) {
+        const next = { ...rules }
+        delete next[id]
+        settingsService.set('agents.guidanceRules', next)
+        this.syncClaudeMdGuidance(next)
+      }
+      this.notifyChanged()
+    }
     return info.changes > 0
+  }
+
+  private syncClaudeMdGuidance(rules: ProfessorGuidanceRules): void {
+    const file = guidanceFilePath()
+    const section = renderManagedGuidanceSection(rules)
+    if (!file) return
+    if (!section && !fs.existsSync(file)) return
+
+    const raw = fs.existsSync(file) ? fs.readFileSync(file, 'utf-8') : ''
+    const next = upsertManagedGuidanceSection(raw, section)
+    if (next === raw) return
+
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(file, next ? `${next.trimEnd()}\n` : '', 'utf-8')
   }
 
   private notifyChanged(): void {

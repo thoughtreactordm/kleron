@@ -1062,6 +1062,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.guidanceRules',
+    valueType: 'record',
+    default: {},
+    description:
+      'Approved Professor correction rules injected into future agent runs. Managed from the Professor panel.',
+    group: 'ai'
+  },
+  {
     key: 'chat.codexMultiTurn',
     valueType: 'boolean',
     default: true,

@@ -505,6 +505,14 @@ declare global {
         patch: import('../shared/professor').ProfessorLessonUpdate
       ) => Promise<import('../shared/professor').ProfessorLesson>
       professorApproveLesson: (id: string) => Promise<import('../shared/professor').ProfessorLesson>
+      professorApproveCorrectionGuidance: (
+        id: string,
+        target?: import('../shared/professor').ProfessorGuidanceTarget
+      ) => Promise<import('../shared/professor').ProfessorGuidanceInjectionResult>
+      professorWithdrawCorrectionGuidance: (
+        id: string
+      ) => Promise<import('../shared/professor').ProfessorLesson | null>
+      professorGetGuidancePrompt: () => Promise<string>
       professorDeleteLesson: (id: string) => Promise<boolean>
       onProfessorChanged: (callback: () => void) => () => void
       // Agent-driven navigation (0.9 — B3)

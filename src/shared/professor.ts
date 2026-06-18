@@ -33,6 +33,16 @@ export type ProfessorLessonPriority = 'low' | 'medium' | 'high'
 /** Selectable priorities, ascending. */
 export const PROFESSOR_LESSON_PRIORITIES: ProfessorLessonPriority[] = ['low', 'medium', 'high']
 
+/** Where an approved correction should be injected for future agent runs. */
+export type ProfessorGuidanceTarget = 'system_prompt' | 'claude_md' | 'settings_key'
+
+/** Selectable correction-guidance targets, in display order. */
+export const PROFESSOR_GUIDANCE_TARGETS: ProfessorGuidanceTarget[] = [
+  'claude_md',
+  'system_prompt',
+  'settings_key'
+]
+
 /**
  * A single captured lesson. `projectId` is the hash of the project a lesson is
  * scoped to, or `null` for a global (cross-project) lesson. `srs*` fields are
@@ -59,6 +69,27 @@ export interface ProfessorLesson {
   /** Epoch-ms timestamps. */
   createdAt: number
   updatedAt: number
+}
+
+/** Durable agent-guidance rule derived from an approved correction lesson. */
+export interface ProfessorGuidanceRule {
+  lessonId: string
+  title: string
+  content: string
+  target: ProfessorGuidanceTarget
+  projectId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+/** Settings-backed guidance rules, keyed by Professor lesson id. */
+export type ProfessorGuidanceRules = Record<string, ProfessorGuidanceRule>
+
+export interface ProfessorGuidanceInjectionResult {
+  lesson: ProfessorLesson
+  rule: ProfessorGuidanceRule
+  target: ProfessorGuidanceTarget
+  changed: boolean
 }
 
 /**
@@ -108,3 +139,47 @@ export interface ProfessorLessonFilter {
 
 /** Renderer ⇆ main broadcast channel fired when the lesson store changes. */
 export const PROFESSOR_CHANGED_CHANNEL = 'professor:changed'
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim()
+}
+
+/** Build the canonical settings rule for a correction lesson. */
+export function lessonToGuidanceRule(
+  lesson: ProfessorLesson,
+  target: ProfessorGuidanceTarget,
+  now = Date.now()
+): ProfessorGuidanceRule {
+  return {
+    lessonId: lesson.id,
+    title: oneLine(lesson.title),
+    content: oneLine(lesson.content),
+    target,
+    projectId: lesson.projectId,
+    createdAt: now,
+    updatedAt: now
+  }
+}
+
+/** Stable one-line rendering used in prompts and managed markdown. */
+export function formatGuidanceRuleLine(rule: ProfessorGuidanceRule): string {
+  const title = oneLine(rule.title)
+  const content = oneLine(rule.content)
+  return content ? `${title}: ${content}` : title
+}
+
+/** Prompt block loaded into future agent runs from approved correction rules. */
+export function formatProfessorGuidancePrompt(rules: ProfessorGuidanceRules): string {
+  const active = Object.values(rules)
+    .sort((a, b) => a.updatedAt - b.updatedAt || a.lessonId.localeCompare(b.lessonId))
+    .filter((rule) => formatGuidanceRuleLine(rule).length > 0)
+
+  if (active.length === 0) return ''
+
+  return [
+    '<professor_guidance>',
+    'Approved user corrections. Follow these rules unless the current user explicitly overrides them.',
+    ...active.map((rule) => `- [${rule.lessonId}] ${formatGuidanceRuleLine(rule)}`),
+    '</professor_guidance>'
+  ].join('\n')
+}

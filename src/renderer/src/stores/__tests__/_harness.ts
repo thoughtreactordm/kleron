@@ -120,6 +120,14 @@ export function createApiMock(): ApiMock {
     listSlashCommands: vi.fn(async () => [] as unknown[]),
     gitDiffPatch: vi.fn(async () => [] as unknown[]),
     fsReadFile: vi.fn(async () => ''),
+    professorApproveCorrectionGuidance: vi.fn(async () => ({
+      lesson: null,
+      rule: null,
+      target: 'claude_md',
+      changed: false
+    })),
+    professorWithdrawCorrectionGuidance: vi.fn(async () => null),
+    professorGetGuidancePrompt: vi.fn(async () => ''),
     settingsGetAll: vi.fn(async () => ({})),
     settingsSet: vi.fn(async () => {}),
     settingsReset: vi.fn(async () => {})

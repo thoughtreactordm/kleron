@@ -872,6 +872,19 @@ const api = {
     ipcRenderer.invoke('professor:approve', id) as Promise<
       import('../shared/professor').ProfessorLesson
     >,
+  professorApproveCorrectionGuidance: (
+    id: string,
+    target?: import('../shared/professor').ProfessorGuidanceTarget
+  ) =>
+    ipcRenderer.invoke('professor:approveCorrectionGuidance', id, target) as Promise<
+      import('../shared/professor').ProfessorGuidanceInjectionResult
+    >,
+  professorWithdrawCorrectionGuidance: (id: string) =>
+    ipcRenderer.invoke('professor:withdrawCorrectionGuidance', id) as Promise<
+      import('../shared/professor').ProfessorLesson | null
+    >,
+  professorGetGuidancePrompt: () =>
+    ipcRenderer.invoke('professor:guidancePrompt') as Promise<string>,
   professorDeleteLesson: (id: string) =>
     ipcRenderer.invoke('professor:delete', id) as Promise<boolean>,
   onProfessorChanged: (callback: () => void): (() => void) => {

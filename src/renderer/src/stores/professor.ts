@@ -18,7 +18,9 @@ import {
   type ProfessorLesson,
   type ProfessorLessonType,
   type ProfessorLessonCreate,
-  type ProfessorLessonUpdate
+  type ProfessorLessonUpdate,
+  type ProfessorGuidanceTarget,
+  type ProfessorGuidanceInjectionResult
 } from '@shared/professor'
 
 /** Debounce window for coalescing watcher events into a single refetch. */
@@ -107,6 +109,23 @@ export const useProfessorStore = defineStore('professor', () => {
     return lesson
   }
 
+  /** Approve a pending correction and inject its durable agent guidance. */
+  async function approveCorrectionGuidance(
+    id: string,
+    target: ProfessorGuidanceTarget
+  ): Promise<ProfessorGuidanceInjectionResult> {
+    const result = await window.api.professorApproveCorrectionGuidance(id, target)
+    await refresh()
+    return result
+  }
+
+  /** Withdraw an approved correction from durable guidance and move it pending. */
+  async function withdrawCorrectionGuidance(id: string): Promise<ProfessorLesson | null> {
+    const lesson = await window.api.professorWithdrawCorrectionGuidance(id)
+    await refresh()
+    return lesson
+  }
+
   /** Delete a lesson. */
   async function deleteLesson(id: string): Promise<boolean> {
     const ok = await window.api.professorDeleteLesson(id)
@@ -164,6 +183,8 @@ export const useProfessorStore = defineStore('professor', () => {
     createLesson,
     updateLesson,
     approveLesson,
+    approveCorrectionGuidance,
+    withdrawCorrectionGuidance,
     deleteLesson,
     select,
     init,

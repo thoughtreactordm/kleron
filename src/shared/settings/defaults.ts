@@ -167,6 +167,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.interactionTimeoutMinutes': 30,
   'agents.mcp.strictClaudeConfig': false,
   'agents.mcp.alwaysAllow': [],
+  'agents.guidanceRules': {},
   'agents.planFlow.enabled': true,
   'agents.httpAgentic.temperature': 0.3,
 

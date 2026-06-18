@@ -15,6 +15,7 @@
 // unchanged and StreamParserService.attach()'s parser dispatch is bypassed.
 
 import { settingsService } from '../../services/SettingsService'
+import { professorService } from '../../services/ProfessorService'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
@@ -243,6 +244,15 @@ export class HttpAgenticSession {
         'If you track work with tasks, set a task to in_progress when you start it and to completed' +
           ' only after you have actually finished it — never say a task is done without updating its status.'
       )
+    }
+    try {
+      if (settingsService.get('professor.enabled')) {
+        const professorGuidance = professorService.getGuidancePrompt()
+        if (professorGuidance) lines.push(professorGuidance)
+      }
+    } catch {
+      // Professor guidance is opportunistic; startup should continue if settings
+      // or the Professor store are temporarily unavailable.
     }
     if (capabilities.usesMarkerFallback) {
       // Tool-less model: teach the marker grammar (the only way it can act).

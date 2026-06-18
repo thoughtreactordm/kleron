@@ -6,6 +6,7 @@ import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type { ProfessorGuidanceRules } from '../professor'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -312,6 +313,8 @@ export interface SettingsSchema {
   'agents.mcp.strictClaudeConfig': boolean
   /** Tool names auto-approved without a permission card (gated kleron_* domain tools) */
   'agents.mcp.alwaysAllow': string[]
+  /** Approved Professor corrections injected into future agent runs, keyed by lesson id */
+  'agents.guidanceRules': ProfessorGuidanceRules
   /** Generalize plan mode to non-Claude brands via prompt discipline + kleron_propose_plan */
   'agents.planFlow.enabled': boolean
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
