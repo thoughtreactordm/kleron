@@ -10,7 +10,7 @@
 // shared by the main process (ProfessorService, IPC, MCP tools) and the renderer
 // (ProfessorPanel, professor store).
 //
-// SRS (spaced-repetition) fields exist for P2 reviews but are unused in P1.
+// SRS (spaced-repetition) fields power P2 review sessions.
 // ---------------------------------------------------------------------------
 
 /** What kind of thing a lesson captures. */
@@ -43,10 +43,16 @@ export const PROFESSOR_GUIDANCE_TARGETS: ProfessorGuidanceTarget[] = [
   'settings_key'
 ]
 
+/** SM-2 quality score. 0 = complete miss, 5 = effortless recall. */
+export type ProfessorReviewQuality = 0 | 1 | 2 | 3 | 4 | 5
+
+/** Selectable quality scores, in display order. */
+export const PROFESSOR_REVIEW_QUALITIES: ProfessorReviewQuality[] = [0, 1, 2, 3, 4, 5]
+
 /**
  * A single captured lesson. `projectId` is the hash of the project a lesson is
  * scoped to, or `null` for a global (cross-project) lesson. `srs*` fields are
- * spaced-repetition metadata reserved for P2 and untouched in P1.
+ * spaced-repetition metadata used by P2 review sessions.
  */
 export interface ProfessorLesson {
   id: string
@@ -59,11 +65,11 @@ export interface ProfessorLesson {
   source: string | null
   priority: ProfessorLessonPriority
   tags: string[]
-  /** SRS easiness factor (default 2.5) — unused in P1. */
+  /** SRS easiness factor (default 2.5). */
   srsEasiness: number
-  /** SRS interval in days (default 0) — unused in P1. */
+  /** SRS interval in days (default 0). */
   srsInterval: number
-  /** Next review time (epoch ms) or null — unused in P1. */
+  /** Next review time (epoch ms) or null when not scheduled yet. */
   srsNextReview: number | null
   approvalStatus: ProfessorApprovalStatus
   /** Epoch-ms timestamps. */
@@ -135,6 +141,79 @@ export interface ProfessorLessonFilter {
   scope?: 'project' | 'global' | 'all'
   /** Match lessons carrying any of these tags. */
   tags?: string[]
+}
+
+/** A durable review-history row for one completed lesson review. */
+export interface ProfessorLessonReview {
+  id: string
+  lessonId: string
+  quality: ProfessorReviewQuality
+  /** Time spent reviewing this lesson, in milliseconds. */
+  timeTaken: number
+  /** Epoch-ms timestamp. */
+  createdAt: number
+}
+
+/** Before/after SRS values calculated for one quality score. */
+export interface ProfessorSrsSchedule {
+  lessonId: string
+  quality: ProfessorReviewQuality
+  previousEasiness: number
+  previousInterval: number
+  previousNextReview: number | null
+  nextEasiness: number
+  nextInterval: number
+  nextReview: number
+  easeDelta: number
+}
+
+/** One lesson card in a scheduled review session. */
+export interface ProfessorReviewCard {
+  lesson: ProfessorLesson
+  previews: Record<ProfessorReviewQuality, ProfessorSrsSchedule>
+}
+
+/** Options for creating a review session. */
+export interface ProfessorReviewSessionOptions {
+  /** Ignore periodic frequency cooldowns; still respects reviews.enabled. */
+  force?: boolean
+}
+
+/** A transient batch of due lessons for the panel to review. */
+export interface ProfessorReviewSession {
+  id: string
+  scheduledAt: number
+  lessons: ProfessorReviewCard[]
+  dueCount: number
+  nextReviewStart: number | null
+  nextReviewEnd: number | null
+}
+
+/** Input for recording review feedback for one lesson. */
+export interface ProfessorReviewResultInput {
+  lessonId: string
+  quality: ProfessorReviewQuality
+  /** Time spent reviewing this lesson, in milliseconds. */
+  timeTaken?: number
+}
+
+/** Result returned after review feedback updates the SRS state. */
+export interface ProfessorReviewResult {
+  review: ProfessorLessonReview
+  lesson: ProfessorLesson
+  schedule: ProfessorSrsSchedule
+}
+
+/** Compact Professor review status exposed to the panel and MCP. */
+export interface ProfessorReviewStatus {
+  enabled: boolean
+  dueCount: number
+  nextReviewStart: number | null
+  nextReviewEnd: number | null
+  nextReviewAt: number | null
+  periodicReadyAt: number | null
+  frequencyHours: number
+  sessionSize: number
 }
 
 /** Renderer ⇆ main broadcast channel fired when the lesson store changes. */

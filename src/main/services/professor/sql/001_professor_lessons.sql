@@ -1,8 +1,8 @@
 -- Professor learning store (WS5-1 / Professor P1).
 -- A single global DB (userData/professor/professor.db). `projectId` scopes a
 -- lesson to a project (concept/skill/project-knowledge); NULL = global
--- (corrections/goals that apply across projects). SRS columns are present for
--- P2 (spaced-repetition reviews) but unused in P1.
+-- (corrections/goals that apply across projects). SRS columns store the current
+-- spaced-repetition schedule for approved lessons.
 
 CREATE TABLE lessons (
   id             TEXT    PRIMARY KEY,                       -- ULID
@@ -13,7 +13,7 @@ CREATE TABLE lessons (
   source         TEXT,                                      -- e.g. agent brand / conversationId / 'user'
   priority       TEXT    NOT NULL DEFAULT 'medium',         -- low | medium | high
   tags           TEXT,                                      -- JSON array of strings
-  srsEasiness    REAL    NOT NULL DEFAULT 2.5,              -- SRS metadata (unused in P1)
+  srsEasiness    REAL    NOT NULL DEFAULT 2.5,              -- SRS easiness factor
   srsInterval    INTEGER NOT NULL DEFAULT 0,
   srsNextReview  INTEGER,                                   -- epoch ms, nullable
   approvalStatus TEXT    NOT NULL DEFAULT 'pending',        -- pending | approved

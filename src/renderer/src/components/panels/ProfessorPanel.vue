@@ -97,6 +97,115 @@
             description="Agents capture lessons as you work, or add one with New Lesson."
           />
 
+          <!-- Review Session -->
+          <section
+            v-if="professor.approvedLessons.length > 0 || professor.reviewSummary.length > 0"
+          >
+            <div class="flex items-center justify-between gap-2 mb-2">
+              <div class="flex items-center gap-2">
+                <h3 class="type-section-label text-muted">Review Session</h3>
+                <span
+                  class="type-micro bg-elevated text-toned rounded-full px-1.5 py-0.5 leading-none"
+                >
+                  {{ professor.reviewDueCount }} due
+                </span>
+              </div>
+              <div class="flex items-center gap-1">
+                <UButton
+                  v-if="professor.hasReviewSession"
+                  icon="i-lucide-check-check"
+                  size="xs"
+                  label="Finish"
+                  :disabled="!professor.canFinishReview || professor.reviewLoading"
+                  @click="finishReview"
+                />
+                <UButton
+                  v-else
+                  icon="i-lucide-refresh-cw"
+                  size="xs"
+                  variant="soft"
+                  label="Start"
+                  :loading="professor.reviewLoading"
+                  :disabled="!canStartReview"
+                  @click="startReview"
+                />
+              </div>
+            </div>
+
+            <div
+              v-if="!reviewsEnabled"
+              class="text-xs text-muted px-2 py-1.5 rounded-md bg-elevated/40"
+            >
+              Reviews disabled
+            </div>
+            <div
+              v-else-if="professor.hasReviewSession"
+              class="space-y-1.5"
+            >
+              <div
+                v-for="card in professor.reviewSession?.lessons"
+                :key="card.lesson.id"
+                class="px-2 py-2 rounded-md bg-elevated/50 space-y-2"
+              >
+                <div class="flex items-start gap-2">
+                  <UIcon
+                    :name="TYPE_ICONS[card.lesson.type]"
+                    class="text-base text-muted shrink-0 mt-0.5"
+                  />
+                  <div class="flex-1 min-w-0">
+                    <p class="text-sm text-highlighted truncate">{{ card.lesson.title }}</p>
+                    <p
+                      v-if="card.lesson.content"
+                      class="text-xs text-muted line-clamp-2"
+                    >
+                      {{ card.lesson.content }}
+                    </p>
+                  </div>
+                </div>
+                <div class="flex items-center gap-1 flex-wrap">
+                  <UButton
+                    v-for="quality in QUALITY_ITEMS"
+                    :key="quality"
+                    :label="String(quality)"
+                    size="2xs"
+                    :variant="selectedQuality(card) === quality ? 'solid' : 'ghost'"
+                    :color="selectedQuality(card) === quality ? 'primary' : 'neutral'"
+                    :title="`Quality ${quality}`"
+                    @click="professor.setReviewQuality(card.lesson.id, quality)"
+                  />
+                  <span
+                    v-if="selectedPreview(card)"
+                    class="type-micro text-muted ml-1"
+                  >
+                    {{ formatEaseDelta(selectedPreview(card)?.easeDelta ?? 0) }} ·
+                    {{ formatInterval(selectedPreview(card)?.nextInterval ?? 0) }}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div
+              v-else-if="professor.reviewSummary.length > 0"
+              class="space-y-1.5"
+            >
+              <div
+                v-for="result in professor.reviewSummary"
+                :key="result.review.id"
+                class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-md bg-elevated/50"
+              >
+                <p class="text-sm text-highlighted truncate">{{ result.lesson.title }}</p>
+                <span class="type-micro text-muted shrink-0">
+                  {{ result.review.quality }}/5 · {{ formatInterval(result.schedule.nextInterval) }}
+                </span>
+              </div>
+            </div>
+            <div
+              v-else
+              class="text-xs text-muted px-2 py-1.5 rounded-md bg-elevated/40"
+            >
+              No lessons due
+            </div>
+          </section>
+
           <!-- Pending Approvals -->
           <section v-if="professor.pendingLessons.length > 0">
             <div class="flex items-center gap-2 mb-2">
@@ -292,10 +401,14 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import {
   PROFESSOR_LESSON_TYPES,
   PROFESSOR_LESSON_PRIORITIES,
+  PROFESSOR_REVIEW_QUALITIES,
   type ProfessorGuidanceTarget,
   type ProfessorLesson,
   type ProfessorLessonType,
-  type ProfessorLessonPriority
+  type ProfessorLessonPriority,
+  type ProfessorReviewCard,
+  type ProfessorReviewQuality,
+  type ProfessorSrsSchedule
 } from '@shared/professor'
 
 const professor = useProfessorStore()
@@ -303,6 +416,10 @@ const settingsStore = useSettingsStore()
 const toast = useToast()
 
 const enabled = computed(() => settingsStore.get('professor.enabled') as boolean)
+const reviewsEnabled = computed(() => settingsStore.get('professor.reviews.enabled') as boolean)
+const canStartReview = computed(
+  () => reviewsEnabled.value && professor.reviewDueCount > 0 && !professor.reviewLoading
+)
 
 const TYPE_LABELS: Record<ProfessorLessonType, string> = {
   concept: 'Concepts',
@@ -326,6 +443,7 @@ const PRIORITY_ITEMS = PROFESSOR_LESSON_PRIORITIES.map((p) => ({
   label: p.charAt(0).toUpperCase() + p.slice(1),
   value: p
 }))
+const QUALITY_ITEMS = PROFESSOR_REVIEW_QUALITIES
 const SCOPE_ITEMS = [
   { label: 'This project', value: 'project' },
   { label: 'Global (all projects)', value: 'global' }
@@ -460,6 +578,33 @@ async function withdraw(id: string): Promise<void> {
 async function remove(id: string): Promise<void> {
   if (draft.value?.id === id) draft.value = null
   await professor.deleteLesson(id)
+}
+
+async function startReview(): Promise<void> {
+  await professor.startReviewSession(true)
+}
+
+async function finishReview(): Promise<void> {
+  await professor.finishReviewSession()
+}
+
+function selectedQuality(card: ProfessorReviewCard): ProfessorReviewQuality | undefined {
+  return professor.reviewQualityByLessonId[card.lesson.id]
+}
+
+function selectedPreview(card: ProfessorReviewCard): ProfessorSrsSchedule | null {
+  const quality = selectedQuality(card)
+  return quality === undefined ? null : card.previews[quality]
+}
+
+function formatEaseDelta(delta: number): string {
+  const sign = delta > 0 ? '+' : ''
+  return `${sign}${delta.toFixed(2)} ease`
+}
+
+function formatInterval(days: number): string {
+  if (days <= 1) return 'next in 1 day'
+  return `next in ${days} days`
 }
 
 onMounted(() => {

@@ -887,6 +887,20 @@ const api = {
     ipcRenderer.invoke('professor:guidancePrompt') as Promise<string>,
   professorDeleteLesson: (id: string) =>
     ipcRenderer.invoke('professor:delete', id) as Promise<boolean>,
+  professorReviewStatus: () =>
+    ipcRenderer.invoke('professor:review-status') as Promise<
+      import('../shared/professor').ProfessorReviewStatus
+    >,
+  professorScheduleReviewSession: (
+    options?: import('../shared/professor').ProfessorReviewSessionOptions
+  ) =>
+    ipcRenderer.invoke('professor:schedule-review-session', options) as Promise<
+      import('../shared/professor').ProfessorReviewSession
+    >,
+  professorRecordReviewResult: (input: import('../shared/professor').ProfessorReviewResultInput) =>
+    ipcRenderer.invoke('professor:record-review-result', input) as Promise<
+      import('../shared/professor').ProfessorReviewResult
+    >,
   onProfessorChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('professor:changed', handler)

@@ -4,7 +4,9 @@ import type {
   ProfessorLessonCreate,
   ProfessorLessonUpdate,
   ProfessorLessonFilter,
-  ProfessorGuidanceTarget
+  ProfessorGuidanceTarget,
+  ProfessorReviewResultInput,
+  ProfessorReviewSessionOptions
 } from '../../shared/professor'
 
 /**
@@ -43,4 +45,16 @@ export function registerProfessorHandlers(): void {
   ipcMain.handle('professor:guidancePrompt', () => professorService.getGuidancePrompt())
 
   ipcMain.handle('professor:delete', (_event, id: string) => professorService.deleteLesson(id))
+
+  ipcMain.handle('professor:review-status', () => professorService.getReviewStatus())
+
+  ipcMain.handle(
+    'professor:schedule-review-session',
+    (_event, options?: ProfessorReviewSessionOptions) =>
+      professorService.scheduleReviewSession(options)
+  )
+
+  ipcMain.handle('professor:record-review-result', (_event, input: ProfessorReviewResultInput) =>
+    professorService.recordReviewResult(input.lessonId, input.quality, input.timeTaken ?? 0)
+  )
 }
