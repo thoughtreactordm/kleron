@@ -4,30 +4,19 @@
       v-if="onboarding.isTourActive"
       class="fixed inset-0 z-[200] pointer-events-none"
     >
-      <!-- Blur + dim everything except the highlighted element. Four panes tile
-           the viewport around the spotlight so the target itself stays crisp. No
-           target (e.g. the command-palette step) → no panes; the palette's own
-           backdrop handles dimming. -->
+      <!-- Dim everything except the highlighted element with one seamless layer
+           (a box-shadow cut-out, so no pane seams). The dim matches Nuxt UI's
+           modal overlay (bg-elevated/75) so there's no jank when the command-
+           palette step opens its own overlay. No target → no dim; the palette's
+           own overlay handles it. -->
       <template v-if="rect">
         <div
-          class="absolute bg-black/40 backdrop-blur-sm"
-          :style="paneTop"
-        />
-        <div
-          class="absolute bg-black/40 backdrop-blur-sm"
-          :style="paneBottom"
-        />
-        <div
-          class="absolute bg-black/40 backdrop-blur-sm"
-          :style="paneLeft"
-        />
-        <div
-          class="absolute bg-black/40 backdrop-blur-sm"
-          :style="paneRight"
+          class="absolute rounded-lg transition-all duration-150"
+          :style="dimStyle"
         />
         <div
           class="absolute rounded-lg ring-2 ring-primary transition-all duration-150"
-          :style="ringStyle"
+          :style="rectStyle"
         />
       </template>
 
@@ -180,55 +169,27 @@ const rect = ref<Rect | null>(null)
 
 const PAD = 6
 
-// Padded spotlight bounds, shared by the ring and the four blur panes.
-const hole = computed(() => {
+// Matches Nuxt UI's modal overlay (bg-elevated/75) so the dim level is identical
+// before and after the command-palette step opens its own overlay.
+const DIM = 'color-mix(in oklab, var(--ui-bg-elevated) 75%, transparent)'
+
+// Padded spotlight bounds.
+const rectStyle = computed<CSSProperties>(() => {
   const r = rect.value
-  if (!r) return null
+  if (!r) return {}
   return {
-    x0: r.left - PAD,
-    y0: r.top - PAD,
-    x1: r.left + r.width + PAD,
-    y1: r.top + r.height + PAD
+    top: `${r.top - PAD}px`,
+    left: `${r.left - PAD}px`,
+    width: `${r.width + PAD * 2}px`,
+    height: `${r.height + PAD * 2}px`
   }
 })
 
-const ringStyle = computed<CSSProperties>(() => {
-  const h = hole.value
-  if (!h) return {}
-  return {
-    top: `${h.y0}px`,
-    left: `${h.x0}px`,
-    width: `${h.x1 - h.x0}px`,
-    height: `${h.y1 - h.y0}px`
-  }
-})
-
-// Four panes around the hole: top/bottom span full width, left/right fill the gap
-// beside the hole. Trailing edges use inset 0 so they always reach the viewport.
-const paneTop = computed<CSSProperties>(() => {
-  const h = hole.value
-  if (!h) return {}
-  return { top: '0', left: '0', right: '0', height: `${Math.max(0, h.y0)}px` }
-})
-const paneBottom = computed<CSSProperties>(() => {
-  const h = hole.value
-  if (!h) return {}
-  return { top: `${h.y1}px`, left: '0', right: '0', bottom: '0' }
-})
-const paneLeft = computed<CSSProperties>(() => {
-  const h = hole.value
-  if (!h) return {}
-  return {
-    top: `${h.y0}px`,
-    left: '0',
-    width: `${Math.max(0, h.x0)}px`,
-    height: `${h.y1 - h.y0}px`
-  }
-})
-const paneRight = computed<CSSProperties>(() => {
-  const h = hole.value
-  if (!h) return {}
-  return { top: `${h.y0}px`, left: `${h.x1}px`, right: '0', height: `${h.y1 - h.y0}px` }
+// One seamless dim: a transparent cut-out over the target whose huge box-shadow
+// fills the rest of the viewport — no pane seams.
+const dimStyle = computed<CSSProperties>(() => {
+  if (!rect.value) return {}
+  return { ...rectStyle.value, boxShadow: `0 0 0 9999px ${DIM}` }
 })
 
 // Position the coachmark *beside* the spotlighted element so it never covers it:
