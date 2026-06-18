@@ -33,7 +33,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'onboarding.tourShown',
     valueType: 'boolean',
     default: false,
-    description: 'Whether the post-wizard feature tour has been shown',
+    description: 'Whether the feature tour has run (fires once on first project open)',
     group: 'startup'
   },
 

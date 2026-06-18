@@ -196,8 +196,6 @@ function finish(): void {
   }
   void settingsStore.set('onboarding.completed', true)
   onboarding.close()
-  // Hand off to the feature tour once, right after the wizard closes.
-  if (!settingsStore.get('onboarding.tourShown')) onboarding.startTour()
 }
 
 // Closing via ESC / overlay / X counts as completing — don't nag on next launch.

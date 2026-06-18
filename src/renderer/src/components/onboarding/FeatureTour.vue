@@ -315,7 +315,7 @@ function prev(): void {
   void enterStep()
 }
 
-/** Exit the tour (Skip / Esc / Done) and mark it shown so it won't auto-start. */
+/** Exit the tour (Skip / Esc / Done): restore state, mark shown so it won't re-fire, and close. */
 function end(): void {
   commandPalette.close()
   restoreKanbanViewMode()
