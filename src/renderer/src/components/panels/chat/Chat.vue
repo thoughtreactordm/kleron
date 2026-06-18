@@ -433,6 +433,10 @@ const props = defineProps<{
   isSpawned?: boolean
 }>()
 
+const emit = defineEmits<{
+  'conversation-bound': [conversationId: string]
+}>()
+
 const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
@@ -1083,6 +1087,7 @@ async function onSubmit(): Promise<void> {
     chatStore.ensureConvState(id)
     spawnedConvId.value = id
     await chatStore.loadConversations()
+    emit('conversation-bound', id)
   }
 
   chatStore.addMessageTo(effectiveConvId.value, userMsg)

@@ -53,10 +53,15 @@ const props = defineProps<{
 const layout = useLayoutStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')
-const metaId = computed(() => (/^terminal-\d+$/.test(panelId.value) ? 'terminal' : panelId.value))
+const metaId = computed(() => panelId.value.replace(/-\d+$/, ''))
 const meta = computed(() => PANEL_METADATA[metaId.value])
 const icon = computed(() => meta.value?.icon)
-const title = computed(() => meta.value?.title ?? props.params?.api?.title ?? 'Panel')
+const isSuffixed = computed(() => panelId.value !== metaId.value)
+const title = computed(() =>
+  isSuffixed.value
+    ? (props.params?.api?.title ?? meta.value?.title ?? 'Panel')
+    : (meta.value?.title ?? props.params?.api?.title ?? 'Panel')
+)
 const closeable = computed(() => meta.value?.closeable !== false)
 
 const contextKey = ref(0)
