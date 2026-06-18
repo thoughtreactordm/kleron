@@ -1221,6 +1221,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
 
+  // ── Project Management — Professor ────────────────────────────────────────
+  {
+    key: 'professor.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Enable the Professor learning store and its kleron_professor_* agent tools (record, list, read, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel.',
+    group: 'projectManagement'
+  },
+
   // ── Project Management — Workstreams ──────────────────────────────────────
   {
     key: 'workstreams.enabled',

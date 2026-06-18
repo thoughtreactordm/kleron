@@ -29,6 +29,7 @@ import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandler
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
+import { registerProfessorHandlers } from './ipc/professorHandlers'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
@@ -43,6 +44,7 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
+import { closeProfessorDatabase } from './services/ProfessorService'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
@@ -126,6 +128,7 @@ app.whenReady().then(() => {
   registerKanbanHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
+  registerProfessorHandlers()
   registerWorkstreamHandlers()
   // Resolve the effective workstream config from the live `workstreams.*`
   // settings (WorkstreamService stays settings-free; main owns the wiring).
@@ -201,6 +204,7 @@ app.on('before-quit', () => {
     .catch(() => {})
 
   closeAllChatDatabases()
+  closeProfessorDatabase()
   fileWatcherService.stop()
   kanbanWatcher.stop()
   workstreamWatcher.stop()

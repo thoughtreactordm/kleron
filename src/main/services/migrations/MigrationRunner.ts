@@ -6,13 +6,21 @@ const sqlModules = import.meta.glob('./sql/*.sql', {
   eager: true
 }) as Record<string, string>
 
-function getSortedMigrations(): Array<{ name: string; sql: string }> {
-  return Object.entries(sqlModules)
-    .map(([key, sql]) => ({ name: key.replace('./sql/', ''), sql }))
+/** Raw SQL modules as returned by `import.meta.glob('…/*.sql', { query: '?raw', eager: true })`. */
+export type MigrationModules = Record<string, string>
+
+function getSortedMigrations(modules: MigrationModules): Array<{ name: string; sql: string }> {
+  return Object.entries(modules)
+    .map(([key, sql]) => ({ name: key.split('/').pop() ?? key, sql }))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export function runMigrations(db: Database.Database): void {
+/**
+ * Apply a set of `.sql` migration modules to a database, once each, tracked in a
+ * `_migrations` table. Migrations are ordered by filename and run in a transaction.
+ * Shared by every SQLite store (chat DB, professor DB) — each passes its own glob.
+ */
+export function applyMigrations(db: Database.Database, modules: MigrationModules): void {
   db.exec(`
     CREATE TABLE IF NOT EXISTS _migrations (
       id INTEGER PRIMARY KEY,
@@ -28,7 +36,7 @@ export function runMigrations(db: Database.Database): void {
       .map((row) => (row as { name: string }).name)
   )
 
-  for (const { name, sql } of getSortedMigrations()) {
+  for (const { name, sql } of getSortedMigrations(modules)) {
     if (applied.has(name)) continue
 
     db.transaction(() => {
@@ -38,4 +46,9 @@ export function runMigrations(db: Database.Database): void {
 
     console.log(`[migrations] Applied ${name}`)
   }
+}
+
+/** Run the chat-database migrations bundled under `./sql/`. */
+export function runMigrations(db: Database.Database): void {
+  applyMigrations(db, sqlModules)
 }

@@ -851,6 +851,37 @@ const api = {
     }
   },
 
+  // Professor learning store (WS5 — global professor.db lesson store)
+  professorListLessons: (filter?: import('../shared/professor').ProfessorLessonFilter) =>
+    ipcRenderer.invoke('professor:list', filter) as Promise<
+      import('../shared/professor').ProfessorLesson[]
+    >,
+  professorGetLesson: (id: string) =>
+    ipcRenderer.invoke('professor:get', id) as Promise<
+      import('../shared/professor').ProfessorLesson | null
+    >,
+  professorCreateLesson: (input: import('../shared/professor').ProfessorLessonCreate) =>
+    ipcRenderer.invoke('professor:create', input) as Promise<
+      import('../shared/professor').ProfessorLesson
+    >,
+  professorUpdateLesson: (id: string, patch: import('../shared/professor').ProfessorLessonUpdate) =>
+    ipcRenderer.invoke('professor:update', id, patch) as Promise<
+      import('../shared/professor').ProfessorLesson
+    >,
+  professorApproveLesson: (id: string) =>
+    ipcRenderer.invoke('professor:approve', id) as Promise<
+      import('../shared/professor').ProfessorLesson
+    >,
+  professorDeleteLesson: (id: string) =>
+    ipcRenderer.invoke('professor:delete', id) as Promise<boolean>,
+  onProfessorChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('professor:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('professor:changed', handler)
+    }
+  },
+
   // Agent-driven navigation (0.9 — B3) — KleronMcpService broadcasts these when
   // a live agent asks Kleron to surface a wiki doc / kanban card.
   onKleronOpenDoc: (callback: (payload: { path: string }) => void): (() => void) => {

@@ -195,6 +195,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.showMeta': false,
   'wiki.showBacklinks': true,
 
+  // Project Management — Professor
+  'professor.enabled': true,
+
   // Project Management — Workstreams
   'workstreams.enabled': false,
   'workstreams.typeName': 'Workstream',

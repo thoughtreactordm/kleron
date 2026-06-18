@@ -361,6 +361,10 @@ export interface SettingsSchema {
   /** Show the backlinks footer in the wiki read view */
   'wiki.showBacklinks': boolean
 
+  // Project Management — Professor (global learning store)
+  /** Enable the Professor learning store and its `kleron_professor_*` agent tools */
+  'professor.enabled': boolean
+
   // Project Management — Workstreams (.kleron/workstreams.json registry)
   /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
   'workstreams.enabled': boolean

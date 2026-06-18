@@ -490,6 +490,23 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Professor learning store (WS5 — global professor.db lesson store)
+      professorListLessons: (
+        filter?: import('../shared/professor').ProfessorLessonFilter
+      ) => Promise<import('../shared/professor').ProfessorLesson[]>
+      professorGetLesson: (
+        id: string
+      ) => Promise<import('../shared/professor').ProfessorLesson | null>
+      professorCreateLesson: (
+        input: import('../shared/professor').ProfessorLessonCreate
+      ) => Promise<import('../shared/professor').ProfessorLesson>
+      professorUpdateLesson: (
+        id: string,
+        patch: import('../shared/professor').ProfessorLessonUpdate
+      ) => Promise<import('../shared/professor').ProfessorLesson>
+      professorApproveLesson: (id: string) => Promise<import('../shared/professor').ProfessorLesson>
+      professorDeleteLesson: (id: string) => Promise<boolean>
+      onProfessorChanged: (callback: () => void) => () => void
       // Agent-driven navigation (0.9 — B3)
       onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void
       onKleronOpenCard: (callback: (payload: { taskId: string }) => void) => () => void
