@@ -7,7 +7,7 @@
       "description": "Polish pass on the wiki + kanban PKM layer: wiki article seeding, list-rendering fix, frontmatter aside, card-menu redesign, per-column select/filter/sort, and richer chat rendering of Kleron MCP tool calls. Sourced from the \"Remaining PKM Work items\" wiki.",
       "color": "emerald",
       "order": 0,
-      "cardCounter": 12
+      "cardCounter": 13
     },
     {
       "tag": "WS2",
@@ -47,7 +47,7 @@
       "description": "Elevate Chat, Editor, and Wiki into multi-instance panels (generalizing the existing Terminal pattern; window pop-out already exists). Chat's lock is special — it gates spawn/accept-tabs, not width — and chat tabs need meaningful naming/context. Spike-first: pin the multi-instance architecture, then per-panel cards (Chat, Editor multi-instance, Wiki).",
       "color": "cyan",
       "order": 5,
-      "cardCounter": 1
+      "cardCounter": 7
     },
     {
       "tag": "WS7",
