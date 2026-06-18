@@ -10,7 +10,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && !embedded"
+        v-if="chatStore.sidebarOpen && !embedded && !isSpawnedPanel"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -61,7 +61,7 @@
           :ui="{ root: 'px-8 pt-8' }"
         >
           <template
-            v-if="chatStore.messages.length === 0"
+            v-if="convMessages.length === 0"
             #default
           >
             <div
@@ -106,7 +106,7 @@
             #default
           >
             <ChatMessageList
-              :messages="chatStore.messages"
+              :messages="convMessages"
               @select-choice="submitChoice"
               @select-binary-choice="submitBinaryChoice"
               @approve-plan="approvePlan"
@@ -293,11 +293,11 @@
           </div>
         </Transition>
 
-        <ChatTaskChecklist :tasks="chatStore.focusedTasks" />
+        <ChatTaskChecklist :tasks="convTasks" />
 
         <ChatPermissionPrompt
-          :requests="chatStore.focusedPermissions"
-          :conversation-id="chatStore.currentConversationId"
+          :requests="convPermissions"
+          :conversation-id="effectiveConvId"
         />
 
         <SkillSuggestionBar
@@ -311,14 +311,14 @@
           :placeholder="
             chatStore.isReplayingHistory
               ? 'Reconstructing conversation history...'
-              : chatStore.isStreaming
+              : convIsStreaming
                 ? 'Waiting for agent response...'
                 : 'Type a message, / for commands, @ for files...'
           "
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-16' : 'pe-9' }"
-          :disabled="chatStore.isStreaming || chatStore.isReplayingHistory"
+          :disabled="convIsStreaming || chatStore.isReplayingHistory"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
@@ -354,7 +354,7 @@
                       dictation.state.status === 'installing'
                   }"
                   :disabled="
-                    chatStore.isStreaming ||
+                    convIsStreaming ||
                     dictation.state.status === 'transcribing' ||
                     dictation.state.status === 'installing'
                   "
@@ -364,7 +364,7 @@
                 />
               </UTooltip>
               <UButton
-                v-if="chatStore.isStreaming"
+                v-if="convIsStreaming"
                 icon="i-lucide-square"
                 color="error"
                 variant="ghost"
@@ -428,15 +428,51 @@ import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../.
 import type { ContextCard } from '@shared/contextCards'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
+const props = defineProps<{
+  boundConversationId?: string | null
+  isSpawned?: boolean
+}>()
+
+const emit = defineEmits<{
+  'conversation-bound': [conversationId: string]
+}>()
+
 const chatStore = useChatStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
+
+// Spawned panels track their own conversation independently of the primary's
+// focus pointer. When bound to an existing conversation (sidebar → "Open in new
+// panel"), the ID is set immediately. When spawned fresh (PanelActions → "New
+// Chat Panel"), it starts null and is assigned on first message send.
+const spawnedConvId = ref<string | null>(props.boundConversationId ?? null)
+const isSpawnedPanel = computed(() => !!props.isSpawned)
+
+const effectiveConvId = computed(() =>
+  isSpawnedPanel.value ? spawnedConvId.value : chatStore.currentConversationId
+)
+
+const convMessages = computed<ChatMessage[]>(() => {
+  if (isSpawnedPanel.value && !spawnedConvId.value) return []
+  return chatStore.getMessagesFor(effectiveConvId.value)
+})
+const convIsStreaming = computed(() => {
+  if (isSpawnedPanel.value && !spawnedConvId.value) return false
+  return chatStore.isStreamingFor(effectiveConvId.value)
+})
+const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConvId.value))
+const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
+const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
+const convSessionStatus = computed(() =>
+  effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
+)
+
 // At the start of an embedded chat (no messages yet), crunch the composer to
 // the vertical center; once the conversation begins it expands to fill.
-const centerComposer = computed(() => embedded && chatStore.messages.length === 0)
+const centerComposer = computed(() => embedded && convMessages.value.length === 0)
 
 // Starter prompts shown on the empty embedded (welcome) chat to spark ideas.
 const welcomeSuggestions: { label: string; icon: string; prompt: string }[] = [
@@ -502,11 +538,7 @@ const pendingGagGif = ref<ChatGagGif | null>(null)
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
-const currentSessionStatus = computed(() =>
-  chatStore.currentConversationId
-    ? chatStore.getSessionStatus(chatStore.currentConversationId)
-    : null
-)
+const currentSessionStatus = convSessionStatus
 
 // Agent switch warning
 const agentSwitchWarningOpen = ref(false)
@@ -654,7 +686,7 @@ watch(
 
 function onAgentChange(id: string): void {
   const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
-  const session = chatStore.chatSession
+  const session = convChatSession.value
   const hasResumeSession =
     session.agentId && session.claudeSessionId && chatStore.selectedAgent?.supportsResume
 
@@ -673,7 +705,7 @@ function applyAgentSwitch(id: string): void {
   // run on its next turn (see the agentRuns store). No-op when nothing changed
   // or the conversation has no live session.
   const currentId = chatStore.selectedAgent?.id ?? null
-  const convId = chatStore.currentConversationId
+  const convId = effectiveConvId.value
   if (convId && id !== currentId) {
     chatStore.endSession(convId)
   }
@@ -708,7 +740,7 @@ async function submitChoice(
   part: Extract<ChatMessagePart, { type: 'multiple-choice' }>,
   key: string
 ): Promise<void> {
-  if (chatStore.isStreaming) return
+  if (convIsStreaming.value) return
   part.selectedKey = key
   input.value = key
   await onSubmit()
@@ -718,14 +750,14 @@ async function submitBinaryChoice(
   part: Extract<ChatMessagePart, { type: 'binary-choice' }>,
   key: 'yes' | 'no'
 ): Promise<void> {
-  if (chatStore.isStreaming) return
+  if (convIsStreaming.value) return
   part.selectedKey = key
   input.value = key
   await onSubmit()
 }
 
 async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
-  if (chatStore.isStreaming) return
+  if (convIsStreaming.value) return
   part.status = 'approved'
   // Plain "yes" while the session is still in plan mode just makes the agent
   // re-plan. Release it from plan mode first (verified to execute), then tell
@@ -738,7 +770,7 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
 }
 
 async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Promise<void> {
-  if (chatStore.isStreaming) return
+  if (convIsStreaming.value) return
   part.status = 'rejected'
   // Keep the session in plan mode so the agent revises and re-presents a plan
   // rather than executing.
@@ -776,10 +808,10 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
 }
 
 async function retryLastMessage(): Promise<void> {
-  if (chatStore.isStreaming) return
+  if (convIsStreaming.value) return
 
   const agent = chatStore.selectedAgent
-  const convId = chatStore.currentConversationId
+  const convId = effectiveConvId.value
   const useStreamSession = agent ? usesStreamSession(agent) : false
 
   if (useStreamSession && convId && agent) {
@@ -848,7 +880,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   // Empty when no project is open (welcome chat) — main resolves to home dir.
   const cwd = appStore.currentProject?.path ?? ''
 
-  const session = chatStore.chatSession
+  const session = convChatSession.value
   let streamCwd = cwd
   if (session.worktreePath) streamCwd = session.worktreePath
 
@@ -874,7 +906,7 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   //    Send immediately — don't wait for system/init. The CLI emits init on
   //    its own and processes buffered stdin; waiting creates a deadlock when
   //    the CLI expects input before emitting init (observed in practice).
-  const userMsgs = chatStore.messages.filter((m) => m.role === 'user')
+  const userMsgs = convMessages.value.filter((m) => m.role === 'user')
   if (userMsgs.length > 0) {
     chatStore.isReplayingHistory = true
     chatStore.replayTerminalId = terminalId
@@ -947,7 +979,7 @@ function onNewChat(): void {
 }
 
 function onStopTurn(): void {
-  const reinstated = chatStore.stopCurrentTurn()
+  const reinstated = chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined)
   if (reinstated) {
     input.value = reinstated
   }
@@ -1000,7 +1032,7 @@ function onContextCardAction(action: string, card: ContextCard): void {
 
 async function onSubmit(): Promise<void> {
   const text = input.value.trim() || pendingGagGif.value?.query || ''
-  if (!text || chatStore.isStreaming) return
+  if (!text || convIsStreaming.value) return
 
   if (text === '/clear') {
     clearChatThread()
@@ -1039,11 +1071,26 @@ async function onSubmit(): Promise<void> {
     baselineSha: msgBaselineSha ?? undefined,
     untrackedBaseline: msgUntrackedBaseline
   }
-  if (freshMode.value && chatStore.currentConversationId) {
+  if (!isSpawnedPanel.value && freshMode.value && chatStore.currentConversationId) {
     chatStore.startNewChat()
   }
 
-  chatStore.addMessage(userMsg)
+  // Spawned panels with no conversation yet: create one before adding messages
+  if (isSpawnedPanel.value && !spawnedConvId.value) {
+    const id = crypto.randomUUID()
+    const title = text.slice(0, 80) || 'New conversation'
+    await window.api.chatCreateConversation({
+      id,
+      title,
+      agentIcon: chatStore.selectedAgent?.icon ?? ''
+    })
+    chatStore.ensureConvState(id)
+    spawnedConvId.value = id
+    await chatStore.loadConversations()
+    emit('conversation-bound', id)
+  }
+
+  chatStore.addMessageTo(effectiveConvId.value, userMsg)
   input.value = ''
   pendingGagGif.value = null
 
@@ -1051,10 +1098,11 @@ async function onSubmit(): Promise<void> {
     contextCardsStore.clearAll()
   }
 
-  // Stream sessions are keyed by conversationId, so the ID must exist before
-  // kickoff. Await ensureConversation for all paths (idempotent, fast for
-  // existing conversations) so the convId is available synchronously below.
-  const convId = await chatStore.ensureConversation(text)
+  // For spawned panels the conversation already exists; for the primary panel
+  // ensureConversation converts the draft to a real conversation if needed.
+  const convId = isSpawnedPanel.value
+    ? effectiveConvId.value!
+    : await chatStore.ensureConversation(text)
   chatStore
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
@@ -1115,7 +1163,7 @@ function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage
  * fresh CLI has complete awareness of the prior thread.
  */
 async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise<void> {
-  const convId = chatStore.currentConversationId
+  const convId = effectiveConvId.value
   if (!convId) return
 
   const terminalId = `stream:${convId}`
@@ -1132,7 +1180,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
 
     if (!isAlive) {
       const effort = chatStore.selectedEffort
-      const session = chatStore.chatSession
+      const session = convChatSession.value
 
       // Capture resume eligibility BEFORE resolving the worktree — creating a
       // fresh worktree binds the agent id into chatSession, and we don't want
@@ -1151,7 +1199,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
         fafo: chatStore.fafoMode
       })
 
-      const hasHistory = chatStore.messages.some(
+      const hasHistory = convMessages.value.some(
         (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
       )
 
@@ -1198,7 +1246,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
       }
 
       if (needsContextInjection) {
-        effectivePrompt = buildContextEnrichedPrompt(prompt, chatStore.messages)
+        effectivePrompt = buildContextEnrichedPrompt(prompt, convMessages.value)
       }
     }
 

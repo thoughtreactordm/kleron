@@ -217,6 +217,7 @@
 import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
@@ -229,6 +230,7 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const layoutStore = useLayoutStore()
 const agentRunsStore = useAgentRunsStore()
 
 // ── Agent-run status badge (C6) ──────────────────────────────────────
@@ -294,6 +296,15 @@ function cancelEdit(): void {
 function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
   return [
     [
+      {
+        label: 'Open in new panel',
+        icon: 'i-lucide-panel-right-open',
+        onSelect: () =>
+          layoutStore.addInstancePanel('chat', {
+            extraParams: { conversationId: conv.id },
+            title: conv.title
+          })
+      },
       {
         label: 'Rename',
         icon: 'i-lucide-pencil',

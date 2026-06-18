@@ -76,6 +76,7 @@ import {
   autoHideEdges
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
+import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 
@@ -218,7 +219,9 @@ function onReady(event: DockviewReadyEvent): void {
         case 'terminal':
           useTerminalStore().removeGroup(removed.id)
           break
-        // Future: editor, wiki, chat cleanup hooks will go here
+        case 'chat':
+          useChatStore().unregisterSpawnedPanel(removed.id)
+          break
       }
     }
 
