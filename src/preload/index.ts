@@ -871,11 +871,17 @@ const api = {
   // Popout window IPC (Phase 3)
   popoutCreate: (
     panelId: string,
-    bounds?: Partial<{ x: number; y: number; width: number; height: number }>
-  ) => ipcRenderer.invoke('popout:create', panelId, bounds) as Promise<{ panelId: string } | null>,
+    bounds?: Partial<{ x: number; y: number; width: number; height: number }>,
+    params?: Record<string, unknown>
+  ) =>
+    ipcRenderer.invoke('popout:create', panelId, bounds, params) as Promise<{
+      panelId: string
+    } | null>,
   popoutClose: (panelId: string) => ipcRenderer.invoke('popout:close', panelId) as Promise<void>,
   popoutDockBack: (panelId: string) =>
     ipcRenderer.invoke('popout:dockBack', panelId) as Promise<void>,
+  popoutGetParams: (panelId: string) =>
+    ipcRenderer.invoke('popout:getParams', panelId) as Promise<Record<string, unknown> | null>,
   popoutList: () => ipcRenderer.invoke('popout:list') as Promise<string[]>,
   popoutCloseAll: () => ipcRenderer.invoke('popout:closeAll') as Promise<void>,
   onPopoutClosed: (callback: (panelId: string) => void): (() => void) => {
@@ -885,8 +891,11 @@ const api = {
       ipcRenderer.removeListener('popout:closed', handler)
     }
   },
-  onPopoutDockBack: (callback: (panelId: string) => void): (() => void) => {
-    const handler = (_: unknown, panelId: string): void => callback(panelId)
+  onPopoutDockBack: (
+    callback: (panelId: string, params?: Record<string, unknown>) => void
+  ): (() => void) => {
+    const handler = (_: unknown, panelId: string, params?: Record<string, unknown>): void =>
+      callback(panelId, params)
     ipcRenderer.on('popout:dockBack', handler)
     return () => {
       ipcRenderer.removeListener('popout:dockBack', handler)

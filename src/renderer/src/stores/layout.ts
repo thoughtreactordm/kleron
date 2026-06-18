@@ -604,18 +604,21 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
 
     const panel = api.getPanel(panelId)
+    let panelParams: Record<string, unknown> | undefined
     if (panel) {
+      const raw = panel.params as Record<string, unknown> | undefined
+      if (raw && Object.keys(raw).length > 0) panelParams = raw
       api.removePanel(panel)
     }
 
-    const result = await window.api.popoutCreate(panelId, bounds)
+    const result = await window.api.popoutCreate(panelId, bounds, panelParams)
     if (result) {
       poppedOutPanels.value.add(panelId)
       persistLayout()
     }
   }
 
-  function dockBackPanel(panelId: string): void {
+  function dockBackPanel(panelId: string, params?: Record<string, unknown>): void {
     poppedOutPanels.value.delete(panelId)
 
     const api = dockviewApi.value
@@ -631,6 +634,7 @@ export const useLayoutStore = defineStore('layout', () => {
         component: baseId + 'Panel',
         title: meta.title,
         tabComponent: 'panelTab',
+        params,
         position: resolvePosition(api, meta.defaultSlot)
       })
       applyPanelConstraints(api, panelId)

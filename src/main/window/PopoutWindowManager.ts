@@ -1,18 +1,23 @@
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import path from 'path'
 import { is } from '@electron-toolkit/utils'
-import type { PopoutBounds } from '@shared/popout'
+import type { PopoutBounds, PopoutPanelParams } from '@shared/popout'
 import { getMainWindow } from './WindowManager'
 import { settingsService } from '../services/SettingsService'
 
-const popoutWindows = new Map<string, BrowserWindow>()
+interface PopoutEntry {
+  win: BrowserWindow
+  params?: PopoutPanelParams
+}
 
-export function getPopoutWindows(): Map<string, BrowserWindow> {
+const popoutWindows = new Map<string, PopoutEntry>()
+
+export function getPopoutWindows(): Map<string, PopoutEntry> {
   return popoutWindows
 }
 
 export function getPopoutWindow(panelId: string): BrowserWindow | undefined {
-  return popoutWindows.get(panelId)
+  return popoutWindows.get(panelId)?.win
 }
 
 function getSavedBounds(panelId: string): PopoutBounds | undefined {
@@ -41,12 +46,13 @@ function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolea
 
 export function createPopoutWindow(
   panelId: string,
-  bounds?: Partial<PopoutBounds>
+  bounds?: Partial<PopoutBounds>,
+  params?: PopoutPanelParams
 ): BrowserWindow | null {
   if (popoutWindows.has(panelId)) {
     const existing = popoutWindows.get(panelId)!
-    existing.focus()
-    return existing
+    existing.win.focus()
+    return existing.win
   }
 
   const saved = getSavedBounds(panelId)
@@ -123,7 +129,7 @@ export function createPopoutWindow(
   win.on('resize', persistBounds)
   win.on('move', persistBounds)
 
-  popoutWindows.set(panelId, win)
+  popoutWindows.set(panelId, { win, params })
 
   win.on('closed', () => {
     if (boundsTimer) clearTimeout(boundsTimer)
@@ -147,37 +153,41 @@ export function createPopoutWindow(
 }
 
 function dockBackPopout(panelId: string): void {
-  const win = popoutWindows.get(panelId)
-  if (win && !win.isDestroyed()) {
-    win.close()
+  const entry = popoutWindows.get(panelId)
+  const params = entry?.params
+  if (entry?.win && !entry.win.isDestroyed()) {
+    entry.win.close()
   }
   popoutWindows.delete(panelId)
   const main = getMainWindow()
   if (main && !main.isDestroyed()) {
-    main.webContents.send('popout:dockBack', panelId)
+    main.webContents.send('popout:dockBack', panelId, params)
   }
 }
 
 export function closePopoutWindow(panelId: string): void {
-  const win = popoutWindows.get(panelId)
-  if (win && !win.isDestroyed()) {
-    win.close()
+  const entry = popoutWindows.get(panelId)
+  if (entry?.win && !entry.win.isDestroyed()) {
+    entry.win.close()
   }
   popoutWindows.delete(panelId)
 }
 
 export function closeAllPopoutWindows(): void {
-  for (const [id, win] of popoutWindows) {
-    if (!win.isDestroyed()) win.close()
+  for (const [id, entry] of popoutWindows) {
+    if (!entry.win.isDestroyed()) entry.win.close()
     popoutWindows.delete(id)
   }
 }
 
 export function registerPopoutHandlers(): void {
-  ipcMain.handle('popout:create', (_event, panelId: string, bounds?: Partial<PopoutBounds>) => {
-    const win = createPopoutWindow(panelId, bounds)
-    return win ? { panelId } : null
-  })
+  ipcMain.handle(
+    'popout:create',
+    (_event, panelId: string, bounds?: Partial<PopoutBounds>, params?: PopoutPanelParams) => {
+      const win = createPopoutWindow(panelId, bounds, params)
+      return win ? { panelId } : null
+    }
+  )
 
   ipcMain.handle('popout:close', (_event, panelId: string) => {
     closePopoutWindow(panelId)
@@ -185,6 +195,10 @@ export function registerPopoutHandlers(): void {
 
   ipcMain.handle('popout:dockBack', (_event, panelId: string) => {
     dockBackPopout(panelId)
+  })
+
+  ipcMain.handle('popout:getParams', (_event, panelId: string) => {
+    return popoutWindows.get(panelId)?.params ?? null
   })
 
   ipcMain.handle('popout:list', () => {

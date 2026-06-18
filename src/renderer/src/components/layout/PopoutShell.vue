@@ -42,6 +42,7 @@
           <component
             :is="panelComponent"
             v-if="ready && panelComponent"
+            :params="panelComponentParams"
           />
           <div
             v-else-if="ready"
@@ -74,10 +75,12 @@ import FileExplorerPanel from '../panels/FileExplorerPanel.vue'
 import GitPanel from '../panels/GitPanel.vue'
 import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
+import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
+import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
@@ -86,18 +89,29 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   agents: AgentsPanelWrapper,
   git: GitPanel,
   markdown: MarkdownPanel,
+  wiki: WikiPanel,
   editor: EditorPanel,
   preview: PreviewPanel,
   insights: InsightsPanel,
   wellbeing: WellbeingPanel,
-  settings: SettingsPanel
+  settings: SettingsPanel,
+  kanban: KanbanPanel
 }
 
 const props = defineProps<{ panelId: string }>()
 
-const metaId = computed(() => (/^terminal-\d+$/.test(props.panelId) ? 'terminal' : props.panelId))
+const metaId = computed(() => {
+  const base = props.panelId.replace(/-\d+$/, '')
+  return PANEL_METADATA[base] ? base : props.panelId
+})
 const panelMeta = computed(() => PANEL_METADATA[metaId.value])
 const panelComponent = computed(() => PANEL_COMPONENTS[metaId.value])
+
+const popoutParams = ref<Record<string, unknown> | null>(null)
+const panelComponentParams = computed(() => {
+  if (!popoutParams.value) return undefined
+  return { params: popoutParams.value }
+})
 
 const ready = ref(false)
 let unsubSettings: (() => void) | null = null
@@ -135,6 +149,9 @@ onMounted(async () => {
   // Subscribe to git change broadcasts
   unsubGitChanged = window.api.onGitChanged(() => useGitStore().refresh())
   unsubFsChanged = window.api.onFsChanged(() => useGitStore().refresh())
+
+  // Fetch panel params stored by the parent window during pop-out
+  popoutParams.value = await window.api.popoutGetParams(props.panelId)
 
   ready.value = true
 })

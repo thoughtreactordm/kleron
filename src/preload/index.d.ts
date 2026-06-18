@@ -496,14 +496,18 @@ declare global {
       // Popout window IPC (Phase 3)
       popoutCreate: (
         panelId: string,
-        bounds?: Partial<{ x: number; y: number; width: number; height: number }>
+        bounds?: Partial<{ x: number; y: number; width: number; height: number }>,
+        params?: Record<string, unknown>
       ) => Promise<{ panelId: string } | null>
       popoutClose: (panelId: string) => Promise<void>
       popoutDockBack: (panelId: string) => Promise<void>
+      popoutGetParams: (panelId: string) => Promise<Record<string, unknown> | null>
       popoutList: () => Promise<string[]>
       popoutCloseAll: () => Promise<void>
       onPopoutClosed: (callback: (panelId: string) => void) => () => void
-      onPopoutDockBack: (callback: (panelId: string) => void) => () => void
+      onPopoutDockBack: (
+        callback: (panelId: string, params?: Record<string, unknown>) => void
+      ) => () => void
     }
   }
 }

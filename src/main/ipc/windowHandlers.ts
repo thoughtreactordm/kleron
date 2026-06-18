@@ -32,8 +32,8 @@ export function registerWindowHandlers(): void {
     const targets: BrowserWindow[] = []
     const main = getMainWindow()
     if (main) targets.push(main)
-    for (const [, win] of getPopoutWindows()) {
-      if (!win.isDestroyed()) targets.push(win)
+    for (const [, entry] of getPopoutWindows()) {
+      if (!entry.win.isDestroyed()) targets.push(entry.win)
     }
     for (const win of targets) {
       win.setTitleBarOverlay(overlay)

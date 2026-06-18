@@ -192,8 +192,8 @@ onMounted(async () => {
   unsubscribePopoutClosed = window.api.onPopoutClosed((panelId) => {
     layoutStore.handlePopoutClosed(panelId)
   })
-  unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId) => {
-    layoutStore.dockBackPanel(panelId)
+  unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId, params) => {
+    layoutStore.dockBackPanel(panelId, params)
   })
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
