@@ -91,6 +91,7 @@ import { computed, markRaw, ref, watch, type Component } from 'vue'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
 import ModelCliStep from './steps/ModelCliStep.vue'
+import AppearanceEditorStep from './steps/AppearanceEditorStep.vue'
 
 interface OnboardingStep {
   key: string
@@ -137,7 +138,8 @@ const steps: OnboardingStep[] = [
 // Step key → the component that fills it. Steps without an entry render the
 // scaffold copy. An external `#step-<key>` slot still overrides both.
 const STEP_COMPONENTS: Record<string, Component> = {
-  agents: markRaw(ModelCliStep)
+  agents: markRaw(ModelCliStep),
+  appearance: markRaw(AppearanceEditorStep)
 }
 
 const onboarding = useOnboardingStore()
