@@ -7,7 +7,7 @@
       "description": "Polish pass on the wiki + kanban PKM layer: wiki article seeding, list-rendering fix, frontmatter aside, card-menu redesign, per-column select/filter/sort, and richer chat rendering of Kleron MCP tool calls. Sourced from the \"Remaining PKM Work items\" wiki.",
       "color": "emerald",
       "order": 0,
-      "cardCounter": 13
+      "cardCounter": 14
     },
     {
       "tag": "WS2",

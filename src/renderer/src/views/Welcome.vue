@@ -96,7 +96,7 @@
       </aside>
 
       <!-- Right: floating, project-less blank-slate chat -->
-      <main class="min-w-0 p-4">
+      <main class="h-full min-h-0 min-w-0 p-4">
         <div
           class="flex h-full min-h-0 flex-col overflow-hidden rounded-xl bg-default/60 shadow-sm backdrop-blur-lg"
         >
