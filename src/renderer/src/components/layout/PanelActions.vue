@@ -137,7 +137,10 @@ const availableDynamicTimers = computed(() => {
     .map(([id, t]) => ({ id, name: t.name }))
 })
 
-// Always addable: "New Terminal Panel" is offered from every group's + menu.
+const multiInstancePanels = computed(() =>
+  Object.values(PANEL_METADATA).filter((m) => m.multiInstance)
+)
+
 const hasAddableItems = computed(() => true)
 
 const menuItems = computed<DropdownMenuItem[][]>(() => {
@@ -160,13 +163,13 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
       }))
     )
   }
-  groups.push([
-    {
-      label: 'New Terminal Panel',
-      icon: 'i-lucide-terminal',
-      onSelect: () => addTerminalPanel()
-    }
-  ])
+  groups.push(
+    multiInstancePanels.value.map((meta) => ({
+      label: `New ${meta.title} Panel`,
+      icon: meta.icon,
+      onSelect: () => addInstancePanelHere(meta.id)
+    }))
+  )
   return groups
 })
 
@@ -223,9 +226,13 @@ function addPanelSplit(panelId: string): void {
   })
 }
 
-function addTerminalPanel(): void {
-  // Dock a new terminal panel near the active panel of this group.
-  useLayoutStore().addTerminalGroupPanel({ referenceId: props.params.activePanel?.id })
+function addInstancePanelHere(baseId: string): void {
+  const layout = useLayoutStore()
+  if (baseId === 'terminal') {
+    layout.addTerminalGroupPanel({ referenceId: props.params.activePanel?.id })
+  } else {
+    layout.addInstancePanel(baseId, { referenceId: props.params.activePanel?.id })
+  }
 }
 
 function addDynamicTimerPanel(timerId: string, name: string): void {

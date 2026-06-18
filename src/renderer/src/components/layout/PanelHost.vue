@@ -210,12 +210,18 @@ function onReady(event: DockviewReadyEvent): void {
       })
       lockChatGroup(event.api)
     }
-    // Tear down a *duplicated* terminal group (kill its PTYs) when its Dockview
-    // panel closes. The primary `terminal` panel is exempt: toggling it closed
-    // (Ctrl+`) must preserve its PTYs/tabs so reopening replays them.
-    if (removed.id.startsWith(PRIMARY_TERMINAL_GROUP_ID + '-')) {
-      useTerminalStore().removeGroup(removed.id)
+
+    // Clean up spawned (non-primary) multi-instance panels by base type
+    const baseId = removed.id.replace(/-\d+$/, '')
+    if (removed.id !== baseId) {
+      switch (baseId) {
+        case 'terminal':
+          useTerminalStore().removeGroup(removed.id)
+          break
+        // Future: editor, wiki, chat cleanup hooks will go here
+      }
     }
+
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
   })
 

@@ -376,10 +376,66 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   /**
-   * Create a new (duplicated) terminal Dockview panel docked to the right of a
-   * reference panel, and open its first terminal so it isn't empty. The new
-   * panel's id (`terminal-2`, `terminal-3`, …) doubles as its terminal group id.
-   * Returns the new id, or '' if Dockview isn't ready.
+   * Spawn a new instance of a multi-instance panel type. Generates a unique
+   * suffixed id (`<baseId>-2`, `-3`, …), creates the Dockview panel with
+   * standardised `{ instanceId }` params, and applies constraints. Returns
+   * the new id, or '' if Dockview isn't ready or the panel type doesn't
+   * support multi-instance.
+   */
+  function addInstancePanel(
+    baseId: string,
+    opts?: {
+      referenceId?: string
+      referenceGroup?: DockviewGroupPanel
+      direction?: Direction
+      extraParams?: Record<string, unknown>
+      title?: string
+    }
+  ): string {
+    const api = dockviewApi.value
+    if (!api) return ''
+
+    const meta = PANEL_METADATA[baseId]
+    if (!meta?.multiInstance) return ''
+
+    let n = 2
+    while (api.getPanel(`${baseId}-${n}`)) n++
+    const id = `${baseId}-${n}`
+
+    let position: Parameters<typeof api.addPanel>[0]['position']
+    if (opts?.referenceGroup) {
+      position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
+    } else {
+      const referenceId = opts?.referenceId ?? baseId
+      position = api.getPanel(referenceId)
+        ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
+        : resolvePosition(api, meta.defaultSlot)
+    }
+
+    api.addPanel({
+      id,
+      component: baseId + 'Panel',
+      title: opts?.title ?? meta.title,
+      tabComponent: 'panelTab',
+      params: { instanceId: id, ...opts?.extraParams },
+      position
+    })
+
+    applyPanelConstraints(api, id)
+    return id
+  }
+
+  /** Close a spawned instance panel by id. */
+  function closeInstancePanel(id: string): void {
+    const api = dockviewApi.value
+    if (!api) return
+    const panel = api.getPanel(id)
+    if (panel) api.removePanel(panel)
+  }
+
+  /**
+   * Spawn a new terminal instance panel and open its first tab.
+   * Thin wrapper over `addInstancePanel` with terminal-specific init.
    */
   function addTerminalGroupPanel(opts?: {
     referenceId?: string
@@ -388,33 +444,13 @@ export const useLayoutStore = defineStore('layout', () => {
     /** Open a first terminal tab. Skipped when a dragged-out tab will be moved in. */
     openInitialTab?: boolean
   }): string {
-    const api = dockviewApi.value
-    if (!api) return ''
-
-    let n = 2
-    while (api.getPanel(`${PRIMARY_TERMINAL_GROUP_ID}-${n}`)) n++
-    const id = `${PRIMARY_TERMINAL_GROUP_ID}-${n}`
-
-    let position: Parameters<typeof api.addPanel>[0]['position']
-    if (opts?.referenceGroup) {
-      position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
-    } else {
-      const referenceId = opts?.referenceId ?? PRIMARY_TERMINAL_GROUP_ID
-      position = api.getPanel(referenceId)
-        ? { referencePanel: referenceId, direction: opts?.direction ?? 'right' }
-        : undefined
-    }
-
-    api.addPanel({
-      id,
-      component: 'terminalPanel',
-      title: 'Terminal',
-      tabComponent: 'panelTab',
-      params: { groupId: id },
-      position
+    const id = addInstancePanel('terminal', {
+      referenceId: opts?.referenceId ?? PRIMARY_TERMINAL_GROUP_ID,
+      referenceGroup: opts?.referenceGroup,
+      direction: opts?.direction
     })
+    if (!id) return ''
 
-    // Open the group's first terminal so the new panel isn't blank
     if (opts?.openInitialTab !== false) {
       useTerminalStore().openTab({
         cwd: useAppStore().currentProject?.path ?? '',
@@ -422,14 +458,6 @@ export const useLayoutStore = defineStore('layout', () => {
       })
     }
     return id
-  }
-
-  /** Close a duplicated terminal Dockview panel by id (used for auto-close on empty). */
-  function closeTerminalGroupPanel(id: string): void {
-    const api = dockviewApi.value
-    if (!api) return
-    const panel = api.getPanel(id)
-    if (panel) api.removePanel(panel)
   }
 
   function focusPanel(panelId: string): void {
@@ -593,13 +621,14 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api) return
 
-    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[panelId.replace(/-\d+$/, '')]
+    const baseId = panelId.replace(/-\d+$/, '')
+    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[baseId]
     if (!meta) return
 
     if (!api.getPanel(panelId)) {
       api.addPanel({
         id: panelId,
-        component: panelId + 'Panel',
+        component: baseId + 'Panel',
         title: meta.title,
         tabComponent: 'panelTab',
         position: resolvePosition(api, meta.defaultSlot)
@@ -630,8 +659,9 @@ export const useLayoutStore = defineStore('layout', () => {
     saveCustomPreset,
     deleteCustomPreset,
     togglePanel,
+    addInstancePanel,
+    closeInstancePanel,
     addTerminalGroupPanel,
-    closeTerminalGroupPanel,
     focusPanel,
     ensurePanel,
     isPanelOpen,
