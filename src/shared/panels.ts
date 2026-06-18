@@ -20,6 +20,7 @@ export interface PanelMeta {
   defaultSlot: PanelSlot
   singleton?: boolean
   closeable?: boolean
+  multiInstance?: boolean
   minWidth?: number
   minHeight?: number
 }
@@ -32,6 +33,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'center',
     singleton: true,
     closeable: false,
+    multiInstance: true,
     minWidth: 320,
     minHeight: 200
   },
@@ -47,6 +49,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Terminal',
     icon: 'i-lucide-terminal',
     defaultSlot: 'bottom',
+    multiInstance: true,
     minHeight: 100
   },
   agents: {
@@ -75,6 +78,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Wiki',
     icon: 'i-lucide-book-open-text',
     defaultSlot: 'right',
+    multiInstance: true,
     minWidth: 320
   },
   editor: {
@@ -82,6 +86,7 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     title: 'Editor',
     icon: 'i-lucide-code',
     defaultSlot: 'right',
+    multiInstance: true,
     minWidth: 280
   },
   preview: {

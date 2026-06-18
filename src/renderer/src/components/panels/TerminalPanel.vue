@@ -20,7 +20,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 const props = defineProps<{
   params?: {
     api?: { id: string; title: string; close?: () => void }
-    params?: { groupId?: string }
+    params?: { instanceId?: string; groupId?: string }
     containerApi?: unknown
   }
 }>()
@@ -29,7 +29,11 @@ const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 
 const groupId = computed(
-  () => props.params?.params?.groupId ?? props.params?.api?.id ?? PRIMARY_TERMINAL_GROUP_ID
+  () =>
+    props.params?.params?.instanceId ??
+    props.params?.params?.groupId ??
+    props.params?.api?.id ??
+    PRIMARY_TERMINAL_GROUP_ID
 )
 
 onMounted(() => {
@@ -45,7 +49,7 @@ watch(
   () => terminalStore.getGroup(groupId.value)?.panes.length ?? 0,
   (count, prev) => {
     if (count === 0 && prev > 0 && groupId.value !== PRIMARY_TERMINAL_GROUP_ID) {
-      layoutStore.closeTerminalGroupPanel(groupId.value)
+      layoutStore.closeInstancePanel(groupId.value)
     }
   }
 )
