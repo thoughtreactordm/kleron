@@ -357,6 +357,36 @@ export const useChatStore = defineStore('chat', () => {
     () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
   )
 
+  // ── Per-conversation accessors (multi-instance panels) ──────────────────
+  // These bypass the foreground focus pointer so spawned Chat panels can read
+  // and mutate state for their bound conversation independently.
+
+  function getMessagesFor(convId: string | null): ChatMessage[] {
+    return readState(convId).messages
+  }
+
+  function isStreamingFor(convId: string | null): boolean {
+    const s = readState(convId)
+    return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
+  }
+
+  function getChatSessionFor(convId: string | null): ChatSession {
+    return readState(convId).chatSession
+  }
+
+  function getPermissionsFor(convId: string | null): PermissionRequest[] {
+    return pendingPermissions.get(keyFor(convId)) ?? []
+  }
+
+  function getTasksFor(convId: string | null): AgentTask[] {
+    return conversationTasks.get(keyFor(convId)) ?? []
+  }
+
+  function addMessageTo(convId: string | null, msg: ChatMessage): void {
+    readState(convId).messages.push(msg)
+    notifyScroll()
+  }
+
   /** Append a task from a TaskCreate tool call (id derived from creation order). */
   function ingestTaskCreate(
     terminalId: string,
@@ -1535,6 +1565,12 @@ export const useChatStore = defineStore('chat', () => {
     // Permission requests (can_use_tool)
     focusedPermissions,
     focusedTasks,
+    getMessagesFor,
+    isStreamingFor,
+    getChatSessionFor,
+    getPermissionsFor,
+    getTasksFor,
+    addMessageTo,
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,
