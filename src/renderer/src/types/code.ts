@@ -37,3 +37,11 @@ export interface DiffTab {
   /** When true the modified pane is read-only (default for Git diffs) */
   readOnly: boolean
 }
+
+export interface EditorInstance {
+  id: string
+  tabs: CodeTab[]
+  diffTabs: DiffTab[]
+  activeTabId: string | null
+  activeTabKind: 'editor' | 'diff'
+}

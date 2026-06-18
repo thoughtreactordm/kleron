@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type * as Monaco from 'monaco-editor'
-import type { CodeTab, DiffTab } from '../types/code'
+import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { languageFromExt } from '../utils/languageFromExt'
@@ -15,6 +15,8 @@ const diffEditorRefs = new Map<string, Monaco.editor.IStandaloneDiffEditor>()
 // Save function registry — each CodeTab registers its save callback so the menu can trigger saves
 const saveFnRefs = new Map<string, () => Promise<void>>()
 
+export const PRIMARY_EDITOR_INSTANCE_ID = 'editor'
+
 function generateId(): string {
   return crypto.randomUUID()
 }
@@ -25,61 +27,161 @@ function getTitle(filepath: string): string {
 }
 
 export const useCodeStore = defineStore('code', () => {
-  const tabs = ref<CodeTab[]>([])
-  const diffTabs = ref<DiffTab[]>([])
-  const activeTabId = ref<string | null>(null)
-  /** 'editor' | 'diff' — which pool the active tab lives in */
-  const activeTabKind = ref<'editor' | 'diff'>('editor')
+  const instances = ref<EditorInstance[]>([])
+  const activeInstanceId = ref<string>(PRIMARY_EDITOR_INSTANCE_ID)
+
+  // ── Instance helpers ──────────────────────────────────────────────────
+
+  function getInstance(id: string): EditorInstance | undefined {
+    return instances.value.find((i) => i.id === id)
+  }
+
+  function ensureInstance(id: string): EditorInstance {
+    let inst = getInstance(id)
+    if (!inst) {
+      instances.value.push({
+        id,
+        tabs: [],
+        diffTabs: [],
+        activeTabId: null,
+        activeTabKind: 'editor'
+      })
+      inst = getInstance(id)!
+    }
+    return inst
+  }
+
+  function removeInstance(id: string): void {
+    const inst = getInstance(id)
+    if (!inst) return
+    for (const tab of inst.tabs) {
+      editorRefs.delete(tab.id)
+      saveFnRefs.delete(tab.id)
+    }
+    for (const tab of inst.diffTabs) {
+      diffEditorRefs.delete(tab.id)
+    }
+    instances.value = instances.value.filter((i) => i.id !== id)
+    if (activeInstanceId.value === id) {
+      activeInstanceId.value = PRIMARY_EDITOR_INSTANCE_ID
+    }
+  }
+
+  function findInstanceOfTab(tabId: string): EditorInstance | undefined {
+    return instances.value.find(
+      (i) => i.tabs.some((t) => t.id === tabId) || i.diffTabs.some((t) => t.id === tabId)
+    )
+  }
+
+  function findTabAcrossInstances(
+    filepath: string
+  ): { instance: EditorInstance; tab: CodeTab } | null {
+    for (const inst of instances.value) {
+      const tab = inst.tabs.find((t) => t.filepath === filepath)
+      if (tab) return { instance: inst, tab }
+    }
+    return null
+  }
+
+  function setActiveInstance(id: string): void {
+    activeInstanceId.value = id
+  }
+
+  function resolveInstance(instanceId?: string): EditorInstance {
+    return ensureInstance(instanceId ?? activeInstanceId.value)
+  }
+
+  // ── Backward-compatible sugar (delegates to active instance) ────────
+
+  const tabs = computed<CodeTab[]>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.tabs : []
+  })
+
+  const diffTabs = computed<DiffTab[]>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.diffTabs : []
+  })
+
+  const activeTabId = computed<string | null>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.activeTabId : null
+  })
+
+  const activeTabKind = computed<'editor' | 'diff'>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.activeTabKind : 'editor'
+  })
 
   const activeTab = computed<CodeTab | null>(() => {
-    if (!activeTabId.value || activeTabKind.value !== 'editor') return null
-    return tabs.value.find((t) => t.id === activeTabId.value) ?? null
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
+    return inst.tabs.find((t) => t.id === inst.activeTabId) ?? null
   })
 
   const activeDiffTab = computed<DiffTab | null>(() => {
-    if (!activeTabId.value || activeTabKind.value !== 'diff') return null
-    return diffTabs.value.find((t) => t.id === activeTabId.value) ?? null
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'diff') return null
+    return inst.diffTabs.find((t) => t.id === inst.activeTabId) ?? null
   })
 
+  // ── Tab lookups (cross-instance) ────────────────────────────────────
+
   function getTab(id: string): CodeTab | null {
-    return tabs.value.find((t) => t.id === id) ?? null
+    for (const inst of instances.value) {
+      const tab = inst.tabs.find((t) => t.id === id)
+      if (tab) return tab
+    }
+    return null
   }
 
   function getDiffTab(id: string): DiffTab | null {
-    return diffTabs.value.find((t) => t.id === id) ?? null
+    for (const inst of instances.value) {
+      const tab = inst.diffTabs.find((t) => t.id === id)
+      if (tab) return tab
+    }
+    return null
   }
+
+  // ── File / tab operations ───────────────────────────────────────────
 
   function openFile(
     filepath: string,
     content: string,
     language: string,
-    options?: { preview?: boolean; reveal?: { line: number; column: number } }
+    options?: {
+      preview?: boolean
+      reveal?: { line: number; column: number }
+      instanceId?: string
+    }
   ): string {
     const preview = options?.preview ?? false
     const reveal = options?.reveal ?? null
 
-    // Already open as a pinned tab → just activate
-    const pinnedTab = tabs.value.find((t) => t.filepath === filepath && !t.preview)
-    if (pinnedTab) {
-      activeTabId.value = pinnedTab.id
-      activeTabKind.value = 'editor'
-      if (reveal) revealIn(pinnedTab.id, reveal.line, reveal.column)
-      return pinnedTab.id
+    // Cross-instance dedup: if the file is already open anywhere, focus it
+    const existing = findTabAcrossInstances(filepath)
+    if (existing) {
+      if (!existing.tab.preview) {
+        activeInstanceId.value = existing.instance.id
+        existing.instance.activeTabId = existing.tab.id
+        existing.instance.activeTabKind = 'editor'
+        if (reveal) revealIn(existing.tab.id, reveal.line, reveal.column)
+        return existing.tab.id
+      }
+      // Preview tab in another instance — promote if opening as pinned
+      if (!preview) existing.tab.preview = false
+      activeInstanceId.value = existing.instance.id
+      existing.instance.activeTabId = existing.tab.id
+      existing.instance.activeTabKind = 'editor'
+      if (reveal) revealIn(existing.tab.id, reveal.line, reveal.column)
+      return existing.tab.id
     }
 
-    // Already open as a preview tab
-    const existingPreview = tabs.value.find((t) => t.filepath === filepath && t.preview)
-    if (existingPreview) {
-      if (!preview) existingPreview.preview = false
-      activeTabId.value = existingPreview.id
-      activeTabKind.value = 'editor'
-      if (reveal) revealIn(existingPreview.id, reveal.line, reveal.column)
-      return existingPreview.id
-    }
+    const inst = resolveInstance(options?.instanceId)
 
-    // Opening as preview: replace any existing preview tab at the same position
+    // Opening as preview: replace any existing preview tab in this instance
     if (preview) {
-      const idx = tabs.value.findIndex((t) => t.preview)
+      const idx = inst.tabs.findIndex((t) => t.preview)
       if (idx !== -1) {
         const id = generateId()
         const tab: CodeTab = {
@@ -93,9 +195,9 @@ export const useCodeStore = defineStore('code', () => {
           preview: true,
           pendingReveal: reveal
         }
-        tabs.value.splice(idx, 1, tab)
-        activeTabId.value = id
-        activeTabKind.value = 'editor'
+        inst.tabs.splice(idx, 1, tab)
+        inst.activeTabId = id
+        inst.activeTabKind = 'editor'
         return id
       }
     }
@@ -115,23 +217,15 @@ export const useCodeStore = defineStore('code', () => {
       pendingReveal: reveal
     }
 
-    tabs.value.push(tab)
-    activeTabId.value = id
-    activeTabKind.value = 'editor'
+    inst.tabs.push(tab)
+    inst.activeTabId = id
+    inst.activeTabKind = 'editor'
     return id
   }
 
-  /**
-   * Reveal a 1-based (line, column) position in a tab. If Monaco is already
-   * registered for the tab, the reveal is applied immediately; otherwise
-   * the position is stashed on `pendingReveal` and consumed by
-   * `onEditorMount` when the editor mounts.
-   *
-   * Used by the source-jump path from Preview Mode (WS-C) so clicking an
-   * editable target in the picker lands the cursor on the right line.
-   */
   function revealIn(tabId: string, line: number, column: number): void {
-    const tab = tabs.value.find((t) => t.id === tabId)
+    const inst = findInstanceOfTab(tabId)
+    const tab = inst?.tabs.find((t) => t.id === tabId)
     if (!tab) return
     const editor = editorRefs.get(tabId)
     if (editor) {
@@ -144,29 +238,15 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
-  /**
-   * Apply and clear a tab's `pendingReveal`, if any. Called from
-   * `onEditorMount` once Monaco is ready for the tab.
-   *
-   * The reveal is deferred to the next animation frame because Monaco
-   * has not finished its initial layout pass when `onEditorMount` fires
-   * — calling `revealPositionInCenter` synchronously against a zero-
-   * height viewport lands the target line at the top of the editor
-   * instead of the vertical center. One RAF is enough to let Monaco
-   * measure; we also call `editor.layout()` first as a belt-and-
-   * suspenders guarantee for cases where the container measurement
-   * hasn't propagated yet.
-   */
   function consumePendingReveal(tabId: string): void {
-    const tab = tabs.value.find((t) => t.id === tabId)
+    const inst = findInstanceOfTab(tabId)
+    const tab = inst?.tabs.find((t) => t.id === tabId)
     if (!tab || !tab.pendingReveal) return
     const editor = editorRefs.get(tabId)
     if (!editor) return
     const { line, column } = tab.pendingReveal
     tab.pendingReveal = null
     requestAnimationFrame(() => {
-      // Re-check: the editor may have been torn down between RAF schedule
-      // and dispatch (tab closed, view unmounted).
       const e = editorRefs.get(tabId)
       if (!e) return
       e.layout()
@@ -177,51 +257,60 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   function pinTab(tabId: string): void {
-    const tab = tabs.value.find((t) => t.id === tabId)
+    const tab = getTab(tabId)
     if (!tab) return
     tab.preview = false
   }
 
-  function closeTab(id: string): void {
-    const idx = tabs.value.findIndex((t) => t.id === id)
+  function closeTab(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    const idx = inst.tabs.findIndex((t) => t.id === id)
     if (idx === -1) return
 
-    tabs.value.splice(idx, 1)
+    inst.tabs.splice(idx, 1)
+    editorRefs.delete(id)
+    saveFnRefs.delete(id)
 
-    if (activeTabId.value === id) {
-      const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? null
+    if (inst.activeTabId === id) {
+      const next = inst.tabs[idx] ?? inst.tabs[idx - 1] ?? null
       if (next) {
-        activeTabId.value = next.id
-        activeTabKind.value = 'editor'
+        inst.activeTabId = next.id
+        inst.activeTabKind = 'editor'
       } else {
-        const lastDiff = diffTabs.value[diffTabs.value.length - 1] ?? null
-        activeTabId.value = lastDiff ? lastDiff.id : null
-        activeTabKind.value = lastDiff ? 'diff' : 'editor'
+        const lastDiff = inst.diffTabs[inst.diffTabs.length - 1] ?? null
+        inst.activeTabId = lastDiff ? lastDiff.id : null
+        inst.activeTabKind = lastDiff ? 'diff' : 'editor'
       }
     }
   }
 
-  function setActive(id: string): void {
-    if (tabs.value.some((t) => t.id === id)) {
-      activeTabId.value = id
-      activeTabKind.value = 'editor'
+  function setActive(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    if (inst.tabs.some((t) => t.id === id)) {
+      inst.activeTabId = id
+      inst.activeTabKind = 'editor'
+      activeInstanceId.value = inst.id
     }
   }
 
   function markDirty(id: string, content: string): void {
-    const tab = tabs.value.find((t) => t.id === id)
+    const tab = getTab(id)
     if (!tab) return
     tab.content = content
     tab.isDirty = content !== tab.savedContent
   }
 
   function markSaved(id: string, savedContent?: string): void {
-    const tab = tabs.value.find((t) => t.id === id)
+    const tab = getTab(id)
     if (!tab) return
     const nextSavedContent = savedContent ?? tab.content
     tab.savedContent = nextSavedContent
     tab.isDirty = tab.content !== nextSavedContent
   }
+
+  // ── Editor / save-fn registries (keyed by tab id, instance-agnostic) ─
 
   function registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {
     editorRefs.set(id, editor)
@@ -240,13 +329,19 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   async function saveActiveTab(): Promise<void> {
-    if (!activeTabId.value || activeTabKind.value !== 'editor') return
-    const fn = saveFnRefs.get(activeTabId.value)
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return
+    const fn = saveFnRefs.get(inst.activeTabId)
     if (fn) await fn()
   }
 
   async function saveAllDirty(): Promise<void> {
-    const dirtyIds = tabs.value.filter((t) => t.isDirty).map((t) => t.id)
+    const dirtyIds: string[] = []
+    for (const inst of instances.value) {
+      for (const tab of inst.tabs) {
+        if (tab.isDirty) dirtyIds.push(tab.id)
+      }
+    }
     await Promise.all(
       dirtyIds.map((id) => {
         const fn = saveFnRefs.get(id)
@@ -261,26 +356,24 @@ export const useCodeStore = defineStore('code', () => {
     })
   }
 
-  /**
-   * Open a diff tab showing `original` vs `modified` content for `filepath`.
-   * If a diff tab for the same filepath already exists it is reused (content
-   * updated in-place). Pass `readOnly: false` for agent-proposed-change flows
-   * where the user can edit the modified side.
-   */
+  // ── Diff operations ─────────────────────────────────────────────────
+
   function openDiff(
     filepath: string,
     original: string,
     modified: string,
-    options?: { readOnly?: boolean }
+    options?: { readOnly?: boolean; instanceId?: string }
   ): string {
     const readOnly = options?.readOnly ?? true
-    const existing = diffTabs.value.find((t) => t.filepath === filepath)
+    const inst = resolveInstance(options?.instanceId)
+
+    const existing = inst.diffTabs.find((t) => t.filepath === filepath)
     if (existing) {
       existing.original = original
       existing.modified = modified
       existing.readOnly = readOnly
-      activeTabId.value = existing.id
-      activeTabKind.value = 'diff'
+      inst.activeTabId = existing.id
+      inst.activeTabKind = 'diff'
       return existing.id
     }
 
@@ -295,36 +388,40 @@ export const useCodeStore = defineStore('code', () => {
       modified,
       readOnly
     }
-    diffTabs.value.push(tab)
-    activeTabId.value = id
-    activeTabKind.value = 'diff'
+    inst.diffTabs.push(tab)
+    inst.activeTabId = id
+    inst.activeTabKind = 'diff'
     return id
   }
 
-  function closeDiffTab(id: string): void {
-    const idx = diffTabs.value.findIndex((t) => t.id === id)
+  function closeDiffTab(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    const idx = inst.diffTabs.findIndex((t) => t.id === id)
     if (idx === -1) return
-    diffTabs.value.splice(idx, 1)
+    inst.diffTabs.splice(idx, 1)
     diffEditorRefs.delete(id)
 
-    if (activeTabId.value === id) {
-      // Fall back to the adjacent diff tab, then to the last regular editor tab
-      const nextDiff = diffTabs.value[idx] ?? diffTabs.value[idx - 1]
+    if (inst.activeTabId === id) {
+      const nextDiff = inst.diffTabs[idx] ?? inst.diffTabs[idx - 1]
       if (nextDiff) {
-        activeTabId.value = nextDiff.id
-        activeTabKind.value = 'diff'
+        inst.activeTabId = nextDiff.id
+        inst.activeTabKind = 'diff'
       } else {
-        const lastEditor = tabs.value[tabs.value.length - 1] ?? null
-        activeTabId.value = lastEditor ? lastEditor.id : null
-        activeTabKind.value = 'editor'
+        const lastEditor = inst.tabs[inst.tabs.length - 1] ?? null
+        inst.activeTabId = lastEditor ? lastEditor.id : null
+        inst.activeTabKind = 'editor'
       }
     }
   }
 
-  function setActiveDiff(id: string): void {
-    if (diffTabs.value.some((t) => t.id === id)) {
-      activeTabId.value = id
-      activeTabKind.value = 'diff'
+  function setActiveDiff(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    if (inst.diffTabs.some((t) => t.id === id)) {
+      inst.activeTabId = id
+      inst.activeTabKind = 'diff'
+      activeInstanceId.value = inst.id
     }
   }
 
@@ -336,17 +433,14 @@ export const useCodeStore = defineStore('code', () => {
     diffEditorRefs.delete(id)
   }
 
+  // ── Global editor operations (active instance) ──────────────────────
+
   function getActiveEditorInstance(): Monaco.editor.IStandaloneCodeEditor | null {
-    if (!activeTabId.value || activeTabKind.value !== 'editor') return null
-    return editorRefs.get(activeTabId.value) ?? null
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
+    return editorRefs.get(inst.activeTabId) ?? null
   }
 
-  /**
-   * Focus the active editor and run one of Monaco's built-in actions by id
-   * (e.g. `editor.action.revealDefinition`). Used by the Go menu to surface
-   * code navigation. No-op when no editor tab is active or the action is
-   * unavailable for the current model.
-   */
   function runEditorAction(actionId: string): void {
     const editor = getActiveEditorInstance()
     if (!editor) return
@@ -354,21 +448,17 @@ export const useCodeStore = defineStore('code', () => {
     void editor.getAction(actionId)?.run()
   }
 
-  /**
-   * True when the active editor tab's Monaco instance currently holds text
-   * focus. Used to gate global editor-navigation shortcuts so they only fire
-   * while you're actually in the editor (and otherwise pass through).
-   */
   function activeEditorHasFocus(): boolean {
     const editor = getActiveEditorInstance()
     return !!editor && editor.hasTextFocus()
   }
 
   function getActiveSelectionCard(): ContextCard | null {
-    if (!activeTabId.value || activeTabKind.value !== 'editor') return null
-    const tab = tabs.value.find((t) => t.id === activeTabId.value)
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
+    const tab = inst.tabs.find((t) => t.id === inst.activeTabId)
     if (!tab) return null
-    const editor = editorRefs.get(activeTabId.value)
+    const editor = editorRefs.get(inst.activeTabId)
     if (!editor) return null
     const selection = editor.getSelection()
     const model = editor.getModel()
@@ -384,7 +474,7 @@ export const useCodeStore = defineStore('code', () => {
       content: text,
       preview: text.slice(0, 300),
       source: {
-        panelId: 'editor',
+        panelId: inst.id,
         metadata: {
           filePath: tab.filepath,
           startLine: selection.startLineNumber,
@@ -397,23 +487,85 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
+  // ── Cross-instance tab movement ─────────────────────────────────────
+
+  function moveTabToInstance(tabId: string, toInstanceId: string): void {
+    const fromInst = findInstanceOfTab(tabId)
+    if (!fromInst) return
+    const toInst = ensureInstance(toInstanceId)
+    if (fromInst.id === toInst.id) return
+
+    const tabIdx = fromInst.tabs.findIndex((t) => t.id === tabId)
+    if (tabIdx !== -1) {
+      const [tab] = fromInst.tabs.splice(tabIdx, 1)
+      toInst.tabs.push(tab)
+      if (fromInst.activeTabId === tabId) {
+        const next = fromInst.tabs[tabIdx] ?? fromInst.tabs[tabIdx - 1] ?? null
+        if (next) {
+          fromInst.activeTabId = next.id
+          fromInst.activeTabKind = 'editor'
+        } else {
+          const lastDiff = fromInst.diffTabs[fromInst.diffTabs.length - 1] ?? null
+          fromInst.activeTabId = lastDiff ? lastDiff.id : null
+          fromInst.activeTabKind = lastDiff ? 'diff' : 'editor'
+        }
+      }
+      toInst.activeTabId = tab.id
+      toInst.activeTabKind = 'editor'
+      return
+    }
+
+    const diffIdx = fromInst.diffTabs.findIndex((t) => t.id === tabId)
+    if (diffIdx !== -1) {
+      const [tab] = fromInst.diffTabs.splice(diffIdx, 1)
+      toInst.diffTabs.push(tab)
+      if (fromInst.activeTabId === tabId) {
+        const nextDiff = fromInst.diffTabs[diffIdx] ?? fromInst.diffTabs[diffIdx - 1]
+        if (nextDiff) {
+          fromInst.activeTabId = nextDiff.id
+          fromInst.activeTabKind = 'diff'
+        } else {
+          const lastEditor = fromInst.tabs[fromInst.tabs.length - 1] ?? null
+          fromInst.activeTabId = lastEditor ? lastEditor.id : null
+          fromInst.activeTabKind = 'editor'
+        }
+      }
+      toInst.activeTabId = tab.id
+      toInst.activeTabKind = 'diff'
+    }
+  }
+
+  // ── Lifecycle ───────────────────────────────────────────────────────
+
   function clearAll(): void {
-    tabs.value = []
-    diffTabs.value = []
-    activeTabId.value = null
-    activeTabKind.value = 'editor'
+    instances.value = []
+    activeInstanceId.value = PRIMARY_EDITOR_INSTANCE_ID
     editorRefs.clear()
     diffEditorRefs.clear()
     saveFnRefs.clear()
   }
 
   return {
+    // Instance management
+    instances,
+    activeInstanceId,
+    getInstance,
+    ensureInstance,
+    removeInstance,
+    findInstanceOfTab,
+    findTabAcrossInstances,
+    setActiveInstance,
+    moveTabToInstance,
+
+    // Backward-compatible sugar (delegates to active instance)
     tabs,
     diffTabs,
     activeTabId,
     activeTabKind,
     activeTab,
     activeDiffTab,
+
+    // Tab operations
     getTab,
     getDiffTab,
     openFile,
