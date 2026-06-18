@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type { WikiTab, WikiMode } from '../types/wiki'
+import type { WikiTab, WikiMode, WikiInstance } from '../types/wiki'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
@@ -8,6 +8,8 @@ import { WIKI_DIR } from '@shared/wiki'
 
 /** Max wiki docs remembered in the per-project "recently visited" list. */
 const MAX_RECENTS = 10
+
+export const PRIMARY_WIKI_INSTANCE_ID = 'wiki'
 
 /** Filename base (no directory, no `.md`) for a tab title fallback. */
 function filenameBase(path: string): string {
@@ -17,35 +19,89 @@ function filenameBase(path: string): string {
 }
 
 // Per-tab save handlers registered by the active edit view (B3). Kept outside
-// reactive state — these are imperative callbacks, not data. The WikiPanel
-// dirty-navigation guard calls `runSave(tabId)` before discarding a tab's
-// in-flight edits.
+// reactive state — these are imperative callbacks, not data.
 const saveHandlers = new Map<string, () => Promise<void>>()
 
-// Per-tab in-flight editor content. WikiPanel only mounts the active tab's
-// view, so an unsaved doc's text would be lost when its edit view unmounts on a
-// tab switch — most visibly a new "Untitled" doc, whose body lives nowhere on
-// disk yet. The edit view writes its draft here on every change and restores it
-// on remount; entries are cleared once the edit is saved or its path changes.
+// Per-tab in-flight editor content stashed across tab switches.
 const draftContents = new Map<string, string>()
 
-/**
- * WikiPanel state (B1) — browser-style tabs with per-tab back/forward history
- * over every `.kleron/` markdown file. The read view (B2) and edit view (B3)
- * build on the public surface below; see `src/renderer/src/types/wiki.ts` and
- * `docs/pkm/orchestration.md` for the B1↔B2/B3 contract.
- */
 export const useWikiStore = defineStore('wiki', () => {
-  const tabs = ref<WikiTab[]>([])
-  const activeTabId = ref<string | null>(null)
+  const instances = ref<WikiInstance[]>([])
+  const activeInstanceId = ref<string>(PRIMARY_WIKI_INSTANCE_ID)
   const settingsStore = useSettingsStore()
   const appStore = useAppStore()
 
+  // ── Instance helpers ──────────────────────────────────────────────────
+
+  function getInstance(id: string): WikiInstance | undefined {
+    return instances.value.find((i) => i.id === id)
+  }
+
+  function ensureInstance(id: string): WikiInstance {
+    let inst = getInstance(id)
+    if (!inst) {
+      instances.value.push({ id, tabs: [], activeTabId: null })
+      inst = getInstance(id)!
+    }
+    return inst
+  }
+
+  function removeInstance(id: string): void {
+    const inst = getInstance(id)
+    if (!inst) return
+    for (const tab of inst.tabs) {
+      saveHandlers.delete(tab.id)
+      draftContents.delete(tab.id)
+    }
+    instances.value = instances.value.filter((i) => i.id !== id)
+    if (activeInstanceId.value === id) {
+      activeInstanceId.value = PRIMARY_WIKI_INSTANCE_ID
+    }
+  }
+
+  function findInstanceOfTab(tabId: string): WikiInstance | undefined {
+    return instances.value.find((i) => i.tabs.some((t) => t.id === tabId))
+  }
+
+  function findTabAcrossInstances(path: string): { instance: WikiInstance; tab: WikiTab } | null {
+    for (const inst of instances.value) {
+      const tab = inst.tabs.find((t) => currentPath(t) === path)
+      if (tab) return { instance: inst, tab }
+    }
+    return null
+  }
+
+  function setActiveInstance(id: string): void {
+    activeInstanceId.value = id
+  }
+
+  function resolveInstance(instanceId?: string): WikiInstance {
+    return ensureInstance(instanceId ?? activeInstanceId.value)
+  }
+
+  // ── Backward-compatible sugar (delegates to active instance) ────────
+
+  const tabs = computed<WikiTab[]>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.tabs : []
+  })
+
+  const activeTabId = computed<string | null>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    return inst ? inst.activeTabId : null
+  })
+
+  const activeTab = computed<WikiTab | null>(() => {
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId) return null
+    return inst.tabs.find((t) => t.id === inst.activeTabId) ?? null
+  })
+
+  const hasDirtyTabs = computed(() =>
+    instances.value.some((inst) => inst.tabs.some((t) => t.isDirty))
+  )
+
   // ── Recently-visited wiki docs (per project, persisted) ────────────────────
-  // A newest-first list of vault-relative wiki doc NAMES (no `.md`). Names — not
-  // titles — are stored so the list survives renames/title edits; the empty
-  // state resolves the display title at render time. Persisted to localStorage,
-  // keyed by project path, so it survives reloads and stays project-scoped.
   const recents = ref<string[]>([])
 
   function recentsKey(): string | null {
@@ -73,11 +129,6 @@ export const useWikiStore = defineStore('wiki', () => {
     if (key) localStorage.setItem(key, JSON.stringify(recents.value))
   }
 
-  /**
-   * Record a visit to whatever wiki doc an absolute `path` points at. No-op for
-   * empty paths (unsaved new docs) and for non-wiki files (e.g. kanban cards
-   * under `.kleron/board/`), so the recents list stays wiki-only.
-   */
   function recordVisit(path: string): void {
     if (!path) return
     const marker = `/${WIKI_DIR}/`
@@ -92,11 +143,7 @@ export const useWikiStore = defineStore('wiki', () => {
     persistRecents()
   }
 
-  const activeTab = computed<WikiTab | null>(() =>
-    activeTabId.value ? (tabs.value.find((t) => t.id === activeTabId.value) ?? null) : null
-  )
-
-  const hasDirtyTabs = computed(() => tabs.value.some((t) => t.isDirty))
+  // ── Tab helpers ─────────────────────────────────────────────────────
 
   /** Absolute path of the entry a tab is currently showing (`''` for a new doc). */
   function currentPath(tab: WikiTab): string {
@@ -111,41 +158,65 @@ export const useWikiStore = defineStore('wiki', () => {
   }
 
   function getTab(id: string): WikiTab | null {
-    return tabs.value.find((t) => t.id === id) ?? null
+    for (const inst of instances.value) {
+      const tab = inst.tabs.find((t) => t.id === id)
+      if (tab) return tab
+    }
+    return null
   }
 
-  /** The tab whose CURRENT entry shows `path` (drives reuse-on-open). */
-  function findByPath(path: string): WikiTab | null {
-    return tabs.value.find((t) => currentPath(t) === path) ?? null
+  /** The tab in `instanceId` whose CURRENT entry shows `path`. */
+  function findByPath(path: string, instanceId?: string): WikiTab | null {
+    const inst = instanceId ? getInstance(instanceId) : undefined
+    const search = inst ? [inst] : instances.value
+    for (const i of search) {
+      const tab = i.tabs.find((t) => currentPath(t) === path)
+      if (tab) return tab
+    }
+    return null
   }
 
-  function setActive(id: string): void {
-    if (tabs.value.some((t) => t.id === id)) activeTabId.value = id
+  function setActive(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    if (inst.tabs.some((t) => t.id === id)) {
+      inst.activeTabId = id
+      activeInstanceId.value = inst.id
+    }
   }
 
   /**
-   * Open `path`: focus an existing tab already showing it, else spawn a new
-   * one. Returns the (possibly reused) tab id.
+   * Open `path`: focus an existing tab already showing it (cross-instance dedup),
+   * else spawn a new one in the target instance. Returns the tab id.
    */
-  function openTab(opts: { path: string; title?: string; mode?: WikiMode }): string {
-    const existing = findByPath(opts.path)
+  function openTab(
+    opts: { path: string; title?: string; mode?: WikiMode },
+    instanceId?: string
+  ): string {
+    // Cross-instance dedup: if open anywhere, focus it
+    const existing = findTabAcrossInstances(opts.path)
     if (existing) {
-      if (opts.mode) existing.mode = opts.mode
-      activeTabId.value = existing.id
+      if (opts.mode) existing.tab.mode = opts.mode
+      activeInstanceId.value = existing.instance.id
+      existing.instance.activeTabId = existing.tab.id
       recordVisit(opts.path)
-      return existing.id
+      return existing.tab.id
     }
-    return pushTab(opts.path, opts.title, opts.mode)
+    return pushTab(opts.path, opts.title, opts.mode, instanceId)
   }
 
   /** Open `path` in a brand-new tab, never reusing (ctrl-click on a wikilink). */
-  function openInNewTab(opts: { path: string; title?: string; mode?: WikiMode }): string {
-    return pushTab(opts.path, opts.title, opts.mode)
+  function openInNewTab(
+    opts: { path: string; title?: string; mode?: WikiMode },
+    instanceId?: string
+  ): string {
+    return pushTab(opts.path, opts.title, opts.mode, instanceId)
   }
 
-  function pushTab(path: string, title?: string, mode?: WikiMode): string {
+  function pushTab(path: string, title?: string, mode?: WikiMode, instanceId?: string): string {
+    const inst = resolveInstance(instanceId)
     const id = crypto.randomUUID()
-    tabs.value.push({
+    inst.tabs.push({
       id,
       title: title ?? filenameBase(path),
       history: [path],
@@ -153,18 +224,15 @@ export const useWikiStore = defineStore('wiki', () => {
       mode: mode ?? defaultMode(),
       isDirty: false
     })
-    activeTabId.value = id
+    inst.activeTabId = id
     recordVisit(path)
     return id
   }
 
-  /**
-   * Create an unsaved doc tab in edit mode. The current path is empty until B3
-   * assigns one on first save.
-   */
-  function newDoc(): string {
+  function newDoc(instanceId?: string): string {
+    const inst = resolveInstance(instanceId)
     const id = crypto.randomUUID()
-    tabs.value.push({
+    inst.tabs.push({
       id,
       title: 'Untitled',
       history: [''],
@@ -172,15 +240,10 @@ export const useWikiStore = defineStore('wiki', () => {
       mode: 'edit',
       isDirty: false
     })
-    activeTabId.value = id
+    inst.activeTabId = id
     return id
   }
 
-  /**
-   * Navigate a tab to `path`, pushing onto its history and truncating any
-   * forward entries. No-op when the tab already shows `path`. Callers must
-   * resolve dirty edits (prompt save/discard) before navigating.
-   */
   function navigate(tabId: string, path: string, title?: string): void {
     const tab = getTab(tabId)
     if (!tab) return
@@ -194,10 +257,6 @@ export const useWikiStore = defineStore('wiki', () => {
     recordVisit(path)
   }
 
-  /**
-   * Replace the current history entry's path in place (no new history step).
-   * Used when an unsaved new doc gets its real path on first save (B3).
-   */
   function assignPath(tabId: string, path: string, title?: string): void {
     const tab = getTab(tabId)
     if (!tab) return
@@ -253,7 +312,6 @@ export const useWikiStore = defineStore('wiki', () => {
     if (tab) tab.isDirty = dirty
   }
 
-  /** Register a tab's save callback (called by its mounted edit view). */
   function registerSaveHandler(tabId: string, fn: () => Promise<void>): void {
     saveHandlers.set(tabId, fn)
   }
@@ -262,12 +320,10 @@ export const useWikiStore = defineStore('wiki', () => {
     saveHandlers.delete(tabId)
   }
 
-  /** Stash a tab's unsaved editor content so a tab switch can't discard it. */
   function setDraft(tabId: string, content: string): void {
     draftContents.set(tabId, content)
   }
 
-  /** Restore a tab's stashed draft (`undefined` when it has none). */
   function getDraft(tabId: string): string | undefined {
     return draftContents.get(tabId)
   }
@@ -276,27 +332,50 @@ export const useWikiStore = defineStore('wiki', () => {
     draftContents.delete(tabId)
   }
 
-  /** Run a tab's registered save handler (no-op when none is registered). */
   async function runSave(tabId: string): Promise<void> {
     const fn = saveHandlers.get(tabId)
     if (fn) await fn()
   }
 
-  function closeTab(id: string): void {
-    const idx = tabs.value.findIndex((t) => t.id === id)
+  function closeTab(id: string, instanceId?: string): void {
+    const inst = instanceId ? getInstance(instanceId) : findInstanceOfTab(id)
+    if (!inst) return
+    const idx = inst.tabs.findIndex((t) => t.id === id)
     if (idx === -1) return
-    tabs.value.splice(idx, 1)
+    inst.tabs.splice(idx, 1)
     saveHandlers.delete(id)
     draftContents.delete(id)
-    if (activeTabId.value === id) {
-      const next = tabs.value[idx] ?? tabs.value[idx - 1] ?? null
-      activeTabId.value = next ? next.id : null
+    if (inst.activeTabId === id) {
+      const next = inst.tabs[idx] ?? inst.tabs[idx - 1] ?? null
+      inst.activeTabId = next ? next.id : null
     }
   }
 
+  // ── Cross-instance tab movement ─────────────────────────────────────
+
+  function moveTabToInstance(tabId: string, toInstanceId: string): void {
+    const fromInst = findInstanceOfTab(tabId)
+    if (!fromInst) return
+    const toInst = ensureInstance(toInstanceId)
+    if (fromInst.id === toInst.id) return
+
+    const tabIdx = fromInst.tabs.findIndex((t) => t.id === tabId)
+    if (tabIdx === -1) return
+
+    const [tab] = fromInst.tabs.splice(tabIdx, 1)
+    toInst.tabs.push(tab)
+    if (fromInst.activeTabId === tabId) {
+      const next = fromInst.tabs[tabIdx] ?? fromInst.tabs[tabIdx - 1] ?? null
+      fromInst.activeTabId = next ? next.id : null
+    }
+    toInst.activeTabId = tab.id
+  }
+
+  // ── Lifecycle ───────────────────────────────────────────────────────
+
   function clearAll(): void {
-    tabs.value = []
-    activeTabId.value = null
+    instances.value = []
+    activeInstanceId.value = PRIMARY_WIKI_INSTANCE_ID
     saveHandlers.clear()
     draftContents.clear()
   }
@@ -309,17 +388,28 @@ export const useWikiStore = defineStore('wiki', () => {
   lifecycle.onProjectOpen(() => {
     loadRecents()
   })
-  // Hydrate immediately in case a project is already open when the store inits.
   loadRecents()
 
   return {
+    // Instance management
+    instances,
+    activeInstanceId,
+    getInstance,
+    ensureInstance,
+    removeInstance,
+    findInstanceOfTab,
+    findTabAcrossInstances,
+    setActiveInstance,
+    moveTabToInstance,
+
+    // Backward-compatible sugar
     tabs,
     activeTabId,
     activeTab,
     activePath,
     hasDirtyTabs,
-    recents,
-    recordVisit,
+
+    // Tab operations
     currentPath,
     getTab,
     findByPath,
@@ -344,6 +434,10 @@ export const useWikiStore = defineStore('wiki', () => {
     getDraft,
     clearDraft,
     closeTab,
-    clearAll
+    clearAll,
+
+    // Recents
+    recents,
+    recordVisit
   }
 })

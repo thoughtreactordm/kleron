@@ -5,13 +5,13 @@
       tabindex="-1"
       @keydown="onKeydown"
     >
-      <template v-if="wikiStore.tabs.length > 0">
+      <template v-if="instance && instance.tabs.length > 0">
         <WikiTabBar
-          :tabs="wikiStore.tabs"
-          :active-tab-id="wikiStore.activeTabId"
-          @select="wikiStore.setActive"
+          :tabs="instance.tabs"
+          :active-tab-id="instance.activeTabId"
+          @select="(id) => wikiStore.setActive(id, instanceId)"
           @close="onCloseTab"
-          @new-doc="wikiStore.newDoc"
+          @new-doc="() => wikiStore.newDoc(instanceId)"
         />
 
         <WikiToolbar
@@ -54,7 +54,10 @@
         </div>
       </template>
 
-      <WikiEmptyState v-else />
+      <WikiEmptyState
+        v-else
+        :instance-id="instanceId"
+      />
     </div>
 
     <WikiSearchPopover v-model:open="searchOpen" />
@@ -96,8 +99,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import { useWikiStore } from '@renderer/stores/wiki'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { useWikiStore, PRIMARY_WIKI_INSTANCE_ID } from '@renderer/stores/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
@@ -110,24 +113,60 @@ import WikiEditView from './WikiEditView.vue'
 import WikiSearchPopover from './WikiSearchPopover.vue'
 import { useWikiSearch } from '@renderer/composables/useWikiSearch'
 
+const props = defineProps<{
+  params?: {
+    api?: {
+      id: string
+      onDidActiveChange?: (cb: (e: { isActive: boolean }) => void) => { dispose: () => void }
+    }
+    params?: { instanceId?: string }
+    containerApi?: unknown
+  }
+}>()
+
 const wikiStore = useWikiStore()
 const settingsStore = useSettingsStore()
 const { resolve } = useShortcuts()
 const { open: searchOpen, openSearch } = useWikiSearch()
 
-const activeTab = computed(() => wikiStore.activeTab)
+const instanceId = computed(
+  () => props.params?.params?.instanceId ?? props.params?.api?.id ?? PRIMARY_WIKI_INSTANCE_ID
+)
+
+const instance = computed(() => wikiStore.getInstance(instanceId.value))
+
+const activeTab = computed(() => {
+  const inst = instance.value
+  if (!inst || !inst.activeTabId) return null
+  return inst.tabs.find((t) => t.id === inst.activeTabId) ?? null
+})
+
 const currentPath = computed(() => (activeTab.value ? wikiStore.currentPath(activeTab.value) : ''))
 
-// Read-view TOC visibility — seeded from the setting, then a live toolbar
-// override. Backlinks visibility is driven straight from the setting.
 const tocVisible = ref<boolean>(settingsStore.get('wiki.showToc') as boolean)
 const metaVisible = ref<boolean>(settingsStore.get('wiki.showMeta') as boolean)
 const showBacklinks = computed(() => settingsStore.get('wiki.showBacklinks') as boolean)
 
+// ── Instance lifecycle ───────────────────────────────────────────────
+
+let disposeActiveWatch: { dispose: () => void } | null = null
+
+onMounted(() => {
+  wikiStore.ensureInstance(instanceId.value)
+  disposeActiveWatch =
+    props.params?.api?.onDidActiveChange?.((e) => {
+      if (e.isActive) wikiStore.setActiveInstance(instanceId.value)
+    }) ?? null
+})
+
+onUnmounted(() => {
+  disposeActiveWatch?.dispose()
+  if (instanceId.value !== PRIMARY_WIKI_INSTANCE_ID) {
+    wikiStore.removeInstance(instanceId.value)
+  }
+})
+
 // ── Dirty-navigation guard ────────────────────────────────────────────────
-// Any action that would replace a dirty tab's in-flight edits (back/forward,
-// wikilink navigate, close) routes through `guarded()`, which prompts
-// Save/Discard/Cancel and calls the edit view's registered save handler.
 type GuardChoice = 'save' | 'discard' | 'cancel'
 const guardOpen = ref(false)
 let guardResolve: ((v: GuardChoice) => void) | null = null
@@ -157,7 +196,7 @@ async function guarded(tabId: string, proceed: () => void): Promise<void> {
     try {
       await wikiStore.runSave(tabId)
     } catch {
-      return // save failed — keep the doc open and dirty
+      return
     }
   }
   proceed()
@@ -184,11 +223,11 @@ function onNavigate(path: string, title?: string): void {
 }
 
 function onNavigateNewTab(path: string, title?: string): void {
-  wikiStore.openInNewTab({ path, title })
+  wikiStore.openInNewTab({ path, title }, instanceId.value)
 }
 
 function onCloseTab(id: string): void {
-  void guarded(id, () => wikiStore.closeTab(id))
+  void guarded(id, () => wikiStore.closeTab(id, instanceId.value))
 }
 
 function onOpenSearch(): void {

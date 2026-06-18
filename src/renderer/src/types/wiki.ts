@@ -11,6 +11,13 @@
 /** Which view body a tab is showing. */
 export type WikiMode = 'read' | 'edit'
 
+/** One WikiPanel instance's tab state (mirrors EditorInstance from code.ts). */
+export interface WikiInstance {
+  id: string
+  tabs: WikiTab[]
+  activeTabId: string | null
+}
+
 /**
  * A single WikiPanel tab.
  *

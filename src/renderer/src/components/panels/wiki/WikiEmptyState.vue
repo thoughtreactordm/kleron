@@ -60,6 +60,8 @@ import PanelEmpty from '../_shared/PanelEmpty.vue'
 /** How many recent entries to surface in the empty state. */
 const MAX_SHOWN = 8
 
+const props = defineProps<{ instanceId?: string }>()
+
 const wikiStore = useWikiStore()
 const appStore = useAppStore()
 
@@ -101,12 +103,15 @@ async function loadDocs(): Promise<void> {
 }
 
 function onCreate(): void {
-  wikiStore.newDoc()
+  wikiStore.newDoc(props.instanceId)
 }
 
 function onOpen(doc: WikiDoc): void {
   const root = appStore.currentProject?.path ?? ''
-  wikiStore.openTab({ path: `${root}/${WIKI_DIR}/${doc.name}.md`, title: doc.title })
+  wikiStore.openTab(
+    { path: `${root}/${WIKI_DIR}/${doc.name}.md`, title: doc.title },
+    props.instanceId
+  )
 }
 
 /** Compact relative time (e.g. "5m", "3h", "2d") from an ISO timestamp. */

@@ -92,10 +92,12 @@ function wikiVaultPath(name: string): string | null {
 }
 
 function projectRoot(): string | null {
-  for (const t of wikiStore.tabs) {
-    const p = t.history[t.historyIndex] ?? ''
-    const idx = p.replace(/\\/g, '/').indexOf('/.kleron/')
-    if (idx !== -1) return p.slice(0, idx)
+  for (const inst of wikiStore.instances) {
+    for (const t of inst.tabs) {
+      const p = t.history[t.historyIndex] ?? ''
+      const idx = p.replace(/\\/g, '/').indexOf('/.kleron/')
+      if (idx !== -1) return p.slice(0, idx)
+    }
   }
   return null
 }
