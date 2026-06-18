@@ -26,7 +26,14 @@
             :name="`step-${currentStep.key}`"
             :step="currentStep"
           >
-            <div class="flex flex-col items-center gap-3 py-6 text-center">
+            <component
+              :is="currentStepComponent"
+              v-if="currentStepComponent"
+            />
+            <div
+              v-else
+              class="flex flex-col items-center gap-3 py-6 text-center"
+            >
               <UIcon
                 :name="currentStep.icon"
                 class="size-8 text-primary"
@@ -55,12 +62,17 @@
             label="Back"
             @click="back"
           />
-          <UButton
+          <UTooltip
             v-if="!isLastStep"
-            trailing-icon="i-lucide-arrow-right"
-            label="Next"
-            @click="next"
-          />
+            :text="canProceed ? undefined : 'Connect at least one agent to continue'"
+          >
+            <UButton
+              trailing-icon="i-lucide-arrow-right"
+              label="Next"
+              :disabled="!canProceed"
+              @click="next"
+            />
+          </UTooltip>
           <UButton
             v-else
             color="primary"
@@ -75,9 +87,10 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, markRaw, ref, watch, type Component } from 'vue'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
+import ModelCliStep from './steps/ModelCliStep.vue'
 
 interface OnboardingStep {
   key: string
@@ -121,12 +134,22 @@ const steps: OnboardingStep[] = [
   }
 ]
 
+// Step key → the component that fills it. Steps without an entry render the
+// scaffold copy. An external `#step-<key>` slot still overrides both.
+const STEP_COMPONENTS: Record<string, Component> = {
+  agents: markRaw(ModelCliStep)
+}
+
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
 
 const stepIndex = ref(0)
 const currentStep = computed(() => steps[stepIndex.value])
+const currentStepComponent = computed(() => STEP_COMPONENTS[currentStep.value.key])
 const isLastStep = computed(() => stepIndex.value === steps.length - 1)
+
+/** Whether the active step allows advancing (steps gate via the onboarding store). */
+const canProceed = computed(() => onboarding.isStepValid(currentStep.value.key))
 
 // Reset to the first step each time the wizard is (re)opened.
 watch(
@@ -137,6 +160,7 @@ watch(
 )
 
 function next(): void {
+  if (!canProceed.value) return
   if (stepIndex.value < steps.length - 1) stepIndex.value++
 }
 
@@ -146,6 +170,10 @@ function back(): void {
 
 /** Mark onboarding done and close. Used by Finish, Skip, and dismissal. */
 function finish(): void {
+  // Persist a model chosen in the model/CLI step (WS4-4) on completion.
+  if (onboarding.pendingDefaultModel) {
+    void settingsStore.set('chat.defaultModel', onboarding.pendingDefaultModel)
+  }
   void settingsStore.set('onboarding.completed', true)
   onboarding.close()
 }
