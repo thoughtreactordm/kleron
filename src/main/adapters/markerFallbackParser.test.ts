@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { flushMarkerScan, initialMarkerScanState, scanMarkers } from './markerFallbackParser'
+import {
+  flushMarkerScan,
+  initialMarkerScanState,
+  scanMarkers,
+  scanNativeJsonToolCalls
+} from './markerFallbackParser'
 import {
   formatMarkerResult,
   type MarkerDirective,
@@ -220,6 +225,153 @@ describe('scanMarkers — malformed input is preserved', () => {
     expect(directives[0].verb).toBe('ask_user')
     expect(cleaned).toBe(' x')
   })
+})
+
+// ---------------------------------------------------------------------------
+// scanNativeJsonToolCalls — native JSON tool-call fallback
+// ---------------------------------------------------------------------------
+
+describe('scanNativeJsonToolCalls — shape recognition', () => {
+  it('recognizes {"name":"<verb>","arguments":{…}}', () => {
+    const text = '{"name":"read_file","arguments":{"path":"src/x.ts"}}'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('read_file')
+    expect(directives[0].payload).toEqual({ path: 'src/x.ts' })
+  })
+
+  it('recognizes {"tool":"<verb>","arguments":{…}}', () => {
+    const { directives } = scanNativeJsonToolCalls(
+      '{"tool":"bash","arguments":{"command":"git status"}}'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('bash')
+    expect(directives[0].payload).toEqual({ command: 'git status' })
+  })
+
+  it('recognizes {"function":"<verb>","parameters":{…}}', () => {
+    const { directives } = scanNativeJsonToolCalls(
+      '{"function":"list_dir","parameters":{"path":"src"}}'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('list_dir')
+    expect(directives[0].payload).toEqual({ path: 'src' })
+  })
+
+  it('recognizes {"name":"<verb>","input":{…}}', () => {
+    const { directives } = scanNativeJsonToolCalls(
+      '{"name":"progress","input":{"message":"halfway"}}'
+    )
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('progress')
+    expect(directives[0].payload).toEqual({ message: 'halfway' })
+  })
+
+  it('recognizes the nested OpenAI tool_calls shape', () => {
+    const text =
+      '{"type":"function","function":{"name":"write_file","arguments":{"path":"a.txt","content":"hi"}}}'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('write_file')
+    expect(directives[0].payload).toEqual({ path: 'a.txt', content: 'hi' })
+  })
+
+  it('handles stringified arguments', () => {
+    const text = '{"name":"bash","arguments":"{\\"command\\":\\"ls\\"}"}'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('bash')
+    expect(directives[0].payload).toEqual({ command: 'ls' })
+  })
+
+  it('ignores JSON with an unknown verb', () => {
+    const { directives } = scanNativeJsonToolCalls('{"name":"teleport","arguments":{"x":1}}')
+    expect(directives).toHaveLength(0)
+  })
+
+  it('ignores JSON that has no arguments-like key', () => {
+    const { directives } = scanNativeJsonToolCalls('{"name":"read_file","data":{"path":"x"}}')
+    expect(directives).toHaveLength(0)
+  })
+
+  it('ignores a plain JSON object that is not a tool call', () => {
+    const { directives } = scanNativeJsonToolCalls('{"key":"value","other":123}')
+    expect(directives).toHaveLength(0)
+  })
+
+  it('ignores arrays', () => {
+    const { directives } = scanNativeJsonToolCalls('[1, 2, 3]')
+    expect(directives).toHaveLength(0)
+  })
+})
+
+describe('scanNativeJsonToolCalls — extraction from prose', () => {
+  it('extracts a bare JSON tool call embedded in prose', () => {
+    const text = 'Let me read that file.\n{"name":"read_file","arguments":{"path":"a.txt"}}\nDone.'
+    const { directives, cleanedText } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('read_file')
+    expect(cleanedText).toBe('Let me read that file.\n\nDone.')
+  })
+
+  it('extracts JSON inside a fenced code block', () => {
+    const text =
+      'Here is my action:\n```json\n{"name":"bash","arguments":{"command":"ls"}}\n```\nWaiting.'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('bash')
+    expect(directives[0].payload).toEqual({ command: 'ls' })
+  })
+
+  it('extracts multiple tool calls from one response', () => {
+    const text =
+      '{"name":"read_file","arguments":{"path":"a.ts"}}\n' +
+      '{"name":"read_file","arguments":{"path":"b.ts"}}'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(2)
+    expect(directives[0].payload).toEqual({ path: 'a.ts' })
+    expect(directives[1].payload).toEqual({ path: 'b.ts' })
+  })
+
+  it('returns the original text when no tool calls are found', () => {
+    const text = 'Just some prose with {curly braces} in it.'
+    const { directives, cleanedText } = scanNativeJsonToolCalls(text)
+    expect(directives).toHaveLength(0)
+    expect(cleanedText).toBe(text)
+  })
+
+  it('records the raw JSON span on each directive', () => {
+    const text = 'ab{"name":"progress","arguments":{"message":"x"}}cd'
+    const { directives } = scanNativeJsonToolCalls(text)
+    expect(directives[0].raw).toBe('{"name":"progress","arguments":{"message":"x"}}')
+    expect(directives[0].start).toBe(2)
+    expect(directives[0].end).toBe(49)
+  })
+})
+
+describe('scanNativeJsonToolCalls — every verb', () => {
+  const cases: { verb: string; args: Record<string, unknown> }[] = [
+    { verb: 'read_file', args: { path: 'x.ts' } },
+    { verb: 'write_file', args: { path: 'x.ts', content: 'hi' } },
+    { verb: 'edit_file', args: { path: 'x.ts', old_string: 'a', new_string: 'b' } },
+    { verb: 'list_dir', args: { path: 'src' } },
+    { verb: 'bash', args: { command: 'echo hi' } },
+    { verb: 'ask_user', args: { questions: [{ question: 'q', options: [{ label: 'a' }] }] } },
+    { verb: 'propose_plan', args: { plan: 'step 1' } },
+    { verb: 'task_create', args: { subject: 'Do it' } },
+    { verb: 'task_update', args: { taskId: 'T1', status: 'in_progress' } },
+    { verb: 'progress', args: { message: 'halfway' } }
+  ]
+
+  for (const { verb, args } of cases) {
+    it(`parses ${verb}`, () => {
+      const text = JSON.stringify({ name: verb, arguments: args })
+      const { directives } = scanNativeJsonToolCalls(text)
+      expect(directives).toHaveLength(1)
+      expect(directives[0].verb).toBe(verb)
+      expect(directives[0].payload).toEqual(args)
+    })
+  }
 })
 
 describe('formatMarkerResult', () => {

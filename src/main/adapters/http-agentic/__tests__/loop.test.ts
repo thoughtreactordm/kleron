@@ -196,4 +196,34 @@ describe('runLoop — marker fallback path', () => {
       '⟦KLERON:result {"verb":"bash","payload":{"result":"boom","isError":true}}⟧'
     )
   })
+
+  it('falls back to native JSON tool-call detection when no markers are found', async () => {
+    stubFetchSequence([
+      content('{"name":"read_file","arguments":{"path":"a.txt"}}') + 'data: [DONE]\n',
+      content('Got it.') + 'data: [DONE]\n'
+    ])
+
+    const seen: MarkerDirective[] = []
+    const messages: ChatMessage[] = [{ role: 'user', content: 'read a.txt' }]
+
+    await runLoop({
+      provider,
+      model: 'm',
+      messages,
+      tools: [],
+      signal: new AbortController().signal,
+      emit: sink,
+      runTool: async () => ({ content: '', isError: false }),
+      runMarkerDirective: async (d) => {
+        seen.push(d)
+        return { content: 'file body', isError: false }
+      }
+    })
+
+    expect(seen).toHaveLength(1)
+    expect(seen[0].verb).toBe('read_file')
+    expect(seen[0].payload).toEqual({ path: 'a.txt' })
+    expect(messages.map((m) => m.role)).toEqual(['user', 'assistant', 'user', 'assistant'])
+    expect(messages[3].content).toBe('Got it.')
+  })
 })

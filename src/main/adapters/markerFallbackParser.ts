@@ -2,6 +2,7 @@ import {
   KLERON_MARKER_ALIAS,
   KLERON_MARKER_GRAMMAR,
   isMarkerVerb,
+  tryParseNativeJsonToolCall,
   type MarkerDirective,
   type MarkerScanResult,
   type MarkerScanState
@@ -189,4 +190,70 @@ export function flushMarkerScan(state: MarkerScanState): string {
   const rest = state.carry
   state.carry = ''
   return rest
+}
+
+// ---------------------------------------------------------------------------
+// Native JSON tool-call fallback
+// ---------------------------------------------------------------------------
+
+/**
+ * Post-stream fallback: scan the full response text for JSON objects that match
+ * native tool-call shapes (OpenAI-style function calls). Called only when the
+ * streaming marker scanner found no `⟦KLERON:…⟧` directives — "meets small
+ * models where they are" by recognizing the JSON format they're trained on.
+ *
+ * Handles both bare inline JSON and JSON inside fenced code blocks.
+ * Not streaming-aware — operates on the complete response text.
+ */
+export function scanNativeJsonToolCalls(text: string): {
+  directives: MarkerDirective[]
+  cleanedText: string
+} {
+  const directives: MarkerDirective[] = []
+  const strips: [number, number][] = []
+  let i = 0
+
+  while (i < text.length) {
+    if (text[i] !== '{') {
+      i++
+      continue
+    }
+
+    const end = findJsonEnd(text, i)
+    if (end === -1) {
+      i++
+      continue
+    }
+
+    let obj: unknown
+    try {
+      obj = JSON.parse(text.slice(i, end))
+    } catch {
+      i++
+      continue
+    }
+
+    const result = tryParseNativeJsonToolCall(obj)
+    if (!result) {
+      i = end
+      continue
+    }
+
+    directives.push({
+      verb: result.verb,
+      payload: result.payload as MarkerDirective['payload'],
+      raw: text.slice(i, end),
+      start: i,
+      end
+    })
+    strips.push([i, end])
+    i = end
+  }
+
+  let cleaned = text
+  for (let j = strips.length - 1; j >= 0; j--) {
+    cleaned = cleaned.slice(0, strips[j][0]) + cleaned.slice(strips[j][1])
+  }
+
+  return { directives, cleanedText: cleaned }
 }

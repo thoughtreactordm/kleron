@@ -145,3 +145,67 @@ export function formatMarkerResult(verb: MarkerVerb, payload: unknown): string {
   const envelope: MarkerResultEnvelope = { verb, payload }
   return `${KLERON_MARKER_GRAMMAR.open}result ${JSON.stringify(envelope)}${KLERON_MARKER_GRAMMAR.close}`
 }
+
+// ---------------------------------------------------------------------------
+// Native JSON tool-call recognition
+// ---------------------------------------------------------------------------
+
+const VERB_KEYS = ['name', 'tool', 'function'] as const
+const ARGS_KEYS = ['arguments', 'parameters', 'input'] as const
+
+/**
+ * Try to extract a (verb, payload) pair from a parsed JSON object that matches
+ * a native tool-call shape — the format small models reach for when they skip
+ * the bespoke `⟦KLERON:verb {json}⟧` grammar.
+ *
+ * Recognized shapes:
+ *   flat    — `{"name"|"tool"|"function": "<verb>", "arguments"|"parameters"|"input": {…}}`
+ *   nested  — `{"type":"function","function":{"name":"<verb>","arguments":{…}}}`
+ *
+ * Returns null if the object doesn't match any recognized shape or the verb
+ * isn't in the `MarkerVerb` set.
+ */
+export function tryParseNativeJsonToolCall(
+  obj: unknown
+): { verb: MarkerVerb; payload: MarkerPayloadMap[MarkerVerb] } | null {
+  if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) return null
+  const rec = obj as Record<string, unknown>
+
+  // Flat shapes: {"name":"read_file","arguments":{"path":"x"}}
+  for (const vk of VERB_KEYS) {
+    const verbVal = rec[vk]
+    if (typeof verbVal !== 'string' || !isMarkerVerb(verbVal)) continue
+    for (const ak of ARGS_KEYS) {
+      const args = resolveArgs(rec[ak])
+      if (args) return { verb: verbVal, payload: args as MarkerPayloadMap[MarkerVerb] }
+    }
+  }
+
+  // Nested OpenAI tool_calls shape:
+  // {"type":"function","function":{"name":"<verb>","arguments":{…}}}
+  if (rec.type === 'function' && typeof rec.function === 'object' && rec.function !== null) {
+    const fn = rec.function as Record<string, unknown>
+    if (typeof fn.name === 'string' && isMarkerVerb(fn.name)) {
+      const args = resolveArgs(fn.arguments)
+      if (args) return { verb: fn.name, payload: args as MarkerPayloadMap[MarkerVerb] }
+    }
+  }
+
+  return null
+}
+
+/** Resolve an arguments value to an object — handles both object and JSON-string forms. */
+function resolveArgs(value: unknown): Record<string, unknown> | null {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    return value as Record<string, unknown>
+  }
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value)
+      if (typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed)) return parsed
+    } catch {
+      /* not valid JSON — skip */
+    }
+  }
+  return null
+}

@@ -17,7 +17,12 @@
 // maps it to a clean turn end.
 
 import { createStreamState } from './stream'
-import { flushMarkerScan, initialMarkerScanState, scanMarkers } from '../markerFallbackParser'
+import {
+  flushMarkerScan,
+  initialMarkerScanState,
+  scanMarkers,
+  scanNativeJsonToolCalls
+} from '../markerFallbackParser'
 import { formatMarkerResult, type MarkerDirective } from '../../../shared/adapters/markerGrammar'
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from './request'
@@ -206,7 +211,13 @@ async function runMarkerLoop(args: RunLoopArgs): Promise<void> {
     if (usage) emit.usage(usage)
 
     messages.push({ role: 'assistant', content: text })
-    if (directives.length === 0) return
+    if (directives.length === 0) {
+      // Fallback: small models often emit OpenAI-style JSON tool calls instead
+      // of the bespoke ⟦KLERON:…⟧ grammar — scan for those before giving up.
+      const jsonFallback = scanNativeJsonToolCalls(text)
+      if (jsonFallback.directives.length === 0) return
+      directives.push(...jsonFallback.directives)
+    }
 
     // Execute directives in order (a permission/ask_user gate may block on the
     // user), then feed every result back as one synthetic user turn.
