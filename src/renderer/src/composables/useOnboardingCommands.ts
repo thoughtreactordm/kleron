@@ -4,8 +4,9 @@ import { useOnboardingStore } from '@renderer/stores/onboarding'
 // ---------------------------------------------------------------------------
 // Onboarding commands
 // ---------------------------------------------------------------------------
-// Wires the palette command `onboarding:start` to (re)open the onboarding
-// wizard. The wizard works in any app state (welcome or project open).
+// Wires the palette commands `onboarding:start` (re-open the config wizard) and
+// `onboarding:feature-tour` (re-run the spotlight tour). Both work in any app
+// state (welcome or project open).
 // ---------------------------------------------------------------------------
 
 export function useOnboardingCommands(): void {
@@ -14,5 +15,9 @@ export function useOnboardingCommands(): void {
 
   registerAction('onboarding:start', () => {
     onboarding.open()
+  })
+
+  registerAction('onboarding:feature-tour', () => {
+    onboarding.startTour()
   })
 }

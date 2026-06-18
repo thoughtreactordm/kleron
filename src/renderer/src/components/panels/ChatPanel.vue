@@ -1,6 +1,9 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
+    <div
+      class="panel-body"
+      data-tour-id="chat"
+    >
       <Chat
         :bound-conversation-id="boundConversationId"
         :is-spawned="isSpawned"

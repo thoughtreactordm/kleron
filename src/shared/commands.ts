@@ -607,6 +607,12 @@ const ONBOARDING_SEEDS: CommandSeed[] = [
     label: 'Run Setup Wizard',
     category: 'General',
     icon: 'i-lucide-zap'
+  },
+  {
+    id: 'onboarding:feature-tour',
+    label: 'Start Feature Tour',
+    category: 'General',
+    icon: 'i-lucide-compass'
   }
 ]
 

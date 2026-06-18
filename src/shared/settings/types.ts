@@ -55,6 +55,8 @@ export interface SettingsSchema {
   // Onboarding
   /** Whether the first-run onboarding wizard has been completed (suppresses auto-open) */
   'onboarding.completed': boolean
+  /** Whether the post-wizard feature tour has been shown (suppresses auto-start) */
+  'onboarding.tourShown': boolean
 
   // General
   /** Delete files immediately without confirmation dialog */

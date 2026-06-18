@@ -11,6 +11,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Onboarding
   'onboarding.completed': false,
+  'onboarding.tourShown': false,
 
   // General
   'general.skipDeleteConfirm': false,

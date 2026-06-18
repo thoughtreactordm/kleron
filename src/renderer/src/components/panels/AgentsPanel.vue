@@ -1,5 +1,8 @@
 <template>
-  <div class="h-full flex flex-col overflow-hidden">
+  <div
+    class="h-full flex flex-col overflow-hidden"
+    data-tour-id="agents"
+  >
     <!-- Header -->
     <div class="shrink-0 flex items-center justify-between gap-2 px-3 py-2 border-b border-default">
       <div class="flex items-center gap-2 min-w-0">
