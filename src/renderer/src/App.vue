@@ -25,8 +25,8 @@
         <BottomBar v-if="store.currentProject" />
 
         <CommandPalette
-          v-model="isCommandPaletteOpen"
-          :mode="commandPaletteMode"
+          v-model="commandPalette.isOpen"
+          :mode="commandPalette.mode"
         />
 
         <SettingsSlideover />
@@ -62,6 +62,7 @@ import { useSettingsStore, initSettingsListener } from '@renderer/stores/setting
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
@@ -284,8 +285,7 @@ onUnmounted(() => {
 
 const { resolve } = useShortcuts()
 
-const isCommandPaletteOpen = ref(false)
-const commandPaletteMode = ref<'file' | 'command' | 'terminal' | 'chat'>('file')
+const commandPalette = useCommandPaletteStore()
 
 // ── Capture-phase shortcut listener ───────────────────────────────────────
 // Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
@@ -378,8 +378,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (cmdToggleKey && matchesNuxtShortcut(e, cmdToggleKey)) {
     e.preventDefault()
     e.stopPropagation()
-    commandPaletteMode.value = 'command'
-    isCommandPaletteOpen.value = true
+    commandPalette.open('command')
     return
   }
 
@@ -387,8 +386,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (cmdFileKey && matchesNuxtShortcut(e, cmdFileKey)) {
     e.preventDefault()
     e.stopPropagation()
-    commandPaletteMode.value = 'file'
-    isCommandPaletteOpen.value = true
+    commandPalette.open('file')
     return
   }
 
@@ -396,8 +394,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (cmdTerminalKey && matchesNuxtShortcut(e, cmdTerminalKey)) {
     e.preventDefault()
     e.stopPropagation()
-    commandPaletteMode.value = 'terminal'
-    isCommandPaletteOpen.value = true
+    commandPalette.open('terminal')
     return
   }
 
@@ -405,8 +402,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (cmdChatKey && matchesNuxtShortcut(e, cmdChatKey)) {
     e.preventDefault()
     e.stopPropagation()
-    commandPaletteMode.value = 'chat'
-    isCommandPaletteOpen.value = true
+    commandPalette.open('chat')
     return
   }
 
@@ -414,8 +410,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (f1Key && matchesNuxtShortcut(e, f1Key)) {
     e.preventDefault()
     e.stopPropagation()
-    commandPaletteMode.value = 'command'
-    isCommandPaletteOpen.value = true
+    commandPalette.open('command')
     return
   }
 
