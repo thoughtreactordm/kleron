@@ -582,7 +582,7 @@ function save(): void {
     status: form.status,
     priority: form.priority,
     labels,
-    dependsOn: form.dependsOn,
+    dependsOn: [...form.dependsOn],
     agent: form.agent || undefined,
     effort: form.effort || undefined,
     body: form.body
