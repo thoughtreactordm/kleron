@@ -34,7 +34,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, onUnmounted } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import type { EdgeGroupPosition } from 'dockview-core'
@@ -57,10 +57,21 @@ const metaId = computed(() => panelId.value.replace(/-\d+$/, ''))
 const meta = computed(() => PANEL_METADATA[metaId.value])
 const icon = computed(() => meta.value?.icon)
 const isSuffixed = computed(() => panelId.value !== metaId.value)
+
+// dockview-core's setTitle() mutates cached params but does NOT re-render a
+// custom Vue tab component (only the built-in default tab listens). Track the
+// title reactively via onDidTitleChange so dynamic titles (e.g. per-file media
+// tabs) surface instead of the static PANEL_METADATA title.
+const liveTitle = ref(props.params?.api?.title)
+const titleSub = props.params?.api?.onDidTitleChange?.((e) => {
+  liveTitle.value = e.title
+})
+onUnmounted(() => titleSub?.dispose())
+
 const title = computed(() =>
   isSuffixed.value
-    ? (props.params?.api?.title ?? meta.value?.title ?? 'Panel')
-    : (meta.value?.title ?? props.params?.api?.title ?? 'Panel')
+    ? (liveTitle.value ?? meta.value?.title ?? 'Panel')
+    : (meta.value?.title ?? liveTitle.value ?? 'Panel')
 )
 const closeable = computed(() => isSuffixed.value || meta.value?.closeable !== false)
 

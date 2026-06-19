@@ -96,7 +96,7 @@ function basename(p: string): string {
  * letting CSS ellipsis clip the end. `super_long_ass_file_name.jpg` →
  * `super_long_ass_file_na….jpg`.
  */
-export function mediaTabLabel(name: string): string {
+function mediaTabLabel(name: string): string {
   const MAX = 26
   if (name.length <= MAX) return name
   const dot = name.lastIndexOf('.')
