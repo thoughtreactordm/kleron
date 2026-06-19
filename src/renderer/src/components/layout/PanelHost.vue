@@ -7,7 +7,7 @@
       :tab-group-accent="'off'"
       default-tab-component="panelTab"
       right-header-actions-component="panelActions"
-      prefix-header-actions-component="panelTabAdd"
+      left-header-actions-component="panelTabAdd"
       @ready="onReady"
     />
   </div>
