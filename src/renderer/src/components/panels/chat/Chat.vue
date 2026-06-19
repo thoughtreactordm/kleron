@@ -380,6 +380,7 @@
             <AgentSelectorBar
               v-model:gag-gif-picker-open="gagGifPickerOpen"
               :input="input"
+              :streaming="convIsStreaming"
               @agent-change="onAgentChange"
               @gag-gif-selected="onGagGifSelected"
               @clear-chat="clearChatThread"

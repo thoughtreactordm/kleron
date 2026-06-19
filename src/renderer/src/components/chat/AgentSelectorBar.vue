@@ -23,7 +23,7 @@
           variant="ghost"
           color="neutral"
           size="sm"
-          :disabled="chatStore.isStreaming"
+          :disabled="props.streaming"
         />
       </UDropdownMenu>
       <UDropdownMenu
@@ -39,7 +39,7 @@
           variant="ghost"
           color="neutral"
           size="xs"
-          :disabled="chatStore.isStreaming"
+          :disabled="props.streaming"
         />
       </UDropdownMenu>
       <UDropdownMenu
@@ -74,7 +74,7 @@
           :step="1"
           size="xs"
           class="w-24"
-          :disabled="chatStore.isStreaming"
+          :disabled="props.streaming"
         />
         <span class="text-xs text-muted tabular-nums whitespace-nowrap">{{ ollamaCtxLabel }}</span>
       </div>
@@ -104,7 +104,7 @@
             v-model="chatStore.fafoMode"
             color="error"
             size="xs"
-            :disabled="chatStore.isStreaming"
+            :disabled="props.streaming"
             aria-label="Toggle FAFO mode"
           />
         </div>
@@ -134,7 +134,7 @@
           <USwitch
             v-model="freshMode"
             size="xs"
-            :disabled="chatStore.isStreaming"
+            :disabled="props.streaming"
             aria-label="Toggle Fresh Mode"
           />
         </div>
@@ -152,7 +152,7 @@
           variant="ghost"
           color="neutral"
           size="sm"
-          :disabled="chatStore.isStreaming"
+          :disabled="props.streaming"
         />
       </GagGifPickerModal>
       <UButton
@@ -162,7 +162,7 @@
         size="xs"
         icon="i-lucide-trash-2"
         label="Clear"
-        :disabled="chatStore.isStreaming"
+        :disabled="props.streaming"
         @click="emit('clearChat')"
       />
     </div>
@@ -183,9 +183,11 @@ import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
 import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
-defineProps<{
+const props = defineProps<{
   /** Current chat prompt text — seeds the GIF picker's initial query. */
   input: string
+  /** Whether THIS panel's conversation is currently streaming. */
+  streaming?: boolean
 }>()
 
 const emit = defineEmits<{
