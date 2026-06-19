@@ -202,6 +202,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Project Management — Professor
   'professor.enabled': true,
+  'professor.reinforcement.enabled': true,
   'professor.reviews.enabled': true,
   'professor.reviews.frequencyHours': 24,
   'professor.reviews.sessionSize': 5,

@@ -266,6 +266,53 @@ export function lifecycleNudge(conversationId: string): string | null {
   }
 }
 
+/**
+ * A reminder to capture durable corrections/learnings via
+ * kleron_professor_record_lesson. Mirrors lifecycleNudge: rides along on tool
+ * results the agent already reads (Professor reads, progress notes) so the
+ * "record as you go" directive stays salient as the transcript grows. Null when
+ * the Professor or its reinforcement is disabled. Surfaces the pending-approval
+ * count when the store read succeeds (the Professor store is global, not
+ * conversation-scoped, so no conversationId is needed).
+ */
+export function professorNudge(): string | null {
+  if (!safeBool('professor.enabled', true) || !safeBool('professor.reinforcement.enabled', true)) {
+    return null
+  }
+  let pendingSuffix = ''
+  try {
+    const pending = professorService.listLessons({ approvalStatus: 'pending', scope: 'all' })
+    if (pending.length) {
+      pendingSuffix = ` (${pending.length} lesson${pending.length === 1 ? '' : 's'} awaiting the user's approval)`
+    }
+  } catch {
+    // Pending count is opportunistic; fall back to the bare reminder.
+  }
+  return (
+    'As you work, record durable corrections and learnings with kleron_professor_record_lesson — ' +
+    "capture them when they happen, not later. Recordings are saved pending the user's approval " +
+    `(non-blocking).${pendingSuffix}`
+  )
+}
+
+/**
+ * Build the formatted nudge blocks a successful tool result should carry, in a
+ * stable order. Shared by both dispatch paths (the http loop and the MCP server)
+ * so the prefixes and ordering live in exactly one place.
+ */
+export function nudgeBlocks(tool: KleronTool, conversationId: string): string[] {
+  const blocks: string[] = []
+  if (tool.appendNudge) {
+    const n = lifecycleNudge(conversationId)
+    if (n) blocks.push(`[Kleron lifecycle] ${n}`)
+  }
+  if (tool.appendProfessorNudge) {
+    const n = professorNudge()
+    if (n) blocks.push(`[Professor] ${n}`)
+  }
+  return blocks
+}
+
 /** Live preview sessions scoped to the open project (or all if none open). */
 function previewSessionsForProject(): PreviewSession[] {
   const projectRoot = getCurrentProjectPath()
@@ -331,6 +378,8 @@ export interface KleronTool {
   inputSchema: z.ZodRawShape
   /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
   appendNudge?: boolean
+  /** Append the Professor "record durable lessons" nudge to a successful result. */
+  appendProfessorNudge?: boolean
   /** Whether to expose this tool given the effective capabilities + settings. */
   gate(g: KleronToolGateInput): boolean
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
@@ -342,6 +391,7 @@ function defineTool<S extends z.ZodRawShape>(spec: {
   description: string
   inputSchema: S
   appendNudge?: boolean
+  appendProfessorNudge?: boolean
   gate(g: KleronToolGateInput): boolean
   handler(args: z.infer<z.ZodObject<S>>, ctx: KleronToolContext): Promise<ToolResult>
 }): KleronTool {
@@ -1293,6 +1343,7 @@ const reportProgress = defineTool({
     message: z.string().describe('One-line progress note')
   },
   appendNudge: true,
+  appendProfessorNudge: true,
   gate: gateAlways,
   async handler({ message }, ctx) {
     ctx.emit({ type: 'agent:reasoning', message, content: message })
@@ -1365,7 +1416,7 @@ const professorListLessons = defineTool({
       .describe('"all" (default) | "project" | "global"'),
     tags: z.array(z.string()).optional().describe('Return lessons carrying any of these tags')
   },
-  appendNudge: true,
+  appendProfessorNudge: true,
   gate: gateProfessor,
   async handler({ type, approvalStatus, scope, tags }) {
     try {
@@ -1400,7 +1451,7 @@ const professorContextualTips = defineTool({
       .optional()
       .describe('Minimum confidence from 0 to 1. Defaults to the Professor threshold.')
   },
-  appendNudge: true,
+  appendProfessorNudge: true,
   gate: gateProfessor,
   async handler({ fileExt, command, topic, limit, minConfidence }) {
     try {
@@ -1443,7 +1494,7 @@ const professorReviewStatus = defineTool({
     'Read Professor spaced-repetition review status for the active project/global scope: ' +
     'reviews enabled, due count, next-review range, periodic-ready time, frequency, and session size.',
   inputSchema: {},
-  appendNudge: true,
+  appendProfessorNudge: true,
   gate: gateProfessor,
   async handler() {
     try {
@@ -1755,9 +1806,9 @@ export async function dispatchKleronTool(
     return textResult(errMessage(err), true)
   }
 
-  if (!result.isError && tool.appendNudge) {
-    const nudge = lifecycleNudge(ctx.conversationId)
-    if (nudge) return { ...result, content: `${result.content}\n\n[Kleron lifecycle] ${nudge}` }
+  if (!result.isError) {
+    const blocks = nudgeBlocks(tool, ctx.conversationId)
+    if (blocks.length) return { ...result, content: [result.content, ...blocks].join('\n\n') }
   }
   return result
 }

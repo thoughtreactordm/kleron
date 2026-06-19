@@ -373,6 +373,8 @@ export interface SettingsSchema {
   // Project Management — Professor (global learning store)
   /** Enable the Professor learning store, contextual tips, and `kleron_professor_*` agent tools */
   'professor.enabled': boolean
+  /** Inject the Professor recording directive + nudge that prompt agents to record lessons as they work */
+  'professor.reinforcement.enabled': boolean
   /** Enable scheduled Professor review sessions */
   'professor.reviews.enabled': boolean
   /** Minimum hours between periodic review-session prompts */

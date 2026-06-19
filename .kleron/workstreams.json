@@ -39,7 +39,7 @@
       "description": "Professor Learning Reinforcement: an intertwined teaching layer that also learns from your feedback. Dedicated Professor panel + periodic review sessions; captures concepts/skills, your agent-corrections, project knowledge, and learning goals; reinforces via SRS quizzes + contextual surfacing + proactive tips. Lessons agent-driven-primary (user-editable) via Kleron MCP tools, stored in SQLite. Corrections graduate into durable agent guidance only after user approval. Phased: store+MCP+panel → SRS/reviews → contextual+tips → approval→injection.",
       "color": "pink",
       "order": 4,
-      "cardCounter": 4
+      "cardCounter": 5
     },
     {
       "tag": "WS6",
