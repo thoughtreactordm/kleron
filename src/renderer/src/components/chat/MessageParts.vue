@@ -122,40 +122,49 @@
          Renders flat while streaming, collapses behind a single
          disclosure once the message has finished streaming. -->
     <template v-else-if="seg.kind === 'round'">
-      <UCollapsible
-        v-if="isRoundCollapsed"
-        class="group"
+      <Transition
+        name="chat-round"
+        mode="out-in"
       >
-        <UButton
-          variant="ghost"
-          color="neutral"
-          size="sm"
-          icon="i-lucide-sparkles"
-          trailing-icon="i-lucide-chevron-right"
-          :label="roundSummary(seg.parts)"
-          :ui="{
-            trailingIcon: 'transition-transform group-data-[state=open]:rotate-90'
-          }"
-        />
-        <template #content>
-          <div class="ml-2 mt-1 space-y-2 border-l-2 border-default pl-3">
-            <RoundPart
-              v-for="(rp, rIdx) in seg.parts"
-              :key="rIdx"
-              :part="rp"
-              :streaming="false"
-            />
-          </div>
-        </template>
-      </UCollapsible>
-      <template v-else>
-        <RoundPart
-          v-for="(rp, rIdx) in seg.parts"
-          :key="rIdx"
-          :part="rp"
-          :streaming="streaming"
-        />
-      </template>
+        <UCollapsible
+          v-if="isRoundCollapsed"
+          :key="'collapsed-' + idx"
+          class="group"
+        >
+          <UButton
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            icon="i-lucide-sparkles"
+            trailing-icon="i-lucide-chevron-right"
+            :label="roundSummary(seg.parts)"
+            :ui="{
+              trailingIcon: 'transition-transform group-data-[state=open]:rotate-90'
+            }"
+          />
+          <template #content>
+            <div class="ml-2 mt-1 space-y-2 border-l-2 border-default pl-3">
+              <RoundPart
+                v-for="(rp, rIdx) in seg.parts"
+                :key="rIdx"
+                :part="rp"
+                :streaming="false"
+              />
+            </div>
+          </template>
+        </UCollapsible>
+        <div
+          v-else
+          :key="'expanded-' + idx"
+        >
+          <RoundPart
+            v-for="(rp, rIdx) in seg.parts"
+            :key="rIdx"
+            :part="rp"
+            :streaming="streaming"
+          />
+        </div>
+      </Transition>
     </template>
   </template>
 </template>

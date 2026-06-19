@@ -536,3 +536,45 @@
   outline: 2px solid var(--ui-primary);
   outline-offset: 2px;
 }
+
+/* ─── Chat message entrance/exit animations ─────────────────────────────── */
+
+@keyframes chat-msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@keyframes chat-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.chat-msg-enter-active {
+  animation: chat-msg-in 220ms ease-out;
+}
+
+.chat-msg-leave-active {
+  animation: chat-msg-in 150ms ease-in reverse;
+}
+
+.chat-msg-move {
+  transition: transform 220ms ease;
+}
+
+/* Rich UI cards (plan, diff) — fade in on mount */
+.plan-card,
+.diff-card {
+  animation: chat-fade-in 200ms ease-out;
+}
+
+/* Round collapse swap */
+.chat-round-enter-active {
+  animation: chat-fade-in 180ms ease-out;
+}
+
+.chat-round-leave-active {
+  animation: chat-fade-in 120ms ease-in reverse;
+}
