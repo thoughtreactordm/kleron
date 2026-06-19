@@ -80,11 +80,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
-import { getMediaEntry, ensureMediaLoaded } from '@renderer/composables/useMediaPanel'
+import {
+  getMediaEntry,
+  ensureMediaLoaded,
+  mediaTabLabel
+} from '@renderer/composables/useMediaPanel'
 
 const props = defineProps<{
   params: {
@@ -97,6 +101,17 @@ const instanceId = computed(() => props.params?.api?.id ?? '')
 const entry = computed(() => getMediaEntry(instanceId.value))
 const failed = ref(false)
 const hydrating = ref(false)
+
+// The `title` passed to addPanel isn't reactively surfaced in the tab; the tab
+// only updates when the content component calls api.setTitle() (same pattern as
+// ChatPanel). Drive it from the loaded filename.
+watch(
+  () => entry.value?.name,
+  (name) => {
+    if (name) props.params?.api?.setTitle?.(mediaTabLabel(name))
+  },
+  { immediate: true }
+)
 
 // Re-open / layout-restore: if this instance has no live entry but a path was
 // persisted in its params, read it back into a fresh blob URL.

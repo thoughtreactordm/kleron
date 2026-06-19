@@ -96,7 +96,7 @@ function basename(p: string): string {
  * letting CSS ellipsis clip the end. `super_long_ass_file_name.jpg` →
  * `super_long_ass_file_na….jpg`.
  */
-function tabLabel(name: string): string {
+export function mediaTabLabel(name: string): string {
   const MAX = 26
   if (name.length <= MAX) return name
   const dot = name.lastIndexOf('.')
@@ -177,7 +177,7 @@ export function useMediaPanel(): {
     api.addPanel({
       id: instanceId,
       component: 'mediaPanel',
-      title: tabLabel(basename(resolved)),
+      title: mediaTabLabel(basename(resolved)),
       tabComponent: 'panelTab',
       params: { path: resolved },
       position: { direction: 'right', referencePanel: 'chat' }
