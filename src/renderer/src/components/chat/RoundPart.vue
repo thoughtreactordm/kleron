@@ -2,6 +2,7 @@
   <!-- Reasoning / thinking -->
   <UChatReasoning
     v-if="part.type === 'thinking'"
+    class="chat-entrance"
     :text="part.text"
     :streaming="streaming"
     icon="i-lucide-brain"
@@ -10,7 +11,7 @@
   <!-- Tool invocation (non-collapsible single-line row) -->
   <div
     v-else-if="part.type === 'tool-use'"
-    class="flex items-center gap-2 text-sm text-muted"
+    class="chat-entrance flex items-center gap-2 text-sm text-muted"
     :class="{ 'cursor-pointer hover:text-default transition-colors': !!part.filePath }"
     :role="part.filePath ? 'button' : undefined"
     :tabindex="part.filePath ? 0 : undefined"
@@ -62,6 +63,7 @@
   <!-- Tool result (collapsible, using Nuxt UI ChatTool) -->
   <UChatTool
     v-else-if="part.type === 'tool-result' && part.content"
+    class="chat-entrance"
     :text="part.isError ? 'Error' : 'Result'"
     :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
     :ui="part.isError ? { leadingIcon: 'text-error', label: 'text-error' } : undefined"

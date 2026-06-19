@@ -7,7 +7,7 @@
     <!-- eslint-disable-next-line vuejs-accessibility/click-events-have-key-events vuejs-accessibility/no-static-element-interactions -->
     <div
       v-if="seg.kind === 'text'"
-      class="chat-markdown text-base leading-relaxed"
+      class="chat-markdown chat-entrance text-base leading-relaxed"
       @click="onMarkdownClick"
       v-html="renderedTextHtml.get(seg.part)"
     />
@@ -15,7 +15,7 @@
     <!-- Multiple choice -->
     <div
       v-else-if="seg.kind === 'choice'"
-      class="flex flex-col gap-1.5 pt-1"
+      class="chat-entrance flex flex-col gap-1.5 pt-1"
     >
       <button
         v-for="choice in seg.part.choices"
@@ -50,7 +50,7 @@
     <!-- Binary choice (Yes / No) -->
     <div
       v-else-if="seg.kind === 'binary-choice'"
-      class="flex gap-2 pt-1"
+      class="chat-entrance flex gap-2 pt-1"
     >
       <button
         class="rounded-lg border px-4 py-2 type-item-title transition-all duration-200"
@@ -85,6 +85,7 @@
     <!-- Plan card -->
     <ChatPlanCard
       v-else-if="seg.kind === 'plan'"
+      class="chat-entrance"
       :content="seg.part.content"
       :status="seg.part.status"
       :file-path="seg.part.filePath"
@@ -97,7 +98,7 @@
     <!-- Agent error -->
     <div
       v-else-if="seg.kind === 'error'"
-      class="rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error"
+      class="chat-entrance rounded-lg border border-error/30 bg-error/5 px-3 py-2 text-sm text-error"
     >
       <div class="flex items-start gap-2">
         <UIcon
@@ -113,6 +114,7 @@
     <!-- Diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"
+      class="chat-entrance"
       :baseline-sha="seg.part.baselineSha"
       :cwd="seg.part.cwd"
       :files="seg.part.files"
@@ -156,6 +158,7 @@
         <div
           v-else
           :key="'expanded-' + idx"
+          class="space-y-1"
         >
           <RoundPart
             v-for="(rp, rIdx) in seg.parts"

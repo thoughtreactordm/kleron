@@ -45,12 +45,14 @@
         />
 
         <!-- Streaming indicator — playful animated phrase -->
-        <GeneratingIndicator
-          v-if="msg.streaming"
-          :rotation="rotationTick"
-          :progress="progressState"
-          class="pt-1"
-        />
+        <Transition name="chat-fade">
+          <GeneratingIndicator
+            v-if="msg.streaming"
+            :rotation="rotationTick"
+            :progress="progressState"
+            class="pt-1"
+          />
+        </Transition>
 
         <!-- Action bar: copy + retry — revealed on hover, hidden while streaming -->
         <div
