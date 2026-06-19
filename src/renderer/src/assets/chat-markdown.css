@@ -542,7 +542,7 @@
 @keyframes chat-msg-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(8px);
   }
 }
 
@@ -552,29 +552,22 @@
   }
 }
 
-.chat-msg-enter-active {
-  animation: chat-msg-in 220ms ease-out;
-}
-
-.chat-msg-leave-active {
-  animation: chat-msg-in 150ms ease-in reverse;
-}
-
-.chat-msg-move {
-  transition: transform 220ms ease;
+/* Applied by useMountEntrance() to messages added after initial render */
+.chat-msg-entrance {
+  animation: chat-msg-in 280ms ease-out;
 }
 
 /* Rich UI cards (plan, diff) — fade in on mount */
 .plan-card,
 .diff-card {
-  animation: chat-fade-in 200ms ease-out;
+  animation: chat-fade-in 250ms ease-out;
 }
 
 /* Round collapse swap */
 .chat-round-enter-active {
-  animation: chat-fade-in 180ms ease-out;
+  animation: chat-fade-in 200ms ease-out;
 }
 
 .chat-round-leave-active {
-  animation: chat-fade-in 120ms ease-in reverse;
+  animation: chat-fade-in 150ms ease-in reverse;
 }

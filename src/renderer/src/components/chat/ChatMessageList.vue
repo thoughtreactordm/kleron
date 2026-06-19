@@ -1,17 +1,15 @@
 <template>
-  <TransitionGroup name="chat-msg">
-    <ChatMessageItem
-      v-for="msg in messages"
-      :key="msg.id"
-      :msg="msg"
-      @select-choice="(part, key) => emit('selectChoice', part, key)"
-      @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-      @approve-plan="(part) => emit('approvePlan', part)"
-      @reject-plan="(part) => emit('rejectPlan', part)"
-      @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-      @retry="emit('retry')"
-    />
-  </TransitionGroup>
+  <ChatMessageItem
+    v-for="msg in messages"
+    :key="msg.id"
+    :msg="msg"
+    @select-choice="(part, key) => emit('selectChoice', part, key)"
+    @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+    @approve-plan="(part) => emit('approvePlan', part)"
+    @reject-plan="(part) => emit('rejectPlan', part)"
+    @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+    @retry="emit('retry')"
+  />
 </template>
 
 <script setup lang="ts">

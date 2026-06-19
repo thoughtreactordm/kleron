@@ -5,6 +5,7 @@
     :parts="[]"
     side="right"
     :variant="msg.gagGif ? 'naked' : 'soft'"
+    :class="entranceClass"
   >
     <template #content>
       <img
@@ -30,6 +31,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
@@ -37,6 +39,8 @@ const props = defineProps<{
   /** Delegated click handler for `.chat-markdown` wrappers (file refs etc.). */
   onMarkdownClick: (event: MouseEvent) => void
 }>()
+
+const { entranceClass } = useMountEntrance()
 
 /**
  * Rendered HTML for user messages. Prefers `displayContent` (set when the

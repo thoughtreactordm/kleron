@@ -5,6 +5,7 @@
     :parts="[]"
     side="left"
     variant="ghost"
+    :class="entranceClass"
   >
     <template #content>
       <div class="group/msg space-y-2">
@@ -102,6 +103,7 @@ import { computed, ref, toRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
+import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import {
   useMessageSegments,
   type ChoicePart,
@@ -128,6 +130,7 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const { entranceClass } = useMountEntrance()
 
 const {
   segments,

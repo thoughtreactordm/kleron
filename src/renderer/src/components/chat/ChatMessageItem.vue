@@ -1,50 +1,48 @@
 <template>
-  <div>
-    <!-- System: centered muted -->
-    <div
-      v-if="msg.role === 'system'"
-      class="flex justify-center py-2"
-    >
-      <p class="text-sm text-muted">{{ msg.content }}</p>
-    </div>
-
-    <!-- User message -->
-    <UserMessage
-      v-else-if="msg.role === 'user'"
-      :msg="msg"
-      :on-markdown-click="onMarkdownClick"
-    />
-
-    <!-- Agent message -->
-    <AgentMessage
-      v-else
-      :msg="msg"
-      :on-markdown-click="onMarkdownClick"
-      @select-choice="(part, key) => emit('selectChoice', part, key)"
-      @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
-      @approve-plan="(part) => emit('approvePlan', part)"
-      @reject-plan="(part) => emit('rejectPlan', part)"
-      @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
-      @retry="emit('retry')"
-    />
-
-    <!-- File reference preview overlay (shared across all message roles).
-         Rendered via Teleport so it escapes any overflow:hidden ancestors.
-         Uses position:fixed relative to viewport. -->
-    <Teleport to="body">
-      <div
-        v-if="activeFileRef"
-        class="file-ref-overlay"
-        :style="fileRefOverlayStyle"
-      >
-        <ChatFileReference
-          :file-path="activeFileRef.filePath"
-          :line="activeFileRef.line"
-          @close="closePreview"
-        />
-      </div>
-    </Teleport>
+  <!-- System: centered muted -->
+  <div
+    v-if="msg.role === 'system'"
+    class="flex justify-center py-2"
+  >
+    <p class="text-sm text-muted">{{ msg.content }}</p>
   </div>
+
+  <!-- User message -->
+  <UserMessage
+    v-else-if="msg.role === 'user'"
+    :msg="msg"
+    :on-markdown-click="onMarkdownClick"
+  />
+
+  <!-- Agent message -->
+  <AgentMessage
+    v-else
+    :msg="msg"
+    :on-markdown-click="onMarkdownClick"
+    @select-choice="(part, key) => emit('selectChoice', part, key)"
+    @select-binary-choice="(part, key) => emit('selectBinaryChoice', part, key)"
+    @approve-plan="(part) => emit('approvePlan', part)"
+    @reject-plan="(part) => emit('rejectPlan', part)"
+    @open-plan-markdown="(part) => emit('openPlanMarkdown', part)"
+    @retry="emit('retry')"
+  />
+
+  <!-- File reference preview overlay (shared across all message roles).
+       Rendered via Teleport so it escapes any overflow:hidden ancestors.
+       Uses position:fixed relative to viewport. -->
+  <Teleport to="body">
+    <div
+      v-if="activeFileRef"
+      class="file-ref-overlay"
+      :style="fileRefOverlayStyle"
+    >
+      <ChatFileReference
+        :file-path="activeFileRef.filePath"
+        :line="activeFileRef.line"
+        @close="closePreview"
+      />
+    </div>
+  </Teleport>
 </template>
 
 <script setup lang="ts">
