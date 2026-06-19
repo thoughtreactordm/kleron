@@ -25,6 +25,7 @@ declare global {
       >
       // File IPC (WS-2)
       fsReadFile: (filePath: string) => Promise<string>
+      fsReadFileBytes: (filePath: string) => Promise<Uint8Array>
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       screenshotSaveTempFile: (dataUri: string) => Promise<string>
       fsEnsureDir: (dirPath: string) => Promise<void>

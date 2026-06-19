@@ -96,6 +96,14 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     minWidth: 280
   },
+  media: {
+    id: 'media',
+    title: 'Media',
+    icon: 'i-lucide-image',
+    defaultSlot: 'right',
+    multiInstance: true,
+    minWidth: 280
+  },
   insights: {
     id: 'insights',
     title: 'Insights',

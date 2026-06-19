@@ -106,6 +106,15 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
     return fs.readFileSync(resolved, 'utf-8')
   })
 
+  // Binary read for media (images/audio/video) — returns the raw bytes as a
+  // Buffer (delivered to the renderer as a Uint8Array). The Media panel uses
+  // this to build an in-memory blob URL; the utf-8 fs:readFile corrupts binary.
+  ipcMain.handle('fs:readFileBytes', (_event, filePath: string) => {
+    const resolved = assertWithinProject(filePath)
+    if (!fs.existsSync(resolved)) return null
+    return fs.readFileSync(resolved)
+  })
+
   ipcMain.handle('fs:writeFile', (_event, filePath: string, content: string) => {
     const resolved = assertWithinProject(filePath)
     fs.mkdirSync(path.dirname(resolved), { recursive: true })

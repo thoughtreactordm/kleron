@@ -1,12 +1,15 @@
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { useMediaPanel, isMediaPath } from '@renderer/composables/useMediaPanel'
 
 /**
- * Central file open routing (M1 — WS-E; wiki routing added 0.9 — B1):
- * - .md inside `.kleron/`  → WikiPanel (browser-style reader/editor)
- * - .md elsewhere          → MarkdownPanel (TipTap rich editor — unchanged)
- * - any other file         → EditorPanel (transient or pinned tab)
+ * Central file open routing (M1 — WS-E; wiki routing added 0.9 — B1;
+ * media routing added WS9-3):
+ * - .md inside `.kleron/`        → WikiPanel (browser-style reader/editor)
+ * - .md elsewhere                → MarkdownPanel (TipTap rich editor — unchanged)
+ * - image / audio / video        → MediaPanel (display + native playback)
+ * - any other file               → EditorPanel (transient or pinned tab)
  */
 export interface OpenFileOptions {
   preview?: boolean
@@ -24,6 +27,7 @@ export function useFileOpen(): {
 } {
   const { openMarkdown } = useMarkdownPanel()
   const { openWiki } = useWikiPanel()
+  const { openMedia } = useMediaPanel()
   const editorPanel = useEditorPanel()
 
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
@@ -35,6 +39,11 @@ export function useFileOpen(): {
       } else {
         await openMarkdown(filepath)
       }
+      return
+    }
+
+    if (isMediaPath(filepath)) {
+      await openMedia(filepath)
       return
     }
 

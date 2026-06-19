@@ -28,6 +28,7 @@ import EditorPanel from '../panels/EditorPanel.vue'
 import MarkdownPanel from '../panels/MarkdownPanel.vue'
 import WikiPanel from '../panels/wiki/WikiPanel.vue'
 import PreviewPanel from '../panels/PreviewPanel.vue'
+import MediaPanel from '../panels/MediaPanel.vue'
 import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
@@ -46,6 +47,7 @@ export default {
     wikiPanel: WikiPanel,
     editorPanel: EditorPanel,
     previewPanel: PreviewPanel,
+    mediaPanel: MediaPanel,
     insightsPanel: InsightsPanel,
     wellbeingPanel: WellbeingPanel,
     settingsPanel: SettingsPanel,
@@ -80,6 +82,7 @@ import {
 import { PANEL_METADATA } from '@shared/panels'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
+import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 
 const layout = useLayoutStore()
@@ -223,6 +226,9 @@ function onReady(event: DockviewReadyEvent): void {
           break
         case 'chat':
           useChatStore().unregisterSpawnedPanel(removed.id)
+          break
+        case 'media':
+          disposeMediaInstance(removed.id)
           break
       }
     }

@@ -45,6 +45,11 @@ const api = {
       if (v === null) throw new Error(`File not found: ${filePath}`)
       return v as string
     }),
+  fsReadFileBytes: (filePath: string) =>
+    ipcRenderer.invoke('fs:readFileBytes', filePath).then((v) => {
+      if (v === null) throw new Error(`File not found: ${filePath}`)
+      return v as Uint8Array
+    }),
   fsWriteFile: (filePath: string, content: string) =>
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   screenshotSaveTempFile: (dataUri: string) =>
