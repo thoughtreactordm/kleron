@@ -1,23 +1,27 @@
 <template>
   <DockviewProviders>
-    <UDropdownMenu
+    <div
       v-if="!isChatGroup"
-      :items="menuItems"
-      size="sm"
-      :modal="false"
-      :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom' }"
-      :ui="{ content: 'min-w-36' }"
+      class="flex items-center h-full px-0.5"
     >
-      <UTooltip text="Add panel">
-        <UButton
-          icon="i-lucide-plus"
-          size="xs"
-          variant="ghost"
-          color="secondary"
-          square
-        />
-      </UTooltip>
-    </UDropdownMenu>
+      <UDropdownMenu
+        :items="menuItems"
+        size="sm"
+        :modal="false"
+        :content="{ align: 'start', side: isEdgeGroup ? 'top' : 'bottom' }"
+        :ui="{ content: 'min-w-36' }"
+      >
+        <UTooltip text="Add panel">
+          <UButton
+            icon="i-lucide-plus"
+            size="xs"
+            variant="ghost"
+            color="secondary"
+            square
+          />
+        </UTooltip>
+      </UDropdownMenu>
+    </div>
   </DockviewProviders>
 </template>
 
