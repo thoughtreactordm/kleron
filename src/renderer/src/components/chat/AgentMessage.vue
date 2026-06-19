@@ -130,7 +130,7 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
-const { entranceClass } = useMountEntrance()
+const entranceClass = useMountEntrance()
 
 const {
   segments,

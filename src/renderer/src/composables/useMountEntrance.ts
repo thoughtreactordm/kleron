@@ -1,19 +1,9 @@
-import { ref, onMounted } from 'vue'
-
-let initialized = false
+let ready = false
 
 requestAnimationFrame(() => {
-  initialized = true
+  ready = true
 })
 
-export function useMountEntrance(): { entranceClass: ReturnType<typeof ref<string>> } {
-  const entranceClass = ref('')
-
-  onMounted(() => {
-    if (initialized) {
-      entranceClass.value = 'chat-msg-entrance'
-    }
-  })
-
-  return { entranceClass }
+export function useMountEntrance(): string {
+  return ready ? 'chat-msg-entrance' : ''
 }

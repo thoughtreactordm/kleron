@@ -32,6 +32,7 @@
 import { computed } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
+
 import type { ChatMessage } from '../../types'
 
 const props = defineProps<{
@@ -40,7 +41,7 @@ const props = defineProps<{
   onMarkdownClick: (event: MouseEvent) => void
 }>()
 
-const { entranceClass } = useMountEntrance()
+const entranceClass = useMountEntrance()
 
 /**
  * Rendered HTML for user messages. Prefers `displayContent` (set when the
