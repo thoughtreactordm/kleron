@@ -92,6 +92,21 @@ function basename(p: string): string {
 }
 
 /**
+ * Tab label: keep the extension visible by truncating the stem rather than
+ * letting CSS ellipsis clip the end. `super_long_ass_file_name.jpg` →
+ * `super_long_ass_file_na….jpg`.
+ */
+function tabLabel(name: string): string {
+  const MAX = 26
+  if (name.length <= MAX) return name
+  const dot = name.lastIndexOf('.')
+  const ext = dot > 0 ? name.slice(dot) : ''
+  const stem = dot > 0 ? name.slice(0, dot) : name
+  const keep = Math.max(1, MAX - ext.length - 1)
+  return `${stem.slice(0, keep)}…${ext}`
+}
+
+/**
  * Read `resolved` into a fresh blob URL and store it under `instanceId`,
  * revoking any URL previously held by that instance. No-op for non-media paths.
  */
@@ -162,7 +177,7 @@ export function useMediaPanel(): {
     api.addPanel({
       id: instanceId,
       component: 'mediaPanel',
-      title: basename(resolved),
+      title: tabLabel(basename(resolved)),
       tabComponent: 'panelTab',
       params: { path: resolved },
       position: { direction: 'right', referencePanel: 'chat' }
