@@ -1,113 +1,101 @@
 <template>
   <DockviewProviders>
-    <div class="panel-body">
-      <!-- File couldn't be read (missing / outside project) -->
+    <!-- While fullscreen, teleport to <body> so the overlay escapes Dockview's
+         stacking context and paints above root-level fixed chrome (BottomBar).
+         Disabled otherwise → the panel renders in place, video keeps playing. -->
+    <Teleport
+      to="body"
+      :disabled="!isFullscreen"
+    >
       <div
-        v-if="entry?.error"
-        class="media-stage"
+        class="panel-body"
+        :class="{ 'is-fullscreen': isFullscreen }"
       >
-        <PanelEmpty
-          icon="i-lucide-file-x"
-          title="Can't open media"
-          :description="entry.error"
-        />
-      </div>
-
-      <!-- Decoded by Chromium but the codec/container isn't playable -->
-      <div
-        v-else-if="failed"
-        class="media-stage"
-      >
-        <PanelEmpty
-          icon="i-lucide-triangle-alert"
-          title="Unsupported media"
-          description="This file's format can't be displayed by the built-in player."
-        />
-      </div>
-
-      <!-- Loaded — render the appropriate element with rich controls -->
-      <template v-else-if="entry?.url">
-        <!-- Image: zoom toolbar -->
+        <!-- File couldn't be read (missing / outside project) -->
         <div
-          v-if="entry.kind === 'image'"
-          class="media-toolbar"
+          v-if="entry?.error"
+          class="media-stage"
         >
-          <UButton
-            icon="i-lucide-zoom-out"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="imageZoom <= MIN_ZOOM"
-            @click="zoomBy(1 / ZOOM_STEP)"
-          />
-          <span class="media-zoom-label">{{ Math.round(imageZoom * 100) }}%</span>
-          <UButton
-            icon="i-lucide-zoom-in"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            :disabled="imageZoom >= MAX_ZOOM"
-            @click="zoomBy(ZOOM_STEP)"
-          />
-          <UButton
-            icon="i-lucide-maximize"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            label="Fit"
-            :disabled="imageZoom === 1 && panX === 0 && panY === 0"
-            @click="resetView"
+          <PanelEmpty
+            icon="i-lucide-file-x"
+            title="Can't open media"
+            :description="entry.error"
           />
         </div>
 
-        <!-- Stage -->
+        <!-- Decoded by Chromium but the codec/container isn't playable -->
         <div
+          v-else-if="failed"
           class="media-stage"
-          :class="{ 'is-image': entry.kind === 'image' }"
         >
-          <img
-            v-if="entry.kind === 'image'"
-            ref="imageEl"
-            :src="entry.url"
-            :alt="entry.name"
-            class="media-image"
-            :style="imageStyle"
-            draggable="false"
-            @wheel.prevent="onWheel"
-            @pointerdown="onImgPointerDown"
-            @pointermove="onImgPointerMove"
-            @pointerup="onImgPointerUp"
-            @pointercancel="onImgPointerUp"
-            @error="failed = true"
+          <PanelEmpty
+            icon="i-lucide-triangle-alert"
+            title="Unsupported media"
+            description="This file's format can't be displayed by the built-in player."
           />
+        </div>
 
-          <video
-            v-else-if="entry.kind === 'video'"
-            ref="mediaEl"
-            :src="entry.url"
-            class="media-video"
-            @loadedmetadata="onLoadedMetadata"
-            @timeupdate="onTimeUpdate"
-            @play="isPlaying = true"
-            @pause="isPlaying = false"
-            @ended="isPlaying = false"
-            @error="failed = true"
-          />
-
+        <!-- Loaded — render the appropriate element with rich controls -->
+        <template v-else-if="entry?.url">
+          <!-- Image: zoom toolbar -->
           <div
-            v-else
-            class="media-audio-wrap"
+            v-if="entry.kind === 'image'"
+            class="media-toolbar"
           >
-            <canvas
-              ref="waveformCanvas"
-              class="media-waveform"
-              @pointerdown="onWaveformPointer"
-              @pointermove="onWaveformPointer"
+            <UButton
+              icon="i-lucide-zoom-out"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="imageZoom <= MIN_ZOOM"
+              @click="zoomBy(1 / ZOOM_STEP)"
             />
-            <audio
+            <span class="media-zoom-label">{{ Math.round(imageZoom * 100) }}%</span>
+            <UButton
+              icon="i-lucide-zoom-in"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :disabled="imageZoom >= MAX_ZOOM"
+              @click="zoomBy(ZOOM_STEP)"
+            />
+            <UButton
+              icon="i-lucide-maximize"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              label="Fit"
+              :disabled="imageZoom === 1 && panX === 0 && panY === 0"
+              @click="resetView"
+            />
+          </div>
+
+          <!-- Stage -->
+          <div
+            class="media-stage"
+            :class="{ 'is-image': entry.kind === 'image' }"
+          >
+            <img
+              v-if="entry.kind === 'image'"
+              ref="imageEl"
+              :src="entry.url"
+              :alt="entry.name"
+              class="media-image"
+              :style="imageStyle"
+              draggable="false"
+              @wheel.prevent="onWheel"
+              @pointerdown="onImgPointerDown"
+              @pointermove="onImgPointerMove"
+              @pointerup="onImgPointerUp"
+              @pointercancel="onImgPointerUp"
+              @error="failed = true"
+            />
+
+            <video
+              v-else-if="entry.kind === 'video'"
               ref="mediaEl"
               :src="entry.url"
-              class="sr-only"
+              class="media-video"
               @loadedmetadata="onLoadedMetadata"
               @timeupdate="onTimeUpdate"
               @play="isPlaying = true"
@@ -115,91 +103,115 @@
               @ended="isPlaying = false"
               @error="failed = true"
             />
+
+            <div
+              v-else
+              class="media-audio-wrap"
+            >
+              <canvas
+                ref="waveformCanvas"
+                class="media-waveform"
+                @pointerdown="onWaveformPointer"
+                @pointermove="onWaveformPointer"
+              />
+              <audio
+                ref="mediaEl"
+                :src="entry.url"
+                class="sr-only"
+                @loadedmetadata="onLoadedMetadata"
+                @timeupdate="onTimeUpdate"
+                @play="isPlaying = true"
+                @pause="isPlaying = false"
+                @ended="isPlaying = false"
+                @error="failed = true"
+              />
+            </div>
           </div>
-        </div>
 
-        <!-- Transport (audio + video) -->
-        <div
-          v-if="entry.kind !== 'image'"
-          class="media-transport"
-        >
-          <UButton
-            :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="togglePlay"
-          />
-          <span class="media-time">{{ fmtTime(currentTime) }}</span>
-
-          <!-- Video gets a linear scrub bar; audio scrubs via its waveform. -->
+          <!-- Transport (audio + video) -->
           <div
-            v-if="entry.kind === 'video'"
-            ref="scrubTrack"
-            class="media-scrub"
-            @pointerdown="onScrubPointer"
-            @pointermove="onScrubPointer"
-            @pointerup="onScrubPointerUp"
-            @pointercancel="onScrubPointerUp"
+            v-if="entry.kind !== 'image'"
+            class="media-transport"
           >
-            <div
-              class="media-scrub-fill"
-              :style="{ width: progressPct }"
+            <UButton
+              :icon="isPlaying ? 'i-lucide-pause' : 'i-lucide-play'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="togglePlay"
             />
+            <span class="media-time">{{ fmtTime(currentTime) }}</span>
+
+            <!-- Video gets a linear scrub bar; audio scrubs via its waveform. -->
             <div
-              class="media-scrub-thumb"
-              :style="{ left: progressPct }"
+              v-if="entry.kind === 'video'"
+              ref="scrubTrack"
+              class="media-scrub"
+              @pointerdown="onScrubPointer"
+              @pointermove="onScrubPointer"
+              @pointerup="onScrubPointerUp"
+              @pointercancel="onScrubPointerUp"
+            >
+              <div
+                class="media-scrub-fill"
+                :style="{ width: progressPct }"
+              />
+              <div
+                class="media-scrub-thumb"
+                :style="{ left: progressPct }"
+              />
+            </div>
+            <div
+              v-else
+              class="media-transport-spacer"
+            />
+
+            <span class="media-time">{{ fmtTime(duration) }}</span>
+
+            <USelect
+              v-model="playbackRate"
+              :items="PLAYBACK_SPEED_ITEMS"
+              value-key="value"
+              size="xs"
+              class="w-20"
+              :ui="{ content: 'z-[1001]' }"
+            />
+
+            <UButton
+              v-if="entry.kind === 'video'"
+              :icon="isFullscreen ? 'i-lucide-minimize-2' : 'i-lucide-maximize-2'"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              @click="toggleFullscreen"
             />
           </div>
-          <div
-            v-else
-            class="media-transport-spacer"
-          />
+        </template>
 
-          <span class="media-time">{{ fmtTime(duration) }}</span>
-
-          <USelect
-            v-model="playbackRate"
-            :items="PLAYBACK_SPEED_ITEMS"
-            value-key="value"
-            size="xs"
-            class="w-20"
-          />
-
-          <UButton
-            v-if="entry.kind === 'video'"
-            icon="i-lucide-maximize-2"
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            @click="toggleFullscreen"
+        <!-- Reading bytes -->
+        <div
+          v-else-if="hydrating"
+          class="media-stage"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-8 text-muted animate-spin"
           />
         </div>
-      </template>
 
-      <!-- Reading bytes -->
-      <div
-        v-else-if="hydrating"
-        class="media-stage"
-      >
-        <UIcon
-          name="i-lucide-loader-circle"
-          class="size-8 text-muted animate-spin"
-        />
+        <!-- Nothing bound (e.g. opened directly, not via a file) -->
+        <div
+          v-else
+          class="media-stage"
+        >
+          <PanelEmpty
+            icon="i-lucide-image"
+            title="No media open"
+            description="Open an image, audio, or video file from the Explorer."
+          />
+        </div>
       </div>
-
-      <!-- Nothing bound (e.g. opened directly, not via a file) -->
-      <div
-        v-else
-        class="media-stage"
-      >
-        <PanelEmpty
-          icon="i-lucide-image"
-          title="No media open"
-          description="Open an image, audio, or video file from the Explorer."
-        />
-      </div>
-    </div>
+    </Teleport>
   </DockviewProviders>
 </template>
 
@@ -382,12 +394,20 @@ function onScrubPointerUp(e: PointerEvent): void {
   scrubTrack.value?.releasePointerCapture?.(e.pointerId)
 }
 
-// Video fullscreen
+// Video fullscreen — the native HTML Fullscreen API is a no-op in this
+// frameless/hidden-titlebar Electron window (requestFullscreen() resolves
+// never, so the element never enters fullscreen). Use a CSS fixed-overlay
+// "maximize" that fills the renderer viewport instead — fully reliable and
+// keeps the transport controls in view.
+const isFullscreen = ref(false)
 function toggleFullscreen(): void {
-  const el = mediaEl.value
-  if (!el) return
-  if (document.fullscreenElement) void document.exitFullscreen()
-  else void el.requestFullscreen?.()
+  isFullscreen.value = !isFullscreen.value
+}
+function onFsKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && isFullscreen.value) {
+    e.preventDefault()
+    isFullscreen.value = false
+  }
 }
 
 // ── Audio waveform (Web Audio API) ──────────────────────────────────────────
@@ -527,11 +547,14 @@ onMounted(async () => {
     resizeObserver = new ResizeObserver(() => drawWaveform())
     resizeObserver.observe(waveformCanvas.value)
   }
+
+  window.addEventListener('keydown', onFsKeydown)
 })
 
 onBeforeUnmount(() => {
   resizeObserver?.disconnect()
   resizeObserver = null
+  window.removeEventListener('keydown', onFsKeydown)
 })
 </script>
 
@@ -588,6 +611,16 @@ onBeforeUnmount(() => {
 .media-video {
   max-width: 100%;
   max-height: 100%;
+  background: #000;
+}
+
+/* "Fullscreen" via a fixed overlay — the native Fullscreen API is a no-op in
+   this frameless Electron window. Fills the renderer viewport, sits above the
+   panel/dockview chrome, and keeps the transport bar legible on black. */
+.panel-body.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
   background: #000;
 }
 
