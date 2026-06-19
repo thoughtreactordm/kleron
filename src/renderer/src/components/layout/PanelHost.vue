@@ -7,6 +7,7 @@
       :tab-group-accent="'off'"
       default-tab-component="panelTab"
       right-header-actions-component="panelActions"
+      prefix-header-actions-component="panelTabAdd"
       @ready="onReady"
     />
   </div>
@@ -19,6 +20,7 @@
 /* eslint-disable vue/no-unused-components */
 import PanelTab from './PanelTab.vue'
 import PanelActions from './PanelActions.vue'
+import PanelTabAdd from './PanelTabAdd.vue'
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
 import AgentsPanelWrapper from '../panels/AgentsPanelWrapper.vue'
@@ -55,7 +57,8 @@ export default {
     kanbanPanel: KanbanPanel,
     professorPanel: ProfessorPanel,
     panelTab: PanelTab,
-    panelActions: PanelActions
+    panelActions: PanelActions,
+    panelTabAdd: PanelTabAdd
   }
 }
 </script>
