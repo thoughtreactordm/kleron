@@ -29,3 +29,5 @@ resources/piper/
 resources/voices/
 # Built/fetched whisper.cpp binaries (populated by scripts/fetch-whisper.cjs at build)
 resources/whisper/
+
+/test-media/*
