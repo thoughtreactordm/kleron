@@ -10,6 +10,16 @@
         <USwitch v-model="professorEnabled" />
       </UFormField>
       <UFormField
+        v-show="vis('professor.reinforcement.enabled')"
+        label="Recording Reinforcement"
+        description="Actively prompt agents to record lessons: inject a standing 'record corrections as they happen' directive into the system prompt and append a recording nudge (with the pending-approval count) to Professor and progress tool results. Turn off to keep Professor's recall and tools while silencing the prompting."
+      >
+        <USwitch
+          v-model="reinforcementEnabled"
+          :disabled="!professorEnabled"
+        />
+      </UFormField>
+      <UFormField
         v-show="vis('professor.reviews.enabled')"
         label="Reviews"
         description="Enable spaced-repetition review sessions for approved Professor lessons."
@@ -67,6 +77,11 @@ const settingsStore = useSettingsStore()
 const professorEnabled = computed({
   get: () => settingsStore.get('professor.enabled') as boolean,
   set: (v: boolean) => settingsStore.set('professor.enabled', v)
+})
+
+const reinforcementEnabled = computed({
+  get: () => settingsStore.get('professor.reinforcement.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('professor.reinforcement.enabled', v)
 })
 
 const reviewsEnabled = computed({

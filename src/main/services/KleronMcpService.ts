@@ -30,7 +30,7 @@ import {
   KLERON_TOOLS,
   clearKleronToolConversation,
   kleronToolGateInput,
-  lifecycleNudge,
+  nudgeBlocks,
   type KleronTool,
   type KleronToolContext
 } from '../adapters/http-agentic/tools/kleronTools'
@@ -87,16 +87,16 @@ function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronMcp] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
 }
 
-/** Convert a registry `ToolResult` (+ optional nudge) into the MCP CallToolResult. */
+/** Convert a registry `ToolResult` (+ pre-formatted nudge blocks) into the MCP CallToolResult. */
 function toCallToolResult(
   content: string,
   isError: boolean,
-  nudge?: string | null
+  nudges: string[] = []
 ): CallToolResult {
   const blocks: CallToolResult['content'] = [{ type: 'text', text: content }]
-  // The nudge rides as a SEPARATE text block so the tool's primary JSON payload
-  // stays cleanly parseable (matches the former withNudge behavior).
-  if (!isError && nudge) blocks.push({ type: 'text', text: `[Kleron lifecycle] ${nudge}` })
+  // Each nudge rides as a SEPARATE text block so the tool's primary JSON payload
+  // stays cleanly parseable. Blocks arrive pre-formatted (prefixed) from nudgeBlocks.
+  if (!isError) for (const n of nudges) blocks.push({ type: 'text', text: n })
   return { content: blocks, ...(isError ? { isError: true } : {}) }
 }
 
@@ -382,8 +382,8 @@ export class KleronMcpService {
       { description: tool.description, inputSchema: tool.inputSchema },
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
-        const nudge = tool.appendNudge ? lifecycleNudge(binding.conversationId) : null
-        return toCallToolResult(result.content, result.isError, nudge)
+        const nudges = result.isError ? [] : nudgeBlocks(tool, binding.conversationId)
+        return toCallToolResult(result.content, result.isError, nudges)
       }
     )
   }

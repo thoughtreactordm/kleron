@@ -249,6 +249,15 @@ export class HttpAgenticSession {
       if (settingsService.get('professor.enabled')) {
         const professorGuidance = professorService.getGuidancePrompt()
         if (professorGuidance) lines.push(professorGuidance)
+        // Drive recording from turn one. The record tool only exists when Kleron
+        // MCP tools are exposed, so gate on kleronGate to avoid naming an absent tool.
+        if (kleronGate && settingsService.get('professor.reinforcement.enabled')) {
+          lines.push(
+            'When the user corrects you or you learn something durable about this project, record it' +
+              ' immediately with kleron_professor_record_lesson — capture it as it happens, not at the' +
+              " end. Recordings are saved pending the user's approval before they become active guidance."
+          )
+        }
       }
     } catch {
       // Professor guidance is opportunistic; startup should continue if settings
