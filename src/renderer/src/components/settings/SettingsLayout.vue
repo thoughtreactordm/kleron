@@ -75,6 +75,42 @@
           </UFormField>
         </div>
       </div>
+
+      <div v-show="mediaDefaultsVisible">
+        <p class="type-section-label text-muted mb-4">Media Panel</p>
+        <p class="text-xs text-muted mb-4">
+          Defaults for the rich Media panel controls — audio waveform detail and starting playback
+          speed.
+        </p>
+        <div class="space-y-4">
+          <UFormField
+            v-show="vis('media.waveformResolution')"
+            label="Waveform Detail"
+            description="Number of bars drawn in the audio waveform. Higher is more detailed but heavier to render."
+          >
+            <UInput
+              v-model.number="mediaWaveformResolution"
+              type="number"
+              :min="24"
+              :max="256"
+              :step="1"
+              class="w-24"
+            />
+          </UFormField>
+          <UFormField
+            v-show="vis('media.defaultPlaybackSpeed')"
+            label="Default Playback Speed"
+            description="Speed audio and video start playing at."
+          >
+            <USelect
+              v-model="mediaDefaultPlaybackSpeed"
+              :items="PLAYBACK_SPEED_ITEMS"
+              value-key="value"
+              class="w-28"
+            />
+          </UFormField>
+        </div>
+      </div>
     </div>
   </SettingsSection>
 </template>
@@ -153,5 +189,28 @@ const panelMarkdown = computed({
 const panelPreview = computed({
   get: () => settingsStore.get('panels.defaultVisible.preview') as boolean,
   set: (v: boolean) => settingsStore.set('panels.defaultVisible.preview', v)
+})
+
+const PLAYBACK_SPEED_ITEMS = [
+  { label: '0.5x', value: 0.5 },
+  { label: '0.75x', value: 0.75 },
+  { label: '1x', value: 1 },
+  { label: '1.25x', value: 1.25 },
+  { label: '1.5x', value: 1.5 },
+  { label: '2x', value: 2 }
+]
+
+const mediaDefaultsVisible = computed(
+  () => vis('media.waveformResolution') || vis('media.defaultPlaybackSpeed')
+)
+
+const mediaWaveformResolution = computed({
+  get: () => settingsStore.get('media.waveformResolution') as number,
+  set: (v: number) => settingsStore.set('media.waveformResolution', v)
+})
+
+const mediaDefaultPlaybackSpeed = computed({
+  get: () => settingsStore.get('media.defaultPlaybackSpeed') as number,
+  set: (v: number) => settingsStore.set('media.defaultPlaybackSpeed', v)
 })
 </script>

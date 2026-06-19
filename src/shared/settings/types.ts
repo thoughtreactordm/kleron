@@ -250,6 +250,12 @@ export interface SettingsSchema {
   /** Show the Preview panel on launch */
   'panels.defaultVisible.preview': boolean
 
+  // Media Panel (rich controls — WS9-8)
+  /** Number of bars drawn in the audio waveform visualization */
+  'media.waveformResolution': number
+  /** Default playback speed multiplier applied to audio/video (0.5–2.0) */
+  'media.defaultPlaybackSpeed': number
+
   // Layout
   /** Active layout preset name */
   'layout.activePreset': string

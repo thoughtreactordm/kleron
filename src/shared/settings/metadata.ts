@@ -796,6 +796,29 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'panels'
   },
 
+  // ── Media Panel (rich controls — WS9-8) ─────────────────────────────────
+  {
+    key: 'media.waveformResolution',
+    valueType: 'number',
+    default: 96,
+    description:
+      'Number of bars drawn in the Media panel audio waveform — higher is more detailed but heavier to render',
+    group: 'panels',
+    min: 24,
+    max: 256,
+    step: 1
+  },
+  {
+    key: 'media.defaultPlaybackSpeed',
+    valueType: 'number',
+    default: 1,
+    description: 'Playback speed audio and video start at in the Media panel',
+    group: 'panels',
+    min: 0.5,
+    max: 2,
+    step: 0.25
+  },
+
   // ── Shortcuts (placeholder — WS-D) ──────────────────────────────────────
   {
     key: 'shortcuts',

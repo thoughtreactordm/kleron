@@ -116,6 +116,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'panels.defaultVisible.markdown': false,
   'panels.defaultVisible.preview': false,
 
+  // Media Panel (rich controls — WS9-8)
+  'media.waveformResolution': 96,
+  'media.defaultPlaybackSpeed': 1,
+
   // Shortcuts
   shortcuts: {},
 
