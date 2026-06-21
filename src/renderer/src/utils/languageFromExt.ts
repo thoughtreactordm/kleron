@@ -10,7 +10,8 @@ export function languageFromExt(filepath: string): string {
     md: 'markdown',
     css: 'css',
     html: 'html',
-    py: 'python'
+    py: 'python',
+    rs: 'rust'
   }
   return map[ext] ?? 'plaintext'
 }

@@ -9,6 +9,18 @@ import type {
   TranscribeOptions,
   WhisperInstallProgress
 } from '@shared/speech/types'
+import type {
+  RustCompletionList,
+  RustDiagnosticsPayload,
+  RustDocumentPositionRequest,
+  RustDocumentRequest,
+  RustFormatResult,
+  RustHover,
+  RustLanguageResult,
+  RustLocation,
+  RustSymbolInformation,
+  RustTextDocument
+} from '@shared/rustLanguage'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -497,6 +509,33 @@ const api = {
     ipcRenderer.invoke('formatter:biome-format', { source, languageId, filePath }) as Promise<
       { ok: true; code: string } | { ok: false; error: string }
     >,
+  rustFormat: (source: string, filePath: string) =>
+    ipcRenderer.invoke('rust:format', { source, filePath }) as Promise<RustFormatResult>,
+  rustOpenDocument: (document: RustTextDocument) =>
+    ipcRenderer.invoke('rust:openDocument', document) as Promise<RustLanguageResult<null>>,
+  rustChangeDocument: (document: RustTextDocument) =>
+    ipcRenderer.invoke('rust:changeDocument', document) as Promise<RustLanguageResult<null>>,
+  rustCloseDocument: (uri: string) =>
+    ipcRenderer.invoke('rust:closeDocument', uri) as Promise<RustLanguageResult<null>>,
+  rustCompletion: (input: RustDocumentPositionRequest) =>
+    ipcRenderer.invoke('rust:completion', input) as Promise<RustLanguageResult<RustCompletionList>>,
+  rustHover: (input: RustDocumentPositionRequest) =>
+    ipcRenderer.invoke('rust:hover', input) as Promise<RustLanguageResult<RustHover | null>>,
+  rustDefinition: (input: RustDocumentPositionRequest) =>
+    ipcRenderer.invoke('rust:definition', input) as Promise<RustLanguageResult<RustLocation[]>>,
+  rustReferences: (input: RustDocumentPositionRequest) =>
+    ipcRenderer.invoke('rust:references', input) as Promise<RustLanguageResult<RustLocation[]>>,
+  rustDocumentSymbols: (input: RustDocumentRequest) =>
+    ipcRenderer.invoke('rust:documentSymbols', input) as Promise<
+      RustLanguageResult<RustSymbolInformation[]>
+    >,
+  onRustDiagnostics: (callback: (payload: RustDiagnosticsPayload) => void): (() => void) => {
+    const handler = (_: unknown, payload: RustDiagnosticsPayload): void => callback(payload)
+    ipcRenderer.on('rust:diagnostics', handler)
+    return () => {
+      ipcRenderer.removeListener('rust:diagnostics', handler)
+    }
+  },
 
   // External editor IPC (M1 — WS-E)
   editorOpenExternal: (filePath: string, line?: number) =>

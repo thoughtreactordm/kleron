@@ -30,6 +30,7 @@
 import loader from '@monaco-editor/loader'
 import * as monaco from 'monaco-editor'
 import { json as monacoJson } from 'monaco-editor'
+import 'monaco-editor/esm/vs/basic-languages/rust/rust.contribution'
 import themeList from '../../../node_modules/monaco-themes/themes/themelist.json'
 import { twHex, twHexAlpha } from '@renderer/utils/cssColor'
 import { SETTINGS_METADATA } from '@shared/settings'

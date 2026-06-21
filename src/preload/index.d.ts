@@ -1,6 +1,18 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
+import type {
+  RustCompletionList,
+  RustDiagnosticsPayload,
+  RustDocumentPositionRequest,
+  RustDocumentRequest,
+  RustFormatResult,
+  RustHover,
+  RustLanguageResult,
+  RustLocation,
+  RustSymbolInformation,
+  RustTextDocument
+} from '../shared/rustLanguage'
 
 declare global {
   interface Window {
@@ -294,6 +306,26 @@ declare global {
         languageId: string,
         filePath?: string
       ) => Promise<{ ok: true; code: string } | { ok: false; error: string }>
+      rustFormat: (source: string, filePath: string) => Promise<RustFormatResult>
+      rustOpenDocument: (document: RustTextDocument) => Promise<RustLanguageResult<null>>
+      rustChangeDocument: (document: RustTextDocument) => Promise<RustLanguageResult<null>>
+      rustCloseDocument: (uri: string) => Promise<RustLanguageResult<null>>
+      rustCompletion: (
+        input: RustDocumentPositionRequest
+      ) => Promise<RustLanguageResult<RustCompletionList>>
+      rustHover: (
+        input: RustDocumentPositionRequest
+      ) => Promise<RustLanguageResult<RustHover | null>>
+      rustDefinition: (
+        input: RustDocumentPositionRequest
+      ) => Promise<RustLanguageResult<RustLocation[]>>
+      rustReferences: (
+        input: RustDocumentPositionRequest
+      ) => Promise<RustLanguageResult<RustLocation[]>>
+      rustDocumentSymbols: (
+        input: RustDocumentRequest
+      ) => Promise<RustLanguageResult<RustSymbolInformation[]>>
+      onRustDiagnostics: (callback: (payload: RustDiagnosticsPayload) => void) => () => void
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,

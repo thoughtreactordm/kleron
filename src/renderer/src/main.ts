@@ -4,6 +4,7 @@ import './monaco-env'
 import './monaco'
 import { registerSettingsJsonSchema } from './monaco'
 import { initFormatterCoordinator } from './monaco/formatterCoordinator'
+import { registerRustLanguageSupport } from './monaco/rustLanguage'
 import { initMarkdown } from './utils/markdown'
 
 import { createApp } from 'vue'
@@ -60,6 +61,7 @@ if (popoutPanelId) {
   Promise.all([import('./App.vue'), import('./router')]).then(
     ([{ default: App }, { default: router }]) => {
       registerSettingsJsonSchema()
+      registerRustLanguageSupport()
 
       const app = createApp(App)
 

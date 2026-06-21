@@ -54,6 +54,10 @@ export async function formatCode(
   filePath?: string
 ): Promise<string> {
   try {
+    if (languageId === 'rust') {
+      const rust = await import('./rustLanguage')
+      return await rust.formatRustCode(source, filePath)
+    }
     if (activeFormatter === 'biome') {
       const biome = await import('./biomeFormatter')
       return await biome.formatCode(source, languageId, filePath)
@@ -69,6 +73,10 @@ export async function formatCode(
 export async function formatEditorContent(
   editor: monaco.editor.IStandaloneCodeEditor
 ): Promise<void> {
+  if (editor.getModel()?.getLanguageId() === 'rust') {
+    const rust = await import('./rustLanguage')
+    return rust.formatRustEditorContent(editor)
+  }
   if (activeFormatter === 'biome') {
     const biome = await import('./biomeFormatter')
     return biome.formatEditorContent(editor)

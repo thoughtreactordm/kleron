@@ -40,6 +40,7 @@ import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
+import { registerRustLanguageHandlers } from './ipc/rustLanguageHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
@@ -48,6 +49,7 @@ import { closeProfessorDatabase } from './services/ProfessorService'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
+import { rustLanguageService } from './services/RustLanguageService'
 import { initGit } from './git/gitService'
 import {
   createWindow,
@@ -144,6 +146,7 @@ app.whenReady().then(() => {
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService)
   registerFormatterHandlers()
+  registerRustLanguageHandlers(() => getMainWindow())
   registerPopoutHandlers()
 
   // Startup: auto-reopen last project if enabled and path exists
@@ -210,6 +213,7 @@ app.on('before-quit', () => {
   workstreamWatcher.stop()
   wikiWatcher.stop()
   settingsService.stopWatching()
+  rustLanguageService.stop()
   kleronMcpService.stopAll().catch(() => {})
   for (const [id, term] of ptyRegistry) {
     try {
