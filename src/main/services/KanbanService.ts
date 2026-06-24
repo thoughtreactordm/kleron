@@ -198,8 +198,14 @@ export class KanbanService {
     return { board: this.readBoard(), cards: this.listCards() }
   }
 
-  /** All cards, sorted by column order then per-card order. */
-  listCards(filter?: { status?: string }): KanbanCard[] {
+  /**
+   * All cards, sorted by column order then per-card order.
+   *
+   * `filter.workstream` matches a card's workstream tag (e.g. "WA" → every card
+   * in that stream) or its static workstreamId (e.g. "WA-12" → that one card),
+   * so callers handed either form can scope without fetching the whole board.
+   */
+  listCards(filter?: { status?: string; workstream?: string }): KanbanCard[] {
     if (!this.isInitialized()) return []
     const dir = this.cardsDir()
     let files: string[]
@@ -217,7 +223,11 @@ export class KanbanService {
       }
     }
     const columnOrder = new Map(this.readBoard().columns.map((c, i) => [c.id, c.order ?? i]))
-    const scoped = filter?.status ? cards.filter((c) => c.status === filter.status) : cards
+    const byStatus = filter?.status ? cards.filter((c) => c.status === filter.status) : cards
+    const ws = filter?.workstream
+    const scoped = ws
+      ? byStatus.filter((c) => c.workstream === ws || c.workstreamId === ws)
+      : byStatus
     return scoped.sort((a, b) => {
       const ca = columnOrder.get(a.status) ?? Number.MAX_SAFE_INTEGER
       const cb = columnOrder.get(b.status) ?? Number.MAX_SAFE_INTEGER

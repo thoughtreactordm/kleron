@@ -531,8 +531,10 @@ const previewStop = defineTool({
 const kanbanGetBoard = defineTool({
   name: 'kleron_kanban_get_board',
   description:
-    "Read the user's Kleron kanban board: its columns and every card. Returns null when " +
-    'no board has been created yet. Use this to understand the current state before making changes.',
+    "Read the user's entire Kleron kanban board: its columns and every card. Returns null when " +
+    'no board has been created yet. This can be large — only use it when you need the whole-board ' +
+    'picture. To find a specific card or a single workstream, prefer kleron_kanban_list_cards with ' +
+    'a "workstream" (or "status") filter, or kleron_kanban_get_card by taskId.',
   inputSchema: {},
   appendNudge: true,
   gate: gateKanban,
@@ -548,19 +550,29 @@ const kanbanGetBoard = defineTool({
 const kanbanListCards = defineTool({
   name: 'kleron_kanban_list_cards',
   description:
-    'List kanban cards, optionally filtered to a single column (status). Returns cards ' +
-    'sorted by column then position.',
+    'List kanban cards, filtered by column (status) and/or workstream. Returns cards sorted ' +
+    'by column then position. When you have been given a workstream tag or id (e.g. "WA" or ' +
+    '"WA-12"), pass it as "workstream" to fetch just that stream\'s cards — prefer this over ' +
+    'kleron_kanban_get_board, which returns the entire board.',
   inputSchema: {
     status: z
       .string()
       .optional()
-      .describe('Column id to filter by (e.g. "todo" or "triage"). Omit to list all cards.')
+      .describe('Column id to filter by (e.g. "todo" or "triage"). Omit to list all cards.'),
+    workstream: z
+      .string()
+      .optional()
+      .describe(
+        'Workstream to scope to. A tag (e.g. "WA") returns every card in that stream; a static ' +
+          'id (e.g. "WA-12") returns just that one card. Combine with "status" to narrow further.'
+      )
   },
   appendNudge: true,
   gate: gateKanban,
-  async handler({ status }) {
+  async handler({ status, workstream }) {
     try {
-      return textResult(JSON.stringify(kanbanService.listCards(status ? { status } : undefined)))
+      const filter = status || workstream ? { status, workstream } : undefined
+      return textResult(JSON.stringify(kanbanService.listCards(filter)))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
