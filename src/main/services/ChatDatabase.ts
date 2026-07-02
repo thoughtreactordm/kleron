@@ -507,3 +507,35 @@ export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
     .all() as AgentRunRow[]
   return rows.map(rowToAgentRun)
 }
+
+// --- Professor extraction watermarks (WS5-6 / AX1) ---
+
+/**
+ * Highest message `sortOrder` the Professor extraction pass has already
+ * consumed for a conversation, or -1 when it has never run. The extractor feeds
+ * only messages with `sortOrder` greater than this to the model.
+ */
+export function getExtractionWatermark(projectPath: string, conversationId: string): number {
+  const db = getChatDatabase(projectPath)
+  const row = db
+    .prepare(
+      'SELECT last_sort_order AS lastSortOrder FROM professor_extraction_watermarks WHERE conversation_id = ?'
+    )
+    .get(conversationId) as { lastSortOrder: number } | undefined
+  return row?.lastSortOrder ?? -1
+}
+
+/** Advance (upsert) a conversation's extraction watermark. */
+export function setExtractionWatermark(
+  projectPath: string,
+  conversationId: string,
+  lastSortOrder: number
+): void {
+  const db = getChatDatabase(projectPath)
+  db.prepare(
+    `INSERT INTO professor_extraction_watermarks (conversation_id, last_sort_order, updated_at)
+     VALUES (@conversationId, @lastSortOrder, @now)
+     ON CONFLICT(conversation_id)
+       DO UPDATE SET last_sort_order = @lastSortOrder, updated_at = @now`
+  ).run({ conversationId, lastSortOrder, now: Date.now() })
+}

@@ -1320,6 +1320,56 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 20,
     step: 1
   },
+  {
+    key: 'professor.extraction.enabled',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Automatically extract candidate lessons from your chat transcripts. A model reads each session and proposes lessons that land pending your approval in the Professor panel — nothing is stored as approved automatically. Requires Professor to be on.',
+    group: 'projectManagement'
+  },
+  {
+    key: 'professor.extraction.backend',
+    valueType: 'string',
+    default: 'local',
+    description:
+      'Which engine runs the one-shot extraction call: a local Ollama model (uses the professor model override under AI settings) or a one-shot sub-CLI invocation (reuses your CLI agent auth).',
+    group: 'projectManagement',
+    enum: ['local', 'cli']
+  },
+  {
+    key: 'professor.extraction.idleDebounceMinutes',
+    valueType: 'number',
+    default: 10,
+    description:
+      'Minutes of conversation inactivity before an idle extraction pass runs, so long-lived sessions get processed without waiting for them to close.',
+    group: 'projectManagement',
+    min: 1,
+    max: 120,
+    step: 1
+  },
+  {
+    key: 'professor.extraction.minMessages',
+    valueType: 'number',
+    default: 2,
+    description:
+      'Skip extraction for trivial sessions with fewer than this many new user turns since the last pass.',
+    group: 'projectManagement',
+    min: 1,
+    max: 50,
+    step: 1
+  },
+  {
+    key: 'professor.extraction.maxLessonsPerRun',
+    valueType: 'number',
+    default: 8,
+    description:
+      'Maximum lessons recorded from a single extraction run — a flood guard so one noisy session cannot swamp the pending-approval queue.',
+    group: 'projectManagement',
+    min: 1,
+    max: 20,
+    step: 1
+  },
 
   // ── Project Management — Workstreams ──────────────────────────────────────
   {

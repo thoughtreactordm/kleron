@@ -389,6 +389,16 @@ export interface SettingsSchema {
   'professor.reviews.frequencyHours': number
   /** Maximum lessons in one review session */
   'professor.reviews.sessionSize': number
+  /** Automatically extract candidate lessons from chat transcripts (they land pending approval) */
+  'professor.extraction.enabled': boolean
+  /** Which engine runs the extraction call — a local Ollama model or a one-shot sub-CLI */
+  'professor.extraction.backend': 'local' | 'cli'
+  /** Minutes of conversation inactivity before an idle extraction pass runs */
+  'professor.extraction.idleDebounceMinutes': number
+  /** Skip extraction for sessions with fewer than this many new user turns */
+  'professor.extraction.minMessages': number
+  /** Maximum lessons recorded from a single extraction run (flood guard) */
+  'professor.extraction.maxLessonsPerRun': number
 
   // Project Management — Workstreams (.kleron/workstreams.json registry)
   /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
