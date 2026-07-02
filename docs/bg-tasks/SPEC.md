@@ -43,9 +43,9 @@ Captured real NDJSON from a live stream-json session running a backgrounded `sle
 
 ---
 
-## Phase 1 — Honest turn state (parked vs. done)
+## Phase 1 — Honest turn state (parked vs. done) — ✅ COMPLETE
 
-Smallest slice with the highest payoff. Now trivially unblocked — the parser just consumes `system/task_*`.
+Smallest slice with the highest payoff. Shipped on `bg-tasks/phase1-waiting-state`. Beyond the waiting chip, this also fixed a latent bug: the auto-resumed turn had **no streaming bubble**, so resumed content was dropped ("responds once then goes silent") — `ensureResumeMessage` now recreates it on an unsolicited `turn:start`.
 
 ### Parser (`StreamParserService.ts`)
 
