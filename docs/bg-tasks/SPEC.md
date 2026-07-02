@@ -88,9 +88,9 @@ interface BackgroundTask {
 
 ---
 
-## Phase 2 — The background-task registry UI
+## Phase 2 — The background-task registry UI — ✅ COMPLETE
 
-Depends on Phase 0.5 (completion signal) and Phase 1 (spawn tracking).
+Depends on Phase 0.5 (completion signal) and Phase 1 (spawn tracking). Shipped on `bg-tasks/phase2-task-registry`: parser emits `agent:task-started/updated/done`; a live `backgroundTasks` store (self-subscribed, per-conversation, unpersisted) feeds a "Background tasks" subsection on `AgentRunCard`, gated by the new `agents.showBackgroundTasks` setting. `view:agents` / `panel:focus-agents` already reach the panel, so no new palette entry was added.
 
 ### Parser
 
