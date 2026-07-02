@@ -7,11 +7,10 @@
 // watermark. It is the electron-bound orchestrator; all pure logic lives in
 // ./extraction/* (condense, prompt, parse) and is unit-tested there.
 //
-// AX1 hard-codes the LLM backend to Ollama's native /api/chat one-shot (never
-// /v1 — see OllamaService). AX2 swaps `callModel` for a configurable
-// local|cli selector; AX3 wires the session-close / idle triggers that call
-// `extractForConversation`; AX4 promotes the tunables in EXTRACTION_DEFAULTS to
-// settings. See docs/specs/professor-auto-extraction.md.
+// The LLM call is dispatched through the configurable backend selector in
+// ./extraction/backends (AX2 — local Ollama or a one-shot CLI). AX3 wires the
+// session-close / idle triggers that call `extractForConversation`; AX4
+// promotes the tunables to settings. See docs/specs/professor-auto-extraction.md.
 //
 // projectId scope: recordLesson stamps the CURRENTLY-OPEN project. Extraction
 // is expected to run for the active project (the AX3 triggers guarantee this),
@@ -25,12 +24,12 @@ import {
   setExtractionWatermark
 } from '../ChatDatabase'
 import { professorService } from '../ProfessorService'
-import { ollamaService } from '../OllamaService'
 import { settingsService } from '../SettingsService'
 import { condenseTranscript } from './extraction/condense'
 import { buildExtractionMessages } from './extraction/prompt'
 import { parseExtractionResponse } from './extraction/parse'
-import { EXTRACTION_DEFAULTS, type ExtractionModelMessage } from './extraction/types'
+import { runExtractionBackend, ExtractionBackendError } from './extraction/backends'
+import { EXTRACTION_DEFAULTS } from './extraction/types'
 
 export interface ExtractionRunResult {
   status: 'extracted' | 'skipped' | 'error'
@@ -85,30 +84,6 @@ export class ProfessorExtractionService {
   }
 
   /**
-   * Resolve the extraction model. AX1 reuses the existing Ollama model config:
-   * the `professor` feature override, then the default `ollama.model`. Returns
-   * null when nothing is configured (→ skipped).
-   */
-  private resolveModel(): string | null {
-    const models = settingsService.get('ollama.models') as Record<string, string> | undefined
-    const feature = models?.professor?.trim()
-    if (feature) return feature
-    const base = (settingsService.get('ollama.model') as string | undefined)?.trim()
-    return base || null
-  }
-
-  /**
-   * The one-shot model call. Isolated so AX2 can replace it with the
-   * configurable local|cli backend selector without touching the pipeline.
-   */
-  private async callModel(messages: ExtractionModelMessage[], model: string): Promise<string> {
-    return ollamaService.chat(messages, model, {
-      format: 'json',
-      timeoutMs: EXTRACTION_DEFAULTS.requestTimeoutMs
-    })
-  }
-
-  /**
    * Run the extraction pass for one conversation. Idempotent across runs via the
    * watermark: only messages newer than the last extracted `sortOrder` are fed
    * to the model, and the watermark advances on success so no turn is extracted
@@ -151,21 +126,20 @@ export class ProfessorExtractionService {
         return { status: 'skipped', reason: 'no-agent-content', ...base }
       }
 
-      const model = this.resolveModel()
-      if (!model) {
-        return { status: 'skipped', reason: 'no-model', ...base }
-      }
-
       const existingTitles = professorService
         .listLessons({ scope: 'all' })
         .map((lesson) => lesson.title)
 
       let raw: string
       try {
-        raw = await this.callModel(buildExtractionMessages(condensed.text, existingTitles), model)
+        raw = await runExtractionBackend(buildExtractionMessages(condensed.text, existingTitles))
       } catch (err) {
-        console.error('[professor] extraction model call failed:', err)
         // Do NOT advance the watermark — a transient failure should retry later.
+        // A missing model is a benign skip, not an error.
+        if (err instanceof ExtractionBackendError && err.kind === 'no-model') {
+          return { status: 'skipped', reason: 'no-model', ...base }
+        }
+        console.error('[professor] extraction backend call failed:', err)
         return { status: 'error', reason: 'model-error', ...base }
       }
 

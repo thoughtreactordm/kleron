@@ -84,6 +84,24 @@
         />
       </UFormField>
       <UFormField
+        v-if="extractionBackend === 'local'"
+        v-show="vis('ollama.models')"
+        label="Local Model"
+        description="Ollama model that runs the local extraction backend. Falls back to your default Ollama model when unset."
+      >
+        <USelectMenu
+          :model-value="professorModel"
+          :items="ollamaOverrideItems"
+          value-key="value"
+          create-item
+          :loading="ollamaModelsLoading"
+          :disabled="!professorEnabled || !extractionEnabled"
+          placeholder="Uses default model"
+          class="w-64"
+          @update:model-value="setProfessorModel($event as string)"
+        />
+      </UFormField>
+      <UFormField
         v-show="vis('professor.extraction.idleDebounceMinutes')"
         label="Idle Debounce (minutes)"
         description="Minutes of inactivity before a long-lived session is extracted mid-life. It is also extracted when the session closes."
@@ -133,8 +151,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -142,6 +161,27 @@ const props = defineProps<{
 
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 const settingsStore = useSettingsStore()
+
+const ollama = useOllamaModels()
+const ollamaModelsLoading = ollama.installedLoading
+const ollamaOverrideItems = computed(() => [
+  { label: 'Uses default model', value: '' },
+  ...ollama.installed.value.map((m) => ({ label: m.name, value: m.name }))
+])
+onMounted(() => {
+  void ollama.listInstalled()
+})
+
+const professorModel = computed(
+  () => (settingsStore.get('ollama.models') as Record<string, string>)?.professor ?? ''
+)
+function setProfessorModel(value: string): void {
+  const current = (settingsStore.get('ollama.models') as Record<string, string>) ?? {}
+  const updated = { ...current }
+  if (value.trim()) updated.professor = value.trim()
+  else delete updated.professor
+  settingsStore.set('ollama.models', updated)
+}
 
 const professorEnabled = computed({
   get: () => settingsStore.get('professor.enabled') as boolean,
