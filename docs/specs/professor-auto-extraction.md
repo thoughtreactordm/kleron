@@ -1,10 +1,17 @@
 # Professor — Automatic Lesson Extraction
 
-> Status: **Design / plan of action** (no implementation yet). Extends the **shipped** WS5
-> Professor lesson system (store + SRS + contextual tips + approval/injection, all on `main`).
-> Not to be confused with `docs/specs/professor.md`, which describes a separate, unbuilt
-> quiz/tutor concept. This feature reuses that doc's `SessionDigestService` transcript-condensing
-> design (see §2).
+> Status: **Implemented** on branch `ws5/ax1-extraction-core` (AX1–AX4 complete; off by
+> default via `professor.extraction.enabled`). Extends the **shipped** WS5 Professor lesson
+> system (store + SRS + contextual tips + approval/injection, all on `main`). Not to be confused
+> with `docs/specs/professor.md`, which describes a separate, unbuilt quiz/tutor concept. This
+> feature reuses that doc's `SessionDigestService` transcript-condensing design (see §2).
+>
+> **What shipped** (all four phases): `ProfessorExtractionService` + electron-free
+> condense/prompt/parse core (AX1, 11 unit tests); configurable `local`|`cli` backend selector
+> (AX2 — Ollama fully; Claude one-shot for cli, other brands stubbed pending verified flags);
+> session-close + idle-debounced triggers via `ProfessorExtractionTriggers` (AX3); and
+> `professor.extraction.*` settings + guardrails (AX4). Watermark lives in chat.db (migration
+> `006`), keyed by conversation.
 
 ## Problem
 
