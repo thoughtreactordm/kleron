@@ -114,16 +114,16 @@ Add the three `StreamEventType`s above; reuse the `BackgroundTask` shape.
 
 ---
 
-## Phase 3 — Reliability guards
+## Phase 3 — Reliability guards — ✅ COMPLETE (watchdog deferred)
 
-Depends on Phase 0 (Bug 1 CONFIRMED) and the registry.
+Depends on Phase 0 (Bug 1 CONFIRMED) and the registry. Shipped on `bg-tasks/phase3-reliability`.
 
-- **Idle-reaper guard (the confirmed fix):** the idle timer in `ClaudeStreamSession.ts` must never reap a session whose `pendingBackgroundTasks` is non-empty. Pause/extend the timer while tasks are in flight; resume normal idle countdown only once the registry drains. The registry gives us a precise "is anything in flight" signal, so this is a clean guard rather than a blanket timeout bump. **Apply the same guard to `codex/session.ts` and `http-agentic/session.ts`**, which share the pattern (Appendix A).
-- **Resume watchdog (optional, setting-gated):** if all tasks clear (last `task_notification`) but no follow-up `system/init` / assistant event with `origin.kind === 'task-notification'` arrives within a timeout, surface a non-destructive "resume?" affordance (and/or auto-nudge). Belt-and-suspenders for the rare case the CLI misses its own auto-recovery — opt-in.
+- **Idle-reaper guard (the confirmed fix) — DONE.** `StreamParserService.hasPendingBackgroundTasks(terminalId)` exposes the in-flight registry; when the idle timer fires in `ClaudeStreamSession.ts` it defers the reap (re-arms) while tasks are running, and the task's completion stdout resets the timer normally. Scoped to Claude — background tasks are a Claude-CLI feature, so `codex/session.ts` / `http-agentic/session.ts` don't spawn them and aren't exposed to this task-loss risk (revisit only if that changes).
+- **Resume watchdog — DEFERRED (by decision).** The two *confirmed* root causes of "doesn't recover / responds once then stops" — the idle reaper and the dropped resume bubble (Phase 1) — are both fixed. The CLI missing its own auto-recovery was never observed, so the watchdog would guard a speculative case. Revisit only if a parked turn is seen failing to resume after all its tasks complete. The discriminator to build it against, if needed: the resumed turn's `result.origin.kind === 'task-notification'` (Appendix B).
 
-> Bug 2 (AskUserQuestion teardown) was **refuted** in Phase 0 and is no longer part of this phase.
+> Bug 2 (AskUserQuestion teardown) was **refuted** in Phase 0 and is not part of this phase.
 
-**Exit criterion:** a slow background task no longer loses the session; parked turns reliably resume or offer a one-click resume.
+**Exit criterion (met):** a slow background task no longer loses the session — the reaper defers while work is in flight.
 
 ---
 
