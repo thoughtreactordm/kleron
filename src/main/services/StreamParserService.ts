@@ -139,6 +139,16 @@ class AgentParser {
     }
   }
 
+  /**
+   * True while background tasks are in flight for this terminal. A parked
+   * session waiting on a long `run_in_background` Bash / sub-agent produces no
+   * stdout, so the idle reaper would otherwise kill it before the CLI can
+   * auto-resume — the session layer consults this to defer the reap.
+   */
+  hasPendingBackgroundTasks(): boolean {
+    return this.backgroundTasks.size > 0
+  }
+
   private extractMeaningfulError(): string {
     const clean = stripAnsi(this.stderrBuffer).trim()
     const lines = clean.split('\n').filter((l) => l.trim())
@@ -961,6 +971,7 @@ interface StreamParserAdapter {
   feedStderr?(data: string): void
   finalize(exitCode?: number): void
   completeStaleTurn?(): void
+  hasPendingBackgroundTasks?(): boolean
 }
 
 export class StreamParserService {
@@ -1052,6 +1063,11 @@ export class StreamParserService {
 
   completeStaleTurn(tabId: string): void {
     this.parsers.get(tabId)?.completeStaleTurn?.()
+  }
+
+  /** True if the terminal's agent has in-flight background tasks (Claude only). */
+  hasPendingBackgroundTasks(tabId: string): boolean {
+    return this.parsers.get(tabId)?.hasPendingBackgroundTasks?.() ?? false
   }
 }
 

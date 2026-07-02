@@ -462,6 +462,19 @@ export class ClaudeStreamSessionService {
     const timeoutMs = timeoutMinutes * 60 * 1000
 
     entry.idleTimer = setTimeout(() => {
+      // A session parked on background work (a run_in_background Bash / sub-agent)
+      // is silent — no stdout — but the CLI will auto-resume when the task
+      // completes. Reaping it here would destroy that recovery, so defer: re-arm
+      // the timer and let the task's completion stdout reset it normally.
+      if (streamParserService.hasPendingBackgroundTasks(entry.terminalId)) {
+        slog('idle-timeout-deferred', conversationId, {
+          timeoutMinutes,
+          reason: 'pending-background-tasks'
+        })
+        this.resetIdleTimer(conversationId)
+        return
+      }
+
       slog('idle-timeout', conversationId, {
         timeoutMinutes,
         lifetimeMs: Date.now() - entry.startedAt
