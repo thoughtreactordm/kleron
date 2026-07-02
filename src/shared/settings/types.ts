@@ -329,6 +329,8 @@ export interface SettingsSchema {
   'agents.guidanceRules': ProfessorGuidanceRules
   /** Generalize plan mode to non-Claude brands via prompt discipline + kleron_propose_plan */
   'agents.planFlow.enabled': boolean
+  /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
+  'agents.showBackgroundTasks': boolean
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
 

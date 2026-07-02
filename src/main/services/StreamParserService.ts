@@ -364,35 +364,66 @@ class AgentParser {
         }
 
         // Background-task lifecycle (a `run_in_background` Bash, or a
-        // `Task`/sub-agent). These maintain the in-flight registry that decides
-        // parked-vs-done at `result` time. Phase 1 does not emit per-task stream
-        // events — the registry only drives `turn:waiting`.
+        // `Task`/sub-agent). Maintains the in-flight registry that decides
+        // parked-vs-done at `result` time (→ `turn:waiting`) and mirrors each
+        // transition as an `agent:task-*` event for the live task list.
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined
-          if (taskId) {
-            this.backgroundTasks.set(taskId, {
+          if (!taskId) return []
+          const task: BackgroundTask = {
+            id: taskId,
+            toolUseId: obj.tool_use_id as string | undefined,
+            taskType: obj.task_type as string | undefined,
+            label: (obj.description as string) || 'Background task',
+            startedAt: Date.now(),
+            status: 'running'
+          }
+          this.backgroundTasks.set(taskId, task)
+          return [this.makeEvent('agent:task-started', task.label, { backgroundTask: { ...task } })]
+        }
+        if (obj.subtype === 'task_updated') {
+          const taskId = obj.task_id as string | undefined
+          if (!taskId) return []
+          const status = (obj.patch as { status?: string } | undefined)?.status
+          const terminal = status === 'completed' || status === 'failed'
+          const existing = this.backgroundTasks.get(taskId)
+          const task: BackgroundTask = {
+            ...(existing ?? {
               id: taskId,
-              toolUseId: obj.tool_use_id as string | undefined,
-              taskType: obj.task_type as string | undefined,
-              label: (obj.description as string) || 'Background task',
+              label: 'Background task',
               startedAt: Date.now(),
               status: 'running'
             })
           }
-          return []
-        }
-        if (obj.subtype === 'task_updated') {
-          const taskId = obj.task_id as string | undefined
-          const status = (obj.patch as { status?: string } | undefined)?.status
-          if (taskId && (status === 'completed' || status === 'failed')) {
+          if (status === 'completed') task.status = 'done'
+          else if (status === 'failed') task.status = 'failed'
+          if (terminal) {
+            task.finishedAt = Date.now()
             this.backgroundTasks.delete(taskId)
+          } else if (existing) {
+            this.backgroundTasks.set(taskId, task)
           }
-          return []
+          return [this.makeEvent('agent:task-updated', task.label, { backgroundTask: task })]
         }
         if (obj.subtype === 'task_notification') {
           const taskId = obj.task_id as string | undefined
-          if (taskId) this.backgroundTasks.delete(taskId)
-          return []
+          if (!taskId) return []
+          const status = obj.status as string | undefined
+          const summary = obj.summary as string | undefined
+          const existing = this.backgroundTasks.get(taskId)
+          const task: BackgroundTask = {
+            ...(existing ?? {
+              id: taskId,
+              label: summary || 'Background task',
+              startedAt: Date.now(),
+              status: 'running'
+            })
+          }
+          task.status = status === 'failed' ? 'failed' : 'done'
+          task.finishedAt = Date.now()
+          task.outputFile = obj.output_file as string | undefined
+          this.backgroundTasks.delete(taskId)
+          return [this.makeEvent('agent:task-done', task.label, { backgroundTask: task })]
         }
         return []
       }
