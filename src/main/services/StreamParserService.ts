@@ -9,7 +9,8 @@ import type {
   StreamEventType,
   AgentCostData,
   HandoffData,
-  TransportMode
+  TransportMode,
+  BackgroundTask
 } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -93,6 +94,15 @@ class AgentParser {
   private cacheMissReason: string | undefined
   /** Rolling buffer of recent stderr output — consumed by finalize on error exit. */
   private stderrBuffer = ''
+  /**
+   * In-flight background tasks, keyed by CLI `task_id`. Populated from
+   * `system/task_started`; entries are removed when they reach a terminal
+   * status (`task_updated`/`task_notification`). Deliberately NOT reset on
+   * `system/init` — a background task outlives the turn that spawned it, and
+   * the CLI auto-resumes the conversation when it completes. A non-empty map at
+   * `result` time means the turn is *parked*, not finished (→ `turn:waiting`).
+   */
+  private backgroundTasks = new Map<string, BackgroundTask>()
 
   constructor(
     private tabId: string,
@@ -352,6 +362,38 @@ class AgentParser {
             })
           ]
         }
+
+        // Background-task lifecycle (a `run_in_background` Bash, or a
+        // `Task`/sub-agent). These maintain the in-flight registry that decides
+        // parked-vs-done at `result` time. Phase 1 does not emit per-task stream
+        // events — the registry only drives `turn:waiting`.
+        if (obj.subtype === 'task_started') {
+          const taskId = obj.task_id as string | undefined
+          if (taskId) {
+            this.backgroundTasks.set(taskId, {
+              id: taskId,
+              toolUseId: obj.tool_use_id as string | undefined,
+              taskType: obj.task_type as string | undefined,
+              label: (obj.description as string) || 'Background task',
+              startedAt: Date.now(),
+              status: 'running'
+            })
+          }
+          return []
+        }
+        if (obj.subtype === 'task_updated') {
+          const taskId = obj.task_id as string | undefined
+          const status = (obj.patch as { status?: string } | undefined)?.status
+          if (taskId && (status === 'completed' || status === 'failed')) {
+            this.backgroundTasks.delete(taskId)
+          }
+          return []
+        }
+        if (obj.subtype === 'task_notification') {
+          const taskId = obj.task_id as string | undefined
+          if (taskId) this.backgroundTasks.delete(taskId)
+          return []
+        }
         return []
       }
 
@@ -563,10 +605,31 @@ class AgentParser {
           const errMsg = (obj.error as string) ?? 'Agent error'
           events.push(this.makeEvent('agent:error', errMsg))
         } else if (this.transportMode === 'stream-session') {
-          const parts: string[] = ['Turn finished']
-          if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
-          if (cost != null) parts.push(`$${cost.toFixed(4)}`)
-          events.push(this.makeEvent('turn:end', parts.join(' \u2014 '), costPayload))
+          // A turn can end while background tasks are still running. The CLI
+          // keeps the session alive and auto-resumes when they complete, so this
+          // is *parked*, not finished \u2014 emit `turn:waiting` so the UI shows a
+          // waiting affordance instead of a completed turn.
+          const pendingTasks = [...this.backgroundTasks.values()].filter(
+            (t) => t.status === 'running'
+          )
+          if (pendingTasks.length > 0) {
+            const label =
+              pendingTasks.length === 1
+                ? 'Waiting on 1 background task'
+                : `Waiting on ${pendingTasks.length} background tasks`
+            events.push(
+              this.makeEvent('turn:waiting', label, {
+                ...costPayload,
+                pendingTaskCount: pendingTasks.length,
+                pendingTasks
+              })
+            )
+          } else {
+            const parts: string[] = ['Turn finished']
+            if (duration != null) parts.push(`${(duration / 1000).toFixed(1)}s`)
+            if (cost != null) parts.push(`$${cost.toFixed(4)}`)
+            events.push(this.makeEvent('turn:end', parts.join(' \u2014 '), costPayload))
+          }
 
           const handoff = this.extractHandoff()
           this.emitHandoffFn(handoff)

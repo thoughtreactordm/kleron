@@ -23,7 +23,8 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:error',
   'agent:handoff',
   'turn:start',
-  'turn:end'
+  'turn:end',
+  'turn:waiting'
 ])
 
 // ---------------------------------------------------------------------------
@@ -47,6 +48,11 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
     case 'agent:started':
     case 'turn:start':
       if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId, terminalId)
+      // A turn that starts with no live streaming bubble is an unsolicited
+      // auto-resume (the CLI woke after a background task completed). Recreate
+      // the bubble so the resumed content has somewhere to render; no-op for
+      // user-initiated turns that already opened one.
+      if (event.type === 'turn:start') chatStore.ensureResumeMessage(terminalId)
       break
     case 'agent:reasoning':
       chatStore.appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
@@ -110,6 +116,14 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
       break
     case 'turn:end':
       chatStore.completeAgentMessage(terminalId, false)
+      break
+    case 'turn:waiting':
+      // The turn's content is finished, but the CLI is parked on background
+      // work and will auto-resume. Close the streaming bubble like turn:end,
+      // then record the waiting state so the composer area shows a chip
+      // instead of looking idle/done.
+      chatStore.completeAgentMessage(terminalId, false)
+      chatStore.setBackgroundWaiting(terminalId, event.pendingTasks ?? [])
       break
   }
 }
@@ -182,6 +196,7 @@ export function initStdoutParser(): void {
       event.type === 'agent:complete' ||
       event.type === 'agent:error' ||
       event.type === 'turn:end' ||
+      event.type === 'turn:waiting' ||
       event.type === 'turn:start'
     if (alwaysRoute || chatStore.hasActiveTerminal(event.agentId)) {
       routeEventToChat(chatStore, event)
