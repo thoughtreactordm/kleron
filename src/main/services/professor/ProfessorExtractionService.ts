@@ -36,6 +36,7 @@ export interface ExtractionRunResult {
   status: 'extracted' | 'skipped' | 'error'
   /** Machine-readable reason when status is `skipped` or `error`. */
   reason?:
+    | 'disabled'
     | 'no-new-messages'
     | 'too-few-messages'
     | 'no-agent-content'
@@ -48,9 +49,40 @@ export interface ExtractionRunResult {
   watermarkTo: number
 }
 
+function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof value === 'number' && Number.isFinite(value) ? Math.round(value) : fallback
+  return Math.max(min, Math.min(max, n))
+}
+
 export class ProfessorExtractionService {
   /** Conversations with an extraction in flight — prevents overlapping runs. */
   private readonly inFlight = new Set<string>()
+
+  /** Whether auto-extraction is switched on (Professor master gate + extraction gate). */
+  isEnabled(): boolean {
+    return (
+      settingsService.get('professor.enabled') === true &&
+      settingsService.get('professor.extraction.enabled') === true
+    )
+  }
+
+  private minNewUserMessages(): number {
+    return clampInt(
+      settingsService.get('professor.extraction.minMessages'),
+      EXTRACTION_DEFAULTS.minNewUserMessages,
+      1,
+      50
+    )
+  }
+
+  private maxLessonsPerRun(): number {
+    return clampInt(
+      settingsService.get('professor.extraction.maxLessonsPerRun'),
+      EXTRACTION_DEFAULTS.maxLessonsPerRun,
+      1,
+      20
+    )
+  }
 
   /**
    * Resolve the extraction model. AX1 reuses the existing Ollama model config:
@@ -94,6 +126,9 @@ export class ProfessorExtractionService {
       watermarkTo: watermarkFrom
     }
 
+    if (!this.isEnabled()) {
+      return { status: 'skipped', reason: 'disabled', ...base }
+    }
     if (this.inFlight.has(conversationId)) {
       return { status: 'skipped', reason: 'already-running', ...base }
     }
@@ -108,7 +143,7 @@ export class ProfessorExtractionService {
       const maxSortOrder = fresh.reduce((max, m) => Math.max(max, m.sortOrder), watermarkFrom)
       const condensed = condenseTranscript(fresh)
 
-      if (condensed.userMessageCount < EXTRACTION_DEFAULTS.minNewUserMessages) {
+      if (condensed.userMessageCount < this.minNewUserMessages()) {
         // Trivial tail — leave the watermark so these turns merge with later ones.
         return { status: 'skipped', reason: 'too-few-messages', ...base }
       }
@@ -136,7 +171,7 @@ export class ProfessorExtractionService {
 
       const candidates = parseExtractionResponse(raw, {
         existingTitles,
-        maxLessons: EXTRACTION_DEFAULTS.maxLessonsPerRun
+        maxLessons: this.maxLessonsPerRun()
       })
 
       let recordedCount = 0

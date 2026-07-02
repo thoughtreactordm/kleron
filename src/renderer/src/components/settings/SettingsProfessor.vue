@@ -59,6 +59,75 @@
           class="w-24"
         />
       </UFormField>
+
+      <p class="type-section-label text-muted pt-2">Auto-Extraction</p>
+      <UFormField
+        v-show="vis('professor.extraction.enabled')"
+        label="Automatic Lesson Extraction"
+        description="Read each chat session and propose candidate lessons automatically. Extracted lessons land pending your approval in the Professor panel — nothing is stored as approved on its own."
+      >
+        <USwitch
+          v-model="extractionEnabled"
+          :disabled="!professorEnabled"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('professor.extraction.backend')"
+        label="Extraction Engine"
+        description="Which model runs the extraction pass: a local Ollama model (professor model override under AI settings) or a one-shot sub-CLI invocation."
+      >
+        <USelect
+          v-model="extractionBackend"
+          :items="backendItems"
+          :disabled="!professorEnabled || !extractionEnabled"
+          class="w-40"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('professor.extraction.idleDebounceMinutes')"
+        label="Idle Debounce (minutes)"
+        description="Minutes of inactivity before a long-lived session is extracted mid-life. It is also extracted when the session closes."
+      >
+        <UInput
+          v-model.number="extractionIdleDebounceMinutes"
+          type="number"
+          :min="1"
+          :max="120"
+          :step="1"
+          :disabled="!professorEnabled || !extractionEnabled"
+          class="w-28"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('professor.extraction.minMessages')"
+        label="Minimum User Turns"
+        description="Skip trivial sessions with fewer than this many new user messages since the last extraction."
+      >
+        <UInput
+          v-model.number="extractionMinMessages"
+          type="number"
+          :min="1"
+          :max="50"
+          :step="1"
+          :disabled="!professorEnabled || !extractionEnabled"
+          class="w-24"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('professor.extraction.maxLessonsPerRun')"
+        label="Max Lessons per Run"
+        description="Flood guard — the most lessons a single extraction run may add to the pending queue."
+      >
+        <UInput
+          v-model.number="extractionMaxLessonsPerRun"
+          type="number"
+          :min="1"
+          :max="20"
+          :step="1"
+          :disabled="!professorEnabled || !extractionEnabled"
+          class="w-24"
+        />
+      </UFormField>
     </div>
   </UCard>
 </template>
@@ -97,5 +166,35 @@ const reviewFrequencyHours = computed({
 const reviewSessionSize = computed({
   get: () => settingsStore.get('professor.reviews.sessionSize') as number,
   set: (v: number) => settingsStore.set('professor.reviews.sessionSize', v)
+})
+
+const backendItems = [
+  { label: 'Local (Ollama)', value: 'local' },
+  { label: 'Sub-CLI', value: 'cli' }
+]
+
+const extractionEnabled = computed({
+  get: () => settingsStore.get('professor.extraction.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('professor.extraction.enabled', v)
+})
+
+const extractionBackend = computed({
+  get: () => settingsStore.get('professor.extraction.backend') as 'local' | 'cli',
+  set: (v: 'local' | 'cli') => settingsStore.set('professor.extraction.backend', v)
+})
+
+const extractionIdleDebounceMinutes = computed({
+  get: () => settingsStore.get('professor.extraction.idleDebounceMinutes') as number,
+  set: (v: number) => settingsStore.set('professor.extraction.idleDebounceMinutes', v)
+})
+
+const extractionMinMessages = computed({
+  get: () => settingsStore.get('professor.extraction.minMessages') as number,
+  set: (v: number) => settingsStore.set('professor.extraction.minMessages', v)
+})
+
+const extractionMaxLessonsPerRun = computed({
+  get: () => settingsStore.get('professor.extraction.maxLessonsPerRun') as number,
+  set: (v: number) => settingsStore.set('professor.extraction.maxLessonsPerRun', v)
 })
 </script>

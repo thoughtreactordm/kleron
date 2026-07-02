@@ -790,6 +790,102 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'How much information kanban cards show compact comfortable detailed layout density project management'
   },
 
+  // Project Management — Professor
+  {
+    id: 'professor.enabled',
+    section: 'projectManagement',
+    label: 'Professor',
+    description:
+      'Professor learning store contextual tips kleron_professor_* agent tools record list approve delete lessons pending approval'
+  },
+  {
+    id: 'professor.reinforcement.enabled',
+    section: 'projectManagement',
+    label: 'Recording Reinforcement',
+    description:
+      'Prompt agents to record lessons directive nudge kleron_professor_record_lesson pending count reinforcement'
+  },
+  {
+    id: 'professor.reviews.enabled',
+    section: 'projectManagement',
+    label: 'Reviews',
+    description: 'Professor spaced-repetition review sessions approved lessons SRS schedule'
+  },
+  {
+    id: 'professor.reviews.frequencyHours',
+    section: 'projectManagement',
+    label: 'Review Frequency',
+    description: 'Minimum hours between periodic Professor review-session prompts frequency'
+  },
+  {
+    id: 'professor.reviews.sessionSize',
+    section: 'projectManagement',
+    label: 'Session Size',
+    description: 'Maximum approved lessons in one Professor review session size'
+  },
+  {
+    id: 'professor.extraction.enabled',
+    section: 'projectManagement',
+    label: 'Automatic Lesson Extraction',
+    description:
+      'Automatically extract candidate lessons from chat transcripts pending approval auto-extract model professor'
+  },
+  {
+    id: 'professor.extraction.backend',
+    section: 'projectManagement',
+    label: 'Extraction Engine',
+    description:
+      'Professor extraction engine backend local Ollama model sub-CLI one-shot invocation'
+  },
+  {
+    id: 'professor.extraction.idleDebounceMinutes',
+    section: 'projectManagement',
+    label: 'Idle Debounce',
+    description:
+      'Minutes conversation inactivity before idle Professor extraction pass long-lived sessions debounce'
+  },
+  {
+    id: 'professor.extraction.minMessages',
+    section: 'projectManagement',
+    label: 'Minimum User Turns',
+    description:
+      'Skip trivial sessions fewer new user turns Professor extraction minimum messages floor'
+  },
+  {
+    id: 'professor.extraction.maxLessonsPerRun',
+    section: 'projectManagement',
+    label: 'Max Lessons per Run',
+    description: 'Flood guard maximum lessons single Professor extraction run pending queue cap'
+  },
+
+  // Search-only registrations for settings rendered on other tabs that were
+  // never added to this index (pre-existing gaps surfaced by the registry test).
+  {
+    id: 'agents.showBackgroundTasks',
+    section: 'adapter',
+    label: 'Show Background Tasks',
+    description:
+      "Show an agent's in-flight background tasks run_in_background bash sub-agents agents panel run card"
+  },
+  {
+    id: 'media.waveformResolution',
+    section: 'layout',
+    label: 'Waveform Resolution',
+    description: 'Number of bars drawn in the Media panel audio waveform detail resolution'
+  },
+  {
+    id: 'media.defaultPlaybackSpeed',
+    section: 'layout',
+    label: 'Default Playback Speed',
+    description: 'Playback speed audio and video start at in the Media panel default rate'
+  },
+  {
+    id: 'onboarding.completed',
+    section: 'general',
+    label: 'Onboarding Completed',
+    description: 'Whether the first-run onboarding wizard has been completed reset welcome'
+  },
+
   // Wiki vault
   {
     id: 'wiki.enabled',

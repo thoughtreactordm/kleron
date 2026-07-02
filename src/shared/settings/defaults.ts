@@ -211,6 +211,11 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'professor.reviews.enabled': true,
   'professor.reviews.frequencyHours': 24,
   'professor.reviews.sessionSize': 5,
+  'professor.extraction.enabled': false,
+  'professor.extraction.backend': 'local',
+  'professor.extraction.idleDebounceMinutes': 10,
+  'professor.extraction.minMessages': 2,
+  'professor.extraction.maxLessonsPerRun': 8,
 
   // Project Management — Workstreams
   'workstreams.enabled': false,
