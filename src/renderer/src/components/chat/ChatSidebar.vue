@@ -219,6 +219,7 @@ import type { ContextMenuItem } from '@nuxt/ui'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { statusDotClass } from '@renderer/components/agents/runStatusStyle'
 import type { AgentRunStatus } from '@shared/agents/run'
 import type { ConversationSummary } from '@shared/chatDb'
@@ -232,6 +233,7 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 const agentRunsStore = useAgentRunsStore()
+const backgroundTasksStore = useBackgroundTasksStore()
 
 // ── Agent-run status badge (C6) ──────────────────────────────────────
 // Reactive read off the AgentRun store — the single source for run status
@@ -259,6 +261,7 @@ function onDelete(conversationId: string): void {
   // Prune the conversation's runs from the Agents panel live (its persisted runs
   // cascade-delete in SQLite); otherwise a ghost run lingers until project reopen.
   agentRunsStore.dropConversation(conversationId)
+  backgroundTasksStore.dropConversation(conversationId)
 }
 
 // ── Inline title editing ─────────────────────────────────────────────

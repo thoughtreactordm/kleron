@@ -177,6 +177,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.alwaysAllow': [],
   'agents.guidanceRules': {},
   'agents.planFlow.enabled': true,
+  'agents.showBackgroundTasks': true,
   'agents.httpAgentic.temperature': 0.3,
 
   // Agents — Codex

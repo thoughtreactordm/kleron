@@ -30,7 +30,7 @@
         class="flex items-start gap-2 text-sm"
       >
         <UIcon
-          :name="iconFor(task.taskType)"
+          :name="backgroundTaskIcon(task.taskType)"
           class="mt-0.5 size-4 shrink-0 text-muted"
         />
         <span class="truncate text-default">{{ task.label }}</span>
@@ -42,6 +42,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
+import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 
 const props = defineProps<{
   tasks: BackgroundTask[]
@@ -54,10 +55,4 @@ const headline = computed(() =>
     ? 'Waiting on 1 background task'
     : `Waiting on ${props.tasks.length} background tasks`
 )
-
-function iconFor(taskType?: string): string {
-  if (taskType === 'local_bash') return 'i-lucide-terminal'
-  if (taskType?.includes('agent') || taskType?.includes('task')) return 'i-lucide-bot'
-  return 'i-lucide-clock'
-}
 </script>

@@ -52,6 +52,7 @@ import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useGitStore } from '@renderer/stores/git'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
@@ -258,6 +259,7 @@ onMounted(async () => {
   useThemeSync()
   chatStore.init()
   useAgentRunsStore().init()
+  useBackgroundTasksStore().init()
   registerBuiltinWidgets()
   useWidgetStore().loadExternalWidgets()
   usePanelCommands()
@@ -294,6 +296,7 @@ onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload)
   destroyStdoutParser()
   useAgentRunsStore().destroy()
+  useBackgroundTasksStore().destroy()
   wellbeingStore.dispose()
   unsubscribeProjectReopen?.()
   unsubscribeGitChanged?.()

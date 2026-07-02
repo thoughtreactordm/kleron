@@ -107,6 +107,34 @@
       </UTooltip>
     </div>
 
+    <!-- Background tasks — the agent's in-flight out-of-band work (a
+         run_in_background Bash, or a Task/sub-agent). Present only while the CLI
+         is running them; the turn may have parked waiting on these. -->
+    <div
+      v-if="showBackgroundTasks && backgroundTasks.length"
+      class="flex flex-col gap-1 rounded-md border border-default/60 bg-default/40 px-2 py-1.5"
+    >
+      <div class="flex items-center gap-1.5 text-xs text-muted">
+        <UIcon
+          name="i-lucide-loader-circle"
+          class="size-3.5 shrink-0 animate-spin text-primary"
+        />
+        <span class="font-medium text-highlighted">Background tasks</span>
+        <span class="tabular-nums">{{ backgroundTasks.length }}</span>
+      </div>
+      <div
+        v-for="task in backgroundTasks"
+        :key="task.id"
+        class="flex items-center gap-1.5 pl-0.5 text-xs text-muted min-w-0"
+      >
+        <UIcon
+          :name="backgroundTaskIcon(task.taskType)"
+          class="size-3.5 shrink-0 text-dimmed"
+        />
+        <span class="truncate">{{ task.label }}</span>
+      </div>
+    </div>
+
     <!-- Worktree actions — only for runs isolated in a worktree (FAFO/main runs
          have none). Reaches the live worktree via byConversationId. `.stop` keeps
          these clicks from bubbling to the card's focus handler. -->
@@ -165,6 +193,9 @@ import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 
 const props = defineProps<{ run: AgentRun }>()
@@ -203,6 +234,14 @@ function removeRun(): void {
 // action row is hidden; a merged/discarded worktree also resolves to undefined.
 const worktreesStore = useWorktreesStore()
 const worktree = computed(() => worktreesStore.byConversationId(props.run.conversationId)[0])
+
+// In-flight background tasks for this run's conversation (live-only, unpersisted).
+const backgroundTasksStore = useBackgroundTasksStore()
+const settingsStore = useSettingsStore()
+const showBackgroundTasks = computed(
+  () => settingsStore.get('agents.showBackgroundTasks') as boolean
+)
+const backgroundTasks = computed(() => backgroundTasksStore.tasksFor(props.run.conversationId))
 
 const {
   discardDialogOpen,

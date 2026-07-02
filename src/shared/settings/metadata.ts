@@ -1082,6 +1082,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.showBackgroundTasks',
+    valueType: 'boolean',
+    default: true,
+    description:
+      "Show a live list of an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card",
+    group: 'ai'
+  },
+  {
     key: 'agents.httpAgentic.temperature',
     valueType: 'number',
     default: 0.3,

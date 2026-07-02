@@ -42,6 +42,13 @@
           <USwitch v-model="agentsPlanFlowEnabled" />
         </UFormField>
         <UFormField
+          v-show="vis('agents.showBackgroundTasks')"
+          label="Show Background Tasks"
+          description="List an agent's in-flight background tasks (run_in_background Bash, sub-agents) on its Agents-panel run card."
+        >
+          <USwitch v-model="agentsShowBackgroundTasks" />
+        </UFormField>
+        <UFormField
           v-show="vis('chat.codexMultiTurn')"
           label="Codex Multi-Turn Chat"
           description="Keep Codex chat context across turns via `codex exec resume`. Off → each message is an independent one-shot run."
@@ -84,6 +91,11 @@ const agentsMcpStrictClaudeConfig = computed({
 const agentsPlanFlowEnabled = computed({
   get: () => settingsStore.get('agents.planFlow.enabled') as boolean,
   set: (v: boolean) => settingsStore.set('agents.planFlow.enabled', v)
+})
+
+const agentsShowBackgroundTasks = computed({
+  get: () => settingsStore.get('agents.showBackgroundTasks') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.showBackgroundTasks', v)
 })
 
 const chatCodexMultiTurn = computed({

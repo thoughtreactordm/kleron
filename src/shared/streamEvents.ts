@@ -17,6 +17,9 @@ export type StreamEventType =
   | 'agent:handoff'
   | 'agent:usage'
   | 'agent:permission-request'
+  | 'agent:task-started'
+  | 'agent:task-updated'
+  | 'agent:task-done'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -139,6 +142,8 @@ export interface StreamEvent {
   pendingTaskCount?: number
   /** In-flight background tasks parking the turn — present on `turn:waiting`. */
   pendingTasks?: BackgroundTask[]
+  /** The task this event concerns — present on `agent:task-*` events. */
+  backgroundTask?: BackgroundTask
 }
 
 export interface AgentCostData {
