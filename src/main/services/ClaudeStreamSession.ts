@@ -9,6 +9,7 @@ import { resolveLoginShellPATH } from './shells'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
+import { professorExtractionTriggers } from './professor/ProfessorExtractionTriggers'
 import { getAdapter } from '../../shared/adapters'
 
 // ---------------------------------------------------------------------------
@@ -307,6 +308,8 @@ export class ClaudeStreamSessionService {
         this.sessions.delete(conversationId)
         broadcast('terminal:exit', { id: terminalId, exitCode })
       }
+      // Professor auto-extraction: session ended → extract its transcript now.
+      professorExtractionTriggers.noteClosed(conversationId)
     })
 
     this.resetIdleTimer(conversationId)
@@ -457,6 +460,9 @@ export class ClaudeStreamSessionService {
     if (!entry || entry.dead) return
 
     this.clearIdleTimer(entry)
+    // Reset the Professor idle-extraction debounce on the same activity signal
+    // (independent of this reaper timer, which kills the session on timeout).
+    professorExtractionTriggers.noteActivity(conversationId)
 
     const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
     const timeoutMs = timeoutMinutes * 60 * 1000

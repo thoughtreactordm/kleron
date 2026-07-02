@@ -16,6 +16,7 @@
 
 import { settingsService } from '../../services/SettingsService'
 import { professorService } from '../../services/ProfessorService'
+import { professorExtractionTriggers } from '../../services/professor/ProfessorExtractionTriggers'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
@@ -665,6 +666,9 @@ export class HttpAgenticSession {
     // the chat message, plus a terminal:exit for any terminal-view listeners.
     this.emit(entry, { type: 'agent:complete', message: 'Session ended' })
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
+
+    // Professor auto-extraction: session ended → extract its transcript now.
+    professorExtractionTriggers.noteClosed(conversationId)
   }
 
   isAlive(conversationId: string): boolean {
@@ -701,6 +705,9 @@ export class HttpAgenticSession {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
     this.clearIdleTimer(entry)
+    // Reset the Professor idle-extraction debounce on the same activity signal
+    // (independent of this reaper timer, which ends the session on timeout).
+    professorExtractionTriggers.noteActivity(conversationId)
 
     const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
     const timeoutMs = timeoutMinutes * 60 * 1000
