@@ -83,4 +83,9 @@ export interface AgentConfig {
    * Used to decide whether image context cards are sent as image data or as a text fallback.
    */
   supportsVision?: boolean
+  /**
+   * When true, running this model bills raw API usage rather than drawing from the
+   * subscription allotment. Surfaces a cost warning icon in the agent picker.
+   */
+  metered?: boolean
 }

@@ -85,7 +85,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     ...CLAUDE_BASE,
     id: 'claude-fable-5',
     label: 'Fable 5',
-    model: 'claude-fable-5'
+    model: 'claude-fable-5',
+    metered: true
   },
   {
     ...CLAUDE_BASE,
@@ -113,9 +114,16 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     ...CLAUDE_BASE,
+    id: 'claude-sonnet-5',
+    label: 'Sonnet 5',
+    model: 'claude-sonnet-5'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-sonnet',
-    label: 'Sonnet',
-    model: 'sonnet'
+    label: 'Sonnet 4.6',
+    // Pin the version — the bare 'sonnet' alias now resolves to Sonnet 5.
+    model: 'claude-sonnet-4-6'
   },
   {
     ...CLAUDE_BASE,
@@ -181,7 +189,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
     ...CURSOR_AGENT_BASE,
     id: 'cursor-fable-5',
     label: 'Fable 5',
-    model: 'claude-fable-5'
+    model: 'claude-fable-5',
+    metered: true
   },
   {
     ...CURSOR_AGENT_BASE,
@@ -200,6 +209,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-opus-4.6',
     label: 'Opus 4.6',
     model: 'claude-opus-4-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-sonnet-5',
+    label: 'Sonnet 5',
+    model: 'claude-sonnet-5'
   },
   {
     ...CURSOR_AGENT_BASE,

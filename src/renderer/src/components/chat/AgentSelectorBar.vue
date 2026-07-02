@@ -25,6 +25,14 @@
           size="sm"
           :disabled="props.streaming"
         />
+        <template #metered-trailing>
+          <UTooltip text="Raw usage — not included in your subscription allotment">
+            <UIcon
+              name="i-lucide-badge-dollar-sign"
+              class="size-4 text-warning shrink-0"
+            />
+          </UTooltip>
+        </template>
       </UDropdownMenu>
       <UDropdownMenu
         v-if="showEffortPicker"
@@ -263,6 +271,8 @@ const agentMenuItems = computed(() => {
         icon,
         children: brandAgents.map((agent) => ({
           label: agent.label,
+          // Metered models render a cost warning via the #metered-trailing slot.
+          slot: agent.metered ? 'metered' : undefined,
           onSelect: () => emit('agentChange', agent.id)
         }))
       }
