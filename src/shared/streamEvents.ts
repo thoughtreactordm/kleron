@@ -19,8 +19,31 @@ export type StreamEventType =
   | 'agent:permission-request'
   | 'turn:start'
   | 'turn:end'
+  | 'turn:waiting'
 
 export type TransportMode = 'one-shot' | 'stream-session'
+
+/** A background task the CLI is running out-of-band (a `run_in_background` Bash
+ *  command, or a `Task`/sub-agent). Derived from the CLI's `system/task_*`
+ *  events. The turn that spawned it can end while the task is still in flight —
+ *  the CLI auto-resumes the conversation when the task completes. */
+export interface BackgroundTask {
+  /** CLI `task_id` — stable across started/updated/notification events. */
+  id: string
+  /** Anthropic tool_use id of the spawning tool call. */
+  toolUseId?: string
+  /** CLI `task_type`, e.g. `local_bash`. Passed through verbatim (open set). */
+  taskType?: string
+  /** Human label from `task_started.description` / `task_notification.summary`. */
+  label: string
+  /** Unix epoch (ms) when the task started, from the parser's clock. */
+  startedAt: number
+  status: 'running' | 'done' | 'failed'
+  /** Unix epoch (ms) when the task reached a terminal status. */
+  finishedAt?: number
+  /** `task_notification.output_file` — path to the captured task output. */
+  outputFile?: string
+}
 
 /** A permission suggestion the CLI attaches to a `can_use_tool` request — e.g.
  *  `{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }`. The host
@@ -112,6 +135,10 @@ export interface StreamEvent {
   cacheMissReason?: string
   /** Permission request payload — present only on `agent:permission-request`. */
   permission?: PermissionRequest
+  /** Number of background tasks still in flight — present on `turn:waiting`. */
+  pendingTaskCount?: number
+  /** In-flight background tasks parking the turn — present on `turn:waiting`. */
+  pendingTasks?: BackgroundTask[]
 }
 
 export interface AgentCostData {

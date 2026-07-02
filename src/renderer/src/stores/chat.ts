@@ -10,7 +10,7 @@ import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel 
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
-import type { PermissionRequest } from '@shared/streamEvents'
+import type { PermissionRequest, BackgroundTask } from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
@@ -101,6 +101,13 @@ export const useChatStore = defineStore('chat', () => {
     softStopTerminal: string | null
     /** The last user-submitted prompt text — cleared on natural completion. */
     lastSubmittedPrompt: string
+    /**
+     * Background tasks parking the last turn. Non-empty means the CLI ended a
+     * turn while background work was still running and will auto-resume when it
+     * completes. Set on `turn:waiting`; cleared when the next turn starts or the
+     * session ends. Drives the "waiting on N tasks" chip above the composer.
+     */
+    backgroundWaitTasks: BackgroundTask[]
   }
 
   function newConversationState(): ConversationState {
@@ -110,7 +117,8 @@ export const useChatStore = defineStore('chat', () => {
       activeTerminalId: null,
       streamingTurnTerminalId: null,
       softStopTerminal: null,
-      lastSubmittedPrompt: ''
+      lastSubmittedPrompt: '',
+      backgroundWaitTasks: []
     }
   }
 
@@ -401,6 +409,10 @@ export const useChatStore = defineStore('chat', () => {
 
   function getTasksFor(convId: string | null): AgentTask[] {
     return conversationTasks.get(keyFor(convId)) ?? []
+  }
+
+  function getWaitingTasksFor(convId: string | null): BackgroundTask[] {
+    return readState(convId).backgroundWaitTasks
   }
 
   function addMessageTo(convId: string | null, msg: ChatMessage): void {
@@ -788,6 +800,9 @@ export const useChatStore = defineStore('chat', () => {
       agentActivity.set(convKey, { agentLabel, agentIcon, model })
     }
     const state = ensureConvState(convKey)
+    // A new turn is starting — any prior "waiting on background tasks" state is
+    // now stale (the CLI resumed, or the user sent a fresh prompt).
+    if (state.backgroundWaitTasks.length) state.backgroundWaitTasks = []
 
     const id = crypto.randomUUID()
     const message: ChatMessage = {
@@ -810,6 +825,40 @@ export const useChatStore = defineStore('chat', () => {
     }
     notifyScroll()
     return id
+  }
+
+  /**
+   * Record that the given terminal's turn is parked on background tasks. Called
+   * on `turn:waiting` after the streaming bubble is closed; surfaces the
+   * "waiting on N tasks" chip until the CLI auto-resumes (next turn) or the
+   * session ends.
+   */
+  function setBackgroundWaiting(terminalId: string, tasks: BackgroundTask[]): void {
+    const key = ownerKeyOf(terminalId)
+    if (!key) return
+    ensureConvState(key).backgroundWaitTasks = tasks
+  }
+
+  /**
+   * Ensure a streaming agent bubble exists for a turn that began *without* a
+   * user send — i.e. the CLI auto-resumed the conversation after a background
+   * task completed. User-initiated turns already created their bubble via
+   * `startAgentMessage`, so this is a no-op for them. Without this, a resumed
+   * turn's assistant content would hit `appendPart` with no streaming message
+   * and be dropped ("agent responds once then goes silent").
+   */
+  function ensureResumeMessage(terminalId: string): void {
+    if (!isStreamTerminal(terminalId)) return
+    if (findStreamingMessage(terminalId)) return
+    const convKey = ownerKeyOf(terminalId)
+    if (!convKey || convKey === DRAFT_KEY) return
+    const activity = agentActivity.get(convKey)
+    startAgentMessage(
+      terminalId,
+      activity?.agentLabel ?? 'Agent',
+      activity?.agentIcon,
+      activity?.model ?? ''
+    )
   }
 
   /** Append a part to the agent message linked to the given terminal. */
@@ -927,6 +976,9 @@ export const useChatStore = defineStore('chat', () => {
       if (ownerState?.activeTerminalId === terminalId) ownerState.activeTerminalId = null
       if (ownerState?.streamingTurnTerminalId === terminalId)
         ownerState.streamingTurnTerminalId = null
+      // The session is over — a stale "waiting on background tasks" chip would
+      // lie (nothing will resume it now).
+      if (ownerState?.backgroundWaitTasks.length) ownerState.backgroundWaitTasks = []
       terminalOwner.delete(terminalId)
 
       if (streamTerminal) {
@@ -1552,6 +1604,9 @@ export const useChatStore = defineStore('chat', () => {
     setPreserveSkillSuggestions,
     addMessage,
     startAgentMessage,
+    ensureResumeMessage,
+    setBackgroundWaiting,
+    getWaitingTasksFor,
     appendPart,
     completeAgentMessage,
     recordPermissionDecision,

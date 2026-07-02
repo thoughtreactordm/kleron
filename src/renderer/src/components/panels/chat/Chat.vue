@@ -296,6 +296,8 @@
 
         <ChatTaskChecklist :tasks="convTasks" />
 
+        <ChatWaitingBar :tasks="convWaitingTasks" />
+
         <ChatPermissionPrompt
           :requests="convPermissions"
           :conversation-id="effectiveConvId"
@@ -426,6 +428,7 @@ import AgentSwitchWarningDialog from '@renderer/components/chat/AgentSwitchWarni
 import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue'
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
+import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -468,6 +471,7 @@ const convIsStreaming = computed(() => {
 const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConvId.value))
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
+const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
