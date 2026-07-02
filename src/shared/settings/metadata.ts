@@ -1286,6 +1286,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
   {
+    key: 'professor.reinforcement.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Append a reminder to agent tool results nudging the agent to record durable corrections/learnings via kleron_professor_record_lesson as it works. Off → the Professor stays available but agents are not prompted to record lessons.',
+    group: 'projectManagement'
+  },
+  {
     key: 'professor.reviews.enabled',
     valueType: 'boolean',
     default: true,
