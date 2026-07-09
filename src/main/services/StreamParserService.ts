@@ -121,6 +121,8 @@ class AgentParser {
    * `result` time means the turn is *parked*, not finished (→ `turn:waiting`).
    */
   private backgroundTasks = new Map<string, BackgroundTask>()
+  /** Accumulates Cursor thinking deltas until `thinking/completed`. */
+  private cursorThinkingBuffer = ''
 
   constructor(
     private tabId: string,
@@ -786,11 +788,74 @@ class AgentParser {
         ]
       }
 
+      // Cursor `agent` CLI stream-json tool events — wraps tool name as a key
+      // inside the `tool_call` object (e.g. `readToolCall`, `editToolCall`).
+      case 'tool_call': {
+        const callId = obj.call_id as string | undefined
+        const tc = obj.tool_call as Record<string, unknown> | undefined
+        if (!tc) return []
+        const name = this.extractCursorToolName(tc)
+
+        if (obj.subtype === 'started') {
+          const args = this.extractCursorToolArgs(tc)
+          const evType: StreamEventType = FILE_EDIT_TOOLS.has(name)
+            ? 'agent:file-edit'
+            : SHELL_CMD_TOOLS.has(name)
+              ? 'agent:shell-cmd'
+              : 'agent:tool-use'
+          return [
+            this.makeEvent(evType, this.formatToolMessage(name, args), {
+              toolName: name,
+              toolInput: args,
+              callId
+            })
+          ]
+        }
+
+        if (obj.subtype === 'completed') {
+          const result = this.extractCursorToolResult(tc)
+          const content = typeof result === 'string' ? result : JSON.stringify(result)
+          return [
+            this.makeEvent(
+              'agent:tool-result',
+              `Result: ${content.slice(0, 100)}${content.length > 100 ? '…' : ''}`,
+              { callId, content: content.slice(0, 500), isError: false }
+            )
+          ]
+        }
+        return []
+      }
+
+      // Cursor `agent` CLI streaming thinking deltas
+      case 'thinking': {
+        if (obj.subtype === 'delta') {
+          const text = obj.text as string | undefined
+          if (!text) return []
+          this.cursorThinkingBuffer += text
+          return []
+        }
+        if (obj.subtype === 'completed') {
+          const full = this.cursorThinkingBuffer
+          this.cursorThinkingBuffer = ''
+          if (!full) return []
+          const preview = full.slice(0, 150)
+          return [
+            this.makeEvent(
+              'agent:thinking',
+              `Thinking: ${preview}${full.length > 150 ? '…' : ''}`,
+              { content: full }
+            )
+          ]
+        }
+        return []
+      }
+
       // Known event types we intentionally ignore (no stream value)
       case 'control_response': // ack of a host→CLI control_request (set_permission_mode, etc.)
       case 'direct': // CLI direct output (non-agent text)
       case 'text': // Raw text content block
       case 'message': // Anthropic API message wrapper
+      case 'user': // Cursor echoes back user messages
         return []
 
       default:
@@ -799,6 +864,64 @@ class AgentParser {
         }
         return []
     }
+  }
+
+  // -- Cursor tool_call helpers ------------------------------------------
+
+  /** Map from Cursor's camelCase `fooToolCall` key to a canonical tool name. */
+  private static readonly CURSOR_TOOL_MAP: Record<string, string> = {
+    readToolCall: 'Read',
+    editToolCall: 'Edit',
+    writeToolCall: 'Write',
+    bashToolCall: 'Bash',
+    listDirToolCall: 'list_dir',
+    grepToolCall: 'Grep',
+    globToolCall: 'Glob',
+    searchToolCall: 'Search',
+    codebaseSearchToolCall: 'codebase_search',
+    mcpToolCall: 'mcp_tool'
+  }
+
+  /** Extract a canonical tool name from the Cursor `tool_call` wrapper. */
+  private extractCursorToolName(tc: Record<string, unknown>): string {
+    for (const key of Object.keys(tc)) {
+      if (key === 'toolCallId' || key === 'startedAtMs' || key === 'completedAtMs') continue
+      if (key === 'hookAdditionalContexts') continue
+      const mapped = AgentParser.CURSOR_TOOL_MAP[key]
+      if (mapped) return mapped
+      // Unknown tool — strip trailing "ToolCall" and capitalise
+      return key.replace(/ToolCall$/, '') || key
+    }
+    return 'unknown'
+  }
+
+  /** Extract args from the Cursor `tool_call` wrapper (the inner `args` object). */
+  private extractCursorToolArgs(tc: Record<string, unknown>): Record<string, unknown> | undefined {
+    for (const key of Object.keys(tc)) {
+      const inner = tc[key]
+      if (inner && typeof inner === 'object' && 'args' in (inner as object)) {
+        return (inner as { args?: Record<string, unknown> }).args
+      }
+    }
+    return undefined
+  }
+
+  /** Extract the result content from a completed Cursor `tool_call`. */
+  private extractCursorToolResult(tc: Record<string, unknown>): unknown {
+    for (const key of Object.keys(tc)) {
+      const inner = tc[key] as Record<string, unknown> | undefined
+      if (!inner || typeof inner !== 'object') continue
+      const result = inner.result as Record<string, unknown> | undefined
+      if (!result) continue
+      // Success path: { result: { success: { content: "..." } } }
+      const success = result.success as Record<string, unknown> | undefined
+      if (success) return success.content ?? success
+      // Error path
+      const error = result.error as Record<string, unknown> | undefined
+      if (error) return error.message ?? error
+      return result
+    }
+    return undefined
   }
 
   private formatToolMessage(name: string, input?: Record<string, unknown>): string {

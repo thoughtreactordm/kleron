@@ -6,6 +6,7 @@
 //
 //   - claude                     → ClaudeStreamSessionService (persistent NDJSON stream)
 //   - openai                     → CodexExecSession           (re-spawn-per-turn `codex exec resume`)
+//   - cursor                     → CursorExecSession          (re-spawn-per-turn `agent --resume`)
 //   - ollama/openrouter/kimi     → HttpAgenticSession         (in-process HTTP-agentic runtime)
 //
 // The brand for a conversation is recorded at start() and consulted for every
@@ -18,6 +19,7 @@ import {
   type PermissionDecision
 } from './ClaudeStreamSession'
 import { codexExecSession } from '../adapters/codex/session'
+import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 
@@ -50,6 +52,7 @@ export class AgentSessionService {
 
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'openai') return codexExecSession
+    if (brand === 'cursor') return cursorExecSession
     if (HTTP_AGENTIC_BRANDS.has(brand)) return httpAgenticSession
     return claudeStreamSessionService
   }
@@ -95,6 +98,7 @@ export class AgentSessionService {
   stopAll(): void {
     claudeStreamSessionService.stopAll()
     codexExecSession.stopAll()
+    cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
   }
 }

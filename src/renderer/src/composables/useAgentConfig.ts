@@ -26,18 +26,17 @@ const AGENT_SHELL: ResolvedTerminalShellId =
 /** Claude Code headless flags — includes --dangerously-skip-permissions for non-interactive writes */
 const CLAUDE_HEADLESS = '-p --verbose --output-format stream-json --dangerously-skip-permissions'
 
-/** Cursor agent headless flags — uses --force (no --verbose or --dangerously-skip-permissions) */
-const CURSOR_HEADLESS = '-p --force --output-format stream-json'
-
-/** Shared Cursor agent config — promptFromStdin false, spec passed via template */
+/** Shared Cursor agent config — multi-turn via CursorExecSession, MCP via .cursor/mcp.json */
 const CURSOR_AGENT_BASE = {
   cliCommand: 'agent',
   icon: 'simple-icons:cursor',
   brand: 'cursor' as const,
   promptMode: 'inline-prompt' as const,
   shell: AGENT_SHELL,
-  headlessFlags: CURSOR_HEADLESS,
-  promptFromStdin: false,
+  headlessFlags: '-p --force --trust --output-format stream-json',
+  supportsResume: true,
+  supportsEffort: false,
+  supportsVision: false,
   specFilePromptTemplate:
     'Read and implement the full specification in this file. Treat it as the single source of truth: {path}'
 }
@@ -183,6 +182,38 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-composer-1.5',
     label: 'Composer 1.5',
     model: 'composer-1.5'
+  },
+  // -- Cursor (via `agent` CLI) — xAI models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-grok-4.5',
+    label: 'Grok 4.5',
+    model: 'grok-4.5'
+  },
+  // -- Cursor (via `agent` CLI) — OpenAI models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-5.5',
+    label: 'GPT 5.5',
+    model: 'gpt-5.5'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-5.4-pro',
+    label: 'GPT 5.4 Pro',
+    model: 'gpt-5.4-pro'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-5.4',
+    label: 'GPT 5.4',
+    model: 'gpt-5.4'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-5.4-mini',
+    label: 'GPT 5.4 Mini',
+    model: 'gpt-5.4-mini'
   },
   // -- Cursor (via `agent` CLI) — Claude models --
   {

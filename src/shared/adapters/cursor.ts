@@ -1,10 +1,12 @@
-import { NO_MCP_INJECTION, type KleronAgentAdapter } from './types'
+import type { KleronAgentAdapter } from './types'
 
 /**
- * Cursor Composer — descriptor-only template in v1. One-shot transport, no
- * Kleron MCP attachment yet (the `agent` CLI's per-spawn MCP story is
- * unverified — per project policy, flags are confirmed per-brand before
- * implementing).
+ * Cursor Composer — full parity via the `agent` CLI (verified on 2026.06.04).
+ *
+ * MCP attachment via workspace `.cursor/mcp.json` (written at session start,
+ * cleaned on stop). Multi-turn via `--resume <sessionId>`. Native plan mode
+ * via `--plan`. No native interaction tools — Kleron registers
+ * `kleron_ask_user` / `kleron_task_*` / `kleron_propose_plan` parity tools.
  */
 export const CURSOR_ADAPTER: KleronAgentAdapter = {
   brand: 'cursor',
@@ -12,12 +14,16 @@ export const CURSOR_ADAPTER: KleronAgentAdapter = {
   parser: 'cursor',
   capabilities: {
     nativeInteractionTools: false,
-    mcp: 'none',
-    planFlow: 'none',
-    multiTurn: 'none',
-    permissionModes: [],
-    taskSource: 'none',
+    mcp: 'streamable-http',
+    planFlow: 'native',
+    multiTurn: 'resume-exec',
+    permissionModes: ['auto', 'plan'],
+    taskSource: 'mcp',
     usesMarkerFallback: false
   },
-  mcpInjection: NO_MCP_INJECTION
+  mcpInjection: {
+    kind: 'cursor-mcp-json',
+    buildArgs: (): string[] => ['--approve-mcps'],
+    buildEnv: (): Record<string, string> => ({})
+  }
 }

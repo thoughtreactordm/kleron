@@ -1121,7 +1121,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: true,
     description:
-      'Keep Codex chat context across turns via `codex exec resume` (off → each message is an independent one-shot run)',
+      'Keep multi-turn context for Codex and Cursor agents via session resume (off → each message is an independent one-shot run)',
     group: 'ai'
   },
 
