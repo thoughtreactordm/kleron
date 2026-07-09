@@ -133,6 +133,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Codex (via `codex` CLI) --
   ...(
     [
+      { id: 'codex-gpt-5.6-terra', label: 'GPT 5.6 Terra', model: 'gpt-5.6-terra' },
+      { id: 'codex-gpt-5.6-luna', label: 'GPT 5.6 Luna', model: 'gpt-5.6-luna' },
       { id: 'codex-gpt-5.5', label: 'GPT 5.5', model: 'gpt-5.5' },
       { id: 'codex-gpt-5.4-pro', label: 'GPT 5.4 Pro', model: 'gpt-5.4-pro' },
       { id: 'codex-gpt-5.4', label: 'GPT 5.4', model: 'gpt-5.4' },

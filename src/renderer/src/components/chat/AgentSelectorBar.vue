@@ -291,7 +291,8 @@ const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
   { value: 'xhigh', label: 'XHigh' },
   { value: 'high', label: 'High' },
   { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' }
+  { value: 'low', label: 'Low' },
+  { value: 'none', label: 'None' }
 ]
 
 const showEffortPicker = computed(() => chatStore.selectedAgent?.supportsEffort)
@@ -302,10 +303,14 @@ const effortLabel = computed(
 
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
   const brand = chatStore.selectedAgent?.brand
-  const options =
-    brand === 'claude'
-      ? EFFORT_OPTIONS
-      : EFFORT_OPTIONS.filter((o) => o.value !== 'max' && o.value !== 'ultracode')
+  const validEfforts = chatStore.selectedAgent?.validEfforts
+  const options = validEfforts
+    ? EFFORT_OPTIONS.filter((o) => o.value === null || validEfforts.includes(o.value))
+    : brand === 'claude'
+      ? EFFORT_OPTIONS.filter((o) => o.value !== 'none')
+      : EFFORT_OPTIONS.filter(
+          (o) => o.value !== 'max' && o.value !== 'ultracode' && o.value !== 'none'
+        )
   return [
     options.map((opt) => ({
       label: opt.label,

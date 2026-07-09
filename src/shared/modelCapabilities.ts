@@ -8,7 +8,7 @@ export type ModelTransport =
   | 'ollama-api'
   | 'openai-responses'
 
-export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
+export type ReasoningEffort = 'none' | 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
 
 export interface ModelCapability {
   provider: ModelProvider
@@ -29,8 +29,81 @@ export interface ModelCapability {
 }
 
 const OPENAI_REASONING_EFFORTS: ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh']
+const OPENAI_56_REASONING_EFFORTS: ReasoningEffort[] = [
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max'
+]
 
 export const OPENAI_MODEL_CAPABILITIES: Record<string, ModelCapability> = {
+  'gpt-5.6-sol': {
+    provider: 'openai',
+    model: 'gpt-5.6-sol',
+    label: 'GPT 5.6 Sol',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['Flagship GPT-5.6 model for complex reasoning and coding.']
+  },
+  'gpt-5.6-terra': {
+    provider: 'openai',
+    model: 'gpt-5.6-terra',
+    label: 'GPT 5.6 Terra',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['GPT-5.6 model that balances intelligence and cost.']
+  },
+  'gpt-5.6-luna': {
+    provider: 'openai',
+    model: 'gpt-5.6-luna',
+    label: 'GPT 5.6 Luna',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['GPT-5.6 model optimized for cost-sensitive workloads.']
+  },
+  'gpt-5.6': {
+    provider: 'openai',
+    model: 'gpt-5.6',
+    label: 'GPT 5.6',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    floatingAlias: true,
+    productionRecommended: true,
+    notes: ['Alias that routes to GPT 5.6 Sol.']
+  },
   'gpt-5.5': {
     provider: 'openai',
     model: 'gpt-5.5',
