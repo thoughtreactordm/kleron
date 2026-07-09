@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DelegateIdError, parseDelegateId } from '../delegateId'
+import { DelegateIdError, parseDelegateId, pickDelegateId } from '../delegateId'
 
 describe('parseDelegateId', () => {
   it('splits on the first colon, preserving colons in the model id', () => {
@@ -43,5 +43,26 @@ describe('parseDelegateId', () => {
     } catch (err) {
       expect((err as DelegateIdError).kind).toBe('malformed')
     }
+  })
+})
+
+describe('pickDelegateId', () => {
+  it('prefers an explicit id over the configured default', () => {
+    expect(pickDelegateId('claude:haiku', 'ollama:llama3')).toBe('claude:haiku')
+  })
+
+  it('falls back to the configured default when no explicit id', () => {
+    expect(pickDelegateId(undefined, 'ollama:llama3')).toBe('ollama:llama3')
+    expect(pickDelegateId('  ', 'ollama:llama3')).toBe('ollama:llama3')
+  })
+
+  it('returns null when neither is set', () => {
+    expect(pickDelegateId()).toBeNull()
+    expect(pickDelegateId('', '')).toBeNull()
+  })
+
+  it('validates the chosen id, throwing on a malformed default', () => {
+    expect(() => pickDelegateId(undefined, 'garbage')).toThrow(DelegateIdError)
+    expect(() => pickDelegateId('gpt:4o')).toThrow(DelegateIdError)
   })
 })

@@ -16,7 +16,7 @@ import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
-import { parseDelegateId } from './delegateId'
+import { parseDelegateId, pickDelegateId } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
 import {
   runClaudeDelegate,
@@ -265,10 +265,7 @@ export function resolveDelegateModel(explicit?: string): string | null {
   } catch {
     configured = ''
   }
-  const candidate = (explicit?.trim() || configured.trim()) ?? ''
-  if (!candidate) return null
-  parseDelegateId(candidate) // throws DelegateIdError on a malformed/unknown id
-  return candidate
+  return pickDelegateId(explicit, configured)
 }
 
 /**

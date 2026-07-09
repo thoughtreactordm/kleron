@@ -55,6 +55,33 @@
         >
           <USwitch v-model="chatCodexMultiTurn" />
         </UFormField>
+
+        <p
+          v-show="vis('agents.delegator.enabled') || vis('agents.delegator.defaultDelegate')"
+          class="type-section-label text-muted pt-2"
+        >
+          Delegator
+        </p>
+        <UFormField
+          v-show="vis('agents.delegator.enabled')"
+          label="Enable Delegator"
+          description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded, read-only subtasks (read-and-digest) to a cheaper model — protecting its own context and tuning cost/latency."
+        >
+          <USwitch v-model="delegatorEnabled" />
+        </UFormField>
+        <UFormField
+          v-show="vis('agents.delegator.defaultDelegate')"
+          label="Default Delegate Model"
+          description="Used when a kleron_delegate call omits an explicit model. Choose an installed Ollama model or a Claude tier; per-call overrides still win."
+        >
+          <USelect
+            v-model="delegatorDefaultDelegate"
+            :items="delegateModelItems"
+            value-key="value"
+            :disabled="!delegatorEnabled"
+            class="w-64"
+          />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -63,6 +90,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -101,5 +129,35 @@ const agentsShowBackgroundTasks = computed({
 const chatCodexMultiTurn = computed({
   get: () => settingsStore.get('chat.codexMultiTurn') as boolean,
   set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
+})
+
+const delegatorEnabled = computed({
+  get: () => settingsStore.get('agents.delegator.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.delegator.enabled', v)
+})
+
+const delegatorDefaultDelegate = computed({
+  get: () => settingsStore.get('agents.delegator.defaultDelegate') as string,
+  set: (v: string) => settingsStore.set('agents.delegator.defaultDelegate', v)
+})
+
+// Delegate-model options: Ollama (installed) + Claude tiers from the agent
+// catalog — the only brands with a runner today (design Q1). Value is the
+// brand-qualified delegate id (`<brand>:<model>`) resolveDelegateModel expects.
+const { agents, isAgentAvailable } = useAgentConfig()
+const DELEGATE_BRAND_LABELS: Record<string, string> = { ollama: 'Ollama', claude: 'Claude' }
+const delegateModelItems = computed(() => {
+  const options = agents.value
+    .filter((a) => a.brand === 'ollama' || a.brand === 'claude')
+    .map((a) => {
+      const available = isAgentAvailable(a)
+      const brandLabel = DELEGATE_BRAND_LABELS[a.brand as string] ?? a.brand
+      return {
+        label: `${brandLabel} · ${a.label}${available ? '' : ' · not installed'}`,
+        value: `${a.brand}:${a.model}`,
+        disabled: !available
+      }
+    })
+  return [{ label: 'None (require a per-call model)', value: '' }, ...options]
 })
 </script>
