@@ -1009,6 +1009,14 @@ class AgentParser {
         return `Update workstream: ${str(input?.tag) || '?'}`
       case 'report_progress':
         return str(input?.message)?.slice(0, 80) || 'Progress'
+      case 'delegate': {
+        const head = str(input?.prompt)?.slice(0, 60)
+        return `Delegate: ${head || 'subtask'}${head && str(input?.prompt).length > 60 ? '…' : ''}`
+      }
+      case 'delegate_await':
+        return 'Delegate await'
+      case 'delegate_status':
+        return 'Delegate status'
       default:
         return op.replace(/_/g, ' ')
     }

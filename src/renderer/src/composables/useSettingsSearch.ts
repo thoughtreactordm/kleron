@@ -733,6 +733,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Codex Multi-Turn Chat',
     description: 'Codex exec resume multi-turn conversation context thread runtime adapter'
   },
+  {
+    id: 'agents.delegator.enabled',
+    section: 'adapter',
+    label: 'Enable Delegator',
+    description:
+      'Delegator delegate offload subtask cheaper model read-and-digest context protection kleron_delegate runtime adapter'
+  },
+  {
+    id: 'agents.delegator.defaultDelegate',
+    section: 'adapter',
+    label: 'Default Delegate Model',
+    description:
+      'Delegator default delegate model brand-qualified ollama claude per-call override runtime adapter'
+  },
 
   // Project Management — Kanban
   {

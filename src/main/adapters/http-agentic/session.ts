@@ -104,6 +104,15 @@ function makeTerminalId(conversationId: string): string {
 
 /** Short one-line summary for a tool-use / permission card (e.g. "Edit: src/x.ts"). */
 function describeToolUse(toolName: string, input: Record<string, unknown>): string {
+  // Delegator tools read best with bespoke labels (they don't share
+  // formatKleronTool, which is the CLI/parser path only).
+  if (toolName === 'kleron_delegate') {
+    const prompt = typeof input.prompt === 'string' ? input.prompt : ''
+    const head = prompt.slice(0, 60)
+    return `Delegate: ${head || 'subtask'}${prompt.length > 60 ? '…' : ''}`
+  }
+  if (toolName === 'kleron_delegate_await') return 'Delegate await'
+  if (toolName === 'kleron_delegate_status') return 'Delegate status'
   const path = input.path ?? input.file_path
   if (typeof path === 'string') return `${toolName}: ${path}`
   if (typeof input.command === 'string') {

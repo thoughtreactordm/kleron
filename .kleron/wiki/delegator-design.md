@@ -70,8 +70,10 @@ Locked while building the harness, where the design's intent met code reality:
 - **`DelegateJobService` is electron-free + DI'd.** The queue/await/retention/eviction logic takes the runner as a constructor arg (unit-tested with a fake); the electron-bound `runDelegate` is injected by the `delegate/index.ts` singleton. Cleanup hooks into `clearKleronToolConversation` (the shared teardown chokepoint both consumers already call).
 - **WS7-3 foundation landed here (serialized).** `agents.delegator.enabled` (default false) + `agents.delegator.defaultDelegate` (brand-qualified, default '') added to settings types/defaults/metadata, plus `resolveDelegateModel` (explicit > default > null, structural validation via `parseDelegateId`). **WS7-3 now reduces to the Agents-tab dropdown UI + its tests.**
 
-## Card map (post-restructure)
-- **WS7-1** — Delegate execution harness (KRA bounded runner + Claude one-shot runner + model-id resolver). Blocks all.
-- **WS7-2** — Delegate MCP job tools + `DelegateJobService` (start/await/status, gate, catalog exposure). Depends WS7-1 + WS7-3.
-- **WS7-3** — Settings (schema keys + Agents-tab UI + `resolveDelegateModel`). No WS7-internal deps; serialize with WS7-2 (shared registry/settings surfaces).
-- **WS7-4** — Chat surfacing + BackgroundTask reuse. Depends WS7-2.
+## Card map (post-restructure) — all landed on `ws7/delegate-harness`
+- **WS7-1** ✅ — Delegate execution harness (KRA bounded runner + Claude one-shot runner + model-id resolver). Blocks all.
+- **WS7-2** ✅ — Delegate MCP job tools + `DelegateJobService` (start/await/status, gate, catalog exposure). Depends WS7-1 + WS7-3.
+- **WS7-3** ✅ — Settings (schema keys + `resolveDelegateModel`/`pickDelegateId` + Agents-tab UI + settings-search registry). Serialized with WS7-2.
+- **WS7-4** ✅ — Chat surfacing: `formatKleronTool` (CLI) + `describeToolUse` (http) delegate labels, `backgroundTaskIcon` delegate case; task rows/chips flow through the existing BackgroundTask pipeline unchanged. Depends WS7-2. Expandable delegate sub-transcript = deferred follow-on (Q9).
+
+**Remaining before merge:** manual GUI smoke test (needs the running app on the main checkout): enable the Delegator, Claude orchestrator start→await happy path + fan-out + timeout, disabled-setting hides the tools, delegate task row/chip appears + clears. Also confirm the `claude -p --output-format json` shape live (Professor backend only verified `text`).
