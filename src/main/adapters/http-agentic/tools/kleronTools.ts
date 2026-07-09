@@ -1740,16 +1740,20 @@ const changeSettings = defineTool({
 const delegate = defineTool({
   name: 'kleron_delegate',
   description:
-    'Offload a bounded, read-only subtask to a cheaper delegate model and get back a jobId ' +
-    'immediately (async — call kleron_delegate_await to collect the result). The delegate has ' +
-    'read-only tools (read file, grep, list dir, wiki read/search) and cannot write or run ' +
-    'commands. Point it at large content and ask for a digest — the raw content is read by the ' +
-    'delegate and never enters your context; only its answer comes back. Fan out by starting ' +
-    'several jobs, then awaiting each. Preload files/wikiDocs to seed its context.',
+    'Run a bounded, read-only job on a separate CHEAPER model (a small local model or a cheap ' +
+    'tier) and get a jobId back immediately; collect the result with kleron_delegate_await. ' +
+    'Prefer this over spawning your own subagent for read-and-digest work: point it at large ' +
+    'files or wiki docs and ask for a summary or extraction — the cheaper model does the ' +
+    'reading, so the raw content never enters your context and it costs a fraction of reading it ' +
+    'yourself or launching a full-price subagent. It has read-only tools only (read file, grep, ' +
+    'list dir, wiki read/search) — no writes or commands. Start several jobs and await each to ' +
+    'run them in parallel. Preload files/wikiDocs to seed its context.',
   inputSchema: {
     prompt: z
       .string()
-      .describe('The task for the delegate — be specific about the digest you want back'),
+      .describe(
+        'The task for the cheaper model — be specific about the summary/extraction you want back'
+      ),
     model: z
       .string()
       .optional()
@@ -1798,9 +1802,10 @@ const delegate = defineTool({
 const delegateAwait = defineTool({
   name: 'kleron_delegate_await',
   description:
-    'Block until a delegate job (from kleron_delegate) finishes, then return its result: ' +
-    '{ success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
-    '{ success:false, error }. Call once per jobId after starting your delegate(s).',
+    "Block until a delegate job (from kleron_delegate) finishes, then return the cheaper model's " +
+    'result: { success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
+    '{ success:false, error }. Call once per jobId after starting the job(s), then fold the ' +
+    'result into your work — you never had to read the source yourself.',
   inputSchema: {
     jobId: z.string().describe('The jobId returned by kleron_delegate'),
     timeoutSeconds: z
