@@ -28,18 +28,36 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // AgentParser — per-terminal parser instance
 // ---------------------------------------------------------------------------
 
-// Fallback context-window limits per model family. Used until the CLI's
-// `result` event reports an authoritative `modelUsage.<model>.contextWindow`.
+// Model families whose *native* context window is 1M even without the `[1m]`
+// beta marker. The stream echoes the bare API name (e.g. "claude-opus-4-8"),
+// and the configured id for these carries no marker either, so they must be
+// recognized by name — otherwise they'd be scored against the 200k fallback
+// until the end-of-turn `result` event arrives, inflating the HUD past 100% on
+// turn 1. Opus 4.6 is deliberately absent: it is 200k unless the explicit
+// `claude-opus-4-6[1m]` variant is selected.
+const NATIVE_1M_MODEL = /opus-4-8|opus-4-7|fable/
+
+// Context windows learned from authoritative `result.modelUsage`, keyed by the
+// model id the CLI reports. Persists across parser instances for this process
+// so a model's true window seeds the fallback from turn 1 of later sessions.
+// Re-learned after an app restart — no stale on-disk persistence to go wrong.
+const learnedContextWindows = new Map<string, number>()
+
+// Fallback context-window limit per model. Used until the CLI's `result` event
+// reports an authoritative `modelUsage.<model>.contextWindow`.
 //
-// The `[1m]` marker only survives on the *configured* model id (the value
-// passed to `--model`, e.g. "claude-opus-4-6[1m]"). The model name echoed in
-// the stream's `system/init` / `assistant` events is the bare API name with
-// the marker stripped, so a 1M-window session would otherwise be scored
-// against the 200k fallback until the `result` event arrives — inflating the
-// HUD percentage past 100% mid-turn. Prefer the configured id when known.
+// Resolution order: (1) a window already learned from a prior `result` this
+// process; (2) the `[1m]` beta marker, which only survives on the *configured*
+// model id (the value passed to `--model`, e.g. "claude-opus-4-6[1m]"); (3) a
+// known natively-1M family. The model name echoed in the stream's `system/init`
+// / `assistant` events is the bare API name with any marker stripped, so prefer
+// the configured id when known.
 function fallbackContextLimit(model: string | undefined): number {
   if (!model) return 200_000
+  const learned = learnedContextWindows.get(model)
+  if (learned) return learned
   if (/\[1m\]/.test(model)) return 1_000_000
+  if (NATIVE_1M_MODEL.test(model)) return 1_000_000
   return 200_000
 }
 
@@ -483,7 +501,13 @@ class AgentParser {
             this.cacheMissReason = msg.usage.cache_miss_reason
           }
 
-          const used = inTok + cacheCreate + cacheRead
+          // Context occupancy = the full input side (fresh input plus both
+          // cache buckets, which already fold in the system prompt and tool
+          // definitions) plus this message's output, which becomes input on the
+          // next turn. Matches the http-agentic path's `inputTokens +
+          // outputTokens` accounting (session.ts) so both transports report the
+          // same thing to the HUD.
+          const used = inTok + cacheCreate + cacheRead + outTok
           if (used > 0) {
             this.contextUsedTokens = used
             results.push(this.makeUsageEvent())
@@ -620,12 +644,15 @@ class AgentParser {
         this.gotResultEvent = true
 
         // Authoritative context window from modelUsage — keyed by full model id
-        // (e.g. "claude-opus-4-6[1m]"). Take the largest if multiple models were used.
+        // (e.g. "claude-opus-4-6[1m]"). Take the largest if multiple models were
+        // used, and remember each so later sessions on the same model seed their
+        // fallback correctly from turn 1 (see `learnedContextWindows`).
         if (modelUsage) {
           let maxLimit = 0
-          for (const entry of Object.values(modelUsage)) {
-            if (entry?.contextWindow && entry.contextWindow > maxLimit) {
-              maxLimit = entry.contextWindow
+          for (const [modelId, entry] of Object.entries(modelUsage)) {
+            if (entry?.contextWindow && entry.contextWindow > 0) {
+              learnedContextWindows.set(modelId, entry.contextWindow)
+              if (entry.contextWindow > maxLimit) maxLimit = entry.contextWindow
             }
           }
           if (maxLimit > 0) this.contextLimit = maxLimit

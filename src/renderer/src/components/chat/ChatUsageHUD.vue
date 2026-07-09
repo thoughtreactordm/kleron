@@ -36,7 +36,7 @@
           <div
             class="h-full transition-[width] duration-300 ease-out"
             :class="contextBarColor"
-            :style="{ width: `${Math.min(100, contextPct)}%` }"
+            :style="{ width: `${contextPct}%` }"
           />
         </div>
         <span :class="contextTextColor">{{ contextPct }}%</span>
@@ -141,7 +141,10 @@ const replayCost = computed(() => usageStore.getReplayCost(chatStore.currentConv
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value
   if (!s?.contextUsedTokens || !s.contextLimit) return null
-  return Math.round((s.contextUsedTokens / s.contextLimit) * 100)
+  // Clamp to 100: before the authoritative window arrives the fallback
+  // denominator can undershoot the true window on turn 1, so never render a
+  // nonsensical >100% figure. Genuine saturation still reads as 100%.
+  return Math.min(100, Math.round((s.contextUsedTokens / s.contextLimit) * 100))
 })
 
 const contextBarColor = computed(() => {
