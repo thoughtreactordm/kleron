@@ -45,7 +45,10 @@ const CURATED_KLERON_TOOLS = new Set([
   'kleron_wiki_read',
   'kleron_wiki_search',
   'kleron_wiki_create',
-  'kleron_wiki_update'
+  'kleron_wiki_update',
+  'kleron_delegate',
+  'kleron_delegate_await',
+  'kleron_delegate_status'
 ])
 
 /** Render a zod raw shape to the JSON Schema OpenAI-compat `function.parameters` expects. */

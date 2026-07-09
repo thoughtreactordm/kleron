@@ -1,0 +1,296 @@
+// DelegateJobService — live-only, in-memory registry of delegate jobs (WS7-2).
+//
+// Mirrors the BackgroundTask philosophy: the source of truth is the live run,
+// nothing is persisted. An orchestrator starts a job (returns immediately with a
+// jobId), then blocks on `await` for the structured result — Kleron cannot "wake"
+// a CLI orchestrator, so await is a blocking MCP call, not a notification.
+//
+// Concurrency is capped per conversation (excess queue FIFO); completed results
+// are retained (capped) so a late await still resolves. The class is electron-free
+// — the real runner (`runDelegate`, which pulls in providers/wiki/settings) is
+// INJECTED so the queue/await/retention logic is unit-testable with a fake.
+// See [[delegator-design]] (Q3, Q7).
+
+import type { StreamEvent } from '../../../shared/streamEvents'
+import type { DelegateRunResult } from './runners'
+
+/** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
+export type DelegateEmit = (partial: Omit<StreamEvent, 'agentId' | 'timestamp'>) => void
+
+/** The runner the service drives — real impl is `runDelegate` from `./index`. */
+export type DelegateRunner = (opts: {
+  id: string
+  prompt: string
+  files?: string[]
+  wikiDocs?: string[]
+  timeoutSeconds?: number
+  cwd?: string
+  signal?: AbortSignal
+}) => Promise<DelegateRunResult>
+
+export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
+
+export interface DelegateJobParams {
+  conversationId: string
+  /** Emits the job's task-* lifecycle events; captured for the async terminal event. */
+  emit: DelegateEmit
+  /** Resolved brand-qualified delegate id (e.g. `ollama:qwen3:8b`). */
+  model: string
+  prompt: string
+  files?: string[]
+  wikiDocs?: string[]
+  timeoutSeconds?: number
+  cwd?: string
+}
+
+interface DelegateJob {
+  jobId: string
+  conversationId: string
+  emit: DelegateEmit
+  model: string
+  promptHead: string
+  status: DelegateJobStatus
+  startedAt: number
+  finishedAt?: number
+  result?: DelegateRunResult
+  /** Resolves when the job reaches a terminal state; backs `await`. */
+  completion: Promise<DelegateRunResult>
+  settle: (result: DelegateRunResult) => void
+  controller: AbortController
+  /** Runner inputs, retained so a queued job can start when a slot frees. */
+  params: DelegateJobParams
+}
+
+/** A non-blocking snapshot of a job (no internals / emit closure). */
+export interface DelegateJobSnapshot {
+  jobId: string
+  model: string
+  status: DelegateJobStatus
+  promptHead: string
+  startedAt: number
+  finishedAt?: number
+  durationMs?: number
+  success?: boolean
+  error?: string
+}
+
+const CONCURRENCY_PER_CONVERSATION = 4
+const COMPLETED_RETENTION_PER_CONVERSATION = 20
+const DEFAULT_JOB_TIMEOUT_MS = 120_000
+
+function promptHead(prompt: string): string {
+  const oneLine = prompt.replace(/\s+/g, ' ').trim()
+  return oneLine.length > 80 ? oneLine.slice(0, 80) + '…' : oneLine
+}
+
+export class DelegateJobService {
+  private jobs = new Map<string, DelegateJob>()
+  /** FIFO queue of jobIds waiting for a concurrency slot, per conversation. */
+  private queues = new Map<string, string[]>()
+  private running = new Map<string, number>()
+  private seq = 0
+
+  constructor(private readonly runner: DelegateRunner) {}
+
+  /**
+   * Register a job and either run it now (a slot is free) or queue it FIFO.
+   * Returns the jobId immediately — the caller awaits separately.
+   */
+  start(params: DelegateJobParams): string {
+    const jobId = `dlg-${++this.seq}`
+    let settle!: (result: DelegateRunResult) => void
+    const completion = new Promise<DelegateRunResult>((resolve) => {
+      settle = resolve
+    })
+    const job: DelegateJob = {
+      jobId,
+      conversationId: params.conversationId,
+      emit: params.emit,
+      model: params.model,
+      promptHead: promptHead(params.prompt),
+      status: 'queued',
+      startedAt: Date.now(),
+      completion,
+      settle,
+      controller: new AbortController(),
+      params
+    }
+    this.jobs.set(jobId, job)
+    this.pump(params.conversationId, jobId)
+    return jobId
+  }
+
+  /**
+   * Block until the job finishes (or the await timeout elapses). Returns the
+   * job's `DelegateRunResult`, a timeout failure, or null when the job is unknown
+   * for this conversation. An await timeout does NOT cancel the job — a later
+   * await/status still sees it (the job self-terminates at its own wall-clock).
+   */
+  async await(
+    conversationId: string,
+    jobId: string,
+    timeoutSeconds?: number
+  ): Promise<DelegateRunResult | null> {
+    const job = this.jobs.get(jobId)
+    if (!job || job.conversationId !== conversationId) return null
+    if (job.result) return job.result
+
+    const timeoutMs =
+      typeof timeoutSeconds === 'number' && timeoutSeconds > 0
+        ? timeoutSeconds * 1000
+        : DEFAULT_JOB_TIMEOUT_MS
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<DelegateRunResult>((resolve) => {
+      timer = setTimeout(
+        () =>
+          resolve({
+            success: false,
+            text: '',
+            model: job.model,
+            durationMs: Date.now() - job.startedAt,
+            error: `Await timed out after ${Math.round(timeoutMs / 1000)}s (the job may still be running — check kleron_delegate_status).`
+          }),
+        timeoutMs
+      )
+      timer.unref?.()
+    })
+    try {
+      return await Promise.race([job.completion, timeout])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+
+  /** Non-blocking snapshot: one job (by id) or all jobs for the conversation. */
+  status(
+    conversationId: string,
+    jobId?: string
+  ): DelegateJobSnapshot | DelegateJobSnapshot[] | null {
+    if (jobId) {
+      const job = this.jobs.get(jobId)
+      return job && job.conversationId === conversationId ? this.snapshot(job) : null
+    }
+    return Array.from(this.jobs.values())
+      .filter((j) => j.conversationId === conversationId)
+      .map((j) => this.snapshot(j))
+  }
+
+  /** Drop a conversation's jobs (session end) — aborts anything in flight. */
+  clearConversation(conversationId: string): void {
+    for (const [jobId, job] of this.jobs) {
+      if (job.conversationId !== conversationId) continue
+      job.controller.abort()
+      this.jobs.delete(jobId)
+    }
+    this.queues.delete(conversationId)
+    this.running.delete(conversationId)
+  }
+
+  private snapshot(job: DelegateJob): DelegateJobSnapshot {
+    return {
+      jobId: job.jobId,
+      model: job.model,
+      status: job.status,
+      promptHead: job.promptHead,
+      startedAt: job.startedAt,
+      finishedAt: job.finishedAt,
+      durationMs: job.result?.durationMs,
+      success: job.result?.success,
+      error: job.result?.error
+    }
+  }
+
+  /** Start `jobId` if a slot is free, else queue it; then drain what fits. */
+  private pump(conversationId: string, jobId?: string): void {
+    if (jobId) this.enqueue(conversationId, jobId)
+    const queue = this.queues.get(conversationId)
+    while (
+      queue &&
+      queue.length > 0 &&
+      this.runningCount(conversationId) < CONCURRENCY_PER_CONVERSATION
+    ) {
+      const nextId = queue.shift()!
+      const job = this.jobs.get(nextId)
+      if (job) void this.run(job)
+    }
+  }
+
+  private enqueue(conversationId: string, jobId: string): void {
+    const queue = this.queues.get(conversationId) ?? []
+    queue.push(jobId)
+    this.queues.set(conversationId, queue)
+  }
+
+  private runningCount(conversationId: string): number {
+    return this.running.get(conversationId) ?? 0
+  }
+
+  private async run(job: DelegateJob): Promise<void> {
+    this.running.set(job.conversationId, this.runningCount(job.conversationId) + 1)
+    job.status = 'running'
+    job.startedAt = Date.now()
+    job.emit({
+      type: 'agent:task-started',
+      message: `Delegate: ${job.promptHead}`,
+      backgroundTask: {
+        id: job.jobId,
+        taskType: 'delegate',
+        label: `Delegate (${job.model}): ${job.promptHead}`,
+        startedAt: job.startedAt,
+        status: 'running'
+      }
+    })
+
+    let result: DelegateRunResult
+    try {
+      result = await this.runner({
+        id: job.model,
+        prompt: job.params.prompt,
+        files: job.params.files,
+        wikiDocs: job.params.wikiDocs,
+        timeoutSeconds: job.params.timeoutSeconds,
+        cwd: job.params.cwd,
+        signal: job.controller.signal
+      })
+    } catch (err) {
+      result = {
+        success: false,
+        text: '',
+        model: job.model,
+        durationMs: Date.now() - job.startedAt,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+
+    job.status = result.success ? 'done' : 'failed'
+    job.finishedAt = Date.now()
+    job.result = result
+    job.settle(result)
+    job.emit({
+      type: 'agent:task-done',
+      message: `Delegate: ${job.promptHead}`,
+      backgroundTask: {
+        id: job.jobId,
+        taskType: 'delegate',
+        label: `Delegate (${job.model}): ${job.promptHead}`,
+        startedAt: job.startedAt,
+        finishedAt: job.finishedAt,
+        status: result.success ? 'done' : 'failed'
+      }
+    })
+
+    this.running.set(job.conversationId, Math.max(0, this.runningCount(job.conversationId) - 1))
+    this.evictCompleted(job.conversationId)
+    this.pump(job.conversationId)
+  }
+
+  /** Cap retained completed jobs per conversation (oldest-finished evicted first). */
+  private evictCompleted(conversationId: string): void {
+    const completed = Array.from(this.jobs.values())
+      .filter((j) => j.conversationId === conversationId && j.result)
+      .sort((a, b) => (a.finishedAt ?? 0) - (b.finishedAt ?? 0))
+    for (let i = 0; i < completed.length - COMPLETED_RETENTION_PER_CONVERSATION; i++) {
+      this.jobs.delete(completed[i].jobId)
+    }
+  }
+}

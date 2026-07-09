@@ -29,6 +29,8 @@ import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
 import { workstreamService } from '../../../services/WorkstreamService'
 import { professorService } from '../../../services/ProfessorService'
+import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
+import { DelegateIdError } from '../../../services/delegate/delegateId'
 import { getBindingForConversation } from '../../../services/TaskWorktreeService'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
 import type { SettingsSchema } from '../../../../shared/settings'
@@ -195,6 +197,7 @@ const taskCounters = new Map<string, number>()
 export function clearKleronToolConversation(conversationId: string): void {
   boundTaskIdCache.delete(conversationId)
   taskCounters.delete(conversationId)
+  delegateJobService.clearConversation(conversationId)
 }
 
 function nextTaskId(conversationId: string): number {
@@ -338,6 +341,7 @@ export interface KleronToolGateInput {
   workstreamsEnabled: boolean
   wikiEnabled: boolean
   professorEnabled: boolean
+  delegatorEnabled: boolean
 }
 
 function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
@@ -365,7 +369,8 @@ export function kleronToolGateInput(opts: {
     kanbanEnabled: safeBool('kanban.enabled', true),
     workstreamsEnabled: safeBool('workstreams.enabled', false),
     wikiEnabled: safeBool('wiki.enabled', true),
-    professorEnabled: safeBool('professor.enabled', true)
+    professorEnabled: safeBool('professor.enabled', true),
+    delegatorEnabled: safeBool('agents.delegator.enabled', false)
   }
 }
 
@@ -417,6 +422,7 @@ const gateAskUser = (g: KleronToolGateInput): boolean =>
 const gateTaskTools = (g: KleronToolGateInput): boolean => !g.nativeInteractionTools
 const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
+const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
 
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
@@ -1729,6 +1735,116 @@ const changeSettings = defineTool({
   }
 })
 
+// ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
+
+const delegate = defineTool({
+  name: 'kleron_delegate',
+  description:
+    'Offload a bounded, read-only subtask to a cheaper delegate model and get back a jobId ' +
+    'immediately (async — call kleron_delegate_await to collect the result). The delegate has ' +
+    'read-only tools (read file, grep, list dir, wiki read/search) and cannot write or run ' +
+    'commands. Point it at large content and ask for a digest — the raw content is read by the ' +
+    'delegate and never enters your context; only its answer comes back. Fan out by starting ' +
+    'several jobs, then awaiting each. Preload files/wikiDocs to seed its context.',
+  inputSchema: {
+    prompt: z
+      .string()
+      .describe('The task for the delegate — be specific about the digest you want back'),
+    model: z
+      .string()
+      .optional()
+      .describe(
+        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b" or "claude:haiku"); overrides the configured default'
+      ),
+    files: z
+      .array(z.string())
+      .optional()
+      .describe('Project-relative files to preload into the delegate context'),
+    wikiDocs: z
+      .array(z.string())
+      .optional()
+      .describe('Vault-relative wiki doc names to preload into the delegate context'),
+    timeoutSeconds: z.number().optional().describe('Job wall-clock timeout (default 120, cap 600)')
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    let model: string | null
+    try {
+      model = resolveDelegateModel(args.model)
+    } catch (err) {
+      if (err instanceof DelegateIdError) return textResult(err.message, true)
+      return textResult(errMessage(err), true)
+    }
+    if (!model) {
+      return textResult(
+        'No delegate model is configured. Pass model (e.g. "ollama:qwen3:8b" or "claude:haiku") ' +
+          'or set a default in Settings → agents.delegator.defaultDelegate.',
+        true
+      )
+    }
+    const jobId = delegateJobService.start({
+      conversationId: ctx.conversationId,
+      emit: ctx.emit,
+      model,
+      prompt: args.prompt,
+      files: args.files,
+      wikiDocs: args.wikiDocs,
+      timeoutSeconds: args.timeoutSeconds
+    })
+    return textResult(JSON.stringify({ jobId, model, status: 'started' }))
+  }
+})
+
+const delegateAwait = defineTool({
+  name: 'kleron_delegate_await',
+  description:
+    'Block until a delegate job (from kleron_delegate) finishes, then return its result: ' +
+    '{ success, result, model, inputTokens, outputTokens, costUsd?, durationMs } or ' +
+    '{ success:false, error }. Call once per jobId after starting your delegate(s).',
+  inputSchema: {
+    jobId: z.string().describe('The jobId returned by kleron_delegate'),
+    timeoutSeconds: z
+      .number()
+      .optional()
+      .describe(
+        'Max seconds to block waiting (default 120); a timeout here does not cancel the job'
+      )
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    const result = await delegateJobService.await(
+      ctx.conversationId,
+      args.jobId,
+      args.timeoutSeconds
+    )
+    if (!result) {
+      return textResult(
+        JSON.stringify({
+          success: false,
+          error: `No delegate job "${args.jobId}" for this conversation.`
+        })
+      )
+    }
+    // Rename `text` → `result` for the tool surface (design Q3); drop internals.
+    const { text, ...rest } = result
+    return textResult(JSON.stringify({ ...rest, result: text }))
+  }
+})
+
+const delegateStatus = defineTool({
+  name: 'kleron_delegate_status',
+  description:
+    'Peek at delegate jobs without blocking: pass a jobId for one job, or omit it to list all ' +
+    "of this conversation's jobs (queued/running/done/failed).",
+  inputSchema: {
+    jobId: z.string().optional().describe('A specific jobId, or omit to list all jobs')
+  },
+  gate: gateDelegator,
+  async handler(args, ctx) {
+    return textResult(JSON.stringify(delegateJobService.status(ctx.conversationId, args.jobId)))
+  }
+})
+
 /**
  * The registry. Order mirrors the former `buildServerFor` registration order so
  * the catalog presents tools to the model in a familiar sequence. Each tool's
@@ -1775,7 +1891,11 @@ export const KLERON_TOOLS: KleronTool[] = [
   professorReadLesson,
   professorReviewStatus,
   professorApproveLesson,
-  professorDeleteLesson
+  professorDeleteLesson,
+  // Delegator (gated by agents.delegator.enabled).
+  delegate,
+  delegateAwait,
+  delegateStatus
 ]
 
 const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))

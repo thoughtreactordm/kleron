@@ -333,6 +333,10 @@ export interface SettingsSchema {
   'agents.showBackgroundTasks': boolean
   /** Sampling temperature for the in-process HTTP-agentic chat loop (ollama/openrouter/kimi) */
   'agents.httpAgentic.temperature': number
+  /** Expose the Delegator tools (kleron_delegate*) so orchestrators offload bounded subtasks to cheaper models */
+  'agents.delegator.enabled': boolean
+  /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
+  'agents.delegator.defaultDelegate': string
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

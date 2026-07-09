@@ -17,6 +17,7 @@ import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import { parseDelegateId } from './delegateId'
+import { DelegateJobService } from './DelegateJobService'
 import {
   runClaudeDelegate,
   runKraDelegate,
@@ -248,3 +249,30 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     opts.signal?.removeEventListener('abort', onAbort)
   }
 }
+
+/**
+ * Resolve the delegate model for a call: an explicit per-call id wins, else the
+ * configured `agents.delegator.defaultDelegate`, else null (the tool then returns
+ * a helpful "not configured" error). The chosen id is validated structurally —
+ * `parseDelegateId` throws `DelegateIdError` on a malformed/unknown-brand id,
+ * which the caller surfaces. Availability validation (installed models) is the
+ * settings UI's job (WS7-3). See [[delegator-design]] (Q6).
+ */
+export function resolveDelegateModel(explicit?: string): string | null {
+  let configured = ''
+  try {
+    configured = (settingsService.get('agents.delegator.defaultDelegate') as string) ?? ''
+  } catch {
+    configured = ''
+  }
+  const candidate = (explicit?.trim() || configured.trim()) ?? ''
+  if (!candidate) return null
+  parseDelegateId(candidate) // throws DelegateIdError on a malformed/unknown id
+  return candidate
+}
+
+/**
+ * The app-wide delegate job registry, wired to the real (electron-bound) runner.
+ * The class itself is electron-free + unit-tested with a fake runner.
+ */
+export const delegateJobService = new DelegateJobService((opts) => runDelegate(opts))

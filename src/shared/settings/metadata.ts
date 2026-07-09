@@ -1101,6 +1101,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.delegator.enabled',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded, read-only subtasks (read-and-digest) to a cheaper model — protecting its own context and tuning cost/latency.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.defaultDelegate',
+    valueType: 'string',
+    default: '',
+    description:
+      'Default delegate model as a brand-qualified id, e.g. "ollama:qwen3:8b" or "claude:haiku". Used when a kleron_delegate call omits an explicit model. Leave blank to require a per-call model.',
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.alwaysAllow',
     valueType: 'record',
     default: [],

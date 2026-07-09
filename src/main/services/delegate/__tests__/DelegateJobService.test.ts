@@ -1,0 +1,163 @@
+import { describe, expect, it } from 'vitest'
+import { DelegateJobService, type DelegateEmit, type DelegateRunner } from '../DelegateJobService'
+import type { DelegateRunResult } from '../runners'
+import type { StreamEvent } from '../../../../shared/streamEvents'
+
+const ok = (text: string): DelegateRunResult => ({
+  success: true,
+  text,
+  model: 'ollama:m',
+  inputTokens: 3,
+  outputTokens: 4,
+  durationMs: 1
+})
+
+/** A runner whose every call is settled manually, so queueing is deterministic. */
+function deferredRunner(): {
+  runner: DelegateRunner
+  settle: (i: number, result: DelegateRunResult) => void
+  calls: () => number
+} {
+  const resolvers: Array<(r: DelegateRunResult) => void> = []
+  const runner: DelegateRunner = () =>
+    new Promise<DelegateRunResult>((resolve) => {
+      resolvers.push(resolve)
+    })
+  return {
+    runner,
+    settle: (i, result) => resolvers[i](result),
+    calls: () => resolvers.length
+  }
+}
+
+const noopEmit: DelegateEmit = () => {}
+
+const params = (
+  conversationId: string,
+  prompt: string,
+  emit: DelegateEmit = noopEmit
+): Parameters<DelegateJobService['start']>[0] => ({
+  conversationId,
+  emit,
+  model: 'ollama:m',
+  prompt
+})
+
+describe('DelegateJobService', () => {
+  it('starts a job, returns a jobId immediately, and awaits its result', async () => {
+    const svc = new DelegateJobService(async () => ok('the digest'))
+    const jobId = svc.start(params('c1', 'summarize'))
+    expect(jobId).toMatch(/^dlg-/)
+    const result = await svc.await('c1', jobId)
+    expect(result?.success).toBe(true)
+    expect(result?.text).toBe('the digest')
+  })
+
+  it('returns a cached result for a late await after completion', async () => {
+    const svc = new DelegateJobService(async () => ok('done'))
+    const jobId = svc.start(params('c1', 'x'))
+    await svc.await('c1', jobId)
+    const again = await svc.await('c1', jobId)
+    expect(again?.text).toBe('done')
+    const snap = svc.status('c1', jobId)
+    expect(snap).toMatchObject({ status: 'done', success: true })
+  })
+
+  it('fans out multiple jobs and awaits each independently', async () => {
+    const svc = new DelegateJobService(async (o) => ok(`ran ${o.prompt}`))
+    const a = svc.start(params('c1', 'A'))
+    const b = svc.start(params('c1', 'B'))
+    const [ra, rb] = await Promise.all([svc.await('c1', a), svc.await('c1', b)])
+    expect(ra?.text).toBe('ran A')
+    expect(rb?.text).toBe('ran B')
+  })
+
+  it('caps concurrency at 4 per conversation and queues the rest FIFO', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const ids = Array.from({ length: 6 }, (_, i) => svc.start(params('c1', `job-${i}`)))
+    // Only 4 run immediately; jobs 5 and 6 are queued.
+    expect(calls()).toBe(4)
+    expect(svc.status('c1', ids[4])).toMatchObject({ status: 'queued' })
+    // Finish one running job → exactly one queued job starts.
+    settle(0, ok('r0'))
+    await svc.await('c1', ids[0])
+    expect(calls()).toBe(5)
+    settle(1, ok('r1'))
+    await svc.await('c1', ids[1])
+    expect(calls()).toBe(6)
+  })
+
+  it('does not let one conversation block another', () => {
+    const { runner, calls } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    for (let i = 0; i < 4; i++) svc.start(params('c1', `c1-${i}`))
+    svc.start(params('c2', 'c2-job'))
+    // c1 saturates its 4 slots; c2's job still runs (separate budget).
+    expect(calls()).toBe(5)
+  })
+
+  it('await times out without cancelling the job', async () => {
+    const { runner, settle } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const jobId = svc.start(params('c1', 'slow'))
+    const timedOut = await svc.await('c1', jobId, 0.02) // 20ms
+    expect(timedOut?.success).toBe(false)
+    expect(timedOut?.error).toMatch(/timed out/)
+    // Job still completes; a later await sees the real result.
+    settle(0, ok('eventually'))
+    const later = await svc.await('c1', jobId)
+    expect(later?.text).toBe('eventually')
+  })
+
+  it('returns null when awaiting an unknown job or another conversation’s job', async () => {
+    const svc = new DelegateJobService(async () => ok('x'))
+    const jobId = svc.start(params('c1', 'x'))
+    expect(await svc.await('c1', 'dlg-999')).toBeNull()
+    expect(await svc.await('c2', jobId)).toBeNull()
+    expect(svc.status('c2', jobId)).toBeNull()
+  })
+
+  it('surfaces a runner throw as a failed result, not a rejection', async () => {
+    const svc = new DelegateJobService(async () => {
+      throw new Error('boom')
+    })
+    const jobId = svc.start(params('c1', 'x'))
+    const result = await svc.await('c1', jobId)
+    expect(result?.success).toBe(false)
+    expect(result?.error).toMatch(/boom/)
+    expect(svc.status('c1', jobId)).toMatchObject({ status: 'failed' })
+  })
+
+  it('emits task-started then task-done with taskType delegate', async () => {
+    const events: StreamEvent['type'][] = []
+    const taskTypes = new Set<string>()
+    const emit = (e: Omit<StreamEvent, 'agentId' | 'timestamp'>): void => {
+      events.push(e.type)
+      if (e.backgroundTask) taskTypes.add(e.backgroundTask.taskType ?? '')
+    }
+    const svc = new DelegateJobService(async () => ok('done'))
+    const jobId = svc.start(params('c1', 'x', emit))
+    await svc.await('c1', jobId)
+    expect(events).toEqual(['agent:task-started', 'agent:task-done'])
+    expect(taskTypes).toEqual(new Set(['delegate']))
+  })
+
+  it('lists all jobs for a conversation via status()', async () => {
+    const svc = new DelegateJobService(async () => ok('x'))
+    svc.start(params('c1', 'A'))
+    svc.start(params('c1', 'B'))
+    const list = svc.status('c1')
+    expect(Array.isArray(list)).toBe(true)
+    expect((list as unknown[]).length).toBe(2)
+  })
+
+  it('clearConversation drops the conversation’s jobs', async () => {
+    const { runner } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const jobId = svc.start(params('c1', 'x'))
+    svc.clearConversation('c1')
+    expect(await svc.await('c1', jobId)).toBeNull()
+    expect(svc.status('c1')).toEqual([])
+  })
+})
