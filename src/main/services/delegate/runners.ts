@@ -1,0 +1,330 @@
+// runners.ts — the bounded, one-shot delegate execution primitives (WS7-1).
+//
+// A delegate takes a prompt (plus optional preloaded context) and returns a
+// single structured result: `{ text, tokens, cost? }`. Two runners:
+//   • KRA bounded runner — drives the shared `runLoop` (the http-agentic tool
+//     loop) with a FRESH message array, a text-collecting emitter, a read-only
+//     tool subset, its own AbortController + wall-clock timeout, and a low
+//     iteration cap. This is the awaitable run API that `HttpAgenticSession`
+//     (persistent/broadcast-only) never exposed.
+//   • Claude one-shot runner — a `claude -p --output-format json` subprocess
+//     (lifted from the Professor extraction backend), yielding `.result`,
+//     `.usage`, and `.total_cost_usd`.
+//
+// This module is deliberately electron-import-free so it is unit-testable (vitest
+// has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
+// wiring (provider resolution, the read-only tool catalog + wiki tools, reading
+// files/wiki docs for preload) lives in `./index`, which injects `provider`,
+// `tools`, and `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
+
+import { spawn } from 'child_process'
+import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
+import { resolveLoginShellPATH } from '../shells'
+import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
+import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
+import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
+
+// ── Shared shapes / defaults ─────────────────────────────────────────────────
+
+/** The single structured result every runner returns to the caller. */
+export interface DelegateRunResult {
+  success: boolean
+  /** The delegate's final answer (empty string on hard failure). */
+  text: string
+  /** The model that ran, echoed back for surfacing (brand prefix stripped). */
+  model: string
+  inputTokens?: number
+  outputTokens?: number
+  /** Real USD cost — Claude one-shots only; Ollama reports tokens, no synthetic $. */
+  costUsd?: number
+  durationMs: number
+  /** Present when success is false: a surfaced, human-readable reason. */
+  error?: string
+}
+
+/** A named blob preloaded into the delegate's context before the prompt. */
+export interface PreloadDoc {
+  label: string
+  content: string
+}
+
+export const DELEGATE_DEFAULTS = {
+  /** Default job wall-clock, and the hard cap the caller may request up to. */
+  timeoutMs: 120_000,
+  maxTimeoutMs: 600_000,
+  /** Delegate tool loop guard (design: low, bounded). */
+  maxIterations: 10,
+  /** Total bytes of preloaded context injected before the prompt (size-capped). */
+  maxPreloadBytes: 200_000
+} as const
+
+const DELEGATE_SYSTEM_PROMPT =
+  'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
+  'read-only tools to gather exactly what you need, then reply with a single concise, ' +
+  'self-contained answer to the request. Do not ask clarifying questions — work with ' +
+  'what is available. Do not attempt to modify files or run commands.'
+
+/**
+ * Format preloaded docs into one leading context block, capped at
+ * `maxPreloadBytes` total (later docs are dropped / truncated once the budget is
+ * spent). Returns '' when there is nothing to preload. Pure — shared by both runners.
+ */
+export function formatPreload(
+  docs: PreloadDoc[] | undefined,
+  maxBytes: number = DELEGATE_DEFAULTS.maxPreloadBytes
+): string {
+  if (!docs || docs.length === 0) return ''
+  const parts: string[] = []
+  let budget = maxBytes
+  for (const doc of docs) {
+    if (budget <= 0) break
+    const head = `--- ${doc.label} ---\n`
+    const room = budget - head.length
+    if (room <= 0) break
+    const body =
+      doc.content.length > room ? doc.content.slice(0, room) + '\n…(truncated)' : doc.content
+    parts.push(head + body)
+    budget -= head.length + body.length
+  }
+  if (parts.length === 0) return ''
+  return 'Reference material for the task below:\n\n' + parts.join('\n\n') + '\n\n'
+}
+
+/** Clamp a caller-requested timeout to the [0, cap] range, falling back to the default. */
+export function resolveTimeoutMs(requested?: number): number {
+  if (typeof requested !== 'number' || !Number.isFinite(requested) || requested <= 0) {
+    return DELEGATE_DEFAULTS.timeoutMs
+  }
+  return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
+}
+
+// ── KRA bounded runner (Ollama today; OpenRouter/Kimi when their adapters land) ─
+
+export interface KraDelegateParams {
+  provider: HttpProvider
+  model: string
+  prompt: string
+  /** Read-only tool catalog advertised to the delegate (assembled by the caller). */
+  tools: ToolDefinition[]
+  /** Executes one tool call — dispatches core read tools + wiki tools (caller-owned). */
+  runTool(call: ToolCall): Promise<ToolResult>
+  preload?: PreloadDoc[]
+  temperature?: number
+  numCtx?: number
+  timeoutMs?: number
+  maxIterations?: number
+  /** Optional external abort, composed with the wall-clock timeout. */
+  signal?: AbortSignal
+}
+
+/**
+ * Run one bounded delegate turn over the http-agentic loop and return its
+ * result. Never throws — an abort, timeout, or provider error becomes a
+ * `{ success: false, error }`. Token totals are summed across the loop's calls.
+ */
+export async function runKraDelegate(params: KraDelegateParams): Promise<DelegateRunResult> {
+  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
+  if (params.signal?.aborted) {
+    return {
+      success: false,
+      text: '',
+      model: params.model,
+      durationMs: 0,
+      error: 'Delegate was cancelled.'
+    }
+  }
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onExternalAbort = (): void => controller.abort()
+  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+  const messages: ChatMessage[] = [{ role: 'system', content: DELEGATE_SYSTEM_PROMPT }]
+  const preloadBlock = formatPreload(params.preload)
+  messages.push({ role: 'user', content: preloadBlock + params.prompt })
+
+  let inputTokens = 0
+  let outputTokens = 0
+  const emit: TurnEmitter = {
+    text: () => {},
+    usage: (u) => {
+      inputTokens += u.inputTokens ?? 0
+      outputTokens += u.outputTokens ?? 0
+    }
+  }
+
+  const startedAt = Date.now()
+  try {
+    await runLoop({
+      provider: params.provider,
+      model: params.model,
+      messages,
+      tools: params.tools,
+      temperature: params.temperature,
+      numCtx: params.numCtx,
+      signal: controller.signal,
+      emit,
+      runTool: params.runTool,
+      maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations
+    })
+    const text = lastAssistantText(messages)
+    return {
+      success: true,
+      text,
+      model: params.model,
+      inputTokens,
+      outputTokens,
+      durationMs: Date.now() - startedAt
+    }
+  } catch (err) {
+    const error = timedOut
+      ? `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
+      : params.signal?.aborted
+        ? 'Delegate was cancelled.'
+        : err instanceof Error
+          ? err.message
+          : String(err)
+    return {
+      success: false,
+      text: '',
+      model: params.model,
+      inputTokens,
+      outputTokens,
+      durationMs: Date.now() - startedAt,
+      error
+    }
+  } finally {
+    clearTimeout(timer)
+    params.signal?.removeEventListener('abort', onExternalAbort)
+  }
+}
+
+/** The final assistant answer from a completed loop history (last assistant turn). */
+function lastAssistantText(messages: ChatMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role === 'assistant') return messages[i].content.trim()
+  }
+  return ''
+}
+
+// ── Claude one-shot runner ───────────────────────────────────────────────────
+
+export interface ClaudeDelegateParams {
+  model: string
+  prompt: string
+  preload?: PreloadDoc[]
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+/** The subset of `claude -p --output-format json` output we consume. */
+interface ClaudeJsonResult {
+  result?: string
+  is_error?: boolean
+  total_cost_usd?: number
+  usage?: { input_tokens?: number; output_tokens?: number }
+}
+
+/**
+ * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
+ * return its result + real token/cost usage. A plain one-shot: the delegate runs
+ * with the CLI's own default headless permissions (no explicit tool lock — design
+ * Q-follow-up). Never throws — spawn/timeout/parse failures become `{ success:false }`.
+ */
+export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
+  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
+  const stdin = formatPreload(params.preload) + params.prompt
+  const args = ['-p', '--output-format', 'json', '--model', params.model]
+  const loginPath = resolveLoginShellPATH()
+  const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) }
+  const startedAt = Date.now()
+
+  const fail = (error: string): DelegateRunResult => ({
+    success: false,
+    text: '',
+    model: params.model,
+    durationMs: Date.now() - startedAt,
+    error
+  })
+
+  return new Promise<DelegateRunResult>((resolve) => {
+    let proc: ReturnType<typeof spawn>
+    try {
+      proc = spawn('claude', args, { env })
+    } catch (err) {
+      resolve(fail(`Failed to launch claude: ${err instanceof Error ? err.message : String(err)}`))
+      return
+    }
+
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    const done = (result: DelegateRunResult): void => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      params.signal?.removeEventListener('abort', onAbort)
+      resolve(result)
+    }
+
+    let timedOut = false
+    const timer = setTimeout(() => {
+      timedOut = true
+      proc.kill('SIGKILL')
+    }, timeoutMs)
+    const onAbort = (): void => {
+      proc.kill('SIGKILL')
+    }
+    params.signal?.addEventListener('abort', onAbort, { once: true })
+
+    proc.stdout?.on('data', (chunk) => {
+      stdout += chunk.toString()
+    })
+    proc.stderr?.on('data', (chunk) => {
+      stderr += chunk.toString()
+    })
+    proc.on('error', (err) => {
+      done(fail(`claude failed: ${err.message}`))
+    })
+    proc.on('close', (code) => {
+      if (timedOut) {
+        done(fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`))
+        return
+      }
+      if (params.signal?.aborted) {
+        done(fail('Delegate was cancelled.'))
+        return
+      }
+      if (code !== 0) {
+        done(fail(`claude exited with code ${code}: ${stderr.trim().slice(0, 300)}`))
+        return
+      }
+      let parsed: ClaudeJsonResult
+      try {
+        parsed = JSON.parse(stdout) as ClaudeJsonResult
+      } catch {
+        done(fail(`claude produced unparseable output: ${stdout.trim().slice(0, 200)}`))
+        return
+      }
+      const text = (parsed.result ?? '').trim()
+      if (parsed.is_error || !text) {
+        done(fail(text || 'claude produced no result.'))
+        return
+      }
+      done({
+        success: true,
+        text,
+        model: params.model,
+        inputTokens: parsed.usage?.input_tokens,
+        outputTokens: parsed.usage?.output_tokens,
+        costUsd: parsed.total_cost_usd,
+        durationMs: Date.now() - startedAt
+      })
+    })
+
+    proc.stdin?.end(stdin)
+  })
+}

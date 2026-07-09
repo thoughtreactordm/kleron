@@ -14,7 +14,7 @@
 
 import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
-import { isAbsolute, relative, resolve, sep } from 'path'
+import { isAbsolute, join, relative, resolve, sep } from 'path'
 
 /** The normalized result every tool (core + Kleron) returns to the loop. */
 export interface ToolResult {
@@ -192,6 +192,133 @@ const listDir: CoreTool = {
   }
 }
 
+/** Directories never worth walking for a content search. */
+const GREP_SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'out',
+  'build',
+  'coverage',
+  '.cache',
+  '.next',
+  '.nuxt',
+  '.output'
+])
+/** Bounds on a single grep call so a delegate can't stall the loop. */
+const GREP_MAX_MATCHES = 100
+const GREP_MAX_FILES = 5_000
+const GREP_MAX_FILE_BYTES = 500_000
+
+/** Compile a minimal `*`/`?` glob (basename match) to a RegExp. */
+function globToRegExp(glob: string): RegExp {
+  const body = glob
+    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+    .replace(/\*/g, '.*')
+    .replace(/\?/g, '.')
+  return new RegExp(`^${body}$`)
+}
+
+const grep: CoreTool = {
+  name: 'grep',
+  description:
+    'Search file contents across the project for a regular-expression pattern. ' +
+    'Returns matching lines as "path:line: text" (capped). Read-only. Optionally ' +
+    'scope to a subdirectory (path) and filter filenames by a glob (e.g. "*.ts").',
+  mutating: false,
+  parameters: {
+    type: 'object',
+    properties: {
+      pattern: { type: 'string', description: 'Regular expression to search for' },
+      path: {
+        type: 'string',
+        description:
+          'Directory or file to search within, relative to the project root (default ".")'
+      },
+      glob: {
+        type: 'string',
+        description: 'Optional filename glob filter, e.g. "*.ts" (matches the basename)'
+      }
+    },
+    required: ['pattern']
+  },
+  async execute(input, ctx) {
+    const pattern = requireString(input, 'pattern')
+    let re: RegExp
+    try {
+      re = new RegExp(pattern)
+    } catch (err) {
+      throw new Error(`invalid regex: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    const nameFilter =
+      typeof input.glob === 'string' && input.glob ? globToRegExp(input.glob) : null
+    const rawRoot = typeof input.path === 'string' && input.path ? input.path : '.'
+    const root = resolveInCwd(ctx.cwd, rawRoot)
+
+    const matches: string[] = []
+    let filesScanned = 0
+    let truncated = false
+
+    const searchFile = async (abs: string): Promise<void> => {
+      if (nameFilter && !nameFilter.test(abs.slice(abs.lastIndexOf(sep) + 1))) return
+      if (filesScanned >= GREP_MAX_FILES) return
+      let stat: Awaited<ReturnType<typeof fs.stat>>
+      try {
+        stat = await fs.stat(abs)
+      } catch {
+        return
+      }
+      if (!stat.isFile() || stat.size > GREP_MAX_FILE_BYTES) return
+      filesScanned++
+      let content: string
+      try {
+        content = await fs.readFile(abs, 'utf8')
+      } catch {
+        return
+      }
+      if (content.includes('\0')) return // skip binary
+      const rel = relative(ctx.cwd, abs)
+      const lines = content.split('\n')
+      for (let i = 0; i < lines.length; i++) {
+        if (matches.length >= GREP_MAX_MATCHES) {
+          truncated = true
+          return
+        }
+        if (re.test(lines[i])) matches.push(`${rel}:${i + 1}: ${lines[i].trim().slice(0, 300)}`)
+      }
+    }
+
+    const walk = async (dir: string): Promise<void> => {
+      if (matches.length >= GREP_MAX_MATCHES || filesScanned >= GREP_MAX_FILES) return
+      let entries: import('fs').Dirent[]
+      try {
+        entries = await fs.readdir(dir, { withFileTypes: true })
+      } catch {
+        return
+      }
+      for (const entry of entries) {
+        if (matches.length >= GREP_MAX_MATCHES) return
+        const abs = join(dir, entry.name)
+        if (entry.isDirectory()) {
+          if (GREP_SKIP_DIRS.has(entry.name) || entry.name.startsWith('.git')) continue
+          await walk(abs)
+        } else if (entry.isFile()) {
+          await searchFile(abs)
+        }
+      }
+    }
+
+    const rootStat = await fs.stat(root).catch(() => null)
+    if (!rootStat) throw new Error(`path not found: ${rawRoot}`)
+    if (rootStat.isFile()) await searchFile(root)
+    else await walk(root)
+
+    if (matches.length === 0) return '(no matches)'
+    const header = truncated ? `(showing first ${GREP_MAX_MATCHES} matches)\n` : ''
+    return header + matches.join('\n')
+  }
+}
+
 const bash: CoreTool = {
   name: 'bash',
   description:
@@ -250,4 +377,4 @@ const bash: CoreTool = {
 }
 
 /** The core tool set, in catalog order. Card 5 appends the Kleron MCP tools. */
-export const CORE_TOOLS: CoreTool[] = [readFile, writeFile, editFile, listDir, bash]
+export const CORE_TOOLS: CoreTool[] = [readFile, writeFile, editFile, listDir, grep, bash]

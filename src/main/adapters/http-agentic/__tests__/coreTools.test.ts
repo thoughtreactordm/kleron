@@ -54,6 +54,47 @@ describe('core tools', () => {
     expect(out).toContain('hi')
     expect(out).toContain('exit code 0')
   })
+
+  it('grep finds matching lines with path:line prefixes', async () => {
+    await fs.mkdir(join(dir, 'src'))
+    await fs.writeFile(join(dir, 'src/a.ts'), 'const foo = 1\nconst bar = 2\n')
+    await fs.writeFile(join(dir, 'src/b.ts'), 'no match here\n')
+    const out = await tool('grep').execute({ pattern: 'foo' }, ctx(dir))
+    expect(out).toContain('src/a.ts:1: const foo = 1')
+    expect(out).not.toContain('b.ts')
+  })
+
+  it('grep is read-only (does not mutate) and reports no matches cleanly', async () => {
+    expect(tool('grep').mutating).toBe(false)
+    await fs.writeFile(join(dir, 'a.txt'), 'hello')
+    expect(await tool('grep').execute({ pattern: 'zzz' }, ctx(dir))).toBe('(no matches)')
+  })
+
+  it('grep honors a filename glob filter', async () => {
+    await fs.writeFile(join(dir, 'a.ts'), 'needle')
+    await fs.writeFile(join(dir, 'a.md'), 'needle')
+    const out = await tool('grep').execute({ pattern: 'needle', glob: '*.ts' }, ctx(dir))
+    expect(out).toContain('a.ts')
+    expect(out).not.toContain('a.md')
+  })
+
+  it('grep skips node_modules and confines paths to the cwd', async () => {
+    await fs.mkdir(join(dir, 'node_modules'))
+    await fs.writeFile(join(dir, 'node_modules/dep.js'), 'secret')
+    await fs.writeFile(join(dir, 'own.js'), 'secret')
+    const out = await tool('grep').execute({ pattern: 'secret' }, ctx(dir))
+    expect(out).toContain('own.js')
+    expect(out).not.toContain('node_modules')
+    await expect(tool('grep').execute({ pattern: 'x', path: '../..' }, ctx(dir))).rejects.toThrow(
+      /escapes the project directory/
+    )
+  })
+
+  it('grep rejects an invalid regex', async () => {
+    await expect(tool('grep').execute({ pattern: '[unclosed' }, ctx(dir))).rejects.toThrow(
+      /invalid regex/
+    )
+  })
 })
 
 describe('dispatcher', () => {

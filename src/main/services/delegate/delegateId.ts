@@ -1,0 +1,66 @@
+// delegateId.ts — parse a brand-qualified delegate id into a runner target.
+//
+// A delegate is addressed as `<brand>:<model>` — e.g. `ollama:qwen3:8b` or
+// `claude:haiku`. Only the FIRST colon splits brand from model, so model ids
+// that themselves contain colons (Ollama's `name:tag`) survive intact.
+//
+// This module is PURELY structural: it validates the brand prefix and that a
+// non-empty model remains. Whether that model is actually installed / a valid
+// Claude tier is availability validation — WS7-3's `resolveDelegateModel` owns
+// that. Kept electron-import-free so the harness stays unit-testable (vitest has
+// no electron stub). See [[delegator-design]] (Q1).
+
+/** Brands a delegate can run on in v1 (OpenRouter/Kimi join when WS2 adapters land). */
+export const DELEGATE_BRANDS = ['ollama', 'claude'] as const
+export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
+
+export interface DelegateTarget {
+  brand: DelegateBrand
+  /** The model id with the brand prefix stripped (may contain colons). */
+  model: string
+}
+
+/** A structured, surfaced parse failure — the tool turns this into a helpful error. */
+export class DelegateIdError extends Error {
+  constructor(
+    public readonly kind: 'malformed' | 'unknown-brand' | 'empty-model',
+    message: string
+  ) {
+    super(message)
+    this.name = 'DelegateIdError'
+  }
+}
+
+function isDelegateBrand(value: string): value is DelegateBrand {
+  return (DELEGATE_BRANDS as readonly string[]).includes(value)
+}
+
+/**
+ * Parse `<brand>:<model>` → {brand, model}. Throws `DelegateIdError` on a
+ * missing colon, an unknown brand, or an empty model — never returns a partial.
+ */
+export function parseDelegateId(id: string): DelegateTarget {
+  const trimmed = id.trim()
+  const colon = trimmed.indexOf(':')
+  if (colon <= 0) {
+    throw new DelegateIdError(
+      'malformed',
+      `Delegate id "${id}" must be "<brand>:<model>" (e.g. "ollama:qwen3:8b" or "claude:haiku").`
+    )
+  }
+  const brand = trimmed.slice(0, colon)
+  const model = trimmed.slice(colon + 1).trim()
+  if (!isDelegateBrand(brand)) {
+    throw new DelegateIdError(
+      'unknown-brand',
+      `Unknown delegate brand "${brand}". Supported: ${DELEGATE_BRANDS.join(', ')}.`
+    )
+  }
+  if (!model) {
+    throw new DelegateIdError(
+      'empty-model',
+      `Delegate id "${id}" is missing a model after "${brand}:".`
+    )
+  }
+  return { brand, model }
+}

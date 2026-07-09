@@ -1,0 +1,71 @@
+---
+title: Delegator Design
+created: '2026-07-09T16:35:11.639Z'
+updated: '2026-07-09T16:35:11.639Z'
+---
+# Delegator Design
+
+Decision ledger from the interactive WS7 scoping session (2026-07-09). Governs the WS7 cards. Context: [[pre-1-0-backlog-triage]] (Item 23), runtime foundation: [[kra-runtime-design]].
+
+**Concept:** orchestrator agents offload bounded subtasks to cheaper models via explicit Kleron MCP tools. The core value is *context protection* — a cheap model reads/digests large content so it never enters the orchestrator's context — plus cost/latency tuning.
+
+---
+
+## Decisions (Q&A locked)
+
+### Q1 — Execution targets (v1)
+**Ollama + Claude CLI one-shots.** Two runners:
+- **KRA bounded run** — new one-shot harness over `runLoop` (`src/main/adapters/http-agentic/loop.ts:144`). The existing `HttpAgenticSession` is persistent/broadcast-only and unusable for this; the harness drives the loop with a fresh message array, a text-collecting `TurnEmitter`, its own `AbortController` + wall-clock timeout, and *returns* final text + token totals.
+- **Claude CLI one-shot** — `claude -p --output-format json --model <m>`, lifted from the Professor extraction backend (`src/main/services/professor/extraction/backends.ts:102-158`: spawn + login-shell PATH + stdin prompt + timeout/SIGKILL). `--output-format json` yields `.result` + `.usage` + `.total_cost_usd`.
+
+Delegate ids are **brand-qualified**: `ollama:<model>`, `claude:<model>`. OpenRouter/Kimi slot in when their WS2 adapters land; Codex/Cursor one-shots are a possible follow-on, not v1.
+
+### Q2 — Delegate capabilities
+**Read-only tool loop**, bounded (~10 iterations): file read + grep core tools, `wiki_read`, `wiki_search`. No writes, no gateOr-requiring tools. Enables "read X and summarize" without content transiting the orchestrator.
+
+### Q3 — Invocation model
+**Async job handle**, three tools:
+- `kleron_delegate` — starts a job, returns `{jobId}` immediately. Inputs: `prompt` (req), `model?` (brand-qualified, overrides default), `files?`/`wikiDocs?` (preloaded into delegate context), `timeoutSeconds?`.
+- `kleron_delegate_await` — **blocking** MCP call (pattern proven by the permission broker's `kleronMcpInteractionBroker.wait`) returning `{success, result, model, inputTokens, outputTokens, costUsd?, durationMs}` or `{success:false, error}` on timeout/failure.
+- `kleron_delegate_status` — non-blocking peek (one job or list).
+
+Fan-out = start N, await each. Note: Kleron cannot "wake" a CLI orchestrator (park/resume is Claude-CLI-internal), hence blocking await rather than notification.
+
+### Q4 — Permissioning
+**Settings-gated exposure only.** Tools exposed iff `agents.delegator.enabled` (default **false**). No per-call `gateOr` prompt — delegates are read-only and local-first.
+
+### Q5 — WS7-2 wrapper tools (`delegate_search`/`delegate_read`)
+**Dropped.** Superseded by `files`/`wikiDocs` context params on `kleron_delegate` + tool-description guidance teaching the read-and-digest pattern. WS7-2's card slot is repurposed for the MCP job tools + job service.
+
+### Q6 — Config shape
+**Single default only** (per-orchestrator `customPairings` deferred): `agents.delegator.enabled` + `agents.delegator.defaultDelegate` (brand-qualified id). Per-call `model` param overrides. Settings UI = toggle + model dropdown fed by the existing agent catalog (`useAgentConfig`, grouped à la `AgentSelectorBar.vue`).
+
+### Q7 — Job durability
+**Live-only, in-memory** — matches the `BackgroundTask` philosophy ("source of truth is the live process"). Main-process registry; completed results retained in memory (cap ~20/conversation) for late awaits; discarded on app close. The awaited tool-result already persists in the chat transcript.
+
+### Q8 — Exposure
+**All orchestrators.** Register in the shared `KleronToolRegistry` (`kleronTools.ts`) *and* add to `CURATED_KLERON_TOOLS` (`catalog.ts`) so both MCP/CLI brands and the in-process HTTP loop get them, uniformly behind the enabled gate. Ollama→claude delegation is a legit upgrade path.
+
+### Q9 — Chat surfacing
+**Tool card + task row.** Delegate calls/results render as normal kleron tool pairs (`formatKleronTool` at `StreamParserService.ts:960` + the http loop's `describeToolUse` at `session.ts:106`); result text carries model/tokens/cost/duration. Running jobs emit `agent:task-*` events with `taskType:'delegate'`, reusing the `BackgroundTask` pipeline (`src/shared/streamEvents.ts:43`, `stores/backgroundTasks.ts`) → AgentsPanel rows + ChatWaitingBar chips for free. Expandable delegate sub-transcript = deferred follow-on.
+
+---
+
+## Defaults (implementation)
+- Job timeout: default 120s, cap 600s. Await timeout: default = remaining job timeout.
+- Concurrency cap: 4 running jobs per conversation; excess queue FIFO.
+- Delegate loop: maxIterations 10; delegate has **no** delegate tools (no recursion).
+- Cost: Claude one-shots report real `$` (`total_cost_usd`); Ollama reports tokens only — no synthetic $ estimate in v1.
+- Keep the harness electron-import-free where test-reached (vitest has no electron stub).
+
+## WS7-1 build-time decisions (2026-07-09)
+Locked while building the harness, where the design's intent met code reality:
+- **Read-only search = new `grep` core tool.** Q2 assumed a read-only "grep", but the core set only had `read_file`/`list_dir` (read-only) + `bash` (mutating/gated). Added a non-mutating `grep` to `coreTools.ts` (pure Node walker — no bundled ripgrep; bounded, cwd-confined, skips node_modules/.git). Benefits the main http loop too. The delegate's read-only toolset = `CORE_TOOLS.filter(!mutating)` + `wiki_read`/`wiki_search`, so a future mutating core tool can never leak in.
+- **Wiki tools via an injection seam.** `wiki_read`/`wiki_search` live in the electron-bound `kleronTools.ts`, which fights the electron-free test rule. So the runner is pure (`runners.ts` takes `provider`/`tools`/`runTool` as params, unit-tested with a fake provider); the electron-bound wiring (`delegate/index.ts`) resolves the provider, assembles the read-only catalog + wiki tools against `wikiService`, and injects them. `delegate/delegateId.ts` holds the pure id parser.
+- **Claude one-shot is a plain one-shot.** No `--allowedTools`/permission lock — the Claude delegate runs with the CLI's default headless permissions (which decline gated tools anyway). Asymmetric with the KRA delegate's explicit read-only box, by choice. NOTE: the Professor backend only *verified* `--output-format text` on the installed CLI; the `json` shape (`.result`/`.usage`/`.total_cost_usd`) still needs a live smoke test — that happens once WS7-2 gives the harness an invocation path (WS7-1 alone has none).
+
+## Card map (post-restructure)
+- **WS7-1** — Delegate execution harness (KRA bounded runner + Claude one-shot runner + model-id resolver). Blocks all.
+- **WS7-2** — Delegate MCP job tools + `DelegateJobService` (start/await/status, gate, catalog exposure). Depends WS7-1 + WS7-3.
+- **WS7-3** — Settings (schema keys + Agents-tab UI + `resolveDelegateModel`). No WS7-internal deps; serialize with WS7-2 (shared registry/settings surfaces).
+- **WS7-4** — Chat surfacing + BackgroundTask reuse. Depends WS7-2.
