@@ -9,7 +9,7 @@
 Adds a global `chat.densityMode` setting with four transcript densities, a Settings → Chat control, and a command-palette cycle action.
 
 - **Default / Cozy** — current spacing; thinking/tool rounds stay expanded.
-- **Spacious** — roomier message spacing; finished rounds auto-collapse.
+- **Spacious** — airy message/tool spacing with large reply top margins after thinking/tool rounds; finished rounds auto-collapse.
 - **Compact** — tighter spacing; finished rounds auto-collapse.
 - **Quiet** — tight spacing; thinking and tool activity suppressed (messages + rich UI only).
 

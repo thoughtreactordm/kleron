@@ -460,7 +460,7 @@ const densityCompact = computed(
 const densitySpacingOffset = computed(() => {
   switch (densityMode.value) {
     case 'spacious':
-      return 32
+      return 56
     case 'compact':
     case 'quiet':
       return 8
@@ -471,12 +471,13 @@ const densitySpacingOffset = computed(() => {
 const densityMessagesRootClass = computed(() => {
   switch (densityMode.value) {
     case 'spacious':
-      return 'px-8 pt-10 chat-density-spacious'
+      // Wider gap between messages; intra-message air lives in MessageParts CSS.
+      return 'px-8 pt-12 gap-6 chat-density-spacious'
     case 'compact':
     case 'quiet':
-      return 'px-6 pt-4 chat-density-compact'
+      return 'px-6 pt-4 gap-1 chat-density-compact'
     default:
-      return 'px-8 pt-8 chat-density-default'
+      return 'px-8 pt-8 gap-2 chat-density-default'
   }
 })
 

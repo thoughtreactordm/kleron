@@ -8,6 +8,7 @@
     <div
       v-if="seg.kind === 'text'"
       class="chat-markdown chat-entrance text-base leading-relaxed"
+      :class="textSpacingClass(idx)"
       @click="onMarkdownClick"
       v-html="renderedTextHtml.get(seg.part)"
     />
@@ -132,7 +133,8 @@
         <UCollapsible
           v-if="autoCollapseRounds"
           :key="'collapsed-' + idx"
-          class="group"
+          class="group chat-density-round"
+          :class="roundSpacingClass"
         >
           <UButton
             variant="ghost"
@@ -146,7 +148,10 @@
             }"
           />
           <template #content>
-            <div class="ml-2 mt-1 space-y-2 border-l-2 border-default pl-3">
+            <div
+              class="ml-2 mt-1 border-l-2 border-default pl-3"
+              :class="roundPartsGapClass"
+            >
               <RoundPart
                 v-for="(rp, rIdx) in seg.parts"
                 :key="rIdx"
@@ -159,7 +164,8 @@
         <div
           v-else
           :key="'expanded-' + idx"
-          class="space-y-1"
+          class="chat-density-round"
+          :class="roundPartsGapClass"
         >
           <RoundPart
             v-for="(rp, rIdx) in seg.parts"
@@ -216,4 +222,29 @@ const densityMode = computed(() => settingsStore.get('chat.densityMode') as Chat
 
 /** Auto-collapse finished rounds in every mode except Default/Cozy. */
 const autoCollapseRounds = computed(() => densityMode.value !== 'default' && props.isRoundCollapsed)
+
+/** Spacious: pull replies clear of the thinking/tool block above them. */
+function textSpacingClass(idx: number): string {
+  if (densityMode.value !== 'spacious') return ''
+  const prev = props.segments[idx - 1]
+  if (prev?.kind === 'round') return 'mt-10'
+  if (idx > 0) return 'mt-5'
+  return ''
+}
+
+/** Outer air around a collapsed round summary in spacious mode. */
+const roundSpacingClass = computed(() => (densityMode.value === 'spacious' ? 'my-3' : ''))
+
+/** Gap between thinking / tool rows inside a round. */
+const roundPartsGapClass = computed(() => {
+  switch (densityMode.value) {
+    case 'spacious':
+      return 'space-y-3'
+    case 'compact':
+    case 'quiet':
+      return 'space-y-1'
+    default:
+      return 'space-y-1.5'
+  }
+})
 </script>

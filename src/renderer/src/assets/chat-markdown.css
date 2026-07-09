@@ -579,3 +579,14 @@
 .chat-round-leave-active {
   animation: chat-fade-in 150ms ease-in reverse;
 }
+
+/* ─── Chat density (spacious) ───────────────────────────────────────────── */
+/* Tool rows get a little vertical padding so they don't stack like a list. */
+[data-chat-density='spacious'] .chat-density-tool {
+  padding-block: 0.35rem;
+}
+
+[data-chat-density='spacious'] .chat-density-round + .chat-markdown {
+  /* Fallback if a text segment follows a round without the Vue class helper. */
+  margin-top: 2.5rem;
+}

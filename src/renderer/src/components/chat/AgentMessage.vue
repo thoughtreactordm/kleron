@@ -8,7 +8,10 @@
     :class="entranceClass"
   >
     <template #content>
-      <div class="group/msg space-y-2">
+      <div
+        class="group/msg"
+        :class="contentSpacingClass"
+      >
         <UBadge
           v-if="msg.agentLabel"
           :label="msg.agentLabel"
@@ -104,6 +107,7 @@
 import { computed, ref, toRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 import {
@@ -132,7 +136,16 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
 const entranceClass = useMountEntrance()
+
+/** Flex gap (not space-y) so MessageParts can add a larger reply top margin. */
+const contentSpacingClass = computed(() => {
+  const density = settingsStore.get('chat.densityMode') as ChatDensityMode
+  if (density === 'spacious') return 'flex flex-col gap-3'
+  if (density === 'compact' || density === 'quiet') return 'flex flex-col gap-1.5'
+  return 'flex flex-col gap-2'
+})
 
 const {
   segments,
@@ -166,7 +179,6 @@ const isLastAssistantMessage = computed(() => {
 
 // ── Speak / Stop ──────────────────────────────────────────────────────────────
 
-const settingsStore = useSettingsStore()
 const { state: speechState, speak, stop } = useSpeech()
 
 const speechEnabled = computed(

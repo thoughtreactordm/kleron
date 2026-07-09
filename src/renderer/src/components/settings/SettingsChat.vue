@@ -342,7 +342,8 @@ const densityModeItems: Array<{ label: string; value: ChatDensityMode }> = [
 
 const DENSITY_DESCRIPTIONS: Record<ChatDensityMode, string> = {
   default: 'Current spacing with thinking and tool activity fully expanded.',
-  spacious: 'Roomier message spacing; thinking and tool rounds auto-collapse when done.',
+  spacious:
+    'Airy spacing — replies sit clear of thinking/tool blocks; rounds auto-collapse when done.',
   compact: 'Tighter spacing; thinking and tool rounds auto-collapse when done.',
   quiet: 'Tight spacing; hide thinking and tool results — messages and rich UI only.'
 }

@@ -12,7 +12,7 @@
   <!-- Tool invocation (non-collapsible single-line row) -->
   <div
     v-else-if="part.type === 'tool-use' && !quiet"
-    class="chat-entrance flex items-center gap-2 text-sm text-muted"
+    class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
     :class="{ 'cursor-pointer hover:text-default transition-colors': !!part.filePath }"
     :role="part.filePath ? 'button' : undefined"
     :tabindex="part.filePath ? 0 : undefined"
