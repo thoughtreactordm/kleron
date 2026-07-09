@@ -747,6 +747,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Delegator default delegate model brand-qualified ollama claude per-call override runtime adapter'
   },
+  {
+    id: 'agents.delegator.assertiveness',
+    section: 'adapter',
+    label: 'Claude Steer Strength',
+    description:
+      'Delegator assertiveness pushiness Claude steer strength system prompt suggest encourage insist force disable native subagent Task runtime adapter'
+  },
 
   // Project Management — Kanban
   {

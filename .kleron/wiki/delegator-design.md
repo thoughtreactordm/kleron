@@ -77,6 +77,17 @@ Concern: a Claude orchestrator already reads "delegate/subagent" language as its
 - **Actively encourage** (user choice) — descriptions + the Claude system-prompt both proactively teach the read-and-digest pattern.
 - **No http-loop system-prompt nudging.** Ollama orchestrators are already the cheap tier; proactively pushing them to delegate (often to a pricier Claude delegate) would *raise* cost, not save it — so `session.ts buildSystemPrompt` is deliberately left out. UI-facing labels ("Delegate: …") keep the word — that's for the human, not the orchestrator.
 
+## Tunable assertiveness (2026-07-09)
+Field follow-up: even with the system-prompt steer, Opus under-uses the delegator unless the user hand-adds an explicit "use kleron_delegate" blurb per message — a single hardcoded guidance string can't be dialed up for a user who wants delegation to be the default path (git/file ops, edits, frequent use). Decision (user-steered): a **`agents.delegator.assertiveness` enum** (`suggest` | `encourage` | `insist` | `force`, **default `insist`**) scales the Claude steer:
+- **suggest** — expose the tools, inject no system prompt (tool descriptions only; the old pre-guidance behavior).
+- **encourage** — the original soft "prefer delegating" `DELEGATOR_GUIDANCE`.
+- **insist** — imperative "you MUST route read-and-digest work through kleron_delegate; do NOT read it yourself or spawn a subagent." **Ships as the default** so adoption doesn't need per-message nudging.
+- **force** — imperative wording AND `--disallowedTools Task` at spawn, removing Claude's native subagent path entirely so delegation is the only offload (can't force it to stop *reading* — disallowing Read would break the agent — but the expensive native-subagent escape hatch is gone).
+- Levels live in `ClaudeStreamSession` (`DELEGATOR_GUIDANCE` is now a level-keyed record; `delegatorAssertiveness()` reads the setting, falls back to `insist`). Only affects Claude sessions with the delegator enabled — Ollama/Codex are untouched.
+
+## Mutating delegates — OPEN (discuss, not built)
+User wants the delegator to also handle minor git ops, simple file ops, even full agent edits — i.e. **write-capable delegates**, which breaks the WS7-1 read-only invariant (read-only tool subset + Claude one-shot with no write perms). Not built. Needs its own design: a write-capable tool subset (or a "delegate profile" per job — read-only vs. edit vs. git), safety gating (which conversations/dirs a mutating delegate may touch), how a mutating Claude one-shot gets its permissions, and how results/diffs surface for review. A separate WS7-follow card, not a knob on the read-only harness.
+
 ## Card map (post-restructure) — all landed on `ws7/delegate-harness`
 - **WS7-1** ✅ — Delegate execution harness (KRA bounded runner + Claude one-shot runner + model-id resolver). Blocks all.
 - **WS7-2** ✅ — Delegate MCP job tools + `DelegateJobService` (start/await/status, gate, catalog exposure). Depends WS7-1 + WS7-3.

@@ -181,6 +181,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.httpAgentic.temperature': 0.3,
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',
+  'agents.delegator.assertiveness': 'insist',
 
   // Agents — Codex
   'chat.codexMultiTurn': true,

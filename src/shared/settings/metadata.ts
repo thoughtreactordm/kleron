@@ -1117,6 +1117,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.delegator.assertiveness',
+    valueType: 'string',
+    default: 'insist',
+    description:
+      'How hard to steer a Claude orchestrator toward the delegate tools (Claude weights a system-prompt instruction far more than a tool description, so this is the real lever). Suggest = expose tools only; Encourage = soft "prefer delegating"; Insist = imperative "you MUST delegate read-and-digest work"; Force = imperative AND disables Claude\'s native subagent (Task) tool so delegation is the only offload path. Only affects Claude sessions with the delegator enabled.',
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.alwaysAllow',
     valueType: 'record',
     default: [],

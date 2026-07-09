@@ -42,6 +42,15 @@ export type TailwindColor =
 /** Tailwind 4.2 color names available for the neutral base. */
 export type TailwindNeutral = TailwindColor
 
+/**
+ * How hard the Delegator steers a Claude orchestrator toward the delegate tools.
+ * `suggest` exposes the tools but injects no system prompt (description-only);
+ * `encourage`/`insist` inject soft vs. imperative `--append-system-prompt`
+ * guidance; `force` adds the imperative steer AND disables Claude's native
+ * subagent (`Task`) tool so delegation is the only offload path.
+ */
+export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force'
+
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
 /** Every user-configurable setting, keyed by flat dot-notation path. */
@@ -337,6 +346,8 @@ export interface SettingsSchema {
   'agents.delegator.enabled': boolean
   /** Default delegate model as a brand-qualified id (e.g. "ollama:qwen3:8b" or "claude:haiku"); per-call model overrides it */
   'agents.delegator.defaultDelegate': string
+  /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
+  'agents.delegator.assertiveness': DelegatorAssertiveness
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

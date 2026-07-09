@@ -11,6 +11,7 @@ import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
 import { professorExtractionTriggers } from './professor/ProfessorExtractionTriggers'
 import { getAdapter } from '../../shared/adapters'
+import type { DelegatorAssertiveness } from '../../shared/settings/types'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -102,14 +103,38 @@ const STREAM_INPUT_FLAGS = [
 // Kleron-side steer strong enough to redirect that behavior. Injected ONLY when
 // the Kleron MCP bridge attached (the delegate tools exist); delegator is
 // opt-in (default off), so this reaches only users who asked for it.
-const DELEGATOR_GUIDANCE =
-  'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
-  'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
-  'docs, logs, or directories — call kleron_delegate to run it on a cheaper model and await the ' +
-  'result, INSTEAD OF reading that content yourself or spawning a subagent. It keeps the raw ' +
-  'content out of your context and costs a fraction of doing it yourself. Preload the relevant ' +
-  'files/wikiDocs on the call. Reserve your own reading and subagents for work that genuinely ' +
-  'needs your full capability (reasoning, writing code, multi-step judgment).'
+// The steer scales with `agents.delegator.assertiveness` (Claude has strong
+// native priors — reading content itself or spawning a subagent — so soft
+// wording under-lands; `insist`/`force` are the rungs that actually redirect
+// it). `suggest` injects nothing (tool descriptions only); `force` additionally
+// disables the native `Task` tool at spawn (see the spawn path) so delegation
+// is the ONLY offload path left. Keyed by level; `suggest` has no entry.
+const DELEGATOR_GUIDANCE: Record<'encourage' | 'insist' | 'force', string> = {
+  encourage:
+    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
+    'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
+    'docs, logs, or directories — prefer calling kleron_delegate to run it on a cheaper model and ' +
+    'await the result, INSTEAD OF reading that content yourself or spawning a subagent. It keeps ' +
+    'the raw content out of your context and costs a fraction of doing it yourself. Preload the ' +
+    'relevant files/wikiDocs on the call. Reserve your own reading and subagents for work that ' +
+    'genuinely needs your full capability (reasoning, writing code, multi-step judgment).',
+  insist:
+    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). You MUST ' +
+    'route read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
+    'docs, logs, or directories — through kleron_delegate: preload the relevant files/wikiDocs, ' +
+    'call it to run on a cheaper model, then await the result. Do NOT read that content yourself ' +
+    'and do NOT spawn a subagent for it — that wastes your context and costs far more. Reserve ' +
+    'your own reading and subagents ONLY for work that genuinely needs your full capability ' +
+    '(reasoning, writing code, multi-step judgment).',
+  force:
+    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await), and your ' +
+    'native subagent (Task) tool is DISABLED — kleron_delegate is your only way to offload work. ' +
+    'You MUST route all read-and-digest work — reading, summarizing, extracting from, or searching ' +
+    'large files, docs, logs, or directories — through kleron_delegate: preload the relevant ' +
+    'files/wikiDocs, call it to run on a cheaper model, then await the result. Do NOT read that ' +
+    'content yourself — it wastes your context and costs far more. Reserve your own reading ONLY ' +
+    'for work that genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
+}
 
 function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
@@ -205,9 +230,17 @@ export class ClaudeStreamSessionService {
 
     // With the delegate tools attached, steer Claude to actually use them (its
     // priors otherwise win — see DELEGATOR_GUIDANCE). Gated on mcpToken so we
-    // never reference tools that aren't exposed.
+    // never reference tools that aren't exposed. Strength is user-tunable via
+    // agents.delegator.assertiveness: `suggest` injects nothing (descriptions
+    // only), `force` also disables the native Task subagent tool.
     if (mcpToken && this.delegatorEnabled()) {
-      args.push('--append-system-prompt', DELEGATOR_GUIDANCE)
+      const level = this.delegatorAssertiveness()
+      if (level !== 'suggest') {
+        args.push('--append-system-prompt', DELEGATOR_GUIDANCE[level])
+      }
+      if (level === 'force') {
+        args.push('--disallowedTools', 'Task')
+      }
     }
 
     if (resumeSessionId) {
@@ -484,6 +517,17 @@ export class ClaudeStreamSessionService {
       return settingsService.get('agents.delegator.enabled') as boolean
     } catch {
       return false
+    }
+  }
+
+  /** How hard to steer Claude toward the delegate tools (falls back to `insist`). */
+  private delegatorAssertiveness(): DelegatorAssertiveness {
+    try {
+      const v = settingsService.get('agents.delegator.assertiveness') as DelegatorAssertiveness
+      if (v === 'suggest' || v === 'encourage' || v === 'insist' || v === 'force') return v
+      return 'insist'
+    } catch {
+      return 'insist'
     }
   }
 

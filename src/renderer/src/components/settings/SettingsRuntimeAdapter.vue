@@ -82,6 +82,19 @@
             class="w-64"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('agents.delegator.assertiveness')"
+          label="Claude Steer Strength"
+          description="How hard to push a Claude orchestrator toward the delegate tools. Claude ignores tool descriptions, so this system-prompt steer is the real lever. Force also disables Claude's native subagent (Task) tool so delegation is the only offload path. Does not affect Ollama/Codex."
+        >
+          <USelect
+            v-model="delegatorAssertiveness"
+            :items="assertivenessItems"
+            value-key="value"
+            :disabled="!delegatorEnabled"
+            class="w-64"
+          />
+        </UFormField>
       </div>
     </UCard>
   </SettingsSection>
@@ -91,6 +104,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import type { DelegatorAssertiveness } from '@shared/settings/types'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -144,6 +158,17 @@ const delegatorDefaultDelegate = computed({
   set: (v: string) =>
     settingsStore.set('agents.delegator.defaultDelegate', v === DELEGATE_NONE ? '' : v)
 })
+
+const delegatorAssertiveness = computed({
+  get: () => settingsStore.get('agents.delegator.assertiveness') as DelegatorAssertiveness,
+  set: (v: DelegatorAssertiveness) => settingsStore.set('agents.delegator.assertiveness', v)
+})
+const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
+  { label: 'Suggest — expose tools, no push', value: 'suggest' },
+  { label: 'Encourage — soft "prefer delegating"', value: 'encourage' },
+  { label: 'Insist — imperative "you MUST delegate"', value: 'insist' },
+  { label: 'Force — imperative + disable native subagents', value: 'force' }
+]
 
 // Delegate-model options: Ollama (installed) + Claude tiers from the agent
 // catalog — the only brands with a runner today (design Q1). Value is the
