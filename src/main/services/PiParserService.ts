@@ -200,6 +200,7 @@ export class PiParser {
             }
           ),
           this.makeEvent('agent:usage', 'usage snapshot', {
+            usageSource: 'pi',
             turnCount: 0,
             sessionStartedAt: this.sessionStartedAt
           })
@@ -271,9 +272,10 @@ export class PiParser {
 
         results.push(
           this.makeEvent('agent:usage', 'usage snapshot', {
+            usageSource: 'pi',
             inputTokens: this.cost.inputTokens,
             outputTokens: this.cost.outputTokens,
-            costUsd: this.cost.costUsd,
+            ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
             turnCount: this.turnCount,
             ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
           })

@@ -373,6 +373,7 @@ export class HttpAgenticSession {
         this.emit(entry, {
           type: 'agent:usage',
           message: '',
+          usageSource: entry.brand,
           model: entry.model,
           turnInputTokens: u.inputTokens,
           turnOutputTokens: u.outputTokens,

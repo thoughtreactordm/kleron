@@ -26,6 +26,35 @@
 
     <!-- Right: everything else -->
     <div class="flex items-center gap-3">
+      <!-- Token totals -->
+      <div
+        v-if="tokenSummary"
+        class="flex items-center gap-1.5 text-muted/60"
+      >
+        <UIcon
+          name="i-lucide-coins"
+          class="size-3"
+        />
+        <span>{{ tokenSummary }}</span>
+      </div>
+
+      <!-- Cache token totals -->
+      <div
+        v-if="cacheSummary"
+        class="flex items-center gap-1.5 text-muted/60"
+      >
+        <span>cache</span>
+        <span>{{ cacheSummary }}</span>
+      </div>
+
+      <!-- Dollar cost, when the stream reports one -->
+      <div
+        v-if="costSummary"
+        class="flex items-center gap-1.5 text-muted/60"
+      >
+        <span>{{ costSummary }}</span>
+      </div>
+
       <!-- Context window bar -->
       <div
         v-if="contextPct !== null"
@@ -147,6 +176,41 @@ const contextPct = computed<number | null>(() => {
   return Math.min(100, Math.round((s.contextUsedTokens / s.contextLimit) * 100))
 })
 
+function positive(value: number | undefined): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+function formatTokens(tokens: number): string {
+  if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
+  if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}K`
+  return String(tokens)
+}
+
+const tokenSummary = computed<string | null>(() => {
+  const s = snapshot.value
+  const input = positive(s?.inputTokens)
+  const output = positive(s?.outputTokens)
+  if (input == null && output == null) return null
+  if (input != null && output != null)
+    return `${formatTokens(input)} in / ${formatTokens(output)} out`
+  if (input != null) return `${formatTokens(input)} in`
+  return `${formatTokens(output!)} out`
+})
+
+const cacheSummary = computed<string | null>(() => {
+  const s = snapshot.value
+  const cacheCreate = positive(s?.cacheCreateTokens)
+  const cacheRead = positive(s?.cacheReadTokens)
+  const total = (cacheCreate ?? 0) + (cacheRead ?? 0)
+  return total > 0 ? formatTokens(total) : null
+})
+
+const costSummary = computed<string | null>(() => {
+  const cost = positive(snapshot.value?.costUsd)
+  if (cost == null) return null
+  return `$${cost < 1 ? cost.toFixed(4) : cost.toFixed(2)}`
+})
+
 const contextBarColor = computed(() => {
   const pct = contextPct.value ?? 0
   if (pct < 50) return 'bg-success'
@@ -229,6 +293,9 @@ const hasContent = computed(
     !!replayCost.value ||
     (!!snapshot.value &&
       (contextPct.value !== null ||
+        !!tokenSummary.value ||
+        !!cacheSummary.value ||
+        !!costSummary.value ||
         fiveHourPct.value !== null ||
         resetCountdown.value !== null ||
         !!sessionLifetime.value ||

@@ -211,11 +211,21 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
 
     h.emitParserEvent(
       streamEvent('agent:usage', term, {
+        usageSource: 'codex',
+        inputTokens: 1200,
+        outputTokens: 345,
+        costUsd: 0.0123,
         contextUsedTokens: 1234,
         contextLimit: 200_000
       })
     )
     expect(usage.get(term)?.contextUsedTokens).toBe(1234)
+    expect(usage.get(term)).toMatchObject({
+      usageSource: 'codex',
+      inputTokens: 1200,
+      outputTokens: 345,
+      costUsd: 0.0123
+    })
     // No usage part leaks into the message.
     const msg = chat.messages.at(-1)!
     expect(msg.parts ?? []).toHaveLength(0)

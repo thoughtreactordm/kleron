@@ -26,6 +26,16 @@ export type StreamEventType =
 
 export type TransportMode = 'one-shot' | 'stream-session'
 
+export type UsageSource =
+  | 'claude'
+  | 'codex'
+  | 'cursor'
+  | 'pi'
+  | 'ollama'
+  | 'openai'
+  | 'openrouter'
+  | 'kimi'
+
 /** A background task the CLI is running out-of-band (a `run_in_background` Bash
  *  command, or a `Task`/sub-agent). Derived from the CLI's `system/task_*`
  *  events. The turn that spawned it can end while the task is still in flight —
@@ -96,6 +106,8 @@ export interface StreamEvent {
   isError?: boolean
   /** Cost in USD (session-wide). */
   costUsd?: number
+  /** Brand/source that produced this usage snapshot. */
+  usageSource?: UsageSource
   /** Input token count (session-wide). */
   inputTokens?: number
   /** Output token count (session-wide). */

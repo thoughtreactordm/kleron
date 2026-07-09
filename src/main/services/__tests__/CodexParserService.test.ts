@@ -55,6 +55,50 @@ describe('CodexParser — stream-session lifecycle', () => {
     expect(types(events)).not.toContain('turn:start')
     expect(types(events)).not.toContain('turn:end')
   })
+
+  it('emits best-effort token and cost usage snapshots from turn completion', () => {
+    const costs: unknown[] = []
+    const events: StreamEvent[] = []
+    const parser = new CodexParser(
+      'stream:conv1',
+      'Codex',
+      (e: StreamEvent) => events.push(e),
+      (cost) => costs.push(cost),
+      () => {},
+      'stream-session'
+    )
+
+    parser.feed(
+      [
+        JSON.stringify({ type: 'thread.started', thread_id: 'thr_1' }),
+        JSON.stringify({ type: 'turn.started' }),
+        JSON.stringify({
+          type: 'turn.completed',
+          usage: {
+            input_tokens: 1000,
+            output_tokens: 250,
+            cached_input_tokens: 400,
+            total_cost_usd: 0.0123
+          }
+        })
+      ].join('\n') + '\n'
+    )
+
+    const usage = events.filter((e) => e.type === 'agent:usage').at(-1)
+    expect(usage).toMatchObject({
+      usageSource: 'codex',
+      inputTokens: 1000,
+      outputTokens: 250,
+      cacheReadTokens: 400,
+      costUsd: 0.0123
+    })
+    expect(costs.at(-1)).toMatchObject({
+      inputTokens: 1000,
+      outputTokens: 250,
+      cacheReadTokens: 400,
+      costUsd: 0.0123
+    })
+  })
 })
 
 describe('CodexParser — todo_list → Task diffing', () => {

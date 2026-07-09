@@ -1,9 +1,20 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import type { StreamEvent } from '@shared/streamEvents'
+import type { StreamEvent, UsageSource } from '@shared/streamEvents'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export interface AgentUsageSnapshot {
+  usageSource?: UsageSource
+  inputTokens?: number
+  outputTokens?: number
+  cacheCreateTokens?: number
+  cacheReadTokens?: number
+  turnInputTokens?: number
+  turnOutputTokens?: number
+  turnCacheCreateTokens?: number
+  turnCacheReadTokens?: number
+  costUsd?: number
+  turnCostUsd?: number
   contextUsedTokens?: number
   contextLimit?: number
   fiveHourResetsAt?: number
@@ -44,6 +55,17 @@ export const useUsageStore = defineStore('usage', () => {
     if (event.type !== 'agent:usage') return
     const prev = byTerminalId.value[event.agentId] ?? { updatedAt: 0 }
     byTerminalId.value[event.agentId] = {
+      usageSource: event.usageSource ?? prev.usageSource,
+      inputTokens: event.inputTokens ?? prev.inputTokens,
+      outputTokens: event.outputTokens ?? prev.outputTokens,
+      cacheCreateTokens: event.cacheCreateTokens ?? prev.cacheCreateTokens,
+      cacheReadTokens: event.cacheReadTokens ?? prev.cacheReadTokens,
+      turnInputTokens: event.turnInputTokens ?? prev.turnInputTokens,
+      turnOutputTokens: event.turnOutputTokens ?? prev.turnOutputTokens,
+      turnCacheCreateTokens: event.turnCacheCreateTokens ?? prev.turnCacheCreateTokens,
+      turnCacheReadTokens: event.turnCacheReadTokens ?? prev.turnCacheReadTokens,
+      costUsd: event.costUsd ?? prev.costUsd,
+      turnCostUsd: event.turnCostUsd ?? prev.turnCostUsd,
       contextUsedTokens: event.contextUsedTokens ?? prev.contextUsedTokens,
       contextLimit: event.contextLimit ?? prev.contextLimit,
       fiveHourResetsAt: event.fiveHourResetsAt ?? prev.fiveHourResetsAt,

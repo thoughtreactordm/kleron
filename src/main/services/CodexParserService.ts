@@ -43,6 +43,11 @@ interface CodexItem {
 interface CodexUsage {
   input_tokens?: number
   output_tokens?: number
+  total_cost_usd?: number
+  cost_usd?: number
+  cached_input_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
 }
 
 interface CodexEvent {
@@ -50,6 +55,8 @@ interface CodexEvent {
   thread_id?: string
   item?: CodexItem
   usage?: CodexUsage
+  total_cost_usd?: number
+  cost_usd?: number
   error?: { message?: string }
 }
 
@@ -228,14 +235,19 @@ export class CodexParser {
         this.turnCount++
         const results: StreamEvent[] = []
         if (event.usage) {
-          if (event.usage.input_tokens != null) this.cost.inputTokens += event.usage.input_tokens
-          if (event.usage.output_tokens != null) this.cost.outputTokens += event.usage.output_tokens
+          this.accumulateUsage(event.usage)
           this.emitCostFn({ ...this.cost })
         }
         results.push(
           this.makeEvent('agent:usage', 'usage snapshot', {
+            usageSource: 'codex',
             inputTokens: this.cost.inputTokens,
             outputTokens: this.cost.outputTokens,
+            ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
+            ...(this.cost.cacheReadTokens > 0 && { cacheReadTokens: this.cost.cacheReadTokens }),
+            ...(this.cost.cacheCreateTokens > 0 && {
+              cacheCreateTokens: this.cost.cacheCreateTokens
+            }),
             turnCount: this.turnCount,
             ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
           })
@@ -261,6 +273,20 @@ export class CodexParser {
         return [this.makeEvent('agent:error', event.error?.message ?? 'Unknown error')]
 
       default:
+        if (event.usage || event.total_cost_usd != null || event.cost_usd != null) {
+          this.accumulateUsage(event.usage, event.total_cost_usd ?? event.cost_usd)
+          this.emitCostFn({ ...this.cost })
+          return [
+            this.makeEvent('agent:usage', 'usage snapshot', {
+              usageSource: 'codex',
+              inputTokens: this.cost.inputTokens,
+              outputTokens: this.cost.outputTokens,
+              ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
+              turnCount: this.turnCount,
+              ...(this.sessionStartedAt != null && { sessionStartedAt: this.sessionStartedAt })
+            })
+          ]
+        }
         if (event.type) {
           console.warn(
             `[CodexParser] Unhandled event type: ${event.type}`,
@@ -269,6 +295,21 @@ export class CodexParser {
         }
         return []
     }
+  }
+
+  private accumulateUsage(usage?: CodexUsage, costUsd?: number): void {
+    if (!usage && costUsd == null) return
+    if (usage?.input_tokens != null) this.cost.inputTokens += usage.input_tokens
+    if (usage?.output_tokens != null) this.cost.outputTokens += usage.output_tokens
+    if (usage?.cached_input_tokens != null) this.cost.cacheReadTokens += usage.cached_input_tokens
+    if (usage?.cache_read_input_tokens != null) {
+      this.cost.cacheReadTokens += usage.cache_read_input_tokens
+    }
+    if (usage?.cache_creation_input_tokens != null) {
+      this.cost.cacheCreateTokens += usage.cache_creation_input_tokens
+    }
+    const reportedCost = costUsd ?? usage?.total_cost_usd ?? usage?.cost_usd
+    if (reportedCost != null) this.cost.costUsd = reportedCost
   }
 
   private processItem(phase: string, item: CodexItem | undefined): StreamEvent[] {

@@ -10,7 +10,8 @@ import type {
   AgentCostData,
   HandoffData,
   TransportMode,
-  BackgroundTask
+  BackgroundTask,
+  UsageSource
 } from '../../shared/streamEvents'
 
 const FILE_EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit'])
@@ -69,6 +70,14 @@ interface TurnAccumulator {
   costUsd: number
 }
 
+interface ParsedUsage {
+  inputTokens?: number
+  outputTokens?: number
+  cacheCreateTokens?: number
+  cacheReadTokens?: number
+  costUsd?: number
+}
+
 function emptyTurn(): TurnAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
 }
@@ -123,6 +132,7 @@ class AgentParser {
   private backgroundTasks = new Map<string, BackgroundTask>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
+  private usageSource: UsageSource
 
   constructor(
     private tabId: string,
@@ -131,9 +141,11 @@ class AgentParser {
     private emitCostFn: (cost: AgentCostData) => void,
     private emitHandoffFn: (handoff: HandoffData) => void,
     transportMode: TransportMode = 'one-shot',
-    configuredModel?: string
+    configuredModel?: string,
+    usageSource: UsageSource = 'claude'
   ) {
     this.transportMode = transportMode
+    this.usageSource = usageSource
     // Seed the context limit from the configured model id so the HUD
     // percentage is correct from the first usage event, not just after the
     // end-of-turn `result` event. `result.modelUsage` still overrides this
@@ -608,40 +620,34 @@ class AgentParser {
       case 'result': {
         const cost = obj.total_cost_usd as number | undefined
         const duration = obj.duration_ms as number | undefined
-        const usage = obj.usage as
-          | {
-              input_tokens?: number
-              output_tokens?: number
-              cache_creation_input_tokens?: number
-              cache_read_input_tokens?: number
-            }
-          | undefined
+        const usage = this.extractUsage(obj)
         const modelUsage = obj.modelUsage as Record<string, { contextWindow?: number }> | undefined
 
         // Result event carries authoritative *turn* totals. Correct session
         // running totals by the delta between authoritative and accumulated values
         // so multi-turn sessions don't overwrite earlier turns' contributions.
-        if (usage?.input_tokens != null) {
-          this.cost.inputTokens += usage.input_tokens - this.turn.inputTokens
-          this.turn.inputTokens = usage.input_tokens
+        if (usage?.inputTokens != null) {
+          this.cost.inputTokens += usage.inputTokens - this.turn.inputTokens
+          this.turn.inputTokens = usage.inputTokens
         }
-        if (usage?.output_tokens != null) {
-          this.cost.outputTokens += usage.output_tokens - this.turn.outputTokens
-          this.turn.outputTokens = usage.output_tokens
+        if (usage?.outputTokens != null) {
+          this.cost.outputTokens += usage.outputTokens - this.turn.outputTokens
+          this.turn.outputTokens = usage.outputTokens
         }
-        if (usage?.cache_creation_input_tokens != null) {
-          const delta = usage.cache_creation_input_tokens - this.turn.cacheCreateTokens
+        if (usage?.cacheCreateTokens != null) {
+          const delta = usage.cacheCreateTokens - this.turn.cacheCreateTokens
           this.cost.cacheCreateTokens += delta
-          this.turn.cacheCreateTokens = usage.cache_creation_input_tokens
+          this.turn.cacheCreateTokens = usage.cacheCreateTokens
         }
-        if (usage?.cache_read_input_tokens != null) {
-          const delta = usage.cache_read_input_tokens - this.turn.cacheReadTokens
+        if (usage?.cacheReadTokens != null) {
+          const delta = usage.cacheReadTokens - this.turn.cacheReadTokens
           this.cost.cacheReadTokens += delta
-          this.turn.cacheReadTokens = usage.cache_read_input_tokens
+          this.turn.cacheReadTokens = usage.cacheReadTokens
         }
-        if (cost != null) {
-          this.turn.costUsd = cost - this.cost.costUsd
-          this.cost.costUsd = cost
+        const reportedCost = cost ?? usage?.costUsd
+        if (reportedCost != null) {
+          this.turn.costUsd = reportedCost - this.cost.costUsd
+          this.cost.costUsd = reportedCost
         }
         this.gotResultEvent = true
 
@@ -746,6 +752,18 @@ class AgentParser {
         if (info.status) {
           this.rateLimitStatus = info.status
         }
+        return [this.makeUsageEvent()]
+      }
+
+      case 'usage': {
+        const usage = this.extractUsage(obj)
+        if (!usage) return []
+        if (usage.inputTokens != null) this.cost.inputTokens += usage.inputTokens
+        if (usage.outputTokens != null) this.cost.outputTokens += usage.outputTokens
+        if (usage.cacheCreateTokens != null) this.cost.cacheCreateTokens += usage.cacheCreateTokens
+        if (usage.cacheReadTokens != null) this.cost.cacheReadTokens += usage.cacheReadTokens
+        if (usage.costUsd != null) this.cost.costUsd = usage.costUsd
+        this.emitCostFn(this.buildCostData())
         return [this.makeUsageEvent()]
       }
 
@@ -1011,6 +1029,46 @@ class AgentParser {
     return this.buildCostData()
   }
 
+  private numberField(obj: Record<string, unknown>, keys: string[]): number | undefined {
+    for (const key of keys) {
+      const value = obj[key]
+      if (typeof value === 'number' && Number.isFinite(value)) return value
+    }
+    return undefined
+  }
+
+  private extractUsage(obj: Record<string, unknown>): ParsedUsage | undefined {
+    const raw =
+      obj.usage && typeof obj.usage === 'object'
+        ? ({ ...(obj.usage as Record<string, unknown>), ...obj } as Record<string, unknown>)
+        : obj
+    const usage: ParsedUsage = {}
+    usage.inputTokens = this.numberField(raw, [
+      'input_tokens',
+      'inputTokens',
+      'prompt_tokens',
+      'promptTokens'
+    ])
+    usage.outputTokens = this.numberField(raw, [
+      'output_tokens',
+      'outputTokens',
+      'completion_tokens',
+      'completionTokens'
+    ])
+    usage.cacheCreateTokens = this.numberField(raw, [
+      'cache_creation_input_tokens',
+      'cacheCreateTokens',
+      'cache_write_input_tokens'
+    ])
+    usage.cacheReadTokens = this.numberField(raw, [
+      'cache_read_input_tokens',
+      'cacheReadTokens',
+      'cached_input_tokens'
+    ])
+    usage.costUsd = this.numberField(raw, ['total_cost_usd', 'cost_usd', 'costUsd'])
+    return Object.values(usage).some((value) => value != null) ? usage : undefined
+  }
+
   private makeEvent(
     type: StreamEventType,
     message: string,
@@ -1029,6 +1087,15 @@ class AgentParser {
   /** Snapshot the current context window + 5h rate-limit state for the chat HUD. */
   private makeUsageEvent(): StreamEvent {
     return this.makeEvent('agent:usage', 'usage snapshot', {
+      usageSource: this.usageSource,
+      ...(this.cost.inputTokens > 0 && { inputTokens: this.cost.inputTokens }),
+      ...(this.cost.outputTokens > 0 && { outputTokens: this.cost.outputTokens }),
+      ...(this.cost.costUsd > 0 && { costUsd: this.cost.costUsd }),
+      ...(this.cost.cacheCreateTokens > 0 && { cacheCreateTokens: this.cost.cacheCreateTokens }),
+      ...(this.cost.cacheReadTokens > 0 && { cacheReadTokens: this.cost.cacheReadTokens }),
+      ...(this.turn.inputTokens > 0 && { turnInputTokens: this.turn.inputTokens }),
+      ...(this.turn.outputTokens > 0 && { turnOutputTokens: this.turn.outputTokens }),
+      ...(this.turn.costUsd > 0 && { turnCostUsd: this.turn.costUsd }),
       ...(this.contextUsedTokens != null && { contextUsedTokens: this.contextUsedTokens }),
       ...(this.contextLimit != null && { contextLimit: this.contextLimit }),
       ...(this.fiveHourResetsAt != null && { fiveHourResetsAt: this.fiveHourResetsAt }),
@@ -1190,7 +1257,8 @@ export class StreamParserService {
         emitCostFn,
         emitHandoffFn,
         transportMode,
-        configuredModel
+        configuredModel,
+        agentBrand === 'cursor' ? 'cursor' : 'claude'
       )
     )
   }
