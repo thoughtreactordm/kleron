@@ -136,9 +136,13 @@ const delegatorEnabled = computed({
   set: (v: boolean) => settingsStore.set('agents.delegator.enabled', v)
 })
 
+// Reka UI's Select reserves the empty string for the cleared/placeholder state,
+// so the "none" choice needs a non-empty sentinel mapped to '' on the way in/out.
+const DELEGATE_NONE = '__none__'
 const delegatorDefaultDelegate = computed({
-  get: () => settingsStore.get('agents.delegator.defaultDelegate') as string,
-  set: (v: string) => settingsStore.set('agents.delegator.defaultDelegate', v)
+  get: () => (settingsStore.get('agents.delegator.defaultDelegate') as string) || DELEGATE_NONE,
+  set: (v: string) =>
+    settingsStore.set('agents.delegator.defaultDelegate', v === DELEGATE_NONE ? '' : v)
 })
 
 // Delegate-model options: Ollama (installed) + Claude tiers from the agent
@@ -158,6 +162,6 @@ const delegateModelItems = computed(() => {
         disabled: !available
       }
     })
-  return [{ label: 'None (require a per-call model)', value: '' }, ...options]
+  return [{ label: 'None (require a per-call model)', value: DELEGATE_NONE }, ...options]
 })
 </script>
