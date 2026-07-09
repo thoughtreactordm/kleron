@@ -95,6 +95,22 @@ const STREAM_INPUT_FLAGS = [
   'stdio'
 ]
 
+// Claude weights a system-prompt instruction far more than a lone MCP tool
+// description, and left to its own priors it reads large content itself or
+// spawns a native subagent instead of the (cheaper) Kleron delegator. So when
+// the delegator is enabled we inject this via `--append-system-prompt` — the only
+// Kleron-side steer strong enough to redirect that behavior. Injected ONLY when
+// the Kleron MCP bridge attached (the delegate tools exist); delegator is
+// opt-in (default off), so this reaches only users who asked for it.
+const DELEGATOR_GUIDANCE =
+  'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
+  'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
+  'docs, logs, or directories — call kleron_delegate to run it on a cheaper model and await the ' +
+  'result, INSTEAD OF reading that content yourself or spawning a subagent. It keeps the raw ' +
+  'content out of your context and costs a fraction of doing it yourself. Preload the relevant ' +
+  'files/wikiDocs on the call. Reserve your own reading and subagents for work that genuinely ' +
+  'needs your full capability (reasoning, writing code, multi-step judgment).'
+
 function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
 }
@@ -185,6 +201,13 @@ export class ClaudeStreamSessionService {
       } catch (err) {
         slog('mcp-inject-failed', conversationId, { error: String(err) })
       }
+    }
+
+    // With the delegate tools attached, steer Claude to actually use them (its
+    // priors otherwise win — see DELEGATOR_GUIDANCE). Gated on mcpToken so we
+    // never reference tools that aren't exposed.
+    if (mcpToken && this.delegatorEnabled()) {
+      args.push('--append-system-prompt', DELEGATOR_GUIDANCE)
     }
 
     if (resumeSessionId) {
@@ -454,6 +477,15 @@ export class ClaudeStreamSessionService {
   // -------------------------------------------------------------------------
   // Idle timer
   // -------------------------------------------------------------------------
+
+  /** Whether the Delegator is enabled (guards the append-system-prompt steer). */
+  private delegatorEnabled(): boolean {
+    try {
+      return settingsService.get('agents.delegator.enabled') as boolean
+    } catch {
+      return false
+    }
+  }
 
   private resetIdleTimer(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
