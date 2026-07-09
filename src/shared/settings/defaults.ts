@@ -142,6 +142,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.claudeStreamInput': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
   'chat.permissionMode': 'default',
+  'chat.densityMode': 'default',
 
   // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,

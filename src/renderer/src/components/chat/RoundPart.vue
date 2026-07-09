@@ -1,7 +1,8 @@
 <template>
+  <!-- Quiet density: suppress thinking + tool results (messages & rich UI only). -->
   <!-- Reasoning / thinking -->
   <UChatReasoning
-    v-if="part.type === 'thinking'"
+    v-if="part.type === 'thinking' && !quiet"
     class="chat-entrance"
     :text="part.text"
     :streaming="streaming"
@@ -10,7 +11,7 @@
 
   <!-- Tool invocation (non-collapsible single-line row) -->
   <div
-    v-else-if="part.type === 'tool-use'"
+    v-else-if="part.type === 'tool-use' && !quiet"
     class="chat-entrance flex items-center gap-2 text-sm text-muted"
     :class="{ 'cursor-pointer hover:text-default transition-colors': !!part.filePath }"
     :role="part.filePath ? 'button' : undefined"
@@ -62,7 +63,7 @@
 
   <!-- Tool result (collapsible, using Nuxt UI ChatTool) -->
   <UChatTool
-    v-else-if="part.type === 'tool-result' && part.content"
+    v-else-if="part.type === 'tool-result' && part.content && !quiet"
     class="chat-entrance"
     :text="part.isError ? 'Error' : 'Result'"
     :icon="part.isError ? 'i-lucide-x-circle' : 'i-lucide-check-circle'"
@@ -75,12 +76,15 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatDensityMode } from '@shared/settings/schema'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -91,6 +95,9 @@ defineProps<{
   part: RoundInnerPart
   streaming: boolean
 }>()
+
+const settingsStore = useSettingsStore()
+const quiet = computed(() => (settingsStore.get('chat.densityMode') as ChatDensityMode) === 'quiet')
 
 const editorPanel = useEditorPanel()
 const wikiPanel = useWikiPanel()

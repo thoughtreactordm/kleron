@@ -674,6 +674,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Default Auto or Plan tool permission handling for new Claude chats'
   },
   {
+    id: 'chat.densityMode',
+    section: 'chat',
+    label: 'Chat Density',
+    description:
+      'Default Cozy Spacious Compact Quiet transcript spacing thinking tool collapse visibility'
+  },
+  {
     id: 'chat.speech.enabled',
     section: 'chat',
     label: 'Speech',

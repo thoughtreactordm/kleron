@@ -349,6 +349,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Download Speech-to-Text Model',
     category: 'Chat',
     icon: 'i-lucide-download'
+  },
+  {
+    id: 'chat:cycle-density',
+    label: 'Chat: Cycle Density Mode',
+    category: 'Chat',
+    icon: 'i-lucide-rows-3'
   }
 ]
 

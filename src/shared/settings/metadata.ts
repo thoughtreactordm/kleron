@@ -930,6 +930,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat',
     enum: ['default', 'auto', 'plan']
   },
+  {
+    key: 'chat.densityMode',
+    valueType: 'string',
+    default: 'default',
+    description:
+      'Chat transcript density — Default/Cozy (roomy, nothing collapsed), Spacious (roomier, thinking auto-collapsed), Compact (tight, thinking auto-collapsed), or Quiet (tight; tools and thinking hidden)',
+    group: 'chat',
+    enum: ['default', 'spacious', 'compact', 'quiet']
+  },
 
   // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
   {

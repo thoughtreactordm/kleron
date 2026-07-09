@@ -94,6 +94,18 @@
           class="w-48"
         />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.densityMode')"
+        label="Chat Density"
+        :description="densityModeDescription"
+      >
+        <USelect
+          v-model="chatDensityMode"
+          :items="densityModeItems"
+          value-key="value"
+          class="w-56"
+        />
+      </UFormField>
 
       <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
       <UFormField
@@ -249,6 +261,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
+import type { ChatDensityMode } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -319,6 +332,29 @@ const chatPermissionMode = computed({
   get: () => settingsStore.get('chat.permissionMode'),
   set: (v: 'default' | 'auto' | 'plan') => settingsStore.set('chat.permissionMode', v)
 })
+
+const densityModeItems: Array<{ label: string; value: ChatDensityMode }> = [
+  { label: 'Default / Cozy', value: 'default' },
+  { label: 'Spacious', value: 'spacious' },
+  { label: 'Compact', value: 'compact' },
+  { label: 'Quiet', value: 'quiet' }
+]
+
+const DENSITY_DESCRIPTIONS: Record<ChatDensityMode, string> = {
+  default: 'Current spacing with thinking and tool activity fully expanded.',
+  spacious: 'Roomier message spacing; thinking and tool rounds auto-collapse when done.',
+  compact: 'Tighter spacing; thinking and tool rounds auto-collapse when done.',
+  quiet: 'Tight spacing; hide thinking and tool results — messages and rich UI only.'
+}
+
+const chatDensityMode = computed({
+  get: () => settingsStore.get('chat.densityMode') as ChatDensityMode,
+  set: (v: ChatDensityMode) => settingsStore.set('chat.densityMode', v)
+})
+
+const densityModeDescription = computed(
+  () => DENSITY_DESCRIPTIONS[chatDensityMode.value] ?? DENSITY_DESCRIPTIONS.default
+)
 
 // ── Speech (TTS) ──────────────────────────────────────────────────────────────
 

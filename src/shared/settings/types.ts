@@ -51,6 +51,15 @@ export type TailwindNeutral = TailwindColor
  */
 export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force'
 
+/**
+ * Global chat transcript density.
+ * - `default` — Cozy: current spacing, rounds stay expanded
+ * - `spacious` — roomier spacing, rounds auto-collapse when done
+ * - `compact` — tight spacing, rounds auto-collapse when done
+ * - `quiet` — tight spacing; thinking/tool activity suppressed (messages + rich UI only)
+ */
+export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
+
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
 /** Every user-configurable setting, keyed by flat dot-notation path. */
@@ -294,6 +303,8 @@ export interface SettingsSchema {
   'chat.claudeSessionIdleTimeoutMinutes': number
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
   'chat.permissionMode': 'default' | 'auto' | 'plan'
+  /** Global chat transcript density (spacing + thinking/tool visibility) */
+  'chat.densityMode': ChatDensityMode
 
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */

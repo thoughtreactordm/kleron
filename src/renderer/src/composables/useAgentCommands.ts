@@ -2,8 +2,17 @@ import { useCommandRegistry } from './useCommandRegistry'
 import { useAgentConfig } from './useAgentConfig'
 import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
+
+const DENSITY_CYCLE: ChatDensityMode[] = ['default', 'spacious', 'compact', 'quiet']
+const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = {
+  default: { label: 'Chat density: Default / Cozy', icon: 'i-lucide-rows-3' },
+  spacious: { label: 'Chat density: Spacious', icon: 'i-lucide-unfold-vertical' },
+  compact: { label: 'Chat density: Compact', icon: 'i-lucide-fold-vertical' },
+  quiet: { label: 'Chat density: Quiet', icon: 'i-lucide-eye-off' }
+}
 
 export function useAgentCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -58,6 +67,14 @@ export function useAgentCommands(): void {
   registerAction('chat:permission-cycle-mode', () => {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
+  })
+
+  registerAction('chat:cycle-density', () => {
+    const current = settingsStore.get('chat.densityMode') as ChatDensityMode
+    const idx = DENSITY_CYCLE.indexOf(current)
+    const next = DENSITY_CYCLE[(idx + 1) % DENSITY_CYCLE.length]
+    void settingsStore.set('chat.densityMode', next)
+    toast.add({ title: DENSITY_TOAST[next].label, icon: DENSITY_TOAST[next].icon })
   })
 
   registerAction('agents:toggle-codex-multiturn', () => {

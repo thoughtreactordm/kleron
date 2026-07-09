@@ -121,15 +121,16 @@
     />
 
     <!-- Round: reasoning + tool activity between text chunks.
-         Renders flat while streaming, collapses behind a single
-         disclosure once the message has finished streaming. -->
-    <template v-else-if="seg.kind === 'round'">
+         Quiet density suppresses rounds entirely (messages + rich UI only).
+         Non-default densities auto-collapse finished rounds; Default/Cozy
+         keeps them expanded. -->
+    <template v-else-if="seg.kind === 'round' && densityMode !== 'quiet'">
       <Transition
         name="chat-round"
         mode="out-in"
       >
         <UCollapsible
-          v-if="isRoundCollapsed"
+          v-if="autoCollapseRounds"
           :key="'collapsed-' + idx"
           class="group"
         >
@@ -173,7 +174,10 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatDensityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
@@ -186,7 +190,7 @@ import type {
   RoundInnerPart
 } from '@renderer/composables/useMessageSegments'
 
-defineProps<{
+const props = defineProps<{
   segments: Segment[]
   renderedTextHtml: Map<TextPart, string>
   isRoundCollapsed: boolean
@@ -206,4 +210,10 @@ const emit = defineEmits<{
 }>()
 
 const chatStore = useChatStore()
+const settingsStore = useSettingsStore()
+
+const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
+
+/** Auto-collapse finished rounds in every mode except Default/Cozy. */
+const autoCollapseRounds = computed(() => densityMode.value !== 'default' && props.isRoundCollapsed)
 </script>

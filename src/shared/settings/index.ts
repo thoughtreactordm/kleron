@@ -1,6 +1,7 @@
 export {
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
+  type ChatDensityMode,
   type SettingMetadata,
   type SettingValueType,
   type SettingsGroup,

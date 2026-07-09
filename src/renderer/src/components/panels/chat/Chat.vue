@@ -57,8 +57,10 @@
         <UChatMessages
           :should-scroll-to-bottom="true"
           :should-auto-scroll="true"
-          :spacing-offset="16"
-          :ui="{ root: 'px-8 pt-8' }"
+          :compact="densityCompact"
+          :spacing-offset="densitySpacingOffset"
+          :ui="{ root: densityMessagesRootClass }"
+          :data-chat-density="densityMode"
         >
           <template
             v-if="convMessages.length === 0"
@@ -431,6 +433,7 @@ import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
 import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
+import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const props = defineProps<{
@@ -448,6 +451,34 @@ const appStore = useAppStore()
 const settingsStore = useSettingsStore()
 // When embedded (project-less welcome chat), render a streamlined chrome.
 const { embedded } = useChatEmbed()
+
+/** Global chat density — drives message spacing and (via children) collapse/quiet. */
+const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
+const densityCompact = computed(
+  () => densityMode.value === 'compact' || densityMode.value === 'quiet'
+)
+const densitySpacingOffset = computed(() => {
+  switch (densityMode.value) {
+    case 'spacious':
+      return 32
+    case 'compact':
+    case 'quiet':
+      return 8
+    default:
+      return 16
+  }
+})
+const densityMessagesRootClass = computed(() => {
+  switch (densityMode.value) {
+    case 'spacious':
+      return 'px-8 pt-10 chat-density-spacious'
+    case 'compact':
+    case 'quiet':
+      return 'px-6 pt-4 chat-density-compact'
+    default:
+      return 'px-8 pt-8 chat-density-default'
+  }
+})
 
 // Spawned panels track their own conversation independently of the primary's
 // focus pointer. When bound to an existing conversation (sidebar → "Open in new
