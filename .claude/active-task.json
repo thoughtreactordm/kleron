@@ -1,1 +1,8 @@
-{}
+{
+  "title": "Model selector upgrade (shared UPopover + command palette)",
+  "url": "WS11-5",
+  "project": "kleron",
+  "taskId": "01KV8HN6Q4FN9SW00FSW32W4F3",
+  "workstreamId": "WS11-5",
+  "branch": "ws11-5-model-selector"
+}

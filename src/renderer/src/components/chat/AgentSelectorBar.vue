@@ -10,30 +10,11 @@
         aria-label="Toggle conversation sidebar"
         @click="chatStore.toggleSidebar()"
       />
-      <UDropdownMenu
-        :items="agentMenuItems"
-        :modal="false"
-        :content="{ align: 'start' }"
-        :ui="{ content: 'min-w-44' }"
-      >
-        <UButton
-          :icon="selectedAgentIcon"
-          :label="selectedAgentLabel"
-          trailing-icon="i-lucide-chevron-down"
-          variant="ghost"
-          color="neutral"
-          size="sm"
-          :disabled="props.streaming"
-        />
-        <template #metered-trailing>
-          <UTooltip text="Raw usage — not included in your subscription allotment">
-            <UIcon
-              name="i-lucide-badge-dollar-sign"
-              class="size-4 text-warning shrink-0"
-            />
-          </UTooltip>
-        </template>
-      </UDropdownMenu>
+      <AgentSelector
+        :selected-id="chatStore.selectedAgent?.id"
+        :disabled="props.streaming"
+        @select="emit('agentChange', $event)"
+      />
       <UDropdownMenu
         v-if="showEffortPicker"
         :items="effortMenuItems"
@@ -182,13 +163,12 @@ import { computed, watch } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
+import { adapterOf } from '@renderer/composables/useAgentConfig'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { isHttpAgenticBrand } from '@shared/adapters'
-import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import GagGifPickerModal from '@renderer/components/chat/GagGifPickerModal.vue'
-import type { AgentConfig, ChatGagGif, EffortLevel } from '../../types'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
+import type { ChatGagGif, EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const props = defineProps<{
@@ -206,8 +186,6 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
-const capStore = useCapabilitiesStore()
-const { agents } = useAgentConfig()
 const { embedded } = useChatEmbed()
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
@@ -228,59 +206,6 @@ const freshModeTooltip = computed(() =>
     ? 'Fresh Mode ON — every send starts a new conversation.'
     : 'Fresh Mode — start a new conversation with every send.'
 )
-
-// ── Ollama agent menu ────────────────────────────────────────────────────
-
-const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  ollama: 'Ollama',
-  openai: 'OpenAI',
-  pi: 'Pi',
-  openrouter: 'OpenRouter',
-  kimi: 'Kimi'
-}
-
-const agentMenuItems = computed(() => {
-  const groups = new Map<string, AgentConfig[]>()
-  for (const agent of agents.value) {
-    const key = agent.brand ?? 'other'
-    const list = groups.get(key) ?? []
-    list.push(agent)
-    groups.set(key, list)
-  }
-
-  const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
-    ([brand, brandAgents]) => {
-      const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-      const brandLabel = BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand
-      const icon = brandAgents[0]?.icon
-
-      // Missing CLI → a single disabled brand row (no model submenu).
-      if (cap && !capStore.isAvailable(cap)) {
-        return {
-          label: `${brandLabel} · not installed`,
-          icon,
-          description: CAPABILITY_META[cap].hint,
-          disabled: true
-        }
-      }
-
-      return {
-        label: brandLabel,
-        icon,
-        children: brandAgents.map((agent) => ({
-          label: agent.label,
-          // Metered models render a cost warning via the #metered-trailing slot.
-          slot: agent.metered ? 'metered' : undefined,
-          onSelect: () => emit('agentChange', agent.id)
-        }))
-      }
-    }
-  )
-
-  return brandItems
-})
 
 // ── Effort picker ────────────────────────────────────────────────────────
 
@@ -461,8 +386,4 @@ const ollamaCtxLabel = computed(() => {
   const val = OLLAMA_CTX_STEPS[ollamaCtxIndex.value] ?? 8192
   return val >= 1024 ? `${val / 1024}k` : String(val)
 })
-
-const selectedAgentIcon = computed(() => chatStore.selectedAgent?.icon ?? 'i-lucide-bot')
-
-const selectedAgentLabel = computed(() => chatStore.selectedAgent?.label ?? 'Select agent')
 </script>

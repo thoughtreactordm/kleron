@@ -13,11 +13,12 @@
 
         <div class="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <UFormField label="Agent">
-            <USelect
-              v-model="selectedAgentId"
-              :items="agentOptions"
-              value-key="value"
+            <AgentSelector
+              :selected-id="selectedAgentId"
+              block
+              variant="outline"
               class="w-full"
+              @select="selectedAgentId = $event"
             />
           </UFormField>
 
@@ -232,6 +233,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{
   open: boolean
@@ -254,13 +256,6 @@ const selectedTaskIds = ref<string[]>([])
 const selectedAgentId = ref<string | undefined>(undefined)
 const selectedEffort = ref<EffortLevel | null>(null)
 
-const BRAND_LABELS: Record<string, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  openai: 'OpenAI',
-  pi: 'Pi'
-}
-
 const EFFORT_OPTIONS: Array<{ label: string; value: EffortLevel | null }> = [
   { label: 'Default', value: null },
   { label: 'Ultracode', value: 'ultracode' },
@@ -276,13 +271,6 @@ const availableAgents = computed(() =>
     const cap = agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : null
     return !cap || capStore.isAvailable(cap)
   })
-)
-
-const agentOptions = computed(() =>
-  availableAgents.value.map((agent) => ({
-    label: `${BRAND_LABELS[agent.brand ?? ''] ?? agent.brand ?? 'Agent'} · ${agent.label}`,
-    value: agent.id
-  }))
 )
 
 const selectedAgent = computed<AgentConfig | undefined>(

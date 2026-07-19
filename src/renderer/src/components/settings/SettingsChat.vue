@@ -9,11 +9,12 @@
         label="Default Chat Model"
         description="The agent pre-selected when opening a new chat session."
       >
-        <USelect
-          v-model="chatDefaultModel"
-          :items="chatModelItems"
-          value-key="value"
+        <AgentSelector
+          :selected-id="chatDefaultModel"
+          block
+          variant="outline"
           class="w-64"
+          @select="chatDefaultModel = $event"
         />
       </UFormField>
       <UFormField
@@ -258,11 +259,11 @@
 import { computed, ref, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -272,15 +273,6 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const capStore = useCapabilitiesStore()
-const { agents, isAgentAvailable } = useAgentConfig()
-
-const chatModelItems = computed(() =>
-  agents.value.map((a) => ({
-    label: isAgentAvailable(a) ? a.label : `${a.label} · not installed`,
-    value: a.id,
-    disabled: !isAgentAvailable(a)
-  }))
-)
 
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,

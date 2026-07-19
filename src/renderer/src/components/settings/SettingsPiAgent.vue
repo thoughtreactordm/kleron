@@ -10,6 +10,19 @@
         <code class="text-xs bg-elevated px-1 py-0.5 rounded">provider/model-id</code> format (e.g.
         <code class="text-xs bg-elevated px-1 py-0.5 rounded">anthropic/claude-opus-4-7</code>).
       </p>
+      <UFormField
+        label="Picker preview"
+        description="How enabled Pi models appear in the shared agent selector. Selection is not saved."
+      >
+        <AgentSelector
+          :selected-id="previewAgentId"
+          :brands="['pi']"
+          block
+          variant="outline"
+          class="w-72"
+          @select="previewAgentId = $event"
+        />
+      </UFormField>
       <UCard>
         <div class="space-y-3">
           <div
@@ -83,12 +96,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import SettingsSection from './SettingsSection.vue'
+import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 
 const settingsStore = useSettingsStore()
+const { agents } = useAgentConfig()
 
 interface PiModelEntry {
   id: string
@@ -97,6 +113,19 @@ interface PiModelEntry {
 }
 
 const piModels = computed(() => (settingsStore.get('pi.models') as PiModelEntry[]) ?? [])
+
+const piAgents = computed(() => agents.value.filter((a) => a.brand === 'pi'))
+const previewAgentId = ref<string | undefined>(undefined)
+
+watch(
+  piAgents,
+  (list) => {
+    if (!list.some((a) => a.id === previewAgentId.value)) {
+      previewAgentId.value = list[0]?.id
+    }
+  },
+  { immediate: true }
+)
 
 const piModelsLoading = ref(false)
 const piModelsError = ref(false)
