@@ -21,8 +21,10 @@ components.d.ts
 # Agent worktrees
 .claude/worktrees/
 
-# Kanban card files (operational state, accessed via MCP tools)
-.kleron/board/*.md
+# Kanban card files are tracked so project management state travels with the
+# repo. Only the transient atomic-write temp files are ignored.
+.kleron/board/.*.tmp
+.kleron/**/.*.tmp
 
 # Fetched Piper binaries + voices (populated by scripts/fetch-piper.cjs at build)
 resources/piper/

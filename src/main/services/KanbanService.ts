@@ -293,6 +293,7 @@ export class KanbanService {
     const existingPath = this.findCardFile(taskId)
     if (!existingPath) throw new Error(`No card found with taskId "${taskId}".`)
     const card = this.parseCardFile(existingPath)
+    const beforeSignature = cardContentSignature(card)
 
     if (patch.title !== undefined) {
       const title = patch.title.trim()
@@ -333,9 +334,18 @@ export class KanbanService {
     }
     if (patch.body !== undefined) card.body = patch.body
     if (patch.order !== undefined) card.order = patch.order
-    card.updated = new Date().toISOString()
 
     const nextPath = this.cardFilePath(card)
+    const renamed = path.resolve(nextPath) !== path.resolve(existingPath)
+    // Idempotent write: if the patch changed nothing material (a no-op move, a
+    // redundant re-save), keep the existing `updated` timestamp and skip the
+    // rewrite entirely. This keeps the tracked card file byte-stable in git so
+    // agents don't see phantom diffs on files they didn't meaningfully change.
+    if (!renamed && cardContentSignature(card) === beforeSignature) {
+      return card
+    }
+    card.updated = new Date().toISOString()
+
     atomicWrite(nextPath, serializeCard(card))
     if (path.resolve(nextPath) !== path.resolve(existingPath)) {
       try {
@@ -509,6 +519,16 @@ function serializeCard(card: KanbanCard): string {
   }
   const body = card.body.trim()
   return matter.stringify(body ? `${body}\n` : '', frontmatter)
+}
+
+/**
+ * Serialized form of a card with the volatile `updated` timestamp neutralized.
+ * Two cards with the same signature persist to identical bytes (modulo the
+ * timestamp), so an unchanged signature means a write would only churn the
+ * timestamp — the idempotent-write check in `updateCard` skips those.
+ */
+function cardContentSignature(card: KanbanCard): string {
+  return serializeCard({ ...card, updated: '' })
 }
 
 /** Trim, drop empties, and de-dupe a workstream tag list; undefined when empty. */

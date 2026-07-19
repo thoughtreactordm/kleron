@@ -180,6 +180,7 @@ export class WikiService {
     const abs = this.vaultPathFor(name)
     if (!fs.existsSync(abs)) throw new Error(`No wiki document named "${name}".`)
     const doc = this.parseDocFile(abs)
+    const beforeSignature = docContentSignature(doc)
 
     if (patch.title !== undefined) {
       const title = patch.title.trim()
@@ -187,6 +188,13 @@ export class WikiService {
       doc.title = title
     }
     if (patch.body !== undefined) doc.body = patch.body
+
+    // Idempotent write: a patch that changes nothing material (e.g. a re-save
+    // with identical title/body) keeps the existing `updated` timestamp and
+    // skips the rewrite, so the tracked doc stays byte-stable in git.
+    if (docContentSignature(doc) === beforeSignature) {
+      return doc
+    }
     doc.updated = new Date().toISOString()
 
     atomicWrite(abs, serializeDoc(doc))
@@ -551,6 +559,15 @@ function serializeDoc(doc: WikiDoc): string {
   }
   const body = doc.body.trim()
   return matter.stringify(body ? `${body}\n` : '', frontmatter)
+}
+
+/**
+ * Serialized form of a doc with the volatile `updated` timestamp neutralized, so
+ * an unchanged signature means a write would only churn the timestamp. The
+ * idempotent-write check in `update` skips those writes.
+ */
+function docContentSignature(doc: WikiDoc): string {
+  return serializeDoc({ ...doc, updated: '' })
 }
 
 /** Recursively collect absolute paths of every `.md` file under `dir`. */
