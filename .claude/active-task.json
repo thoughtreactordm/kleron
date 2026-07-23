@@ -1,8 +1,8 @@
 {
-  "title": "LM-04 · LoopRunService + SQLite run state",
-  "url": "WS13-5",
+  "title": "LM-06 · Executor interface + registry",
+  "url": "WS13-6",
   "project": "kleron",
-  "taskId": "01KXXP88B06SWH0G6J4XCD1R9F",
-  "workstreamId": "WS13-5",
+  "taskId": "01KXXP8C7CK2YASGZWCZ5CN9XK",
+  "workstreamId": "WS13-6",
   "branch": "feat/ouro-loop-builder"
 }

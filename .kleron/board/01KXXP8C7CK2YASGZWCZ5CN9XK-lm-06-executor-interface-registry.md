@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP8C7CK2YASGZWCZ5CN9XK
 title: LM-06 · Executor interface + registry
-status: backlog
+status: in-progress
 priority: high
 labels:
   - executors
@@ -11,9 +11,9 @@ workstreamId: WS13-6
 dependsOn:
   - 01KXXP7FPPMC3EBR9WRQW01CD4
 effort: low
-order: 67
+order: 5
 created: '2026-07-19T17:19:51.532Z'
-updated: '2026-07-19T17:19:51.532Z'
+updated: '2026-07-23T22:30:29.048Z'
 ---
 **Phase 2 — Executors (main). The seam that keeps orchestration local.**
 
