@@ -16,7 +16,9 @@ export type {
   LoopEdge,
   LoopEdgeKind,
   LoopGraph,
+  LoopGraphCreate,
   LoopGraphDefaults,
+  LoopGraphUpdate,
   LoopGraphVersion,
   LoopNode,
   LoopNodeKind,
@@ -28,7 +30,7 @@ export type {
   TaskNode
 } from './types'
 
-export { LOOP_GRAPH_VERSION } from './types'
+export { LOOP_CHANGED_CHANNEL, LOOP_GRAPH_EXT, LOOP_GRAPH_VERSION, LOOP_GRAPHS_DIR } from './types'
 
 export type {
   CostUsdPredicate,

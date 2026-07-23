@@ -35,6 +35,7 @@ import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
 import { workstreamService } from './services/WorkstreamService'
 import { wikiWatcher } from './services/WikiWatcher'
+import { loopWatcher } from './services/loop/LoopWatcher'
 import { registerWindowHandlers } from './ipc/windowHandlers'
 import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
@@ -161,6 +162,7 @@ app.whenReady().then(() => {
         kanbanWatcher.start(activeProject)
         workstreamWatcher.start(activeProject)
         wikiWatcher.start(activeProject)
+        loopWatcher.start(activeProject)
         maybeAutoInitKanban()
         // Drop bindings whose worktree was deleted while the app was closed.
         void pruneStaleBindings(activeProject)
@@ -212,6 +214,7 @@ app.on('before-quit', () => {
   kanbanWatcher.stop()
   workstreamWatcher.stop()
   wikiWatcher.stop()
+  loopWatcher.stop()
   settingsService.stopWatching()
   rustLanguageService.stop()
   kleronMcpService.stopAll().catch(() => {})

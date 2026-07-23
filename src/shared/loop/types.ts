@@ -13,6 +13,15 @@ export const LOOP_GRAPH_VERSION = 1 as const
 
 export type LoopGraphVersion = typeof LOOP_GRAPH_VERSION
 
+/** Loop definitions directory, relative to the project root (LM-03). */
+export const LOOP_GRAPHS_DIR = '.kleron/loops'
+
+/** On-disk filename suffix for a {@link LoopGraph} (`<slug>.ouro.json`). */
+export const LOOP_GRAPH_EXT = '.ouro.json'
+
+/** Renderer ⇆ main broadcast channel fired when `.kleron/loops/` changes. */
+export const LOOP_CHANGED_CHANNEL = 'loop:changed'
+
 export type LoopNodeKind =
   | 'task'
   | 'guard'
@@ -169,6 +178,31 @@ export interface LoopGraph {
   entryNodeId?: string
   createdAt?: string
   updatedAt?: string
+}
+
+/** Fields accepted when creating a graph. Only `name` is required. */
+export interface LoopGraphCreate {
+  name: string
+  /** Explicit id / filename slug (derived from `name` when omitted). */
+  id?: string
+  description?: string
+  nodes?: LoopNode[]
+  edges?: LoopEdge[]
+  defaults?: Partial<LoopGraphDefaults>
+  entryNodeId?: string
+}
+
+/**
+ * Mutable fields on an existing graph. `id` is immutable (filename identity);
+ * pass a full replacement for `nodes` / `edges` / `defaults` when editing.
+ */
+export interface LoopGraphUpdate {
+  name?: string
+  description?: string | null
+  nodes?: LoopNode[]
+  edges?: LoopEdge[]
+  defaults?: Partial<LoopGraphDefaults>
+  entryNodeId?: string | null
 }
 
 export type RunStatus =

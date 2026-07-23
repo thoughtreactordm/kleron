@@ -1,8 +1,8 @@
 {
-  "title": "Model selector upgrade (shared UPopover + command palette)",
-  "url": "WS11-5",
+  "title": "LM-03 · LoopGraphService (git-tracked defs + watcher)",
+  "url": "WS13-4",
   "project": "kleron",
-  "taskId": "01KV8HN6Q4FN9SW00FSW32W4F3",
-  "workstreamId": "WS11-5",
-  "branch": "ws11-5-model-selector"
+  "taskId": "01KXXP82YB28FZW8G9W0TY6E9J",
+  "workstreamId": "WS13-4",
+  "branch": "feat/ouro-loop-builder"
 }
