@@ -1,8 +1,1 @@
-{
-  "title": "LM-07 · LocalAgentExecutor (wraps AgentSessionService)",
-  "url": "WS13-8",
-  "project": "kleron",
-  "taskId": "01KXXP91XVQTJ0KWM4KVF3F1N2",
-  "workstreamId": "WS13-8",
-  "branch": "feat/ouro-loop-builder"
-}
+{"title":"LM-09 · Ouro graph interpreter / loop runtime","url":"WS13-10","project":"kleron","taskId":"01KXXP9RDFD50Q9QRQV3088CA9","workstreamId":"WS13-10","branch":"feat/ouro-loop-builder"}
