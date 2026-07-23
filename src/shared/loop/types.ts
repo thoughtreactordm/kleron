@@ -1,0 +1,231 @@
+// ---------------------------------------------------------------------------
+// Ouro — Loop graph + run-state shapes (LM-01)
+// ---------------------------------------------------------------------------
+// Contract every downstream LM builds on. Persisted as `.kleron/loops/*.ouro.json`
+// (LM-03) and SQLite run rows (LM-04). Electron-free for vitest.
+// ---------------------------------------------------------------------------
+
+import type { GuardAction, GuardSpec, JudgeVerdict, Predicate } from './guards'
+import type { LoopExecutorId } from './executor'
+
+/** Current on-disk schema version for {@link LoopGraph}. Bump with migrations. */
+export const LOOP_GRAPH_VERSION = 1 as const
+
+export type LoopGraphVersion = typeof LOOP_GRAPH_VERSION
+
+export type LoopNodeKind =
+  | 'task'
+  | 'guard'
+  | 'branch'
+  | 'loop-back'
+  | 'board-source'
+  | 'human'
+  | 'notify'
+
+/** Canvas position persisted on each node (Vue Flow round-trip — LM-13). */
+export interface LoopNodePosition {
+  x: number
+  y: number
+}
+
+interface LoopNodeBase {
+  id: string
+  kind: LoopNodeKind
+  /** Optional display label on the canvas. */
+  label?: string
+  position: LoopNodePosition
+}
+
+/**
+ * Well-known branch route keys. {@link BranchNode.routes} is authoritative;
+ * {@link LoopEdge.label} mirrors them for canvas display.
+ */
+export type BranchRouteKey =
+  | JudgeVerdict
+  | GuardAction
+  | 'approve'
+  | 'reject'
+  | 'edit-and-continue'
+  | (string & {})
+
+/** Run a prompt on a chosen executor (local CLI / delegate / cloud). */
+export interface TaskNode extends LoopNodeBase {
+  kind: 'task'
+  prompt: string
+  /** Registry id — see {@link LoopExecutorId} / LM-06. */
+  executorId: LoopExecutorId | (string & {})
+  /** AgentConfig id / brand-qualified model when the executor needs one. */
+  agentId?: string
+  /** Reasoning effort override for brands that support it. */
+  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max' | 'ultracode'
+}
+
+/** Evaluate a {@link GuardSpec}; may pause / notify / escalate. */
+export interface GuardNode extends LoopNodeBase {
+  kind: 'guard'
+  guard: GuardSpec
+}
+
+/**
+ * Route on a prior verdict. `routes` is authoritative for the runtime;
+ * matching edges should carry the same key in {@link LoopEdge.label}.
+ */
+export interface BranchNode extends LoopNodeBase {
+  kind: 'branch'
+  routes: Partial<Record<BranchRouteKey, string>>
+  /** Fallback target when no route key matches. */
+  defaultTargetId?: string
+}
+
+/**
+ * Jump back to `targetNodeId` — the actual loop. Runtime owns the counter;
+ * `until` / `maxIterations` stop the cycle (alongside graph-level caps).
+ */
+export interface LoopBackNode extends LoopNodeBase {
+  kind: 'loop-back'
+  targetNodeId: string
+  until?: Predicate | Predicate[]
+  /** Per-node cap; graph `defaults.maxIterations` still applies as a hard ceiling. */
+  maxIterations?: number
+}
+
+/** Pull kanban cards from a column and drive them through stages (LM-20). */
+export interface BoardSourceNode extends LoopNodeBase {
+  kind: 'board-source'
+  /** Kanban column `status` id to iterate. */
+  sourceStatus: string
+  workstream?: string
+  /** Ordered column ids cards move through as the loop progresses. */
+  stageStatuses?: string[]
+}
+
+/** Human checkpoint — approve / reject / edit-and-continue (LM-11 / LM-15). */
+export type CheckpointDecision = 'approve' | 'reject' | 'edit-and-continue'
+
+export interface HumanNode extends LoopNodeBase {
+  kind: 'human'
+  prompt: string
+  /** Defaults to all three when omitted. */
+  decisions?: CheckpointDecision[]
+}
+
+/** Fire a toast / push / alarm without pausing (unless channel is `alarm`). */
+export type NotifyChannel = 'toast' | 'push' | 'alarm'
+
+export interface NotifyNode extends LoopNodeBase {
+  kind: 'notify'
+  message: string
+  channel: NotifyChannel
+}
+
+export type LoopNode =
+  | TaskNode
+  | GuardNode
+  | BranchNode
+  | LoopBackNode
+  | BoardSourceNode
+  | HumanNode
+  | NotifyNode
+
+export type LoopEdgeKind = 'flow' | 'branch'
+
+/**
+ * Graph edge. For branch hubs, `label` mirrors {@link BranchNode.routes}
+ * (display + validation); the runtime resolves the next node from `routes`.
+ */
+export interface LoopEdge {
+  id: string
+  source: string
+  target: string
+  kind?: LoopEdgeKind
+  label?: BranchRouteKey
+}
+
+/** Per-graph safety defaults (settings in LM-02 supply global fallbacks). */
+export interface LoopGraphDefaults {
+  maxIterations: number
+  tokenBudget?: number
+  costBudgetUsd?: number
+  wallClockMs?: number
+  /** Default executor for Task nodes that omit `executorId`. */
+  executorId?: LoopExecutorId | (string & {})
+  /** Default guard-judge model id. */
+  judgeModel?: string
+}
+
+/**
+ * Git-tracked loop definition (`.kleron/loops/<slug>.ouro.json`).
+ * `version` is locked at {@link LOOP_GRAPH_VERSION} for this shape.
+ */
+export interface LoopGraph {
+  version: LoopGraphVersion
+  id: string
+  name: string
+  description?: string
+  nodes: LoopNode[]
+  edges: LoopEdge[]
+  defaults: LoopGraphDefaults
+  /** Explicit entry; when omitted, runtime picks a node with no inbound edges. */
+  entryNodeId?: string
+  createdAt?: string
+  updatedAt?: string
+}
+
+export type RunStatus =
+  | 'idle'
+  | 'running'
+  | 'paused'
+  | 'awaiting-remote'
+  | 'done'
+  | 'failed'
+  | 'killed'
+
+export interface BudgetSpent {
+  tokens: number
+  costUsd: number
+  wallClockMs: number
+}
+
+/**
+ * Live / persisted run cursor (LM-04). Survives app restart so checkpoints
+ * and awaiting-remote polls can resume.
+ */
+export interface RunState {
+  status: RunStatus
+  /** 0 before the first LoopBack; increments each time a LoopBack fires. */
+  iteration: number
+  budgetSpent: BudgetSpent
+  activeNodeId: string | null
+  pauseReason?: string
+  error?: string
+  /** Cloud / async handle id while `status === 'awaiting-remote'`. */
+  pendingExecHandleId?: string
+}
+
+export type IterationRecordStatus = 'running' | 'done' | 'failed' | 'cancelled' | 'awaiting-remote'
+
+/**
+ * One node visit within a run. Streamed into the live overlay (LM-14) and
+ * persisted under `loop_iterations` (LM-04).
+ */
+export interface IterationRecord {
+  id: string
+  runId: string
+  iteration: number
+  nodeId: string
+  nodeKind: LoopNodeKind
+  startedAt: string
+  endedAt?: string
+  status: IterationRecordStatus
+  executorId?: string
+  output?: string
+  summary?: string
+  tokensUsed?: number
+  costUsd?: number
+  exitCode?: number
+  filesChanged?: string[]
+  /** Guard / judge / human outcome when applicable. */
+  verdict?: JudgeVerdict | GuardAction | CheckpointDecision
+  reason?: string
+  error?: string
+}
