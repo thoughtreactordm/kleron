@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP7M4CQQGNW7VD2631E2F5
 title: LM-02 · Ouro settings schema + settings tab
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - foundations
@@ -9,9 +9,9 @@ labels:
 workstream: WS13
 workstreamId: WS13-2
 effort: low
-order: 63
+order: 1
 created: '2026-07-19T17:19:26.859Z'
-updated: '2026-07-19T17:19:26.859Z'
+updated: '2026-07-23T22:02:54.396Z'
 ---
 **Phase 0 — Foundations.**
 

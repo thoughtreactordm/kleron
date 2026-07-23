@@ -21,6 +21,7 @@ const SECTION_LABELS: Record<string, string> = {
   insights: 'Insights Console Network Storage',
   ai: 'Ollama Local Models AI',
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
+  ouro: 'Ouro Loop Builder Guards Budget Alarm',
   pi: 'Pi Agent',
   mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
   wellbeing: 'Wellbeing Health',
@@ -1046,6 +1047,56 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'MCP Marketplace',
     description:
       'Browse search and install Model Context Protocol tools and servers from the official registry'
+  },
+
+  // Ouro
+  {
+    id: 'ouro.maxIterations',
+    section: 'ouro',
+    label: 'Max Iterations',
+    description: 'Default LoopBack ceiling for new Ouro graphs loop iteration cap'
+  },
+  {
+    id: 'ouro.tokenBudget',
+    section: 'ouro',
+    label: 'Token Budget',
+    description: 'Global token budget cap for an Ouro run 0 unlimited'
+  },
+  {
+    id: 'ouro.costBudgetUsd',
+    section: 'ouro',
+    label: 'Cost Budget USD',
+    description: 'Global dollar cost budget cap for an Ouro run 0 unlimited'
+  },
+  {
+    id: 'ouro.judgeModel',
+    section: 'ouro',
+    label: 'Guard Judge Model',
+    description: 'Default hybrid guard LLM judge model delegate ollama claude'
+  },
+  {
+    id: 'ouro.notify.enabled',
+    section: 'ouro',
+    label: 'Enable Notify',
+    description: 'Surface guard notify actions as non-blocking toast push alerts'
+  },
+  {
+    id: 'ouro.notify.channel',
+    section: 'ouro',
+    label: 'Notify Channel',
+    description: 'Where guard notify events land toast push both'
+  },
+  {
+    id: 'ouro.alarm.enabled',
+    section: 'ouro',
+    label: 'Enable Alarm',
+    description: 'Raise a blocking modal when a guard alarm action fires'
+  },
+  {
+    id: 'ouro.alarm.playSound',
+    section: 'ouro',
+    label: 'Alarm Play Sound',
+    description: 'Play a sound with the Ouro alarm modal'
   },
 
   // Wellbeing

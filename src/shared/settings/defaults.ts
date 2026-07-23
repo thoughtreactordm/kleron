@@ -244,6 +244,16 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.models': {},
   'ollama.numCtx': 8192,
 
+  // Ouro
+  'ouro.maxIterations': 10,
+  'ouro.tokenBudget': 0,
+  'ouro.costBudgetUsd': 0,
+  'ouro.judgeModel': '',
+  'ouro.notify.enabled': true,
+  'ouro.notify.channel': 'toast',
+  'ouro.alarm.enabled': true,
+  'ouro.alarm.playSound': true,
+
   // Wellbeing
   'wellbeing.enabled': false,
   'wellbeing.hydration.enabled': false,

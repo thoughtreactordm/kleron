@@ -67,6 +67,7 @@
           ref="aiSectionRef"
         />
         <SettingsRuntimeAdapter v-else-if="activeSection === 'adapter'" />
+        <SettingsOuro v-else-if="activeSection === 'ouro'" />
         <SettingsProjectManagement v-else-if="activeSection === 'projectManagement'" />
         <SettingsPiAgent v-else-if="activeSection === 'pi'" />
         <SettingsMcpMarketplace v-else-if="activeSection === 'mcpMarketplace'" />
@@ -155,6 +156,10 @@
           v-if="matchedSections?.has('adapter')"
           :filter="matchedEntries"
         />
+        <SettingsOuro
+          v-if="matchedSections?.has('ouro')"
+          :filter="matchedEntries"
+        />
         <SettingsProjectManagement
           v-if="matchedSections?.has('projectManagement')"
           :filter="matchedEntries"
@@ -193,6 +198,7 @@ import SettingsContextCards from './SettingsContextCards.vue'
 import SettingsChat from './SettingsChat.vue'
 import SettingsAI from './SettingsAI.vue'
 import SettingsRuntimeAdapter from './SettingsRuntimeAdapter.vue'
+import SettingsOuro from './SettingsOuro.vue'
 import SettingsPiAgent from './SettingsPiAgent.vue'
 import SettingsMcpMarketplace from './SettingsMcpMarketplace.vue'
 import SettingsInsights from './SettingsInsights.vue'
@@ -232,6 +238,7 @@ const sections = [
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
   { id: 'ai', label: 'Ollama', icon: 'simple-icons:ollama' },
   { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
+  { id: 'ouro', label: 'Ouro', icon: 'i-lucide-infinity' },
   { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },

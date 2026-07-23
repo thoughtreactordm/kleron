@@ -502,6 +502,27 @@ export interface SettingsSchema {
   /** User-defined dynamic timers (max 5) */
   'wellbeing.dynamicTimers': Record<string, DynamicTimerConfig>
 
+  // Ouro (loop builder) — global defaults / safety caps (LM-02)
+  /** Default max LoopBack iterations for new graphs (hard ceiling unless a node sets lower). */
+  'ouro.maxIterations': number
+  /** Global token budget across a run. `0` = unlimited. */
+  'ouro.tokenBudget': number
+  /** Global USD cost budget across a run. `0` = unlimited. */
+  'ouro.costBudgetUsd': number
+  /**
+   * Default guard-judge model id (brand-qualified, e.g. `ollama:qwen3:8b`).
+   * Empty = fall back to the Delegator default delegate.
+   */
+  'ouro.judgeModel': string
+  /** When a guard action is `notify`, surface a non-blocking toast/push. */
+  'ouro.notify.enabled': boolean
+  /** Where guard `notify` events land. */
+  'ouro.notify.channel': 'toast' | 'push' | 'both'
+  /** When a guard action is `alarm`, raise a blocking modal. */
+  'ouro.alarm.enabled': boolean
+  /** Play a sound with the alarm modal. */
+  'ouro.alarm.playSound': boolean
+
   // Insights
   /** Which tab opens by default in the Insights panel */
   'insights.defaultTab': 'console' | 'network' | 'storage'
@@ -528,6 +549,7 @@ export type SettingsGroup =
   | 'ai'
   | 'chat'
   | 'insights'
+  | 'ouro'
   | 'wellbeing'
   | 'widgets'
   | 'projectManagement'

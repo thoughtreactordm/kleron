@@ -15,6 +15,7 @@ export type SettingsSectionId =
   | 'insights'
   | 'ai'
   | 'adapter'
+  | 'ouro'
   | 'pi'
   | 'mcpMarketplace'
   | 'wellbeing'

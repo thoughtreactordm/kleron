@@ -1513,6 +1513,78 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
 
+  // ── Ouro ────────────────────────────────────────────────────────────────────
+  {
+    key: 'ouro.maxIterations',
+    valueType: 'number',
+    default: 10,
+    min: 1,
+    max: 1000,
+    step: 1,
+    description:
+      'Default maximum LoopBack iterations for new Ouro graphs. Individual graphs and LoopBack nodes can set a lower cap; this is the global ceiling when unset on the graph.',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.tokenBudget',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 10_000_000,
+    step: 1000,
+    description:
+      'Global token budget for an Ouro run. 0 = unlimited (graph/node caps still apply).',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.costBudgetUsd',
+    valueType: 'number',
+    default: 0,
+    min: 0,
+    max: 1000,
+    step: 0.5,
+    description:
+      'Global USD cost budget for an Ouro run. 0 = unlimited (graph/node caps still apply).',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.judgeModel',
+    valueType: 'string',
+    default: '',
+    description:
+      'Default model for hybrid guard LLM judges (brand-qualified id). Empty falls back to the Delegator default delegate.',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.notify.enabled',
+    valueType: 'boolean',
+    default: true,
+    description: 'Surface guard `notify` actions as non-blocking toast/push alerts',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.notify.channel',
+    valueType: 'string',
+    default: 'toast',
+    description: 'Where guard `notify` events land',
+    group: 'ouro',
+    enum: ['toast', 'push', 'both']
+  },
+  {
+    key: 'ouro.alarm.enabled',
+    valueType: 'boolean',
+    default: true,
+    description: 'Raise a blocking modal when a guard `alarm` action fires',
+    group: 'ouro'
+  },
+  {
+    key: 'ouro.alarm.playSound',
+    valueType: 'boolean',
+    default: true,
+    description: 'Play a sound with the alarm modal',
+    group: 'ouro'
+  },
+
   // ── Wellbeing ───────────────────────────────────────────────────────────────
   {
     key: 'wellbeing.enabled',
