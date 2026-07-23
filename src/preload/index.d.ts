@@ -482,6 +482,36 @@ declare global {
       kanbanOpenBoardFolder: () => Promise<void>
       kanbanGetCardPath: (taskId: string) => Promise<string | null>
       onKanbanChanged: (callback: () => void) => () => void
+      // Ouro loop store (WS13 — graph CRUD + run lifecycle + live events)
+      loopListGraphs: () => Promise<import('../shared/loop').LoopGraph[]>
+      loopGetGraph: (id: string) => Promise<import('../shared/loop').LoopGraph | null>
+      loopCreateGraph: (
+        input: import('../shared/loop').LoopGraphCreate
+      ) => Promise<import('../shared/loop').LoopGraph>
+      loopUpdateGraph: (
+        id: string,
+        patch: import('../shared/loop').LoopGraphUpdate
+      ) => Promise<import('../shared/loop').LoopGraph>
+      loopDeleteGraph: (id: string) => Promise<boolean>
+      loopListRuns: (graphId?: string) => Promise<import('../shared/loop').LoopRun[]>
+      loopGetRun: (runId: string) => Promise<import('../shared/loop').LoopRun | null>
+      loopListIterations: (runId: string) => Promise<import('../shared/loop').IterationRecord[]>
+      loopCreateRun: (
+        input: import('../shared/loop').LoopRunCreate
+      ) => Promise<import('../shared/loop').LoopRun>
+      loopStart: (
+        runId: string,
+        activeNodeId?: string | null
+      ) => Promise<import('../shared/loop').LoopRun>
+      loopPause: (runId: string, reason?: string) => Promise<import('../shared/loop').LoopRun>
+      loopResume: (runId: string) => Promise<import('../shared/loop').LoopRun>
+      loopStop: (runId: string) => Promise<import('../shared/loop').LoopRun>
+      loopKill: (runId: string) => Promise<import('../shared/loop').LoopRun>
+      loopDeleteRun: (runId: string) => Promise<boolean>
+      onLoopChanged: (callback: () => void) => () => void
+      onLoopRunEvent: (
+        callback: (event: import('../shared/loop').LoopRunEvent) => void
+      ) => () => void
       // Workstreams (Phase W — .kleron/workstreams.json registry)
       workstreamGetSnapshot: () => Promise<import('../shared/kanban').WorkstreamSnapshot>
       workstreamList: () => Promise<import('../shared/kanban').Workstream[]>

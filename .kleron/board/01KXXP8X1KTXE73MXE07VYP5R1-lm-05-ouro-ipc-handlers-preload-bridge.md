@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP8X1KTXE73MXE07VYP5R1
 title: LM-05 · Ouro IPC handlers + preload bridge
-status: backlog
+status: in-progress
 priority: high
 labels:
   - ipc
@@ -12,9 +12,9 @@ dependsOn:
   - 01KXXP82YB28FZW8G9W0TY6E9J
   - 01KXXP88B06SWH0G6J4XCD1R9F
 effort: medium
-order: 68
+order: 6
 created: '2026-07-19T17:20:08.754Z'
-updated: '2026-07-19T17:20:08.754Z'
+updated: '2026-07-23T22:38:01.361Z'
 ---
 **Phase 1 — Persistence (main↔renderer bridge).**
 

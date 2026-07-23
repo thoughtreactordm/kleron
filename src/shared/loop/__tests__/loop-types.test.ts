@@ -4,24 +4,46 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
+  LOOP_CHANGED_CHANNEL,
   LOOP_EXECUTOR_IDS,
   LOOP_GRAPH_VERSION,
+  LOOP_RUN_EVENT_CHANNEL,
   REMOTE_EXEC_CONTRACTS,
   remoteExecContract,
   type Executor,
   type GuardSpec,
   type LoopGraph,
   type LoopNode,
+  type LoopRunEvent,
   type RunState
 } from '../index'
 
 describe('shared/loop barrel', () => {
-  it('exports schema + executor id constants', () => {
+  it('exports schema + executor id + IPC channel constants', () => {
     expect(LOOP_GRAPH_VERSION).toBe(1)
+    expect(LOOP_CHANGED_CHANNEL).toBe('loop:changed')
+    expect(LOOP_RUN_EVENT_CHANNEL).toBe('loop:run-event')
     expect(LOOP_EXECUTOR_IDS.LOCAL_AGENT).toBe('local-agent')
     expect(LOOP_EXECUTOR_IDS.DELEGATE).toBe('delegate')
     expect(LOOP_EXECUTOR_IDS.CLAUDE_CLOUD).toBe('claude-cloud')
     expect(LOOP_EXECUTOR_IDS.CODEX_CLOUD).toBe('codex-cloud')
+  })
+
+  it('accepts a minimal LoopRunEvent payload', () => {
+    const event: LoopRunEvent = {
+      type: 'run-started',
+      runId: '01TEST',
+      graphId: 'fix-until-green',
+      state: {
+        status: 'running',
+        iteration: 0,
+        budgetSpent: { tokens: 0, costUsd: 0, wallClockMs: 0 },
+        activeNodeId: 't1'
+      },
+      at: new Date().toISOString()
+    }
+    expect(event.type).toBe('run-started')
+    expect(event.state.status).toBe('running')
   })
 
   it('accepts a minimal Task→Guard→LoopBack graph', () => {

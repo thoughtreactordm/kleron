@@ -26,6 +26,7 @@ import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
 import { registerKleronMcpHandlers } from './ipc/kleronMcpHandlers'
 import { kleronMcpService } from './services/KleronMcpService'
 import { registerKanbanHandlers, maybeAutoInitKanban } from './ipc/kanbanHandlers'
+import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
@@ -129,6 +130,7 @@ app.whenReady().then(() => {
   registerClaudeStreamHandlers()
   registerKleronMcpHandlers()
   registerKanbanHandlers()
+  registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
   registerProfessorHandlers()

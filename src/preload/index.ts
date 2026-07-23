@@ -806,6 +806,59 @@ const api = {
     }
   },
 
+  // Ouro loop store (WS13 — graph CRUD + run lifecycle + live events)
+  loopListGraphs: () =>
+    ipcRenderer.invoke('loop:listGraphs') as Promise<import('../shared/loop').LoopGraph[]>,
+  loopGetGraph: (id: string) =>
+    ipcRenderer.invoke('loop:getGraph', id) as Promise<import('../shared/loop').LoopGraph | null>,
+  loopCreateGraph: (input: import('../shared/loop').LoopGraphCreate) =>
+    ipcRenderer.invoke('loop:createGraph', input) as Promise<import('../shared/loop').LoopGraph>,
+  loopUpdateGraph: (id: string, patch: import('../shared/loop').LoopGraphUpdate) =>
+    ipcRenderer.invoke('loop:updateGraph', id, patch) as Promise<
+      import('../shared/loop').LoopGraph
+    >,
+  loopDeleteGraph: (id: string) => ipcRenderer.invoke('loop:deleteGraph', id) as Promise<boolean>,
+  loopListRuns: (graphId?: string) =>
+    ipcRenderer.invoke('loop:listRuns', graphId) as Promise<import('../shared/loop').LoopRun[]>,
+  loopGetRun: (runId: string) =>
+    ipcRenderer.invoke('loop:getRun', runId) as Promise<import('../shared/loop').LoopRun | null>,
+  loopListIterations: (runId: string) =>
+    ipcRenderer.invoke('loop:listIterations', runId) as Promise<
+      import('../shared/loop').IterationRecord[]
+    >,
+  loopCreateRun: (input: import('../shared/loop').LoopRunCreate) =>
+    ipcRenderer.invoke('loop:createRun', input) as Promise<import('../shared/loop').LoopRun>,
+  loopStart: (runId: string, activeNodeId?: string | null) =>
+    ipcRenderer.invoke('loop:start', runId, activeNodeId) as Promise<
+      import('../shared/loop').LoopRun
+    >,
+  loopPause: (runId: string, reason?: string) =>
+    ipcRenderer.invoke('loop:pause', runId, reason) as Promise<import('../shared/loop').LoopRun>,
+  loopResume: (runId: string) =>
+    ipcRenderer.invoke('loop:resume', runId) as Promise<import('../shared/loop').LoopRun>,
+  loopStop: (runId: string) =>
+    ipcRenderer.invoke('loop:stop', runId) as Promise<import('../shared/loop').LoopRun>,
+  loopKill: (runId: string) =>
+    ipcRenderer.invoke('loop:kill', runId) as Promise<import('../shared/loop').LoopRun>,
+  loopDeleteRun: (runId: string) => ipcRenderer.invoke('loop:deleteRun', runId) as Promise<boolean>,
+  onLoopChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('loop:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('loop:changed', handler)
+    }
+  },
+  onLoopRunEvent: (
+    callback: (event: import('../shared/loop').LoopRunEvent) => void
+  ): (() => void) => {
+    const handler = (_: unknown, event: import('../shared/loop').LoopRunEvent): void =>
+      callback(event)
+    ipcRenderer.on('loop:run-event', handler)
+    return () => {
+      ipcRenderer.removeListener('loop:run-event', handler)
+    }
+  },
+
   // Workstreams (Phase W — .kleron/workstreams.json registry)
   workstreamGetSnapshot: () =>
     ipcRenderer.invoke('workstream:getSnapshot') as Promise<

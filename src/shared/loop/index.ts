@@ -25,6 +25,8 @@ export type {
   LoopNodePosition,
   LoopRun,
   LoopRunCreate,
+  LoopRunEvent,
+  LoopRunEventType,
   LoopRunStatePatch,
   NotifyChannel,
   NotifyNode,
@@ -33,7 +35,13 @@ export type {
   TaskNode
 } from './types'
 
-export { LOOP_CHANGED_CHANNEL, LOOP_GRAPH_EXT, LOOP_GRAPH_VERSION, LOOP_GRAPHS_DIR } from './types'
+export {
+  LOOP_CHANGED_CHANNEL,
+  LOOP_GRAPH_EXT,
+  LOOP_GRAPH_VERSION,
+  LOOP_GRAPHS_DIR,
+  LOOP_RUN_EVENT_CHANNEL
+} from './types'
 
 export type {
   CostUsdPredicate,

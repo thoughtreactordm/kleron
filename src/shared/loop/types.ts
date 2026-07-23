@@ -22,6 +22,9 @@ export const LOOP_GRAPH_EXT = '.ouro.json'
 /** Renderer ⇆ main broadcast channel fired when `.kleron/loops/` changes. */
 export const LOOP_CHANGED_CHANNEL = 'loop:changed'
 
+/** Renderer ⇆ main push channel for live run status (LM-05 / LM-09 / LM-14). */
+export const LOOP_RUN_EVENT_CHANNEL = 'loop:run-event'
+
 export type LoopNodeKind =
   | 'task'
   | 'guard'
@@ -290,3 +293,38 @@ export interface LoopRunCreate {
 
 /** Patchable run-cursor fields (runtime / guard / checkpoint writers). */
 export type LoopRunStatePatch = Partial<RunState>
+
+/**
+ * Live-run event kinds pushed on {@link LOOP_RUN_EVENT_CHANNEL}.
+ * Lifecycle transitions come from LM-05 handlers; runtime ticks (LM-09) add
+ * `state-updated` / `iteration-updated` / node enter-exit.
+ */
+export type LoopRunEventType =
+  | 'run-created'
+  | 'run-started'
+  | 'run-paused'
+  | 'run-resumed'
+  | 'run-stopped'
+  | 'run-killed'
+  | 'run-failed'
+  | 'run-done'
+  | 'state-updated'
+  | 'iteration-updated'
+  | 'node-entered'
+  | 'node-exited'
+
+/**
+ * Payload for `loop:run-event`. Always carries the latest {@link RunState}
+ * so the overlay (LM-14) can paint without a follow-up fetch.
+ */
+export interface LoopRunEvent {
+  type: LoopRunEventType
+  runId: string
+  graphId: string
+  state: RunState
+  /** ISO-8601 timestamp when the event was emitted. */
+  at: string
+  /** Optional iteration row for node / iteration updates. */
+  iteration?: IterationRecord
+  reason?: string
+}
