@@ -496,6 +496,225 @@ describe('OuroRuntime', () => {
       true
     )
   })
+
+  // ── LM-11 — Checkpoint controller ──────────────────────────────────────────
+
+  function makeHumanGateGraph(): LoopGraph {
+    return {
+      version: LOOP_GRAPH_VERSION,
+      id: 'human-gate',
+      name: 'Human gate',
+      entryNodeId: 'task',
+      defaults: { maxIterations: 3 },
+      nodes: [
+        {
+          id: 'task',
+          kind: 'task',
+          prompt: 'do work',
+          executorId: 'fake-local',
+          position: { x: 0, y: 0 }
+        },
+        {
+          id: 'human',
+          kind: 'human',
+          prompt: 'Approve the change?',
+          position: { x: 0, y: 80 }
+        },
+        {
+          id: 'after',
+          kind: 'task',
+          prompt: 'finish',
+          executorId: 'fake-local',
+          position: { x: 0, y: 160 }
+        }
+      ],
+      edges: [
+        { id: 'e1', source: 'task', target: 'human' },
+        { id: 'e2', source: 'human', target: 'after' },
+        { id: 'e3', source: 'human', target: 'after', label: 'approve' },
+        { id: 'e4', source: 'human', target: 'after', label: 'edit-and-continue' }
+      ]
+    }
+  }
+
+  it('AC (LM-11): run halts at a HumanNode', async () => {
+    graph = makeHumanGateGraph()
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    const run = runs.read(runId)
+    expect(run.state.status).toBe('paused')
+    expect(run.state.activeNodeId).toBe('human')
+    expect(run.state.pauseReason).toBe('Approve the change?')
+    expect(events.some((e) => e.type === 'run-paused')).toBe(true)
+  })
+
+  it('AC (LM-11): IPC decision (approve) resumes past the gate', async () => {
+    graph = makeHumanGateGraph()
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    expect(runs.read(runId).state.status).toBe('paused')
+
+    const after = await runtime.decide(runId, { decision: 'approve' })
+    expect(after.state.status).toBe('done')
+    expect(after.state.activeNodeId).toBe('after')
+    expect(fake.dispatches.map((d) => d.nodeId)).toEqual(['task', 'after'])
+    const humanIter = runs.listIterations(runId).find((i) => i.nodeId === 'human')
+    expect(humanIter?.verdict).toBe('approve')
+    expect(events.some((e) => e.type === 'run-resumed' && e.reason === 'checkpoint:approve')).toBe(
+      true
+    )
+  })
+
+  it('AC (LM-11): reject at a terminal gate fails the run', async () => {
+    graph = {
+      version: LOOP_GRAPH_VERSION,
+      id: 'reject-gate',
+      name: 'Reject gate',
+      entryNodeId: 'human',
+      defaults: { maxIterations: 1 },
+      nodes: [
+        {
+          id: 'human',
+          kind: 'human',
+          prompt: 'Ship it?',
+          position: { x: 0, y: 0 }
+        }
+      ],
+      edges: []
+    }
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    const after = await runtime.decide(runId, { decision: 'reject', note: 'nope' })
+    expect(after.state.status).toBe('failed')
+    expect(after.state.error).toBe('nope')
+  })
+
+  it('AC (LM-11): edit-and-continue carries edited text into the next task', async () => {
+    graph = makeHumanGateGraph()
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    await runtime.decide(runId, {
+      decision: 'edit-and-continue',
+      editedText: 'revised prompt body'
+    })
+
+    const afterDispatch = fake.dispatches.find((d) => d.nodeId === 'after')
+    expect(afterDispatch?.context?.lastOutput).toBe('revised prompt body')
+    const humanIter = runs.listIterations(runId).find((i) => i.nodeId === 'human')
+    expect(humanIter?.verdict).toBe('edit-and-continue')
+    expect(humanIter?.output).toBe('revised prompt body')
+  })
+
+  it('AC (LM-11): soft resume rejects at a checkpoint (must use decide)', async () => {
+    graph = makeHumanGateGraph()
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    await expect(runtime.resume(runId)).rejects.toThrow(/Use decide\(\)/)
+  })
+
+  it('AC (LM-11): paused state is restorable after restart via decide', async () => {
+    graph = makeHumanGateGraph()
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    const paused = runs.read(runId)
+    expect(paused.state.status).toBe('paused')
+    expect(paused.state.activeNodeId).toBe('human')
+    expect(paused.state.pauseReason).toBe('Approve the change?')
+
+    // Simulate app restart: fresh runtime, same durable store.
+    const restarted = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+    const loaded = runs.read(runId)
+    expect(loaded.state).toEqual(paused.state)
+
+    const after = await restarted.decide(runId, { decision: 'approve' })
+    expect(after.state.status).toBe('done')
+    expect(fake.dispatches.filter((d) => d.nodeId === 'after')).toHaveLength(1)
+  })
+
+  it('AC (LM-11): decide(approve) resumes a paused guard gate', async () => {
+    graph = {
+      version: LOOP_GRAPH_VERSION,
+      id: 'guard-then-task',
+      name: 'Guard then task',
+      entryNodeId: 'guard',
+      defaults: { maxIterations: 2 },
+      nodes: [
+        {
+          id: 'guard',
+          kind: 'guard',
+          guard: {
+            deterministic: [{ kind: 'iterations', max: 0 }],
+            onTrigger: 'pause',
+            message: 'needs review'
+          },
+          position: { x: 0, y: 0 }
+        },
+        {
+          id: 'task',
+          kind: 'task',
+          prompt: 'continue after gate',
+          executorId: 'fake-local',
+          position: { x: 0, y: 80 }
+        }
+      ],
+      edges: [{ id: 'e1', source: 'guard', target: 'task' }]
+    }
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    expect(runs.read(runId).state.status).toBe('paused')
+    expect(runs.read(runId).state.activeNodeId).toBe('guard')
+
+    const after = await runtime.decide(runId, { decision: 'approve' })
+    expect(after.state.status).toBe('done')
+    expect(fake.dispatches.map((d) => d.nodeId)).toEqual(['task'])
+  })
 })
 
 describe('predicateTripped', () => {

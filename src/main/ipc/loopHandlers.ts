@@ -1,25 +1,19 @@
 import { ipcMain } from 'electron'
 import {
-  LOOP_RUN_EVENT_CHANNEL,
+  type CheckpointDecisionInput,
   type LoopGraphCreate,
   type LoopGraphUpdate,
   type LoopRun,
   type LoopRunCreate,
-  type LoopRunEvent,
   type LoopRunEventType
 } from '../../shared/loop'
+import { emitLoopRunEvent } from '../services/loop/emitLoopRunEvent'
 import { loopGraphService } from '../services/loop/LoopGraphService'
 import { loopRunService } from '../services/loop/LoopRunService'
-import { broadcast } from '../services/windowBroadcast'
+import { getOuroRuntime } from '../services/loop/ouroRuntimeHost'
 
-/**
- * Push a live-run event to every open window. Used by these handlers on
- * lifecycle transitions; OuroRuntime (LM-09) will call the same helper for
- * iteration / node ticks.
- */
-export function emitLoopRunEvent(event: LoopRunEvent): void {
-  broadcast(LOOP_RUN_EVENT_CHANNEL, event)
-}
+/** Re-export for callers that historically imported from this module. */
+export { emitLoopRunEvent }
 
 function emitFromRun(type: LoopRunEventType, run: LoopRun, reason?: string): void {
   emitLoopRunEvent({
@@ -33,13 +27,12 @@ function emitFromRun(type: LoopRunEventType, run: LoopRun, reason?: string): voi
 }
 
 /**
- * Ouro / loop IPC — thin pass-through to LoopGraphService + LoopRunService
- * (main owns `.kleron/loops/` and the SQLite run cursor). The renderer never
- * touches those stores directly; the future Ouro panel drives them here.
+ * Ouro / loop IPC — graph CRUD + run lifecycle + checkpoint decisions.
+ * The renderer never touches `.kleron/loops/` or the SQLite run cursor directly.
  *
  * Push channels (subscribe in preload):
  *  - `loop:changed` — graph file watcher (LoopWatcher / LM-03)
- *  - `loop:run-event` — live run status (this module + LM-09)
+ *  - `loop:run-event` — live run status (this module + LM-09 / LM-11)
  */
 export function registerLoopHandlers(): void {
   // ── Graph CRUD (LM-03) ─────────────────────────────────────────────────────
@@ -58,7 +51,7 @@ export function registerLoopHandlers(): void {
 
   ipcMain.handle('loop:deleteGraph', (_event, id: string) => loopGraphService.delete(id))
 
-  // ── Run queries + lifecycle (LM-04) ────────────────────────────────────────
+  // ── Run queries + lifecycle (LM-04 / LM-09 / LM-11) ─────────────────────────
 
   ipcMain.handle('loop:listRuns', (_event, graphId?: string) => loopRunService.list(graphId))
 
@@ -77,19 +70,30 @@ export function registerLoopHandlers(): void {
   ipcMain.handle('loop:start', (_event, runId: string, activeNodeId?: string | null) => {
     const run = loopRunService.start(runId, activeNodeId)
     emitFromRun('run-started', run)
+    // Drive in the background — long runs must not block the IPC reply.
+    void getOuroRuntime()
+      .drive(run.id)
+      .catch((err) => {
+        console.error('[loop] drive after start failed:', err)
+      })
     return run
   })
 
   ipcMain.handle('loop:pause', (_event, runId: string, reason?: string) => {
-    const run = loopRunService.pause(runId, reason)
-    emitFromRun('run-paused', run, reason)
-    return run
+    return getOuroRuntime().pause(runId, reason)
   })
 
   ipcMain.handle('loop:resume', (_event, runId: string) => {
-    const run = loopRunService.resume(runId)
-    emitFromRun('run-resumed', run)
-    return run
+    // Soft resume only — checkpoint gates must use loop:decide (LM-11).
+    return getOuroRuntime().resume(runId)
+  })
+
+  /**
+   * LM-11 — approve / reject / edit-and-continue at a paused gate.
+   * Awaits the subsequent drive until the next pause or terminal status.
+   */
+  ipcMain.handle('loop:decide', (_event, runId: string, input: CheckpointDecisionInput) => {
+    return getOuroRuntime().decide(runId, input)
   })
 
   ipcMain.handle('loop:stop', (_event, runId: string) => {
@@ -99,9 +103,7 @@ export function registerLoopHandlers(): void {
   })
 
   ipcMain.handle('loop:kill', (_event, runId: string) => {
-    const run = loopRunService.kill(runId)
-    emitFromRun('run-killed', run)
-    return run
+    return getOuroRuntime().kill(runId)
   })
 
   ipcMain.handle('loop:deleteRun', (_event, runId: string) => loopRunService.delete(runId))

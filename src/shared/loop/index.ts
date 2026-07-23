@@ -8,6 +8,7 @@ export type {
   BranchRouteKey,
   BoardSourceNode,
   CheckpointDecision,
+  CheckpointDecisionInput,
   GuardNode,
   HumanNode,
   IterationRecord,
@@ -36,6 +37,7 @@ export type {
 } from './types'
 
 export {
+  ALL_CHECKPOINT_DECISIONS,
   LOOP_CHANGED_CHANNEL,
   LOOP_GRAPH_EXT,
   LOOP_GRAPH_VERSION,

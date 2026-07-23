@@ -14,11 +14,14 @@
 import { ulid } from 'ulid'
 import type {
   BranchNode,
+  CheckpointDecision,
+  CheckpointDecisionInput,
   ExecHandle,
   ExecStatus,
   Executor,
   GuardAction,
   GuardNode,
+  HumanNode,
   IterationRecord,
   JudgeVerdict,
   LoopBackNode,
@@ -32,6 +35,7 @@ import type {
   RunState,
   TaskNode
 } from '../../../shared/loop'
+import { ALL_CHECKPOINT_DECISIONS } from '../../../shared/loop'
 import { createGuardEngine, predicateTripped, type GuardEngine } from './GuardEngine'
 import type { LoopRunService } from './LoopRunService'
 import type { ExecutorRegistry } from './executors/ExecutorRegistry'
@@ -201,6 +205,128 @@ export class OuroRuntime {
     const run = this.runs.pause(runId, reason)
     this.emitFromRun('run-paused', run, reason)
     return run
+  }
+
+  /**
+   * Soft resume (non-checkpoint). Rejects when the run is parked at a
+   * HumanNode / paused Guard / alarm Notify — those require {@link decide}.
+   */
+  async resume(runId: string): Promise<LoopRun> {
+    const run = this.runs.read(runId)
+    if (run.state.status === 'paused' && this.isAtCheckpoint(run)) {
+      throw new Error(
+        `Run "${runId}" is paused at a checkpoint. Use decide() with approve / reject / edit-and-continue.`
+      )
+    }
+    const resumed = this.runs.resume(runId)
+    this.emitFromRun('run-resumed', resumed)
+    return this.drive(runId)
+  }
+
+  /**
+   * LM-11 — apply a human checkpoint decision, advance past the gate, and
+   * resume the pump. Persisted pause cursor (status / activeNode / pauseReason)
+   * is enough to restore after an app restart; in-memory ctx is rebuilt here.
+   */
+  async decide(runId: string, input: CheckpointDecisionInput): Promise<LoopRun> {
+    const decision = normalizeDecision(input.decision)
+    if (decision === 'edit-and-continue' && input.editedText === undefined) {
+      throw new Error('edit-and-continue requires editedText.')
+    }
+
+    const run = this.runs.read(runId)
+    if (run.state.status !== 'paused') {
+      throw new Error(
+        `Cannot decide checkpoint on run "${runId}" from status "${run.state.status}".`
+      )
+    }
+    const nodeId = run.state.activeNodeId
+    if (!nodeId) {
+      throw new Error(`Cannot decide checkpoint on run "${runId}" with no active node.`)
+    }
+
+    const graph = this.graphs.read(run.graphId)
+    const nodes = indexNodes(graph)
+    const node = nodes.get(nodeId)
+    if (!node || !isCheckpointNode(node)) {
+      throw new Error(
+        `Run "${runId}" is not paused at a checkpoint gate (active node "${nodeId}").`
+      )
+    }
+
+    if (node.kind === 'human') {
+      const allowed = node.decisions?.length ? node.decisions : ALL_CHECKPOINT_DECISIONS
+      if (!allowed.includes(decision)) {
+        throw new Error(`Decision "${decision}" is not allowed on human node "${node.id}".`)
+      }
+    }
+
+    const slot = this.ensureActive(runId)
+    slot.ctx.lastVerdict = decision
+    if (decision === 'edit-and-continue') {
+      slot.ctx.lastOutput = input.editedText
+    }
+
+    const note = input.note?.trim()
+    const gateIter = [...this.runs.listIterations(runId)].reverse().find((i) => i.nodeId === nodeId)
+    if (gateIter) {
+      this.completeIteration(gateIter, {
+        status: gateIter.status === 'running' ? 'done' : gateIter.status,
+        verdict: decision,
+        reason: note || `checkpoint:${decision}`,
+        summary:
+          decision === 'edit-and-continue'
+            ? `edit-and-continue (${(input.editedText ?? '').length} chars)`
+            : decision,
+        ...(decision === 'edit-and-continue' && input.editedText !== undefined
+          ? { output: input.editedText }
+          : {})
+      })
+    }
+
+    const nextId = resolveCheckpointNext(graph, nodeId, decision)
+
+    const resumed = this.runs.resume(runId)
+    this.emitFromRun('run-resumed', resumed, `checkpoint:${decision}`)
+
+    if (!nextId) {
+      if (decision === 'reject') {
+        return this.finish(runId, 'failed', note || 'rejected at checkpoint')
+      }
+      return this.finish(runId, 'done', note || `checkpoint:${decision}`)
+    }
+
+    this.persistState(
+      runId,
+      { activeNodeId: nextId, status: 'running', pauseReason: undefined },
+      'state-updated'
+    )
+    return this.drive(runId)
+  }
+
+  /** True when the paused cursor sits on a human / guard / alarm gate. */
+  isAtCheckpoint(run: LoopRun): boolean {
+    const nodeId = run.state.activeNodeId
+    if (!nodeId || run.state.status !== 'paused') return false
+    try {
+      const graph = this.graphs.read(run.graphId)
+      const node = indexNodes(graph).get(nodeId)
+      return !!node && isCheckpointNode(node)
+    } catch {
+      return false
+    }
+  }
+
+  private ensureActive(runId: string): ActiveRun {
+    const existing = this.active.get(runId)
+    if (existing) return existing
+    const slot: ActiveRun = {
+      abort: new AbortController(),
+      ctx: {},
+      pumping: false
+    }
+    this.active.set(runId, slot)
+    return slot
   }
 
   // ── Pump ───────────────────────────────────────────────────────────────────
@@ -678,11 +804,7 @@ export class OuroRuntime {
     return node.targetNodeId
   }
 
-  private visitHuman(
-    runId: string,
-    node: LoopNode & { kind: 'human' },
-    record: IterationRecord
-  ): undefined {
+  private visitHuman(runId: string, node: HumanNode, record: IterationRecord): undefined {
     const reason = node.prompt?.trim() || 'awaiting human checkpoint'
     this.completeIteration(record, {
       status: 'done',
@@ -869,6 +991,31 @@ function firstOut(outs: string[]): string | null {
 
 function isTerminal(status: RunState['status']): boolean {
   return status === 'done' || status === 'failed' || status === 'killed'
+}
+
+function isCheckpointNode(node: LoopNode): boolean {
+  if (node.kind === 'human' || node.kind === 'guard') return true
+  return node.kind === 'notify' && node.channel === 'alarm'
+}
+
+function normalizeDecision(value: string): CheckpointDecision {
+  if (value === 'approve' || value === 'reject' || value === 'edit-and-continue') {
+    return value
+  }
+  throw new Error(
+    `Invalid checkpoint decision "${value}". Expected approve | reject | edit-and-continue.`
+  )
+}
+
+/** Prefer an edge labeled with the decision; else the first outbound target. */
+function resolveCheckpointNext(
+  graph: LoopGraph,
+  nodeId: string,
+  decision: CheckpointDecision
+): string | null {
+  const labeled = graph.edges.find((e) => e.source === nodeId && e.label === decision)?.target
+  if (labeled) return labeled
+  return firstOut(indexOutbound(graph).get(nodeId) ?? [])
 }
 
 function normalizePredicates(until?: Predicate | Predicate[]): Predicate[] {

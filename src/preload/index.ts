@@ -836,6 +836,8 @@ const api = {
     ipcRenderer.invoke('loop:pause', runId, reason) as Promise<import('../shared/loop').LoopRun>,
   loopResume: (runId: string) =>
     ipcRenderer.invoke('loop:resume', runId) as Promise<import('../shared/loop').LoopRun>,
+  loopDecide: (runId: string, input: import('../shared/loop').CheckpointDecisionInput) =>
+    ipcRenderer.invoke('loop:decide', runId, input) as Promise<import('../shared/loop').LoopRun>,
   loopStop: (runId: string) =>
     ipcRenderer.invoke('loop:stop', runId) as Promise<import('../shared/loop').LoopRun>,
   loopKill: (runId: string) =>

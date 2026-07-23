@@ -114,6 +114,25 @@ export interface BoardSourceNode extends LoopNodeBase {
 /** Human checkpoint — approve / reject / edit-and-continue (LM-11 / LM-15). */
 export type CheckpointDecision = 'approve' | 'reject' | 'edit-and-continue'
 
+/** All decisions a {@link HumanNode} accepts when `decisions` is omitted. */
+export const ALL_CHECKPOINT_DECISIONS: readonly CheckpointDecision[] = [
+  'approve',
+  'reject',
+  'edit-and-continue'
+] as const
+
+/**
+ * IPC / runtime payload for a checkpoint decision (LM-11).
+ * Resume a paused HumanNode / paused-guard / alarm gate via `loop:decide`.
+ */
+export interface CheckpointDecisionInput {
+  decision: CheckpointDecision
+  /** Edited prompt/output for `edit-and-continue` (required for that decision). */
+  editedText?: string
+  /** Optional note recorded on the gate iteration row. */
+  note?: string
+}
+
 export interface HumanNode extends LoopNodeBase {
   kind: 'human'
   prompt: string

@@ -505,6 +505,10 @@ declare global {
       ) => Promise<import('../shared/loop').LoopRun>
       loopPause: (runId: string, reason?: string) => Promise<import('../shared/loop').LoopRun>
       loopResume: (runId: string) => Promise<import('../shared/loop').LoopRun>
+      loopDecide: (
+        runId: string,
+        input: import('../shared/loop').CheckpointDecisionInput
+      ) => Promise<import('../shared/loop').LoopRun>
       loopStop: (runId: string) => Promise<import('../shared/loop').LoopRun>
       loopKill: (runId: string) => Promise<import('../shared/loop').LoopRun>
       loopDeleteRun: (runId: string) => Promise<boolean>
