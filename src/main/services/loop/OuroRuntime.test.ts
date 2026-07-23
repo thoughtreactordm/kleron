@@ -398,6 +398,104 @@ describe('OuroRuntime', () => {
     expect(run.state.budgetSpent.tokens).toBeGreaterThanOrEqual(25)
     expect(events.some((e) => e.reason?.includes('token budget'))).toBe(true)
   })
+
+  it('AC (LM-10): pauses on a tripped predicate with a recorded reason', async () => {
+    graph = {
+      version: LOOP_GRAPH_VERSION,
+      id: 'guard-pause-pred',
+      name: 'Guard pause pred',
+      entryNodeId: 'guard',
+      defaults: { maxIterations: 5 },
+      nodes: [
+        {
+          id: 'guard',
+          kind: 'guard',
+          guard: {
+            deterministic: [{ kind: 'iterations', max: 0 }],
+            onTrigger: 'pause',
+            message: 'predicate halt'
+          },
+          position: { x: 0, y: 0 }
+        }
+      ],
+      edges: []
+    }
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+
+    const runId = await startAndDrive(graph)
+    const run = runs.read(runId)
+    expect(run.state.status).toBe('paused')
+    expect(run.state.pauseReason).toBe('predicate halt')
+    const guardIter = runs.listIterations(runId).find((i) => i.nodeKind === 'guard')
+    expect(guardIter?.reason).toBe('predicate halt')
+    expect(events.some((e) => e.type === 'run-paused' && e.reason === 'predicate halt')).toBe(true)
+  })
+
+  it('AC (LM-10): pauses on a stop judge verdict with a recorded reason', async () => {
+    const judge: Executor = {
+      id: 'delegate',
+      async dispatch(execution: NodeExecution): Promise<ExecHandle> {
+        expect(execution.context?.role).toBe('judge')
+        return { id: 'judge-1', executorId: 'delegate' }
+      },
+      async poll(handle: ExecHandle): Promise<ExecStatus> {
+        return {
+          handleId: handle.id,
+          status: 'done',
+          summary: 'stop: output still failing',
+          output: '{"verdict":"stop","reason":"output still failing"}'
+        }
+      },
+      async cancel(): Promise<void> {
+        /* no-op */
+      }
+    }
+    registry.register(judge)
+
+    graph = {
+      version: LOOP_GRAPH_VERSION,
+      id: 'guard-pause-judge',
+      name: 'Guard pause judge',
+      entryNodeId: 'guard',
+      defaults: { maxIterations: 5, judgeModel: 'ollama:qwen3:8b' },
+      nodes: [
+        {
+          id: 'guard',
+          kind: 'guard',
+          guard: {
+            deterministic: [],
+            onTrigger: 'pause',
+            judge: { model: 'ollama:qwen3:8b', rubric: 'Stop when red.' }
+          },
+          position: { x: 0, y: 0 }
+        }
+      ],
+      edges: []
+    }
+    runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e),
+      sleep: async () => undefined
+    })
+
+    const runId = await startAndDrive(graph)
+    const run = runs.read(runId)
+    expect(run.state.status).toBe('paused')
+    expect(run.state.pauseReason).toBe('output still failing')
+    const guardIter = runs.listIterations(runId).find((i) => i.nodeKind === 'guard')
+    expect(guardIter?.reason).toBe('output still failing')
+    expect(guardIter?.verdict).toBe('stop')
+    expect(events.some((e) => e.type === 'run-paused' && e.reason === 'output still failing')).toBe(
+      true
+    )
+  })
 })
 
 describe('predicateTripped', () => {

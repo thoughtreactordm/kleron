@@ -1,11 +1,11 @@
 // =============================================================================
 // OuroRuntime — graph interpreter / outer loop controller (LM-09).
 // =============================================================================
-// Walks a LoopGraph: Task → executor registry, Guard (lightweight deterministic
-// until GuardEngine / LM-10), Branch (route on verdict), LoopBack (counter +
-// until). Persists every tick via LoopRunService (LM-04), emits loop:run-event,
-// enforces hard caps, and kills via AbortSignal. Async cloud executors return
-// pending handles — this runtime polls rather than blocking.
+// Walks a LoopGraph: Task → executor registry, Guard → GuardEngine (LM-10),
+// Branch (route on verdict), LoopBack (counter + until). Persists every tick
+// via LoopRunService (LM-04), emits loop:run-event, enforces hard caps, and
+// kills via AbortSignal. Async cloud executors return pending handles — this
+// runtime polls rather than blocking.
 //
 // Pattern lifted from http-agentic/loop.ts (maxIterations + AbortSignal),
 // raised to graph level.
@@ -32,8 +32,11 @@ import type {
   RunState,
   TaskNode
 } from '../../../shared/loop'
+import { createGuardEngine, predicateTripped, type GuardEngine } from './GuardEngine'
 import type { LoopRunService } from './LoopRunService'
 import type { ExecutorRegistry } from './executors/ExecutorRegistry'
+
+export { predicateTripped }
 
 /** Graph lookup — production uses LoopGraphService; tests inject a Map. */
 export interface LoopGraphReader {
@@ -53,6 +56,8 @@ export interface OuroRuntimeDeps {
   /** Injectable sleep (tests can no-op / advance). */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>
   mintId?: () => string
+  /** Optional pre-built guard engine (tests inject fakes). */
+  guardEngine?: GuardEngine
 }
 
 /** Context carried across node visits within a single run. */
@@ -64,6 +69,12 @@ interface RunContext {
   lastVerdict?: JudgeVerdict | GuardAction | string
   lastTokensUsed?: number
   lastCostUsd?: number
+  /** Explicit tests-pass flag for GuardEngine `testsPass` predicates. */
+  testsPass?: boolean
+  /** Lint error count for GuardEngine `lintErrors` predicates. */
+  lintErrorCount?: number
+  /** Last escalate target from a triggered guard (LM-10). */
+  escalateToExecutorId?: string
   /** In-flight async handle while status is awaiting-remote. */
   pendingHandle?: ExecHandle
   /** Iteration row id for the pending remote visit (resume completes it). */
@@ -84,6 +95,7 @@ export class OuroRuntime {
   private readonly runs: LoopRunService
   private readonly graphs: LoopGraphReader
   private readonly executors: ExecutorRegistry
+  private readonly guards: GuardEngine
   private readonly emitFn: (event: LoopRunEvent) => void
   private readonly pollIntervalMs: number
   private readonly now: () => number
@@ -100,6 +112,13 @@ export class OuroRuntime {
     this.now = deps.now ?? Date.now
     this.sleep = deps.sleep ?? defaultSleep
     this.mintId = deps.mintId ?? (() => ulid())
+    this.guards =
+      deps.guardEngine ??
+      createGuardEngine({
+        executors: deps.executors,
+        now: this.now,
+        sleep: (ms, signal) => this.sleep(ms, signal ?? new AbortController().signal)
+      })
   }
 
   /**
@@ -282,7 +301,7 @@ export class OuroRuntime {
         case 'task':
           return await this.visitTask(runId, slot, graph, node, record, outs)
         case 'guard':
-          return this.visitGuard(runId, slot, node, record, outs)
+          return await this.visitGuard(runId, slot, graph, node, record, outs)
         case 'branch':
           return this.visitBranch(runId, node, record, outs)
         case 'loop-back':
@@ -526,48 +545,64 @@ export class OuroRuntime {
     return firstOut(outs)
   }
 
-  private visitGuard(
+  private async visitGuard(
     runId: string,
     slot: ActiveRun,
+    graph: LoopGraph,
     node: GuardNode,
     record: IterationRecord,
     outs: string[]
-  ): string | null | undefined {
+  ): Promise<string | null | undefined> {
     const run = this.runs.read(runId)
-    const tripped = (node.guard.deterministic ?? []).find((p) =>
-      predicateTripped(p, run.state, slot.ctx, this.now, run.startedAt)
-    )
+    const result = await this.guards.evaluate({
+      runId,
+      nodeId: node.id,
+      iteration: run.state.iteration,
+      guard: node.guard,
+      run,
+      ctx: {
+        lastOutput: slot.ctx.lastOutput,
+        lastSummary: slot.ctx.lastSummary,
+        lastExitCode: slot.ctx.lastExitCode,
+        lastFilesChanged: slot.ctx.lastFilesChanged,
+        testsPass: slot.ctx.testsPass,
+        lintErrorCount: slot.ctx.lintErrorCount
+      },
+      judgeModel: graph.defaults.judgeModel,
+      signal: slot.abort.signal
+    })
 
-    if (!tripped) {
-      // No deterministic trip — continue. LLM judge is GuardEngine (LM-10).
-      slot.ctx.lastVerdict = 'continue'
-      this.completeIteration(record, {
-        status: 'done',
-        verdict: 'continue',
-        reason: 'no deterministic predicate tripped'
-      })
-      this.emitFromRun('node-exited', this.runs.read(runId), undefined, record)
-      return firstOut(outs)
+    this.addBudget(runId, result.tokensUsed, result.costUsd)
+
+    const verdict = result.judgeVerdict ?? result.action
+    slot.ctx.lastVerdict = verdict
+    if (result.escalateToExecutorId) {
+      slot.ctx.escalateToExecutorId = result.escalateToExecutorId
     }
-
-    const action = node.guard.onTrigger
-    const reason =
-      node.guard.message?.trim() ||
-      `guard predicate "${tripped.kind}"${tripped.label ? ` (${tripped.label})` : ''} tripped`
-    slot.ctx.lastVerdict = action
 
     this.completeIteration(record, {
       status: 'done',
-      verdict: action,
-      reason
+      verdict,
+      reason: result.reason,
+      ...(result.output !== undefined ? { output: result.output } : {}),
+      ...(result.tokensUsed !== undefined ? { tokensUsed: result.tokensUsed } : {}),
+      ...(result.costUsd !== undefined ? { costUsd: result.costUsd } : {}),
+      ...(result.judgeVerdict || result.trippedPredicate
+        ? { summary: result.reason.slice(0, 240) }
+        : {})
     })
-    this.emitFromRun('node-exited', this.runs.read(runId), reason, record)
+    this.emitFromRun(
+      'node-exited',
+      this.runs.read(runId),
+      result.triggered ? result.reason : undefined,
+      record
+    )
 
-    if (action === 'pause' || action === 'alarm') {
-      this.pause(runId, reason)
+    if (result.action === 'pause' || result.action === 'alarm') {
+      this.pause(runId, result.reason)
       return undefined
     }
-    // continue | notify | escalate — walk forward (escalate routing is LM-10).
+    // continue | notify | escalate — walk forward; BranchNode routes on verdict.
     return firstOut(outs)
   }
 
@@ -871,65 +906,6 @@ function checkHardCaps(run: LoopRun, graph: LoopGraph, now: () => number): strin
     return `wall-clock budget exhausted (${d.wallClockMs}ms)`
   }
   return null
-}
-
-/**
- * Lightweight deterministic predicate check used by LoopBack `until` and
- * Guard nodes until GuardEngine (LM-10) owns the full hybrid evaluation.
- */
-export function predicateTripped(
-  pred: Predicate,
-  state: RunState,
-  ctx: {
-    lastOutput?: string
-    lastExitCode?: number
-    lastFilesChanged?: string[]
-  },
-  now: () => number,
-  startedAt?: string
-): boolean {
-  switch (pred.kind) {
-    case 'iterations':
-      return state.iteration >= pred.max
-    case 'tokenBudget':
-      return state.budgetSpent.tokens >= pred.max
-    case 'costUsd':
-      return state.budgetSpent.costUsd >= pred.max
-    case 'wallClock': {
-      if (!startedAt) return false
-      const started = Date.parse(startedAt)
-      if (Number.isNaN(started)) return false
-      return now() - started >= pred.maxMs
-    }
-    case 'exitCode':
-      return ctx.lastExitCode === pred.equals
-    case 'regex': {
-      const source = pred.source === 'diff' ? (ctx.lastOutput ?? '') : (ctx.lastOutput ?? '')
-      try {
-        return new RegExp(pred.pattern, pred.flags).test(source)
-      } catch {
-        return false
-      }
-    }
-    case 'filesChanged': {
-      const files = ctx.lastFilesChanged ?? []
-      const count = pred.paths?.length
-        ? files.filter((f) => pred.paths!.some((p) => f.startsWith(p) || f.includes(p))).length
-        : files.length
-      if (pred.min !== undefined && count < pred.min) return true
-      if (pred.max !== undefined && count > pred.max) return true
-      return false
-    }
-    case 'testsPass':
-    case 'lintErrors':
-      // Runtime-supplied checks — GuardEngine (LM-10) will wire these.
-      return false
-    default: {
-      const _exhaustive: never = pred
-      void _exhaustive
-      return false
-    }
-  }
 }
 
 function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
