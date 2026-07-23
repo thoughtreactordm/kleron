@@ -1,4 +1,4 @@
-// Ouro executors barrel (LM-06). Concrete executors land in LM-07 / LM-08 / LM-17 / LM-18.
+// Ouro executors barrel (LM-06 / LM-07). Delegate / cloud executors land in LM-08 / LM-17 / LM-18.
 
 export type {
   ExecHandle,
@@ -12,3 +12,14 @@ export type {
 export { LOOP_EXECUTOR_IDS } from '../../../../shared/loop'
 
 export { ExecutorRegistry, createExecutorRegistry } from './ExecutorRegistry'
+
+export {
+  LocalAgentExecutor,
+  createLocalAgentExecutor,
+  resolveLocalAgent
+} from './LocalAgentExecutor'
+export type {
+  LocalAgentExecutorDeps,
+  LocalAgentSession,
+  StreamEventListener
+} from './LocalAgentExecutor'
