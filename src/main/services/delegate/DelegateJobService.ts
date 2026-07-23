@@ -175,6 +175,41 @@ export class DelegateJobService {
       .map((j) => this.snapshot(j))
   }
 
+  /**
+   * Abort one job. Queued jobs settle immediately as cancelled; running jobs
+   * abort their runner signal and settle when the runner returns. Already-
+   * terminal jobs are a no-op. Returns false when the job is unknown for this
+   * conversation.
+   */
+  cancel(conversationId: string, jobId: string): boolean {
+    const job = this.jobs.get(jobId)
+    if (!job || job.conversationId !== conversationId) return false
+    if (job.result) return true
+
+    const queue = this.queues.get(conversationId)
+    if (queue) {
+      const idx = queue.indexOf(jobId)
+      if (idx >= 0) queue.splice(idx, 1)
+    }
+
+    job.controller.abort()
+
+    if (job.status === 'queued') {
+      const result: DelegateRunResult = {
+        success: false,
+        text: '',
+        model: job.model,
+        durationMs: 0,
+        error: 'Delegate was cancelled.'
+      }
+      job.status = 'failed'
+      job.finishedAt = Date.now()
+      job.result = result
+      job.settle(result)
+    }
+    return true
+  }
+
   /** Drop a conversation's jobs (session end) — aborts anything in flight. */
   clearConversation(conversationId: string): void {
     for (const [jobId, job] of this.jobs) {

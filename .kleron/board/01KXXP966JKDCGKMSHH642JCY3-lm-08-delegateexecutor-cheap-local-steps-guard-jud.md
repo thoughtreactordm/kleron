@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP966JKDCGKMSHH642JCY3
 title: LM-08 · DelegateExecutor (cheap local steps + guard judge)
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - executors
@@ -12,9 +12,9 @@ workstreamId: WS13-9
 dependsOn:
   - 01KXXP8C7CK2YASGZWCZ5CN9XK
 effort: medium
-order: 70
+order: 8
 created: '2026-07-19T17:20:18.129Z'
-updated: '2026-07-19T17:20:18.129Z'
+updated: '2026-07-23T22:55:33.322Z'
 ---
 **Phase 2 — Executors (main). Powers cheap Task steps AND the guard LLM-judge.**
 

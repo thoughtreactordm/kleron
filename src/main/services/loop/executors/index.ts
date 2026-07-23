@@ -1,4 +1,4 @@
-// Ouro executors barrel (LM-06 / LM-07). Delegate / cloud executors land in LM-08 / LM-17 / LM-18.
+// Ouro executors barrel (LM-06 / LM-07 / LM-08). Cloud executors land in LM-17 / LM-18.
 
 export type {
   ExecHandle,
@@ -23,3 +23,12 @@ export type {
   LocalAgentSession,
   StreamEventListener
 } from './LocalAgentExecutor'
+
+export {
+  DelegateExecutor,
+  createDelegateExecutor,
+  buildJudgePrompt,
+  isJudgeExecution,
+  parseJudgeVerdict
+} from './DelegateExecutor'
+export type { DelegateExecutorDeps, DelegateJobQueue, ParsedJudgeVerdict } from './DelegateExecutor'

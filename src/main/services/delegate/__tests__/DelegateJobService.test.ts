@@ -160,4 +160,29 @@ describe('DelegateJobService', () => {
     expect(await svc.await('c1', jobId)).toBeNull()
     expect(svc.status('c1')).toEqual([])
   })
+
+  it('cancel settles a queued job immediately and aborts a running one', async () => {
+    const { runner, settle, calls } = deferredRunner()
+    const svc = new DelegateJobService(runner)
+    const ids = Array.from({ length: 5 }, (_, i) => svc.start(params('c1', `job-${i}`)))
+    expect(calls()).toBe(4)
+    expect(svc.status('c1', ids[4])).toMatchObject({ status: 'queued' })
+
+    expect(svc.cancel('c1', ids[4])).toBe(true)
+    const queued = await svc.await('c1', ids[4])
+    expect(queued?.success).toBe(false)
+    expect(queued?.error).toMatch(/cancelled/i)
+
+    expect(svc.cancel('c1', ids[0])).toBe(true)
+    settle(0, {
+      success: false,
+      text: '',
+      model: 'ollama:m',
+      durationMs: 1,
+      error: 'Delegate was cancelled.'
+    })
+    const running = await svc.await('c1', ids[0])
+    expect(running?.error).toMatch(/cancelled/i)
+    expect(svc.cancel('c1', 'dlg-missing')).toBe(false)
+  })
 })
