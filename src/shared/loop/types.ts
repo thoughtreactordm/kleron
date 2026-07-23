@@ -263,3 +263,30 @@ export interface IterationRecord {
   reason?: string
   error?: string
 }
+
+/**
+ * Persisted run envelope (LM-04). Wraps {@link RunState} with graph linkage and
+ * lifecycle timestamps so a loop survives an app restart.
+ */
+export interface LoopRun {
+  id: string
+  /** {@link LoopGraph.id} of the definition being executed. */
+  graphId: string
+  state: RunState
+  createdAt: string
+  updatedAt: string
+  startedAt?: string
+  endedAt?: string
+}
+
+/** Fields accepted when creating a run. Only `graphId` is required. */
+export interface LoopRunCreate {
+  graphId: string
+  /** Explicit run id (ULID minted when omitted). */
+  id?: string
+  /** Optional initial cursor (defaults to idle / iteration 0). */
+  state?: Partial<RunState>
+}
+
+/** Patchable run-cursor fields (runtime / guard / checkpoint writers). */
+export type LoopRunStatePatch = Partial<RunState>

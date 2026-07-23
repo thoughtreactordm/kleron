@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP88B06SWH0G6J4XCD1R9F
 title: LM-04 · LoopRunService + SQLite run state
-status: backlog
+status: in-progress
 priority: high
 labels:
   - persistence
@@ -11,9 +11,9 @@ workstreamId: WS13-5
 dependsOn:
   - 01KXXP7FPPMC3EBR9WRQW01CD4
 effort: high
-order: 66
+order: 4
 created: '2026-07-19T17:19:47.552Z'
-updated: '2026-07-19T17:19:47.552Z'
+updated: '2026-07-23T22:23:07.518Z'
 ---
 **Phase 1 — Persistence (main). The durability the delegate queue lacks.**
 

@@ -1,8 +1,8 @@
 {
-  "title": "LM-03 · LoopGraphService (git-tracked defs + watcher)",
-  "url": "WS13-4",
+  "title": "LM-04 · LoopRunService + SQLite run state",
+  "url": "WS13-5",
   "project": "kleron",
-  "taskId": "01KXXP82YB28FZW8G9W0TY6E9J",
-  "workstreamId": "WS13-4",
+  "taskId": "01KXXP88B06SWH0G6J4XCD1R9F",
+  "workstreamId": "WS13-5",
   "branch": "feat/ouro-loop-builder"
 }
