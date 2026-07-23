@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import {
   LOOP_EXECUTOR_IDS,
   LOOP_GRAPH_VERSION,
+  REMOTE_EXEC_CONTRACTS,
+  remoteExecContract,
   type Executor,
   type GuardSpec,
   type LoopGraph,
@@ -109,5 +111,15 @@ describe('shared/loop barrel', () => {
       activeNodeId: null
     }
     expect(run.status).toBe('idle')
+  })
+
+  it('exposes RemoteExecContract recipes from the LM-16 spike', () => {
+    expect(REMOTE_EXEC_CONTRACTS.length).toBeGreaterThanOrEqual(3)
+    const bg = remoteExecContract('claude', 'claude-local-bg')
+    expect(bg?.liveSmokeProven).toBe(true)
+    expect(bg?.commands.dispatch).toContain('--bg')
+    const codex = remoteExecContract('codex', 'codex-cloud')
+    expect(codex?.commands.dispatch).toContain('codex cloud exec')
+    expect(codex?.liveSmokeProven).toBe(false)
   })
 })

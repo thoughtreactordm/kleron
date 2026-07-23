@@ -58,3 +58,7 @@ export type {
 } from './executor'
 
 export { LOOP_EXECUTOR_IDS } from './executor'
+
+export type { RemoteExecContract, RemoteExecKind, RemotePollStrategy } from './remote'
+
+export { REMOTE_EXEC_CONTRACTS, remoteExecContract } from './remote'

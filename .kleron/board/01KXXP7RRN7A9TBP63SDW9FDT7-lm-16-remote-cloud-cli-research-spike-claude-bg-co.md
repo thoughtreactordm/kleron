@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP7RRN7A9TBP63SDW9FDT7
 title: LM-16 · Remote cloud CLI research spike (claude --bg / codex cloud)
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - research
@@ -9,9 +9,9 @@ labels:
 workstream: WS13
 workstreamId: WS13-3
 effort: medium
-order: 64
+order: 2
 created: '2026-07-19T17:19:31.604Z'
-updated: '2026-07-19T17:19:31.604Z'
+updated: '2026-07-23T22:05:50.685Z'
 ---
 **Phase 6 — Remote (do early; de-risks LM-17/18).**
 

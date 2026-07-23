@@ -2,9 +2,9 @@
 // Ouro — Executor contract (LM-01 / LM-06)
 // ---------------------------------------------------------------------------
 // Shared interface so local (AgentSessionService / DelegateJobService) and
-// cloud (`claude --bg` / `codex cloud`) executors are interchangeable. The
-// registry + implementations live under `src/main/services/loop/executors/`;
-// this module stays electron-free for vitest.
+// async/remote executors are interchangeable. Claude: local `--bg` (proven) +
+// web `--cloud` (TTY-gated). Codex: `codex cloud exec|list|apply`. See
+// `remote.ts` / wiki `ouro-remote-cli-spike`. Do NOT cross-copy brand flags.
 // ---------------------------------------------------------------------------
 
 /** Built-in executor registry ids (LM-07 / LM-08 / LM-17 / LM-18). */
