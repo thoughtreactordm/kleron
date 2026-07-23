@@ -406,6 +406,7 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:preview': () => toggleDockviewPanel('preview'),
   'view:insights': () => toggleDockviewPanel('insights'),
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
+  'view:ouro': () => toggleDockviewPanel('ouro'),
   'view:settings': () => toggleSettings(),
   'go:file': () => {},
   'go:definition': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition']),
@@ -454,6 +455,7 @@ function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
     'view:preview': 'preview',
     'view:insights': 'insights',
     'view:wellbeing': 'wellbeing',
+    'view:ouro': 'ouro',
     'view:settings': 'settings'
   }
   let icon: string | undefined

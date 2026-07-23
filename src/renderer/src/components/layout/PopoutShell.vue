@@ -81,6 +81,7 @@ import InsightsPanel from '../panels/InsightsPanel.vue'
 import WellbeingPanel from '../panels/WellbeingPanel.vue'
 import SettingsPanel from '../panels/SettingsPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
+import OuroPanel from '../panels/OuroPanel.vue'
 
 const PANEL_COMPONENTS: Record<string, Component> = {
   explorer: FileExplorerPanel,
@@ -95,7 +96,8 @@ const PANEL_COMPONENTS: Record<string, Component> = {
   insights: InsightsPanel,
   wellbeing: WellbeingPanel,
   settings: SettingsPanel,
-  kanban: KanbanPanel
+  kanban: KanbanPanel,
+  ouro: OuroPanel
 }
 
 const props = defineProps<{ panelId: string }>()

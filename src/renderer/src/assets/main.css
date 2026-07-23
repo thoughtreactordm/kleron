@@ -9,6 +9,12 @@
 @import '@nuxt/ui';
 @import 'dockview-vue/dist/styles/dockview.css';
 
+/* Vue Flow — required globally (must not be scoped) */
+@import '@vue-flow/core/dist/style.css';
+@import '@vue-flow/core/dist/theme-default.css';
+@import '@vue-flow/controls/dist/style.css';
+@import '@vue-flow/minimap/dist/style.css';
+
 :root {
   --ui-header-height: 2.2rem;
   --type-size-micro: 0.6875rem;
@@ -179,4 +185,40 @@ html.dim ::-webkit-scrollbar-track {
 
 html.dim ::-webkit-scrollbar-corner {
   background: var(--color-neutral-950);
+}
+
+/* ── Ouro / Vue Flow theme bridge ─────────────────────────────────────── */
+/* Maps Vue Flow tokens + chrome to Nuxt UI semantics so light/dark/OLED/  */
+/* dim all follow useThemeSync without scoped CSS in OuroPanel.            */
+
+.ouro-flow {
+  --vf-node-bg: var(--ui-bg-elevated);
+  --vf-node-text: var(--ui-text-highlighted);
+  --vf-node-color: var(--ui-border);
+  --vf-connection-path: var(--ui-border-accented);
+  --vf-handle: var(--ui-primary);
+  background: var(--ui-bg);
+}
+
+.ouro-flow .vue-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  overflow: hidden;
+}
+
+.ouro-flow .vue-flow__controls-button {
+  background: var(--ui-bg-elevated);
+  border-bottom: 1px solid var(--ui-border);
+  fill: var(--ui-text-toned);
+}
+
+.ouro-flow .vue-flow__controls-button:hover {
+  background: var(--ui-bg-accented);
+}
+
+.ouro-flow .vue-flow__minimap {
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
 }

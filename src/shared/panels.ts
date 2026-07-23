@@ -139,5 +139,13 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     singleton: true,
     minWidth: 360
+  },
+  ouro: {
+    id: 'ouro',
+    title: 'Ouro',
+    icon: 'i-lucide-orbit',
+    defaultSlot: 'right',
+    singleton: true,
+    minWidth: 420
   }
 }

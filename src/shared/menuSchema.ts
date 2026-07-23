@@ -28,6 +28,7 @@ export type MenuActionId =
   | 'view:preview'
   | 'view:insights'
   | 'view:wellbeing'
+  | 'view:ouro'
   | 'view:settings'
   | 'go:file'
   | 'go:definition'
@@ -110,7 +111,8 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Editor Panel', action: 'view:editor', kbds: ['ctrl', 'shift', 'd'] },
         { label: 'Preview Panel', action: 'view:preview', kbds: ['ctrl', 'shift', 'v'] },
         { label: 'Insights Panel', action: 'view:insights', kbds: ['ctrl', 'shift', 'i'] },
-        { label: 'Wellbeing Panel', action: 'view:wellbeing' }
+        { label: 'Wellbeing Panel', action: 'view:wellbeing' },
+        { label: 'Ouro Panel', action: 'view:ouro' }
       ],
       [{ label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }]
     ]

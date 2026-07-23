@@ -140,6 +140,14 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
         position: { direction: 'right', referencePanel: 'chat' }
       })
       api.addPanel({
+        id: 'ouro',
+        component: 'ouroPanel',
+        title: 'Ouro',
+        tabComponent: 'panelTab',
+        position: { referencePanel: 'markdown' },
+        inactive: true
+      })
+      api.addPanel({
         id: 'agents',
         component: 'agentsPanel',
         title: 'Agents',
