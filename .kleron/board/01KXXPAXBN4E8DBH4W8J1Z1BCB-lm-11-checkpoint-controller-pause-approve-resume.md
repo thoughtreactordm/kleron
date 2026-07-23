@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPAXBN4E8DBH4W8J1Z1BCB
 title: LM-11 · Checkpoint controller (pause / approve / resume)
-status: in-progress
+status: in-review
 priority: high
 labels:
   - runtime
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP9RDFD50Q9QRQV3088CA9
   - 01KXXP88B06SWH0G6J4XCD1R9F
 effort: medium
-order: 10
+order: 12
 created: '2026-07-19T17:21:14.612Z'
-updated: '2026-07-23T23:24:21.257Z'
+updated: '2026-07-23T23:38:03.522Z'
 ---
 **Phase 3 — Runtime (main). The checkpoint-gated supervision model.**
 
