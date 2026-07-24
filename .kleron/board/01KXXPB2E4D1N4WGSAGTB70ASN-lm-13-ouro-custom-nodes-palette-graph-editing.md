@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPB2E4D1N4WGSAGTB70ASN
 title: LM-13 · Ouro custom nodes + palette + graph editing
-status: backlog
+status: in-review
 priority: high
 labels:
   - ui
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP9YQPGNYTRMWG883W3BKG
   - 01KXXP8X1KTXE73MXE07VYP5R1
 effort: high
-order: 75
+order: 11
 created: '2026-07-19T17:21:19.812Z'
-updated: '2026-07-19T17:21:19.812Z'
+updated: '2026-07-24T12:18:28.848Z'
 ---
 **Phase 4 — Canvas (renderer).**
 

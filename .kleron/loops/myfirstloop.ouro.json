@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "id": "myfirstloop",
+  "name": "MyFirstLoop",
+  "nodes": [],
+  "edges": [],
+  "defaults": {
+    "maxIterations": 10
+  },
+  "createdAt": "2026-07-24T00:15:11.524Z",
+  "updatedAt": "2026-07-24T00:15:11.524Z"
+}

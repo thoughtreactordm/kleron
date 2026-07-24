@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest'
+import {
+  fromFlowEdges,
+  fromFlowNodes,
+  serializeCanvas,
+  syncBranchRoutes,
+  toFlowEdges,
+  toFlowNodes
+} from './graphMapper'
+import type { LoopGraph, LoopNode } from '@shared/loop'
+import { LOOP_EXECUTOR_IDS, LOOP_GRAPH_VERSION } from '@shared/loop'
+
+function sampleNodes(): LoopNode[] {
+  return [
+    {
+      id: 't1',
+      kind: 'task',
+      label: 'Do work',
+      position: { x: 10, y: 20 },
+      prompt: 'hello',
+      executorId: LOOP_EXECUTOR_IDS.LOCAL_AGENT
+    },
+    {
+      id: 'b1',
+      kind: 'branch',
+      label: 'Route',
+      position: { x: 200, y: 20 },
+      routes: { continue: 't1' }
+    }
+  ]
+}
+
+describe('ouro graphMapper', () => {
+  it('round-trips nodes and edges through Vue Flow shapes', () => {
+    const nodes = sampleNodes()
+    const edges = [
+      { id: 'e1', source: 'b1', target: 't1', kind: 'branch' as const, label: 'continue' as const }
+    ]
+
+    const flowNodes = toFlowNodes(nodes)
+    const flowEdges = toFlowEdges(edges)
+    const backNodes = fromFlowNodes(flowNodes)
+    const backEdges = fromFlowEdges(flowEdges)
+
+    expect(backNodes).toEqual(nodes)
+    expect(backEdges).toEqual(edges)
+  })
+
+  it('syncs branch routes from labeled edges', () => {
+    const nodes: LoopNode[] = [
+      {
+        id: 'b1',
+        kind: 'branch',
+        position: { x: 0, y: 0 },
+        routes: { stale: 'gone' }
+      },
+      {
+        id: 't1',
+        kind: 'task',
+        position: { x: 1, y: 1 },
+        prompt: '',
+        executorId: LOOP_EXECUTOR_IDS.LOCAL_AGENT
+      }
+    ]
+    const edges = [{ id: 'e1', source: 'b1', target: 't1', label: 'approve' as const }]
+    const synced = syncBranchRoutes(nodes, edges)
+    const branch = synced.find((n) => n.id === 'b1')
+    expect(branch?.kind).toBe('branch')
+    if (branch?.kind === 'branch') {
+      expect(branch.routes).toEqual({ approve: 't1' })
+    }
+  })
+
+  it('serializeCanvas preserves graph metadata and synced routes', () => {
+    const graph: LoopGraph = {
+      version: LOOP_GRAPH_VERSION,
+      id: 'demo',
+      name: 'Demo',
+      nodes: sampleNodes(),
+      edges: [],
+      defaults: { maxIterations: 5 },
+      entryNodeId: 't1'
+    }
+    const flowNodes = toFlowNodes(graph.nodes)
+    const flowEdges = toFlowEdges([
+      { id: 'e1', source: 'b1', target: 't1', kind: 'branch', label: 'continue' }
+    ])
+    const payload = serializeCanvas(graph, flowNodes, flowEdges)
+    expect(payload.name).toBe('Demo')
+    expect(payload.entryNodeId).toBe('t1')
+    expect(payload.defaults.maxIterations).toBe(5)
+    const branch = payload.nodes.find((n) => n.id === 'b1')
+    expect(branch?.kind).toBe('branch')
+    if (branch?.kind === 'branch') {
+      expect(branch.routes.continue).toBe('t1')
+    }
+  })
+})

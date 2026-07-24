@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP9RDFD50Q9QRQV3088CA9
 title: LM-09 · Ouro graph interpreter / loop runtime
-status: in-progress
+status: in-review
 priority: high
 labels:
   - runtime
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP88B06SWH0G6J4XCD1R9F
   - 01KXXP8C7CK2YASGZWCZ5CN9XK
 effort: xhigh
-order: 9
+order: 10
 created: '2026-07-19T17:20:36.782Z'
-updated: '2026-07-23T22:59:24.527Z'
+updated: '2026-07-24T12:18:28.836Z'
 ---
 **Phase 3 — Runtime (main). THE HEART.**
 
