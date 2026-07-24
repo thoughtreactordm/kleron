@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPB92SNXBMFCDG5H85MQH7
 title: 'LM-17 · ClaudeCloudExecutor (claude --bg, async)'
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - executors
@@ -14,9 +14,9 @@ dependsOn:
   - 01KXXP7RRN7A9TBP63SDW9FDT7
   - 01KXXP9RDFD50Q9QRQV3088CA9
 effort: high
-order: 76
+order: 0
 created: '2026-07-19T17:21:26.616Z'
-updated: '2026-07-19T17:21:26.616Z'
+updated: '2026-07-24T13:47:09.596Z'
 ---
 **Phase 6 — Remote (main). Subscription-backed Claude cloud.**
 

@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { emitLoopRunEvent } from './emitLoopRunEvent'
+import { createClaudeCloudExecutor } from './executors/ClaudeCloudExecutor'
 import { createDelegateExecutor } from './executors/DelegateExecutor'
 import { createExecutorRegistry } from './executors/ExecutorRegistry'
 import { createLocalAgentExecutor } from './executors/LocalAgentExecutor'
@@ -15,10 +16,14 @@ import { createOuroRuntime, type OuroRuntime } from './OuroRuntime'
 
 let instance: OuroRuntime | null = null
 
-/** Shared runtime bound to the open project's graph/run stores + local executors. */
+/** Shared runtime bound to the open project's graph/run stores + local/cloud executors. */
 export function getOuroRuntime(): OuroRuntime {
   if (!instance) {
-    const executors = createExecutorRegistry([createLocalAgentExecutor(), createDelegateExecutor()])
+    const executors = createExecutorRegistry([
+      createLocalAgentExecutor(),
+      createDelegateExecutor(),
+      createClaudeCloudExecutor()
+    ])
     instance = createOuroRuntime({
       runs: loopRunService,
       graphs: {
