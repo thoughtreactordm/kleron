@@ -98,8 +98,19 @@
             :killing="runKilling"
             :dirty="dirty"
             :error="runStatusError"
+            :gate="checkpointGate"
+            :deciding="checkpointDeciding"
+            :decide-error="checkpointDecideError"
             @start="onStartRun"
             @kill="onKillRun"
+            @decide="onCheckpointDecide"
+          />
+
+          <OuroAlarmModal
+            :open="alarmOpen"
+            :title="checkpointGate?.title"
+            :reason="checkpointGate?.reason"
+            @dismiss="dismissAlarm"
           />
         </div>
 
@@ -190,10 +201,11 @@ import {
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
-import type { LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
+import type { CheckpointDecisionInput, LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { resolveOuroBudgetCaps, useOuroRun } from '@renderer/composables/useOuroRun'
+import { useOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import OuroToolbar from './ouro/OuroToolbar.vue'
@@ -201,6 +213,7 @@ import OuroPalette from './ouro/OuroPalette.vue'
 import OuroInspector from './ouro/OuroInspector.vue'
 import OuroNode from './ouro/OuroNode.vue'
 import OuroRunOverlay from './ouro/OuroRunOverlay.vue'
+import OuroAlarmModal from './ouro/OuroAlarmModal.vue'
 import { createDefaultNode } from './ouro/nodeKinds'
 import {
   serializeCanvas,
@@ -237,6 +250,7 @@ const discardOpen = ref(false)
 let pendingDiscardAction: (() => void) | null = null
 
 const {
+  runId: ouroRunId,
   state: runState,
   activeNodeId: runActiveNodeId,
   nodeStatuses: runNodeStatuses,
@@ -260,8 +274,25 @@ const {
     })
 })
 
+const {
+  gate: checkpointGate,
+  alarmOpen,
+  deciding: checkpointDeciding,
+  decideError: checkpointDecideError,
+  decide: decideCheckpoint,
+  dismissAlarm
+} = useOuroCheckpoint({
+  graph: activeGraph,
+  runId: ouroRunId,
+  state: runState
+})
+
 provide(OURO_NODE_STATUSES_KEY, runNodeStatuses)
 provide(OURO_ACTIVE_NODE_KEY, runActiveNodeId)
+
+async function onCheckpointDecide(input: CheckpointDecisionInput): Promise<void> {
+  await decideCheckpoint(input)
+}
 
 /** Highlight inbound edges to the active node while a run is live / recent. */
 function syncEdgeHighlight(): void {

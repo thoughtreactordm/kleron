@@ -100,11 +100,19 @@
         {{ error }}
       </p>
       <p
-        v-else-if="pauseReason"
+        v-else-if="pauseReason && !gate"
         class="type-micro text-warning"
       >
         {{ pauseReason }}
       </p>
+
+      <OuroCheckpointPrompt
+        v-if="gate"
+        :gate="gate"
+        :deciding="deciding"
+        :error="decideError"
+        @decide="emit('decide', $event)"
+      />
 
       <div
         v-if="trace.length"
@@ -138,7 +146,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { RunState } from '@shared/loop'
+import type { CheckpointDecisionInput, RunState } from '@shared/loop'
 import {
   budgetRatio,
   formatTokens,
@@ -147,6 +155,8 @@ import {
   runStatusTone,
   type TraceEntry
 } from './runOverlay'
+import OuroCheckpointPrompt from './OuroCheckpointPrompt.vue'
+import type { CheckpointGateView } from './checkpointUx'
 
 const props = defineProps<{
   state: RunState | null
@@ -160,11 +170,15 @@ const props = defineProps<{
   killing: boolean
   dirty: boolean
   error?: string | null
+  gate?: CheckpointGateView | null
+  deciding?: boolean
+  decideError?: string | null
 }>()
 
 const emit = defineEmits<{
   start: []
   kill: []
+  decide: [input: CheckpointDecisionInput]
 }>()
 
 const statusLabel = computed(() => runStatusLabel(props.state?.status))

@@ -76,6 +76,8 @@ import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
+import { useOuroCommands } from '@renderer/composables/useOuroCommands'
+import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
@@ -268,6 +270,7 @@ onMounted(async () => {
   useAgentCommands()
   useGitCommands()
   useKanbanCommands()
+  useOuroCommands()
   useOnboardingCommands()
   useWikiCommands()
   useWikiOpenHandlers()
@@ -538,6 +541,45 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: PERMISSION_MODE_TOAST[mode].label, icon: PERMISSION_MODE_TOAST[mode].icon })
     return
+  }
+
+  // Ouro checkpoint decisions (LM-15) — only swallow when a gate is pending.
+  const ouroApproveKey = resolve('ouro.checkpoint.approve')
+  if (ouroApproveKey && matchesNuxtShortcut(e, ouroApproveKey)) {
+    const handle = getActiveOuroCheckpoint()
+    if (handle?.canDecide.value) {
+      e.preventDefault()
+      e.stopPropagation()
+      void handle.approve().then((run) => {
+        if (run)
+          toast.add({ title: 'Checkpoint approved', icon: 'i-lucide-check', color: 'success' })
+      })
+      return
+    }
+  }
+
+  const ouroRejectKey = resolve('ouro.checkpoint.reject')
+  if (ouroRejectKey && matchesNuxtShortcut(e, ouroRejectKey)) {
+    const handle = getActiveOuroCheckpoint()
+    if (handle?.canDecide.value) {
+      e.preventDefault()
+      e.stopPropagation()
+      void handle.reject().then((run) => {
+        if (run) toast.add({ title: 'Checkpoint rejected', icon: 'i-lucide-x', color: 'warning' })
+      })
+      return
+    }
+  }
+
+  const ouroAlarmKey = resolve('ouro.alarm.dismiss')
+  if (ouroAlarmKey && matchesNuxtShortcut(e, ouroAlarmKey)) {
+    const handle = getActiveOuroCheckpoint()
+    if (handle?.alarmOpen.value) {
+      e.preventDefault()
+      e.stopPropagation()
+      handle.dismissAlarm()
+      return
+    }
   }
 
   const speakKey = resolve('chat.speech.speakMessage')

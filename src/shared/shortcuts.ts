@@ -62,6 +62,9 @@ export type ShortcutAction =
   | 'kanban.manageWorkstreams'
   | 'wiki.back'
   | 'wiki.forward'
+  | 'ouro.checkpoint.approve'
+  | 'ouro.checkpoint.reject'
+  | 'ouro.alarm.dismiss'
 
 /**
  * Default key bindings in Nuxt UI defineShortcuts format (underscore-separated).
@@ -131,5 +134,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'kanban.manageWorkstreams': '',
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
-  'wiki.forward': 'alt_arrowright'
+  'wiki.forward': 'alt_arrowright',
+  // Ouro checkpoints (LM-15) — bindable; unbound by default
+  'ouro.checkpoint.approve': '',
+  'ouro.checkpoint.reject': '',
+  'ouro.alarm.dismiss': ''
 }
