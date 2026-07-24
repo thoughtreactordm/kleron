@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPBY4HAX56SP4HAHE34ASC
 title: 'LM-14 · Live run overlay (status, budget meter, kill switch)'
-status: backlog
+status: in-progress
 priority: high
 labels:
   - ui
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP9RDFD50Q9QRQV3088CA9
   - 01KXXPB2E4D1N4WGSAGTB70ASN
 effort: high
-order: 78
+order: 2
 created: '2026-07-19T17:21:48.176Z'
-updated: '2026-07-19T17:21:48.176Z'
+updated: '2026-07-24T14:51:23.048Z'
 ---
 **Phase 5 — Live run UX (renderer). Makes loops legible instead of invisible.**
 

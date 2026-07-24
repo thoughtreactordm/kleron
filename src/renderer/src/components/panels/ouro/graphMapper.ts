@@ -2,6 +2,7 @@
 // Ouro canvas — LoopGraph ⇄ Vue Flow element mapping (LM-13)
 // ---------------------------------------------------------------------------
 
+import { toRaw } from 'vue'
 import type { Edge, Node } from '@vue-flow/core'
 import type { BranchNode, LoopEdge, LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
 import { kindMeta } from './nodeKinds'
@@ -14,13 +15,22 @@ export type OuroNodeData = {
 export type OuroFlowNode = Node<OuroNodeData>
 export type OuroFlowEdge = Edge<{ kind?: LoopEdge['kind'] }>
 
+/**
+ * Plain JSON clone. Vue Flow wraps `data` in reactive proxies that
+ * `structuredClone` and Electron IPC both reject ("could not be cloned"),
+ * which made Save silently fail while "Unsaved" stayed visible.
+ */
+export function toPlain<T>(value: T): T {
+  return JSON.parse(JSON.stringify(toRaw(value as object))) as T
+}
+
 export function toFlowNodes(nodes: LoopNode[]): OuroFlowNode[] {
   return nodes.map((loop) => ({
     id: loop.id,
     type: loop.kind,
     position: { ...loop.position },
     label: loop.label ?? kindMeta(loop.kind).label,
-    data: { loop: structuredClone(loop) }
+    data: { loop: toPlain(loop) }
   }))
 }
 
@@ -38,14 +48,14 @@ export function toFlowEdges(edges: LoopEdge[]): OuroFlowEdge[] {
 export function fromFlowNodes(nodes: Array<Node<OuroNodeData>>): LoopNode[] {
   return nodes.map((n) => {
     const kind = (n.type as LoopNodeKind | undefined) ?? n.data?.loop?.kind ?? 'task'
-    const loop = structuredClone(
+    const source =
       n.data?.loop ??
-        ({
-          id: n.id,
-          kind,
-          position: { x: n.position.x, y: n.position.y }
-        } as LoopNode)
-    )
+      ({
+        id: n.id,
+        kind,
+        position: { x: n.position.x, y: n.position.y }
+      } as LoopNode)
+    const loop = toPlain(source)
     loop.id = n.id
     loop.position = { x: n.position.x, y: n.position.y }
     if (typeof n.label === 'string' && n.label.trim()) {
@@ -110,12 +120,13 @@ export function serializeCanvas(
 ): Pick<LoopGraph, 'nodes' | 'edges' | 'name' | 'description' | 'defaults' | 'entryNodeId'> {
   const loopEdges = fromFlowEdges(edges)
   const loopNodes = syncBranchRoutes(fromFlowNodes(nodes), loopEdges)
-  return {
+  // Ensure the whole patch is IPC-safe (no reactive proxies on defaults/name).
+  return toPlain({
     name: graph.name,
     description: graph.description,
     defaults: graph.defaults,
     entryNodeId: graph.entryNodeId,
     nodes: loopNodes,
     edges: loopEdges
-  }
+  })
 }

@@ -25,6 +25,25 @@ export const LOOP_CHANGED_CHANNEL = 'loop:changed'
 /** Renderer ⇆ main push channel for live run status (LM-05 / LM-09 / LM-14). */
 export const LOOP_RUN_EVENT_CHANNEL = 'loop:run-event'
 
+/**
+ * Synthetic chat-conversation id prefix for Ouro local-agent turns (LM-07).
+ * These ids are session keys for AgentSessionService / stream terminals only —
+ * they are NOT rows in `conversations`, so chat persistence must skip them.
+ */
+export const OURO_CONVERSATION_PREFIX = 'ouro-'
+
+/** True when `id` is an Ouro loop session key (not a persisted chat conversation). */
+export function isOuroConversationId(id: string | null | undefined): boolean {
+  return typeof id === 'string' && id.startsWith(OURO_CONVERSATION_PREFIX)
+}
+
+/** True when a stream terminal belongs to an Ouro loop session (`stream:ouro-…`). */
+export function isOuroStreamTerminalId(terminalId: string | null | undefined): boolean {
+  return (
+    typeof terminalId === 'string' && terminalId.startsWith(`stream:${OURO_CONVERSATION_PREFIX}`)
+  )
+}
+
 export type LoopNodeKind =
   | 'task'
   | 'guard'

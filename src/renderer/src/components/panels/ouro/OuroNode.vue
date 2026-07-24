@@ -1,7 +1,7 @@
 <template>
   <div
-    class="ouro-node min-w-[160px] max-w-[220px] rounded-md border bg-elevated px-3 py-2 shadow-sm"
-    :class="selected ? 'border-primary ring-1 ring-primary/40' : 'border-default'"
+    class="ouro-node min-w-[160px] max-w-[220px] rounded-md border bg-elevated px-3 py-2 shadow-sm transition-[box-shadow,border-color] duration-200"
+    :class="chromeClass"
   >
     <Handle
       type="target"
@@ -19,6 +19,13 @@
         <p class="type-micro text-muted truncate">{{ meta.label }}</p>
         <p class="type-item-title text-toned truncate">{{ displayLabel }}</p>
       </div>
+      <span
+        v-if="runStatus !== 'idle'"
+        class="type-micro shrink-0 capitalize"
+        :class="statusLabelClass"
+      >
+        {{ runStatus.replace('-', ' ') }}
+      </span>
     </div>
 
     <p
@@ -38,17 +45,42 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { Handle, Position, type NodeProps } from '@vue-flow/core'
 import type { LoopNode, LoopNodeKind } from '@shared/loop'
 import { kindMeta } from './nodeKinds'
 import type { OuroNodeData } from './graphMapper'
+import { nodeStatusClasses, type NodeRunStatus } from './runOverlay'
+import { OURO_NODE_STATUSES_KEY } from './ouroRunKeys'
 
 const props = defineProps<NodeProps<OuroNodeData>>()
 
+const statuses = inject(OURO_NODE_STATUSES_KEY, ref<Record<string, NodeRunStatus>>({}))
+
 const loop = computed<LoopNode | undefined>(() => props.data?.loop)
 
+const runStatus = computed<NodeRunStatus>(() => statuses.value[props.id] ?? 'idle')
+
 const meta = computed(() => kindMeta((props.type as LoopNodeKind) || loop.value?.kind || 'task'))
+
+const chromeClass = computed(() => nodeStatusClasses(runStatus.value, !!props.selected))
+
+const statusLabelClass = computed(() => {
+  switch (runStatus.value) {
+    case 'running':
+      return 'text-info'
+    case 'awaiting-remote':
+      return 'text-secondary'
+    case 'paused':
+      return 'text-warning'
+    case 'done':
+      return 'text-success'
+    case 'failed':
+      return 'text-error'
+    default:
+      return 'text-muted'
+  }
+})
 
 const displayLabel = computed(() => {
   const n = loop.value

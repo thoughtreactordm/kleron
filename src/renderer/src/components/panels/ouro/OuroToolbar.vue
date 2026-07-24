@@ -40,8 +40,9 @@
       Unsaved
     </span>
     <span
-      v-else-if="status"
-      class="type-micro text-muted truncate"
+      v-if="status"
+      class="type-micro truncate"
+      :class="dirty ? 'text-dimmed' : 'text-muted'"
     >
       {{ status }}
     </span>

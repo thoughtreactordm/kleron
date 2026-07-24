@@ -321,7 +321,32 @@ export function createMessage(
     }
   })
 
-  run()
+  try {
+    run()
+  } catch (err) {
+    // Synthetic sessions (e.g. Ouro `ouro-*` keys) have no conversations row.
+    // Match upsertAgentRun: FK miss is non-fatal so loop turns don't spam IPC.
+    const code = (err as { code?: string } | null)?.code
+    const message = err instanceof Error ? err.message : String(err)
+    if (code === 'SQLITE_CONSTRAINT_FOREIGNKEY' || message.includes('FOREIGN KEY')) {
+      console.debug('[chat-db] createMessage skipped — conversation missing:', conversationId)
+      return {
+        id: input.id,
+        conversationId,
+        role: input.role,
+        content: input.content,
+        displayContent: input.displayContent ?? null,
+        timestamp: input.timestamp,
+        terminalId: input.terminalId ?? null,
+        agentLabel: input.agentLabel ?? null,
+        agentIcon: input.agentIcon ?? null,
+        gagGif: input.gagGif ?? null,
+        sortOrder: input.sortOrder,
+        parts: input.parts ?? []
+      }
+    }
+    throw err
+  }
 
   // Touch conversation updatedAt
   db.prepare('UPDATE conversations SET updatedAt = @now WHERE id = @id').run({

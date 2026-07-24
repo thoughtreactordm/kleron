@@ -42,7 +42,10 @@ export {
   LOOP_GRAPH_EXT,
   LOOP_GRAPH_VERSION,
   LOOP_GRAPHS_DIR,
-  LOOP_RUN_EVENT_CHANNEL
+  LOOP_RUN_EVENT_CHANNEL,
+  OURO_CONVERSATION_PREFIX,
+  isOuroConversationId,
+  isOuroStreamTerminalId
 } from './types'
 
 export type {

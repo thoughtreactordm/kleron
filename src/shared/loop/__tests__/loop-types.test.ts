@@ -8,7 +8,10 @@ import {
   LOOP_EXECUTOR_IDS,
   LOOP_GRAPH_VERSION,
   LOOP_RUN_EVENT_CHANNEL,
+  OURO_CONVERSATION_PREFIX,
   REMOTE_EXEC_CONTRACTS,
+  isOuroConversationId,
+  isOuroStreamTerminalId,
   remoteExecContract,
   type Executor,
   type GuardSpec,
@@ -27,6 +30,10 @@ describe('shared/loop barrel', () => {
     expect(LOOP_EXECUTOR_IDS.DELEGATE).toBe('delegate')
     expect(LOOP_EXECUTOR_IDS.CLAUDE_CLOUD).toBe('claude-cloud')
     expect(LOOP_EXECUTOR_IDS.CODEX_CLOUD).toBe('codex-cloud')
+    expect(OURO_CONVERSATION_PREFIX).toBe('ouro-')
+    expect(isOuroConversationId('ouro-local-agent:run1')).toBe(true)
+    expect(isOuroStreamTerminalId('stream:ouro-local-agent:run1')).toBe(true)
+    expect(isOuroStreamTerminalId('stream:real-chat-id')).toBe(false)
   })
 
   it('accepts a minimal LoopRunEvent payload', () => {

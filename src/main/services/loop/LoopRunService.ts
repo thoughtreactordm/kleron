@@ -9,7 +9,8 @@
 // Runtime (LM-09) also calls saveState / upsertIteration between ticks.
 //
 // Electron-free when constructed with an injected store factory — vitest uses
-// MemoryLoopRunStore; production wires SqliteLoopRunStore via getChatDatabase.
+// MemoryLoopRunStore; production wires SqliteLoopRunStore in loopRunHost.ts
+// (static imports — dynamic require breaks after electron-vite bundles main).
 // =============================================================================
 
 import { ulid } from 'ulid'
@@ -55,7 +56,7 @@ export class LoopRunService {
     private readonly resolveRoot: () => string | null = getCurrentProjectPath,
     private readonly openStore: (projectPath: string) => LoopRunStore = () => {
       throw new Error(
-        'LoopRunService was constructed without a store factory. Use createLoopRunService().'
+        'LoopRunService was constructed without a store factory. Use createLoopRunService() from loopRunHost.'
       )
     }
   ) {}
@@ -263,28 +264,6 @@ export class LoopRunService {
     return this.store().deleteRun(runId)
   }
 }
-
-/**
- * Production factory: binds the open-project chat.db via a lazy require so this
- * module stays importable under vitest (better-sqlite3 is Electron-ABI only).
- */
-export function createLoopRunService(
-  resolveRoot: () => string | null = getCurrentProjectPath
-): LoopRunService {
-  return new LoopRunService(resolveRoot, (projectPath) => {
-    // Lazy require avoids pulling Electron `app` into unit-test graphs.
-    const { getChatDatabase } =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('../ChatDatabase') as typeof import('../ChatDatabase')
-    const { SqliteLoopRunStore } =
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      require('./LoopRunStore') as typeof import('./LoopRunStore')
-    return new SqliteLoopRunStore(getChatDatabase(projectPath))
-  })
-}
-
-/** Shared singleton bound to the currently-open project. */
-export const loopRunService = createLoopRunService()
 
 /** Test helper: service backed by a shared in-memory store. */
 export function createMemoryLoopRunService(

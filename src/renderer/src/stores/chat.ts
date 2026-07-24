@@ -13,6 +13,7 @@ import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } fr
 import type { PermissionRequest, BackgroundTask } from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
+import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { reportCritical } from '@shared/errorStrategy'
 
@@ -849,9 +850,11 @@ export const useChatStore = defineStore('chat', () => {
    */
   function ensureResumeMessage(terminalId: string): void {
     if (!isStreamTerminal(terminalId)) return
+    // Ouro loop sessions are not chat conversations — never open a bubble.
+    if (isOuroStreamTerminalId(terminalId)) return
     if (findStreamingMessage(terminalId)) return
     const convKey = ownerKeyOf(terminalId)
-    if (!convKey || convKey === DRAFT_KEY) return
+    if (!convKey || convKey === DRAFT_KEY || isOuroConversationId(convKey)) return
     const activity = agentActivity.get(convKey)
     startAgentMessage(
       terminalId,
@@ -1287,6 +1290,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   async function persistMessage(conversationId: string, msg: ChatMessage): Promise<void> {
+    // Synthetic Ouro session keys are not conversations rows — skip SQLite.
+    if (isOuroConversationId(conversationId)) return
     const rawMsg = toRaw(msg)
     const rawParts = rawMsg.parts ? rawMsg.parts.map((p) => ({ ...toRaw(p) })) : undefined
     const rawGif = rawMsg.gagGif ? { ...toRaw(rawMsg.gagGif) } : undefined

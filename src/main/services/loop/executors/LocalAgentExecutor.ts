@@ -16,7 +16,7 @@ import type {
   IterationRecordStatus,
   NodeExecution
 } from '../../../../shared/loop'
-import { LOOP_EXECUTOR_IDS } from '../../../../shared/loop'
+import { LOOP_EXECUTOR_IDS, OURO_CONVERSATION_PREFIX } from '../../../../shared/loop'
 import type { AgentBrand } from '../../../../shared/adapters/types'
 import type { StreamEvent } from '../../../../shared/streamEvents'
 import type { AgentSessionStartOpts } from '../../AgentSessionService'
@@ -246,7 +246,7 @@ export class LocalAgentExecutor implements Executor {
 
   async dispatch(execution: NodeExecution): Promise<ExecHandle> {
     const handleId = `${this.id}:${execution.runId}:${execution.nodeId}:${execution.iteration}:${this.mintId()}`
-    const conversationId = `ouro-${handleId}`
+    const conversationId = `${OURO_CONVERSATION_PREFIX}${handleId}`
     const handle: ExecHandle = { id: handleId, executorId: this.id }
     const startedAt = this.now().toISOString()
     const agent = resolveLocalAgent(execution.agentId, execution.context)

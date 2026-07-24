@@ -195,13 +195,16 @@ function buildCliEnv(): NodeJS.ProcessEnv {
 }
 
 /** Production Claude CLI runner (`claude` on PATH, login-shell PATH aware). */
-export function createClaudeCliRunner(command = 'claude'): ClaudeCliRunner {
+export function createClaudeCliRunner(
+  command = 'claude',
+  resolveEnv: () => NodeJS.ProcessEnv = buildCliEnv
+): ClaudeCliRunner {
   return {
     async run(args, opts = {}) {
       try {
         const { stdout, stderr } = await execFileAsync(command, args, {
           cwd: opts.cwd,
-          env: buildCliEnv(),
+          env: resolveEnv(),
           timeout: opts.timeoutMs ?? 60_000,
           windowsHide: true,
           maxBuffer: 8 * 1024 * 1024,

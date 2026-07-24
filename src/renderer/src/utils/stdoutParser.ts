@@ -1,4 +1,5 @@
 import type { StreamEvent } from '@shared/streamEvents'
+import { isOuroStreamTerminalId } from '@shared/loop'
 import { useTerminalStore } from '../stores/terminal'
 import { useChatStore } from '../stores/chat'
 import { useUsageStore } from '../stores/usage'
@@ -159,6 +160,12 @@ export function initStdoutParser(): void {
 
   // Main-process parser events — typed StreamEvents via IPC
   const unsubParser = window.api.onParserEvent((event: StreamEvent) => {
+    // Ouro loop turns reuse the stream transport with synthetic `ouro-*`
+    // conversation ids. LocalAgentExecutor already aggregates those events;
+    // routing them into chat would create phantom bubbles and FK-fail on
+    // persist (no conversations row).
+    if (isOuroStreamTerminalId(event.agentId)) return
+
     // Usage snapshots feed the chat HUD only.
     if (event.type === 'agent:usage') {
       usageStore.ingest(event)

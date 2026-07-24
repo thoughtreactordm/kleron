@@ -61,8 +61,8 @@
             :node-types="nodeTypes"
             :min-zoom="0.25"
             :max-zoom="2"
-            :nodes-draggable="true"
-            :nodes-connectable="true"
+            :nodes-draggable="!runLive"
+            :nodes-connectable="!runLive"
             :elements-selectable="true"
             fit-view-on-init
             @node-click="onNodeClick"
@@ -85,6 +85,22 @@
             />
             <Controls position="bottom-left" />
           </VueFlow>
+
+          <OuroRunOverlay
+            :state="runState"
+            :active-node-id="runActiveNodeId"
+            :trace="runTrace"
+            :token-cap="runCaps.tokenBudget"
+            :cost-cap="runCaps.costBudgetUsd"
+            :can-start="canStart"
+            :can-kill="canKill"
+            :starting="runStarting"
+            :killing="runKilling"
+            :dirty="dirty"
+            :error="runStatusError"
+            @start="onStartRun"
+            @kill="onKillRun"
+          />
         </div>
 
         <OuroInspector
@@ -161,7 +177,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, markRaw, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, markRaw, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import {
   VueFlow,
   type Connection,
@@ -176,16 +192,27 @@ import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
 import type { LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
 import { useAppStore } from '@renderer/stores/app'
+import { useSettingsStore } from '@renderer/stores/settings'
+import { resolveOuroBudgetCaps, useOuroRun } from '@renderer/composables/useOuroRun'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import OuroToolbar from './ouro/OuroToolbar.vue'
 import OuroPalette from './ouro/OuroPalette.vue'
 import OuroInspector from './ouro/OuroInspector.vue'
 import OuroNode from './ouro/OuroNode.vue'
+import OuroRunOverlay from './ouro/OuroRunOverlay.vue'
 import { createDefaultNode } from './ouro/nodeKinds'
-import { serializeCanvas, toFlowEdges, toFlowNodes, type OuroNodeData } from './ouro/graphMapper'
+import {
+  serializeCanvas,
+  toFlowEdges,
+  toFlowNodes,
+  toPlain,
+  type OuroNodeData
+} from './ouro/graphMapper'
+import { OURO_ACTIVE_NODE_KEY, OURO_NODE_STATUSES_KEY } from './ouro/ouroRunKeys'
 
 const appStore = useAppStore()
+const settingsStore = useSettingsStore()
 
 const graphs = ref<LoopGraph[]>([])
 const activeGraphId = ref<string | null>(null)
@@ -200,12 +227,63 @@ const pendingBranchLabel = ref('')
 const dirty = ref(false)
 const saving = ref(false)
 const statusMessage = ref('')
+/** Ignore Vue Flow churn (fit-view / rehydrate) so Save does not immediately flip back to Unsaved. */
+let suppressDirty = false
 
 const createOpen = ref(false)
 const createName = ref('Untitled loop')
 const creating = ref(false)
 const discardOpen = ref(false)
 let pendingDiscardAction: (() => void) | null = null
+
+const {
+  state: runState,
+  activeNodeId: runActiveNodeId,
+  nodeStatuses: runNodeStatuses,
+  trace: runTrace,
+  caps: runCaps,
+  canStart,
+  canKill,
+  starting: runStarting,
+  killing: runKilling,
+  statusError: runStatusError,
+  live: runLive,
+  start: startRun,
+  kill: killRun
+} = useOuroRun({
+  graphId: activeGraphId,
+  dirty,
+  resolveCaps: () =>
+    resolveOuroBudgetCaps(activeGraph.value?.defaults, {
+      tokenBudget: settingsStore.get('ouro.tokenBudget'),
+      costBudgetUsd: settingsStore.get('ouro.costBudgetUsd')
+    })
+})
+
+provide(OURO_NODE_STATUSES_KEY, runNodeStatuses)
+provide(OURO_ACTIVE_NODE_KEY, runActiveNodeId)
+
+/** Highlight inbound edges to the active node while a run is live / recent. */
+function syncEdgeHighlight(): void {
+  const activeId = runActiveNodeId.value
+  let changed = false
+  const next = flowEdges.value.map((edge) => {
+    const isActive = !!activeId && edge.target === activeId
+    const isBranch = (edge.data as { kind?: string } | undefined)?.kind === 'branch'
+    const nextClass = isActive ? 'ouro-edge-active' : undefined
+    const nextAnimated = isBranch || isActive
+    if (edge.class === nextClass && edge.animated === nextAnimated) return edge
+    changed = true
+    return {
+      ...edge,
+      animated: nextAnimated,
+      class: nextClass
+    }
+  })
+  if (changed) flowEdges.value = next
+}
+
+watch(runActiveNodeId, syncEdgeHighlight)
 
 /** Run `action` now, or after the user confirms discard when dirty. */
 function guardDirty(action: () => void): void {
@@ -310,13 +388,18 @@ async function refreshGraphs(opts?: { keepSelection?: boolean }): Promise<void> 
 }
 
 function loadGraphIntoCanvas(graph: LoopGraph): void {
-  activeGraph.value = structuredClone(graph)
+  suppressDirty = true
+  activeGraph.value = toPlain(graph)
   activeGraphId.value = graph.id
   flowNodes.value = toFlowNodes(graph.nodes) as Node[]
   flowEdges.value = toFlowEdges(graph.edges) as Edge[]
   selectedNodeId.value = null
   dirty.value = false
   statusMessage.value = graph.id
+  syncEdgeHighlight()
+  void nextTick(() => {
+    suppressDirty = false
+  })
 }
 
 async function loadGraphById(id: string): Promise<void> {
@@ -384,6 +467,7 @@ function onRename(name: string): void {
 }
 
 function markDirty(): void {
+  if (suppressDirty) return
   dirty.value = true
 }
 
@@ -428,11 +512,16 @@ function onConnect(connection: Connection): void {
   flowEdges.value = [...flowEdges.value, edge]
   if (isBranch && label) pendingBranchLabel.value = ''
   markDirty()
+  syncEdgeHighlight()
 }
 
 function onNodesChange(changes: NodeChange[]): void {
   // Position / selection / remove are applied by v-model; we only track dirty.
-  if (changes.some((c) => c.type === 'position' || c.type === 'remove' || c.type === 'add')) {
+  // Ignore in-drag position ticks — only commit dirty when a drag ends, or on add/remove.
+  if (changes.some((c) => c.type === 'remove' || c.type === 'add')) {
+    markDirty()
+  }
+  if (changes.some((c) => c.type === 'position' && c.dragging === false)) {
     markDirty()
   }
   for (const c of changes) {
@@ -444,7 +533,7 @@ function onNodesChange(changes: NodeChange[]): void {
       const loop = loopData(n)
       if (loop && n) {
         loop.position = { x: n.position.x, y: n.position.y }
-        n.data = { loop }
+        n.data = { loop: toPlain(loop) }
       }
     }
   }
@@ -462,7 +551,7 @@ function onInspectorUpdate(node: LoopNode): void {
     return {
       ...n,
       label: node.label ?? n.label,
-      data: { loop: structuredClone(node) } satisfies OuroNodeData
+      data: { loop: toPlain(node) } satisfies OuroNodeData
     }
   })
   markDirty()
@@ -515,5 +604,21 @@ async function onSave(): Promise<void> {
   } finally {
     saving.value = false
   }
+}
+
+async function onStartRun(): Promise<void> {
+  if (dirty.value) {
+    statusMessage.value = 'Save before starting a run'
+    return
+  }
+  statusMessage.value = 'Starting run…'
+  await startRun()
+  statusMessage.value = runStatusError.value ?? (runLive.value ? 'Run live' : 'Run started')
+}
+
+async function onKillRun(): Promise<void> {
+  statusMessage.value = 'Killing run…'
+  await killRun()
+  statusMessage.value = runStatusError.value ?? 'Run killed'
 }
 </script>

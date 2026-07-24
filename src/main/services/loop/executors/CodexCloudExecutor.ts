@@ -302,13 +302,16 @@ function buildCliEnv(): NodeJS.ProcessEnv {
 }
 
 /** Production Codex CLI runner (`codex` on PATH, login-shell PATH aware). */
-export function createCodexCliRunner(command = 'codex'): CodexCliRunner {
+export function createCodexCliRunner(
+  command = 'codex',
+  resolveEnv: () => NodeJS.ProcessEnv = buildCliEnv
+): CodexCliRunner {
   return {
     async run(args, opts = {}) {
       try {
         const { stdout, stderr } = await execFileAsync(command, args, {
           cwd: opts.cwd,
-          env: buildCliEnv(),
+          env: resolveEnv(),
           timeout: opts.timeoutMs ?? 60_000,
           windowsHide: true,
           maxBuffer: 8 * 1024 * 1024,

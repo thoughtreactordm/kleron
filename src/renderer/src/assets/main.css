@@ -222,3 +222,37 @@ html.dim ::-webkit-scrollbar-corner {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
 }
+
+/* Live-run node pulse (LM-14) — no scoped CSS in panel components. */
+.ouro-node--running {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-info) 55%, transparent);
+  animation: ouro-node-pulse 1.4s ease-in-out infinite;
+}
+
+.ouro-node--awaiting {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-secondary) 55%, transparent);
+  animation: ouro-node-pulse 2s ease-in-out infinite;
+}
+
+.ouro-node--paused {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-warning) 55%, transparent);
+}
+
+.ouro-flow .vue-flow__edge.ouro-edge-active .vue-flow__edge-path {
+  stroke: var(--ui-primary);
+  stroke-width: 2.5;
+}
+
+.ouro-flow .vue-flow__edge.ouro-edge-active .vue-flow__edge-text {
+  fill: var(--ui-primary);
+}
+
+@keyframes ouro-node-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-info) 40%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--ui-info) 25%, transparent);
+  }
+}

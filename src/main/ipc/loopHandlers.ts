@@ -9,7 +9,7 @@ import {
 } from '../../shared/loop'
 import { emitLoopRunEvent } from '../services/loop/emitLoopRunEvent'
 import { loopGraphService } from '../services/loop/LoopGraphService'
-import { loopRunService } from '../services/loop/LoopRunService'
+import { loopRunService } from '../services/loop/loopRunHost'
 import { getOuroRuntime } from '../services/loop/ouroRuntimeHost'
 
 /** Re-export for callers that historically imported from this module. */

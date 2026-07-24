@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
+import { reactive } from 'vue'
 import {
   fromFlowEdges,
   fromFlowNodes,
   serializeCanvas,
   syncBranchRoutes,
   toFlowEdges,
-  toFlowNodes
+  toFlowNodes,
+  toPlain
 } from './graphMapper'
 import type { LoopGraph, LoopNode } from '@shared/loop'
 import { LOOP_EXECUTOR_IDS, LOOP_GRAPH_VERSION } from '@shared/loop'
@@ -94,5 +96,24 @@ describe('ouro graphMapper', () => {
     if (branch?.kind === 'branch') {
       expect(branch.routes.continue).toBe('t1')
     }
+  })
+
+  it('clones Vue reactive node data for IPC-safe saves', () => {
+    const plain = sampleNodes()[0]!
+    const proxied = reactive({
+      id: plain.id,
+      type: plain.kind,
+      position: { ...plain.position },
+      data: { loop: reactive(plain) }
+    })
+
+    expect(() => structuredClone(proxied.data.loop)).toThrow()
+    const cloned = toPlain(proxied.data.loop)
+    expect(cloned.kind).toBe('task')
+    expect(cloned).not.toBe(proxied.data.loop)
+
+    const [roundTrip] = fromFlowNodes([proxied as never])
+    expect(roundTrip?.id).toBe(plain.id)
+    expect(() => structuredClone(roundTrip)).not.toThrow()
   })
 })
