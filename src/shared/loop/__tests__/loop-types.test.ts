@@ -143,5 +143,8 @@ describe('shared/loop barrel', () => {
     const codex = remoteExecContract('codex', 'codex-cloud')
     expect(codex?.commands.dispatch).toContain('codex cloud exec')
     expect(codex?.liveSmokeProven).toBe(false)
+    expect(codex?.statusMap.ready).toBe('done')
+    expect(codex?.statusMap.pending).toBe('pending')
+    expect(codex?.statusMap.error).toBe('failed')
   })
 })

@@ -522,6 +522,11 @@ export interface SettingsSchema {
   'ouro.alarm.enabled': boolean
   /** Play a sound with the alarm modal. */
   'ouro.alarm.playSound': boolean
+  /**
+   * Default Codex Cloud environment id for `codex cloud exec --env`.
+   * Empty = require per-node `context.envId`. Discover via interactive `codex cloud`.
+   */
+  'ouro.codexCloudEnvId': string
 
   // Insights
   /** Which tab opens by default in the Insights panel */

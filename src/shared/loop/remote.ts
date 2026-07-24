@@ -131,8 +131,11 @@ export const REMOTE_EXEC_CONTRACTS: readonly RemoteExecContract[] = [
     liveSmokeProven: false,
     pollStrategy: 'list-json',
     statusMap: {
-      // Exact vendor strings confirmed via `codex cloud list --json` once an env exists.
-      // Documented field is `status` on each task object.
+      // Vendor enums from Codex CLI cloud-tasks (`PENDING|READY|APPLIED|ERROR`).
+      pending: 'pending',
+      ready: 'done',
+      applied: 'done',
+      error: 'failed'
     },
     commands: {
       dispatch: 'codex cloud exec --env <ENV_ID> "<prompt>"',
@@ -143,9 +146,11 @@ export const REMOTE_EXEC_CONTRACTS: readonly RemoteExecContract[] = [
     quotaNotes:
       'ChatGPT plan cloud-task window (~5h). Published ballpark: Plus ~10–60 cloud tasks / 5h; Pro ~5× (or 20× on higher Pro). Re-check openai.com / ChatGPT plan docs — numbers drift.',
     constraints: [
-      'exec REQUIRES --env <ENV_ID> (discover via interactive `codex cloud` picker)',
+      'exec REQUIRES --env <ENV_ID> (discover via interactive `codex cloud` picker or Settings ouro.codexCloudEnvId)',
       'Optional --attempts N for best-of-N',
       'diff via `codex cloud diff <TASK_ID>`; apply runs git-apply locally',
+      'No cancel verb — Ouro cancel stops local polling only',
+      'Quota exhaustion must fail immediately (guard notify), never hang/retry',
       'No ENV_ID configured on spike machine — live smoke deferred'
     ]
   }

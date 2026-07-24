@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPBDXPGFJDFJ6JET6DXKEY
 title: 'LM-18 · CodexCloudExecutor (codex cloud, async)'
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - executors
@@ -14,9 +14,9 @@ dependsOn:
   - 01KXXP7RRN7A9TBP63SDW9FDT7
   - 01KXXP9RDFD50Q9QRQV3088CA9
 effort: high
-order: 77
+order: 1
 created: '2026-07-19T17:21:31.574Z'
-updated: '2026-07-19T17:21:31.574Z'
+updated: '2026-07-24T14:40:06.302Z'
 ---
 **Phase 6 — Remote (main). Subscription-backed Codex cloud.**
 

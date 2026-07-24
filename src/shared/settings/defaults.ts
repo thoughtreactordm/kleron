@@ -253,6 +253,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ouro.notify.channel': 'toast',
   'ouro.alarm.enabled': true,
   'ouro.alarm.playSound': true,
+  'ouro.codexCloudEnvId': '',
 
   // Wellbeing
   'wellbeing.enabled': false,

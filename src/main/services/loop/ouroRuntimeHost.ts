@@ -7,6 +7,7 @@
 
 import { emitLoopRunEvent } from './emitLoopRunEvent'
 import { createClaudeCloudExecutor } from './executors/ClaudeCloudExecutor'
+import { createCodexCloudExecutor } from './executors/CodexCloudExecutor'
 import { createDelegateExecutor } from './executors/DelegateExecutor'
 import { createExecutorRegistry } from './executors/ExecutorRegistry'
 import { createLocalAgentExecutor } from './executors/LocalAgentExecutor'
@@ -22,7 +23,8 @@ export function getOuroRuntime(): OuroRuntime {
     const executors = createExecutorRegistry([
       createLocalAgentExecutor(),
       createDelegateExecutor(),
-      createClaudeCloudExecutor()
+      createClaudeCloudExecutor(),
+      createCodexCloudExecutor()
     ])
     instance = createOuroRuntime({
       runs: loopRunService,

@@ -1,4 +1,4 @@
-// Ouro executors barrel (LM-06 / LM-07 / LM-08 / LM-17). Codex cloud lands in LM-18.
+// Ouro executors barrel (LM-06 / LM-07 / LM-08 / LM-17 / LM-18).
 
 export type {
   ExecHandle,
@@ -49,3 +49,21 @@ export type {
   ClaudeBgApplyOpts,
   ClaudeBgApplyResult
 } from './ClaudeCloudExecutor'
+
+export {
+  CodexCloudExecutor,
+  createCodexCloudExecutor,
+  createCodexCliRunner,
+  applyCodexCloudTask,
+  parseCodexCloudTaskId,
+  mapCodexCloudStatus,
+  isCodexQuotaExhaustion
+} from './CodexCloudExecutor'
+export type {
+  CodexCloudExecutorDeps,
+  CodexCliRunner,
+  CodexCliResult,
+  CodexCloudApply,
+  CodexCloudApplyOpts,
+  CodexCloudApplyResult
+} from './CodexCloudExecutor'

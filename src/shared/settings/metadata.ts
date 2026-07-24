@@ -1584,6 +1584,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Play a sound with the alarm modal',
     group: 'ouro'
   },
+  {
+    key: 'ouro.codexCloudEnvId',
+    valueType: 'string',
+    default: '',
+    description:
+      'Default Codex Cloud environment id for Ouro Task nodes using the codex-cloud executor (`codex cloud exec --env`). Empty requires a per-node envId. Discover via interactive `codex cloud`.',
+    group: 'ouro'
+  },
 
   // ── Wellbeing ───────────────────────────────────────────────────────────────
   {

@@ -1,7 +1,7 @@
 <template>
   <SettingsSection
     label="Ouro"
-    description="Defaults and safety caps for the Ouro loop builder — budgets, guard judge model, and notify/alarm prefs."
+    description="Defaults and safety caps for the Ouro loop builder — budgets, guard judge model, Codex Cloud env, and notify/alarm prefs."
   >
     <div class="space-y-8">
       <div>
@@ -61,6 +61,18 @@
               v-model="judgeModel"
               :items="judgeModelItems"
               value-key="value"
+              class="w-72"
+            />
+          </UFormField>
+
+          <UFormField
+            v-show="vis('ouro.codexCloudEnvId')"
+            label="Codex Cloud Environment ID"
+            description="Default --env for Task nodes using the Codex Cloud executor. Discover via interactive `codex cloud`. Empty requires a per-node envId."
+          >
+            <UInput
+              v-model="codexCloudEnvId"
+              placeholder="env_…"
               class="w-72"
             />
           </UFormField>
@@ -156,6 +168,11 @@ const JUDGE_NONE = '__none__'
 const judgeModel = computed({
   get: () => (settingsStore.get('ouro.judgeModel') as string) || JUDGE_NONE,
   set: (v: string) => settingsStore.set('ouro.judgeModel', v === JUDGE_NONE ? '' : v)
+})
+
+const codexCloudEnvId = computed({
+  get: () => settingsStore.get('ouro.codexCloudEnvId') as string,
+  set: (v: string) => settingsStore.set('ouro.codexCloudEnvId', v)
 })
 
 const { agents, isAgentAvailable } = useAgentConfig()

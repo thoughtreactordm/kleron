@@ -1075,6 +1075,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Default hybrid guard LLM judge model delegate ollama claude'
   },
   {
+    id: 'ouro.codexCloudEnvId',
+    section: 'ouro',
+    label: 'Codex Cloud Environment ID',
+    description: 'Default Codex Cloud env id for codex cloud exec --env Ouro remote tasks'
+  },
+  {
     id: 'ouro.notify.enabled',
     section: 'ouro',
     label: 'Enable Notify',
