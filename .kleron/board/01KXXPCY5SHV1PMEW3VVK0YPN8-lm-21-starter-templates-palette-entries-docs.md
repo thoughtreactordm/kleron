@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPCY5SHV1PMEW3VVK0YPN8
 title: 'LM-21 · Starter templates, palette entries & docs'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - templates
@@ -14,9 +14,9 @@ dependsOn:
   - 01KXXPC6136FXWWQ93AD2Z5H9F
   - 01KXXPBY4HAX56SP4HAHE34ASC
 effort: medium
-order: 4
+order: 15
 created: '2026-07-19T17:22:20.984Z'
-updated: '2026-07-24T18:59:27.278Z'
+updated: '2026-07-24T19:06:14.797Z'
 ---
 **Phase 7 — Board integration & polish.**
 
