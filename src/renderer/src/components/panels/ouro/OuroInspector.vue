@@ -301,8 +301,24 @@
 
       <!-- Board source -->
       <template v-else-if="node.kind === 'board-source'">
-        <UFormField label="Source status">
+        <UFormField
+          label="Source status"
+          hint="Column to pull cards from"
+        >
+          <USelect
+            v-if="columnItems.length"
+            :model-value="node.sourceStatus || NONE"
+            :items="[{ label: 'Select column…', value: NONE }, ...columnItems]"
+            value-key="value"
+            class="w-full"
+            @update:model-value="
+              patchBoard({
+                sourceStatus: !$event || $event === NONE ? '' : String($event)
+              })
+            "
+          />
           <UInput
+            v-else
             :model-value="node.sourceStatus"
             placeholder="todo"
             class="w-full"
@@ -312,18 +328,18 @@
         <UFormField label="Workstream">
           <UInput
             :model-value="node.workstream ?? ''"
-            placeholder="optional"
+            placeholder="optional — e.g. WS13"
             class="w-full"
             @update:model-value="patchBoard({ workstream: String($event || '') || undefined })"
           />
         </UFormField>
         <UFormField
           label="Stage statuses"
-          hint="Comma-separated column ids"
+          hint="Ordered columns cards move through (comma-separated)"
         >
           <UInput
             :model-value="(node.stageStatuses ?? []).join(', ')"
-            placeholder="in-progress, in-review, done"
+            :placeholder="stagePlaceholder"
             class="w-full"
             @update:model-value="patchBoardStages(String($event ?? ''))"
           />
@@ -395,6 +411,7 @@ import {
   type PredicateKind,
   type TaskNode
 } from '@shared/loop'
+import { useKanbanStore } from '../../../stores/kanban'
 import { kindMeta } from './nodeKinds'
 
 const props = defineProps<{
@@ -415,8 +432,22 @@ const emit = defineEmits<{
 /** Reka SelectItem forbids value === '' — use a sentinel for "cleared" options. */
 const NONE = '__none__'
 
+const kanban = useKanbanStore()
+
 const meta = computed(() => kindMeta(props.node?.kind ?? 'task'))
 const isEntry = computed(() => !!props.node && props.node.id === props.entryNodeId)
+
+const columnItems = computed(() =>
+  kanban.columns.map((c) => ({
+    label: c.title ? `${c.title} (${c.id})` : c.id,
+    value: c.id
+  }))
+)
+
+const stagePlaceholder = computed(() => {
+  const ids = kanban.columns.map((c) => c.id).filter((id) => id !== 'todo' && id !== 'backlog')
+  return ids.length ? ids.join(', ') : 'in-progress, in-review, done'
+})
 
 const routeEntries = computed(() => {
   if (props.node?.kind !== 'branch') return [] as Array<[string, string]>

@@ -10,6 +10,7 @@ import type { StreamEvent } from '../../../shared/streamEvents'
 import { agentSessionService } from '../AgentSessionService'
 import { delegateJobService } from '../delegate'
 import { DelegateIdError, pickDelegateId } from '../delegate/delegateId'
+import { kanbanService } from '../KanbanService'
 import { getCurrentProjectPath } from '../projectState'
 import { settingsService } from '../SettingsService'
 import { resolveLoginShellPATH } from '../shells'
@@ -100,7 +101,9 @@ export function getOuroRuntime(): OuroRuntime {
         read: (id) => loopGraphService.read(id)
       },
       executors,
-      emit: emitLoopRunEvent
+      emit: emitLoopRunEvent,
+      // BoardSource (LM-20): progress notes land on iteration rows + node-exited reason.
+      kanban: kanbanService
     })
   }
   return instance

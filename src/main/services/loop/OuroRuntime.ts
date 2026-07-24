@@ -2,10 +2,11 @@
 // OuroRuntime — graph interpreter / outer loop controller (LM-09).
 // =============================================================================
 // Walks a LoopGraph: Task → executor registry, Guard → GuardEngine (LM-10),
-// Branch (route on verdict), LoopBack (counter + until). Persists every tick
-// via LoopRunService (LM-04), emits loop:run-event, enforces hard caps, and
-// kills via AbortSignal. Async cloud executors return pending handles — this
-// runtime polls rather than blocking.
+// Branch (route on verdict), LoopBack (counter + until), BoardSource (LM-20
+// kanban column iterator). Persists every tick via LoopRunService (LM-04),
+// emits loop:run-event, enforces hard caps, and kills via AbortSignal. Async
+// cloud executors return pending handles — this runtime polls rather than
+// blocking.
 //
 // Pattern lifted from http-agentic/loop.ts (maxIterations + AbortSignal),
 // raised to graph level.
@@ -13,6 +14,7 @@
 
 import { ulid } from 'ulid'
 import type {
+  BoardSourceNode,
   BranchNode,
   CheckpointDecision,
   CheckpointDecisionInput,
@@ -47,12 +49,38 @@ export interface LoopGraphReader {
   read(id: string): LoopGraph
 }
 
+/**
+ * Minimal kanban surface for BoardSource (LM-20). Production wires
+ * {@link KanbanService}; tests inject an in-memory fake.
+ */
+export interface BoardCardSnapshot {
+  taskId: string
+  title: string
+  status: string
+  body: string
+  workstream?: string
+  workstreamId?: string
+}
+
+export interface BoardKanbanPort {
+  listCards(filter?: { status?: string; workstream?: string }): BoardCardSnapshot[]
+  moveCard(taskId: string, status: string, order?: number): BoardCardSnapshot
+  getCard(taskId: string): BoardCardSnapshot | null
+}
+
 export interface OuroRuntimeDeps {
   runs: LoopRunService
   graphs: LoopGraphReader
   executors: ExecutorRegistry
   /** Push live-run events (defaults to a no-op; production wires emitLoopRunEvent). */
   emit?: (event: LoopRunEvent) => void
+  /** Kanban board for BoardSource nodes (LM-20). */
+  kanban?: BoardKanbanPort
+  /**
+   * Progress sink (LM-20). Mirrors MCP `kleron_report_progress` — one-line notes
+   * as each card advances through stages.
+   */
+  onProgress?: (message: string) => void
   /** Poll backoff while awaiting-remote (ms). */
   pollIntervalMs?: number
   /** Injectable clock for wall-clock budget + tests. */
@@ -83,6 +111,16 @@ interface RunContext {
   pendingHandle?: ExecHandle
   /** Iteration row id for the pending remote visit (resume completes it). */
   pendingIterationId?: string
+  /** BoardSource: true after the source column has been snapshotted. */
+  boardQueueLoaded?: boolean
+  /** BoardSource: remaining taskIds to start (FIFO). */
+  boardQueue?: string[]
+  /** BoardSource: card currently moving through stages. */
+  boardActiveTaskId?: string
+  /** BoardSource: index into stageStatuses for the next/current move. */
+  boardStageIndex?: number
+  /** BoardSource: active card snapshot for Task executor context. */
+  boardCard?: BoardCardSnapshot
 }
 
 interface ActiveRun {
@@ -101,6 +139,8 @@ export class OuroRuntime {
   private readonly executors: ExecutorRegistry
   private readonly guards: GuardEngine
   private readonly emitFn: (event: LoopRunEvent) => void
+  private readonly kanban: BoardKanbanPort | null
+  private readonly onProgress: ((message: string) => void) | null
   private readonly pollIntervalMs: number
   private readonly now: () => number
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>
@@ -112,6 +152,8 @@ export class OuroRuntime {
     this.graphs = deps.graphs
     this.executors = deps.executors
     this.emitFn = deps.emit ?? (() => undefined)
+    this.kanban = deps.kanban ?? null
+    this.onProgress = deps.onProgress ?? null
     this.pollIntervalMs = deps.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     this.now = deps.now ?? Date.now
     this.sleep = deps.sleep ?? defaultSleep
@@ -437,11 +479,7 @@ export class OuroRuntime {
         case 'notify':
           return this.visitNotify(runId, node, record, outs)
         case 'board-source':
-          return this.failNode(
-            runId,
-            record,
-            'BoardSource nodes require LM-20 (not implemented in OuroRuntime)'
-          )
+          return this.visitBoardSource(runId, slot, node, record, outs)
         default: {
           const _exhaustive: never = node
           return this.failNode(
@@ -493,7 +531,14 @@ export class OuroRuntime {
       effort: node.effort,
       context: {
         lastOutput: slot.ctx.lastOutput,
-        lastVerdict: slot.ctx.lastVerdict
+        lastVerdict: slot.ctx.lastVerdict,
+        ...(slot.ctx.lastOutput ? { priorOutput: slot.ctx.lastOutput } : {}),
+        ...(slot.ctx.boardCard
+          ? {
+              boardCard: slot.ctx.boardCard,
+              input: formatBoardCardInput(slot.ctx.boardCard)
+            }
+          : {})
       },
       signal: slot.abort.signal
     })
@@ -835,6 +880,117 @@ export class OuroRuntime {
     return firstOut(outs)
   }
 
+  /**
+   * Iterate cards from a kanban column and advance them through `stageStatuses`
+   * as the loop returns here (LM-20). Each visit picks the next stage for the
+   * active card (or the next card when stages are exhausted), moves it, reports
+   * progress, and continues downstream so Task/Guard nodes can work the card.
+   */
+  private visitBoardSource(
+    runId: string,
+    slot: ActiveRun,
+    node: BoardSourceNode,
+    record: IterationRecord,
+    outs: string[]
+  ): string | null | undefined {
+    if (!this.kanban) {
+      return this.failNode(
+        runId,
+        record,
+        'BoardSource requires KanbanService (not wired into OuroRuntime)'
+      )
+    }
+
+    const sourceStatus = node.sourceStatus?.trim()
+    if (!sourceStatus) {
+      return this.failNode(runId, record, `BoardSource node "${node.id}" has no sourceStatus`)
+    }
+
+    if (!slot.ctx.boardQueueLoaded) {
+      const filter = {
+        status: sourceStatus,
+        ...(node.workstream?.trim() ? { workstream: node.workstream.trim() } : {})
+      }
+      const cards = this.kanban.listCards(filter)
+      slot.ctx.boardQueue = cards.map((c) => c.taskId)
+      slot.ctx.boardQueueLoaded = true
+    }
+
+    const stages = (node.stageStatuses ?? []).map((s) => s.trim()).filter(Boolean)
+
+    let taskId = slot.ctx.boardActiveTaskId
+    let stageIndex = slot.ctx.boardStageIndex ?? 0
+
+    if (!taskId) {
+      const nextId = slot.ctx.boardQueue?.shift()
+      if (!nextId) {
+        const summary = 'board source exhausted — no more cards'
+        this.completeIteration(record, { status: 'done', summary, reason: summary })
+        this.emitFromRun('node-exited', this.runs.read(runId), summary, record)
+        this.finish(runId, 'done', summary)
+        return undefined
+      }
+      taskId = nextId
+      stageIndex = 0
+      slot.ctx.boardActiveTaskId = taskId
+      slot.ctx.boardStageIndex = stageIndex
+    }
+
+    let card = this.kanban.getCard(taskId)
+    if (!card) {
+      return this.failNode(runId, record, `BoardSource: card "${taskId}" not found`)
+    }
+
+    let progressMsg: string
+    if (stages.length > 0) {
+      const targetStatus = stages[stageIndex]
+      if (!targetStatus) {
+        return this.failNode(
+          runId,
+          record,
+          `BoardSource: invalid stage index ${stageIndex} for node "${node.id}"`
+        )
+      }
+      try {
+        if (card.status !== targetStatus) {
+          card = this.kanban.moveCard(taskId, targetStatus)
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err)
+        return this.failNode(runId, record, `BoardSource move failed: ${message}`)
+      }
+      progressMsg = `Board: ${card.title} → ${targetStatus} (stage ${stageIndex + 1}/${stages.length})`
+    } else {
+      progressMsg = `Board: processing ${card.title}`
+    }
+
+    slot.ctx.boardCard = card
+    this.onProgress?.(progressMsg)
+
+    // Advance cursor for the next BoardSource visit (after LoopBack).
+    if (stages.length === 0 || stageIndex + 1 >= stages.length) {
+      slot.ctx.boardActiveTaskId = undefined
+      slot.ctx.boardStageIndex = undefined
+    } else {
+      slot.ctx.boardStageIndex = stageIndex + 1
+    }
+
+    this.completeIteration(record, {
+      status: 'done',
+      summary: progressMsg,
+      reason: progressMsg,
+      ...(card.body.trim() ? { output: card.body } : {})
+    })
+    this.emitFromRun('node-exited', this.runs.read(runId), progressMsg, record)
+
+    const next = firstOut(outs)
+    if (next === null) {
+      this.finish(runId, 'done', progressMsg)
+      return undefined
+    }
+    return next
+  }
+
   // ── Iteration + state helpers ──────────────────────────────────────────────
 
   private beginIteration(
@@ -1071,6 +1227,15 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+/** Format the active board card for Task executor `context.input` (LM-20). */
+function formatBoardCardInput(card: BoardCardSnapshot): string {
+  const id = card.workstreamId?.trim() || card.taskId
+  const parts = [`Kanban card ${id}: ${card.title}`, `Status: ${card.status}`]
+  if (card.workstream?.trim()) parts.push(`Workstream: ${card.workstream.trim()}`)
+  if (card.body.trim()) parts.push(`Body:\n${card.body.trim()}`)
+  return parts.join('\n')
 }
 
 /** Test / production helper. */

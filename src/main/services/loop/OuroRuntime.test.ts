@@ -11,6 +11,7 @@ import { LOOP_GRAPH_VERSION } from '../../../shared/loop'
 import { createMemoryLoopRunService, type LoopRunService } from './LoopRunService'
 import { createExecutorRegistry, type ExecutorRegistry } from './executors/ExecutorRegistry'
 import { OuroRuntime, createOuroRuntime, predicateTripped } from './OuroRuntime'
+import type { BoardCardSnapshot, BoardKanbanPort } from './OuroRuntime'
 
 /** Sync fake: first poll → done. Async fake: first poll → pending, second → done. */
 function createFakeExecutor(
@@ -714,6 +715,219 @@ describe('OuroRuntime', () => {
     const after = await runtime.decide(runId, { decision: 'approve' })
     expect(after.state.status).toBe('done')
     expect(fake.dispatches.map((d) => d.nodeId)).toEqual(['task'])
+  })
+})
+
+describe('OuroRuntime BoardSource (LM-20)', () => {
+  let runs: LoopRunService
+  let registry: ExecutorRegistry
+  let events: LoopRunEvent[]
+  let progress: string[]
+  let fake: ReturnType<typeof createFakeExecutor>
+
+  function makeKanban(
+    initial: Array<{
+      taskId: string
+      title: string
+      status: string
+      body?: string
+      workstream?: string
+    }>
+  ): BoardKanbanPort & {
+    cards: Map<string, BoardCardSnapshot>
+    moves: Array<{ taskId: string; status: string }>
+  } {
+    const cards = new Map<string, BoardCardSnapshot>()
+    for (const c of initial) {
+      cards.set(c.taskId, {
+        taskId: c.taskId,
+        title: c.title,
+        status: c.status,
+        body: c.body ?? '',
+        workstream: c.workstream
+      })
+    }
+    const moves: Array<{ taskId: string; status: string }> = []
+    return {
+      cards,
+      moves,
+      listCards(filter) {
+        return [...cards.values()].filter((c) => {
+          if (filter?.status && c.status !== filter.status) return false
+          if (filter?.workstream && c.workstream !== filter.workstream) return false
+          return true
+        })
+      },
+      getCard(taskId) {
+        return cards.get(taskId) ?? null
+      },
+      moveCard(taskId, status) {
+        const card = cards.get(taskId)
+        if (!card) throw new Error(`No card ${taskId}`)
+        const next = { ...card, status }
+        cards.set(taskId, next)
+        moves.push({ taskId, status })
+        return next
+      }
+    }
+  }
+
+  function boardPipelineGraph(opts?: {
+    stages?: string[]
+    workstream?: string
+    maxIterations?: number
+  }): LoopGraph {
+    return {
+      version: LOOP_GRAPH_VERSION,
+      id: 'card-pipeline',
+      name: 'Card pipeline',
+      entryNodeId: 'board',
+      defaults: { maxIterations: opts?.maxIterations ?? 20 },
+      nodes: [
+        {
+          id: 'board',
+          kind: 'board-source',
+          sourceStatus: 'todo',
+          ...(opts?.workstream ? { workstream: opts.workstream } : {}),
+          ...(opts?.stages ? { stageStatuses: opts.stages } : {}),
+          position: { x: 0, y: 0 }
+        },
+        {
+          id: 'task',
+          kind: 'task',
+          prompt: 'Work the active card',
+          executorId: 'fake-local',
+          position: { x: 0, y: 80 }
+        },
+        {
+          id: 'loop',
+          kind: 'loop-back',
+          targetNodeId: 'board',
+          position: { x: 0, y: 160 }
+        }
+      ],
+      edges: [
+        { id: 'e1', source: 'board', target: 'task' },
+        { id: 'e2', source: 'task', target: 'loop' }
+      ]
+    }
+  }
+
+  beforeEach(() => {
+    ;({ service: runs } = createMemoryLoopRunService())
+    registry = createExecutorRegistry()
+    fake = createFakeExecutor('fake-local')
+    registry.register(fake)
+    events = []
+    progress = []
+  })
+
+  async function startAndDrive(g: LoopGraph, kanban: BoardKanbanPort): Promise<string> {
+    const runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => g },
+      executors: registry,
+      emit: (e) => events.push(e),
+      kanban,
+      onProgress: (m) => progress.push(m),
+      pollIntervalMs: 1,
+      sleep: async () => undefined
+    })
+    const run = runs.create({ graphId: g.id })
+    runs.start(run.id)
+    await runtime.drive(run.id)
+    return run.id
+  }
+
+  it('AC: processes each card, moves across stages, reports progress', async () => {
+    const kanban = makeKanban([
+      { taskId: 'c1', title: 'First', status: 'todo', body: 'do first' },
+      { taskId: 'c2', title: 'Second', status: 'todo', body: 'do second' }
+    ])
+    const graph = boardPipelineGraph({
+      stages: ['in-progress', 'done']
+    })
+
+    const runId = await startAndDrive(graph, kanban)
+
+    expect(runs.read(runId).state.status).toBe('done')
+    expect(kanban.moves).toEqual([
+      { taskId: 'c1', status: 'in-progress' },
+      { taskId: 'c1', status: 'done' },
+      { taskId: 'c2', status: 'in-progress' },
+      { taskId: 'c2', status: 'done' }
+    ])
+    expect(kanban.getCard('c1')?.status).toBe('done')
+    expect(kanban.getCard('c2')?.status).toBe('done')
+
+    expect(progress).toEqual([
+      'Board: First → in-progress (stage 1/2)',
+      'Board: First → done (stage 2/2)',
+      'Board: Second → in-progress (stage 1/2)',
+      'Board: Second → done (stage 2/2)'
+    ])
+
+    // One Task dispatch per stage (card × stage), with board card in context.
+    expect(fake.dispatches).toHaveLength(4)
+    expect(fake.dispatches[0]?.context?.boardCard).toMatchObject({
+      taskId: 'c1',
+      title: 'First'
+    })
+    expect(String(fake.dispatches[0]?.context?.input)).toContain('First')
+    expect(fake.dispatches[2]?.context?.boardCard).toMatchObject({ taskId: 'c2' })
+
+    const boardIters = runs
+      .listIterations(runId)
+      .filter((i) => i.nodeKind === 'board-source' && i.status === 'done')
+    expect(boardIters.map((i) => i.summary).filter((s) => s?.startsWith('Board:'))).toEqual(
+      progress
+    )
+    expect(boardIters.at(-1)?.summary).toMatch(/exhausted/)
+  })
+
+  it('filters source column by workstream', async () => {
+    const kanban = makeKanban([
+      { taskId: 'a', title: 'A', status: 'todo', workstream: 'WS13' },
+      { taskId: 'b', title: 'B', status: 'todo', workstream: 'WS10' }
+    ])
+    const graph = boardPipelineGraph({
+      stages: ['done'],
+      workstream: 'WS13',
+      maxIterations: 5
+    })
+
+    await startAndDrive(graph, kanban)
+
+    expect(kanban.moves).toEqual([{ taskId: 'a', status: 'done' }])
+    expect(kanban.getCard('b')?.status).toBe('todo')
+    expect(fake.dispatches).toHaveLength(1)
+  })
+
+  it('finishes cleanly when the source column is empty', async () => {
+    const kanban = makeKanban([])
+    const graph = boardPipelineGraph({ stages: ['done'] })
+
+    const runId = await startAndDrive(graph, kanban)
+
+    expect(runs.read(runId).state.status).toBe('done')
+    expect(fake.dispatches).toHaveLength(0)
+    expect(progress).toHaveLength(0)
+  })
+
+  it('fails when BoardSource runs without a kanban port', async () => {
+    const graph = boardPipelineGraph({ stages: ['done'] })
+    const runtime = createOuroRuntime({
+      runs,
+      graphs: { read: () => graph },
+      executors: registry,
+      emit: (e) => events.push(e)
+    })
+    const run = runs.create({ graphId: graph.id })
+    runs.start(run.id)
+    await runtime.drive(run.id)
+
+    expect(runs.read(run.id).state.status).toBe('failed')
+    expect(runs.read(run.id).state.error).toMatch(/KanbanService/)
   })
 })
 

@@ -120,7 +120,8 @@ export function createDefaultNode(kind: LoopNodeKind, position: LoopNodePosition
       return {
         ...base,
         kind: 'board-source',
-        sourceStatus: 'todo'
+        sourceStatus: 'todo',
+        stageStatuses: ['in-progress', 'in-review', 'done']
       }
     case 'human':
       return {
