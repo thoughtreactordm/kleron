@@ -247,6 +247,23 @@ html.dim ::-webkit-scrollbar-corner {
   fill: var(--ui-primary);
 }
 
+/* Hide unused side handles; show active ones (and all on hover for wiring). */
+.ouro-flow .ouro-node__handle {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ouro-flow .ouro-node__handle--active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ouro-flow .ouro-node--hovered .ouro-node__handle,
+.ouro-flow .vue-flow__node.selected .ouro-node__handle {
+  opacity: 1;
+  pointer-events: auto;
+}
+
 @keyframes ouro-node-pulse {
   0%,
   100% {

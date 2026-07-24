@@ -3,8 +3,9 @@
 // ---------------------------------------------------------------------------
 
 import { toRaw } from 'vue'
-import type { Edge, Node } from '@vue-flow/core'
+import { MarkerType, type Edge, type Node } from '@vue-flow/core'
 import type { BranchNode, LoopEdge, LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
+import { pickHandleIds } from './handleRouting'
 import { kindMeta } from './nodeKinds'
 
 /** Vue Flow node data payload — the full {@link LoopNode}. */
@@ -34,15 +35,27 @@ export function toFlowNodes(nodes: LoopNode[]): OuroFlowNode[] {
   }))
 }
 
-export function toFlowEdges(edges: LoopEdge[]): OuroFlowEdge[] {
-  return edges.map((edge) => ({
-    id: edge.id,
-    source: edge.source,
-    target: edge.target,
-    label: edge.label,
-    data: { kind: edge.kind ?? 'flow' },
-    animated: edge.kind === 'branch'
-  }))
+export function toFlowEdges(edges: LoopEdge[], nodes: LoopNode[] = []): OuroFlowEdge[] {
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  return edges.map((edge) => {
+    const source = byId.get(edge.source)
+    const target = byId.get(edge.target)
+    const handles =
+      source && target
+        ? pickHandleIds(source.position, target.position)
+        : { sourceHandle: 'h-right' as const, targetHandle: 'h-left' as const }
+    return {
+      id: edge.id,
+      source: edge.source,
+      target: edge.target,
+      sourceHandle: handles.sourceHandle,
+      targetHandle: handles.targetHandle,
+      label: edge.label,
+      data: { kind: edge.kind ?? 'flow' },
+      animated: edge.kind === 'branch',
+      markerEnd: MarkerType.ArrowClosed
+    }
+  })
 }
 
 export function fromFlowNodes(nodes: Array<Node<OuroNodeData>>): LoopNode[] {

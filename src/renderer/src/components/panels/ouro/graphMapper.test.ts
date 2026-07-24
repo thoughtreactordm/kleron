@@ -40,7 +40,10 @@ describe('ouro graphMapper', () => {
     ]
 
     const flowNodes = toFlowNodes(nodes)
-    const flowEdges = toFlowEdges(edges)
+    const flowEdges = toFlowEdges(edges, nodes)
+    expect(flowEdges[0]?.sourceHandle).toBe('h-left')
+    expect(flowEdges[0]?.targetHandle).toBe('h-right')
+    expect(flowEdges[0]?.markerEnd).toBeDefined()
     const backNodes = fromFlowNodes(flowNodes)
     const backEdges = fromFlowEdges(flowEdges)
 

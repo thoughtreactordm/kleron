@@ -2,11 +2,18 @@
   <div
     class="ouro-node min-w-[160px] max-w-[220px] rounded-md border bg-elevated px-3 py-2 shadow-sm transition-[box-shadow,border-color] duration-200"
     :class="chromeClass"
+    @mouseenter="hovered = true"
+    @mouseleave="hovered = false"
   >
+    <!-- One port per side; Vue Flow Loose mode treats each as in or out. -->
     <Handle
-      type="target"
-      :position="Position.Left"
-      class="!h-2.5 !w-2.5 !border-default !bg-primary"
+      v-for="side in HANDLE_SIDES"
+      :id="handleId(side)"
+      :key="side"
+      type="source"
+      :position="sideToPosition(side)"
+      class="ouro-node__handle !h-2.5 !w-2.5 !border-default !bg-primary"
+      :class="{ 'ouro-node__handle--active': isHandleActive(handleId(side)) }"
     />
 
     <div class="flex items-center gap-2 min-w-0">
@@ -35,27 +42,24 @@
     >
       {{ subtitle }}
     </p>
-
-    <Handle
-      type="source"
-      :position="Position.Right"
-      class="!h-2.5 !w-2.5 !border-default !bg-primary"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
-import { Handle, Position, type NodeProps } from '@vue-flow/core'
+import { Handle, useVueFlow, type NodeProps } from '@vue-flow/core'
 import { loopExecutorLabel, type LoopNode, type LoopNodeKind } from '@shared/loop'
 import { kindMeta } from './nodeKinds'
 import type { OuroNodeData } from './graphMapper'
 import { nodeStatusClasses, type NodeRunStatus } from './runOverlay'
 import { OURO_NODE_STATUSES_KEY } from './ouroRunKeys'
+import { HANDLE_SIDES, handleId, sideToPosition } from './handleRouting'
 
 const props = defineProps<NodeProps<OuroNodeData>>()
 
 const statuses = inject(OURO_NODE_STATUSES_KEY, ref<Record<string, NodeRunStatus>>({}))
+const { getEdges } = useVueFlow()
+const hovered = ref(false)
 
 const loop = computed<LoopNode | undefined>(() => props.data?.loop)
 
@@ -63,7 +67,23 @@ const runStatus = computed<NodeRunStatus>(() => statuses.value[props.id] ?? 'idl
 
 const meta = computed(() => kindMeta((props.type as LoopNodeKind) || loop.value?.kind || 'task'))
 
-const chromeClass = computed(() => nodeStatusClasses(runStatus.value, !!props.selected))
+const chromeClass = computed(() => [
+  nodeStatusClasses(runStatus.value, !!props.selected),
+  hovered.value ? 'ouro-node--hovered' : ''
+])
+
+const activeHandles = computed(() => {
+  const ids = new Set<string>()
+  for (const edge of getEdges.value) {
+    if (edge.source === props.id && edge.sourceHandle) ids.add(edge.sourceHandle)
+    if (edge.target === props.id && edge.targetHandle) ids.add(edge.targetHandle)
+  }
+  return ids
+})
+
+function isHandleActive(id: string): boolean {
+  return activeHandles.value.has(id)
+}
 
 const statusLabelClass = computed(() => {
   switch (runStatus.value) {

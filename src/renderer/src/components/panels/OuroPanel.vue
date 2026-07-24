@@ -80,6 +80,8 @@
             v-model:edges="flowEdges"
             class="ouro-flow h-full w-full"
             :node-types="nodeTypes"
+            :default-edge-options="defaultEdgeOptions"
+            :connection-mode="ConnectionMode.Loose"
             :min-zoom="0.25"
             :max-zoom="2"
             :nodes-draggable="!runLive"
@@ -280,6 +282,8 @@
 <script setup lang="ts">
 import { computed, markRaw, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import {
+  ConnectionMode,
+  MarkerType,
   VueFlow,
   type Connection,
   type Edge,
@@ -315,6 +319,7 @@ import OuroNode from './ouro/OuroNode.vue'
 import OuroRunOverlay from './ouro/OuroRunOverlay.vue'
 import OuroAlarmModal from './ouro/OuroAlarmModal.vue'
 import { createDefaultNode } from './ouro/nodeKinds'
+import { pickHandleIds } from './ouro/handleRouting'
 import {
   serializeCanvas,
   toFlowEdges,
@@ -450,6 +455,42 @@ const nodeTypes = {
   notify: markRaw(OuroNode)
 }
 
+const defaultEdgeOptions = {
+  markerEnd: MarkerType.ArrowClosed
+}
+
+/** Keep edge handles facing their peers as nodes move. */
+function syncEdgeHandles(): void {
+  const byId = new Map(
+    flowNodes.value.map((n) => [
+      n.id,
+      {
+        x: n.position.x,
+        y: n.position.y,
+        width: (n as { dimensions?: { width?: number } }).dimensions?.width,
+        height: (n as { dimensions?: { height?: number } }).dimensions?.height
+      }
+    ])
+  )
+  let changed = false
+  const next = flowEdges.value.map((edge) => {
+    const source = byId.get(edge.source)
+    const target = byId.get(edge.target)
+    if (!source || !target) return edge
+    const handles = pickHandleIds(source, target)
+    if (edge.sourceHandle === handles.sourceHandle && edge.targetHandle === handles.targetHandle) {
+      return edge
+    }
+    changed = true
+    return {
+      ...edge,
+      sourceHandle: handles.sourceHandle,
+      targetHandle: handles.targetHandle
+    }
+  })
+  if (changed) flowEdges.value = next
+}
+
 function loopData(node: { data?: unknown } | undefined): LoopNode | null {
   const data = node?.data as OuroNodeData | undefined
   return data?.loop ?? null
@@ -531,12 +572,13 @@ function loadGraphIntoCanvas(graph: LoopGraph): void {
   activeGraph.value = toPlain(graph)
   activeGraphId.value = graph.id
   flowNodes.value = toFlowNodes(graph.nodes) as Node[]
-  flowEdges.value = toFlowEdges(graph.edges) as Edge[]
+  flowEdges.value = toFlowEdges(graph.edges, graph.nodes) as Edge[]
   selectedNodeId.value = null
   dirty.value = false
   statusMessage.value = graph.id
   syncEdgeHighlight()
   void nextTick(() => {
+    syncEdgeHandles()
     suppressDirty = false
   })
 }
@@ -702,18 +744,39 @@ function onPaneClick(): void {
 function onConnect(connection: Connection): void {
   if (!connection.source || !connection.target) return
   const sourceNode = flowNodes.value.find((n) => n.id === connection.source)
+  const targetNode = flowNodes.value.find((n) => n.id === connection.target)
   const isBranch = sourceNode?.type === 'branch'
   const label = isBranch ? pendingBranchLabel.value.trim() || undefined : undefined
   const id = `e-${connection.source}-${connection.target}-${crypto.randomUUID().slice(0, 8)}`
+  const routed =
+    sourceNode && targetNode
+      ? pickHandleIds(
+          {
+            x: sourceNode.position.x,
+            y: sourceNode.position.y,
+            width: (sourceNode as { dimensions?: { width?: number } }).dimensions?.width,
+            height: (sourceNode as { dimensions?: { height?: number } }).dimensions?.height
+          },
+          {
+            x: targetNode.position.x,
+            y: targetNode.position.y,
+            width: (targetNode as { dimensions?: { width?: number } }).dimensions?.width,
+            height: (targetNode as { dimensions?: { height?: number } }).dimensions?.height
+          }
+        )
+      : { sourceHandle: 'h-right' as const, targetHandle: 'h-left' as const }
   const edge: Edge = {
     id,
     source: connection.source,
     target: connection.target,
-    sourceHandle: connection.sourceHandle ?? undefined,
-    targetHandle: connection.targetHandle ?? undefined,
+    // Prefer geometry-based sides so the path exits a real handle marker.
+    // Fall back to the handle the user dragged from when nodes are missing.
+    sourceHandle: routed.sourceHandle ?? connection.sourceHandle ?? undefined,
+    targetHandle: routed.targetHandle ?? connection.targetHandle ?? undefined,
     label,
     data: { kind: isBranch ? 'branch' : 'flow' },
-    animated: isBranch
+    animated: isBranch,
+    markerEnd: MarkerType.ArrowClosed
   }
   flowEdges.value = [...flowEdges.value, edge]
   if (isBranch && label) pendingBranchLabel.value = ''
@@ -729,6 +792,9 @@ function onNodesChange(changes: NodeChange[]): void {
   }
   if (changes.some((c) => c.type === 'position' && c.dragging === false)) {
     markDirty()
+  }
+  if (changes.some((c) => c.type === 'position')) {
+    syncEdgeHandles()
   }
   for (const c of changes) {
     if (c.type === 'remove' && c.id === selectedNodeId.value) {
