@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "id": "untitled-loop",
+  "name": "Untitled loop",
+  "nodes": [
+    {
+      "id": "bd7748e8-520f-48cc-b08e-20906a63625c",
+      "label": "Task",
+      "position": {
+        "x": -237.54889838986813,
+        "y": -339.58903283391317
+      },
+      "kind": "task",
+      "prompt": "Create a file called test-loop-N.txt where N is the count of the current iteration in this loop",
+      "executorId": "local-agent",
+      "effort": "low"
+    },
+    {
+      "id": "6cdb7f2c-b3de-4e1a-b2d9-f9c5dd5a0a41",
+      "label": "Loop Back",
+      "position": {
+        "x": -34.55116049125772,
+        "y": -202.62688197252078
+      },
+      "kind": "loop-back",
+      "targetNodeId": "bd7748e8-520f-48cc-b08e-20906a63625c",
+      "maxIterations": 3
+    },
+    {
+      "id": "a8e5b87a-6bdf-4aa1-a995-64eab8eba897",
+      "label": "Guard",
+      "position": {
+        "x": 118.49378964953172,
+        "y": -99.13345210828308
+      },
+      "kind": "guard",
+      "guard": {
+        "deterministic": [
+          {
+            "kind": "costUsd",
+            "max": 0.5
+          }
+        ],
+        "onTrigger": "alarm",
+        "message": "Quota hit"
+      }
+    },
+    {
+      "id": "309ccf42-7653-491a-b31a-114165906e06",
+      "label": "Guard",
+      "position": {
+        "x": 304.7068267437289,
+        "y": -15.29665095491313
+      },
+      "kind": "guard",
+      "guard": {
+        "deterministic": [
+          {
+            "kind": "iterations",
+            "max": 3
+          }
+        ],
+        "onTrigger": "notify",
+        "message": "DONE"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-bd7748e8-520f-48cc-b08e-20906a63625c-6cdb7f2c-b3de-4e1a-b2d9-f9c5dd5a0a41-406df484",
+      "source": "bd7748e8-520f-48cc-b08e-20906a63625c",
+      "target": "6cdb7f2c-b3de-4e1a-b2d9-f9c5dd5a0a41"
+    },
+    {
+      "id": "e-6cdb7f2c-b3de-4e1a-b2d9-f9c5dd5a0a41-a8e5b87a-6bdf-4aa1-a995-64eab8eba897-395c7750",
+      "source": "6cdb7f2c-b3de-4e1a-b2d9-f9c5dd5a0a41",
+      "target": "a8e5b87a-6bdf-4aa1-a995-64eab8eba897"
+    },
+    {
+      "id": "e-a8e5b87a-6bdf-4aa1-a995-64eab8eba897-309ccf42-7653-491a-b31a-114165906e06-44d08f3c",
+      "source": "a8e5b87a-6bdf-4aa1-a995-64eab8eba897",
+      "target": "309ccf42-7653-491a-b31a-114165906e06"
+    }
+  ],
+  "defaults": {
+    "maxIterations": 10
+  },
+  "createdAt": "2026-07-24T15:21:28.213Z",
+  "updatedAt": "2026-07-24T15:36:53.245Z",
+  "entryNodeId": "bd7748e8-520f-48cc-b08e-20906a63625c"
+}
