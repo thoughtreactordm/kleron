@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPCS9E16QZG6NTD69QASY5
 title: 'LM-15 · Checkpoint & alarm UX (approve/reject, notify, alarm)'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - ui
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXPAXBN4E8DBH4W8J1Z1BCB
   - 01KXXPBY4HAX56SP4HAHE34ASC
 effort: medium
-order: 4
+order: 14
 created: '2026-07-19T17:22:15.981Z'
-updated: '2026-07-24T18:45:29.966Z'
+updated: '2026-07-24T18:53:49.657Z'
 ---
 **Phase 5 — Live run UX (renderer). The human side of the gate.**
 
