@@ -533,6 +533,18 @@ const KANBAN_SEEDS: CommandSeed[] = [
 
 const OURO_SEEDS: CommandSeed[] = [
   {
+    id: 'ouro:new-from-template',
+    label: 'New Ouro from Template',
+    category: 'Ouro',
+    icon: 'i-lucide-layout-template'
+  },
+  {
+    id: 'ouro:open-docs',
+    label: 'Ouro: Open Docs',
+    category: 'Ouro',
+    icon: 'i-lucide-book-open'
+  },
+  {
     id: 'ouro:checkpoint-approve',
     label: 'Ouro: Approve Checkpoint',
     category: 'Ouro',

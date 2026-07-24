@@ -11,6 +11,7 @@
         :status="statusMessage"
         @select="onSelectGraph"
         @create="onCreateGraph"
+        @from-template="onFromTemplate"
         @save="onSave"
         @rename="onRename"
       />
@@ -33,16 +34,36 @@
         <PanelEmpty
           icon="i-lucide-workflow"
           title="No loop selected"
-          description="Create a new loop or pick one from the toolbar to start editing."
+          description="Create a blank loop, start from a template, or pick one from the toolbar."
         >
           <template #action>
-            <UButton
-              icon="i-lucide-plus"
-              size="sm"
-              @click="onCreateGraph"
-            >
-              New loop
-            </UButton>
+            <div class="flex flex-wrap items-center justify-center gap-2">
+              <UButton
+                icon="i-lucide-plus"
+                size="sm"
+                @click="onCreateGraph"
+              >
+                New loop
+              </UButton>
+              <UButton
+                icon="i-lucide-layout-template"
+                size="sm"
+                color="neutral"
+                variant="soft"
+                @click="onFromTemplate"
+              >
+                New from template
+              </UButton>
+              <UButton
+                icon="i-lucide-book-open"
+                size="sm"
+                color="neutral"
+                variant="ghost"
+                @click="onOpenDocs"
+              >
+                Ouro docs
+              </UButton>
+            </div>
           </template>
         </PanelEmpty>
       </div>
@@ -160,6 +181,75 @@
         </template>
       </UModal>
 
+      <!-- New from template (LM-21) -->
+      <UModal
+        v-model:open="templateOpen"
+        title="New Ouro from template"
+        description="Clone a starter graph into .kleron/loops/."
+        :ui="{ footer: 'justify-end' }"
+      >
+        <template #body>
+          <div class="flex flex-col gap-3">
+            <UFormField label="Name">
+              <UInput
+                v-model="templateName"
+                placeholder="Loop name"
+                class="w-full"
+                @keydown.enter="confirmCreateFromTemplate"
+              />
+            </UFormField>
+            <div class="flex flex-col gap-2">
+              <button
+                v-for="tmpl in ouroTemplates"
+                :key="tmpl.id"
+                type="button"
+                class="flex items-start gap-3 rounded-md border px-3 py-2.5 text-left transition-colors"
+                :class="
+                  selectedTemplateId === tmpl.id
+                    ? 'border-primary bg-primary/10'
+                    : 'border-default hover:bg-elevated'
+                "
+                @click="onSelectTemplate(tmpl.id)"
+              >
+                <UIcon
+                  :name="tmpl.icon"
+                  class="mt-0.5 size-4 shrink-0 text-muted"
+                />
+                <span class="min-w-0">
+                  <span class="type-item-title block text-default">{{ tmpl.name }}</span>
+                  <span class="type-supporting block text-dimmed">{{ tmpl.description }}</span>
+                </span>
+              </button>
+            </div>
+            <UButton
+              icon="i-lucide-book-open"
+              size="xs"
+              color="neutral"
+              variant="link"
+              class="self-start px-0"
+              @click="onOpenDocs"
+            >
+              Read the Ouro docs
+            </UButton>
+          </div>
+        </template>
+        <template #footer>
+          <UButton
+            label="Cancel"
+            color="neutral"
+            variant="ghost"
+            @click="templateOpen = false"
+          />
+          <UButton
+            label="Create"
+            color="primary"
+            :disabled="!selectedTemplateId || !templateName.trim()"
+            :loading="creatingFromTemplate"
+            @click="confirmCreateFromTemplate"
+          />
+        </template>
+      </UModal>
+
       <!-- Discard unsaved — Electron has no window.confirm() -->
       <UModal
         v-model:open="discardOpen"
@@ -201,11 +291,21 @@ import {
 import { Background } from '@vue-flow/background'
 import { Controls } from '@vue-flow/controls'
 import { MiniMap } from '@vue-flow/minimap'
-import type { CheckpointDecisionInput, LoopGraph, LoopNode, LoopNodeKind } from '@shared/loop'
+import {
+  OURO_TEMPLATES,
+  instantiateOuroTemplate,
+  type CheckpointDecisionInput,
+  type LoopGraph,
+  type LoopNode,
+  type LoopNodeKind,
+  type OuroTemplateId
+} from '@shared/loop'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { resolveOuroBudgetCaps, useOuroRun } from '@renderer/composables/useOuroRun'
 import { useOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
+import { useOuroTemplateRequest } from '@renderer/composables/useOuroTemplateRequest'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import OuroToolbar from './ouro/OuroToolbar.vue'
@@ -226,6 +326,8 @@ import { OURO_ACTIVE_NODE_KEY, OURO_NODE_STATUSES_KEY } from './ouro/ouroRunKeys
 
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
+const { openWiki } = useWikiPanel()
+const { pending: pendingTemplatePicker, consume: consumeTemplateRequest } = useOuroTemplateRequest()
 
 const graphs = ref<LoopGraph[]>([])
 const activeGraphId = ref<string | null>(null)
@@ -246,6 +348,11 @@ let suppressDirty = false
 const createOpen = ref(false)
 const createName = ref('Untitled loop')
 const creating = ref(false)
+const templateOpen = ref(false)
+const templateName = ref('')
+const selectedTemplateId = ref<OuroTemplateId | null>(null)
+const creatingFromTemplate = ref(false)
+const ouroTemplates = OURO_TEMPLATES
 const discardOpen = ref(false)
 let pendingDiscardAction: (() => void) | null = null
 
@@ -383,6 +490,7 @@ onMounted(() => {
   unsubLoopChanged = window.api.onLoopChanged(() => {
     void refreshGraphs({ keepSelection: true })
   })
+  tryOpenPendingTemplate()
 })
 
 onUnmounted(() => {
@@ -474,6 +582,34 @@ function onCreateGraph(): void {
   })
 }
 
+function onFromTemplate(): void {
+  if (!appStore.currentProject) return
+  guardDirty(() => {
+    openTemplatePicker()
+  })
+}
+
+function openTemplatePicker(preferredId?: OuroTemplateId): void {
+  const first = preferredId ?? ouroTemplates[0]?.id ?? null
+  selectedTemplateId.value = first
+  templateName.value = first
+    ? (ouroTemplates.find((t) => t.id === first)?.name ?? 'Untitled loop')
+    : 'Untitled loop'
+  templateOpen.value = true
+}
+
+function onSelectTemplate(id: OuroTemplateId): void {
+  selectedTemplateId.value = id
+  const meta = ouroTemplates.find((t) => t.id === id)
+  if (meta) templateName.value = meta.name
+}
+
+function onOpenDocs(): void {
+  const root = appStore.currentProject?.path
+  if (!root) return
+  openWiki(`${root}/.kleron/wiki/ouro.md`)
+}
+
 async function confirmCreateGraph(): Promise<void> {
   const name = createName.value.trim()
   if (!name || creating.value) return
@@ -490,6 +626,45 @@ async function confirmCreateGraph(): Promise<void> {
     creating.value = false
   }
 }
+
+async function confirmCreateFromTemplate(): Promise<void> {
+  const templateId = selectedTemplateId.value
+  const name = templateName.value.trim()
+  if (!templateId || !name || creatingFromTemplate.value) return
+  creatingFromTemplate.value = true
+  try {
+    const payload = instantiateOuroTemplate(templateId, {
+      name,
+      // Unique slug so clones never collide with shipped starter files.
+      id: `${templateId}-${crypto.randomUUID().slice(0, 8)}`,
+      mintId: () => crypto.randomUUID()
+    })
+    const created = await window.api.loopCreateGraph(payload)
+    graphs.value = await window.api.loopListGraphs()
+    loadGraphIntoCanvas(created)
+    templateOpen.value = false
+    statusMessage.value = `Created ${created.id} from ${templateId}`
+  } catch (err) {
+    statusMessage.value = err instanceof Error ? err.message : 'Failed to create from template'
+  } finally {
+    creatingFromTemplate.value = false
+  }
+}
+
+function tryOpenPendingTemplate(): void {
+  if (!consumeTemplateRequest()) return
+  if (!appStore.currentProject) {
+    statusMessage.value = 'Open a project to use templates'
+    return
+  }
+  guardDirty(() => {
+    openTemplatePicker()
+  })
+}
+
+watch(pendingTemplatePicker, (pending) => {
+  if (pending) tryOpenPendingTemplate()
+})
 
 function onRename(name: string): void {
   if (!activeGraph.value) return

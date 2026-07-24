@@ -1,0 +1,113 @@
+{
+  "id": "card-pipeline",
+  "name": "Card pipeline",
+  "description": "BoardSource pulls kanban cards and walks them through stages.",
+  "nodes": [
+    {
+      "id": "board",
+      "kind": "board-source",
+      "label": "Board source",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "sourceStatus": "todo",
+      "stageStatuses": [
+        "in-progress",
+        "in-review",
+        "done"
+      ]
+    },
+    {
+      "id": "task-card",
+      "kind": "task",
+      "label": "Work card",
+      "position": {
+        "x": 280,
+        "y": 0
+      },
+      "prompt": "Work the active kanban card (title + body are in context). Implement the card, keep changes focused, and summarize what you did.",
+      "executorId": "local-agent"
+    },
+    {
+      "id": "guard-card",
+      "kind": "guard",
+      "label": "Quality gate",
+      "position": {
+        "x": 560,
+        "y": 0
+      },
+      "guard": {
+        "deterministic": [
+          {
+            "kind": "testsPass",
+            "label": "Tests must pass"
+          },
+          {
+            "kind": "lintErrors",
+            "max": 0,
+            "label": "No lint errors"
+          }
+        ],
+        "onTrigger": "pause",
+        "message": "Card quality gate failed — pause for review."
+      }
+    },
+    {
+      "id": "human-card",
+      "kind": "human",
+      "label": "Approve stage",
+      "position": {
+        "x": 840,
+        "y": 0
+      },
+      "prompt": "Approve to advance this card to the next board stage, or reject to stop the run."
+    },
+    {
+      "id": "loop-board",
+      "kind": "loop-back",
+      "label": "Next stage / card",
+      "position": {
+        "x": 840,
+        "y": 180
+      },
+      "targetNodeId": "board",
+      "maxIterations": 30
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-board-task",
+      "source": "board",
+      "target": "task-card"
+    },
+    {
+      "id": "e-task-guard",
+      "source": "task-card",
+      "target": "guard-card"
+    },
+    {
+      "id": "e-guard-human",
+      "source": "guard-card",
+      "target": "human-card"
+    },
+    {
+      "id": "e-human-loop",
+      "source": "human-card",
+      "target": "loop-board"
+    },
+    {
+      "id": "e-loop-board",
+      "source": "loop-board",
+      "target": "board"
+    }
+  ],
+  "defaults": {
+    "maxIterations": 30,
+    "tokenBudget": 300000,
+    "executorId": "local-agent"
+  },
+  "entryNodeId": "board",
+  "createdAt": "2026-07-24T19:02:06.506Z",
+  "updatedAt": "2026-07-24T19:02:06.506Z"
+}

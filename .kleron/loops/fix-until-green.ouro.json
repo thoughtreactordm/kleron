@@ -1,0 +1,150 @@
+{
+  "id": "fix-until-green",
+  "name": "Fix until green",
+  "description": "Task → Guard → Branch → LoopBack until tests/lint pass (convergence).",
+  "nodes": [
+    {
+      "id": "task-fix",
+      "kind": "task",
+      "label": "Fix failures",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "prompt": "Investigate failing tests and lint. Fix the code until the suite is green. Prefer small, focused changes.",
+      "executorId": "local-agent"
+    },
+    {
+      "id": "guard-green",
+      "kind": "guard",
+      "label": "Green?",
+      "position": {
+        "x": 280,
+        "y": 0
+      },
+      "guard": {
+        "deterministic": [
+          {
+            "kind": "testsPass",
+            "label": "Tests must pass"
+          },
+          {
+            "kind": "lintErrors",
+            "max": 0,
+            "label": "No lint errors"
+          },
+          {
+            "kind": "iterations",
+            "max": 8,
+            "label": "Iteration cap"
+          }
+        ],
+        "judge": {
+          "model": "ollama:qwen3:8b",
+          "rubric": "Return stop only when tests and lint are green and the change is complete. Return continue if more work remains. Escalate if stuck.",
+          "returns": [
+            "continue",
+            "stop",
+            "escalate"
+          ]
+        },
+        "onTrigger": "pause",
+        "message": "Still not green — pausing for a checkpoint."
+      }
+    },
+    {
+      "id": "branch-verdict",
+      "kind": "branch",
+      "label": "Verdict",
+      "position": {
+        "x": 560,
+        "y": 0
+      },
+      "routes": {
+        "continue": "loop-back",
+        "stop": "notify-done",
+        "escalate": "notify-stuck"
+      },
+      "defaultTargetId": "loop-back"
+    },
+    {
+      "id": "loop-back",
+      "kind": "loop-back",
+      "label": "Try again",
+      "position": {
+        "x": 560,
+        "y": 180
+      },
+      "targetNodeId": "task-fix",
+      "maxIterations": 8
+    },
+    {
+      "id": "notify-done",
+      "kind": "notify",
+      "label": "All green",
+      "position": {
+        "x": 820,
+        "y": -80
+      },
+      "message": "Fix-until-green: suite is green.",
+      "channel": "toast"
+    },
+    {
+      "id": "notify-stuck",
+      "kind": "notify",
+      "label": "Stuck",
+      "position": {
+        "x": 820,
+        "y": 80
+      },
+      "message": "Fix-until-green: escalated — needs human attention.",
+      "channel": "alarm"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-task-guard",
+      "source": "task-fix",
+      "target": "guard-green"
+    },
+    {
+      "id": "e-guard-branch",
+      "source": "guard-green",
+      "target": "branch-verdict"
+    },
+    {
+      "id": "e-branch-continue",
+      "source": "branch-verdict",
+      "target": "loop-back",
+      "kind": "branch",
+      "label": "continue"
+    },
+    {
+      "id": "e-branch-stop",
+      "source": "branch-verdict",
+      "target": "notify-done",
+      "kind": "branch",
+      "label": "stop"
+    },
+    {
+      "id": "e-branch-escalate",
+      "source": "branch-verdict",
+      "target": "notify-stuck",
+      "kind": "branch",
+      "label": "escalate"
+    },
+    {
+      "id": "e-loop-task",
+      "source": "loop-back",
+      "target": "task-fix"
+    }
+  ],
+  "defaults": {
+    "maxIterations": 10,
+    "tokenBudget": 200000,
+    "executorId": "local-agent"
+  },
+  "entryNodeId": "task-fix",
+  "createdAt": "2026-07-24T19:02:06.506Z",
+  "updatedAt": "2026-07-24T19:02:06.506Z"
+}

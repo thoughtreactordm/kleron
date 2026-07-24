@@ -23,6 +23,16 @@
       New
     </UButton>
     <UButton
+      icon="i-lucide-layout-template"
+      size="xs"
+      color="neutral"
+      variant="soft"
+      :disabled="!hasProject"
+      @click="emit('from-template')"
+    >
+      From template
+    </UButton>
+    <UButton
       icon="i-lucide-save"
       size="xs"
       color="primary"
@@ -76,6 +86,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   select: [id: string | null]
   create: []
+  'from-template': []
   save: []
   rename: [name: string]
 }>()

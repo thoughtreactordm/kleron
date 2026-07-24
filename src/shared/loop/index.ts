@@ -87,3 +87,12 @@ export {
 export type { RemoteExecContract, RemoteExecKind, RemotePollStrategy } from './remote'
 
 export { REMOTE_EXEC_CONTRACTS, remoteExecContract } from './remote'
+
+export type { OuroTemplateId, OuroTemplateInstantiateOptions, OuroTemplateMeta } from './templates'
+
+export {
+  OURO_TEMPLATES,
+  instantiateOuroTemplate,
+  ouroTemplateMeta,
+  shippedOuroTemplateGraph
+} from './templates'
