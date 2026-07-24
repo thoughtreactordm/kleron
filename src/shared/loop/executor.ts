@@ -17,6 +17,73 @@ export const LOOP_EXECUTOR_IDS = {
 
 export type LoopExecutorId = (typeof LOOP_EXECUTOR_IDS)[keyof typeof LOOP_EXECUTOR_IDS]
 
+/** Where the executor actually runs work (LM-19 picker locality). */
+export type LoopExecutorLocality = 'local' | 'cloud'
+
+/**
+ * Catalog entry for the per-node executor picker (LM-19).
+ * Ids match {@link LOOP_EXECUTOR_IDS} / ExecutorRegistry registrations.
+ */
+export interface LoopExecutorOption {
+  id: LoopExecutorId
+  /** Short select label. */
+  label: string
+  /** One-line description for the inspector hint / option description. */
+  description: string
+  locality: LoopExecutorLocality
+  /** Placeholder for TaskNode.agentId when this executor is selected. */
+  agentIdHint: string
+}
+
+/**
+ * Built-in picker options — order is the inspector dropdown order.
+ * Default for new Task nodes remains {@link LOOP_EXECUTOR_IDS.LOCAL_AGENT}.
+ */
+export const LOOP_EXECUTOR_OPTIONS: readonly LoopExecutorOption[] = [
+  {
+    id: LOOP_EXECUTOR_IDS.LOCAL_AGENT,
+    label: 'Local CLI',
+    description: 'Run on a local agent brand (Claude / Codex / Cursor / …)',
+    locality: 'local',
+    agentIdHint: 'brand or brand:model — e.g. claude, cursor'
+  },
+  {
+    id: LOOP_EXECUTOR_IDS.DELEGATE,
+    label: 'Local model',
+    description: 'Cheap local / delegate queue step (also powers guard judges)',
+    locality: 'local',
+    agentIdHint: 'brand:model — e.g. ollama:qwen3:8b'
+  },
+  {
+    id: LOOP_EXECUTOR_IDS.CLAUDE_CLOUD,
+    label: 'Claude cloud',
+    description: 'Async Claude background / Max subscription (`claude --bg`)',
+    locality: 'cloud',
+    agentIdHint: 'optional model override — e.g. claude-opus-4.8'
+  },
+  {
+    id: LOOP_EXECUTOR_IDS.CODEX_CLOUD,
+    label: 'Codex cloud',
+    description: 'Async Codex Cloud (`codex cloud`) — needs ENV_ID in Settings',
+    locality: 'cloud',
+    agentIdHint: 'optional — usually leave blank'
+  }
+] as const
+
+const OPTION_BY_ID = new Map(LOOP_EXECUTOR_OPTIONS.map((o) => [o.id, o]))
+
+/** Look up picker metadata for a registry id (unknown ids → undefined). */
+export function loopExecutorOption(id: string | undefined | null): LoopExecutorOption | undefined {
+  const key = id?.trim()
+  if (!key) return undefined
+  return OPTION_BY_ID.get(key as LoopExecutorId)
+}
+
+/** Human-readable label for a registry id (falls back to the raw id). */
+export function loopExecutorLabel(id: string | undefined | null): string {
+  return loopExecutorOption(id)?.label ?? (id?.trim() || 'executor')
+}
+
 /**
  * Payload handed to {@link Executor.dispatch}. `signal` is main-process only
  * (kill switch / AbortSignal from OuroRuntime) and is never IPC-serialized.

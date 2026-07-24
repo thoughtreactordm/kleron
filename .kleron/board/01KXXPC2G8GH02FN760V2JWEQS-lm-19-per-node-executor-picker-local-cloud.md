@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPC2G8GH02FN760V2JWEQS
 title: LM-19 · Per-node executor picker (local / cloud)
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - ui
@@ -14,9 +14,9 @@ dependsOn:
   - 01KXXPB92SNXBMFCDG5H85MQH7
   - 01KXXPBDXPGFJDFJ6JET6DXKEY
 effort: low
-order: 79
+order: 3
 created: '2026-07-19T17:21:52.647Z'
-updated: '2026-07-19T17:21:52.647Z'
+updated: '2026-07-24T16:58:00.247Z'
 ---
 **Phase 6 — Remote (renderer). The "option to use remote" surface.**
 

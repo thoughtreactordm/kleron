@@ -6,12 +6,15 @@ import { describe, expect, it } from 'vitest'
 import {
   LOOP_CHANGED_CHANNEL,
   LOOP_EXECUTOR_IDS,
+  LOOP_EXECUTOR_OPTIONS,
   LOOP_GRAPH_VERSION,
   LOOP_RUN_EVENT_CHANNEL,
   OURO_CONVERSATION_PREFIX,
   REMOTE_EXEC_CONTRACTS,
   isOuroConversationId,
   isOuroStreamTerminalId,
+  loopExecutorLabel,
+  loopExecutorOption,
   remoteExecContract,
   type Executor,
   type GuardSpec,
@@ -34,6 +37,15 @@ describe('shared/loop barrel', () => {
     expect(isOuroConversationId('ouro-local-agent:run1')).toBe(true)
     expect(isOuroStreamTerminalId('stream:ouro-local-agent:run1')).toBe(true)
     expect(isOuroStreamTerminalId('stream:real-chat-id')).toBe(false)
+  })
+
+  it('exports LM-19 executor picker catalog covering all registry ids', () => {
+    const ids = LOOP_EXECUTOR_OPTIONS.map((o) => o.id)
+    expect(ids).toEqual(Object.values(LOOP_EXECUTOR_IDS))
+    expect(loopExecutorOption(LOOP_EXECUTOR_IDS.LOCAL_AGENT)?.locality).toBe('local')
+    expect(loopExecutorOption(LOOP_EXECUTOR_IDS.CLAUDE_CLOUD)?.locality).toBe('cloud')
+    expect(loopExecutorLabel(LOOP_EXECUTOR_IDS.DELEGATE)).toBe('Local model')
+    expect(loopExecutorLabel('unknown-exec')).toBe('unknown-exec')
   })
 
   it('accepts a minimal LoopRunEvent payload', () => {

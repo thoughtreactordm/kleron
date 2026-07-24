@@ -62,19 +62,23 @@
         </UFormField>
         <UFormField
           label="Executor"
-          hint="Full picker lands in LM-19"
+          :hint="executorHint"
         >
           <USelect
-            :model-value="node.executorId as unknown as string"
+            :model-value="taskExecutorId"
             :items="executorItems"
+            value-key="value"
             class="w-full"
             @update:model-value="patchTask({ executorId: String($event) })"
           />
         </UFormField>
-        <UFormField label="Agent id">
+        <UFormField
+          label="Agent id"
+          :hint="agentIdHint"
+        >
           <UInput
             :model-value="node.agentId ?? ''"
-            placeholder="optional"
+            :placeholder="agentIdPlaceholder"
             class="w-full"
             @update:model-value="patchTask({ agentId: String($event || '') || undefined })"
           />
@@ -118,11 +122,9 @@
           label="Escalate to executor"
         >
           <USelect
-            :model-value="
-              (node.guard.escalateToExecutorId ??
-                LOOP_EXECUTOR_IDS.LOCAL_AGENT) as unknown as string
-            "
+            :model-value="escalateExecutorId"
             :items="executorItems"
+            value-key="value"
             class="w-full"
             @update:model-value="patchGuard({ escalateToExecutorId: String($event) })"
           />
@@ -377,12 +379,15 @@
 import { computed } from 'vue'
 import {
   LOOP_EXECUTOR_IDS,
+  LOOP_EXECUTOR_OPTIONS,
+  loopExecutorOption,
   type BoardSourceNode,
   type BranchNode,
   type GuardAction,
   type GuardSpec,
   type HumanNode,
   type LoopBackNode,
+  type LoopExecutorId,
   type LoopNode,
   type NotifyChannel,
   type NotifyNode,
@@ -426,7 +431,57 @@ const targetItems = computed(() => [
   }))
 ])
 
-const executorItems: string[] = Object.values(LOOP_EXECUTOR_IDS)
+const executorItems = LOOP_EXECUTOR_OPTIONS.map((o) => ({
+  label: o.label,
+  value: o.id,
+  description: o.description
+}))
+
+function asExecutorId(id: string | undefined | null): LoopExecutorId {
+  const opt = loopExecutorOption(id)
+  return opt?.id ?? LOOP_EXECUTOR_IDS.LOCAL_AGENT
+}
+
+const taskExecutorId = computed(
+  (): LoopExecutorId =>
+    props.node?.kind === 'task'
+      ? asExecutorId(props.node.executorId)
+      : LOOP_EXECUTOR_IDS.LOCAL_AGENT
+)
+
+const escalateExecutorId = computed(
+  (): LoopExecutorId =>
+    props.node?.kind === 'guard'
+      ? asExecutorId(props.node.guard.escalateToExecutorId)
+      : LOOP_EXECUTOR_IDS.LOCAL_AGENT
+)
+
+const selectedExecutor = computed(() =>
+  props.node?.kind === 'task' ? loopExecutorOption(props.node.executorId) : undefined
+)
+
+const executorHint = computed(() => {
+  const opt = selectedExecutor.value
+  if (!opt) return 'Where this Task node runs'
+  return opt.locality === 'cloud'
+    ? `${opt.description} · orchestration stays local`
+    : opt.description
+})
+
+const agentIdHint = computed(() => selectedExecutor.value?.agentIdHint ?? 'optional')
+
+const agentIdPlaceholder = computed(() => {
+  switch (selectedExecutor.value?.id) {
+    case LOOP_EXECUTOR_IDS.DELEGATE:
+      return 'ollama:qwen3:8b'
+    case LOOP_EXECUTOR_IDS.CLAUDE_CLOUD:
+      return 'claude-opus-4.8'
+    case LOOP_EXECUTOR_IDS.CODEX_CLOUD:
+      return 'optional'
+    default:
+      return 'claude'
+  }
+})
 
 const effortItems = [
   { label: '— default —', value: NONE },

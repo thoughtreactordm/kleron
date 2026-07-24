@@ -72,10 +72,17 @@ export type {
   ExecStatusKind,
   Executor,
   LoopExecutorId,
+  LoopExecutorLocality,
+  LoopExecutorOption,
   NodeExecution
 } from './executor'
 
-export { LOOP_EXECUTOR_IDS } from './executor'
+export {
+  LOOP_EXECUTOR_IDS,
+  LOOP_EXECUTOR_OPTIONS,
+  loopExecutorLabel,
+  loopExecutorOption
+} from './executor'
 
 export type { RemoteExecContract, RemoteExecKind, RemotePollStrategy } from './remote'
 

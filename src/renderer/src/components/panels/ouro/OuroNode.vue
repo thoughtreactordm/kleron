@@ -47,7 +47,7 @@
 <script setup lang="ts">
 import { computed, inject, ref } from 'vue'
 import { Handle, Position, type NodeProps } from '@vue-flow/core'
-import type { LoopNode, LoopNodeKind } from '@shared/loop'
+import { loopExecutorLabel, type LoopNode, type LoopNodeKind } from '@shared/loop'
 import { kindMeta } from './nodeKinds'
 import type { OuroNodeData } from './graphMapper'
 import { nodeStatusClasses, type NodeRunStatus } from './runOverlay'
@@ -93,8 +93,11 @@ const subtitle = computed((): string => {
   const n = loop.value
   if (!n) return ''
   switch (n.kind) {
-    case 'task':
-      return n.prompt.trim() || n.executorId
+    case 'task': {
+      const exec = loopExecutorLabel(n.executorId)
+      const prompt = n.prompt.trim()
+      return prompt ? `${exec} · ${prompt}` : exec
+    }
     case 'guard':
       return n.guard.onTrigger + (n.guard.message ? ` · ${n.guard.message}` : '')
     case 'branch': {
