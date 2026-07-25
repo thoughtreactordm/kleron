@@ -39,6 +39,7 @@ import type { StreamEvent } from '../../../../shared/streamEvents'
 import type { AdapterCapabilities, AgentBrand } from '../../../../shared/adapters/types'
 import type { PermissionDecision } from '../../../services/ClaudeStreamSession'
 import type { ToolResult } from './coreTools'
+import { OURO_TOOLS } from './ouroTools'
 
 // ── Shared lifecycle hints (verbatim from the former KleronMcpService) ─────────
 
@@ -1900,7 +1901,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,
-  delegateStatus
+  delegateStatus,
+  // Ouro loops (LM-23) — graph CRUD + run lifecycle; same surface on MCP + http.
+  ...OURO_TOOLS
 ]
 
 const KLERON_TOOL_BY_NAME = new Map<string, KleronTool>(KLERON_TOOLS.map((t) => [t.name, t]))
