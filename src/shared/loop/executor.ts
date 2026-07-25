@@ -45,21 +45,21 @@ export const LOOP_EXECUTOR_OPTIONS: readonly LoopExecutorOption[] = [
     label: 'Local CLI',
     description: 'Run on a local agent brand (Claude / Codex / Cursor / …)',
     locality: 'local',
-    agentIdHint: 'brand or brand:model — e.g. claude, cursor'
+    agentIdHint: 'Which local agent runs this node — default Claude'
   },
   {
     id: LOOP_EXECUTOR_IDS.DELEGATE,
     label: 'Local model',
     description: 'Cheap local / delegate queue step (also powers guard judges)',
     locality: 'local',
-    agentIdHint: 'brand:model — e.g. ollama:qwen3:8b'
+    agentIdHint: 'Cheap delegate model — default from Ouro / Delegator settings'
   },
   {
     id: LOOP_EXECUTOR_IDS.CLAUDE_CLOUD,
     label: 'Claude cloud',
     description: 'Async Claude background / Max subscription (`claude --bg`)',
     locality: 'cloud',
-    agentIdHint: 'optional model override — e.g. claude-opus-4.8'
+    agentIdHint: 'Optional model override — CLI default when unset'
   },
   {
     id: LOOP_EXECUTOR_IDS.CODEX_CLOUD,

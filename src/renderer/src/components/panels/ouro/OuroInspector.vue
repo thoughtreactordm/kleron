@@ -73,15 +73,45 @@
           />
         </UFormField>
         <UFormField
-          label="Agent id"
+          v-if="taskExecutorId === LOOP_EXECUTOR_IDS.DELEGATE"
+          label="Model"
           :hint="agentIdHint"
         >
-          <UInput
-            :model-value="node.agentId ?? ''"
-            :placeholder="agentIdPlaceholder"
+          <USelect
+            :model-value="node.agentId?.trim() || NONE"
+            :items="delegateModelItems"
+            value-key="value"
             class="w-full"
-            @update:model-value="patchTask({ agentId: String($event || '') || undefined })"
+            @update:model-value="
+              patchTask({ agentId: !$event || $event === NONE ? undefined : String($event) })
+            "
           />
+        </UFormField>
+        <UFormField
+          v-else-if="taskExecutorId !== LOOP_EXECUTOR_IDS.CODEX_CLOUD"
+          label="Agent"
+          :hint="agentIdHint"
+        >
+          <div class="flex items-center gap-1">
+            <div class="min-w-0 flex-1">
+              <AgentSelector
+                :selected-id="node.agentId ?? null"
+                :brands="taskExecutorId === LOOP_EXECUTOR_IDS.CLAUDE_CLOUD ? ['claude'] : undefined"
+                variant="outline"
+                block
+                @select="patchTask({ agentId: $event })"
+              />
+            </div>
+            <UButton
+              v-if="node.agentId"
+              icon="i-lucide-x"
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              aria-label="Reset agent to default"
+              @click="patchTask({ agentId: undefined })"
+            />
+          </div>
         </UFormField>
         <UFormField label="Effort">
           <USelect
@@ -198,12 +228,16 @@
           </div>
         </div>
 
-        <UFormField label="Judge model">
-          <UInput
-            :model-value="node.guard.judge?.model ?? ''"
-            placeholder="optional · e.g. ollama:qwen3:8b"
+        <UFormField
+          label="Judge model"
+          hint="Runs on the cheap delegate queue"
+        >
+          <USelect
+            :model-value="node.guard.judge?.model?.trim() || NONE"
+            :items="judgeModelItems"
+            value-key="value"
             class="w-full"
-            @update:model-value="patchJudgeModel(String($event ?? ''))"
+            @update:model-value="patchJudgeModel(!$event || $event === NONE ? '' : String($event))"
           />
         </UFormField>
         <UFormField
@@ -411,7 +445,9 @@ import {
   type PredicateKind,
   type TaskNode
 } from '@shared/loop'
+import { useAgentConfig } from '../../../composables/useAgentConfig'
 import { useKanbanStore } from '../../../stores/kanban'
+import AgentSelector from '../../shared/AgentSelector.vue'
 import { kindMeta } from './nodeKinds'
 
 const props = defineProps<{
@@ -501,26 +537,55 @@ const executorHint = computed(() => {
 
 const agentIdHint = computed(() => selectedExecutor.value?.agentIdHint ?? 'optional')
 
-const agentIdPlaceholder = computed(() => {
-  switch (selectedExecutor.value?.id) {
-    case LOOP_EXECUTOR_IDS.DELEGATE:
-      return 'ollama:qwen3:8b'
-    case LOOP_EXECUTOR_IDS.CLAUDE_CLOUD:
-      return 'claude-opus-4.8'
-    case LOOP_EXECUTOR_IDS.CODEX_CLOUD:
-      return 'optional'
-    default:
-      return 'claude'
-  }
+const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
+
+/** Delegate-capable models as `<brand>:<model>` ids (mirrors SettingsOuro). */
+const delegateAgentItems = computed(() =>
+  agents.value
+    .filter((a) => a.brand === 'ollama' || a.brand === 'claude')
+    .map((a) => {
+      const available = isAgentAvailable(a)
+      const brandLabel = a.brand === 'ollama' ? 'Ollama' : 'Claude'
+      return {
+        label: `${brandLabel} · ${a.label}${available ? '' : ' · not installed'}`,
+        value: `${a.brand}:${a.model}`,
+        disabled: !available
+      }
+    })
+)
+
+const delegateModelItems = computed(() => [
+  { label: '— Delegator default —', value: NONE },
+  ...delegateAgentItems.value
+])
+
+const judgeModelItems = computed(() => [
+  { label: '— no judge —', value: NONE },
+  ...delegateAgentItems.value
+])
+
+/**
+ * Whether the Task node's effective target is a Claude agent — gates the
+ * Claude-only `max` / `ultracode` effort levels (per AgentSelectorBar).
+ */
+const isClaudeTarget = computed(() => {
+  if (props.node?.kind !== 'task') return false
+  const executor = taskExecutorId.value
+  if (executor === LOOP_EXECUTOR_IDS.CLAUDE_CLOUD) return true
+  if (executor === LOOP_EXECUTOR_IDS.CODEX_CLOUD) return false
+  const raw = props.node.agentId?.trim()
+  // LocalAgentExecutor defaults to the claude brand when no agent id is set.
+  if (!raw) return executor === LOOP_EXECUTOR_IDS.LOCAL_AGENT
+  if (raw === 'claude' || raw.startsWith('claude:') || raw.startsWith('claude-')) return true
+  return getAgentById(raw)?.brand === 'claude'
 })
 
-const effortItems = [
+const effortItems = computed(() => [
   { label: '— default —', value: NONE },
-  ...(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] as const).map((v) => ({
-    label: v,
-    value: v
-  }))
-]
+  ...(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'] as const)
+    .filter((v) => isClaudeTarget.value || (v !== 'max' && v !== 'ultracode'))
+    .map((v) => ({ label: v, value: v }))
+])
 
 const guardActionItems = (
   ['continue', 'pause', 'notify', 'alarm', 'escalate'] as GuardAction[]
