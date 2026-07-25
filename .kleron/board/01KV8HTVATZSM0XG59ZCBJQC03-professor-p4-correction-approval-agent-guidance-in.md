@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HTVATZSM0XG59ZCBJQC03
 title: Professor P4 — correction approval → agent-guidance injection
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -12,9 +12,9 @@ workstreamId: WS5-4
 dependsOn:
   - 01KV8HPMV7EZ8KFTR1FXVMSDAX
 effort: medium
-order: 1
+order: 0
 created: '2026-06-16T15:47:07.225Z'
-updated: '2026-06-18T17:17:25.906Z'
+updated: '2026-07-25T17:11:44.565Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Captured corrections graduate into durable agent guidance only after user approval.
 

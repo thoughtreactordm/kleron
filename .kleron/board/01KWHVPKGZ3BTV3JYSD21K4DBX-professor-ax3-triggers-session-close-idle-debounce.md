@@ -1,7 +1,7 @@
 ---
 taskId: 01KWHVPKGZ3BTV3JYSD21K4DBX
 title: Professor AX3 — triggers (session-close + idle-debounced)
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -13,9 +13,9 @@ workstreamId: WS5-8
 dependsOn:
   - 01KWHVNXS2GZX4D1GM7JMTNXJ2
 effort: high
-order: 7
+order: 10
 created: '2026-07-02T16:48:25.631Z'
-updated: '2026-07-02T17:41:14.582Z'
+updated: '2026-07-25T17:11:27.487Z'
 ---
 **Spec:** `docs/specs/professor-auto-extraction.md` §Phase 3 · Depends on AX1 (extraction core).
 

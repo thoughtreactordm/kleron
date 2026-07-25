@@ -1,7 +1,7 @@
 ---
 taskId: 01KVEQWH32YRCWWTBF30CMVSHK
 title: 'Professor reinforcement: recording nudge + standing directive'
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -12,7 +12,7 @@ agent: claude-opus-4.8
 effort: high
 order: 4
 created: '2026-06-19T01:28:20.321Z'
-updated: '2026-06-19T01:50:58.146Z'
+updated: '2026-07-25T17:11:27.418Z'
 ---
 ## Problem
 

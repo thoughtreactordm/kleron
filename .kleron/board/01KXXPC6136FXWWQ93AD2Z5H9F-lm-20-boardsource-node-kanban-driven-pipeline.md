@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPC6136FXWWQ93AD2Z5H9F
 title: LM-20 · BoardSource node (kanban-driven pipeline)
-status: in-progress
+status: done
 priority: medium
 labels:
   - kanban
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP9RDFD50Q9QRQV3088CA9
   - 01KXXPB2E4D1N4WGSAGTB70ASN
 effort: medium
-order: 3
+order: 7
 created: '2026-07-19T17:21:56.258Z'
-updated: '2026-07-24T17:38:30.922Z'
+updated: '2026-07-25T17:11:31.401Z'
 ---
 **Phase 7 — Board integration. Bridges the board-driven-pipeline idea into the graph.**
 

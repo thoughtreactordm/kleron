@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXPAQZTV614QJ3EZBRC7F5F
 title: LM-10 · Guard engine (hybrid deterministic + LLM judge)
-status: in-review
+status: done
 priority: high
 labels:
   - runtime
@@ -14,9 +14,9 @@ dependsOn:
   - 01KXXP9RDFD50Q9QRQV3088CA9
   - 01KXXP966JKDCGKMSHH642JCY3
 effort: high
-order: 11
+order: 18
 created: '2026-07-19T17:21:09.113Z'
-updated: '2026-07-23T23:23:10.285Z'
+updated: '2026-07-25T17:11:27.605Z'
 ---
 **Phase 3 — Runtime (main). The differentiated primitive.**
 

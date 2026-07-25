@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP9YQPGNYTRMWG883W3BKG
 title: LM-12 · Ouro panel scaffold (Vue Flow canvas)
-status: in-review
+status: done
 priority: high
 labels:
   - ui
@@ -13,9 +13,9 @@ dependsOn:
   - 01KXXP8X1KTXE73MXE07VYP5R1
   - 01KXXP7FPPMC3EBR9WRQW01CD4
 effort: medium
-order: 10
+order: 17
 created: '2026-07-19T17:20:43.253Z'
-updated: '2026-07-23T23:17:00.000Z'
+updated: '2026-07-25T17:11:27.592Z'
 ---
 **Phase 4 — Canvas (renderer). Biggest UI phase starts here.**
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KWHVNXS2GZX4D1GM7JMTNXJ2
 title: Professor AX1 — extraction core (ProfessorExtractionService)
-status: in-review
+status: done
 priority: high
 labels:
   - professor
@@ -15,9 +15,9 @@ workstreamDependsOn:
 dependsOn:
   - 01KV8HPMV7EZ8KFTR1FXVMSDAX
 effort: xhigh
-order: 5
+order: 6
 created: '2026-07-02T16:48:03.361Z'
-updated: '2026-07-02T17:41:12.233Z'
+updated: '2026-07-25T17:11:27.436Z'
 ---
 **Spec:** `docs/specs/professor-auto-extraction.md` §Phase 1 · Foundation card for the auto-extraction track. Depends on shipped WS5-1 (`professorService.recordLesson`).
 

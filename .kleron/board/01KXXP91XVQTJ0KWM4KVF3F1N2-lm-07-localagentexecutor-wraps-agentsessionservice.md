@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP91XVQTJ0KWM4KVF3F1N2
 title: LM-07 · LocalAgentExecutor (wraps AgentSessionService)
-status: in-review
+status: done
 priority: medium
 labels:
   - executors
@@ -11,9 +11,9 @@ workstreamId: WS13-8
 dependsOn:
   - 01KXXP8C7CK2YASGZWCZ5CN9XK
 effort: medium
-order: 8
+order: 13
 created: '2026-07-19T17:20:13.754Z'
-updated: '2026-07-24T12:18:28.815Z'
+updated: '2026-07-25T17:11:27.538Z'
 ---
 **Phase 2 — Executors (main).**
 

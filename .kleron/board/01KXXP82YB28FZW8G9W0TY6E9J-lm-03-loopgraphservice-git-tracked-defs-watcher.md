@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP82YB28FZW8G9W0TY6E9J
 title: LM-03 · LoopGraphService (git-tracked defs + watcher)
-status: in-review
+status: done
 priority: high
 labels:
   - persistence
@@ -11,9 +11,9 @@ workstreamId: WS13-4
 dependsOn:
   - 01KXXP7FPPMC3EBR9WRQW01CD4
 effort: medium
-order: 4
+order: 5
 created: '2026-07-19T17:19:42.026Z'
-updated: '2026-07-24T12:18:28.770Z'
+updated: '2026-07-25T17:11:27.428Z'
 ---
 **Phase 1 — Persistence (main).**
 

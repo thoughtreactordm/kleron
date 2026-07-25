@@ -1,7 +1,7 @@
 ---
 taskId: 01KWHVPW1JNGXBENQ5ZF2M27BD
 title: Professor AX4 — settings + guardrails (professor.extraction.*)
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -12,9 +12,9 @@ workstreamId: WS5-9
 dependsOn:
   - 01KWHVNXS2GZX4D1GM7JMTNXJ2
 effort: medium
-order: 8
+order: 12
 created: '2026-07-02T16:48:34.354Z'
-updated: '2026-07-02T17:41:15.819Z'
+updated: '2026-07-25T17:11:27.521Z'
 ---
 **Spec:** `docs/specs/professor-auto-extraction.md` §Phase 4 · Depends on AX1. Finalizes the setting keys that AX2 (backend) and AX3 (triggers) read.
 

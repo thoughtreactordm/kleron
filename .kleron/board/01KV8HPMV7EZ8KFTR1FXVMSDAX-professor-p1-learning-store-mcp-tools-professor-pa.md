@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HPMV7EZ8KFTR1FXVMSDAX
 title: Professor P1 — learning store + MCP tools + Professor panel
-status: in-review
+status: done
 priority: high
 labels:
   - professor
@@ -11,9 +11,9 @@ labels:
 workstream: WS5
 workstreamId: WS5-1
 effort: xhigh
-order: 0
+order: 1
 created: '2026-06-16T15:44:49.510Z'
-updated: '2026-06-18T15:50:47.997Z'
+updated: '2026-07-25T17:11:42.906Z'
 ---
 **Agent:** _tbd_ (effort: xhigh) · Foundation: SQLite lesson store, Kleron MCP tools to record/retrieve, dedicated Professor panel.
 

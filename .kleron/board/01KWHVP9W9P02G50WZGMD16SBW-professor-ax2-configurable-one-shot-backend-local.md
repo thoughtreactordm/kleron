@@ -1,7 +1,7 @@
 ---
 taskId: 01KWHVP9W9P02G50WZGMD16SBW
 title: Professor AX2 — configurable one-shot backend (local | cli)
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -13,9 +13,9 @@ workstreamId: WS5-7
 dependsOn:
   - 01KWHVNXS2GZX4D1GM7JMTNXJ2
 effort: high
-order: 6
+order: 8
 created: '2026-07-02T16:48:15.752Z'
-updated: '2026-07-02T17:41:13.171Z'
+updated: '2026-07-25T17:11:27.464Z'
 ---
 **Spec:** `docs/specs/professor-auto-extraction.md` §Phase 2 · Depends on AX1 (extraction core).
 

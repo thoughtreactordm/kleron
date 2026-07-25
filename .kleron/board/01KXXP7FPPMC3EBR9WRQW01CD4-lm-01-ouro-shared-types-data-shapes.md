@@ -1,7 +1,7 @@
 ---
 taskId: 01KXXP7FPPMC3EBR9WRQW01CD4
 title: LM-01 · Ouro shared types & data shapes
-status: in-review
+status: done
 priority: high
 labels:
   - foundations
@@ -9,9 +9,9 @@ labels:
 workstream: WS13
 workstreamId: WS13-1
 effort: medium
-order: 1
+order: 0
 created: '2026-07-19T17:19:22.325Z'
-updated: '2026-07-24T12:18:28.724Z'
+updated: '2026-07-25T17:11:27.365Z'
 ---
 **Phase 0 — Foundations (blocks all).**
 

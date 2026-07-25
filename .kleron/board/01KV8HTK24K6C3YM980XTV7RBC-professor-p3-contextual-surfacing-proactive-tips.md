@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HTK24K6C3YM980XTV7RBC
 title: Professor P3 — contextual surfacing + proactive tips
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -12,9 +12,9 @@ workstreamId: WS5-3
 dependsOn:
   - 01KV8HPMV7EZ8KFTR1FXVMSDAX
 effort: high
-order: 2
+order: 1
 created: '2026-06-16T15:46:58.755Z'
-updated: '2026-06-18T16:47:55.393Z'
+updated: '2026-07-25T17:11:27.381Z'
 ---
 **Agent:** _tbd_ (effort: high) · Lessons resurface when related code/topic is touched; proactive tips during work.
 

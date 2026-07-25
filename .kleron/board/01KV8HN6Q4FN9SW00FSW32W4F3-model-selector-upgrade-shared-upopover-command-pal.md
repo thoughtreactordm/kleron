@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HN6Q4FN9SW00FSW32W4F3
 title: Model selector upgrade (shared UPopover + command palette)
-status: in-review
+status: done
 priority: medium
 labels:
   - feature
@@ -11,9 +11,9 @@ labels:
 workstream: WS11
 workstreamId: WS11-5
 effort: medium
-order: 9
+order: 14
 created: '2026-06-16T15:44:02.276Z'
-updated: '2026-07-19T15:42:20.886Z'
+updated: '2026-07-25T17:11:27.557Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Replace all model/agent pickers with a shared UPopover + command-palette component (grouped by provider, capability badges).
 

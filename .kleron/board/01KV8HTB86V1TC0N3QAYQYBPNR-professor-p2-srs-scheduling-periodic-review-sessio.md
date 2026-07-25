@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HTB86V1TC0N3QAYQYBPNR
 title: Professor P2 — SRS scheduling + periodic review sessions
-status: in-review
+status: done
 priority: medium
 labels:
   - professor
@@ -14,7 +14,7 @@ dependsOn:
 effort: high
 order: 1
 created: '2026-06-16T15:46:50.757Z'
-updated: '2026-06-18T16:33:35.972Z'
+updated: '2026-07-25T17:11:43.705Z'
 ---
 **Agent:** _tbd_ (effort: high) · Spaced-repetition algorithm + scheduled/triggered review sessions surfaced in the panel.
 
