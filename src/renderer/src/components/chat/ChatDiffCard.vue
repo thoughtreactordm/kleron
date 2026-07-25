@@ -1,19 +1,39 @@
 <template>
-  <div class="diff-card">
+  <div
+    class="diff-card"
+    :class="{ 'diff-card--slice': isSlice }"
+  >
     <!-- Header -->
     <div class="diff-card-header">
       <div class="flex items-center gap-2 min-w-0">
         <UIcon
-          name="i-lucide-git-compare"
+          :name="isSlice ? 'i-lucide-file-pen' : 'i-lucide-git-compare'"
           class="size-4 shrink-0 text-primary"
         />
         <span class="type-item-title text-highlighted truncate">
-          {{ files.length }} file{{ files.length === 1 ? '' : 's' }} changed
+          {{ headerLabel }}
         </span>
+        <UBadge
+          v-if="!isSlice"
+          label="Net"
+          size="sm"
+          variant="subtle"
+          color="neutral"
+          class="shrink-0"
+        />
         <span class="text-xs font-mono text-green-400">+{{ totalAdditions }}</span>
         <span class="text-xs font-mono text-red-400">&minus;{{ totalDeletions }}</span>
       </div>
       <div class="flex items-center gap-1">
+        <UButton
+          v-if="isSlice && primaryFile"
+          icon="i-lucide-columns-2"
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          label="Diff"
+          @click="openInEditor(primaryFile)"
+        />
         <UButton
           :icon="expanded ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
           size="xs"
@@ -28,6 +48,7 @@
     <div
       v-if="!expanded"
       class="diff-card-preview"
+      :class="{ 'diff-card-preview--slice': isSlice }"
     >
       <CodePreview
         :code="previewCode"
@@ -78,18 +99,40 @@ import type { DiffCardFile } from '../../types/chat'
 import CodePreview from '../shared/CodePreview.vue'
 
 const PREVIEW_LINES = 12
+const SLICE_PREVIEW_LINES = 8
 
-const props = defineProps<{
-  baselineSha: string
-  cwd: string
-  files: DiffCardFile[]
-}>()
+const props = withDefaults(
+  defineProps<{
+    /** Git baseline SHA for summary cards; unused for mid-stream slices. */
+    baselineSha?: string
+    /** Absolute project cwd for opening the editor diff. */
+    cwd?: string
+    files: DiffCardFile[]
+    /**
+     * `summary` — end-of-turn aggregate git diff (net working-tree truth).
+     * `slice` — per-edit inline slice from a single tool invocation.
+     */
+    variant?: 'summary' | 'slice'
+  }>(),
+  { variant: 'summary' }
+)
 
 const expanded = ref(false)
 const editorPanel = useEditorPanel()
 
+const isSlice = computed(() => props.variant === 'slice')
+const primaryFile = computed(() => props.files[0])
+
 const totalAdditions = computed(() => props.files.reduce((s, f) => s + f.additions, 0))
 const totalDeletions = computed(() => props.files.reduce((s, f) => s + f.deletions, 0))
+
+const headerLabel = computed(() => {
+  if (isSlice.value) {
+    return primaryFile.value?.filePath ?? 'File edited'
+  }
+  const n = props.files.length
+  return `Net changes · ${n} file${n === 1 ? '' : 's'}`
+})
 
 function stripDiffHeaders(patch: string): string {
   const lines = patch.split('\n')
@@ -101,23 +144,50 @@ const previewCode = computed(() => {
   if (props.files.length === 0) return ''
   const stripped = stripDiffHeaders(props.files[0].patch)
   const lines = stripped.split('\n')
-  const preview = lines.slice(0, PREVIEW_LINES).join('\n')
-  return lines.length > PREVIEW_LINES ? preview + '\n...' : preview
+  const limit = isSlice.value ? SLICE_PREVIEW_LINES : PREVIEW_LINES
+  const preview = lines.slice(0, limit).join('\n')
+  return lines.length > limit ? preview + '\n...' : preview
 })
 
 async function openInEditor(file: DiffCardFile): Promise<void> {
   const filePath = file.filePath.replace(/\\/g, '/')
-  const absPath = props.cwd.replace(/\\/g, '/') + '/' + filePath
+  const cwd = (props.cwd ?? '').replace(/\\/g, '/')
+  const absPath = cwd ? `${cwd}/${filePath}` : filePath
 
-  try {
-    const [original, modified] = await Promise.all([
-      window.api.gitGetFileAtRef(props.baselineSha, filePath).catch(() => ''),
-      window.api.fsReadFile(absPath).catch(() => '')
-    ])
-    editorPanel.openDiff(absPath, original, modified, { readOnly: true })
-  } catch {
-    editorPanel.openDiff(absPath, '', '', { readOnly: true })
+  // Slice cards reconstruct before/after from the patch when no git baseline
+  // is available; summary cards load baseline-at-ref vs working tree.
+  if (props.baselineSha && cwd) {
+    try {
+      const [original, modified] = await Promise.all([
+        window.api.gitGetFileAtRef(props.baselineSha, filePath).catch(() => ''),
+        window.api.fsReadFile(absPath).catch(() => '')
+      ])
+      editorPanel.openDiff(absPath, original, modified, { readOnly: true })
+      return
+    } catch {
+      /* fall through */
+    }
   }
+
+  const { original, modified } = reconstructFromPatch(file.patch)
+  editorPanel.openDiff(absPath, original, modified, { readOnly: true })
+}
+
+/** Best-effort before/after from a unified patch (enough for slice Diff view). */
+function reconstructFromPatch(patch: string): { original: string; modified: string } {
+  const original: string[] = []
+  const modified: string[] = []
+  for (const line of patch.split('\n')) {
+    if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('@@')) continue
+    if (line.startsWith('+')) modified.push(line.slice(1))
+    else if (line.startsWith('-')) original.push(line.slice(1))
+    else if (line.startsWith(' ')) {
+      const body = line.slice(1)
+      original.push(body)
+      modified.push(body)
+    }
+  }
+  return { original: original.join('\n'), modified: modified.join('\n') }
 }
 </script>
 
@@ -127,6 +197,14 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
   border-radius: var(--ui-radius);
   background: var(--ui-bg-elevated);
   overflow: hidden;
+}
+
+.diff-card--slice {
+  border-color: color-mix(in oklab, var(--ui-border) 70%, var(--ui-primary));
+}
+
+.diff-card-preview--slice {
+  max-height: 180px;
 }
 
 .diff-card-header {

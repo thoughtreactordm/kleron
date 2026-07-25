@@ -3,7 +3,12 @@ import { promises as fs } from 'fs'
 import { mkdtemp, rm } from 'fs/promises'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import { CORE_TOOLS, type CoreTool, type ToolExecContext } from '../tools/coreTools'
+import {
+  CORE_TOOLS,
+  attachWriteFileBeforeSnapshot,
+  type CoreTool,
+  type ToolExecContext
+} from '../tools/coreTools'
 import { dispatchToolCall, getTool } from '../tools/dispatcher'
 
 const tool = (name: string): CoreTool => CORE_TOOLS.find((t) => t.name === name)!
@@ -22,6 +27,19 @@ describe('core tools', () => {
     await tool('write_file').execute({ path: 'a/b/c.txt', content: 'hello' }, ctx(dir))
     const out = await tool('read_file').execute({ path: 'a/b/c.txt' }, ctx(dir))
     expect(out).toBe('hello')
+  })
+
+  it('attachWriteFileBeforeSnapshot captures prior body or null for new files', async () => {
+    const missing = await attachWriteFileBeforeSnapshot({ path: 'nope.txt', content: 'x' }, dir)
+    expect(missing.before_content).toBeNull()
+
+    await fs.writeFile(join(dir, 'exists.txt'), 'prior')
+    const existing = await attachWriteFileBeforeSnapshot(
+      { path: 'exists.txt', content: 'next' },
+      dir
+    )
+    expect(existing.before_content).toBe('prior')
+    expect(existing.content).toBe('next')
   })
 
   it('edit_file requires a unique match unless replace_all', async () => {

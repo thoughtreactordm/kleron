@@ -112,13 +112,22 @@
       </div>
     </div>
 
-    <!-- Diff card -->
+    <!-- End-of-turn net/summary diff card -->
     <ChatDiffCard
       v-else-if="seg.kind === 'diff'"
       class="chat-entrance"
+      variant="summary"
       :baseline-sha="seg.part.baselineSha"
       :cwd="seg.part.cwd"
       :files="seg.part.files"
+    />
+
+    <!-- Mid-stream per-edit slice (WS10-7) -->
+    <ChatDiffCard
+      v-else-if="seg.kind === 'diff-slice'"
+      class="chat-entrance"
+      variant="slice"
+      :files="[seg.file]"
     />
 
     <!-- Round: reasoning + tool activity between text chunks.

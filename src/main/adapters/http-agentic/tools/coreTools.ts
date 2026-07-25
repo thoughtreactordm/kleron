@@ -96,6 +96,27 @@ const readFile: CoreTool = {
   }
 }
 
+/**
+ * Attach a pre-write snapshot for inline diff slices. Sets `before_content` to
+ * the existing UTF-8 body, or `null` when the file is new / unreadable.
+ * Safe to call before the file-edit StreamEvent is emitted (session does this
+ * so the renderer can show a true before/after without a second round-trip).
+ */
+export async function attachWriteFileBeforeSnapshot(
+  input: Record<string, unknown>,
+  cwd: string
+): Promise<Record<string, unknown>> {
+  const rawPath = typeof input.path === 'string' ? input.path : ''
+  if (!rawPath) return { ...input, before_content: null }
+  try {
+    const abs = resolveInCwd(cwd, rawPath)
+    const before = await fs.readFile(abs, 'utf8')
+    return { ...input, before_content: before }
+  } catch {
+    return { ...input, before_content: null }
+  }
+}
+
 const writeFile: CoreTool = {
   name: 'write_file',
   description:

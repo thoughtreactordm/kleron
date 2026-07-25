@@ -1,5 +1,6 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -14,6 +15,13 @@ export type RoundInnerPart = Extract<
   { type: 'thinking' | 'tool-use' | 'tool-result' }
 > & { count?: number }
 
+/** Mid-stream per-edit diff derived from an `agent:file-edit` tool-use part. */
+export type DiffSliceSegment = {
+  kind: 'diff-slice'
+  file: EditSliceFile
+  toolName: string
+}
+
 export type Segment =
   | { kind: 'text'; part: TextPart }
   | { kind: 'error'; part: ErrorPart }
@@ -21,6 +29,7 @@ export type Segment =
   | { kind: 'binary-choice'; part: BinaryChoicePart }
   | { kind: 'plan'; part: PlanPart }
   | { kind: 'diff'; part: DiffPart }
+  | DiffSliceSegment
   | { kind: 'round'; parts: RoundInnerPart[] }
 
 export interface UseMessageSegmentsReturn {
@@ -98,10 +107,26 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       // User-only transcript parts (images, kanban previews) — rendered by
       // UserMessage.vue; never appear in agent-message rounds.
       if (part.type === 'image' || part.type === 'kanban-card') continue
+      // Promote file-edit tool-uses with enough input into inline diff slices
+      // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
+      if (part.type === 'tool-use') {
+        const slice = buildEditSliceDiff(part.toolName, part.toolInput)
+        if (slice) {
+          flushRound()
+          out.push({ kind: 'diff-slice', file: slice, toolName: part.toolName })
+          continue
+        }
+      }
       if (!currentRound) currentRound = []
       if (part.type === 'tool-use') {
         const prev = currentRound[currentRound.length - 1]
-        if (prev?.type === 'tool-use' && prev.toolName === part.toolName) {
+        // Never collapse file-edit chips (path present) — each edit is distinct.
+        const sameTool =
+          prev?.type === 'tool-use' &&
+          prev.toolName === part.toolName &&
+          !prev.filePath &&
+          !part.filePath
+        if (sameTool) {
           prev.count = (prev.count ?? 1) + 1
           prev.summary = part.summary
           continue

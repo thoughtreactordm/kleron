@@ -33,6 +33,7 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
+import { attachWriteFileBeforeSnapshot } from './tools/coreTools'
 import {
   clearKleronToolConversation,
   dispatchKleronTool,
@@ -496,6 +497,12 @@ export class HttpAgenticSession {
         return { content, isError: true }
       }
       if (decision.updatedInput) input = decision.updatedInput
+    }
+
+    // Snapshot the prior body for write_file BEFORE emit + execute so the
+    // renderer can show a true before/after slice mid-stream (WS10-7).
+    if (toolName === 'write_file') {
+      input = await attachWriteFileBeforeSnapshot(input, entry.cwd)
     }
 
     const eventType =
