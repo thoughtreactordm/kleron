@@ -361,6 +361,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-rows-3'
   },
   {
+    id: 'chat:stop-turn',
+    label: 'Chat: Stop Current Turn',
+    category: 'Chat',
+    icon: 'i-lucide-square'
+  },
+  {
     id: 'chat:push-queued',
     label: 'Chat: Push Next Queued Message',
     category: 'Chat',
@@ -755,6 +761,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:stop-speech': 'chat.speech.stop',
   'chat:toggle-dictation': 'chat.speech.dictate',
   'chat:push-queued': 'chat.queue.pushNext',
+  'chat:stop-turn': 'chat.stopTurn',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

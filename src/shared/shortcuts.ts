@@ -46,6 +46,7 @@ export type ShortcutAction =
   | 'chat.speech.stop'
   | 'chat.speech.dictate'
   | 'chat.queue.pushNext'
+  | 'chat.stopTurn'
   | 'git.pull'
   | 'git.push'
   | 'git.fetch'
@@ -117,6 +118,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'chat.speech.stop': 'ctrl_alt_shift_s',
   'chat.speech.dictate': 'ctrl_alt_d',
   'chat.queue.pushNext': 'ctrl_alt_p',
+  // Scoped to the chat panel, and only consumed while a turn is actually
+  // streaming — Escape keeps its normal meaning everywhere else.
+  'chat.stopTurn': 'escape',
   // Git — bindable but unbound by default (see KeyboardShortcutsSettings.vue)
   'git.pull': '',
   'git.push': '',

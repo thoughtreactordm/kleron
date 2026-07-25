@@ -77,6 +77,19 @@ export function useAgentCommands(): void {
     toast.add({ title: DENSITY_TOAST[next].label, icon: DENSITY_TOAST[next].icon })
   })
 
+  // ── Chat turn control ────────────────────────────────────────────────────
+
+  registerAction('chat:stop-turn', () => {
+    // stopCurrentTurn returns the prompt to reinstate, which is '' for a turn
+    // that had none — so ask the store whether anything is running instead.
+    if (!chatStore.isStreamingFor(chatStore.currentConversationId)) {
+      toast.add({ title: 'No turn in progress', icon: 'i-lucide-info' })
+      return
+    }
+    chatStore.stopCurrentTurn()
+    toast.add({ title: 'Turn stopped', icon: 'i-lucide-square' })
+  })
+
   // ── Chat message queue ───────────────────────────────────────────────────
 
   registerAction('chat:push-queued', () => {

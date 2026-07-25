@@ -1,5 +1,12 @@
 <template>
-  <div class="flex h-full min-h-0 overflow-hidden">
+  <!--
+    Bubble-phase (not capture) so anything inside the panel that owns Escape —
+    typeahead menus, popovers, dialogs — handles it first and this never fires.
+  -->
+  <div
+    class="flex h-full min-h-0 overflow-hidden"
+    @keydown="onPanelKeydown"
+  >
     <!-- Sidebar -->
     <Transition
       enter-active-class="transition-[width,opacity] duration-200 ease-out"
@@ -435,6 +442,8 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
@@ -582,6 +591,7 @@ const freshMode = computed({
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { kickoff, resolveStreamCwd } = useKickoff()
+const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
 const promptHistory = usePromptHistory()
 
@@ -1051,9 +1061,32 @@ function onNewChat(): void {
 
 function onStopTurn(): void {
   const reinstated = chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined)
-  if (reinstated) {
+  // Only reinstate into an empty composer. Now that the composer stays live
+  // during a turn, the user may already be typing the follow-up — stopping
+  // shouldn't overwrite it with the prompt they just cancelled.
+  if (reinstated && !input.value.trim()) {
     input.value = reinstated
   }
+}
+
+/**
+ * Escape stops the turn in the conversation this panel is showing.
+ *
+ * Deliberately narrow: it only acts while that conversation is streaming, so
+ * Escape keeps its usual dismiss meaning the rest of the time. Bound through
+ * the normal shortcut map (`chat.stopTurn`), so it can be rebound or cleared.
+ */
+function onPanelKeydown(e: KeyboardEvent): void {
+  const key = resolveShortcut('chat.stopTurn')
+  if (!key || !matchesNuxtShortcut(e, key)) return
+  // Something nested already claimed the key — the @-file typeahead closes on
+  // Escape with preventDefault but no stopPropagation, and Reka overlays behave
+  // the same. Dismissing a menu must not also kill the turn.
+  if (e.defaultPrevented) return
+  if (!convIsStreaming.value) return
+  e.preventDefault()
+  e.stopPropagation()
+  onStopTurn()
 }
 
 function onGagGifSelected(gif: ChatGagGif): void {
