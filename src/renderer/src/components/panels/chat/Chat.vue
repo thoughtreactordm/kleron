@@ -470,6 +470,7 @@ import type { ContextCard } from '@shared/contextCards'
 import { resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
+import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -1218,6 +1219,19 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .map((c) => imageCardToPart(c))
     .filter((p): p is Extract<ChatMessagePart, { type: 'image' }> => p !== null)
 
+  // Kanban pins get a compact card preview on the user bubble (alongside images).
+  const kanbanParts = contextCardsStore.pinnedCards
+    .map((c) => kanbanContextCardToPart(c))
+    .filter((p): p is Extract<ChatMessagePart, { type: 'kanban-card' }> => p !== null)
+
+  const transcriptParts: ChatMessagePart[] = [...kanbanParts, ...imageParts]
+  // When the send is pin-only kanban cards, the transcript preview is enough —
+  // skip a redundant intent label like "work this card" under the card chrome.
+  const onlyKanbanPins =
+    !typedText &&
+    contextCardsStore.pinnedCards.length > 0 &&
+    contextCardsStore.pinnedCards.every((c) => c.type === 'kanban-card')
+
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
   if (imageCards.length > 0 && useNativeImages) {
@@ -1272,7 +1286,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     displayContent: retry?.displayContent ?? resolveDisplayContent(typedText) ?? uiText,
     gagGif: selectedGagGif ?? undefined,
     imageBlocks,
-    imageParts: imageParts.length ? imageParts : undefined,
+    parts: transcriptParts.length ? transcriptParts : undefined,
     queuedAt: new Date().toISOString()
   }
 }
@@ -1327,7 +1341,7 @@ async function dispatchQueued(
     displayContent: queued.displayContent,
     timestamp: new Date().toISOString(),
     gagGif: queued.gagGif,
-    parts: queued.imageParts,
+    parts: queued.parts,
     baselineSha: msgBaselineSha ?? undefined,
     untrackedBaseline: msgUntrackedBaseline
   }

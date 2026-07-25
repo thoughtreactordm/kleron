@@ -62,12 +62,11 @@ export interface QueuedChatMessage {
    */
   imageBlocks?: AgentImageBlock[]
   /**
-   * Image parts rendered inline on the user's transcript bubble and persisted
-   * with the message (base64 data URIs). Independent of `imageBlocks`/temp-file
-   * delivery — this is the display + persistence copy, snapshotted at compose
-   * time so it survives context-tray auto-dismiss (WS10-3).
+   * Parts rendered inline on the user's transcript bubble and persisted with
+   * the message (images, kanban-card previews, …). Snapshotted at compose time
+   * so they survive context-tray auto-dismiss.
    */
-  imageParts?: ChatMessagePart[]
+  parts?: ChatMessagePart[]
   queuedAt: string
 }
 
@@ -1880,6 +1879,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         case 'error':
           return p.text
         case 'image':
+        case 'kanban-card':
         case 'thinking':
         case 'tool-use':
         case 'tool-result':

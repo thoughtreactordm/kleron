@@ -68,6 +68,21 @@ export type ChatMessagePart =
       /** e.g. "image/webp", "image/png". */
       mediaType: string
     }
+  | {
+      /**
+       * Compact kanban-card preview attached to a user message when a board
+       * card was pinned at send time. Persists via `message_parts` like images.
+       */
+      type: 'kanban-card'
+      taskId: string
+      title: string
+      /** Column title at pin time (display label). */
+      status: string
+      priority: string
+      labels: string[]
+      workstreamId?: string
+      bodyExcerpt?: string
+    }
   | { type: 'error'; text: string }
 
 export interface DiffCardFile {

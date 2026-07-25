@@ -13,6 +13,7 @@ Pinned context cards now carry a per-type inferred intent shown as a subtle edit
 - **`formatCard`** includes `Intent: …` in the agent-facing context block.
 - **`composeQueued`** prepends only non-default custom hints via `customHintPrefix()`.
 - **Pin-only send** — empty composer submit is allowed when cards are pinned (`UChatPrompt`’s empty-input no-op is bypassed via `type="button"` + Enter handler).
+- **Kanban transcript preview** — pinned board cards snapshot a compact card part onto the user bubble (title, status, priority, labels, excerpt).
 
 ## Files Changed
 

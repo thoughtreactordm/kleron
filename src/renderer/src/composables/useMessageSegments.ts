@@ -95,9 +95,9 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
         out.push({ kind: 'diff', part })
         continue
       }
-      // Image parts only ride on user messages (rendered by UserMessage.vue);
-      // they never appear in the agent-message rounds this segmenter builds.
-      if (part.type === 'image') continue
+      // User-only transcript parts (images, kanban previews) — rendered by
+      // UserMessage.vue; never appear in agent-message rounds.
+      if (part.type === 'image' || part.type === 'kanban-card') continue
       if (!currentRound) currentRound = []
       if (part.type === 'tool-use') {
         const prev = currentRound[currentRound.length - 1]

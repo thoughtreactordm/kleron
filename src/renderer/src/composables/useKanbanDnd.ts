@@ -17,6 +17,7 @@ import { KANBAN_CARD_MIME } from '@shared/kanban'
 import type { KanbanCard, KanbanCardDragPayload } from '@shared/kanban'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import type { ContextCard } from '@shared/contextCards'
+import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { useKanbanStore } from '../stores/kanban'
 
 /** The card currently being dragged, shared across card/column instances. */
@@ -61,25 +62,7 @@ export function useKanbanDnd() {
 
   function buildContextCard(c: KanbanCard): ContextCard {
     const col = kanban.columns.find((x) => x.id === c.status)
-    return {
-      id: `kanban-${c.taskId}`,
-      type: 'kanban-card',
-      title: c.title,
-      summary: `${col?.title ?? c.status} · ${c.priority}`,
-      content: c.body,
-      preview: [
-        `**${c.title}**`,
-        `Status: ${col?.title ?? c.status}`,
-        `Priority: ${c.priority}`,
-        c.labels.length ? `Labels: ${c.labels.join(', ')}` : '',
-        c.body ? `\n${c.body.slice(0, 400)}` : ''
-      ]
-        .filter(Boolean)
-        .join('\n'),
-      source: { panelId: 'kanban', metadata: { taskId: c.taskId } },
-      pinned: true,
-      createdAt: Date.now()
-    }
+    return buildKanbanContextCard(c, col?.title)
   }
 
   function onCardDragStart(e: DragEvent, card: KanbanCard): void {

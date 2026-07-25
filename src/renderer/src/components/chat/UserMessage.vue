@@ -8,6 +8,77 @@
     :class="entranceClass"
   >
     <template #content>
+      <!-- Pinned kanban cards — compact preview of what was sent as context. -->
+      <div
+        v-if="kanbanParts.length"
+        class="flex flex-col items-end gap-1.5"
+        :class="{ 'mb-2': imageParts.length || userTextToRender || msg.gagGif }"
+      >
+        <div
+          v-for="card in kanbanParts"
+          :key="card.taskId"
+          class="w-full max-w-[320px] rounded-lg border border-default/80 bg-elevated/50 px-3 py-2 text-left shadow-sm"
+        >
+          <div class="mb-1 flex items-center gap-1.5 min-w-0">
+            <UIcon
+              name="i-lucide-kanban"
+              class="size-3.5 shrink-0 text-muted"
+            />
+            <span
+              v-if="card.workstreamId"
+              class="type-supporting shrink-0 font-mono text-muted bg-elevated rounded-sm px-1 py-0.5 leading-none"
+            >
+              [{{ card.workstreamId }}]
+            </span>
+            <UBadge
+              v-if="card.status"
+              :label="card.status"
+              size="sm"
+              color="neutral"
+              variant="subtle"
+              class="shrink-0"
+            />
+            <UBadge
+              v-if="card.priority && card.priority !== 'none'"
+              :label="card.priority"
+              size="sm"
+              color="neutral"
+              variant="soft"
+              class="shrink-0 capitalize"
+            />
+          </div>
+          <div class="type-item-title text-default leading-snug break-words">
+            {{ card.title }}
+          </div>
+          <p
+            v-if="card.bodyExcerpt"
+            class="type-supporting text-muted mt-1 leading-normal line-clamp-2"
+          >
+            {{ card.bodyExcerpt }}
+          </p>
+          <div
+            v-if="card.labels.length"
+            class="mt-1.5 flex flex-wrap gap-1"
+          >
+            <UBadge
+              v-for="label in card.labels.slice(0, 4)"
+              :key="label"
+              :label="label"
+              size="sm"
+              color="neutral"
+              variant="soft"
+            />
+            <UBadge
+              v-if="card.labels.length > 4"
+              :label="`+${card.labels.length - 4}`"
+              size="sm"
+              color="neutral"
+              variant="soft"
+            />
+          </div>
+        </div>
+      </div>
+
       <!-- Pasted/dragged images attached to this turn (WS10-3). -->
       <div
         v-if="imageParts.length"
@@ -64,6 +135,14 @@ const imageParts = computed(
   () =>
     props.msg.parts?.filter(
       (p): p is Extract<ChatMessagePart, { type: 'image' }> => p.type === 'image'
+    ) ?? []
+)
+
+/** Kanban card previews snapshotted when pins were sent with this turn. */
+const kanbanParts = computed(
+  () =>
+    props.msg.parts?.filter(
+      (p): p is Extract<ChatMessagePart, { type: 'kanban-card' }> => p.type === 'kanban-card'
     ) ?? []
 )
 

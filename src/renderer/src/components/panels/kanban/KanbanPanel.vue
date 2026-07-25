@@ -282,7 +282,7 @@ import { storeToRefs } from 'pinia'
 import type { KanbanCard, KanbanColumn, KanbanCardDensity, KanbanViewMode } from '@shared/kanban'
 import { TRIAGE_STATUS } from '@shared/kanban'
 import type { KanbanCardCreate, KanbanCardUpdate } from '@shared/kanban'
-import type { ContextCard } from '@shared/contextCards'
+import { buildKanbanContextCard } from '@renderer/utils/kanbanContextCard'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -572,26 +572,7 @@ async function openFile(card: KanbanCard): Promise<void> {
 
 function pinToChat(card: KanbanCard): void {
   const col = columns.value.find((c) => c.id === card.status)
-  const contextCard: ContextCard = {
-    id: `kanban-${card.taskId}`,
-    type: 'kanban-card',
-    title: card.title,
-    summary: `${col?.title ?? card.status} · ${card.priority}`,
-    content: card.body,
-    preview: [
-      `**${card.title}**`,
-      `Status: ${col?.title ?? card.status}`,
-      `Priority: ${card.priority}`,
-      card.labels.length ? `Labels: ${card.labels.join(', ')}` : '',
-      card.body ? `\n${card.body.slice(0, 400)}` : ''
-    ]
-      .filter(Boolean)
-      .join('\n'),
-    source: { panelId: 'kanban', metadata: { taskId: card.taskId } },
-    pinned: true,
-    createdAt: Date.now()
-  }
-  contextCardsStore.add(contextCard)
+  contextCardsStore.add(buildKanbanContextCard(card, col?.title))
   toast.add({
     title: 'Pinned to chat',
     description: card.title,
