@@ -1,106 +1,134 @@
 ---
+title: 'Spec: Artifacts (claude.ai-style) in Kleron'
+created: '2026-06-24T12:36:01.522Z'
+updated: '2026-07-25T21:28:19.374Z'
 status: draft
 milestone: post-1.0 (polish / detail)
 owner: Michael
-title: 'Spec: Artifacts (claude.ai-style) in Kleron'
-created: '2026-06-24T12:36:01.522Z'
-updated: '2026-06-24T12:36:01.522Z'
 ---
-
 # Spec: Artifacts in Kleron
 
-> Replicating claude.ai's "Artifacts" feature inside Kleron — self-contained agent output (HTML, SVG, Markdown, Mermaid, React) surfaced in a dedicated panel and referenced inline in chat.
+> Self-contained agent output (HTML, SVG, Markdown, Mermaid) surfaced in a dedicated sandboxed panel, referenced inline in chat, versioned on disk, and authorable by every agent brand that can run.
 
-## 1. Premise & correction
+**Status:** resolved — implemented as workstream **WS14 Artifacts**. Supersedes the 2026-06-24 draft. Original suggestion card: WS10-8.
 
-"Artifacts" is a **claude.ai web-app feature**, *not* part of the Anthropic API or the Claude Code CLI that Kleron drives. There is **no `artifact` event in the `stream-json` protocol** to subscribe to.
+## 1. Premise
 
-Under the hood, claude.ai implements Artifacts the way you'd expect: the model is system-prompted to wrap self-contained output in a sentinel block, and the **frontend chat parser** detects that block and renders it in a side panel. We can't "turn it on" — but we can replicate the mechanism, and Kleron is unusually well-positioned because the panel + MCP plumbing already exists.
+"Artifacts" is a **claude.ai web-app feature**, not part of the Anthropic API or the Claude Code CLI that Kleron drives. There is **no `artifact` event in the `stream-json` protocol** to subscribe to. claude.ai system-prompts the model to wrap self-contained output in a sentinel block and detects it frontend-side.
 
-Two routes, not mutually exclusive. **Route A (MCP tool) is the recommended primary.**
+We replicate the mechanism rather than consume it. Kleron is well-positioned because the panel, MCP, marker-grammar and preview-session plumbing all already exist.
 
-## 2. Route A — MCP tool (recommended, Kleron-native)
+## 2. What changed from the draft
 
-Mirrors exactly how `kleron_open_doc` / `kleron_open_card` work today.
+Three findings reshaped this spec:
 
-1. Agent calls `kleron_create_artifact({ type, title, content, id? })`
-   - `type: 'html' | 'svg' | 'markdown' | 'mermaid' | 'react'`
-   - optional `id` lets the agent **update** an existing artifact (claude.ai-style versioning) instead of spawning a new one
-2. Tool handler broadcasts `broadcast('kleron:open-artifact', { id, type, title, content })`
-3. Preload bridge (`onKleronOpenArtifact`) → renderer composable listener → `layout.addInstancePanel('artifact', { extraParams })`
-4. New multi-instance **`ArtifactPanel.vue`** renders the sanitized content
+1. **"Route B" is no longer hypothetical.** The draft deferred sentinel-based emission as a speculative non-Claude fallback. It is shipped, generic infrastructure: `src/shared/adapters/markerGrammar.ts` (`⟦KLERON:verb {json}⟧`, ASCII alias `[[KLERON:…]]`) plus the streaming, fence-aware, brace-matching scanner in `src/main/adapters/markerFallbackParser.ts`. Adding one `MarkerVerb` reaches every tool-less model. **Routes A and B merge into a single card.**
+2. **Panel plumbing is already generic.** `layout.addInstancePanel(baseId, opts)` (`src/renderer/src/stores/layout.ts:393`) handles unique-id generation, `{ instanceId }` params, positioning and constraints, gated on `PANEL_METADATA[baseId].multiInstance`. The draft's bespoke `nextInstanceId()` plan is unnecessary.
+3. **MediaPanel and PreviewPanel are not one pattern.** MediaPanel is a renderer-side Vue panel over blob URLs. PreviewPanel is a thin positioning shell over an OS-level `WebContentsView` managed by `src/main/preview/PreviewSessionManager.ts` with a CDP debugger attached — the source of screenshots, element picking and console access. Choosing Preview for HTML is what makes agent self-review possible.
 
-**Why primary:** deterministic (no parser guesswork), explicit discoverable capability via the MCP tool list, slots into existing infra. The only genuinely *new* thing is the `ArtifactPanel` component — Dockview requires pre-registered components, so we can't inject arbitrary Vue at runtime, but one sanitizing wrapper covers all content types.
+## 3. Brand reach
 
-## 3. Route B — Parser sentinel (the literal claude.ai approach)
+One tool definition, three delivery channels:
 
-System-prompt the agent to emit `<kleron:artifact type="html">…</kleron:artifact>` blocks in the text stream; `StreamParserService` / `useMessageSegments` detect them as a new `artifact` part type and render an inline card with an "Open in panel" button (like existing `plan` / `diff-card` parts).
-
-- **Pro:** works without tool support — useful for non-Claude brands that can't see Kleron MCP tools.
-- **Con:** less reliable; depends on well-formed sentinels and requires handling partial blocks mid-stream.
-
-Treat as a **later fallback**, not v1.
-
-## 4. Panels — why a new one
-
-| Panel | Today | Verdict |
+| Channel | Brands | Mechanism |
 |---|---|---|
-| **PreviewPanel** | URL-only; drives a dev-server session | Wrong tool unless we serve artifact HTML over a local URL |
-| **MediaPanel** | Multi-instance, blob-backed, but locked to image/audio/video MIME | Right *pattern*, wrong content gate |
-| **ArtifactPanel** (new) | — | Reuse MediaPanel's multi-instance lifecycle; render sanitized HTML/SVG/MD/Mermaid in a sandboxed `<iframe>` or via Shiki |
+| MCP injection | `claude`, `codex`, `cursor` | `mcpInjection` recipe → `KleronMcpService` |
+| Native tool-calling | `ollama` (tool-capable), later `openrouter` / `kimi` | `KLERON_TOOLS` → `tools/dispatcher.ts` |
+| Marker fallback | `ollama` (tool-less), later `kimi` / `openrouter` | new `create_artifact` `MarkerVerb` |
 
-## 5. Content-type matrix
+**Day-one coverage is `claude` / `codex` / `cursor` / `ollama`.** `openrouter` and `kimi` inherit artifact support for free once WS2 lands, with zero artifact-side work — but note that **OpenRouter is currently a stub, not a partial integration**: `src/main/adapters/http-agentic/providers/resolve.ts:20-24` throws `provider 'openrouter' is not configured yet (pending the secrets card)`, there is no `openrouter.apiKey` in the settings schema, and the WS2-8 → WS2-2 → WS2-12 chain is unstarted.
 
-| `type` | Render strategy | Sandboxing / notes |
+`pi` gets nothing — it has `NO_MCP_INJECTION` **and** `usesMarkerFallback: false`, so it has no channel at all. Accepted deliberately; it should degrade gracefully rather than error. Cheap to fix later by flipping it to marker fallback.
+
+## 4. Storage — `.kleron/artifacts/`, git-tracked
+
+```
+.kleron/artifacts/
+  <ulid>-<slug>/
+    meta.json        { id, type, title, created, updated, versions[], network? }
+    v1.html
+    v2.html
+```
+
+Versioning falls out of the filesystem. Files are editable in EditorPanel, diffable in git, and survive restart so old chat cards stay live rather than becoming dead links.
+
+Writes must be **content-signature idempotent** — `.kleron` is git-tracked and no-op writes that bump timestamps are a known churn problem in this repo. See [[kleron-pm-files-tracked]] reasoning applied to the wiki/board.
+
+## 5. Authoring — write to disk, then reference
+
+The agent writes the document with its **existing** `write_file`, then calls:
+
+```
+kleron_create_artifact({ id?, type, title, path })
+```
+
+The store ingests that file into the versioned directory and returns `{ id, version }`. Passing an existing `id` produces a **new version**, never an overwrite.
+
+**Why not inline `content`:** a full HTML document JSON-escaped inside a `⟦KLERON:…⟧` marker is precisely where small local models fall apart. Path-by-reference keeps the marker payload tiny, works identically on all three channels, and makes the source immediately editable in EditorPanel.
+
+## 6. Rendering
+
+`html` mounts on a **`WebContentsView`** via a generalized `PreviewSessionManager`, on a dedicated session partition (`artifact:<id>`) so no cookies or storage are shared with the app, loaded over a privileged `kleron-artifact://<id>/<version>` scheme.
+
+Everything else renders renderer-side in the same panel behind a type switch:
+
+| `type` | Render strategy | Notes |
 |---|---|---|
-| `html` | Sandboxed `<iframe srcdoc>` | `sandbox="allow-scripts"`, no `allow-same-origin`; strip `<script src>` to same-origin only |
+| `html` | `WebContentsView` + CDP | Partition-isolated; network allowlist enforced |
 | `svg` | Inline after sanitize | DOMPurify SVG profile; strip `<script>`, event handlers, `<foreignObject>` |
-| `markdown` | Existing Shiki markdown pipeline (already a dep) | Reuse MarkdownPanel renderer; no raw HTML passthrough |
-| `mermaid` | Mermaid → SVG, then sanitize | Adds a `mermaid` dependency (confirm before committing) |
-| `react` | **Defer.** Needs an in-iframe Babel/esbuild + React runtime | Out of scope for v1; revisit if demand appears |
+| `markdown` | Existing Shiki pipeline | Reuse `MarkdownView.vue`; no raw HTML passthrough |
+| `mermaid` | Mermaid → SVG → sanitize | Adds the `mermaid` dependency |
+| `react` | **Cut for v1** | Needs in-iframe Babel/esbuild + React runtime |
 
-**Security is the load-bearing concern.** All routes funnel agent-authored markup into a renderer; everything must pass through a single sanitizing wrapper. Default to the strictest iframe sandbox and widen only with cause.
+### Network policy
 
-## 6. Inline chat card
+`session.webRequest.onBeforeRequest` **denies all remote origins except an allowlist** — unpkg, jsdelivr, cdn.tailwindcss.com, fonts.googleapis/gstatic — and denies `file://` and localhost outright. The allowlist is an editable settings key.
 
-Add an `artifact` chat part (reuse the `plan` / `diff-card` pattern) so each artifact has an inline reference in the transcript with **Open / Reopen** affordances. This delivers the full claude.ai experience: inline reference in chat **plus** a dedicated render panel.
+This is what lets artifacts actually use Tailwind/React/D3 the way claude.ai's do, without granting agent-authored HTML unrestricted egress inside the desktop app. Unrestricted network was considered and rejected as a default.
 
-## 7. File-by-file change map
+## 7. Panel placement
 
-_(paths verified against current tree)_
+Open via `addInstancePanel('artifact', { extraParams: { artifactId }, referenceId: 'chat', direction: 'right' })` — an **adjacent group beside chat, not a tab stacked into chat's group**. Re-opening a known `artifactId` activates the existing panel (the reuse-else-spawn pattern from `useMediaPanel.ts`).
 
-### Main process
-- `src/main/adapters/http-agentic/tools/kleronTools.ts` — register `kleron_create_artifact`; add `KLERON_OPEN_ARTIFACT_CHANNEL = 'kleron:open-artifact'`; handler calls `broadcast(...)`; add to `KLERON_TOOLS[]`. Gate behind a setting (mirror `gateWiki`).
-- `src/main/services/windowBroadcast.ts` — no change (reuse `broadcast`).
-- *(Optional, Route B)* `src/main/services/StreamParserService.ts` — sentinel detection.
+## 8. Inline chat card
 
-### Preload
-- `src/preload/index.ts` — add `onKleronOpenArtifact(cb)` listener (mirror `onKleronOpenDoc`).
+`{ type: 'artifact'; artifactId; artifactType; title; version }` added to `ChatMessagePart` in `src/renderer/src/types/chat.ts`, rendered by `ChatArtifactCard.vue` modeled on `ChatDiffCard.vue` / `ChatPlanCard.vue`. Persisted in chat.db so cards survive restart.
 
-### Renderer
-- `src/renderer/src/components/panels/ArtifactPanel.vue` — **new** multi-instance panel; sandboxed render + content-type switch.
-- `src/renderer/src/components/layout/PanelHost.vue` — register `artifactPanel` in the `components` map.
-- `src/renderer/src/composables/useArtifactPanel.ts` — **new** (mirror `useMediaPanel.ts`): `nextInstanceId()`, `openArtifact()`, instance `entries` Map, update-by-id.
-- `src/renderer/src/composables/useWikiOpenHandlers.ts` (or a sibling `useArtifactOpenHandlers.ts`) — wire `window.api.onKleronOpenArtifact(...)` → `openArtifact(...)`, registered once in `App.vue`.
-- `src/renderer/src/types/chat.ts` — add `{ type: 'artifact'; id; artifactType; title; content }` to `ChatMessagePart`.
-- `src/renderer/src/composables/useMessageSegments.ts` — extraction alias + `Segment` union member + detection branch.
-- Chat render component — render the artifact card with Open/Reopen.
+## 9. Resolved open questions
 
-### Settings (standing policy)
-- `src/shared/settings/schema.ts` — `artifacts.enabled` (+ any sandbox toggles).
-- `src/renderer/src/components/settings/` — surface the toggle in the relevant tab.
-- Command palette entry + shortcut binding (per standing milestone policy).
+| Draft question | Resolution |
+|---|---|
+| Disk or in-memory? | **Disk**, `.kleron/artifacts/`, git-tracked |
+| Versioning — history or replace? | **History**, `vN` files + header switcher + Monaco diff |
+| Add `mermaid` now or later? | **Now**, in the non-HTML renderer card |
+| Non-Claude brands — Route B automatically? | **Yes** — one `MarkerVerb`, all channels at once |
+| `react` content type | **Cut for v1** |
+| Generative media artifacts | **Cut entirely** — blocked behind the unstarted WS2-8/WS2-2 chain, plus owner reservations about raw image generation. Any revisit gets specced fresh. |
 
-## 8. Recommendation
+## 10. Card breakdown — WS14
 
-Build **Route A** (MCP tool + `ArtifactPanel` + inline chat card). Deterministic, brand-agnostic where it matters, reuses existing infra. Defer **Route B** (parser sentinel) as a non-Claude fallback, and defer the `react` content type until there's demand.
+**Foundation:** WS14-1 store + `kleron-artifact://` protocol · WS14-2 MCP tool + marker verb · WS14-3 preload bridge, open-handler, panel registration
+**Rendering:** WS14-4 generalize `PreviewSessionManager` for static sources · WS14-5 ArtifactPanel on `WebContentsView` + network allowlist · WS14-6 svg/markdown/mermaid renderers
+**Chat:** WS14-7 inline artifact card
+**Iteration:** WS14-8 version switcher + Monaco diff · WS14-9 agent self-review loop (screenshot + console back to agent)
+**Model reach:** WS14-10 writeable delegate + `delegate.allowBash` · WS14-11 "Refine with…" cross-model regeneration
 
-## 9. Open questions
+### Parallelization
 
-- Persist artifacts to disk (e.g. `.kleron/artifacts/`) for reopen-after-restart, or keep them in-memory per session like MediaPanel blobs?
-- Versioning UX — does updating by `id` keep a history, or just replace?
-- Add `mermaid` as a dependency now, or ship html/svg/markdown first and add mermaid in a follow-up?
-- Should non-Claude brands get Route B automatically, or stay artifact-free until they do?
+Serialize on file overlap per CLAUDE.md: **WS14-5 / WS14-6** both own `ArtifactPanel.vue`; **WS14-2 / WS14-10** both touch tool catalogs. Critical path is WS14-1 → WS14-2 → WS14-3. WS14-4 runs parallel to WS14-2/3. WS14-7 and WS14-10 are independent once WS14-3 lands. Rebase each worktree on main before dispatch — settings-schema and tool-catalog collisions are the expected conflict class.
+
+## 11. Verification
+
+- Per card: `npm run lint && npm run typecheck`.
+- **Cross-brand authoring:** same prompt through Claude Code (MCP), Codex (MCP), and a tool-less local Ollama model (markers) — all three must produce a panel. `pi` degrades gracefully.
+- **Sandbox:** allowlisted CDN loads; arbitrary host and `file:///etc/passwd` are blocked; partition isolated from app cookies.
+- **Persistence:** create, restart, confirm the chat card still opens it.
+- **Versioning:** update by `id` twice → v1/v2/v3 on disk, switcher works, diff renders.
+- **Self-review:** agent creates an HTML artifact, screenshots it, corrects a visual defect in v2.
+- **Delegate:** `write_file`/`edit_file` work; `bash` refused until `delegate.allowBash` is on.
+- **Idempotency:** re-run an unchanged artifact write; `git status` stays clean.
 
 ## Related
-- [[spec-artifacts]] panels reuse the MediaPanel multi-instance pattern and the `plan` / `diff-card` chat-part pattern.
+- Reuses the multi-instance pattern from `useMediaPanel.ts` and the chat-part pattern from `plan` / `diff-card`.
+- Rendering builds on [[multi-panel-design]] (`addInstancePanel`, instance-keyed stores).
+- WS14-10 also unblocks richer [[ouro]] loop nodes via `DelegateExecutor`.

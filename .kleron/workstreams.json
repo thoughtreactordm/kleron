@@ -104,6 +104,18 @@
       "color": "purple",
       "order": 12,
       "cardCounter": 23
+    },
+    {
+      "tag": "WS14",
+      "name": "Artifacts",
+      "description": "claude.ai-style Artifacts: self-contained agent output (HTML/SVG/Markdown/Mermaid) stored as git-tracked versioned files under .kleron/artifacts/, surfaced in a sandboxed multi-instance ArtifactPanel that opens in an adjacent panel group, and referenced by an inline chat card. Authorable by every runnable brand via one tool definition across three channels (MCP injection for claude/codex/cursor, native tool-calling, and a new create_artifact MarkerVerb for tool-less models). HTML renders on a partition-isolated WebContentsView over a privileged kleron-artifact:// scheme with a CDN network allowlist — which also unlocks agent self-review (screenshot + console back to the agent). Includes cross-model \"Refine with…\" via the Ouro ExecutorRegistry and opening the delegate up to write_file/edit_file (bash behind a setting). Generative media artifacts and the react content type are cut. Spec: [[spec-artifacts]].",
+      "color": "teal",
+      "order": 13,
+      "cardCounter": 11,
+      "dependsOn": [
+        "WS9",
+        "WS13"
+      ]
     }
   ],
   "config": {

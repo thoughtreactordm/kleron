@@ -13,12 +13,18 @@ workstream: WS10
 workstreamId: WS10-8
 order: 61
 created: '2026-06-24T12:42:00.076Z'
-updated: '2026-07-09T17:10:44.117Z'
+updated: '2026-07-25T21:31:11.819Z'
 ---
+**Superseded — promoted to workstream WS14 "Artifacts" (11 cards).**
+
 Replicate claude.ai's **Artifacts** — self-contained agent output (HTML/SVG/Markdown/Mermaid) surfaced in a dedicated panel and referenced inline in chat.
 
-**Recommended approach:** Route A — a `kleron_create_artifact` MCP tool → `broadcast('kleron:open-artifact')` → new multi-instance `ArtifactPanel.vue` (reuses the MediaPanel pattern), plus an inline chat card (reuses the `plan`/`diff-card` pattern). Route B (parser sentinel) deferred as a non-Claude fallback; `react` content type deferred.
+This suggestion has been specced and broken out. Full resolved spec: [[spec-artifacts]]. Implementation lives in **WS14-1 … WS14-11**.
 
-Full spec, file-by-file change map, content-type/sandboxing matrix, and open questions live in the wiki: [[spec-artifacts]]
+**What changed during speccing:**
+- The draft's "Route B" (parser sentinel) was deferred as hypothetical — it turned out to already exist as shipped generic infrastructure (`markerGrammar.ts` + `markerFallbackParser.ts`), so Routes A and B merged into one card (WS14-2) and **all runnable brands get artifacts on day one**, not just Claude.
+- Storage resolved to git-tracked versioned files under `.kleron/artifacts/`, not in-memory blobs.
+- Rendering resolved to a partition-isolated `WebContentsView` over a privileged `kleron-artifact://` scheme with a CDN network allowlist — which unlocks agent self-review (WS14-9).
+- `react` content type and generative-media artifacts were **cut**.
 
-Status: draft, post-1.0 polish.
+No further work tracked here — this card can be closed.
