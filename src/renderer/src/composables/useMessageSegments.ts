@@ -278,3 +278,80 @@ export function roundSummary(parts: RoundInnerPart[]): string {
   if (toolCount > 0) bits.push(`${toolCount} tool call${toolCount === 1 ? '' : 's'}`)
   return bits.join(' · ') || 'Details'
 }
+
+export type ThinkingPart = Extract<ChatMessagePart, { type: 'thinking' }>
+export type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
+export type ToolResultPart = Extract<ChatMessagePart, { type: 'tool-result' }>
+
+/** A round part grouped for card-density rendering (default / spacious). */
+export type RoundGroup =
+  | { kind: 'thinking'; part: ThinkingPart }
+  | {
+      kind: 'tool-card'
+      toolUse: ToolUsePart
+      result?: ToolResultPart
+      thinking: ThinkingPart[]
+    }
+  | { kind: 'tool-result'; part: ToolResultPart }
+
+/**
+ * Pair each tool-use with its result (by callId, else next orphan result) and
+ * attach any immediately preceding thinking blocks into the same card.
+ * Orphan thinking / results pass through as standalone groups.
+ */
+export function groupRoundParts(parts: RoundInnerPart[]): RoundGroup[] {
+  const usedResults = new Set<number>()
+  const groups: RoundGroup[] = []
+  let pendingThinking: ThinkingPart[] = []
+
+  const flushThinking = (): void => {
+    for (const t of pendingThinking) groups.push({ kind: 'thinking', part: t })
+    pendingThinking = []
+  }
+
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i]
+    if (p.type === 'thinking') {
+      pendingThinking.push(p)
+      continue
+    }
+    if (p.type === 'tool-use') {
+      let result: ToolResultPart | undefined
+      if (p.callId) {
+        for (let j = i + 1; j < parts.length; j++) {
+          const cand = parts[j]
+          if (cand.type === 'tool-result' && cand.callId === p.callId && !usedResults.has(j)) {
+            result = cand
+            usedResults.add(j)
+            break
+          }
+        }
+      } else {
+        for (let j = i + 1; j < parts.length; j++) {
+          const cand = parts[j]
+          if (cand.type === 'tool-use') break
+          if (cand.type === 'tool-result' && !usedResults.has(j)) {
+            result = cand
+            usedResults.add(j)
+            break
+          }
+        }
+      }
+      groups.push({
+        kind: 'tool-card',
+        toolUse: p,
+        result,
+        thinking: pendingThinking
+      })
+      pendingThinking = []
+      continue
+    }
+    if (p.type === 'tool-result') {
+      if (usedResults.has(i)) continue
+      flushThinking()
+      groups.push({ kind: 'tool-result', part: p })
+    }
+  }
+  flushThinking()
+  return groups
+}

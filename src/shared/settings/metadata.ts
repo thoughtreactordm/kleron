@@ -935,7 +935,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'default',
     description:
-      'Chat transcript density — Default/Cozy (roomy, nothing collapsed), Spacious (roomier, thinking auto-collapsed), Compact (tight, thinking auto-collapsed), or Quiet (tight; tools and thinking hidden)',
+      'Chat transcript density — Default/Cozy (roomy, tool cards), Spacious (airier, tool cards stay open in a group box), Compact (tight, rounds auto-collapse), or Quiet (tight; tools and thinking hidden)',
     group: 'chat',
     enum: ['default', 'spacious', 'compact', 'quiet']
   },

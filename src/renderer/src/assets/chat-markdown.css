@@ -588,5 +588,5 @@
 
 [data-chat-density='spacious'] .chat-density-round + .chat-markdown {
   /* Fallback if a text segment follows a round without the Vue class helper. */
-  margin-top: 2.5rem;
+  margin-top: 1.25rem;
 }

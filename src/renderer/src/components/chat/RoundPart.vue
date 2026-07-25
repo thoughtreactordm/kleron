@@ -7,9 +7,15 @@
     :text="part.text"
     :streaming="streaming"
     icon="i-lucide-brain"
+    :ui="{
+      trigger: 'group flex w-full items-center gap-1.5 text-muted text-sm min-w-0',
+      leading: 'inline-flex size-4 shrink-0 items-center justify-center',
+      leadingIcon: 'block size-3.5',
+      label: 'truncate leading-none'
+    }"
   />
 
-  <!-- Tool invocation (non-collapsible single-line row) -->
+  <!-- Tool invocation (non-collapsible single-line row) — compact density -->
   <div
     v-else-if="part.type === 'tool-use' && !quiet"
     class="chat-entrance chat-density-tool flex items-center gap-2 text-sm text-muted"
@@ -85,6 +91,7 @@ import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
+import { toolIcon, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 
 type RoundInnerPart = Extract<
   ChatMessagePart,
@@ -105,50 +112,14 @@ const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
 const layoutStore = useLayoutStore()
 
-const KLERON_PREFIX = 'mcp__kleron__kleron_'
-
-function toolIcon(toolName: string): string {
-  if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'file_change'].includes(toolName)) {
-    return 'i-lucide-file-pen'
-  }
-  if (toolName === 'Bash' || toolName === 'command_execution') return 'i-lucide-terminal'
-  if (toolName === 'Read') return 'i-lucide-file-text'
-  if (['Glob', 'Grep'].includes(toolName)) return 'i-lucide-search'
-
-  if (toolName.startsWith(KLERON_PREFIX)) {
-    const op = toolName.slice(KLERON_PREFIX.length)
-    if (op.startsWith('kanban_') || op === 'open_card') return 'i-lucide-columns-3'
-    if (op === 'wiki_search') return 'i-lucide-search'
-    if (op.startsWith('wiki_') || op === 'open_doc') return 'i-lucide-book-open'
-    if (op.startsWith('task_')) return 'i-lucide-circle-dot'
-    if (op.startsWith('preview_')) return 'i-lucide-globe'
-    if (op.startsWith('workstream_')) return 'i-lucide-git-branch'
-    if (op === 'report_progress') return 'i-lucide-megaphone'
-  }
-
-  return 'i-lucide-wrench'
-}
-
 function cardIdFor(part: RoundInnerPart): string | null {
-  if (part.type !== 'tool-use' || !part.toolName.startsWith(KLERON_PREFIX)) return null
-  const op = part.toolName.slice(KLERON_PREFIX.length)
-  if (op === 'kanban_delete_card') return null
-  const taskId = part.toolInput?.taskId
-  return typeof taskId === 'string' ? taskId : null
+  if (part.type !== 'tool-use') return null
+  return toolCardId(part.toolName, part.toolInput)
 }
 
 function docRefFor(part: RoundInnerPart): string | null {
-  if (part.type !== 'tool-use' || !part.toolName.startsWith(KLERON_PREFIX)) return null
-  const op = part.toolName.slice(KLERON_PREFIX.length)
-  if (op.startsWith('wiki_')) {
-    const name = part.toolInput?.name
-    return typeof name === 'string' ? name : null
-  }
-  if (op === 'open_doc') {
-    const path = part.toolInput?.path
-    return typeof path === 'string' ? path : null
-  }
-  return null
+  if (part.type !== 'tool-use') return null
+  return toolDocRef(part.toolName, part.toolInput)
 }
 
 function openFile(filePath: string): void {

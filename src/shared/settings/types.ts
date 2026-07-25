@@ -54,7 +54,7 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
 /**
  * Global chat transcript density.
  * - `default` — Cozy: current spacing, rounds stay expanded
- * - `spacious` — roomier spacing, rounds auto-collapse when done
+ * - `spacious` — roomier spacing; tool-call cards stay open in a subtle group box
  * - `compact` — tight spacing, rounds auto-collapse when done
  * - `quiet` — tight spacing; thinking/tool activity suppressed (messages + rich UI only)
  */

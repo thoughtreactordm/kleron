@@ -131,9 +131,9 @@
     />
 
     <!-- Round: reasoning + tool activity between text chunks.
-         Quiet density suppresses rounds entirely (messages + rich UI only).
-         Non-default densities auto-collapse finished rounds; Default/Cozy
-         keeps them expanded. -->
+         Quiet suppresses rounds. Compact auto-collapses finished rounds.
+         default/spacious stay expanded with tool cards (spacious wraps the
+         group in a subtle box so airy spacing still reads as intentional). -->
     <template v-else-if="seg.kind === 'round' && densityMode !== 'quiet'">
       <Transition
         name="chat-round"
@@ -143,7 +143,6 @@
           v-if="autoCollapseRounds"
           :key="'collapsed-' + idx"
           class="group chat-density-round"
-          :class="roundSpacingClass"
         >
           <UButton
             variant="ghost"
@@ -158,7 +157,7 @@
           />
           <template #content>
             <div
-              class="ml-2 mt-1 border-l-2 border-default pl-3"
+              class="mt-1 ml-2 border-l-2 border-default pl-3"
               :class="roundPartsGapClass"
             >
               <RoundPart
@@ -174,14 +173,25 @@
           v-else
           :key="'expanded-' + idx"
           class="chat-density-round"
-          :class="roundPartsGapClass"
+          :class="[roundPartsGapClass, useToolCards ? 'chat-round-box' : '']"
         >
-          <RoundPart
-            v-for="(rp, rIdx) in seg.parts"
-            :key="rIdx"
-            :part="rp"
-            :streaming="streaming"
-          />
+          <template v-if="useToolCards">
+            <RoundGroupView
+              v-for="(g, gIdx) in groupRoundParts(seg.parts)"
+              :key="gIdx"
+              :group="g"
+              :streaming="streaming"
+              :keep-expanded="keepToolCardsExpanded"
+            />
+          </template>
+          <template v-else>
+            <RoundPart
+              v-for="(rp, rIdx) in seg.parts"
+              :key="rIdx"
+              :part="rp"
+              :streaming="streaming"
+            />
+          </template>
         </div>
       </Transition>
     </template>
@@ -194,6 +204,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
+import RoundGroupView from './RoundGroupView.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
 import type {
@@ -204,6 +215,7 @@ import type {
   PlanPart,
   RoundInnerPart
 } from '@renderer/composables/useMessageSegments'
+import { groupRoundParts } from '@renderer/composables/useMessageSegments'
 
 const props = defineProps<{
   segments: Segment[]
@@ -229,26 +241,34 @@ const settingsStore = useSettingsStore()
 
 const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
 
-/** Auto-collapse finished rounds in every mode except Default/Cozy. */
-const autoCollapseRounds = computed(() => densityMode.value !== 'default' && props.isRoundCollapsed)
+/**
+ * Card-style tool calls for default + spacious. Compact keeps the laid-back
+ * chip row; quiet suppresses rounds entirely upstream.
+ */
+const useToolCards = computed(
+  () => densityMode.value === 'default' || densityMode.value === 'spacious'
+)
 
-/** Spacious: pull replies clear of the thinking/tool block above them. */
+/** Spacious keeps tool-card bodies open so airy layout isn't empty shells. */
+const keepToolCardsExpanded = computed(() => densityMode.value === 'spacious')
+
+/** Only compact auto-collapses finished rounds into a summary chip. */
+const autoCollapseRounds = computed(() => densityMode.value === 'compact' && props.isRoundCollapsed)
+
+/** Spacious: modest clearance after an open round box (box itself separates). */
 function textSpacingClass(idx: number): string {
   if (densityMode.value !== 'spacious') return ''
   const prev = props.segments[idx - 1]
-  if (prev?.kind === 'round') return 'mt-10'
+  if (prev?.kind === 'round') return 'mt-5'
   if (idx > 0) return 'mt-5'
   return ''
 }
-
-/** Outer air around a collapsed round summary in spacious mode. */
-const roundSpacingClass = computed(() => (densityMode.value === 'spacious' ? 'my-3' : ''))
 
 /** Gap between thinking / tool rows inside a round. */
 const roundPartsGapClass = computed(() => {
   switch (densityMode.value) {
     case 'spacious':
-      return 'space-y-3'
+      return 'space-y-2'
     case 'compact':
     case 'quiet':
       return 'space-y-1'
@@ -257,3 +277,13 @@ const roundPartsGapClass = computed(() => {
   }
 })
 </script>
+
+<style scoped>
+/* Subtle group shell for default/spacious tool-card rounds. */
+.chat-round-box {
+  border: 1px solid color-mix(in oklab, var(--ui-border) 92%, var(--ui-secondary));
+  border-radius: calc(var(--ui-radius) + 2px);
+  background: color-mix(in oklab, var(--ui-bg-elevated) 22%, var(--ui-bg));
+  padding: 0.45rem;
+}
+</style>

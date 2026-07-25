@@ -1,8 +1,5 @@
 <template>
-  <div
-    class="diff-card"
-    :class="{ 'diff-card--slice': isSlice }"
-  >
+  <div class="diff-card">
     <!-- Header -->
     <div class="diff-card-header">
       <div class="flex items-center gap-2 min-w-0">
@@ -193,14 +190,11 @@ function reconstructFromPatch(patch: string): { original: string; modified: stri
 
 <style scoped>
 .diff-card {
+  --diff-card-bg: color-mix(in oklab, var(--ui-bg-elevated) 55%, var(--ui-bg));
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius);
-  background: var(--ui-bg-elevated);
+  background: var(--diff-card-bg);
   overflow: hidden;
-}
-
-.diff-card--slice {
-  border-color: color-mix(in oklab, var(--ui-border) 70%, var(--ui-primary));
 }
 
 .diff-card-preview--slice {
@@ -228,7 +222,7 @@ function reconstructFromPatch(patch: string): { original: string; modified: stri
   left: 0;
   right: 0;
   height: 2rem;
-  background: linear-gradient(transparent, var(--ui-bg-elevated));
+  background: linear-gradient(transparent, var(--diff-card-bg));
   pointer-events: none;
 }
 
@@ -247,12 +241,14 @@ function reconstructFromPatch(patch: string): { original: string; modified: stri
   justify-content: space-between;
   gap: 0.5rem;
   padding: 0.35rem 0.75rem;
-  background: color-mix(in oklab, var(--ui-bg-elevated) 60%, var(--ui-bg));
+  background: color-mix(in oklab, var(--diff-card-bg) 70%, var(--ui-bg));
   border-bottom: 1px solid var(--ui-border-muted);
 }
 
+/* Kill CodePreview/Shiki surface so the card bg reads as one plane. */
 .diff-card :deep(.code-preview) {
   border-radius: 0;
+  background: transparent;
 }
 
 .diff-card :deep(.code-preview__body pre) {
@@ -260,6 +256,10 @@ function reconstructFromPatch(patch: string): { original: string; modified: stri
   padding: 0.5rem 0.75rem;
   font-size: 0.8rem;
   line-height: 1.5;
-  background: transparent;
+  background: transparent !important;
+}
+
+.diff-card :deep(.code-preview__body code) {
+  background: transparent !important;
 }
 </style>
