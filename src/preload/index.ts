@@ -953,6 +953,19 @@ const api = {
     }
   },
 
+  // Artifact store (WS14 — .kleron/artifacts versioned agent output). Reads
+  // only; artifacts are ingested by agent tools in main, not by the renderer.
+  artifactsList: () =>
+    ipcRenderer.invoke('artifacts:list') as Promise<import('../shared/artifacts').ArtifactMeta[]>,
+  artifactsGet: (id: string) =>
+    ipcRenderer.invoke('artifacts:get', id) as Promise<
+      import('../shared/artifacts').ArtifactMeta | null
+    >,
+  artifactsReadVersion: (id: string, version?: import('../shared/artifacts').ArtifactVersionRef) =>
+    ipcRenderer.invoke('artifacts:readVersion', id, version) as Promise<
+      import('../shared/artifacts').ArtifactVersionContent | null
+    >,
+
   // Professor learning store (WS5 — global professor.db lesson store)
   professorListLessons: (filter?: import('../shared/professor').ProfessorLessonFilter) =>
     ipcRenderer.invoke('professor:list', filter) as Promise<

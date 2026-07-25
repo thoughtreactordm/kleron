@@ -563,6 +563,13 @@ declare global {
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>
       wikiGetIndex: () => Promise<import('../shared/wiki').WikiIndexEntry[]>
       onWikiChanged: (callback: () => void) => () => void
+      // Artifact store (WS14 — .kleron/artifacts versioned agent output)
+      artifactsList: () => Promise<import('../shared/artifacts').ArtifactMeta[]>
+      artifactsGet: (id: string) => Promise<import('../shared/artifacts').ArtifactMeta | null>
+      artifactsReadVersion: (
+        id: string,
+        version?: import('../shared/artifacts').ArtifactVersionRef
+      ) => Promise<import('../shared/artifacts').ArtifactVersionContent | null>
       // Professor learning store (WS5 — global professor.db lesson store)
       professorListLessons: (
         filter?: import('../shared/professor').ProfessorLessonFilter

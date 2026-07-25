@@ -1,0 +1,97 @@
+// =============================================================================
+// Artifacts — shared types for the `.kleron/artifacts/` store (WS14).
+// =============================================================================
+// An artifact is a self-contained agent output (HTML, SVG, Markdown, Mermaid)
+// versioned on disk and served to sandboxed views over the privileged
+// `kleron-artifact://` scheme. See [[spec-artifacts]] §4 and §6.
+// =============================================================================
+
+/** Artifact directory, relative to `KLERON_DIR`. */
+export const ARTIFACTS_DIR = 'artifacts'
+
+/** Metadata filename inside each artifact directory. */
+export const ARTIFACT_META_FILE = 'meta.json'
+
+/** Privileged custom scheme serving artifact bytes to sandboxed views. */
+export const ARTIFACT_SCHEME = 'kleron-artifact'
+
+export const ARTIFACT_TYPES = ['html', 'svg', 'markdown', 'mermaid'] as const
+export type ArtifactType = (typeof ARTIFACT_TYPES)[number]
+
+/** On-disk file extension and served MIME type for each artifact type. */
+export const ARTIFACT_TYPE_INFO: Record<ArtifactType, { ext: string; mime: string }> = {
+  html: { ext: 'html', mime: 'text/html; charset=utf-8' },
+  svg: { ext: 'svg', mime: 'image/svg+xml; charset=utf-8' },
+  markdown: { ext: 'md', mime: 'text/markdown; charset=utf-8' },
+  mermaid: { ext: 'mmd', mime: 'text/vnd.mermaid; charset=utf-8' }
+}
+
+/**
+ * Artifact ids are `<ulid>-<slug>` — lowercase, mirroring the kanban card id
+ * convention. Lowercase matters: the id is the *host* of a
+ * `kleron-artifact://<id>/<version>` URL and Chromium normalizes standard-scheme
+ * hosts to lowercase, so an uppercase ULID would not round-trip.
+ */
+export const ARTIFACT_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,127}$/
+
+/** One immutable revision of an artifact. */
+export interface ArtifactVersion {
+  /** 1-based, monotonically increasing. */
+  version: number
+  /** Filename inside the artifact directory, e.g. `v2.html`. */
+  file: string
+  created: string
+  bytes: number
+}
+
+/** `meta.json` — the artifact record. */
+export interface ArtifactMeta {
+  id: string
+  type: ArtifactType
+  title: string
+  created: string
+  updated: string
+  versions: ArtifactVersion[]
+  /** Extra origins allowed past the default network allowlist (WS14-5). */
+  network?: string[]
+}
+
+/** Ingest a file on disk as a new artifact, or as a new version of an existing one. */
+export interface ArtifactIngestInput {
+  /** Omit to mint a new artifact; pass an existing id to append a version. */
+  id?: string
+  type: ArtifactType
+  title: string
+  /** Source file to copy in — absolute, or relative to the project root. */
+  path: string
+  network?: string[]
+}
+
+export interface ArtifactIngestResult {
+  id: string
+  version: number
+  meta: ArtifactMeta
+  /**
+   * False when the source matched the latest version byte-for-byte, so no new
+   * version was written and `updated` was left alone. `.kleron` is git-tracked
+   * and no-op writes are churn.
+   */
+  changed: boolean
+}
+
+/** A single version's bytes, decoded as UTF-8 text. */
+export interface ArtifactVersionContent {
+  id: string
+  version: number
+  type: ArtifactType
+  mime: string
+  content: string
+}
+
+/** `latest` resolves to the highest version number. */
+export type ArtifactVersionRef = number | 'latest'
+
+/** Build the sandbox URL for a version, e.g. `kleron-artifact://<id>/v2`. */
+export function artifactUrl(id: string, version: ArtifactVersionRef = 'latest'): string {
+  return `${ARTIFACT_SCHEME}://${id}/${version === 'latest' ? 'latest' : `v${version}`}`
+}

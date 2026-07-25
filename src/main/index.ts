@@ -30,6 +30,11 @@ import { registerLoopHandlers } from './ipc/loopHandlers'
 import { registerTaskBindingHandlers } from './ipc/taskBindingHandlers'
 import { pruneStaleBindings } from './services/TaskWorktreeService'
 import { registerWikiHandlers } from './ipc/wikiHandlers'
+import { registerArtifactHandlers } from './ipc/artifactHandlers'
+import {
+  registerArtifactScheme,
+  registerArtifactProtocolHandler
+} from './services/artifacts/artifactProtocol'
 import { registerProfessorHandlers } from './ipc/professorHandlers'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { kanbanWatcher } from './services/KanbanWatcher'
@@ -67,6 +72,11 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
+
+// Chromium locks its scheme registry at startup, so the privileged
+// `kleron-artifact://` scheme must be declared here — before app-ready — even
+// though its handler is installed further down.
+registerArtifactScheme()
 
 const fileWatcherService = new FileWatcherService()
 
@@ -133,6 +143,8 @@ app.whenReady().then(() => {
   registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
+  registerArtifactHandlers()
+  registerArtifactProtocolHandler()
   registerProfessorHandlers()
   registerWorkstreamHandlers()
   // Resolve the effective workstream config from the live `workstreams.*`
