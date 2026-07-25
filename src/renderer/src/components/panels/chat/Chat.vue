@@ -61,80 +61,86 @@
         class="overflow-y-auto"
         :class="centerComposer ? 'shrink-0' : 'flex-1 min-h-0'"
       >
-        <UChatMessages
-          :should-scroll-to-bottom="true"
-          :should-auto-scroll="true"
-          :compact="densityCompact"
-          :spacing-offset="densitySpacingOffset"
-          :ui="{ root: densityMessagesRootClass }"
-          :data-chat-density="densityMode"
-        >
-          <template
-            v-if="convMessages.length === 0"
-            #default
+        <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
+             height (see the auto-scroll block in <script>). -->
+        <div ref="scrollContentRef">
+          <UChatMessages
+            :should-scroll-to-bottom="true"
+            :should-auto-scroll="true"
+            :compact="densityCompact"
+            :spacing-offset="densitySpacingOffset"
+            :ui="{ root: densityMessagesRootClass }"
+            :data-chat-density="densityMode"
           >
-            <div
-              v-if="embedded"
-              class="flex flex-col items-center justify-center gap-5 py-8 text-center"
+            <template
+              v-if="convMessages.length === 0"
+              #default
             >
-              <div>
-                <p class="text-lg font-medium text-highlighted">What would you like to do today?</p>
-                <p class="mx-auto mt-1.5 max-w-md text-sm text-muted">
-                  Think through a problem, draft a plan, or sketch an idea — then open a project
-                  whenever you're ready to build.
+              <div
+                v-if="embedded"
+                class="flex flex-col items-center justify-center gap-5 py-8 text-center"
+              >
+                <div>
+                  <p class="text-lg font-medium text-highlighted">
+                    What would you like to do today?
+                  </p>
+                  <p class="mx-auto mt-1.5 max-w-md text-sm text-muted">
+                    Think through a problem, draft a plan, or sketch an idea — then open a project
+                    whenever you're ready to build.
+                  </p>
+                </div>
+                <div class="flex flex-wrap items-center justify-center gap-2">
+                  <UButton
+                    v-for="s in welcomeSuggestions"
+                    :key="s.label"
+                    :label="s.label"
+                    :icon="s.icon"
+                    color="neutral"
+                    variant="soft"
+                    size="sm"
+                    @click="applySuggestion(s.prompt)"
+                  />
+                </div>
+              </div>
+              <div
+                v-else
+                class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+              >
+                <UIcon
+                  name="i-lucide-message-square"
+                  class="mx-auto mb-3 size-10 text-muted"
+                />
+                <p class="text-sm text-muted">
+                  Begin a conversation to explore the codebase or start new work.
                 </p>
               </div>
-              <div class="flex flex-wrap items-center justify-center gap-2">
-                <UButton
-                  v-for="s in welcomeSuggestions"
-                  :key="s.label"
-                  :label="s.label"
-                  :icon="s.icon"
-                  color="neutral"
-                  variant="soft"
-                  size="sm"
-                  @click="applySuggestion(s.prompt)"
-                />
-              </div>
-            </div>
-            <div
+            </template>
+            <template
               v-else
-              class="flex flex-1 flex-col items-center justify-center py-16 text-center"
+              #default
             >
-              <UIcon
-                name="i-lucide-message-square"
-                class="mx-auto mb-3 size-10 text-muted"
+              <ChatMessageList
+                :messages="convMessages"
+                @select-choice="submitChoice"
+                @select-binary-choice="submitBinaryChoice"
+                @approve-plan="approvePlan"
+                @reject-plan="rejectPlan"
+                @open-plan-markdown="openPlanInMarkdown"
+                @retry="retryLastMessage"
               />
-              <p class="text-sm text-muted">
-                Begin a conversation to explore the codebase or start new work.
-              </p>
-            </div>
-          </template>
-          <template
-            v-else
-            #default
+            </template>
+          </UChatMessages>
+          <!-- D2: Replay status indicator -->
+          <div
+            v-if="chatStore.isReplayingHistory"
+            class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
           >
-            <ChatMessageList
-              :messages="convMessages"
-              @select-choice="submitChoice"
-              @select-binary-choice="submitBinaryChoice"
-              @approve-plan="approvePlan"
-              @reject-plan="rejectPlan"
-              @open-plan-markdown="openPlanInMarkdown"
-              @retry="retryLastMessage"
+            <UIcon
+              name="i-lucide-loader-circle"
+              class="size-4 animate-spin"
             />
-          </template>
-        </UChatMessages>
-        <!-- D2: Replay status indicator -->
-        <div
-          v-if="chatStore.isReplayingHistory"
-          class="flex items-center gap-2 px-8 py-3 text-sm text-muted"
-        >
-          <UIcon
-            name="i-lucide-loader-circle"
-            class="size-4 animate-spin"
-          />
-          <span>Reconstructing conversation history...</span>
+            <span>Reconstructing conversation history...</span>
+          </div>
         </div>
       </div>
 
@@ -590,6 +596,7 @@ const freshMode = computed({
   set: (v: boolean) => settingsStore.set('chat.freshMode', v)
 })
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
+const scrollContentRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
 const { kickoff, resolveStreamCwd } = useKickoff()
 const { resolve: resolveShortcut } = useShortcuts()
@@ -764,8 +771,20 @@ function onPromptKeydown(e: KeyboardEvent): void {
 }
 
 // ── Auto-scroll ─────────────────────────────────────────────────────────
+// Two signals drive sticky-bottom, because "a part landed" is not the same
+// event as "the thread got taller":
+//
+//   1. `chatStore.scrollGeneration` — a message or part was appended.
+//   2. A ResizeObserver on the thread wrapper — parts that mount short and grow
+//      a few frames later. Diff/tool cards are the worst offenders: CodePreview
+//      awaits Shiki before it can emit any markup, so a card first occupies its
+//      header only and then jumps by up to ~280px. Scrolling on signal 1 alone
+//      pins to the pre-growth height, which is why a long run of edits walks
+//      the viewport further and further off the bottom.
 const STICKY_THRESHOLD = 200
 let stickToBottom = true
+let pinFrame: number | null = null
+let contentObserver: ResizeObserver | null = null
 
 function onScroll(): void {
   const el = scrollContainerRef.value
@@ -780,15 +799,36 @@ function scrollToBottom(): void {
   el.scrollTop = el.scrollHeight
 }
 
+/**
+ * Re-pin to the bottom after layout settles. Coalesced into a single rAF so a
+ * burst of streaming deltas costs one scroll, and so the read of `scrollHeight`
+ * happens after Vue has flushed its DOM patches (microtasks run before rAF).
+ */
+function pinToBottom(): void {
+  if (pinFrame !== null) return
+  pinFrame = requestAnimationFrame(() => {
+    pinFrame = null
+    if (!stickToBottom) return
+    scrollToBottom()
+  })
+}
+
 onMounted(() => {
   scrollContainerRef.value?.addEventListener('scroll', onScroll, { passive: true })
   nextTick(scrollToBottom)
+  if (scrollContentRef.value) {
+    contentObserver = new ResizeObserver(pinToBottom)
+    contentObserver.observe(scrollContentRef.value)
+  }
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
 })
 
 onUnmounted(() => {
   scrollContainerRef.value?.removeEventListener('scroll', onScroll)
+  contentObserver?.disconnect()
+  contentObserver = null
+  if (pinFrame !== null) cancelAnimationFrame(pinFrame)
   unregisterDictation?.()
 })
 
@@ -797,13 +837,7 @@ watch(
   () => loadProjectFiles()
 )
 
-watch(
-  () => chatStore.scrollGeneration,
-  () => {
-    if (!stickToBottom) return
-    nextTick(scrollToBottom)
-  }
-)
+watch(() => chatStore.scrollGeneration, pinToBottom)
 
 // ── Agent selection and submission ──────────────────────────────────────
 

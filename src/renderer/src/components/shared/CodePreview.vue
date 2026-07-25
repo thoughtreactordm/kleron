@@ -15,17 +15,22 @@
       class="code-preview__body"
       v-html="html"
     />
+    <!-- Un-highlighted first paint. Shiki loads asynchronously, so a spinner or
+         "Loading" line here would make the block mount at a fraction of its real
+         height and jump when highlighting lands — which knocks chat auto-scroll
+         off the bottom. Same markup shape and metrics as the Shiki output, so
+         the swap is invisible. -->
     <div
       v-else
-      class="code-preview__loading"
+      class="code-preview__body"
     >
-      <span class="text-xs text-muted">Loading...</span>
+      <pre class="code-preview__fallback"><code>{{ plainCode }}</code></pre>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { getHighlighter, resolveLanguage, currentTheme } from '@renderer/utils/shiki'
 
 const props = withDefaults(
@@ -66,6 +71,11 @@ function applyLineRange(
   const slicedCode = lines.slice(start - 1, end).join('\n')
   return { slicedCode, lineOffset: start }
 }
+
+/** The exact text Shiki will render, for the pre-highlight placeholder. */
+const plainCode = computed(
+  () => applyLineRange(props.code, props.startLine, props.endLine).slicedCode
+)
 
 async function highlight(): Promise<void> {
   error.value = ''
@@ -161,8 +171,7 @@ watch(
   line-height: 1.6;
 }
 
-.code-preview__error,
-.code-preview__loading {
+.code-preview__error {
   padding: 0.75rem 1rem;
 }
 
@@ -218,9 +227,14 @@ watch(
 
 .code-preview__fallback {
   margin: 0;
-  padding: 1rem;
   background: transparent;
-  color: var(--color-neutral-300);
+  color: var(--ui-text-toned);
   overflow-x: auto;
+}
+
+/* Mirror the horizontal inset Shiki gets from `.line` so swapping the
+   highlighted markup in doesn't shift the text sideways. */
+.code-preview__fallback code {
+  padding: 0 1rem;
 }
 </style>
