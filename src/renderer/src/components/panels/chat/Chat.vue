@@ -1283,7 +1283,8 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     id: crypto.randomUUID(),
     agentPrompt,
     text: uiText,
-    displayContent: retry?.displayContent ?? resolveDisplayContent(typedText) ?? uiText,
+    displayContent:
+      retry?.displayContent ?? resolveDisplayContent(typedText) ?? (onlyKanbanPins ? '' : uiText),
     gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     parts: transcriptParts.length ? transcriptParts : undefined,
