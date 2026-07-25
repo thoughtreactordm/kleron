@@ -6,7 +6,14 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import type { AgentConfig, AgentTask, ChatMessage, ChatMessagePart, EffortLevel } from '../types'
+import type {
+  AgentConfig,
+  AgentTask,
+  ChatGagGif,
+  ChatMessage,
+  ChatMessagePart,
+  EffortLevel
+} from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
@@ -23,6 +30,30 @@ export interface SlashCommand {
   argumentHint?: string
   displayText?: string
   source: string
+}
+
+/**
+ * A user message composed while a turn was already running.
+ *
+ * The composer never disables, so anything typed mid-turn lands here instead of
+ * being dropped. Queueing captures the *fully composed* agent prompt — context
+ * cards and professor guidance are resolved at compose time — so a queued
+ * message sends what the user had pinned when they hit Enter, not whatever the
+ * context tray happens to hold when the queue eventually drains.
+ *
+ * Drains FIFO on turn completion, or jumps the queue via `pushQueued` (see
+ * `takeQueued`), which interrupts the running turn first.
+ */
+export interface QueuedChatMessage {
+  id: string
+  /** Prompt handed to the agent — context/guidance prefixes already applied. */
+  agentPrompt: string
+  /** Raw text the user typed. Drives the queue chip and the prompt-history entry. */
+  text: string
+  /** Transcript-facing text (slash-command expansion, retry payloads, …). */
+  displayContent: string
+  gagGif?: ChatGagGif
+  queuedAt: string
 }
 
 const STREAM_PREFIX = 'stream:'
@@ -109,6 +140,25 @@ export const useChatStore = defineStore('chat', () => {
      * session ends. Drives the "waiting on N tasks" chip above the composer.
      */
     backgroundWaitTasks: BackgroundTask[]
+    /**
+     * Messages typed while a turn was running, in send order. Drains FIFO when
+     * the turn completes (or immediately, via push). Never disabling the
+     * composer is the point: this is where those keystrokes go.
+     */
+    messageQueue: QueuedChatMessage[]
+    /**
+     * Suppresses auto-drain. Set when the user stops a turn by hand: Stop means
+     * "I'm taking over", so firing the backlog at the agent immediately after
+     * would defeat it. Queued text is kept (never silently discarded) and
+     * surfaced with an explicit send affordance. Cleared by any dispatch.
+     */
+    queuePaused: boolean
+    /**
+     * A queued message is mid-dispatch. The composer's drain watcher lives per
+     * Chat panel, so a conversation open in two panels would otherwise fire two
+     * drains at once and start two concurrent turns from one queue.
+     */
+    queueDispatching: boolean
   }
 
   function newConversationState(): ConversationState {
@@ -119,7 +169,10 @@ export const useChatStore = defineStore('chat', () => {
       streamingTurnTerminalId: null,
       softStopTerminal: null,
       lastSubmittedPrompt: '',
-      backgroundWaitTasks: []
+      backgroundWaitTasks: [],
+      messageQueue: [],
+      queuePaused: false,
+      queueDispatching: false
     }
   }
 
@@ -419,6 +472,70 @@ export const useChatStore = defineStore('chat', () => {
   function addMessageTo(convId: string | null, msg: ChatMessage): void {
     readState(convId).messages.push(msg)
     notifyScroll()
+  }
+
+  // ── Message queue (WS10-4) ───────────────────────────────────────────────
+  //
+  // The composer is always enabled. Submitting while a turn runs appends here
+  // instead of being rejected; Chat.vue drains the queue when the turn ends.
+  // The store owns only the data — dispatch lives in the composer, which is the
+  // one place that knows how to kick off a turn for the selected brand.
+
+  function getQueueFor(convId: string | null): QueuedChatMessage[] {
+    return readState(convId).messageQueue
+  }
+
+  function enqueueMessage(convId: string | null, msg: QueuedChatMessage): void {
+    readState(convId).messageQueue.push(msg)
+  }
+
+  function isQueuePaused(convId: string | null): boolean {
+    return readState(convId).queuePaused
+  }
+
+  /**
+   * Claim the right to dispatch a queued message. Synchronous test-and-set:
+   * returns false when another panel already holds the claim. Always pair with
+   * `endQueueDispatch` in a `finally`.
+   */
+  function beginQueueDispatch(convId: string | null): boolean {
+    const state = readState(convId)
+    if (state.queueDispatching) return false
+    state.queueDispatching = true
+    return true
+  }
+
+  function endQueueDispatch(convId: string | null): void {
+    readState(convId).queueDispatching = false
+  }
+
+  function setQueuePaused(convId: string | null, paused: boolean): void {
+    readState(convId).queuePaused = paused
+  }
+
+  /** Pop the next queued message (FIFO). Returns null when the queue is empty. */
+  function dequeueMessage(convId: string | null): QueuedChatMessage | null {
+    return readState(convId).messageQueue.shift() ?? null
+  }
+
+  /**
+   * Remove a specific queued message and hand it back — the "push" path, where
+   * the user promotes a message out of order to interrupt the running turn.
+   */
+  function takeQueued(convId: string | null, id: string): QueuedChatMessage | null {
+    const queue = readState(convId).messageQueue
+    const idx = queue.findIndex((m) => m.id === id)
+    return idx === -1 ? null : (queue.splice(idx, 1)[0] ?? null)
+  }
+
+  function removeQueued(convId: string | null, id: string): void {
+    const queue = readState(convId).messageQueue
+    const idx = queue.findIndex((m) => m.id === id)
+    if (idx !== -1) queue.splice(idx, 1)
+  }
+
+  function clearQueue(convId: string | null): void {
+    readState(convId).messageQueue = []
   }
 
   /** Append a task from a TaskCreate tool call (id derived from creation order). */
@@ -1179,12 +1296,20 @@ export const useChatStore = defineStore('chat', () => {
    * be stopped independently of UI focus (B6).
    *
    * STOP is interrupt-not-kill: the persistent stream session stays alive (only
-   * the in-flight turn is SIGINT'd), so a follow-up turn resumes the same agent.
+   * the in-flight turn is interrupted), so a follow-up turn resumes the same
+   * agent. That property is what lets a queued message be *pushed* — the turn
+   * is cut short and the next prompt goes to the same live session.
+   *
+   * `pauseQueue` (default true) suppresses the queue's auto-drain, so a manual
+   * Stop isn't immediately undone by the backlog firing. The push path passes
+   * false: there, interrupting is precisely how the next message gets in.
    */
-  function stopCurrentTurn(convId?: string): string {
+  function stopCurrentTurn(convId?: string, opts?: { pauseQueue?: boolean }): string {
     const key = convId !== undefined ? keyFor(convId) : keyFor(_currentConvId.value)
     const state = convStates.get(key)
     if (!state) return ''
+
+    if (opts?.pauseQueue !== false && state.messageQueue.length > 0) state.queuePaused = true
 
     // Capture the prompt BEFORE any completeAgentMessage call: for the focused
     // conversation, completeAgentMessage clears lastSubmittedPrompt, so reading
@@ -1652,6 +1777,17 @@ export const useChatStore = defineStore('chat', () => {
     getPermissionsFor,
     getTasksFor,
     addMessageTo,
+    // Message queue (WS10-4)
+    getQueueFor,
+    enqueueMessage,
+    isQueuePaused,
+    setQueuePaused,
+    beginQueueDispatch,
+    endQueueDispatch,
+    dequeueMessage,
+    takeQueued,
+    removeQueued,
+    clearQueue,
     ensureConvState,
     registerSpawnedPanel,
     unregisterSpawnedPanel,

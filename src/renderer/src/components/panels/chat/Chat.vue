@@ -310,6 +310,16 @@
           @run="onSkillSuggestionRun"
         />
 
+        <ChatQueueBar
+          :messages="convQueue"
+          :paused="convQueuePaused"
+          :streaming="convIsStreaming"
+          @push="pushQueued"
+          @remove="removeQueued"
+          @resume="resumeQueue"
+          @clear="clearQueue"
+        />
+
         <UChatPrompt
           v-model="input"
           :maxrows="12"
@@ -317,13 +327,13 @@
             chatStore.isReplayingHistory
               ? 'Reconstructing conversation history...'
               : convIsStreaming
-                ? 'Waiting for agent response...'
+                ? 'Type to queue a message for the next turn...'
                 : 'Type a message, / for commands, @ for files...'
           "
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-16' : 'pe-9' }"
-          :disabled="convIsStreaming || chatStore.isReplayingHistory"
+          :disabled="chatStore.isReplayingHistory"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
@@ -368,16 +378,33 @@
                   @click="dictation.toggle()"
                 />
               </UTooltip>
-              <UButton
+              <UTooltip
                 v-if="convIsStreaming"
-                icon="i-lucide-square"
-                color="error"
-                variant="ghost"
-                size="xs"
-                aria-label="Stop generation"
-                @click="onStopTurn"
-              />
-              <UChatPromptSubmit v-else />
+                text="Stop generation"
+              >
+                <UButton
+                  icon="i-lucide-square"
+                  color="error"
+                  variant="ghost"
+                  size="xs"
+                  aria-label="Stop generation"
+                  @click="onStopTurn"
+                />
+              </UTooltip>
+              <!--
+                Submit stays available mid-turn — it queues rather than sends.
+                Status is left at `ready` on purpose: the streaming state is
+                carried by the separate Stop button above, so this one never
+                turns into a second stop control.
+              -->
+              <UTooltip :text="convIsStreaming ? 'Queue for the next turn' : 'Send'">
+                <UChatPromptSubmit
+                  :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
+                  :color="convIsStreaming ? 'neutral' : 'primary'"
+                  :variant="convIsStreaming ? 'soft' : 'solid'"
+                  :aria-label="convIsStreaming ? 'Queue message' : 'Send message'"
+                />
+              </UTooltip>
             </div>
           </template>
           <template #footer>
@@ -407,7 +434,7 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
-import { useChatStore } from '@renderer/stores/chat'
+import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
@@ -431,6 +458,7 @@ import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
 import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
+import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
 import type { ChatDensityMode } from '@shared/settings/schema'
@@ -504,6 +532,8 @@ const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConv
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
 const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
+const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
+const convQueuePaused = computed(() => chatStore.isQueuePaused(effectiveConvId.value))
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
@@ -1068,21 +1098,20 @@ function onContextCardAction(action: string, card: ContextCard): void {
   onSubmit()
 }
 
-async function onSubmit(): Promise<void> {
-  const text = input.value.trim() || pendingGagGif.value?.query || ''
-  if (!text || convIsStreaming.value) return
-
-  if (text === '/clear') {
-    clearChatThread()
-    input.value = ''
-    return
-  }
-
+/**
+ * Resolve the composer's current state into a sendable message.
+ *
+ * Everything context-dependent — pinned cards, professor guidance, the staged
+ * GIF, a retry payload — is baked in HERE, at the moment the user hit Enter.
+ * That matters for queued messages: what the agent eventually receives is what
+ * was on screen when it was typed, not whatever the context tray holds by the
+ * time the queue drains. Consumes the composer (input, staged GIF, cards).
+ */
+async function composeQueued(text: string): Promise<QueuedChatMessage> {
   const selectedGagGif = pendingGagGif.value
   const retry = retryPayload.value
   retryPayload.value = null
   promptHistory.addEntry(text)
-  chatStore.lastSubmittedPrompt = text
 
   // Serialize pinned context cards and prepend to the agent-facing prompt.
   // The UI always shows the original text; the prefixed version is only
@@ -1097,6 +1126,39 @@ async function onSubmit(): Promise<void> {
   const basePrompt = retry ? retry.content : promptBody
   const agentPrompt = [guidancePrefix, contextPrefix, basePrompt].filter(Boolean).join('\n\n')
 
+  input.value = ''
+  pendingGagGif.value = null
+  if (settingsStore.get('contextCards.autoDismissOnSend')) {
+    contextCardsStore.clearAll()
+  }
+
+  return {
+    id: crypto.randomUUID(),
+    agentPrompt,
+    text,
+    displayContent: retry?.displayContent ?? resolveDisplayContent(text) ?? text,
+    gagGif: selectedGagGif ?? undefined,
+    queuedAt: new Date().toISOString()
+  }
+}
+
+/**
+ * Send a composed message: record the turn's git baseline, add the user bubble,
+ * persist, and kick the agent off.
+ *
+ * `allowNewChat` is only true for an immediate send. A message coming off the
+ * queue belongs to the thread it was typed in, so it must not trip fresh-mode's
+ * start-a-new-chat branch or create a conversation out from under itself.
+ */
+async function dispatchQueued(
+  queued: QueuedChatMessage,
+  opts: { allowNewChat: boolean }
+): Promise<void> {
+  chatStore.lastSubmittedPrompt = queued.text
+  // A dispatch is the user taking the thread forward — any pause set by a
+  // manual Stop is spent.
+  chatStore.setQueuePaused(effectiveConvId.value, false)
+
   // Capture git baseline per-message so diff cards show per-turn changes, not cumulative.
   const [msgBaselineSha, msgUntrackedBaseline] = await Promise.all([
     window.api.gitHeadSha().catch(() => undefined as string | undefined),
@@ -1104,23 +1166,28 @@ async function onSubmit(): Promise<void> {
   ])
 
   const userMsg: import('../../../types').ChatMessage = {
-    id: crypto.randomUUID(),
+    id: queued.id,
     role: 'user',
-    content: agentPrompt,
-    displayContent: retry?.displayContent ?? resolveDisplayContent(text) ?? text,
+    content: queued.agentPrompt,
+    displayContent: queued.displayContent,
     timestamp: new Date().toISOString(),
-    gagGif: selectedGagGif ?? undefined,
+    gagGif: queued.gagGif,
     baselineSha: msgBaselineSha ?? undefined,
     untrackedBaseline: msgUntrackedBaseline
   }
-  if (!isSpawnedPanel.value && freshMode.value && chatStore.currentConversationId) {
+  if (
+    opts.allowNewChat &&
+    !isSpawnedPanel.value &&
+    freshMode.value &&
+    chatStore.currentConversationId
+  ) {
     chatStore.startNewChat()
   }
 
   // Spawned panels with no conversation yet: create one before adding messages
-  if (isSpawnedPanel.value && !spawnedConvId.value) {
+  if (opts.allowNewChat && isSpawnedPanel.value && !spawnedConvId.value) {
     const id = crypto.randomUUID()
-    const title = text.slice(0, 80) || 'New conversation'
+    const title = queued.text.slice(0, 80) || 'New conversation'
     await window.api.chatCreateConversation({
       id,
       title,
@@ -1133,18 +1200,12 @@ async function onSubmit(): Promise<void> {
   }
 
   chatStore.addMessageTo(effectiveConvId.value, userMsg)
-  input.value = ''
-  pendingGagGif.value = null
-
-  if (settingsStore.get('contextCards.autoDismissOnSend')) {
-    contextCardsStore.clearAll()
-  }
 
   // For spawned panels the conversation already exists; for the primary panel
   // ensureConversation converts the draft to a real conversation if needed.
   const convId = isSpawnedPanel.value
     ? effectiveConvId.value!
-    : await chatStore.ensureConversation(text)
+    : await chatStore.ensureConversation(queued.text)
   chatStore
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
@@ -1156,12 +1217,12 @@ async function onSubmit(): Promise<void> {
         ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
         : chatStore.selectedEffort
     if (usesStreamSession(agent)) {
-      await streamSessionKickoff(agent, agentPrompt)
+      await streamSessionKickoff(agent, queued.agentPrompt)
     } else {
       await kickoff({
         agent,
         source: 'chat',
-        prompt: agentPrompt,
+        prompt: queued.agentPrompt,
         effort: normalizedEffort,
         fafo: chatStore.fafoMode,
         userMsgId: userMsg.id,
@@ -1170,6 +1231,95 @@ async function onSubmit(): Promise<void> {
     }
   }
 }
+
+async function onSubmit(): Promise<void> {
+  const text = input.value.trim() || pendingGagGif.value?.query || ''
+  if (!text || chatStore.isReplayingHistory) return
+
+  if (text === '/clear') {
+    clearChatThread()
+    input.value = ''
+    return
+  }
+
+  const queued = await composeQueued(text)
+
+  // The composer never disables (WS10-4). A submit that lands mid-turn joins the
+  // queue instead of being rejected, and drains when the turn ends.
+  if (convIsStreaming.value) {
+    chatStore.enqueueMessage(effectiveConvId.value, queued)
+    return
+  }
+
+  await dispatchQueued(queued, { allowNewChat: true })
+}
+
+/**
+ * Send the next queued message. Called when a turn ends naturally; a manual
+ * Stop pauses the queue so the backlog doesn't immediately undo the stop.
+ */
+async function drainQueue(): Promise<void> {
+  if (convIsStreaming.value) return
+  if (chatStore.isQueuePaused(effectiveConvId.value)) return
+  if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
+  try {
+    const next = chatStore.dequeueMessage(effectiveConvId.value)
+    if (!next) return
+    await dispatchQueued(next, { allowNewChat: false })
+  } finally {
+    chatStore.endQueueDispatch(effectiveConvId.value)
+  }
+}
+
+/**
+ * Promote a queued message past the running turn (WS10-6).
+ *
+ * The transport can't inject text into a turn already in flight, so "push"
+ * means: interrupt the turn, then send this message to the same session. On
+ * Claude that interrupt is an in-band control request and the session survives
+ * intact; other brands stop the turn through their own abort path and resume on
+ * the next prompt. Either way the action is the agent-agnostic
+ * `stopCurrentTurn` → `dispatch` pair, not a Claude-only code path.
+ */
+async function pushQueued(id: string): Promise<void> {
+  if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
+  try {
+    const target = chatStore.takeQueued(effectiveConvId.value, id)
+    if (!target) return
+
+    if (convIsStreaming.value) {
+      chatStore.stopCurrentTurn(effectiveConvId.value ?? undefined, { pauseQueue: false })
+      // Let the interrupt settle so the kickoff below sees a turn-free session
+      // rather than racing the streaming flags it is about to clear.
+      await nextTick()
+    }
+
+    await dispatchQueued(target, { allowNewChat: false })
+  } finally {
+    chatStore.endQueueDispatch(effectiveConvId.value)
+  }
+}
+
+function removeQueued(id: string): void {
+  chatStore.removeQueued(effectiveConvId.value, id)
+}
+
+function clearQueue(): void {
+  chatStore.clearQueue(effectiveConvId.value)
+  chatStore.setQueuePaused(effectiveConvId.value, false)
+}
+
+function resumeQueue(): void {
+  chatStore.setQueuePaused(effectiveConvId.value, false)
+  void drainQueue()
+}
+
+// Drain on turn completion. Watching the streaming flag (rather than hooking a
+// specific parser event) covers every brand and every way a turn can end —
+// natural completion, error, idle timeout, session death.
+watch(convIsStreaming, (streaming, wasStreaming) => {
+  if (wasStreaming && !streaming) void drainQueue()
+})
 
 /**
  * Build an XML conversation-history block from prior messages and prepend it

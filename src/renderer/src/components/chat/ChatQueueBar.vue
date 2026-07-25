@@ -1,0 +1,118 @@
+<template>
+  <div
+    v-if="messages.length"
+    class="mb-2 rounded-lg border border-default bg-elevated/40"
+  >
+    <div class="flex w-full items-center gap-2 px-3 py-2">
+      <button
+        type="button"
+        class="flex min-w-0 flex-1 items-center gap-2 text-left"
+        @click="collapsed = !collapsed"
+      >
+        <UIcon
+          :name="paused ? 'i-lucide-pause' : 'i-lucide-list-plus'"
+          class="size-4 shrink-0"
+          :class="paused ? 'text-warning' : 'text-primary'"
+        />
+        <span class="type-item-title text-highlighted">{{ headline }}</span>
+        <span class="truncate text-xs text-muted">{{ subhead }}</span>
+        <UIcon
+          name="i-lucide-chevron-down"
+          class="ml-auto size-4 shrink-0 text-muted transition-transform"
+          :class="collapsed ? '-rotate-90' : ''"
+        />
+      </button>
+      <UButton
+        v-if="paused"
+        icon="i-lucide-play"
+        color="primary"
+        variant="soft"
+        size="xs"
+        label="Resume"
+        @click="emit('resume')"
+      />
+      <UTooltip text="Discard all queued messages">
+        <UButton
+          icon="i-lucide-trash-2"
+          color="neutral"
+          variant="ghost"
+          size="xs"
+          aria-label="Clear queue"
+          @click="emit('clear')"
+        />
+      </UTooltip>
+    </div>
+
+    <ul
+      v-show="!collapsed"
+      class="flex flex-col gap-1 px-3 pb-2.5"
+    >
+      <li
+        v-for="(msg, i) in messages"
+        :key="msg.id"
+        class="flex items-center gap-2 text-sm"
+      >
+        <span class="w-4 shrink-0 text-right text-xs tabular-nums text-dimmed">{{ i + 1 }}</span>
+        <span class="min-w-0 flex-1 truncate text-default">{{
+          msg.displayContent || msg.text
+        }}</span>
+        <UTooltip :text="pushLabel">
+          <UButton
+            icon="i-lucide-corner-right-up"
+            color="primary"
+            variant="ghost"
+            size="xs"
+            :aria-label="pushLabel"
+            @click="emit('push', msg.id)"
+          />
+        </UTooltip>
+        <UTooltip text="Remove from queue">
+          <UButton
+            icon="i-lucide-x"
+            color="neutral"
+            variant="ghost"
+            size="xs"
+            aria-label="Remove from queue"
+            @click="emit('remove', msg.id)"
+          />
+        </UTooltip>
+      </li>
+    </ul>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import type { QueuedChatMessage } from '@renderer/stores/chat'
+
+const props = defineProps<{
+  messages: QueuedChatMessage[]
+  /** Auto-drain is suppressed — the user stopped the turn by hand. */
+  paused: boolean
+  /** A turn is in flight, so pushing means interrupting it. */
+  streaming: boolean
+}>()
+
+const emit = defineEmits<{
+  push: [id: string]
+  remove: [id: string]
+  resume: []
+  clear: []
+}>()
+
+const collapsed = ref(false)
+
+const headline = computed(() =>
+  props.messages.length === 1 ? '1 message queued' : `${props.messages.length} messages queued`
+)
+
+const subhead = computed(() => {
+  if (props.paused) return 'paused — you stopped the turn'
+  return props.streaming ? 'sends when this turn finishes' : 'sending...'
+})
+
+/** Pushing mid-turn interrupts; with no turn running it just jumps the queue. */
+const pushLabel = computed(() =>
+  props.streaming ? 'Push — interrupt the turn with this message' : 'Send this one next'
+)
+</script>
