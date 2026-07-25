@@ -89,6 +89,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   },
   {
     ...CLAUDE_BASE,
+    id: 'claude-opus-5',
+    label: 'Opus 5',
+    model: 'claude-opus-5'
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-opus-4.8',
     label: 'Opus 4.8',
     model: 'claude-opus-4-8'
@@ -225,6 +231,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
     label: 'Fable 5',
     model: 'claude-fable-5',
     metered: true
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-opus-5',
+    label: 'Opus 5',
+    model: 'claude-opus-5'
   },
   {
     ...CURSOR_AGENT_BASE,

@@ -36,7 +36,7 @@ const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 // until the end-of-turn `result` event arrives, inflating the HUD past 100% on
 // turn 1. Opus 4.6 is deliberately absent: it is 200k unless the explicit
 // `claude-opus-4-6[1m]` variant is selected.
-const NATIVE_1M_MODEL = /opus-4-8|opus-4-7|fable/
+const NATIVE_1M_MODEL = /opus-5|opus-4-8|opus-4-7|fable/
 
 // Context windows learned from authoritative `result.modelUsage`, keyed by the
 // model id the CLI reports. Persists across parser instances for this process

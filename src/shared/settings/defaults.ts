@@ -161,6 +161,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Pi Agent
   'pi.models': [
     { id: 'anthropic/claude-fable-5', label: 'Claude Fable 5', enabled: true },
+    { id: 'anthropic/claude-opus-5', label: 'Claude Opus 5', enabled: true },
     { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', enabled: true },
     { id: 'anthropic/claude-opus-4-7', label: 'Claude Opus 4.7', enabled: true },
     { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6', enabled: true },
