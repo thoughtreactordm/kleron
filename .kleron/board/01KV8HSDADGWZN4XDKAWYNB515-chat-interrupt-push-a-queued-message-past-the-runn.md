@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HSDADGWZN4XDKAWYNB515
 title: Chat interrupt / push a queued message past the running turn
-status: in-review
+status: done
 priority: high
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS10-6
 dependsOn:
   - 01KV8HKVT12Z691BCDGJAB0QJB
 effort: high
-order: 33
+order: 4
 created: '2026-06-16T15:46:20.108Z'
-updated: '2026-07-25T18:21:50.788Z'
+updated: '2026-07-25T20:12:50.531Z'
 ---
 **Agent:** claude-opus-5 (effort: high) · A separate interrupt action steers a running turn mid-stream.
 

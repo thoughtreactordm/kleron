@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HKVT12Z691BCDGJAB0QJB
 title: Chat message queue (universal — never disable input)
-status: in-review
+status: done
 priority: high
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS10
 workstreamId: WS10-4
 effort: high
-order: 12
+order: 3
 created: '2026-06-16T15:43:18.337Z'
-updated: '2026-07-25T18:21:26.249Z'
+updated: '2026-07-25T20:12:50.515Z'
 ---
 **Agent:** claude-opus-5 (effort: high) · Input always enabled; messages queue while a turn runs and flush on completion.
 

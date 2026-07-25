@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HM27WT4TWNWBMWTHP63FD
 title: Pinning suffices as a prompt (hybrid hint chip)
-status: in-review
+status: done
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS10
 workstreamId: WS10-5
 effort: medium
-order: 34
+order: 5
 created: '2026-06-16T15:43:24.924Z'
-updated: '2026-07-25T20:00:08.470Z'
+updated: '2026-07-25T20:12:50.545Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Hybrid: silent default behavior + a subtle editable hint chip showing inferred intent. All pinnable types with per-type defaults.
 

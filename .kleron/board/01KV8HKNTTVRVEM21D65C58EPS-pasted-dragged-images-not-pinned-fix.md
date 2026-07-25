@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HKNTTVRVEM21D65C58EPS
 title: Pasted/dragged images not pinned (fix)
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,7 +13,7 @@ workstreamId: WS10-3
 effort: medium
 order: 0
 created: '2026-06-16T15:43:12.217Z'
-updated: '2026-07-25T18:47:51.151Z'
+updated: '2026-07-25T20:12:55.832Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Clipboard-paste + browser-drag images (blobs, no real path) fail to pin; write blob to a persistent attachments store.
 
