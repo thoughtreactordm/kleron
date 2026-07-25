@@ -608,6 +608,9 @@ declare global {
       // Agent-driven navigation (0.9 — B3)
       onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void
       onKleronOpenCard: (callback: (payload: { taskId: string }) => void) => () => void
+      onKleronOpenArtifact: (
+        callback: (payload: import('../shared/artifacts').ArtifactOpenPayload) => void
+      ) => () => void
       onKleronOpenProject: (
         callback: (payload: { path: string; name: string }) => void
       ) => () => void

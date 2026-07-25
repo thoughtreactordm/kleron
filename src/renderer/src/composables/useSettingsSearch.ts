@@ -688,6 +688,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Message queue drain send automatically after turn finishes push interrupt backlog'
   },
   {
+    id: 'artifacts.enabled',
+    section: 'chat',
+    label: 'Artifacts',
+    description:
+      'Agent authored documents HTML SVG Markdown Mermaid artifact panel versioned store publish'
+  },
+  {
     id: 'chat.speech.enabled',
     section: 'chat',
     label: 'Speech',

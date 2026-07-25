@@ -29,6 +29,7 @@ export type CommandCategory =
   | 'Kanban'
   | 'Wiki'
   | 'Ouro'
+  | 'Artifacts'
 
 /** Display order for command palette category groups. */
 export const CATEGORY_ORDER: CommandCategory[] = [
@@ -44,7 +45,8 @@ export const CATEGORY_ORDER: CommandCategory[] = [
   'Chat',
   'Kanban',
   'Wiki',
-  'Ouro'
+  'Ouro',
+  'Artifacts'
 ]
 
 export interface Command {
@@ -626,6 +628,25 @@ const WIKI_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Artifact command seeds — palette-only (WS14-3)
+// ---------------------------------------------------------------------------
+
+const ARTIFACT_SEEDS: CommandSeed[] = [
+  {
+    id: 'artifact:open-latest',
+    label: 'Open Latest Artifact',
+    category: 'Artifacts',
+    icon: 'i-lucide-shapes'
+  },
+  {
+    id: 'artifact:close-all',
+    label: 'Close All Artifact Panels',
+    category: 'Artifacts',
+    icon: 'i-lucide-x'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Settings command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -699,6 +720,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...KANBAN_SEEDS,
   ...OURO_SEEDS,
   ...WIKI_SEEDS,
+  ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
   ...ONBOARDING_SEEDS
 ]
@@ -735,6 +757,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Wiki
   'wiki:back': 'wiki.back',
   'wiki:forward': 'wiki.forward',
+  // Artifacts
+  'artifact:open-latest': 'artifacts.openLatest',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

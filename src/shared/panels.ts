@@ -104,6 +104,14 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     multiInstance: true,
     minWidth: 280
   },
+  artifact: {
+    id: 'artifact',
+    title: 'Artifact',
+    icon: 'i-lucide-shapes',
+    defaultSlot: 'right',
+    multiInstance: true,
+    minWidth: 320
+  },
   insights: {
     id: 'insights',
     title: 'Insights',

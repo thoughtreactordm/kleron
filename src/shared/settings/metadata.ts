@@ -948,6 +948,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat'
   },
 
+  // ── Chat — Artifacts ────────────────────────────────────────────────────────
+  {
+    key: 'artifacts.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked `.kleron/artifacts/` store and open them in the Artifact panel',
+    group: 'chat'
+  },
+
   // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
   {
     key: 'chat.speech.enabled',

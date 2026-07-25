@@ -308,6 +308,10 @@ export interface SettingsSchema {
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
   'chat.queue.autoSend': boolean
 
+  // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
+  /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */
+  'artifacts.enabled': boolean
+
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */
   'chat.speech.enabled': boolean

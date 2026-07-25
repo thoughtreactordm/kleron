@@ -91,6 +91,17 @@ export interface ArtifactVersionContent {
 /** `latest` resolves to the highest version number. */
 export type ArtifactVersionRef = number | 'latest'
 
+/**
+ * Payload broadcast on `kleron:open-artifact` when an agent publishes an
+ * artifact — enough to title and route a panel without a store round-trip.
+ */
+export interface ArtifactOpenPayload {
+  id: string
+  type: ArtifactType
+  title: string
+  version: number
+}
+
 /** Build the sandbox URL for a version, e.g. `kleron-artifact://<id>/v2`. */
 export function artifactUrl(id: string, version: ArtifactVersionRef = 'latest'): string {
   return `${ARTIFACT_SCHEME}://${id}/${version === 'latest' ? 'latest' : `v${version}`}`

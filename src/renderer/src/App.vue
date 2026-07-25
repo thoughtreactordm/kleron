@@ -81,6 +81,8 @@ import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint
 import { useOnboardingCommands } from '@renderer/composables/useOnboardingCommands'
 import { useWikiCommands } from '@renderer/composables/useWikiCommands'
 import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
+import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
+import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
 import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
 import { useEditorCommands } from '@renderer/composables/useEditorCommands'
 import { useProfessorContext } from '@renderer/composables/useProfessorContext'
@@ -274,6 +276,8 @@ onMounted(async () => {
   useOnboardingCommands()
   useWikiCommands()
   useWikiOpenHandlers()
+  useArtifactCommands()
+  useArtifactOpenHandlers()
   useProjectOpenHandler()
   useEditorCommands()
   teardownProfessorContext = useProfessorContext()

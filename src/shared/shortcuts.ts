@@ -64,6 +64,7 @@ export type ShortcutAction =
   | 'kanban.manageWorkstreams'
   | 'wiki.back'
   | 'wiki.forward'
+  | 'artifacts.openLatest'
   | 'ouro.checkpoint.approve'
   | 'ouro.checkpoint.reject'
   | 'ouro.alarm.dismiss'
@@ -141,6 +142,8 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   // Wiki — browser-style history, active only while the WikiPanel is focused
   'wiki.back': 'alt_arrowleft',
   'wiki.forward': 'alt_arrowright',
+  // Artifacts (WS14-3) — bindable; unbound by default
+  'artifacts.openLatest': '',
   // Ouro checkpoints (LM-15) — bindable; unbound by default
   'ouro.checkpoint.approve': '',
   'ouro.checkpoint.reject': '',

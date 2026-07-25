@@ -145,6 +145,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.densityMode': 'default',
   'chat.queue.autoSend': true,
 
+  // Chat — Artifacts
+  'artifacts.enabled': true,
+
   // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,
   'chat.speech.tts.enabled': false,

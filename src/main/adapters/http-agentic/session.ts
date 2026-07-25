@@ -258,7 +258,7 @@ export class HttpAgenticSession {
     }
     if (capabilities.usesMarkerFallback) {
       // Tool-less model: teach the marker grammar (the only way it can act).
-      lines.push(this.buildMarkerGrammarPrompt(!!kleronGate))
+      lines.push(this.buildMarkerGrammarPrompt(kleronGate))
     } else if (kleronGate && !kleronGate.nativeInteractionTools) {
       // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
       lines.push(
@@ -273,7 +273,7 @@ export class HttpAgenticSession {
    * act by writing marker directives inline. Mirrors `KLERON_MARKER_GRAMMAR` —
    * keep the verb/payload examples in sync with `markerGrammar.ts`.
    */
-  private buildMarkerGrammarPrompt(kleronTools: boolean): string {
+  private buildMarkerGrammarPrompt(kleronGate: KleronToolGateInput | null): string {
     const lines = [
       '',
       'You cannot call tools directly. To take an action, write a directive on its own line:',
@@ -289,18 +289,24 @@ export class HttpAgenticSession {
       '- list_dir {"path":"src"}',
       '- bash {"command":"git status --short"}'
     ]
-    if (kleronTools) {
+    if (kleronGate) {
       lines.push(
         'Interaction & task verbs:',
         '- ask_user {"questions":[{"question":"…","options":[{"label":"…"},{"label":"…"}]}]}',
         '- propose_plan {"plan":"…markdown plan…"}',
         '- task_create {"subject":"…","activeForm":"…"}',
         '- task_update {"taskId":"…","status":"in_progress"}',
-        '- progress {"message":"…"}',
-        'To show the user a document you built, write_file it first, then publish the path:',
-        '- create_artifact {"type":"html","title":"…","path":"artifact.html"}',
-        '  (type: html | svg | markdown | mermaid; add "id" to publish a new version of one)'
+        '- progress {"message":"…"}'
       )
+      // The verb routes to kleron_create_artifact, so don't teach it when that
+      // tool is gated off — the directive would only ever come back refused.
+      if (kleronGate.artifactsEnabled) {
+        lines.push(
+          'To show the user a document you built, write_file it first, then publish the path:',
+          '- create_artifact {"type":"html","title":"…","path":"artifact.html"}',
+          '  (type: html | svg | markdown | mermaid; add "id" to publish a new version of one)'
+        )
+      }
     }
     return lines.join('\n')
   }

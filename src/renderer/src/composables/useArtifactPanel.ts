@@ -1,0 +1,138 @@
+import { reactive } from 'vue'
+import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
+import type { ArtifactMeta, ArtifactOpenPayload } from '@shared/artifacts'
+
+/**
+ * Artifact panel routing (WS14-3).
+ *
+ * A multi-instance panel: each opened artifact gets its own dockview panel in a
+ * group adjacent to chat, and re-opening a known `artifactId` activates the
+ * existing panel rather than spawning a duplicate. Instance ids, `{ instanceId }`
+ * params, positioning and constraints all come from `layout.addInstancePanel` —
+ * there is deliberately no bespoke id generator here.
+ *
+ * The renderers themselves land in WS14-5 (html on a WebContentsView) and
+ * WS14-6 (svg / markdown / mermaid inline); this composable only owns the
+ * instance ↔ artifact binding and its hydration across layout restore.
+ */
+
+export interface ArtifactEntry {
+  /** `<ulid>-<slug>` id of the bound artifact. */
+  artifactId: string
+  /** Store record, or null while loading / when the artifact is missing. */
+  meta: ArtifactMeta | null
+  /** Version the panel is displaying. Defaults to the latest on open. */
+  version: number
+  /** Load-time error (deleted directory, store failure), if any. */
+  error: string | null
+}
+
+/** instanceId → bound artifact. Module-scoped so opener and panel share it. */
+const entries = reactive(new Map<string, ArtifactEntry>())
+
+export function getArtifactEntry(instanceId: string): ArtifactEntry | undefined {
+  return entries.get(instanceId)
+}
+
+/** Tab label: artifact titles are agent-authored and can run long. */
+function artifactTabLabel(title: string): string {
+  const MAX = 26
+  return title.length <= MAX ? title : `${title.slice(0, MAX - 1)}…`
+}
+
+/**
+ * Read the artifact record into `instanceId`'s entry. `version` pins a specific
+ * revision; omitted, the entry tracks the latest one on disk.
+ */
+async function loadInto(instanceId: string, artifactId: string, version?: number): Promise<void> {
+  let meta: ArtifactMeta | null = null
+  let error: string | null = null
+  try {
+    meta = await window.api.artifactsGet(artifactId)
+    if (!meta) error = `Artifact "${artifactId}" no longer exists.`
+  } catch (e) {
+    error = e instanceof Error ? e.message : 'Failed to read artifact'
+  }
+
+  const latest = meta?.versions.at(-1)?.version ?? 0
+  entries.set(instanceId, {
+    artifactId,
+    meta,
+    version: version ?? latest,
+    error
+  })
+
+  // Titles are only known after the read on the restore path.
+  if (meta) dockviewApi.value?.getPanel(instanceId)?.api.setTitle(artifactTabLabel(meta.title))
+}
+
+/**
+ * Hydrate a panel restored from a persisted layout. ArtifactPanel calls this on
+ * mount when its instance has no live entry but carries an `artifactId` param.
+ */
+export async function ensureArtifactLoaded(instanceId: string, artifactId: string): Promise<void> {
+  if (entries.has(instanceId)) return
+  await loadInto(instanceId, artifactId)
+}
+
+/** Tear down an artifact instance — drops the entry. */
+export function disposeArtifactInstance(instanceId: string): void {
+  entries.delete(instanceId)
+}
+
+export function useArtifactPanel(): {
+  openArtifact: (payload: ArtifactOpenPayload | string) => Promise<void>
+  openLatestArtifact: () => Promise<boolean>
+} {
+  const layout = useLayoutStore()
+
+  /**
+   * Open (or refocus) the panel for an artifact. Accepts the broadcast payload
+   * — which already carries title/version, so a fresh panel can be titled
+   * before the store read resolves — or a bare id.
+   */
+  async function openArtifact(payload: ArtifactOpenPayload | string): Promise<void> {
+    const api = dockviewApi.value
+    if (!api) return
+
+    const artifactId = typeof payload === 'string' ? payload : payload.id
+    const known = typeof payload === 'string' ? null : payload
+
+    // Reuse the existing panel for this artifact — a re-published version
+    // refreshes it in place rather than stacking up duplicates.
+    for (const [id, entry] of entries) {
+      if (entry.artifactId !== artifactId) continue
+      const panel = api.getPanel(id)
+      if (!panel) continue
+      await loadInto(id, artifactId, known?.version)
+      panel.api.setActive()
+      return
+    }
+
+    // Adjacent group beside chat, never a tab stacked into chat's group.
+    const instanceId = layout.addInstancePanel('artifact', {
+      extraParams: { artifactId },
+      referenceId: 'chat',
+      direction: 'right',
+      title: known ? artifactTabLabel(known.title) : 'Artifact'
+    })
+    if (!instanceId) return
+
+    await loadInto(instanceId, artifactId, known?.version)
+    api.getPanel(instanceId)?.api.setActive()
+  }
+
+  /**
+   * Palette entry — open the most recently updated artifact in the store.
+   * False when the project has none, so the caller can say so.
+   */
+  async function openLatestArtifact(): Promise<boolean> {
+    const all = await window.api.artifactsList()
+    const latest = [...all].sort((a, b) => b.updated.localeCompare(a.updated))[0]
+    if (!latest) return false
+    await openArtifact(latest.id)
+    return true
+  }
+
+  return { openArtifact, openLatestArtifact }
+}

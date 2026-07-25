@@ -1046,6 +1046,18 @@ const api = {
       ipcRenderer.removeListener('kleron:open-card', handler)
     }
   },
+  onKleronOpenArtifact: (
+    callback: (payload: import('../shared/artifacts').ArtifactOpenPayload) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: import('../shared/artifacts').ArtifactOpenPayload
+    ): void => callback(payload)
+    ipcRenderer.on('kleron:open-artifact', handler)
+    return () => {
+      ipcRenderer.removeListener('kleron:open-artifact', handler)
+    }
+  },
   onKleronOpenProject: (
     callback: (payload: { path: string; name: string }) => void
   ): (() => void) => {

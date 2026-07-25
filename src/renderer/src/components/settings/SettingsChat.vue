@@ -115,6 +115,15 @@
         <USwitch v-model="chatQueueAutoSend" />
       </UFormField>
 
+      <!-- ── Artifacts ──────────────────────────────────────────────────── -->
+      <UFormField
+        v-show="vis('artifacts.enabled')"
+        label="Artifacts"
+        description="Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked .kleron/artifacts/ store and open them in the Artifact panel."
+      >
+        <USwitch v-model="artifactsEnabled" />
+      </UFormField>
+
       <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
       <UFormField
         v-show="vis('chat.speech.enabled')"
@@ -358,6 +367,13 @@ const densityModeDescription = computed(
 const chatQueueAutoSend = computed({
   get: () => settingsStore.get('chat.queue.autoSend') as boolean,
   set: (v: boolean) => settingsStore.set('chat.queue.autoSend', v)
+})
+
+// ── Artifacts ─────────────────────────────────────────────────────────────────
+
+const artifactsEnabled = computed({
+  get: () => settingsStore.get('artifacts.enabled') as boolean,
+  set: (v: boolean) => settingsStore.set('artifacts.enabled', v)
 })
 
 // ── Speech (TTS) ──────────────────────────────────────────────────────────────

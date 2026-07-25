@@ -346,6 +346,7 @@ export interface KleronToolGateInput {
   wikiEnabled: boolean
   professorEnabled: boolean
   delegatorEnabled: boolean
+  artifactsEnabled: boolean
 }
 
 function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
@@ -374,7 +375,8 @@ export function kleronToolGateInput(opts: {
     workstreamsEnabled: safeBool('workstreams.enabled', false),
     wikiEnabled: safeBool('wiki.enabled', true),
     professorEnabled: safeBool('professor.enabled', true),
-    delegatorEnabled: safeBool('agents.delegator.enabled', false)
+    delegatorEnabled: safeBool('agents.delegator.enabled', false),
+    artifactsEnabled: safeBool('artifacts.enabled', true)
   }
 }
 
@@ -427,6 +429,7 @@ const gateTaskTools = (g: KleronToolGateInput): boolean => !g.nativeInteractionT
 const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
+const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
 
 const noCardError =
   'This chat is not linked to a kanban card, so there is no card to move. Use ' +
@@ -1112,9 +1115,7 @@ const createArtifact = defineTool({
   name: 'kleron_create_artifact',
   description: CREATE_ARTIFACT_DESCRIPTION,
   inputSchema: createArtifactShape,
-  // Exposure is unconditional today; WS14-3 introduces the `artifacts.enabled`
-  // settings key and this gate becomes its reader.
-  gate: gateAlways,
+  gate: gateArtifacts,
   async handler({ id, type, title, path: sourcePath, network }, ctx) {
     const gate = await gateOr(
       ctx,
