@@ -73,7 +73,7 @@ describe('scanMarkers — basic parsing', () => {
 })
 
 describe('scanMarkers — every verb payload', () => {
-  const cases: { verb: string; json: string; expected: unknown }[] = [
+  const cases: { verb: string; label?: string; json: string; expected: unknown }[] = [
     {
       verb: 'ask_user',
       json: '{"questions":[{"question":"Tabs or spaces?","options":[{"label":"Tabs"},{"label":"Spaces"}]}]}',
@@ -99,6 +99,23 @@ describe('scanMarkers — every verb payload', () => {
       expected: { taskId: 'T1', status: 'in_progress' }
     },
     { verb: 'progress', json: '{"message":"done"}', expected: { message: 'done' } },
+    {
+      verb: 'create_artifact',
+      json: '{"type":"html","title":"Sales dashboard","path":".kleron/tmp/dash.html"}',
+      expected: { type: 'html', title: 'Sales dashboard', path: '.kleron/tmp/dash.html' }
+    },
+    {
+      verb: 'create_artifact',
+      label: 'create_artifact (new version of an existing id)',
+      json: '{"id":"01k-dash","type":"svg","title":"Logo","path":"/tmp/logo.svg","network":["https://cdn.example.com"]}',
+      expected: {
+        id: '01k-dash',
+        type: 'svg',
+        title: 'Logo',
+        path: '/tmp/logo.svg',
+        network: ['https://cdn.example.com']
+      }
+    },
     { verb: 'read_file', json: '{"path":"package.json"}', expected: { path: 'package.json' } },
     {
       verb: 'write_file',
@@ -118,8 +135,8 @@ describe('scanMarkers — every verb payload', () => {
     }
   ]
 
-  for (const { verb, json, expected } of cases) {
-    it(`parses ${verb}`, () => {
+  for (const { verb, label, json, expected } of cases) {
+    it(`parses ${label ?? verb}`, () => {
       const { directives } = scanWhole(`⟦KLERON:${verb} ${json}⟧`)
       expect(directives).toHaveLength(1)
       expect(directives[0].verb).toBe(verb)
@@ -159,6 +176,23 @@ describe('scanMarkers — streaming across chunks', () => {
     expect(first.state.carry).toBe('⟦KLER')
   })
 
+  it('reassembles a create_artifact directive split across three chunks', () => {
+    const { directives, cleaned } = run([
+      'Published it.\n⟦KLERON:create_arti',
+      'fact {"id":"01k-dash","type":"html","tit',
+      'le":"Sales dashboard","path":"dash.html"}⟧'
+    ])
+    expect(directives).toHaveLength(1)
+    expect(directives[0].verb).toBe('create_artifact')
+    expect(directives[0].payload).toEqual({
+      id: '01k-dash',
+      type: 'html',
+      title: 'Sales dashboard',
+      path: 'dash.html'
+    })
+    expect(cleaned).toBe('Published it.\n')
+  })
+
   it('one char at a time still parses exactly once', () => {
     const src = 'go ⟦KLERON:task_create {"subject":"Do it"}⟧ now'
     const { directives, cleaned } = run([...src])
@@ -188,6 +222,19 @@ describe('scanMarkers — fenced code suppression', () => {
   it('tracks fence state across a chunk boundary that splits the fence', () => {
     const { directives } = run(['text ``', '`\n⟦KLERON:progress {"message":"hidden"}⟧\n```'])
     expect(directives).toHaveLength(0)
+  })
+
+  // The artifact flow puts the two most fence-adjacent things next to each
+  // other: a model shows the HTML it just wrote, then publishes it. The
+  // directive inside the fence is illustration; only the one after it acts.
+  it('ignores a fenced create_artifact example but runs the real one after it', () => {
+    const src =
+      '```html\n<h1>hi</h1>\n⟦KLERON:create_artifact {"type":"html","title":"Demo","path":"demo.html"}⟧\n```\n' +
+      '⟦KLERON:create_artifact {"type":"html","title":"Demo","path":"demo.html"}⟧'
+    const { directives, cleaned } = scanWhole(src)
+    expect(directives).toHaveLength(1)
+    expect(directives[0].payload).toEqual({ type: 'html', title: 'Demo', path: 'demo.html' })
+    expect(cleaned).toBe(src.slice(0, src.lastIndexOf('⟦')))
   })
 
   it('does not treat backticks inside a directive JSON as a fence', () => {

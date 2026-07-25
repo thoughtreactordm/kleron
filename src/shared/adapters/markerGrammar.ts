@@ -21,6 +21,8 @@
  * `src/main/adapters/markerFallbackParser.ts`.
  */
 
+import type { ArtifactType } from '../artifacts'
+
 /**
  * Marker verbs. Two families:
  *   • interaction / PM verbs — mirror the curated `kleron_*` MCP tools, so a
@@ -34,6 +36,7 @@ export type MarkerVerb =
   | 'task_create'
   | 'task_update'
   | 'progress'
+  | 'create_artifact'
   | 'read_file'
   | 'write_file'
   | 'edit_file'
@@ -71,6 +74,19 @@ export interface MarkerPayloadMap {
     activeForm?: string
   }
   progress: { message: string }
+  /**
+   * Mirrors `kleron_create_artifact`. The document itself is written to `path`
+   * with `write_file` first — inline content is deliberately not carried here,
+   * because a full HTML document JSON-escaped onto one line is exactly where
+   * small models fall apart.
+   */
+  create_artifact: {
+    id?: string
+    type: ArtifactType
+    title: string
+    path: string
+    network?: string[]
+  }
   // Core-tool verbs — payloads mirror `tools/coreTools.ts`.
   read_file: { path: string }
   write_file: { path: string; content: string }
@@ -111,6 +127,7 @@ export const KLERON_MARKER_GRAMMAR: MarkerGrammarSpec = {
     'task_create',
     'task_update',
     'progress',
+    'create_artifact',
     'read_file',
     'write_file',
     'edit_file',

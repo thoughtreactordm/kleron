@@ -32,6 +32,8 @@ import { professorService } from '../../../services/ProfessorService'
 import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import { getBindingForConversation } from '../../../services/TaskWorktreeService'
+import { artifactStoreService } from '../../../services/artifacts/ArtifactStoreService'
+import { CREATE_ARTIFACT_DESCRIPTION, createArtifactShape } from './artifactToolSchemas'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
@@ -53,6 +55,7 @@ const KANBAN_DONE_LIFECYCLE_HINT =
 const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
+export const KLERON_OPEN_ARTIFACT_CHANNEL = 'kleron:open-artifact'
 
 function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)
@@ -1103,6 +1106,63 @@ const openDoc = defineTool({
   }
 })
 
+// ── Artifact tools ───────────────────────────────────────────────────────────
+
+const createArtifact = defineTool({
+  name: 'kleron_create_artifact',
+  description: CREATE_ARTIFACT_DESCRIPTION,
+  inputSchema: createArtifactShape,
+  // Exposure is unconditional today; WS14-3 introduces the `artifacts.enabled`
+  // settings key and this gate becomes its reader.
+  gate: gateAlways,
+  async handler({ id, type, title, path: sourcePath, network }, ctx) {
+    const gate = await gateOr(
+      ctx,
+      'kleron_create_artifact',
+      { id, type, title, path: sourcePath, network },
+      id
+        ? `Agent wants to publish a new version of artifact "${title}"`
+        : `Agent wants to create a ${type} artifact: "${title}"`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('create the artifact', gate.message)
+
+    let result: ReturnType<typeof artifactStoreService.ingest>
+    try {
+      result = artifactStoreService.ingest({ id, type, title, path: sourcePath, network })
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+
+    broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, {
+      id: result.id,
+      type: result.meta.type,
+      title: result.meta.title,
+      version: result.version
+    })
+    slog('open-artifact-broadcast', {
+      conversationId: ctx.conversationId,
+      id: result.id,
+      version: result.version,
+      changed: result.changed
+    })
+
+    return textResult(
+      JSON.stringify({
+        id: result.id,
+        version: result.version,
+        type: result.meta.type,
+        title: result.meta.title,
+        // False when the source was byte-identical to the latest version, so no
+        // new version was written — tell the model rather than implying a bump.
+        changed: result.changed,
+        channel: KLERON_OPEN_ARTIFACT_CHANNEL,
+        openRequested: true
+      })
+    )
+  }
+})
+
 // ── Workstream tools ─────────────────────────────────────────────────────────
 
 const workstreamList = defineTool({
@@ -1891,6 +1951,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiCreate,
   wikiUpdate,
   openDoc,
+  createArtifact,
   professorRecordLesson,
   professorListLessons,
   professorContextualTips,

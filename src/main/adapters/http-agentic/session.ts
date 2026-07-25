@@ -33,6 +33,7 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
+import { MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot } from './tools/coreTools'
 import {
   clearKleronToolConversation,
@@ -45,26 +46,7 @@ import {
 import type { HttpProvider } from './providers/types'
 import type { ChatMessage, ToolCall } from './request'
 import type { PermissionDecision } from '../../services/ClaudeStreamSession'
-import type { MarkerDirective, MarkerVerb } from '../../../shared/adapters/markerGrammar'
-
-/**
- * Maps a marker-fallback verb to the tool that backs it. Core verbs are 1:1
- * with the core tools; the interaction/PM verbs route to their `kleron_*` tool —
- * so a directive executes through the exact same path (events, gating, dispatch)
- * as a native tool call.
- */
-const MARKER_VERB_TO_TOOL: Record<MarkerVerb, string> = {
-  read_file: 'read_file',
-  write_file: 'write_file',
-  edit_file: 'edit_file',
-  list_dir: 'list_dir',
-  bash: 'bash',
-  ask_user: 'kleron_ask_user',
-  propose_plan: 'kleron_propose_plan',
-  task_create: 'kleron_task_create',
-  task_update: 'kleron_task_update',
-  progress: 'kleron_report_progress'
-}
+import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 
 interface HttpSessionEntry {
   conversationId: string
@@ -314,7 +296,10 @@ export class HttpAgenticSession {
         '- propose_plan {"plan":"…markdown plan…"}',
         '- task_create {"subject":"…","activeForm":"…"}',
         '- task_update {"taskId":"…","status":"in_progress"}',
-        '- progress {"message":"…"}'
+        '- progress {"message":"…"}',
+        'To show the user a document you built, write_file it first, then publish the path:',
+        '- create_artifact {"type":"html","title":"…","path":"artifact.html"}',
+        '  (type: html | svg | markdown | mermaid; add "id" to publish a new version of one)'
       )
     }
     return lines.join('\n')
