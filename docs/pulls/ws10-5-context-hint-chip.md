@@ -12,6 +12,7 @@ Pinned context cards now carry a per-type inferred intent shown as a subtle edit
 - **Editable hint chip** on `ContextCardChip` — click to edit, clear to omit intent.
 - **`formatCard`** includes `Intent: …` in the agent-facing context block.
 - **`composeQueued`** prepends only non-default custom hints via `customHintPrefix()`.
+- **Pin-only send** — empty composer submit is allowed when cards are pinned (`UChatPrompt`’s empty-input no-op is bypassed via `type="button"` + Enter handler).
 
 ## Files Changed
 
@@ -29,6 +30,7 @@ Pinned context cards now carry a per-type inferred intent shown as a subtle edit
 - **Editable inline; clear omits intent:** Met via edit/clear + empty-string omit path.
 - **Send prepends non-default hints only:** Met via `customHintPrefix()` in `composeQueued`.
 - **Intent included in formatted context block:** Met in `formatCard` / `withIntent`.
+- **Empty prompt + pins can submit:** Met — `canSubmit` / pin-only Enter path / button `type="button"`.
 - **Lint + typecheck:** Met.
 
 ## Test Plan
@@ -36,6 +38,7 @@ Pinned context cards now carry a per-type inferred intent shown as a subtle edit
 - [x] `npm run lint` — zero errors; six existing `vue/no-v-html` warnings remain
 - [x] `npm run typecheck` — Node and renderer typechecks pass
 - [x] `npx vitest run` contextCards hint + serialize suites — 11/11 pass
-- [ ] Manual: pin a kanban card → chip shows “work this card”; send with empty input still carries intent in context serialization
+- [ ] Manual: pin a kanban card → chip shows “work this card”; Send enabled with empty input; send delivers context + intent
+- [ ] Manual: Enter with empty input + pins submits (does not insert a newline)
 - [ ] Manual: edit hint to a custom phrase → send prepends that phrase; default-looking chips do not prepend
 - [ ] Manual: clear hint (×) → no `Intent:` line in serialized context

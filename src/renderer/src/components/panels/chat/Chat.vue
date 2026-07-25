@@ -330,13 +330,7 @@
         <UChatPrompt
           v-model="input"
           :maxrows="12"
-          :placeholder="
-            chatStore.isReplayingHistory
-              ? 'Reconstructing conversation history...'
-              : convIsStreaming
-                ? 'Type to queue a message for the next turn...'
-                : 'Type a message, / for commands, @ for files...'
-          "
+          :placeholder="promptPlaceholder"
           variant="subtle"
           class="w-full"
           :ui="{ base: dictation.isEnabled() ? 'pe-16' : 'pe-9' }"
@@ -404,12 +398,15 @@
                 carried by the separate Stop button above, so this one never
                 turns into a second stop control.
               -->
-              <UTooltip :text="convIsStreaming ? 'Queue for the next turn' : 'Send'">
+              <UTooltip :text="submitTooltip">
                 <UChatPromptSubmit
+                  type="button"
                   :icon="convIsStreaming ? 'i-lucide-list-plus' : undefined"
                   :color="convIsStreaming ? 'neutral' : 'primary'"
                   :variant="convIsStreaming ? 'soft' : 'solid'"
-                  :aria-label="convIsStreaming ? 'Queue message' : 'Send message'"
+                  :aria-label="submitTooltip"
+                  :disabled="!canSubmit"
+                  @click="onSubmit"
                 />
               </UTooltip>
             </div>
@@ -470,6 +467,7 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
+import { resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import type { ChatDensityMode } from '@shared/settings/schema'
@@ -621,6 +619,27 @@ const pendingGagGif = ref<ChatGagGif | null>(null)
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
+/** Empty composer is enough when pins (or a staged gag GIF) carry the prompt (WS10-5). */
+const canSubmitWithoutText = computed(
+  () => contextCardsStore.cardCount > 0 || !!pendingGagGif.value
+)
+const canSubmit = computed(
+  () => !chatStore.isReplayingHistory && (!!input.value.trim() || canSubmitWithoutText.value)
+)
+const promptPlaceholder = computed(() => {
+  if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
+  if (convIsStreaming.value) return 'Type to queue a message for the next turn...'
+  if (contextCardsStore.cardCount > 0 && !input.value.trim()) {
+    return 'Pinned — press Send, or type to add to the prompt...'
+  }
+  return 'Type a message, / for commands, @ for files...'
+})
+const submitTooltip = computed(() => {
+  if (convIsStreaming.value) return 'Queue for the next turn'
+  if (!input.value.trim() && contextCardsStore.cardCount > 0) return 'Send pinned context'
+  return 'Send'
+})
+
 const currentSessionStatus = convSessionStatus
 
 // Agent switch warning
@@ -694,8 +713,28 @@ async function loadProjectFiles(): Promise<void> {
 
 // ── Prompt keydown handling ─────────────────────────────────────────────
 
+/**
+ * WS10-5: UChatPrompt silently no-ops submit when the textarea is empty.
+ * Pin-only sends (and gag-gif-only) bypass that guard via the type=button
+ * submit click and this Enter handler.
+ */
 function onPromptKeydown(e: KeyboardEvent): void {
   if (onTypeaheadKeydown(e)) return
+
+  if (
+    e.key === 'Enter' &&
+    !e.shiftKey &&
+    !e.ctrlKey &&
+    !e.metaKey &&
+    !e.altKey &&
+    !e.isComposing &&
+    !input.value.trim() &&
+    canSubmitWithoutText.value
+  ) {
+    e.preventDefault()
+    void onSubmit()
+    return
+  }
 
   if (e.key === 'ArrowUp' && !e.shiftKey) {
     if (promptHistory.isNavigating.value || !input.value.includes('\n')) {
@@ -1145,11 +1184,23 @@ function onContextCardAction(action: string, card: ContextCard): void {
  * was on screen when it was typed, not whatever the context tray holds by the
  * time the queue drains. Consumes the composer (input, staged GIF, cards).
  */
-async function composeQueued(text: string): Promise<QueuedChatMessage> {
+/** User-bubble / title label when sending with pins and no typed text. */
+function pinOnlyLabel(): string {
+  const cards = contextCardsStore.pinnedCards
+  const hints = cards.map((c) => resolveCardHint(c).trim()).filter(Boolean)
+  if (hints.length === 1) return hints[0]!
+  if (hints.length > 1) return hints.join(' · ')
+  const titles = cards.map((c) => c.title.trim()).filter(Boolean)
+  return titles.join(' · ') || 'Pinned context'
+}
+
+async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const selectedGagGif = pendingGagGif.value
   const retry = retryPayload.value
   retryPayload.value = null
-  promptHistory.addEntry(text)
+  // Capture before auto-dismiss clears the tray (WS10-5 pin-only send).
+  const uiText = typedText || (contextCardsStore.cardCount > 0 ? pinOnlyLabel() : '')
+  if (typedText) promptHistory.addEntry(typedText)
 
   // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
   // stream sessions take them as inline content blocks; every other transport
@@ -1190,6 +1241,7 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
   // WS10-5: default intents stay in the formatted context blocks (silent);
   // only user-customized hints are prepended as an explicit instruction line.
+  // Pin-only send: typedText is empty — agentPrompt is context (+ custom hints).
   const contextPrefix = contextCardsStore.serialize(serializeOpts)
   const customHintPrefix = contextCardsStore.customHintPrefix()
   const guidancePrefix =
@@ -1197,7 +1249,11 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
       ? await loadProfessorGuidancePrompt()
       : ''
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
-  const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
+  const promptBody = gifContext
+    ? typedText
+      ? `${gifContext}\n\n${typedText}`
+      : gifContext
+    : typedText
   const basePrompt = retry ? retry.content : promptBody
   const agentPrompt = [guidancePrefix, contextPrefix, customHintPrefix, basePrompt]
     .filter(Boolean)
@@ -1212,8 +1268,8 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
   return {
     id: crypto.randomUUID(),
     agentPrompt,
-    text,
-    displayContent: retry?.displayContent ?? resolveDisplayContent(text) ?? text,
+    text: uiText,
+    displayContent: retry?.displayContent ?? resolveDisplayContent(typedText) ?? uiText,
     gagGif: selectedGagGif ?? undefined,
     imageBlocks,
     imageParts: imageParts.length ? imageParts : undefined,
@@ -1333,8 +1389,9 @@ async function dispatchQueued(
 }
 
 async function onSubmit(): Promise<void> {
+  if (chatStore.isReplayingHistory || !canSubmit.value) return
+
   const text = input.value.trim() || pendingGagGif.value?.query || ''
-  if (!text || chatStore.isReplayingHistory) return
 
   if (text === '/clear') {
     clearChatThread()
@@ -1342,6 +1399,7 @@ async function onSubmit(): Promise<void> {
     return
   }
 
+  // Empty typed text is allowed when pins (or a gag GIF query) carry the prompt.
   const queued = await composeQueued(text)
 
   // The composer never disables (WS10-4). A submit that lands mid-turn joins the
