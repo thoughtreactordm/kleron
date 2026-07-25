@@ -66,7 +66,19 @@ interface SessionEntry {
   lastSendAt: number | undefined
   /** Kleron MCP bridge session token — revoked when the session ends. */
   mcpToken: string | undefined
+  /**
+   * Armed by `interrupt()`: SIGINTs the process if the in-band control request
+   * didn't end the turn in time. Cleared when the turn's `result` arrives.
+   */
+  interruptFallback: ReturnType<typeof setTimeout> | null
 }
+
+/**
+ * Grace period for an in-band `interrupt` control request to land a `result`
+ * before falling back to SIGINT. Generous enough to cover a tool call the agent
+ * is mid-way through; short enough that a stuck turn still dies promptly.
+ */
+const INTERRUPT_FALLBACK_MS = 4000
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
   console.log(
@@ -267,7 +279,8 @@ export class ClaudeStreamSessionService {
       startedAt: Date.now(),
       initAt: undefined,
       lastSendAt: undefined,
-      mcpToken
+      mcpToken,
+      interruptFallback: null
     }
 
     this.sessions.set(conversationId, entry)
@@ -303,9 +316,14 @@ export class ClaudeStreamSessionService {
 
       // Timing: sendUser → result ≈ model round-trip for that turn. Cheap
       // substring/regex check per chunk (not per-char); cleared after first hit.
-      if (entry.lastSendAt != null && /"type"\s*:\s*"result"/.test(data)) {
-        slog('result', conversationId, { sendToResultMs: Date.now() - entry.lastSendAt })
-        entry.lastSendAt = undefined
+      // `result` is also the turn-ended signal, so an in-flight interrupt landed
+      // in-band — disarm its SIGINT fallback and keep the session alive.
+      if (/"type"\s*:\s*"result"/.test(data)) {
+        if (entry.lastSendAt != null) {
+          slog('result', conversationId, { sendToResultMs: Date.now() - entry.lastSendAt })
+          entry.lastSendAt = undefined
+        }
+        this.clearInterruptFallback(entry)
       }
 
       this.resetIdleTimer(conversationId)
@@ -328,6 +346,7 @@ export class ClaudeStreamSessionService {
       }
       entry.dead = true
       this.clearIdleTimer(entry)
+      this.clearInterruptFallback(entry)
       if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
       // Only clean up if this entry is still the active session
       if (this.sessions.get(conversationId) === entry) {
@@ -352,6 +371,7 @@ export class ClaudeStreamSessionService {
       exitCode = code ?? 0
       entry.dead = true
       this.clearIdleTimer(entry)
+      this.clearInterruptFallback(entry)
     })
 
     // Guard: only clean up parser/sessions if this entry is still the active
@@ -461,12 +481,39 @@ export class ClaudeStreamSessionService {
     return true
   }
 
+  /**
+   * Halt the in-flight turn WITHOUT tearing down the session.
+   *
+   * The stream-json control protocol has a first-class `interrupt` subtype —
+   * the CLI stops the turn and emits a `result`, leaving the process (and its
+   * conversation state) alive so the very next `sendUser` continues the same
+   * session. That is what makes "push a queued message" work: the turn is cut
+   * short and the pushed prompt lands on the same agent, no history replay.
+   *
+   * SIGINT is kept only as a fallback for a CLI that ignores the request: it
+   * kills the process, and the renderer recovers by replaying history into a
+   * fresh session (see `stopCurrentTurn` / `streamSessionKickoff`).
+   */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
 
-    slog('interrupt', conversationId)
-    entry.proc.kill('SIGINT')
+    const requestId = `req_int_${++this.controlReqSeq}`
+    const ndjson = JSON.stringify({
+      type: 'control_request',
+      request_id: requestId,
+      request: { subtype: 'interrupt' }
+    })
+    slog('interrupt', conversationId, { requestId })
+    entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
+
+    this.clearInterruptFallback(entry)
+    entry.interruptFallback = setTimeout(() => {
+      entry.interruptFallback = null
+      if (entry.dead) return
+      slog('interrupt-fallback-sigint', conversationId, { requestId })
+      entry.proc.kill('SIGINT')
+    }, INTERRUPT_FALLBACK_MS)
   }
 
   stop(conversationId: string): void {
@@ -475,6 +522,7 @@ export class ClaudeStreamSessionService {
 
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     this.clearIdleTimer(entry)
+    this.clearInterruptFallback(entry)
 
     if (!entry.dead) {
       // Close stdin to signal EOF, then give the process time to drain stdout
@@ -490,6 +538,13 @@ export class ClaudeStreamSessionService {
         clearTimeout(killTimeout)
       })
     }
+  }
+
+  /** Disarm a pending interrupt fallback so it can't SIGINT a settled session. */
+  private clearInterruptFallback(entry: SessionEntry): void {
+    if (!entry.interruptFallback) return
+    clearTimeout(entry.interruptFallback)
+    entry.interruptFallback = null
   }
 
   isAlive(conversationId: string): boolean {
