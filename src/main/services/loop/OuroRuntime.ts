@@ -1081,6 +1081,17 @@ export class OuroRuntime {
     return updated
   }
 
+  /**
+   * Persist an out-of-band failure (e.g. a crashed `drive()` pump) and emit
+   * `run-failed` so the renderer never shows a stuck `running` run. No-op on
+   * runs that are already terminal.
+   */
+  failRun(runId: string, reason: string): LoopRun {
+    const slot = this.active.get(runId)
+    if (slot && !slot.abort.signal.aborted) slot.abort.abort()
+    return this.finish(runId, 'failed', reason)
+  }
+
   private finish(runId: string, status: 'done' | 'failed', reason?: string): LoopRun {
     const current = this.runs.get(runId)
     if (!current || isTerminal(current.state.status)) {

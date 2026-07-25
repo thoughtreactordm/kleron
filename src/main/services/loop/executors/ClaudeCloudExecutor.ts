@@ -132,6 +132,14 @@ export function parseBackgroundSessionId(output: string): string | null {
   return null
 }
 
+const CLAUDE_QUOTA_RE =
+  /usage\s*limit|rate\s*limit|quota|credits?\s*(too low|deplet|exhaust)|out of (extra )?usage/i
+
+/** Detect Claude subscription usage-limit exhaustion (fail fast; guards can notify). */
+export function isClaudeQuotaExhaustion(message: string): boolean {
+  return CLAUDE_QUOTA_RE.test(message)
+}
+
 /** Map a vendor agent row onto ExecStatusKind via the LM-16 status map. */
 export function mapClaudeAgentStatus(row: AgentRow | null | undefined): ExecStatusKind {
   if (!row) return 'pending'
@@ -494,6 +502,20 @@ export class ClaudeCloudExecutor implements Executor {
     const remoteId = parseBackgroundSessionId(combined)
 
     if (!remoteId) {
+      if (isClaudeQuotaExhaustion(combined)) {
+        // Fail immediately — do not hang/retry. Runtime surfaces error; guards can notify.
+        this.finish(
+          job,
+          'failed',
+          `Claude usage limit reached (notify): ${
+            combined
+              .trim()
+              .split(/\r?\n/)
+              .find((l) => l.trim()) || 'usage limit reached'
+          }`
+        )
+        return handle
+      }
       const detail =
         result.exitCode !== 0
           ? result.stderr.trim() || result.stdout.trim() || `exit ${result.exitCode}`
@@ -541,11 +563,20 @@ export class ClaudeCloudExecutor implements Executor {
     const pollArgs = ['agents', '--json', '--all', '--cwd', job.cwd]
     const result = await this.cli.run(pollArgs, { cwd: job.cwd, timeoutMs: 20_000 })
     if (result.exitCode !== 0 && !result.stdout.trim()) {
+      const stderr = result.stderr.trim()
+      if (isClaudeQuotaExhaustion(stderr)) {
+        this.finish(
+          job,
+          'failed',
+          `Claude usage limit reached (notify): ${stderr || 'usage limit'}`
+        )
+        return { ...job.status }
+      }
       // Transient list failure — stay pending so the runtime keeps polling.
       job.status = {
         handleId: handle.id,
         status: 'pending',
-        error: result.stderr.trim() || `claude agents exit ${result.exitCode}`
+        error: stderr || `claude agents exit ${result.exitCode}`
       }
       return { ...job.status }
     }

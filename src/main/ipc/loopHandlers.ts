@@ -75,6 +75,13 @@ export function registerLoopHandlers(): void {
       .drive(run.id)
       .catch((err) => {
         console.error('[loop] drive after start failed:', err)
+        // Persist the failure + emit run-failed so the UI never shows a
+        // stuck `running` run when the pump itself crashes.
+        try {
+          getOuroRuntime().failRun(run.id, err instanceof Error ? err.message : String(err))
+        } catch (failErr) {
+          console.error('[loop] failRun after drive crash failed:', failErr)
+        }
       })
     return run
   })

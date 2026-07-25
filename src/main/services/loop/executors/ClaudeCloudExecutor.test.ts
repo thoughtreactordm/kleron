@@ -283,4 +283,45 @@ describe('ClaudeCloudExecutor', () => {
     expect(status.status).toBe('failed')
     expect(status.error).toMatch(/conflict/i)
   })
+
+  it('dispatch fails cleanly on usage-limit exhaustion instead of hanging', async () => {
+    const cli = makeCli({
+      onBg: () => ({
+        stdout: '',
+        stderr: 'Claude usage limit reached. Your limit resets at 7pm.',
+        exitCode: 1
+      })
+    })
+    const executor = createClaudeCloudExecutor({
+      cli,
+      resolveCwd: () => '/proj',
+      mintId: () => 'fixed'
+    })
+
+    const handle = await executor.dispatch(execution())
+    expect(handle.remoteId).toBeUndefined()
+    const status = await executor.poll(handle)
+    expect(status.status).toBe('failed')
+    expect(status.error).toMatch(/usage limit reached \(notify\)/i)
+  })
+
+  it('poll fails cleanly when the agents list reports usage-limit exhaustion', async () => {
+    const cli = makeCli({
+      onAgents: () => ({
+        stdout: '',
+        stderr: "You've hit your rate limit — try again later.",
+        exitCode: 1
+      })
+    })
+    const executor = createClaudeCloudExecutor({
+      cli,
+      resolveCwd: () => '/proj',
+      mintId: () => 'fixed'
+    })
+
+    const handle = await executor.dispatch(execution())
+    const status = await executor.poll(handle)
+    expect(status.status).toBe('failed')
+    expect(status.error).toMatch(/usage limit reached \(notify\)/i)
+  })
 })
