@@ -682,6 +682,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Default Cozy Spacious Compact Quiet transcript spacing thinking tool collapse visibility'
   },
   {
+    id: 'chat.queue.autoSend',
+    section: 'chat',
+    label: 'Auto-Send Queued Messages',
+    description: 'Message queue drain send automatically after turn finishes push interrupt backlog'
+  },
+  {
     id: 'chat.speech.enabled',
     section: 'chat',
     label: 'Speech',

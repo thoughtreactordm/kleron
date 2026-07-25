@@ -543,6 +543,17 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // Push the next queued chat message past the running turn. Only swallows the
+  // key when something is actually queued, so the binding stays free otherwise.
+  const queuePushKey = resolve('chat.queue.pushNext')
+  if (queuePushKey && matchesNuxtShortcut(e, queuePushKey)) {
+    if (chatStore.requestQueuePush()) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+  }
+
   // Ouro checkpoint decisions (LM-15) — only swallow when a gate is pending.
   const ouroApproveKey = resolve('ouro.checkpoint.approve')
   if (ouroApproveKey && matchesNuxtShortcut(e, ouroApproveKey)) {

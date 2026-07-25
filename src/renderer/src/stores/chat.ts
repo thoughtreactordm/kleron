@@ -538,6 +538,21 @@ export const useChatStore = defineStore('chat', () => {
     readState(convId).messageQueue = []
   }
 
+  /**
+   * Bumped by the command palette / shortcut to push the focused conversation's
+   * next queued message. Dispatch itself needs composer context (agent kickoff,
+   * spawned-panel binding), so the store only raises the request and Chat.vue
+   * performs it — same shape as `scrollGeneration`.
+   */
+  const queuePushRequest = ref(0)
+
+  /** Returns false when the focused conversation has nothing queued. */
+  function requestQueuePush(): boolean {
+    if (getQueueFor(_currentConvId.value).length === 0) return false
+    queuePushRequest.value++
+    return true
+  }
+
   /** Append a task from a TaskCreate tool call (id derived from creation order). */
   function ingestTaskCreate(
     terminalId: string,
@@ -1788,6 +1803,8 @@ export const useChatStore = defineStore('chat', () => {
     takeQueued,
     removeQueued,
     clearQueue,
+    queuePushRequest,
+    requestQueuePush,
     ensureConvState,
     registerSpawnedPanel,
     unregisterSpawnedPanel,

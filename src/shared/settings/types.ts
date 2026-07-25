@@ -305,6 +305,8 @@ export interface SettingsSchema {
   'chat.permissionMode': 'default' | 'auto' | 'plan'
   /** Global chat transcript density (spacing + thinking/tool visibility) */
   'chat.densityMode': ChatDensityMode
+  /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
+  'chat.queue.autoSend': boolean
 
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */

@@ -45,6 +45,7 @@ export type ShortcutAction =
   | 'chat.speech.speakMessage'
   | 'chat.speech.stop'
   | 'chat.speech.dictate'
+  | 'chat.queue.pushNext'
   | 'git.pull'
   | 'git.push'
   | 'git.fetch'
@@ -115,6 +116,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'chat.speech.speakMessage': 'ctrl_alt_s',
   'chat.speech.stop': 'ctrl_alt_shift_s',
   'chat.speech.dictate': 'ctrl_alt_d',
+  'chat.queue.pushNext': 'ctrl_alt_p',
   // Git — bindable but unbound by default (see KeyboardShortcutsSettings.vue)
   'git.pull': '',
   'git.push': '',

@@ -77,6 +77,28 @@ export function useAgentCommands(): void {
     toast.add({ title: DENSITY_TOAST[next].label, icon: DENSITY_TOAST[next].icon })
   })
 
+  // ── Chat message queue ───────────────────────────────────────────────────
+
+  registerAction('chat:push-queued', () => {
+    if (chatStore.requestQueuePush()) return
+    toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })
+  })
+
+  registerAction('chat:clear-queue', () => {
+    const cleared = chatStore.getQueueFor(chatStore.currentConversationId).length
+    if (!cleared) {
+      toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })
+      return
+    }
+    chatStore.clearQueue(chatStore.currentConversationId)
+    chatStore.setQueuePaused(chatStore.currentConversationId, false)
+    toast.add({
+      title: `Discarded ${cleared} queued message${cleared === 1 ? '' : 's'}`,
+      icon: 'i-lucide-list-x',
+      color: 'warning'
+    })
+  })
+
   registerAction('agents:toggle-codex-multiturn', () => {
     const next = !(settingsStore.get('chat.codexMultiTurn') as boolean)
     void settingsStore.set('chat.codexMultiTurn', next)

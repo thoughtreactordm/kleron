@@ -359,6 +359,18 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Cycle Density Mode',
     category: 'Chat',
     icon: 'i-lucide-rows-3'
+  },
+  {
+    id: 'chat:push-queued',
+    label: 'Chat: Push Next Queued Message',
+    category: 'Chat',
+    icon: 'i-lucide-corner-right-up'
+  },
+  {
+    id: 'chat:clear-queue',
+    label: 'Chat: Clear Message Queue',
+    category: 'Chat',
+    icon: 'i-lucide-list-x'
   }
 ]
 
@@ -742,6 +754,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:speak-last': 'chat.speech.speakMessage',
   'chat:stop-speech': 'chat.speech.stop',
   'chat:toggle-dictation': 'chat.speech.dictate',
+  'chat:push-queued': 'chat.queue.pushNext',
   // Git
   'git:pull': 'git.pull',
   'git:push': 'git.push',

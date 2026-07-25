@@ -939,6 +939,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'chat',
     enum: ['default', 'spacious', 'compact', 'quiet']
   },
+  {
+    key: 'chat.queue.autoSend',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Send messages queued during a turn automatically once that turn finishes. Off holds them in the queue until you push or send them by hand.',
+    group: 'chat'
+  },
 
   // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
   {

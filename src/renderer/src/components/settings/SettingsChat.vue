@@ -107,6 +107,13 @@
           class="w-56"
         />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.queue.autoSend')"
+        label="Auto-Send Queued Messages"
+        description="The composer stays enabled during a turn — anything you type queues up. On, queued messages send automatically when the turn finishes. Off, they wait in the queue until you send or push them. Push always interrupts the running turn, either way."
+      >
+        <USwitch v-model="chatQueueAutoSend" />
+      </UFormField>
 
       <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
       <UFormField
@@ -348,6 +355,11 @@ const chatDensityMode = computed({
 const densityModeDescription = computed(
   () => DENSITY_DESCRIPTIONS[chatDensityMode.value] ?? DENSITY_DESCRIPTIONS.default
 )
+
+const chatQueueAutoSend = computed({
+  get: () => settingsStore.get('chat.queue.autoSend') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.queue.autoSend', v)
+})
 
 // ── Speech (TTS) ──────────────────────────────────────────────────────────────
 

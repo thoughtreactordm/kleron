@@ -312,7 +312,7 @@
 
         <ChatQueueBar
           :messages="convQueue"
-          :paused="convQueuePaused"
+          :hold="convQueueHold"
           :streaming="convIsStreaming"
           @push="pushQueued"
           @remove="removeQueued"
@@ -533,7 +533,10 @@ const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConv
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
 const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
-const convQueuePaused = computed(() => chatStore.isQueuePaused(effectiveConvId.value))
+const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
+  if (chatStore.isQueuePaused(effectiveConvId.value)) return 'stopped'
+  return settingsStore.get('chat.queue.autoSend') ? 'none' : 'manual'
+})
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
@@ -1258,9 +1261,14 @@ async function onSubmit(): Promise<void> {
  * Send the next queued message. Called when a turn ends naturally; a manual
  * Stop pauses the queue so the backlog doesn't immediately undo the stop.
  */
-async function drainQueue(): Promise<void> {
+async function drainQueue(opts?: { force?: boolean }): Promise<void> {
   if (convIsStreaming.value) return
-  if (chatStore.isQueuePaused(effectiveConvId.value)) return
+  // `force` is the user asking directly (Resume), which outranks both the
+  // auto-send preference and a pause.
+  if (!opts?.force) {
+    if (!settingsStore.get('chat.queue.autoSend')) return
+    if (chatStore.isQueuePaused(effectiveConvId.value)) return
+  }
   if (!chatStore.beginQueueDispatch(effectiveConvId.value)) return
   try {
     const next = chatStore.dequeueMessage(effectiveConvId.value)
@@ -1311,7 +1319,7 @@ function clearQueue(): void {
 
 function resumeQueue(): void {
   chatStore.setQueuePaused(effectiveConvId.value, false)
-  void drainQueue()
+  void drainQueue({ force: true })
 }
 
 // Drain on turn completion. Watching the streaming flag (rather than hooking a
@@ -1320,6 +1328,17 @@ function resumeQueue(): void {
 watch(convIsStreaming, (streaming, wasStreaming) => {
   if (wasStreaming && !streaming) void drainQueue()
 })
+
+// Command palette / shortcut push. The request is global, so only the panel
+// showing the focused conversation acts on it.
+watch(
+  () => chatStore.queuePushRequest,
+  () => {
+    if (effectiveConvId.value !== chatStore.currentConversationId) return
+    const next = convQueue.value[0]
+    if (next) void pushQueued(next.id)
+  }
+)
 
 /**
  * Build an XML conversation-history block from prior messages and prepend it

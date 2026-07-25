@@ -10,9 +10,9 @@
         @click="collapsed = !collapsed"
       >
         <UIcon
-          :name="paused ? 'i-lucide-pause' : 'i-lucide-list-plus'"
+          :name="held ? 'i-lucide-pause' : 'i-lucide-list-plus'"
           class="size-4 shrink-0"
-          :class="paused ? 'text-warning' : 'text-primary'"
+          :class="held ? 'text-warning' : 'text-primary'"
         />
         <span class="type-item-title text-highlighted">{{ headline }}</span>
         <span class="truncate text-xs text-muted">{{ subhead }}</span>
@@ -23,12 +23,12 @@
         />
       </button>
       <UButton
-        v-if="paused"
+        v-if="held"
         icon="i-lucide-play"
         color="primary"
         variant="soft"
         size="xs"
-        label="Resume"
+        :label="hold === 'manual' ? 'Send next' : 'Resume'"
         @click="emit('resume')"
       />
       <UTooltip text="Discard all queued messages">
@@ -87,8 +87,12 @@ import type { QueuedChatMessage } from '@renderer/stores/chat'
 
 const props = defineProps<{
   messages: QueuedChatMessage[]
-  /** Auto-drain is suppressed — the user stopped the turn by hand. */
-  paused: boolean
+  /**
+   * Why the queue isn't draining on its own: `stopped` after a manual Stop,
+   * `manual` when auto-send is switched off in settings, `none` when it will
+   * drain by itself.
+   */
+  hold: 'none' | 'stopped' | 'manual'
   /** A turn is in flight, so pushing means interrupting it. */
   streaming: boolean
 }>()
@@ -106,8 +110,11 @@ const headline = computed(() =>
   props.messages.length === 1 ? '1 message queued' : `${props.messages.length} messages queued`
 )
 
+const held = computed(() => props.hold !== 'none')
+
 const subhead = computed(() => {
-  if (props.paused) return 'paused — you stopped the turn'
+  if (props.hold === 'stopped') return 'paused — you stopped the turn'
+  if (props.hold === 'manual') return 'auto-send is off — send these by hand'
   return props.streaming ? 'sends when this turn finishes' : 'sending...'
 })
 
