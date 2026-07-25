@@ -8,6 +8,20 @@
 // =============================================================================
 
 /**
+ * What a preview session is pointed at.
+ *
+ * - `dev-server` — the original mode: a PTY runs the project's dev command and
+ *   the session mounts once a localhost URL is detected. Keyed to a worktree /
+ *   projectRoot.
+ * - `static` — no server. The session mounts a `WebContentsView` directly at a
+ *   pre-known URL (e.g. an artifact served over `kleron-artifact://`), on an
+ *   optional isolated partition. There is no PTY, no dev command, and no URL
+ *   detection. Introduced by WS14-4 so artifacts can reuse the same
+ *   WebContentsView + CDP machinery for screenshots (WS14-9).
+ */
+export type PreviewSessionKind = 'dev-server' | 'static'
+
+/**
  * Lifecycle states for a preview session. Transitions are owned by
  * PreviewSessionManager. Downstream consumers should treat unknown states as
  * "not ready".
@@ -75,8 +89,12 @@ export interface ProjectSupport {
 export interface PreviewSession {
   // Identity
   id: string
-  worktreeId: string
-  projectRoot: string
+  /** What the session is pointed at. Defaults to `dev-server` for back-compat. */
+  kind: PreviewSessionKind
+  /** Null for `static` sessions, which are not tied to a worktree. */
+  worktreeId: string | null
+  /** Null for `static` sessions, which have no project on disk. */
+  projectRoot: string | null
 
   // Project capability
   projectSupport: ProjectSupport
@@ -84,7 +102,18 @@ export interface PreviewSession {
   // Runtime state
   status: PreviewStatus
   devServerPtyId: string | null
+  /**
+   * The URL the view is (or will be) mounted at. For `dev-server` this is
+   * populated on localhost detection; for `static` it mirrors `staticUrl` and
+   * is set the moment the view mounts.
+   */
   url: string | null
+  /**
+   * Source URL for `static` sessions — the persistent load target. Unlike
+   * `url` (which stop() clears), this survives teardown so restart()/wake()
+   * can remount. Null for `dev-server` sessions.
+   */
+  staticUrl: string | null
   debuggerAttached: boolean
 
   // Last known good snapshot, retained across crashes
@@ -104,6 +133,7 @@ export type PreviewFailureReason =
   | 'url-not-detected' // PTY ran but no localhost URL appeared in time
   | 'dev-server-exited' // PTY exited before URL detection
   | 'no-dev-command' // No devCommand resolved for the project
+  | 'no-static-url' // kind:'static' session created without a staticUrl
   | 'spawn-error' // pty.spawn threw
   | 'mount-error' // WebContentsView mount, loadURL, or debugger.attach failed
 
@@ -120,16 +150,38 @@ export interface PreviewFailure {
  * The auto-detection card will populate these from a worktree-lookup function.
  */
 export interface CreatePreviewSessionOptions {
-  worktreeId: string
-  projectRoot: string
-  /** When null, devCommand must be supplied later or start() will fail with `no-dev-command`. */
-  devCommand: string | null
+  /**
+   * Session mode. Defaults to `dev-server` when omitted so existing callers
+   * keep working unchanged. `static` skips the PTY / dev-command / URL-detection
+   * path entirely and mounts `staticUrl` directly.
+   */
+  kind?: PreviewSessionKind
+  /** Required for `dev-server`; ignored for `static`. */
+  worktreeId?: string
+  /** Required for `dev-server`; ignored for `static`. */
+  projectRoot?: string
+  /** When null, devCommand must be supplied later or start() will fail with `no-dev-command`. `dev-server` only. */
+  devCommand?: string | null
   /** Optional pre-computed support descriptor. Defaults to a permissive preview-only descriptor. */
   projectSupport?: ProjectSupport
-  /** Override working directory for the dev server PTY. Defaults to projectRoot. */
+  /** Override working directory for the dev server PTY. Defaults to projectRoot. `dev-server` only. */
   cwd?: string
-  /** Additional environment variables merged with process.env for the dev server PTY. */
+  /** Additional environment variables merged with process.env for the dev server PTY. `dev-server` only. */
   env?: Record<string, string>
+  /**
+   * Required for `kind: 'static'` — the URL the WebContentsView loads (e.g.
+   * `kleron-artifact://<id>/latest`). start() fails with `no-static-url` if this
+   * is missing on a static session.
+   */
+  staticUrl?: string
+  /**
+   * Optional Electron session partition string for `static` sessions (e.g.
+   * `artifact:<id>`). Isolates cookies / storage from the app. The caller is
+   * responsible for registering any custom protocol handlers and network policy
+   * on `session.fromPartition(partition)` BEFORE start() is called — the manager
+   * only wires the partition into the WebContentsView.
+   */
+  partition?: string
 }
 
 /**

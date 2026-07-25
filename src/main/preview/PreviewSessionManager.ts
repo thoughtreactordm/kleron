@@ -134,6 +134,14 @@ interface InternalPreviewSessionRecord {
   customCwd: string | null
   /** Custom env vars from build config. Merged with process.env at spawn time. */
   customEnv: Record<string, string> | null
+  /**
+   * Electron session partition for `static` sessions (e.g. `artifact:<id>`).
+   * Applied to the WebContentsView's webPreferences at mount time so the view
+   * gets an isolated cookie / storage jar. Null for `dev-server` sessions,
+   * which share the default session. Persists across restart()/wake() so the
+   * view always remounts on the same partition.
+   */
+  partition: string | null
 }
 
 /**
@@ -181,20 +189,27 @@ export class PreviewSessionManager extends EventEmitter {
    * `worktreeId`; the skeleton extends it to also take projectRoot and
    * devCommand directly so it can land before the auto-detection card.
    * The detection card will wrap this with a worktree-lookup function.
+   *
+   * `kind` defaults to `dev-server`. For `kind: 'static'` (WS14-4) there is no
+   * worktree, projectRoot, or dev command — the session mounts `staticUrl`
+   * directly and worktreeId/projectRoot are left null.
    */
   create(opts: CreatePreviewSessionOptions): PreviewSession {
     const now = Date.now()
+    const kind = opts.kind ?? 'dev-server'
     const session: PreviewSession = {
       id: randomUUID(),
-      worktreeId: opts.worktreeId,
-      projectRoot: opts.projectRoot,
+      kind,
+      worktreeId: opts.worktreeId ?? null,
+      projectRoot: opts.projectRoot ?? null,
       projectSupport: opts.projectSupport ?? {
         ...DEFAULT_PROJECT_SUPPORT,
-        devCommand: opts.devCommand
+        devCommand: opts.devCommand ?? null
       },
       status: 'idle',
       devServerPtyId: null,
       url: null,
+      staticUrl: kind === 'static' ? (opts.staticUrl ?? null) : null,
       debuggerAttached: false,
       lastScreenshotDataUri: null,
       lastErrorLog: null,
@@ -210,7 +225,8 @@ export class PreviewSessionManager extends EventEmitter {
       screenshotInterval: null,
       stopping: false,
       customCwd: opts.cwd ?? null,
-      customEnv: opts.env ?? null
+      customEnv: opts.env ?? null,
+      partition: kind === 'static' ? (opts.partition ?? null) : null
     })
     this.emitChanged(session)
     return session
@@ -239,12 +255,30 @@ export class PreviewSessionManager extends EventEmitter {
       return session
     }
 
+    // Static sessions (WS14-4) have no dev server: skip PTY spawn, custom-cwd
+    // resolution, and URL detection entirely. Mount the view directly at the
+    // pre-known URL.
+    if (session.kind === 'static') {
+      return this.startStatic(record)
+    }
+
     const devCommand = session.projectSupport.devCommand
     if (!devCommand || devCommand.trim().length === 0) {
       this.failSession(record, {
         reason: 'no-dev-command',
         message:
           'No dev command resolved for this project. Configure preview.devCommand or rely on supported-project detection (not yet implemented).'
+      })
+      return session
+    }
+
+    // Dev-server sessions always carry a projectRoot (the PTY's cwd). It's typed
+    // nullable only because `static` sessions leave it null; narrow it here.
+    const projectRoot = session.projectRoot
+    if (!projectRoot) {
+      this.failSession(record, {
+        reason: 'spawn-error',
+        message: 'Dev-server preview session created without a projectRoot.'
       })
       return session
     }
@@ -263,9 +297,7 @@ export class PreviewSessionManager extends EventEmitter {
 
     let term: ReturnType<typeof pty.spawn>
     try {
-      const spawnCwd = record.customCwd
-        ? path.resolve(session.projectRoot, record.customCwd)
-        : session.projectRoot
+      const spawnCwd = record.customCwd ? path.resolve(projectRoot, record.customCwd) : projectRoot
       const spawnEnv = record.customEnv
         ? { ...(process.env as Record<string, string>), ...record.customEnv }
         : (process.env as Record<string, string>)
@@ -391,6 +423,64 @@ export class PreviewSessionManager extends EventEmitter {
       exitDisposable.dispose()
       detector.dispose()
     }
+
+    return session
+  }
+
+  /**
+   * Start a `kind: 'static'` session (WS14-4). No PTY, no dev command, no URL
+   * detection — the load target is already known (`session.staticUrl`). We flip
+   * idle → starting, mount the WebContentsView (on the session's partition, if
+   * any) directly at that URL, attach the CDP debugger, and settle on `ready`.
+   *
+   * On mount failure the session is failed with `mount-error` rather than left
+   * spinning, mirroring the dev-server path's contract that consumers never see
+   * a `ready` session whose view doesn't exist.
+   *
+   * The caller is responsible for having registered any custom protocol handler
+   * (e.g. `kleron-artifact://`) and network policy on the partition session
+   * before calling start() — the manager stays scheme-agnostic.
+   */
+  private async startStatic(record: InternalPreviewSessionRecord): Promise<PreviewSession> {
+    const { session } = record
+
+    const staticUrl = session.staticUrl
+    if (!staticUrl || staticUrl.trim().length === 0) {
+      this.failSession(record, {
+        reason: 'no-static-url',
+        message:
+          'Static preview session created without a staticUrl. Pass { kind: "static", staticUrl } to create().'
+      })
+      return session
+    }
+
+    session.status = 'starting'
+    session.url = null
+    session.lastErrorLog = null
+    session.lastActiveAt = Date.now()
+    this.emitChanged(session)
+
+    try {
+      await this.mountSessionView(record, staticUrl)
+    } catch (err) {
+      this.failSession(record, {
+        reason: 'mount-error',
+        message: `Failed to mount static preview view: ${(err as Error).message}`
+      })
+      return session
+    }
+
+    // Re-check status: a stop() may have raced in during the async mount.
+    if (session.status !== 'starting') return session
+
+    session.url = staticUrl
+    session.status = 'ready'
+    session.lastActiveAt = Date.now()
+    this.emitChanged(session)
+    // Retention screenshots + concurrent-session cap apply to static sessions
+    // exactly as they do to dev-server ones.
+    this.startScreenshotCapture(record)
+    await this.enforceSessionCap(session.id).catch(() => {})
 
     return session
   }
@@ -840,7 +930,13 @@ export class PreviewSessionManager extends EventEmitter {
         // The preview is the user's untrusted dev server. Sandbox + isolation on.
         // No preload — see security note above.
         sandbox: true,
-        contextIsolation: true
+        contextIsolation: true,
+        // Static sessions (WS14-4) mount on a dedicated partition (e.g.
+        // `artifact:<id>`) so cookies / storage never leak into the app's
+        // default session. Dev-server sessions leave this undefined and use the
+        // default session. The caller registers protocol handlers + network
+        // policy on `session.fromPartition(partition)` before start().
+        ...(record.partition ? { partition: record.partition } : {})
       }
     })
     // Set a dark background so page reloads (HMR full-reload) don't flash
