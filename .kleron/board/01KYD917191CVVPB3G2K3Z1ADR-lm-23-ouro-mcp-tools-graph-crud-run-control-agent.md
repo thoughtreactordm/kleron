@@ -1,7 +1,7 @@
 ---
 taskId: 01KYD917191CVVPB3G2K3Z1ADR
 title: 'LM-23 · Ouro MCP tools — graph CRUD, run control & agent parity'
-status: todo
+status: in-progress
 priority: high
 labels:
   - mcp
@@ -19,7 +19,7 @@ dependsOn:
 effort: high
 order: 1
 created: '2026-07-25T18:36:36.264Z'
-updated: '2026-07-25T18:36:36.264Z'
+updated: '2026-07-25T19:30:29.549Z'
 ---
 **Phase 8 — Agent integration. Expose the complete Ouro authoring and run lifecycle through Kleron's shared tool registry so every agent with Kleron MCP/tool access can operate loops.**
 

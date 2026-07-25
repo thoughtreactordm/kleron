@@ -1,7 +1,7 @@
 ---
 title: Ouro loops
 created: '2026-07-24T19:00:00.000Z'
-updated: '2026-07-24T19:00:00.000Z'
+updated: '2026-07-25T19:40:00.000Z'
 ---
 # Ouro loops
 
@@ -79,3 +79,48 @@ Graph `defaults` (and Settings → Ouro) cap:
 - default Task executor + guard-judge model
 
 The live overlay shows node status, a budget meter, and a kill switch. Checkpoints and alarms are actionable from the overlay and the command palette.
+
+## Agent MCP tools (`kleron_ouro_*`)
+
+Any agent session with Kleron tools enabled (CLI MCP attach or in-process http-agentic) can author and operate loops through the shared `KLERON_TOOLS` registry — same names, schemas, and approval gating on every brand.
+
+### Suggested flow
+
+1. **Discover** — `kleron_ouro_list_loops` (compact summaries; prefer before `get_loop`)
+2. **Read** — `kleron_ouro_get_loop({ loopId })` for the full graph
+3. **Author** — `kleron_ouro_create_loop` / `kleron_ouro_update_loop` / `kleron_ouro_delete_loop` (approval required)
+4. **Run** — `kleron_ouro_run_loop({ loopId })` returns a run id immediately; the runtime drives in the background
+5. **Monitor** — `kleron_ouro_get_run` / `kleron_ouro_list_iterations` / `kleron_ouro_list_runs` (do not spam new runs)
+6. **Gate** — at a Human/Guard/alarm pause, use `kleron_ouro_decide_run` (`approve` | `reject` | `edit-and-continue`). Soft `kleron_ouro_resume_run` cannot bypass a checkpoint.
+7. **Control** — `kleron_ouro_pause_run`, `kleron_ouro_stop_run`, `kleron_ouro_kill_run`; delete history with `kleron_ouro_delete_run`
+
+Reads are auto-allowed. Definition writes and run control require the normal Kleron permission UI (`agents.mcp.alwaysAllow` still applies). There is no streaming MCP subscription — poll with read tools; the renderer continues to receive live `loop:run-event` pushes.
+
+### Minimal valid graph example
+
+```json
+{
+  "name": "Review once",
+  "id": "review-once",
+  "entryNodeId": "task",
+  "defaults": { "maxIterations": 1 },
+  "nodes": [
+    {
+      "id": "task",
+      "kind": "task",
+      "position": { "x": 0, "y": 0 },
+      "prompt": "Summarize the open PR risk.",
+      "executorId": "local-agent"
+    },
+    {
+      "id": "human",
+      "kind": "human",
+      "position": { "x": 240, "y": 0 },
+      "prompt": "Approve the summary?"
+    }
+  ],
+  "edges": [{ "id": "e1", "source": "task", "target": "human" }]
+}
+```
+
+Create it with `kleron_ouro_create_loop`, start with `kleron_ouro_run_loop({ loopId: "review-once" })`, then `kleron_ouro_decide_run` when the run pauses on `human`.
