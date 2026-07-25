@@ -3,28 +3,23 @@ import {
   type CheckpointDecisionInput,
   type LoopGraphCreate,
   type LoopGraphUpdate,
-  type LoopRun,
-  type LoopRunCreate,
-  type LoopRunEventType
+  type LoopRunCreate
 } from '../../shared/loop'
 import { emitLoopRunEvent } from '../services/loop/emitLoopRunEvent'
 import { loopGraphService } from '../services/loop/LoopGraphService'
 import { loopRunService } from '../services/loop/loopRunHost'
-import { getOuroRuntime } from '../services/loop/ouroRuntimeHost'
+import {
+  createOuroRun,
+  decideOuroRun,
+  killOuroRun,
+  pauseOuroRun,
+  resumeOuroRun,
+  startOuroRun,
+  stopOuroRun
+} from '../services/loop/ouroLifecycle'
 
 /** Re-export for callers that historically imported from this module. */
 export { emitLoopRunEvent }
-
-function emitFromRun(type: LoopRunEventType, run: LoopRun, reason?: string): void {
-  emitLoopRunEvent({
-    type,
-    runId: run.id,
-    graphId: run.graphId,
-    state: run.state,
-    at: new Date().toISOString(),
-    ...(reason ? { reason } : {})
-  })
-}
 
 /**
  * Ouro / loop IPC — graph CRUD + run lifecycle + checkpoint decisions.
@@ -33,6 +28,9 @@ function emitFromRun(type: LoopRunEventType, run: LoopRun, reason?: string): voi
  * Push channels (subscribe in preload):
  *  - `loop:changed` — graph file watcher (LoopWatcher / LM-03)
  *  - `loop:run-event` — live run status (this module + LM-09 / LM-11)
+ *
+ * Lifecycle mutations share {@link ../services/loop/ouroLifecycle} with MCP
+ * (`kleron_ouro_*`) so IPC and agents stay event-/persistence-identical.
  */
 export function registerLoopHandlers(): void {
   // ── Graph CRUD (LM-03) ─────────────────────────────────────────────────────
@@ -61,57 +59,32 @@ export function registerLoopHandlers(): void {
     loopRunService.listIterations(runId)
   )
 
-  ipcMain.handle('loop:createRun', (_event, input: LoopRunCreate) => {
-    const run = loopRunService.create(input)
-    emitFromRun('run-created', run)
-    return run
-  })
+  ipcMain.handle('loop:createRun', (_event, input: LoopRunCreate) => createOuroRun(input))
 
-  ipcMain.handle('loop:start', (_event, runId: string, activeNodeId?: string | null) => {
-    const run = loopRunService.start(runId, activeNodeId)
-    emitFromRun('run-started', run)
-    // Drive in the background — long runs must not block the IPC reply.
-    void getOuroRuntime()
-      .drive(run.id)
-      .catch((err) => {
-        console.error('[loop] drive after start failed:', err)
-        // Persist the failure + emit run-failed so the UI never shows a
-        // stuck `running` run when the pump itself crashes.
-        try {
-          getOuroRuntime().failRun(run.id, err instanceof Error ? err.message : String(err))
-        } catch (failErr) {
-          console.error('[loop] failRun after drive crash failed:', failErr)
-        }
-      })
-    return run
-  })
+  ipcMain.handle('loop:start', (_event, runId: string, activeNodeId?: string | null) =>
+    startOuroRun(runId, activeNodeId)
+  )
 
-  ipcMain.handle('loop:pause', (_event, runId: string, reason?: string) => {
-    return getOuroRuntime().pause(runId, reason)
-  })
+  ipcMain.handle('loop:pause', (_event, runId: string, reason?: string) =>
+    pauseOuroRun(runId, reason)
+  )
 
   ipcMain.handle('loop:resume', (_event, runId: string) => {
     // Soft resume only — checkpoint gates must use loop:decide (LM-11).
-    return getOuroRuntime().resume(runId)
+    return resumeOuroRun(runId)
   })
 
   /**
    * LM-11 — approve / reject / edit-and-continue at a paused gate.
    * Awaits the subsequent drive until the next pause or terminal status.
    */
-  ipcMain.handle('loop:decide', (_event, runId: string, input: CheckpointDecisionInput) => {
-    return getOuroRuntime().decide(runId, input)
-  })
+  ipcMain.handle('loop:decide', (_event, runId: string, input: CheckpointDecisionInput) =>
+    decideOuroRun(runId, input)
+  )
 
-  ipcMain.handle('loop:stop', (_event, runId: string) => {
-    const run = loopRunService.stop(runId)
-    emitFromRun('run-stopped', run)
-    return run
-  })
+  ipcMain.handle('loop:stop', (_event, runId: string) => stopOuroRun(runId))
 
-  ipcMain.handle('loop:kill', (_event, runId: string) => {
-    return getOuroRuntime().kill(runId)
-  })
+  ipcMain.handle('loop:kill', (_event, runId: string) => killOuroRun(runId))
 
   ipcMain.handle('loop:deleteRun', (_event, runId: string) => loopRunService.delete(runId))
 }
