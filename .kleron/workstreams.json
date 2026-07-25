@@ -103,7 +103,7 @@
       "description": "Ouro (ouroboros) — a visual, checkpoint-gated agent-loop editor panel. Compose loops as a Vue Flow node graph (prompt → agent → guard → branch → repeat) that runs locally and visibly with a live trace, budget meter, and kill switch. Hybrid guards blend LLM judgment (cheap local via DelegateJobService) with deterministic predicates (iteration/budget caps, tests, exit codes, regex, files-changed) to decide continue / pause / notify / alarm / escalate. Per-node executor choice — local CLI (AgentSessionService), local model, or Claude/Codex cloud (subscription-backed, async dispatch→poll→apply via `claude --bg` / `codex cloud`); orchestration and gates always stay local. Git-tracked loop defs in .kleron + SQLite run state (resumable). Deliberately anti-'Ralph': supervised, legible loops, not fire-and-forget. Scheduling (cron-style starts) is backlogged (LM-22). Phases 0–5 ship a local Ouro; 6–7 add cloud + board integration.",
       "color": "purple",
       "order": 12,
-      "cardCounter": 22
+      "cardCounter": 23
     }
   ],
   "config": {
