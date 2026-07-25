@@ -13,6 +13,24 @@ export type ContextCardType =
   | 'image'
   | 'pasted-text'
 
+/**
+ * Per-type default intent for pinned context cards (WS10-5).
+ * Shown as an editable hint chip; silent on send unless the user customizes it.
+ */
+export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
+  'kanban-card': 'work this card',
+  file: 'review this',
+  'code-selection': 'review this',
+  'git-diff': 'review this',
+  image: 'analyze this',
+  'terminal-output': 'fix this',
+  'element-selection': 'fix this',
+  'pasted-text': 'reference this',
+  insight: 'reference this',
+  'professor-tip': 'reference this',
+  'widget-output': 'reference this'
+}
+
 export interface ContextCardSource {
   panelId: string
   metadata: Record<string, unknown>
@@ -28,4 +46,26 @@ export interface ContextCard {
   source: ContextCardSource
   pinned: boolean
   createdAt: number
+  /**
+   * Inferred send intent for this pin (WS10-5).
+   * Defaults to {@link CARD_INTENT_DEFAULTS}[type] when omitted on add.
+   * Empty string = user cleared the hint (omit intent).
+   */
+  hint?: string
+}
+
+export function defaultHintFor(type: ContextCardType): string {
+  return CARD_INTENT_DEFAULTS[type]
+}
+
+/** Effective hint for a card. Empty string means the user omitted intent. */
+export function resolveCardHint(card: Pick<ContextCard, 'type' | 'hint'>): string {
+  if (card.hint !== undefined) return card.hint
+  return CARD_INTENT_DEFAULTS[card.type]
+}
+
+export function isCustomCardHint(card: Pick<ContextCard, 'type' | 'hint'>): boolean {
+  const hint = resolveCardHint(card).trim()
+  if (!hint) return false
+  return hint !== CARD_INTENT_DEFAULTS[card.type]
 }

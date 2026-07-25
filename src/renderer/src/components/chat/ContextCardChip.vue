@@ -3,7 +3,7 @@
     <UPopover
       :content="{ side: 'top', align: 'center', sideOffset: 8 }"
       :ui="{ content: 'max-w-md' }"
-      :disabled="expanded"
+      :disabled="expanded || editingHint"
     >
       <div class="relative">
         <UButton
@@ -64,6 +64,50 @@
       </template>
     </UPopover>
 
+    <!-- WS10-5: editable intent hint (per-type default; silent on send unless customized) -->
+    <div class="mt-0.5 flex max-w-[160px] items-center gap-0.5 px-0.5">
+      <input
+        v-if="editingHint"
+        ref="hintInputEl"
+        v-model="draftHint"
+        type="text"
+        class="min-w-0 flex-1 rounded border border-primary/40 bg-elevated px-1 py-px type-micro leading-tight text-muted outline-none focus:border-primary"
+        aria-label="Edit pin intent"
+        @keydown.enter.prevent="commitHint"
+        @keydown.escape.prevent="cancelHint"
+        @blur="commitHint"
+        @click.stop
+      />
+      <button
+        v-else
+        type="button"
+        class="min-w-0 flex-1 truncate rounded px-1 py-px type-micro leading-tight text-left transition-colors"
+        :class="
+          hasHint
+            ? isCustom
+              ? 'text-primary/80 hover:bg-primary/10'
+              : 'text-muted/50 hover:bg-elevated hover:text-muted'
+            : 'text-muted/35 italic hover:bg-elevated hover:text-muted/60'
+        "
+        :aria-label="hasHint ? `Edit intent: ${displayHint}` : 'Add pin intent'"
+        @click.stop="startEditHint"
+      >
+        {{ hasHint ? displayHint : 'no intent' }}
+      </button>
+      <button
+        v-if="hasHint && !editingHint"
+        type="button"
+        class="shrink-0 rounded p-0.5 text-muted/40 opacity-0 transition-opacity hover:text-muted group-hover/chip:opacity-100"
+        aria-label="Clear pin intent"
+        @click.stop="clearHint"
+      >
+        <UIcon
+          name="i-lucide-x"
+          class="size-2.5"
+        />
+      </button>
+    </div>
+
     <div
       v-if="expanded && previewText"
       class="mt-1 max-w-[200px] rounded bg-elevated/50 px-2 py-1 type-micro leading-tight text-muted line-clamp-3"
@@ -74,8 +118,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, ref } from 'vue'
 import type { ContextCard, ContextCardType } from '@shared/contextCards'
+import { CARD_INTENT_DEFAULTS, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import ContextCardPreview from './ContextCardPreview.vue'
 
 const props = defineProps<{
@@ -83,9 +128,10 @@ const props = defineProps<{
   expanded?: boolean
 }>()
 
-defineEmits<{
+const emit = defineEmits<{
   remove: [id: string]
   action: [verb: string, card: ContextCard]
+  'update-hint': [id: string, hint: string]
 }>()
 
 const QUICK_ACTIONS = [
@@ -127,4 +173,35 @@ const previewText = computed(() => {
   const c = props.card.content
   return typeof c === 'string' ? c.slice(0, 200) : ''
 })
+
+const displayHint = computed(() => resolveCardHint(props.card))
+const hasHint = computed(() => displayHint.value.trim().length > 0)
+const isCustom = computed(() => isCustomCardHint(props.card))
+
+const editingHint = ref(false)
+const draftHint = ref('')
+const hintInputEl = ref<HTMLInputElement | null>(null)
+
+function startEditHint(): void {
+  draftHint.value = displayHint.value || CARD_INTENT_DEFAULTS[props.card.type]
+  editingHint.value = true
+  nextTick(() => {
+    hintInputEl.value?.focus()
+    hintInputEl.value?.select()
+  })
+}
+
+function commitHint(): void {
+  if (!editingHint.value) return
+  editingHint.value = false
+  emit('update-hint', props.card.id, draftHint.value.trim())
+}
+
+function cancelHint(): void {
+  editingHint.value = false
+}
+
+function clearHint(): void {
+  emit('update-hint', props.card.id, '')
+}
 </script>

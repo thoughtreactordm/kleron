@@ -52,6 +52,7 @@ describe('contextCards.serialize — image modes', () => {
     const out = store.serialize({ imageMode: 'native' })
     expect(out).not.toContain('shot.png')
     expect(out).toContain('note')
+    expect(out).toContain('Intent: reference this')
     // header counts only the emitted (non-image) block
     expect(out).toContain('[Context: 1 item pinned]')
   })
@@ -64,18 +65,21 @@ describe('contextCards.serialize — image modes', () => {
   it('file mode references the resolved on-disk path', () => {
     store.add(imageCard('img-1'))
     const out = store.serialize({ imageMode: 'file', imagePaths: { 'img-1': '/tmp/a/x.png' } })
+    expect(out).toContain('Intent: analyze this')
     expect(out).toContain('[Image: /tmp/a/x.png — read this file to view the image]')
   })
 
   it('file mode notes undelivered when no path resolved', () => {
     store.add(imageCard('img-1'))
     const out = store.serialize({ imageMode: 'file', imagePaths: {} })
+    expect(out).toContain('Intent: analyze this')
     expect(out).toContain('[Image attached — could not be delivered]')
   })
 
   it('placeholder / default mode notes the model cannot take images', () => {
     store.add(imageCard('img-1'))
     expect(store.serialize()).toContain('[Image attached — model does not support images]')
+    expect(store.serialize()).toContain('Intent: analyze this')
     expect(store.serialize({ imageMode: 'placeholder' })).toContain(
       '[Image attached — model does not support images]'
     )

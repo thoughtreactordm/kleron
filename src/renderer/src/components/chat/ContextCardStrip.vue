@@ -54,6 +54,7 @@
           :card="card"
           :expanded="store.previewExpanded"
           @remove="store.remove"
+          @update-hint="store.setHint"
           @action="(action, card) => $emit('action', action, card)"
         />
       </div>

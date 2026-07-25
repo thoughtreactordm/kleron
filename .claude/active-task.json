@@ -1,1 +1,7 @@
-{"title":"LM-23 · Ouro MCP tools — graph CRUD, run control & agent parity","url":"WS13-23","taskId":"01KYD917191CVVPB3G2K3Z1ADR","project":"kleron","branch":"0.9/lm-23-ouro-mcp-tools"}
+{
+  "title": "Pinning suffices as a prompt (hybrid hint chip)",
+  "url": "WS10-5",
+  "taskId": "01KV8HM27WT4TWNWBMWTHP63FD",
+  "project": "kleron",
+  "branch": "0.9/ws10-5-context-hint-chip"
+}

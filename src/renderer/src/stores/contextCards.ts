@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
+import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dockviewApi } from './layout'
 
 export type SelectionProvider = () => ContextCard | null
@@ -36,6 +37,16 @@ export interface ImageSerializeOpts {
   imagePaths?: Record<string, string>
 }
 
+function intentLine(card: ContextCard): string {
+  const hint = resolveCardHint(card).trim()
+  return hint ? `Intent: ${hint}` : ''
+}
+
+function withIntent(header: string, card: ContextCard, rest: string): string {
+  const intent = intentLine(card)
+  return intent ? `${header}\n${intent}\n${rest}` : `${header}\n${rest}`
+}
+
 function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null {
   const label = LABEL_MAP[card.type] ?? card.type
   const header = `--- ${label}: ${card.title} ---`
@@ -46,20 +57,24 @@ function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null
     if (mode === 'file') {
       const filePath = opts?.imagePaths?.[card.id]
       if (filePath) {
-        return `${header}\n[Image: ${filePath} — read this file to view the image]`
+        return withIntent(header, card, `[Image: ${filePath} — read this file to view the image]`)
       }
-      return `${header}\n[Image attached — could not be delivered]`
+      return withIntent(header, card, '[Image attached — could not be delivered]')
     }
-    return `${header}\n[Image attached — model does not support images]`
+    return withIntent(header, card, '[Image attached — model does not support images]')
   }
 
   const body =
     card.preview ?? (typeof card.content === 'string' ? card.content : JSON.stringify(card.content))
   const screenshotPath = (card.source?.metadata as Record<string, unknown>)?.screenshotPath
   if (typeof screenshotPath === 'string') {
-    return `${header}\n[Screenshot: ${screenshotPath} — read this file for a visual of the element]\n${body}`
+    return withIntent(
+      header,
+      card,
+      `[Screenshot: ${screenshotPath} — read this file for a visual of the element]\n${body}`
+    )
   }
-  return `${header}\n${body}`
+  return withIntent(header, card, body)
 }
 
 export const useContextCardsStore = defineStore('contextCards', () => {
@@ -72,7 +87,11 @@ export const useContextCardsStore = defineStore('contextCards', () => {
 
   function add(card: ContextCard): void {
     if (cards.value.some((c) => c.id === card.id)) return
-    cards.value.push({ ...card, pinned: true })
+    cards.value.push({
+      ...card,
+      pinned: true,
+      hint: card.hint !== undefined ? card.hint : defaultHintFor(card.type)
+    })
   }
 
   function remove(id: string): void {
@@ -89,6 +108,12 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     cards.value = [...reordered, ...rest]
   }
 
+  function setHint(id: string, hint: string): void {
+    const card = cards.value.find((c) => c.id === id)
+    if (!card) return
+    card.hint = hint
+  }
+
   function patchMetadata(id: string, metadata: Record<string, unknown>): void {
     const card = cards.value.find((c) => c.id === id)
     if (!card) return
@@ -96,6 +121,15 @@ export const useContextCardsStore = defineStore('contextCards', () => {
       ...card.source,
       metadata: { ...card.source.metadata, ...metadata }
     }
+  }
+
+  /** Custom (non-default) hints to prepend on send — keeps default intents silent. */
+  function customHintPrefix(): string {
+    const lines = pinnedCards.value
+      .filter(isCustomCardHint)
+      .map((c) => resolveCardHint(c).trim())
+      .filter(Boolean)
+    return lines.join('\n')
   }
 
   function clearAll(): void {
@@ -144,12 +178,14 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     add,
     remove,
     reorder,
+    setHint,
     patchMetadata,
     clearAll,
     togglePreview,
     registerSelectionProvider,
     unregisterSelectionProvider,
     pinCurrentSelection,
-    serialize
+    serialize,
+    customHintPrefix
   }
 })

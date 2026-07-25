@@ -1188,7 +1188,10 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
   // Serialize pinned context cards and prepend to the agent-facing prompt.
   // The UI always shows the original text; the prefixed version is only
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
+  // WS10-5: default intents stay in the formatted context blocks (silent);
+  // only user-customized hints are prepended as an explicit instruction line.
   const contextPrefix = contextCardsStore.serialize(serializeOpts)
+  const customHintPrefix = contextCardsStore.customHintPrefix()
   const guidancePrefix =
     chatStore.selectedAgent && !isHttpAgenticBrand(chatStore.selectedAgent.brand)
       ? await loadProfessorGuidancePrompt()
@@ -1196,7 +1199,9 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext ? `${gifContext}\n\n${text}` : text
   const basePrompt = retry ? retry.content : promptBody
-  const agentPrompt = [guidancePrefix, contextPrefix, basePrompt].filter(Boolean).join('\n\n')
+  const agentPrompt = [guidancePrefix, contextPrefix, customHintPrefix, basePrompt]
+    .filter(Boolean)
+    .join('\n\n')
 
   input.value = ''
   pendingGagGif.value = null
