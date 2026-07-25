@@ -133,6 +133,24 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
     return filePath
   })
 
+  // Write a pasted/dragged image blob (base64 data URI) to an EPHEMERAL temp
+  // file. Persistence now rides on the chat message itself (base64 message part
+  // in chat.db, see WS10-3), so this file only exists to feed the temp-file
+  // delivery path — the agent Reads it when the active model can't take inline
+  // image blocks. tmpdir (like screenshots) avoids unbounded orphan buildup in
+  // userData. Returns the absolute path.
+  ipcMain.handle('attachments:writeImage', (_event, dataUri: string) => {
+    const match = dataUri.match(/^data:(image\/[\w.+-]+);base64,(.+)$/)
+    if (!match) throw new Error('Invalid image data URI')
+    const ext = match[1].split('/')[1]?.split('+')[0] || 'png'
+    const buffer = Buffer.from(match[2], 'base64')
+    const dir = path.join(os.tmpdir(), 'kleron-attachments')
+    fs.mkdirSync(dir, { recursive: true })
+    const filePath = path.join(dir, `${crypto.randomUUID()}.${ext}`)
+    fs.writeFileSync(filePath, buffer)
+    return filePath
+  })
+
   ipcMain.handle('fs:ensureDir', (_event, dirPath: string) => {
     const resolved = assertWithinProject(dirPath)
     fs.mkdirSync(resolved, { recursive: true })

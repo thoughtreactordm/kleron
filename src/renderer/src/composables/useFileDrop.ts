@@ -1,5 +1,6 @@
 import { ref, onMounted, onUnmounted, type Ref } from 'vue'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { downscaleImageDataUrl } from '@renderer/utils/imageScale'
 import type { ContextCard } from '@shared/contextCards'
 
 const TEXT_EXTENSIONS = new Set([
@@ -199,6 +200,27 @@ export function useFileDrop(): UseFileDropReturn {
         }
       }
 
+      // Images pin as first-class `image` cards (like paste) — downscaled and
+      // re-encoded so the persisted base64 stays small (WS10-3).
+      if (category === 'image') {
+        const scaled = await downscaleImageDataUrl(content)
+        contextCardsStore.add({
+          id: crypto.randomUUID(),
+          type: 'image',
+          title: file.name,
+          summary: `image · ${humanSize(file.size)}`,
+          content: scaled,
+          preview: `Image · ${humanSize(file.size)}`,
+          source: {
+            panelId: 'file-drop',
+            metadata: { category: 'image', mimeType: file.type, fileSize: file.size }
+          },
+          pinned: true,
+          createdAt: Date.now()
+        })
+        continue
+      }
+
       const filePath = (file as unknown as { path?: string }).path
       const card: ContextCard = {
         id: crypto.randomUUID(),
@@ -245,8 +267,8 @@ export function useFileDrop(): UseFileDropReturn {
       }
 
       const reader = new FileReader()
-      reader.onload = () => {
-        const dataUrl = reader.result as string
+      reader.onload = async () => {
+        const dataUrl = await downscaleImageDataUrl(reader.result as string)
         const name = file.name || `pasted-image-${Date.now()}.${file.type.split('/')[1] || 'png'}`
         const card: ContextCard = {
           id: crypto.randomUUID(),

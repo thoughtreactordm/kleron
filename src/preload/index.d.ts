@@ -1,6 +1,7 @@
 import { ElectronAPI } from '@electron-toolkit/preload'
 import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
+import type { AgentImageBlock } from '../shared/agentImages'
 import type {
   RustCompletionList,
   RustDiagnosticsPayload,
@@ -40,6 +41,7 @@ declare global {
       fsReadFileBytes: (filePath: string) => Promise<Uint8Array>
       fsWriteFile: (filePath: string, content: string) => Promise<void>
       screenshotSaveTempFile: (dataUri: string) => Promise<string>
+      attachmentsWriteImage: (dataUri: string) => Promise<string>
       fsEnsureDir: (dirPath: string) => Promise<void>
       fsExists: (filePath: string) => Promise<boolean>
       fsDeleteFile: (filePath: string) => Promise<void>
@@ -411,7 +413,11 @@ declare global {
         brand?: string
         agentLabel?: string
       }) => Promise<string>
-      claudeStreamSendUser: (conversationId: string, text: string) => Promise<boolean>
+      claudeStreamSendUser: (
+        conversationId: string,
+        text: string,
+        images?: AgentImageBlock[]
+      ) => Promise<boolean>
       claudeStreamInterrupt: (conversationId: string) => Promise<void>
       claudeStreamSetPermissionMode: (
         conversationId: string,

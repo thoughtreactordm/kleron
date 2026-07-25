@@ -95,6 +95,9 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
         out.push({ kind: 'diff', part })
         continue
       }
+      // Image parts only ride on user messages (rendered by UserMessage.vue);
+      // they never appear in the agent-message rounds this segmenter builds.
+      if (part.type === 'image') continue
       if (!currentRound) currentRound = []
       if (part.type === 'tool-use') {
         const prev = currentRound[currentRound.length - 1]

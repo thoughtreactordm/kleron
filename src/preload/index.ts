@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
+import type { AgentImageBlock } from '@shared/agentImages'
 import type {
   TtsProviderId as SpeechTtsProvider,
   SttProviderId as SpeechSttProvider,
@@ -66,6 +67,8 @@ const api = {
     ipcRenderer.invoke('fs:writeFile', filePath, content) as Promise<void>,
   screenshotSaveTempFile: (dataUri: string) =>
     ipcRenderer.invoke('screenshot:saveTempFile', dataUri) as Promise<string>,
+  attachmentsWriteImage: (dataUri: string) =>
+    ipcRenderer.invoke('attachments:writeImage', dataUri) as Promise<string>,
   fsEnsureDir: (dirPath: string) => ipcRenderer.invoke('fs:ensureDir', dirPath) as Promise<void>,
   fsExists: (filePath: string) => ipcRenderer.invoke('fs:exists', filePath) as Promise<boolean>,
   fsDeleteFile: (filePath: string) =>
@@ -688,8 +691,8 @@ const api = {
     brand?: string
     agentLabel?: string
   }) => ipcRenderer.invoke('claudeStream:start', opts) as Promise<string>,
-  claudeStreamSendUser: (conversationId: string, text: string) =>
-    ipcRenderer.invoke('claudeStream:sendUser', conversationId, text) as Promise<boolean>,
+  claudeStreamSendUser: (conversationId: string, text: string, images?: AgentImageBlock[]) =>
+    ipcRenderer.invoke('claudeStream:sendUser', conversationId, text, images) as Promise<boolean>,
   claudeStreamInterrupt: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:interrupt', conversationId) as Promise<void>,
   claudeStreamSetPermissionMode: (

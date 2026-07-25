@@ -8,6 +8,22 @@
     :class="entranceClass"
   >
     <template #content>
+      <!-- Pasted/dragged images attached to this turn (WS10-3). -->
+      <div
+        v-if="imageParts.length"
+        class="flex flex-wrap justify-end gap-2"
+        :class="{ 'mb-2': userTextToRender || msg.gagGif }"
+      >
+        <img
+          v-for="(img, i) in imageParts"
+          :key="i"
+          :src="img.dataUri"
+          :alt="img.filename || 'attached image'"
+          class="max-h-[280px] max-w-[280px] rounded-[var(--ui-radius)] bg-muted object-contain"
+          loading="lazy"
+        />
+      </div>
+
       <img
         v-if="msg.gagGif"
         :src="msg.gagGif.previewUrl"
@@ -33,7 +49,7 @@ import { computed } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
 
-import type { ChatMessage } from '../../types'
+import type { ChatMessage, ChatMessagePart } from '../../types'
 
 const props = defineProps<{
   msg: ChatMessage
@@ -42,6 +58,14 @@ const props = defineProps<{
 }>()
 
 const entranceClass = useMountEntrance()
+
+/** Inline image parts attached to this user message (pasted/dragged, WS10-3). */
+const imageParts = computed(
+  () =>
+    props.msg.parts?.filter(
+      (p): p is Extract<ChatMessagePart, { type: 'image' }> => p.type === 'image'
+    ) ?? []
+)
 
 /**
  * Rendered HTML for user messages. Prefers `displayContent` (set when the

@@ -444,7 +444,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useChatStore, type QueuedChatMessage } from '@renderer/stores/chat'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
-import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
@@ -470,6 +470,8 @@ import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
+import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
+import { imageCardToPart } from '@renderer/utils/imageScale'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -1149,10 +1151,44 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
   retryPayload.value = null
   promptHistory.addEntry(text)
 
+  // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
+  // stream sessions take them as inline content blocks; every other transport
+  // gets a persisted temp-file path baked into the prompt text and Reads it.
+  const agent = chatStore.selectedAgent
+  const imageCards = contextCardsStore.pinnedCards.filter((c) => c.type === 'image')
+  const useNativeImages =
+    !!agent && usesStreamSession(agent) && agent.brand === 'claude' && !!agent.supportsVision
+
+  // Snapshot the pinned images as inline message parts — these render in the
+  // transcript and persist with the message regardless of how they reach the
+  // agent (native block / temp-file). Captured now so context-tray
+  // auto-dismiss below can't strip them before dispatch.
+  const imageParts = imageCards
+    .map((c) => imageCardToPart(c))
+    .filter((p): p is Extract<ChatMessagePart, { type: 'image' }> => p !== null)
+
+  let imageBlocks: AgentImageBlock[] | undefined
+  let serializeOpts: ImageSerializeOpts | undefined
+  if (imageCards.length > 0 && useNativeImages) {
+    imageBlocks = imageCards
+      .map((c) => dataUriToImageBlock(c.content))
+      .filter((b): b is AgentImageBlock => b !== null)
+    serializeOpts = { imageMode: 'native' }
+  } else if (imageCards.length > 0) {
+    const imagePaths: Record<string, string> = {}
+    await Promise.all(
+      imageCards.map(async (c) => {
+        const filePath = await ensureAttachmentPath(c)
+        if (filePath) imagePaths[c.id] = filePath
+      })
+    )
+    serializeOpts = { imageMode: 'file', imagePaths }
+  }
+
   // Serialize pinned context cards and prepend to the agent-facing prompt.
   // The UI always shows the original text; the prefixed version is only
   // sent to the agent (via `content` for Ollama, via `prompt` for CLI agents).
-  const contextPrefix = contextCardsStore.serialize(chatStore.selectedAgent?.supportsVision)
+  const contextPrefix = contextCardsStore.serialize(serializeOpts)
   const guidancePrefix =
     chatStore.selectedAgent && !isHttpAgenticBrand(chatStore.selectedAgent.brand)
       ? await loadProfessorGuidancePrompt()
@@ -1174,7 +1210,29 @@ async function composeQueued(text: string): Promise<QueuedChatMessage> {
     text,
     displayContent: retry?.displayContent ?? resolveDisplayContent(text) ?? text,
     gagGif: selectedGagGif ?? undefined,
+    imageBlocks,
+    imageParts: imageParts.length ? imageParts : undefined,
     queuedAt: new Date().toISOString()
+  }
+}
+
+/**
+ * Ensure a pinned image card has a durable on-disk path, writing its data URI to
+ * the attachments store on first use and caching the path back onto the card so
+ * repeated turns reuse the same file. Used for the temp-file delivery path
+ * (non-vision / non-Claude agents Read the file). Returns null on failure.
+ */
+async function ensureAttachmentPath(card: ContextCard): Promise<string | null> {
+  const cached = (card.source?.metadata as Record<string, unknown> | undefined)?.filePath
+  if (typeof cached === 'string') return cached
+  if (typeof card.content !== 'string' || !card.content.startsWith('data:image')) return null
+  try {
+    const filePath = await window.api.attachmentsWriteImage(card.content)
+    contextCardsStore.patchMetadata(card.id, { filePath })
+    return filePath
+  } catch (err) {
+    console.error('[attachments] write failed:', err)
+    return null
   }
 }
 
@@ -1208,6 +1266,7 @@ async function dispatchQueued(
     displayContent: queued.displayContent,
     timestamp: new Date().toISOString(),
     gagGif: queued.gagGif,
+    parts: queued.imageParts,
     baselineSha: msgBaselineSha ?? undefined,
     untrackedBaseline: msgUntrackedBaseline
   }
@@ -1253,7 +1312,7 @@ async function dispatchQueued(
         ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
         : chatStore.selectedEffort
     if (usesStreamSession(agent)) {
-      await streamSessionKickoff(agent, queued.agentPrompt)
+      await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks)
     } else {
       await kickoff({
         agent,
@@ -1416,7 +1475,11 @@ async function loadProfessorGuidancePrompt(): Promise<string> {
  * history (both user and agent turns) as context in the first prompt so the
  * fresh CLI has complete awareness of the prior thread.
  */
-async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise<void> {
+async function streamSessionKickoff(
+  agent: AgentConfig,
+  prompt: string,
+  imageBlocks?: AgentImageBlock[]
+): Promise<void> {
   const convId = effectiveConvId.value
   if (!convId) return
 
@@ -1520,7 +1583,7 @@ async function streamSessionKickoff(agent: AgentConfig, prompt: string): Promise
       effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
     }
 
-    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt)
+    const sent = await window.api.claudeStreamSendUser(convId, effectivePrompt, imageBlocks)
     if (!sent) {
       chatStore.completeAgentMessage(terminalId, false, 'error')
       toast.add({

@@ -6,6 +6,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import type { AgentImageBlock } from '@shared/agentImages'
 import type {
   AgentConfig,
   AgentTask,
@@ -53,6 +54,20 @@ export interface QueuedChatMessage {
   /** Transcript-facing text (slash-command expansion, retry payloads, …). */
   displayContent: string
   gagGif?: ChatGagGif
+  /**
+   * Inline image content blocks for vision-capable stream sessions (Claude).
+   * Non-vision / non-Claude transports instead get a temp-file path baked into
+   * `agentPrompt` and Read it, so this stays empty for them. Snapshotted at
+   * compose time like everything else in the queued message.
+   */
+  imageBlocks?: AgentImageBlock[]
+  /**
+   * Image parts rendered inline on the user's transcript bubble and persisted
+   * with the message (base64 data URIs). Independent of `imageBlocks`/temp-file
+   * delivery — this is the display + persistence copy, snapshotted at compose
+   * time so it survives context-tray auto-dismiss (WS10-3).
+   */
+  imageParts?: ChatMessagePart[]
   queuedAt: string
 }
 
@@ -1864,6 +1879,7 @@ function buildFlatContent(parts: ChatMessagePart[]): string {
         }
         case 'error':
           return p.text
+        case 'image':
         case 'thinking':
         case 'tool-use':
         case 'tool-result':

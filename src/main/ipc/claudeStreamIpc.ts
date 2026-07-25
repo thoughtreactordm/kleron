@@ -1,5 +1,6 @@
 import { ipcMain } from 'electron'
 import type { ClaudePermissionMode, PermissionDecision } from '../services/ClaudeStreamSession'
+import type { AgentImageBlock } from '@shared/agentImages'
 import { agentSessionService, type AgentSessionStartOpts } from '../services/AgentSessionService'
 import {
   KleronMcpInteractionBroker,
@@ -14,9 +15,12 @@ export function registerClaudeStreamHandlers(): void {
     return agentSessionService.start(opts)
   })
 
-  ipcMain.handle('claudeStream:sendUser', (_event, conversationId: string, text: string) => {
-    return agentSessionService.sendUser(conversationId, text)
-  })
+  ipcMain.handle(
+    'claudeStream:sendUser',
+    (_event, conversationId: string, text: string, images?: AgentImageBlock[]) => {
+      return agentSessionService.sendUser(conversationId, text, images)
+    }
+  )
 
   ipcMain.handle('claudeStream:interrupt', (_event, conversationId: string) => {
     agentSessionService.interrupt(conversationId)

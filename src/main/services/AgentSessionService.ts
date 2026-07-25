@@ -22,6 +22,7 @@ import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
 import type { AgentBrand } from '../../shared/adapters/types'
+import type { AgentImageBlock } from '@shared/agentImages'
 
 /** Brands served by the in-process HTTP-agentic runtime (no CLI process). */
 const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set(['ollama', 'openrouter', 'kimi'])
@@ -36,7 +37,7 @@ export interface AgentSessionStartOpts extends StreamSessionStartOpts {
 /** The common surface both transports implement (mirrors ClaudeStreamSessionService). */
 interface AgentSessionImpl {
   start(opts: StreamSessionStartOpts & { agentLabel?: string; brand?: AgentBrand }): Promise<string>
-  sendUser(conversationId: string, text: string): boolean
+  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean
   interrupt(conversationId: string): void
   setPermissionMode(conversationId: string, mode: ClaudePermissionMode): boolean
   respondToPermission(conversationId: string, decision: PermissionDecision): boolean
@@ -67,8 +68,8 @@ export class AgentSessionService {
     return this.implFor(brand).start(opts)
   }
 
-  sendUser(conversationId: string, text: string): boolean {
-    return this.resolve(conversationId).sendUser(conversationId, text)
+  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
+    return this.resolve(conversationId).sendUser(conversationId, text, images)
   }
 
   interrupt(conversationId: string): void {

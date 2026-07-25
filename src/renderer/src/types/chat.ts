@@ -54,6 +54,20 @@ export type ChatMessagePart =
       cwd: string
       files: DiffCardFile[]
     }
+  | {
+      /**
+       * A pasted/dragged image attached to a user message. Carries the (already
+       * downscaled + re-encoded) base64 data URI inline so it renders in the
+       * transcript and persists with the message via the `message_parts` table —
+       * no separate on-disk attachment store needed (WS10-3).
+       */
+      type: 'image'
+      dataUri: string
+      /** Original filename, used for alt text / download affordances. */
+      filename?: string
+      /** e.g. "image/webp", "image/png". */
+      mediaType: string
+    }
   | { type: 'error'; text: string }
 
 export interface DiffCardFile {

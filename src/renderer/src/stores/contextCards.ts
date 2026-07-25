@@ -22,15 +22,35 @@ const LABEL_MAP: Record<string, string> = {
   'pasted-text': 'pasted text'
 }
 
-function formatCard(card: ContextCard, supportsVision?: boolean): string {
+/**
+ * How image cards are represented in the serialized text prompt:
+ * - `native`: the image travels as an inline content block (Claude vision), so
+ *   it is omitted from the text entirely (returns null → filtered out).
+ * - `file`: the image was written to disk; reference its path so the agent Reads
+ *   it. `imagePaths[card.id]` supplies the path.
+ * - `placeholder`: no delivery path available — leave a note so the user/agent
+ *   knows an image was attached but not conveyed.
+ */
+export interface ImageSerializeOpts {
+  imageMode?: 'native' | 'file' | 'placeholder'
+  imagePaths?: Record<string, string>
+}
+
+function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null {
   const label = LABEL_MAP[card.type] ?? card.type
   const header = `--- ${label}: ${card.title} ---`
 
   if (card.type === 'image') {
-    if (!supportsVision) {
-      return `${header}\n[Image attached — model does not support images]`
+    const mode = opts?.imageMode ?? 'placeholder'
+    if (mode === 'native') return null
+    if (mode === 'file') {
+      const filePath = opts?.imagePaths?.[card.id]
+      if (filePath) {
+        return `${header}\n[Image: ${filePath} — read this file to view the image]`
+      }
+      return `${header}\n[Image attached — could not be delivered]`
     }
-    return `${header}\n[Image: ${card.title}]`
+    return `${header}\n[Image attached — model does not support images]`
   }
 
   const body =
@@ -107,12 +127,13 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return true
   }
 
-  function serialize(supportsVision?: boolean): string {
-    const pinned = pinnedCards.value
-    if (pinned.length === 0) return ''
-    const header = `[Context: ${pinned.length} item${pinned.length === 1 ? '' : 's'} pinned]`
-    const blocks = pinned.map((c) => formatCard(c, supportsVision)).join('\n\n')
-    return `${header}\n\n${blocks}`
+  function serialize(opts?: ImageSerializeOpts): string {
+    const blocks = pinnedCards.value
+      .map((c) => formatCard(c, opts))
+      .filter((b): b is string => b !== null)
+    if (blocks.length === 0) return ''
+    const header = `[Context: ${blocks.length} item${blocks.length === 1 ? '' : 's'} pinned]`
+    return `${header}\n\n${blocks.join('\n\n')}`
   }
 
   return {

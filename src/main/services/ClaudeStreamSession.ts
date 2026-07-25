@@ -12,6 +12,7 @@ import { kleronMcpService } from './KleronMcpService'
 import { professorExtractionTriggers } from './professor/ProfessorExtractionTriggers'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
+import type { AgentImageBlock } from '@shared/agentImages'
 
 // ---------------------------------------------------------------------------
 // IPC batching — coalesce rapid stdout chunks into one message per event loop
@@ -393,19 +394,24 @@ export class ClaudeStreamSessionService {
     return terminalId
   }
 
-  sendUser(conversationId: string, text: string): boolean {
+  sendUser(conversationId: string, text: string, images?: AgentImageBlock[]): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
       return false
     }
 
-    slog('sendUser', conversationId, { promptLength: text.length })
+    slog('sendUser', conversationId, { promptLength: text.length, images: images?.length ?? 0 })
     entry.lastSendAt = Date.now()
+
+    // Vision-capable models take the image(s) as inline content blocks alongside
+    // the text; without images the content stays a bare string (unchanged wire
+    // shape). The text block goes first so the prompt frames the attachments.
+    const content = images && images.length > 0 ? [{ type: 'text', text }, ...images] : text
 
     const ndjson = JSON.stringify({
       type: 'user',
-      message: { role: 'user', content: text }
+      message: { role: 'user', content }
     })
 
     entry.proc.stdin?.write(ndjson + '\n', 'utf-8')
