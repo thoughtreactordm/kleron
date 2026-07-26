@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJXVGSSP9W69ABZTXT0RTD
 title: Generalize PreviewSessionManager for static sources
-status: todo
+status: in-review
 priority: medium
 labels:
   - artifacts
@@ -13,9 +13,9 @@ workstreamId: WS14-4
 dependsOn:
   - 01KYDJWJMS48CMTM93H8CB4Q6X
 effort: high
-order: 4
+order: 5
 created: '2026-07-25T21:29:31.928Z'
-updated: '2026-07-25T21:39:20.133Z'
+updated: '2026-07-26T00:01:27.539Z'
 ---
 `PreviewSessionManager` is dev-server oriented — `start()` spawns a PTY and sessions are keyed to `projectRoot` / `worktreeId`. Artifacts need the same `WebContentsView` + CDP machinery pointed at a static URL with no server. Spec: [[spec-artifacts]] §6.
 

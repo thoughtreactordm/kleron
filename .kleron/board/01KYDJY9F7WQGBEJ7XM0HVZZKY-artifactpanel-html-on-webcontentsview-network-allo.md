@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJY9F7WQGBEJ7XM0HVZZKY
 title: ArtifactPanel (HTML) on WebContentsView + network allowlist
-status: todo
+status: in-progress
 priority: medium
 labels:
   - artifacts
@@ -15,9 +15,9 @@ dependsOn:
   - 01KYDJXEE805BWWZWWNY6K6339
   - 01KYDJXVGSSP9W69ABZTXT0RTD
 effort: high
-order: 5
+order: 0
 created: '2026-07-25T21:29:46.215Z'
-updated: '2026-07-25T21:39:20.142Z'
+updated: '2026-07-26T00:03:59.255Z'
 ---
 Render `html` artifacts on a partition-isolated `WebContentsView`, with a network policy that keeps them useful without granting agent-authored markup unrestricted egress. Spec: [[spec-artifacts]] §6.
 

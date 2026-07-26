@@ -1,7 +1,7 @@
 ---
 taskId: 01KVBXZAD76G1W9X2C23T01P4T
 title: In-stream per-edit diff slices (harness-grade streaming diffs)
-status: in-review
+status: done
 priority: medium
 labels:
   - chat-ux
@@ -14,7 +14,7 @@ dependsOn:
   - 01KVBV0BVMNKRSTPHV3KZ1MG1B
 order: 1
 created: '2026-06-17T23:16:59.942Z'
-updated: '2026-07-25T20:20:27.166Z'
+updated: '2026-07-26T00:04:22.722Z'
 ---
 ## Goal
 
