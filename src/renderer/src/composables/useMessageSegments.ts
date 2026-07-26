@@ -10,6 +10,7 @@ export type ChoicePart = Extract<ChatMessagePart, { type: 'multiple-choice' }>
 export type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' }>
 export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
+export type ArtifactPart = Extract<ChatMessagePart, { type: 'artifact' }>
 export type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -29,6 +30,7 @@ export type Segment =
   | { kind: 'binary-choice'; part: BinaryChoicePart }
   | { kind: 'plan'; part: PlanPart }
   | { kind: 'diff'; part: DiffPart }
+  | { kind: 'artifact'; part: ArtifactPart }
   | DiffSliceSegment
   | { kind: 'round'; parts: RoundInnerPart[] }
 
@@ -102,6 +104,11 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       if (part.type === 'diff-card') {
         flushRound()
         out.push({ kind: 'diff', part })
+        continue
+      }
+      if (part.type === 'artifact') {
+        flushRound()
+        out.push({ kind: 'artifact', part })
         continue
       }
       // User-only transcript parts (images, kanban previews) — rendered by

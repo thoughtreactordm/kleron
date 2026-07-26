@@ -1,4 +1,5 @@
 import type { AgentBrand } from '@shared/adapters/types'
+import type { ArtifactType } from '@shared/artifacts'
 
 export type ChatMessageRole = 'user' | 'agent' | 'system'
 
@@ -82,6 +83,21 @@ export type ChatMessagePart =
       labels: string[]
       workstreamId?: string
       bodyExcerpt?: string
+    }
+  | {
+      /**
+       * Inline reference to an artifact the agent published this turn (WS14-7).
+       * Carries just enough to render the card and reopen the panel without a
+       * store read, and pins the version that was current when the card was
+       * emitted — clicking an old card reopens *that* revision, not the latest.
+       * Persists via `message_parts` so the reference survives a restart; the
+       * artifact itself lives on disk under `.kleron/artifacts/`.
+       */
+      type: 'artifact'
+      artifactId: string
+      artifactType: ArtifactType
+      title: string
+      version: number
     }
   | { type: 'error'; text: string }
 

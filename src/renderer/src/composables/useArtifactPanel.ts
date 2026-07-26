@@ -34,6 +34,41 @@ export function getArtifactEntry(instanceId: string): ArtifactEntry | undefined 
   return entries.get(instanceId)
 }
 
+/**
+ * True when a live dockview panel is currently bound to this artifact. Drives
+ * the inline chat card's Open ↔ Reopen affordance (WS14-7); reactive because
+ * `entries` is, so the label flips as panels open and close.
+ */
+export function isArtifactOpen(artifactId: string): boolean {
+  for (const [instanceId, entry] of entries) {
+    if (entry.artifactId === artifactId && dockviewApi.value?.getPanel(instanceId)) return true
+  }
+  return false
+}
+
+/**
+ * Existence check for inline references, memoised per id — a long transcript can
+ * hold many cards pointing at the same artifact and they should not each cost an
+ * IPC round-trip. Publishing a new version invalidates the entry so a re-created
+ * artifact stops reading as missing.
+ */
+const existenceCache = new Map<string, Promise<boolean>>()
+
+export function artifactExists(artifactId: string): Promise<boolean> {
+  const cached = existenceCache.get(artifactId)
+  if (cached) return cached
+  const probe = window.api
+    .artifactsGet(artifactId)
+    .then((meta) => meta !== null)
+    .catch(() => false)
+  existenceCache.set(artifactId, probe)
+  return probe
+}
+
+export function invalidateArtifactExistence(artifactId: string): void {
+  existenceCache.delete(artifactId)
+}
+
 /** Tab label: artifact titles are agent-authored and can run long. */
 function artifactTabLabel(title: string): string {
   const MAX = 26

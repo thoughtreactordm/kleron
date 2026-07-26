@@ -130,6 +130,16 @@
       :files="[seg.file]"
     />
 
+    <!-- Inline artifact reference (WS14-7) -->
+    <ChatArtifactCard
+      v-else-if="seg.kind === 'artifact'"
+      class="chat-entrance"
+      :artifact-id="seg.part.artifactId"
+      :artifact-type="seg.part.artifactType"
+      :title="seg.part.title"
+      :version="seg.part.version"
+    />
+
     <!-- Round: reasoning + tool activity between text chunks.
          Quiet suppresses rounds. Compact auto-collapses finished rounds.
          default/spacious stay expanded with tool cards (spacious wraps the
@@ -207,6 +217,7 @@ import RoundPart from './RoundPart.vue'
 import RoundGroupView from './RoundGroupView.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
+import ChatArtifactCard from './ChatArtifactCard.vue'
 import type {
   Segment,
   TextPart,

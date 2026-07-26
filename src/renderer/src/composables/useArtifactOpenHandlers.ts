@@ -10,12 +10,15 @@
 // (App.vue is the root), so no teardown is wired.
 // ---------------------------------------------------------------------------
 
-import { useArtifactPanel } from './useArtifactPanel'
+import { invalidateArtifactExistence, useArtifactPanel } from './useArtifactPanel'
 
 export function useArtifactOpenHandlers(): void {
   const { openArtifact } = useArtifactPanel()
 
   window.api.onKleronOpenArtifact((payload) => {
-    if (payload?.id) void openArtifact(payload)
+    if (!payload?.id) return
+    // A publish can resurrect an id an inline card had already found missing.
+    invalidateArtifactExistence(payload.id)
+    void openArtifact(payload)
   })
 }

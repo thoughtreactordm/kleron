@@ -2,6 +2,8 @@
 // Shared Stream Event Types — used by main (StreamParserService) and renderer
 // ---------------------------------------------------------------------------
 
+import type { ArtifactOpenPayload } from './artifacts'
+
 export type StreamEventType =
   | 'agent:started'
   | 'agent:reasoning'
@@ -20,6 +22,7 @@ export type StreamEventType =
   | 'agent:task-started'
   | 'agent:task-updated'
   | 'agent:task-done'
+  | 'agent:artifact'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -156,6 +159,8 @@ export interface StreamEvent {
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */
   backgroundTask?: BackgroundTask
+  /** The artifact just published — present on `agent:artifact` (WS14-7). */
+  artifact?: ArtifactOpenPayload
 }
 
 export interface AgentCostData {

@@ -23,6 +23,7 @@ const CHAT_ROUTED_EVENTS = new Set([
   'agent:complete',
   'agent:error',
   'agent:handoff',
+  'agent:artifact',
   'turn:start',
   'turn:end',
   'turn:waiting'
@@ -105,6 +106,19 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
         content: event.content ?? event.message,
         isError: event.isError
       })
+      break
+    case 'agent:artifact':
+      // Inline artifact reference (WS14-7). The panel is routed separately by
+      // the `kleron:open-artifact` broadcast — this only lands the card.
+      if (event.artifact) {
+        chatStore.appendPart(terminalId, {
+          type: 'artifact',
+          artifactId: event.artifact.id,
+          artifactType: event.artifact.type,
+          title: event.artifact.title,
+          version: event.artifact.version
+        })
+      }
       break
     case 'agent:complete':
       chatStore.completeAgentMessage(terminalId, true, 'completed')

@@ -1135,11 +1135,20 @@ const createArtifact = defineTool({
       return textResult(errMessage(err), true)
     }
 
-    broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, {
+    const openPayload = {
       id: result.id,
       type: result.meta.type,
       title: result.meta.title,
       version: result.version
+    }
+    broadcast(KLERON_OPEN_ARTIFACT_CHANNEL, openPayload)
+    // Inline transcript reference (WS14-7). Separate from the open broadcast:
+    // that one routes a panel, this one lands a persisted card in the chat the
+    // tool call came from, so the artifact stays reachable after a restart.
+    ctx.emit({
+      type: 'agent:artifact',
+      message: `Artifact published: ${result.meta.title}`,
+      artifact: openPayload
     })
     slog('open-artifact-broadcast', {
       conversationId: ctx.conversationId,

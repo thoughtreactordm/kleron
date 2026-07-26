@@ -231,6 +231,45 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.parts ?? []).toHaveLength(0)
   })
 
+  it('agent:artifact lands an inline artifact part carrying the published version', () => {
+    const convId = 'conv-ART'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'Here it is.' }))
+    h.emitParserEvent(
+      streamEvent('agent:artifact', term, {
+        message: 'Artifact published: Sales chart',
+        artifact: { id: '01abc-sales-chart', type: 'svg', title: 'Sales chart', version: 2 }
+      })
+    )
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.parts?.map((p) => p.type)).toEqual(['text', 'artifact'])
+    expect(msg.parts![1]).toEqual({
+      type: 'artifact',
+      artifactId: '01abc-sales-chart',
+      artifactType: 'svg',
+      title: 'Sales chart',
+      version: 2
+    })
+    // Flat content keeps a readable trace of the artifact for search / replay.
+    expect(msg.content).toContain('[Artifact: Sales chart (svg, v2)]')
+  })
+
+  it('an artifact event with no payload is ignored rather than pushing an empty part', () => {
+    const convId = 'conv-ART-EMPTY'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    const msgId = chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(streamEvent('agent:artifact', term, { message: 'malformed' }))
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.parts ?? []).toHaveLength(0)
+  })
+
   it('an MCQ at the end of the response is injected as a multiple-choice part on completion', () => {
     const convId = 'conv-MCQ'
     const term = streamTerminal(convId)
