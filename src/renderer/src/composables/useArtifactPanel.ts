@@ -110,6 +110,20 @@ export async function ensureArtifactLoaded(instanceId: string, artifactId: strin
   await loadInto(instanceId, artifactId)
 }
 
+/**
+ * Point a panel at a different revision (WS14-8). Purely a view change: every
+ * `vN` file is immutable and the switcher only re-reads, so browsing history
+ * can never mutate the artifact. Out-of-range versions are ignored rather than
+ * clamped — silently landing on a neighbouring revision would be worse than
+ * doing nothing.
+ */
+export function setArtifactVersion(instanceId: string, version: number): void {
+  const entry = entries.get(instanceId)
+  if (!entry || entry.version === version) return
+  if (!entry.meta?.versions.some((v) => v.version === version)) return
+  entry.version = version
+}
+
 /** Tear down an artifact instance — drops the entry. */
 export function disposeArtifactInstance(instanceId: string): void {
   entries.delete(instanceId)

@@ -570,6 +570,11 @@ declare global {
         id: string,
         version?: import('../shared/artifacts').ArtifactVersionRef
       ) => Promise<import('../shared/artifacts').ArtifactVersionContent | null>
+      /** Absolute path of a version file on disk, or null if it can't be resolved. */
+      artifactsVersionPath: (
+        id: string,
+        version?: import('../shared/artifacts').ArtifactVersionRef
+      ) => Promise<string | null>
       // Artifact view (WS14-5 — `html` on a partition-isolated WebContentsView)
       artifactsOpenView: (
         id: string,

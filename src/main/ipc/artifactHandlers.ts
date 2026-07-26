@@ -25,6 +25,18 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
     artifactStoreService.readVersion(id, version ?? 'latest')
   )
 
+  // Artifacts are real files, so "open the source" is just an editor tab on a
+  // path — but the renderer must not assemble that path itself, since the store
+  // is the only thing that confines an id / `meta.json` filename to its own
+  // directory (WS14-8).
+  ipcMain.handle(
+    'artifacts:versionPath',
+    (_event, id: string, version?: ArtifactVersionRef): string | null => {
+      const source = resolveVersionFile(id, version)
+      return 'error' in source ? null : source.path
+    }
+  )
+
   // ── View lifecycle (html only) ────────────────────────────────────────────
 
   ipcMain.handle('artifacts:openView', (_event, id: string, version?: ArtifactVersionRef) =>

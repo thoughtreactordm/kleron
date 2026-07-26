@@ -965,6 +965,8 @@ const api = {
     ipcRenderer.invoke('artifacts:readVersion', id, version) as Promise<
       import('../shared/artifacts').ArtifactVersionContent | null
     >,
+  artifactsVersionPath: (id: string, version?: import('../shared/artifacts').ArtifactVersionRef) =>
+    ipcRenderer.invoke('artifacts:versionPath', id, version) as Promise<string | null>,
 
   // Artifact view (WS14-5 — `html` on a partition-isolated WebContentsView).
   // Returns the static PreviewSession whose bounds ArtifactPanel reports.

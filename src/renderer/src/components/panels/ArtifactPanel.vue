@@ -21,8 +21,7 @@
       </div>
 
       <template v-else-if="entry?.meta">
-        <!-- Header — title, type, version. WS14-8 replaces the version chip
-             with a switcher in the slot below it. -->
+        <!-- Header — title, type, version switcher (WS14-8). -->
         <div class="flex shrink-0 items-center gap-2 border-b border-default bg-elevated px-2 py-1">
           <UIcon
             name="i-lucide-shapes"
@@ -36,8 +35,40 @@
             color="neutral"
           />
 
-          <!-- Version switcher slot (WS14-8) -->
-          <span class="text-xs text-dimmed">v{{ entry.version }}</span>
+          <!-- "v3 of 3" — a plain chip while there is nothing to switch to. -->
+          <UDropdownMenu
+            v-if="versions.length > 1"
+            :items="versionItems"
+            :content="{ align: 'start' }"
+          >
+            <UButton
+              :label="versionLabel"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              trailing-icon="i-lucide-chevron-down"
+              class="shrink-0 font-mono"
+              title="Switch version"
+            />
+          </UDropdownMenu>
+          <span
+            v-else
+            class="shrink-0 font-mono text-xs text-dimmed"
+            >{{ versionLabel }}</span
+          >
+
+          <!-- Older revisions are read-only, and getting back is one click. -->
+          <UButton
+            v-if="!onLatest"
+            label="Latest"
+            icon="i-lucide-history"
+            size="xs"
+            variant="soft"
+            color="warning"
+            class="shrink-0"
+            title="Back to the latest version"
+            @click="selectVersion(latestVersion)"
+          />
 
           <div class="ml-auto flex items-center gap-0.5">
             <UButton
@@ -76,6 +107,18 @@
               title="Save as…"
               @click="saveAs"
             />
+            <UDropdownMenu
+              :items="actionItems"
+              :content="{ align: 'end' }"
+            >
+              <UButton
+                icon="i-lucide-ellipsis-vertical"
+                size="xs"
+                variant="ghost"
+                color="neutral"
+                title="More actions"
+              />
+            </UDropdownMenu>
           </div>
         </div>
 
@@ -179,13 +222,19 @@
 <script setup lang="ts">
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
-import { getArtifactEntry, ensureArtifactLoaded } from '@renderer/composables/useArtifactPanel'
+import {
+  getArtifactEntry,
+  ensureArtifactLoaded,
+  setArtifactVersion
+} from '@renderer/composables/useArtifactPanel'
 import { useArtifactContent } from '@renderer/composables/useArtifactContent'
+import { useArtifactVersionActions } from '@renderer/composables/useArtifactVersionActions'
 import { useArtifactView } from '@renderer/composables/useArtifactView'
 import { unsupportedArtifactTypeMessage } from '@shared/artifacts'
 
@@ -250,6 +299,92 @@ function reload(): void {
   if (isHtml.value) view.reload()
   else void reloadContent()
 }
+
+// ── Version history (WS14-8) ────────────────────────────────────────────────
+
+/**
+ * Newest first — the switcher is overwhelmingly used to step *back* from the
+ * latest, and a long history should not push v1 off the top of the menu.
+ */
+const versions = computed(() => [...(entry.value?.meta?.versions ?? [])].reverse())
+const latestVersion = computed(() => entry.value?.meta?.versions.at(-1)?.version ?? 0)
+const onLatest = computed(() => entry.value?.version === latestVersion.value)
+
+/** "v3 of 3" — position in the history, not just the number. */
+const versionLabel = computed(() => `v${entry.value?.version ?? 0} of ${versions.value.length}`)
+
+function selectVersion(version: number): void {
+  setArtifactVersion(instanceId.value, version)
+}
+
+/** A bare list of version numbers says nothing about which one you want. */
+function versionSubtitle(created: string): string | undefined {
+  const date = new Date(created)
+  return Number.isNaN(date.getTime()) ? undefined : date.toLocaleString()
+}
+
+const versionItems = computed<DropdownMenuItem[][]>(() => [
+  versions.value.map((v) => ({
+    label: `v${v.version}${v.version === latestVersion.value ? ' · latest' : ''}`,
+    description: versionSubtitle(v.created),
+    type: 'checkbox' as const,
+    checked: v.version === entry.value?.version,
+    // Unchecking the active version is a no-op rather than a state with no
+    // artifact showing — `setArtifactVersion` ignores a same-version call.
+    onUpdateChecked: () => selectVersion(v.version)
+  }))
+])
+
+const { compareVersions, openVersionSource } = useArtifactVersionActions()
+
+async function runVersionAction(action: Promise<string | null>): Promise<void> {
+  const error = await action
+  if (error) {
+    toast.add({
+      title: 'Artifact',
+      description: error,
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  }
+}
+
+/**
+ * "Compare with" pins one side to whatever the switcher is showing, so any two
+ * revisions are reachable in two clicks without a modal of its own.
+ */
+const actionItems = computed<DropdownMenuItem[][]>(() => {
+  const current = entry.value
+  if (!current) return []
+
+  const groups: DropdownMenuItem[][] = [
+    [
+      {
+        label: 'Open source in Editor',
+        icon: 'i-lucide-file-code',
+        onSelect: () =>
+          void runVersionAction(openVersionSource(current.artifactId, current.version))
+      }
+    ]
+  ]
+
+  const others = versions.value.filter((v) => v.version !== current.version)
+  if (others.length > 0) {
+    groups.push([
+      {
+        label: `Compare v${current.version} with`,
+        icon: 'i-lucide-git-compare',
+        children: others.map((v) => ({
+          label: `v${v.version}${v.version === latestVersion.value ? ' · latest' : ''}`,
+          onSelect: () =>
+            void runVersionAction(compareVersions(current.artifactId, current.version, v.version))
+        }))
+      }
+    ])
+  }
+
+  return groups
+})
 
 onMounted(async () => {
   disposeActiveWatch = props.params?.api?.onDidActiveChange?.((e) => {
