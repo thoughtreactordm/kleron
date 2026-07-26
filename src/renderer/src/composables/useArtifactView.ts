@@ -47,6 +47,14 @@ export function useArtifactView(options: {
 
   const ready = computed(() => session.value?.status === 'ready')
 
+  /**
+   * PreviewSessionManager attaches every view to the main window's contentView,
+   * so a popped-out panel would report bounds in its own window's coordinates
+   * and paint the overlay across the main window instead. Refuse to mount and
+   * say why, rather than producing a stray floating view.
+   */
+  const inPopout = new URLSearchParams(window.location.search).has('popout')
+
   // Swap the live view for a still frame while a DOM overlay or a panel drag
   // would otherwise be painted underneath it.
   const { isSwapped } = useWebviewScreenSwap(computed(() => session.value?.id ?? null))
@@ -139,6 +147,10 @@ export function useArtifactView(options: {
       if (prevId && prevId !== id) void window.api.artifactsCloseView(prevId)
       if (!id) {
         session.value = null
+        return
+      }
+      if (inPopout) {
+        error.value = 'HTML artifacts only render in the main window — dock this panel back in.'
         return
       }
       void mount(id, v ?? 'latest')
