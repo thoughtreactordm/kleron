@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJYY07QWQSNF8TY8E3QB43
 title: Inline chat artifact card
-status: todo
+status: in-review
 priority: medium
 labels:
   - artifacts
@@ -12,9 +12,9 @@ workstreamId: WS14-7
 dependsOn:
   - 01KYDJXEE805BWWZWWNY6K6339
 effort: medium
-order: 7
+order: 8
 created: '2026-07-25T21:30:07.237Z'
-updated: '2026-07-25T21:39:20.162Z'
+updated: '2026-07-26T18:00:04.570Z'
 ---
 Every artifact gets an inline reference in the transcript with Open / Reopen affordances — the half of the claude.ai experience that lives in chat rather than the panel. Spec: [[spec-artifacts]] §8.
 
