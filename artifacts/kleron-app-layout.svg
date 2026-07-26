@@ -1,0 +1,184 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800" role="img" aria-labelledby="title desc">
+  <title id="title">Typical Kleron app layout</title>
+  <desc id="desc">A warm amber and stone application shell with a sidebar, top navigation, metric cards, chart, and activity panel.</desc>
+
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="14" stdDeviation="24" flood-color="#292524" flood-opacity=".12"/>
+    </filter>
+    <linearGradient id="canvas" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fafaf9"/>
+      <stop offset="1" stop-color="#f5f5f4"/>
+    </linearGradient>
+    <linearGradient id="amberCard" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fbbf24"/>
+      <stop offset="1" stop-color="#f59e0b"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1200" height="800" rx="36" fill="url(#canvas)"/>
+  <circle cx="1100" cy="88" r="170" fill="#fef3c7" opacity=".72"/>
+  <circle cx="90" cy="760" r="130" fill="#fde68a" opacity=".32"/>
+
+  <!-- App frame -->
+  <g filter="url(#shadow)">
+    <rect x="60" y="55" width="1080" height="690" rx="26" fill="#ffffff"/>
+    <rect x="60" y="55" width="230" height="690" rx="26" fill="#292524"/>
+    <path d="M264 55h26v690h-26z" fill="#292524"/>
+
+    <!-- Sidebar brand -->
+    <rect x="90" y="86" width="38" height="38" rx="11" fill="#f59e0b"/>
+    <path d="M101 96v18m0-8 14-10m-14 10 14 9" fill="none" stroke="#292524" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="142" y="113" fill="#fafaf9" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="23" font-weight="700">Kleron</text>
+
+    <!-- Sidebar navigation -->
+    <g font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14">
+      <text x="91" y="163" fill="#a8a29e" font-size="11" font-weight="700" letter-spacing="1.4">WORKSPACE</text>
+
+      <rect x="82" y="178" width="186" height="46" rx="12" fill="#f59e0b"/>
+      <rect x="99" y="193" width="14" height="14" rx="3" fill="none" stroke="#292524" stroke-width="2"/>
+      <path d="M102 203v-4h3v4zm6 0v-7h3v7z" fill="#292524"/>
+      <text x="129" y="207" fill="#292524" font-weight="700">Overview</text>
+
+      <g fill="#d6d3d1">
+        <circle cx="106" cy="250" r="7" fill="none" stroke="#a8a29e" stroke-width="2"/>
+        <path d="M102 250h8M106 246v8" stroke="#a8a29e" stroke-width="1.7" stroke-linecap="round"/>
+        <text x="129" y="255">Projects</text>
+
+        <rect x="99" y="282" width="14" height="12" rx="3" fill="none" stroke="#a8a29e" stroke-width="2"/>
+        <path d="M102 286h8M102 290h5" stroke="#a8a29e" stroke-width="1.5" stroke-linecap="round"/>
+        <text x="129" y="293">Tasks</text>
+
+        <path d="M99 333c0-5 3-8 7-8s7 3 7 8v3H99z" fill="none" stroke="#a8a29e" stroke-width="2"/>
+        <circle cx="106" cy="319" r="4" fill="none" stroke="#a8a29e" stroke-width="2"/>
+        <text x="129" y="334">Team</text>
+      </g>
+
+      <text x="91" y="390" fill="#78716c" font-size="11" font-weight="700" letter-spacing="1.4">MANAGE</text>
+      <g fill="#d6d3d1">
+        <path d="M100 416h12M100 421h12M100 426h8" stroke="#a8a29e" stroke-width="2" stroke-linecap="round"/>
+        <text x="129" y="426">Reports</text>
+        <circle cx="106" cy="466" r="7" fill="none" stroke="#a8a29e" stroke-width="2"/>
+        <path d="M106 455v4M106 473v4M95 466h4M113 466h4" stroke="#a8a29e" stroke-width="2" stroke-linecap="round"/>
+        <text x="129" y="471">Settings</text>
+      </g>
+    </g>
+
+    <!-- Sidebar user -->
+    <line x1="82" y1="657" x2="268" y2="657" stroke="#44403c"/>
+    <circle cx="107" cy="691" r="17" fill="#fbbf24"/>
+    <text x="107" y="696" text-anchor="middle" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="800">KL</text>
+    <text x="134" y="688" fill="#fafaf9" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">Kleron Lab</text>
+    <text x="134" y="705" fill="#78716c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="11">Pro workspace</text>
+
+    <!-- Main top bar -->
+    <rect x="290" y="55" width="850" height="82" rx="26" fill="#ffffff"/>
+    <path d="M290 111h850v26H290z" fill="#ffffff"/>
+    <line x1="290" y1="137" x2="1140" y2="137" stroke="#e7e5e4"/>
+    <text x="330" y="105" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="750">Workspace overview</text>
+
+    <!-- Search -->
+    <rect x="756" y="79" width="220" height="38" rx="11" fill="#f5f5f4" stroke="#e7e5e4"/>
+    <circle cx="778" cy="97" r="6" fill="none" stroke="#78716c" stroke-width="1.8"/>
+    <path d="m782 102 5 5" stroke="#78716c" stroke-width="1.8" stroke-linecap="round"/>
+    <text x="797" y="102" fill="#a8a29e" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Search anything…</text>
+    <rect x="992" y="79" width="38" height="38" rx="11" fill="#f5f5f4" stroke="#e7e5e4"/>
+    <path d="M1011 90c-4 0-7 3-7 7v5l-2 3h18l-2-3v-5c0-4-3-7-7-7z" fill="none" stroke="#57534e" stroke-width="1.7" stroke-linejoin="round"/>
+    <circle cx="1020" cy="88" r="4" fill="#f59e0b"/>
+    <rect x="1044" y="79" width="66" height="38" rx="11" fill="#f59e0b"/>
+    <text x="1077" y="103" text-anchor="middle" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12" font-weight="750">+ New</text>
+
+    <!-- Main content heading -->
+    <text x="330" y="184" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="13" font-weight="700">Good morning, Alex</text>
+    <text x="330" y="207" fill="#78716c" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="12">Here’s what’s happening across your workspace.</text>
+
+    <!-- Metric cards -->
+    <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+      <rect x="330" y="232" width="238" height="126" rx="17" fill="url(#amberCard)"/>
+      <text x="350" y="259" fill="#78350f" font-size="11" font-weight="750" letter-spacing=".5">ACTIVE PROJECTS</text>
+      <text x="350" y="307" fill="#292524" font-size="35" font-weight="800">12</text>
+      <rect x="488" y="251" width="58" height="23" rx="11.5" fill="#fffbeb" opacity=".72"/>
+      <text x="517" y="267" text-anchor="middle" fill="#92400e" font-size="10" font-weight="700">+ 18%</text>
+      <text x="350" y="337" fill="#78350f" font-size="11">2 added this week</text>
+
+      <rect x="586" y="232" width="238" height="126" rx="17" fill="#fafaf9" stroke="#e7e5e4"/>
+      <text x="606" y="259" fill="#78716c" font-size="11" font-weight="750" letter-spacing=".5">TASKS COMPLETED</text>
+      <text x="606" y="307" fill="#292524" font-size="35" font-weight="800">84%</text>
+      <circle cx="785" cy="288" r="25" fill="none" stroke="#e7e5e4" stroke-width="7"/>
+      <path d="M785 263a25 25 0 1 1-21.1 38.4" fill="none" stroke="#f59e0b" stroke-width="7" stroke-linecap="round"/>
+      <text x="606" y="337" fill="#78716c" font-size="11">42 of 50 tasks</text>
+
+      <rect x="842" y="232" width="268" height="126" rx="17" fill="#fafaf9" stroke="#e7e5e4"/>
+      <text x="862" y="259" fill="#78716c" font-size="11" font-weight="750" letter-spacing=".5">TEAM MOMENTUM</text>
+      <text x="862" y="307" fill="#292524" font-size="35" font-weight="800">+24</text>
+      <text x="926" y="307" fill="#78716c" font-size="12">pts</text>
+      <path d="M1000 317l18-17 18 6 24-29 27 9" fill="none" stroke="#f59e0b" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M1000 326h87" stroke="#e7e5e4" stroke-width="1.5"/>
+      <text x="862" y="337" fill="#78716c" font-size="11">Strong upward trend</text>
+    </g>
+
+    <!-- Chart card -->
+    <rect x="330" y="379" width="506" height="320" rx="18" fill="#ffffff" stroke="#e7e5e4"/>
+    <text x="354" y="412" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="750">Project activity</text>
+    <text x="354" y="432" fill="#a8a29e" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10">Tasks completed over the last 7 days</text>
+    <rect x="731" y="399" width="81" height="27" rx="8" fill="#fafaf9" stroke="#e7e5e4"/>
+    <text x="771.5" y="417" text-anchor="middle" fill="#57534e" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10">This week⌄</text>
+
+    <!-- Chart grid -->
+    <g stroke="#e7e5e4" stroke-width="1">
+      <path d="M378 476h420M378 523h420M378 570h420M378 617h420"/>
+    </g>
+    <g fill="#a8a29e" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="9">
+      <text x="358" y="479">30</text><text x="358" y="526">20</text><text x="358" y="573">10</text><text x="364" y="620">0</text>
+      <text x="391" y="649">Mon</text><text x="451" y="649">Tue</text><text x="510" y="649">Wed</text><text x="570" y="649">Thu</text><text x="632" y="649">Fri</text><text x="692" y="649">Sat</text><text x="752" y="649">Sun</text>
+    </g>
+    <path d="M399 587C429 580 438 537 459 544S494 566 519 537s34-62 59-49 40 68 61 53 32-77 58-61 28 58 51 39 31-53 45-41"
+          fill="none" stroke="#f59e0b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M399 587C429 580 438 537 459 544S494 566 519 537s34-62 59-49 40 68 61 53 32-77 58-61 28 58 51 39 31-53 45-41V617H399Z"
+          fill="#fef3c7" opacity=".75"/>
+    <g fill="#ffffff" stroke="#f59e0b" stroke-width="3">
+      <circle cx="399" cy="587" r="5"/><circle cx="459" cy="544" r="5"/><circle cx="519" cy="537" r="5"/>
+      <circle cx="578" cy="488" r="5"/><circle cx="639" cy="541" r="5"/><circle cx="697" cy="480" r="5"/>
+      <circle cx="748" cy="519" r="5"/><circle cx="793" cy="478" r="5"/>
+    </g>
+
+    <!-- Activity card -->
+    <rect x="854" y="379" width="256" height="320" rx="18" fill="#ffffff" stroke="#e7e5e4"/>
+    <text x="878" y="412" fill="#292524" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="14" font-weight="750">Recent activity</text>
+    <text x="1085" y="412" text-anchor="end" fill="#b45309" font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">View all</text>
+
+    <g font-family="Inter, ui-sans-serif, system-ui, sans-serif">
+      <line x1="898" y1="459" x2="898" y2="633" stroke="#e7e5e4" stroke-width="2"/>
+
+      <circle cx="898" cy="463" r="15" fill="#fef3c7"/>
+      <path d="m891 463 5 5 9-11" fill="none" stroke="#d97706" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="924" y="459" fill="#44403c" font-size="11" font-weight="700">Design review completed</text>
+      <text x="924" y="476" fill="#a8a29e" font-size="9">Marketing site · 12m ago</text>
+
+      <circle cx="898" cy="521" r="15" fill="#f5f5f4"/>
+      <path d="M892 518h12v8h-12zM895 515h6v3" fill="none" stroke="#78716c" stroke-width="1.7" stroke-linejoin="round"/>
+      <text x="924" y="517" fill="#44403c" font-size="11" font-weight="700">New project created</text>
+      <text x="924" y="534" fill="#a8a29e" font-size="9">Mobile refresh · 1h ago</text>
+
+      <circle cx="898" cy="579" r="15" fill="#fef3c7"/>
+      <circle cx="898" cy="575" r="4" fill="none" stroke="#d97706" stroke-width="1.7"/>
+      <path d="M891 587c1-5 4-8 7-8s6 3 7 8" fill="none" stroke="#d97706" stroke-width="1.7"/>
+      <text x="924" y="575" fill="#44403c" font-size="11" font-weight="700">Maya joined the team</text>
+      <text x="924" y="592" fill="#a8a29e" font-size="9">Product workspace · 3h ago</text>
+
+      <circle cx="898" cy="637" r="15" fill="#f5f5f4"/>
+      <path d="M892 631h12v12h-12zM895 628v6M901 628v6M892 635h12" fill="none" stroke="#78716c" stroke-width="1.6"/>
+      <text x="924" y="633" fill="#44403c" font-size="11" font-weight="700">Sprint planning scheduled</text>
+      <text x="924" y="650" fill="#a8a29e" font-size="9">Tomorrow at 10:00 AM</text>
+    </g>
+  </g>
+
+  <!-- Palette annotation -->
+  <g font-family="Inter, ui-sans-serif, system-ui, sans-serif" font-size="10" font-weight="700">
+    <rect x="932" y="764" width="14" height="14" rx="4" fill="#f59e0b"/>
+    <text x="953" y="775" fill="#78716c">AMBER</text>
+    <rect x="1014" y="764" width="14" height="14" rx="4" fill="#292524"/>
+    <text x="1035" y="775" fill="#78716c">STONE</text>
+  </g>
+</svg>
