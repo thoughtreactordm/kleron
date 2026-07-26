@@ -298,13 +298,17 @@ export class HttpAgenticSession {
         '- task_update {"taskId":"…","status":"in_progress"}',
         '- progress {"message":"…"}'
       )
-      // The verb routes to kleron_create_artifact, so don't teach it when that
-      // tool is gated off — the directive would only ever come back refused.
+      // The verbs route to kleron_create_artifact / kleron_screenshot_artifact,
+      // so don't teach them when those tools are gated off — the directive would
+      // only ever come back refused.
       if (kleronGate.artifactsEnabled) {
         lines.push(
           'To show the user a document you built, write_file it first, then publish the path:',
           '- create_artifact {"type":"html","title":"…","path":"artifact.html"}',
-          '  (type: html | svg | markdown | mermaid; add "id" to publish a new version of one)'
+          '  (type: html | svg | markdown | mermaid; add "id" to publish a new version of one)',
+          'To check your own work on an html artifact — its console output and page size:',
+          '- screenshot_artifact {"id":"…"}',
+          '  (if it reports errors, fix the file and create_artifact again with the same "id")'
         )
       }
     }

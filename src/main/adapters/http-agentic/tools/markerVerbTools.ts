@@ -27,5 +27,6 @@ export const MARKER_VERB_TO_TOOL: Record<MarkerVerb, string> = {
   task_create: 'kleron_task_create',
   task_update: 'kleron_task_update',
   progress: 'kleron_report_progress',
-  create_artifact: 'kleron_create_artifact'
+  create_artifact: 'kleron_create_artifact',
+  screenshot_artifact: 'kleron_screenshot_artifact'
 }

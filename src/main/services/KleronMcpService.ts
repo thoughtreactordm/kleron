@@ -34,6 +34,7 @@ import {
   type KleronTool,
   type KleronToolContext
 } from '../adapters/http-agentic/tools/kleronTools'
+import type { ToolResult } from '../adapters/http-agentic/tools/coreTools'
 
 const MCP_PATH_PREFIX = '/mcp/'
 /** Buffered synthetic events older than this are dropped at bind time. */
@@ -88,16 +89,19 @@ function slog(event: string, meta?: Record<string, unknown>): void {
 }
 
 /** Convert a registry `ToolResult` (+ pre-formatted nudge blocks) into the MCP CallToolResult. */
-function toCallToolResult(
-  content: string,
-  isError: boolean,
-  nudges: string[] = []
-): CallToolResult {
-  const blocks: CallToolResult['content'] = [{ type: 'text', text: content }]
+function toCallToolResult(result: ToolResult, nudges: string[] = []): CallToolResult {
+  const blocks: CallToolResult['content'] = [{ type: 'text', text: result.content }]
+  // Images ride after the text payload — WS14-9's artifact screenshot is the
+  // only producer today. This is the one channel that puts real pixels in front
+  // of the model, so it is worth the extra block type on an otherwise
+  // text-only surface.
+  for (const image of result.images ?? []) {
+    blocks.push({ type: 'image', data: image.base64, mimeType: image.mimeType })
+  }
   // Each nudge rides as a SEPARATE text block so the tool's primary JSON payload
   // stays cleanly parseable. Blocks arrive pre-formatted (prefixed) from nudgeBlocks.
-  if (!isError) for (const n of nudges) blocks.push({ type: 'text', text: n })
-  return { content: blocks, ...(isError ? { isError: true } : {}) }
+  if (!result.isError) for (const n of nudges) blocks.push({ type: 'text', text: n })
+  return { content: blocks, ...(result.isError ? { isError: true } : {}) }
 }
 
 export class KleronMcpService {
@@ -383,7 +387,7 @@ export class KleronMcpService {
       async (args: Record<string, unknown>) => {
         const result = await tool.handler(args ?? {}, ctx)
         const nudges = result.isError ? [] : nudgeBlocks(tool, binding.conversationId)
-        return toCallToolResult(result.content, result.isError, nudges)
+        return toCallToolResult(result, nudges)
       }
     )
   }

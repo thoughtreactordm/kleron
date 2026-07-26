@@ -37,6 +37,7 @@ export type MarkerVerb =
   | 'task_update'
   | 'progress'
   | 'create_artifact'
+  | 'screenshot_artifact'
   | 'read_file'
   | 'write_file'
   | 'edit_file'
@@ -87,6 +88,12 @@ export interface MarkerPayloadMap {
     path: string
     network?: string[]
   }
+  /**
+   * Mirrors `kleron_screenshot_artifact`. The image itself only reaches
+   * vision-capable models over MCP; the marker path gets the console output and
+   * a file path, which is the part a small local model can act on anyway.
+   */
+  screenshot_artifact: { id: string; version?: number }
   // Core-tool verbs — payloads mirror `tools/coreTools.ts`.
   read_file: { path: string }
   write_file: { path: string; content: string }
@@ -128,6 +135,7 @@ export const KLERON_MARKER_GRAMMAR: MarkerGrammarSpec = {
     'task_update',
     'progress',
     'create_artifact',
+    'screenshot_artifact',
     'read_file',
     'write_file',
     'edit_file',

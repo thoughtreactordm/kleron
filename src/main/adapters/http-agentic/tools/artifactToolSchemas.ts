@@ -1,5 +1,5 @@
 // =============================================================================
-// Zod schema for the kleron_create_artifact tool (WS14-2).
+// Zod schemas for the artifact tools (WS14-2 create, WS14-9 screenshot).
 // =============================================================================
 // Kept out of `kleronTools.ts` so it stays importable without the Electron
 // runtime — the same split `ouroToolSchemas.ts` uses. Mirrors
@@ -50,3 +50,29 @@ export const CREATE_ARTIFACT_DESCRIPTION =
   "(2) call this tool with that file's path. Do NOT paste the document into this call — only " +
   'the path. Pass an existing "id" to publish a revision: it is appended as the next version ' +
   'and the earlier ones are kept. Returns the artifact id and version number. Requires user approval.'
+
+export const screenshotArtifactShape = {
+  id: z.string().describe('Artifact id returned by kleron_create_artifact'),
+  version: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('Version number to render. Omit for the latest version.')
+}
+
+/**
+ * Shared with the marker-grammar prompt, like `CREATE_ARTIFACT_DESCRIPTION`.
+ *
+ * The "html only" limit is stated up front rather than left to a runtime
+ * refusal: an SVG or Markdown artifact never mounts a web view, so an agent that
+ * reaches for a screenshot of one has misunderstood the tool, and the cheapest
+ * place to correct that is before the call.
+ */
+export const SCREENSHOT_ARTIFACT_DESCRIPTION =
+  'Look at an "html" artifact you published and read back everything its page logged. Returns a ' +
+  "screenshot of the rendered page plus the artifact's console output — errors, warnings and " +
+  'uncaught exceptions included. Use this to check your own work: screenshot the artifact, and if ' +
+  'the layout is wrong or the console shows an error, fix the source and publish a new version ' +
+  'with kleron_create_artifact (passing the same "id"). Only works for "html" artifacts — svg, ' +
+  'markdown and mermaid do not render in a web view. No user approval needed.'

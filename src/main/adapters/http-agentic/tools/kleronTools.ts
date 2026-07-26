@@ -33,7 +33,20 @@ import { delegateJobService, resolveDelegateModel } from '../../../services/dele
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import { getBindingForConversation } from '../../../services/TaskWorktreeService'
 import { artifactStoreService } from '../../../services/artifacts/ArtifactStoreService'
-import { CREATE_ARTIFACT_DESCRIPTION, createArtifactShape } from './artifactToolSchemas'
+import {
+  captureArtifactScreenshot,
+  type ArtifactScreenshotResult
+} from '../../../services/artifacts/artifactScreenshot'
+import {
+  artifactConsoleLog,
+  summarizeConsole
+} from '../../../services/artifacts/artifactConsoleLog'
+import {
+  CREATE_ARTIFACT_DESCRIPTION,
+  createArtifactShape,
+  SCREENSHOT_ARTIFACT_DESCRIPTION,
+  screenshotArtifactShape
+} from './artifactToolSchemas'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
@@ -1173,6 +1186,64 @@ const createArtifact = defineTool({
   }
 })
 
+/**
+ * The self-review half of the artifact loop (WS14-9) — and the reason artifacts
+ * mount in a `WebContentsView` rather than a sandboxed iframe.
+ *
+ * Deliberately *not* behind `gateOr`: the whole point is that an agent can spot
+ * its own visual defect and ship a fixed version unattended, and a permission
+ * prompt on a read-only look at a page the agent itself just published would put
+ * a human back in the middle of exactly the loop this closes.
+ */
+const screenshotArtifact = defineTool({
+  name: 'kleron_screenshot_artifact',
+  description: SCREENSHOT_ARTIFACT_DESCRIPTION,
+  inputSchema: screenshotArtifactShape,
+  gate: gateArtifacts,
+  async handler({ id, version }, ctx) {
+    const meta = artifactStoreService.get(id)
+
+    let shot: ArtifactScreenshotResult
+    try {
+      shot = await captureArtifactScreenshot(id, version ?? 'latest')
+    } catch (err) {
+      // Even a failed capture reports the console: a page that threw during load
+      // often can't be painted, and the exception is the answer the agent needs.
+      const failedConsole = summarizeConsole(artifactConsoleLog.read(id))
+      return textResult(
+        JSON.stringify({ id, error: errMessage(err), console: failedConsole }),
+        true
+      )
+    }
+
+    const consoleSummary = summarizeConsole(artifactConsoleLog.read(id))
+    slog('artifact-screenshot', {
+      conversationId: ctx.conversationId,
+      id,
+      version: shot.version,
+      bytes: shot.bytes,
+      errorCount: consoleSummary.errorCount
+    })
+
+    return {
+      content: JSON.stringify({
+        id,
+        title: meta?.title,
+        version: shot.version,
+        width: shot.width,
+        height: shot.height,
+        // Both a fallback for models that can't see the image block and the
+        // handle a user needs to open the capture themselves.
+        screenshotPath: shot.path,
+        downscaled: shot.downscaled,
+        console: consoleSummary
+      }),
+      isError: false,
+      images: [{ base64: shot.base64, mimeType: shot.mimeType }]
+    }
+  }
+})
+
 // ── Workstream tools ─────────────────────────────────────────────────────────
 
 const workstreamList = defineTool({
@@ -1962,6 +2033,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiUpdate,
   openDoc,
   createArtifact,
+  screenshotArtifact,
   professorRecordLesson,
   professorListLessons,
   professorContextualTips,

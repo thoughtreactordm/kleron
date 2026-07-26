@@ -16,11 +16,26 @@ import { promises as fs } from 'fs'
 import { spawn } from 'child_process'
 import { isAbsolute, join, relative, resolve, sep } from 'path'
 
+/** An image a tool wants the model to actually look at. */
+export interface ToolResultImage {
+  /** Raw base64 — no `data:` prefix. */
+  base64: string
+  mimeType: string
+}
+
 /** The normalized result every tool (core + Kleron) returns to the loop. */
 export interface ToolResult {
   /** Text injected back into the model's context as the tool-role reply. */
   content: string
   isError: boolean
+  /**
+   * Optional image blocks (WS14-9's artifact screenshot). Consumed by the MCP
+   * server, which turns them into `type: 'image'` content blocks the CLI brands
+   * render into the model's context. The in-process http-agentic loop feeds tool
+   * results back as a plain text message and ignores these — every tool that
+   * attaches one must therefore keep `content` self-sufficient.
+   */
+  images?: ToolResultImage[]
 }
 
 /** Resolved context the session threads into every tool execution. */

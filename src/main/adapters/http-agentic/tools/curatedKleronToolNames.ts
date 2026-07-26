@@ -24,6 +24,7 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_wiki_create',
   'kleron_wiki_update',
   'kleron_create_artifact',
+  'kleron_screenshot_artifact',
   'kleron_delegate',
   'kleron_delegate_await',
   'kleron_delegate_status',

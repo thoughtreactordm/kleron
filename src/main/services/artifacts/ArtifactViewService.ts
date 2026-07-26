@@ -31,6 +31,7 @@ import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
 import { registerArtifactProtocolHandler } from './artifactProtocol'
 import { applyArtifactNetworkPolicy } from './artifactNetworkPolicy'
 import { artifactStoreService } from './ArtifactStoreService'
+import { artifactConsoleLog } from './artifactConsoleLog'
 
 /** Partition string for an artifact. Not `persist:` — storage is ephemeral. */
 export function artifactPartition(id: string): string {
@@ -42,11 +43,17 @@ export class ArtifactViewService {
   private readonly mounted = new Map<string, string>()
   /** partition → configured session, so setup runs exactly once per artifact. */
   private readonly configured = new Map<string, Session>()
+  /**
+   * Electron `Session` → artifactId. The `web-contents-created` hook only knows
+   * which session a new webContents belongs to, and console capture (WS14-9)
+   * needs to file its entries under an artifact id.
+   */
+  private readonly sessionOwners = new Map<Session, string>()
   /** artifactId → the artifact's own `meta.network` additions. */
   private readonly extraOrigins = new Map<string, string[]>()
 
   private onBlocked: ((blocked: ArtifactBlockedRequest) => void) | null = null
-  private windowOpenGuardInstalled = false
+  private webContentsGuardsInstalled = false
 
   /** Report cancelled requests to the panel so a broken CDN fetch is visible. */
   setBlockedListener(listener: (blocked: ArtifactBlockedRequest) => void): void {
@@ -90,11 +97,18 @@ export class ArtifactViewService {
       if (existing && existing.staticUrl === url) {
         if (existing.status === 'ready' || existing.status === 'starting') return existing
         if (existing.status === 'sleeping') return manager.wake(existingId)
+        // A restart re-runs the page's scripts, so the retained console output
+        // describes a load that no longer exists.
+        artifactConsoleLog.clear(artifactId)
         return manager.restart(existingId)
       }
       await manager.stop(existingId)
       this.mounted.delete(artifactId)
     }
+
+    // A different version is a different document; its predecessor's console
+    // output would only mislead the agent reading it back (WS14-9).
+    artifactConsoleLog.clear(artifactId)
 
     // Protocol handler + egress policy must be live before the view loads.
     this.ensureSession(artifactId)
@@ -148,28 +162,64 @@ export class ArtifactViewService {
     target.setDevicePermissionHandler(() => false)
 
     this.configured.set(partition, target)
-    this.installWindowOpenGuard()
+    this.sessionOwners.set(target, artifactId)
+    this.installWebContentsGuards()
     return target
   }
 
   /**
-   * `window.open` / `target="_blank"` inside an artifact would otherwise spawn a
-   * real BrowserWindow outside every guard above. Deny it, and hand plain web
-   * links to the user's browser instead — the click was a user gesture, and the
-   * browser is the right place for the open web.
+   * Per-webContents wiring for artifact views, installed once on `app`:
+   *
+   *   • `window.open` / `target="_blank"` would otherwise spawn a real
+   *     BrowserWindow outside every guard above. Deny it, and hand plain web
+   *     links to the user's browser instead — the click was a user gesture, and
+   *     the browser is the right place for the open web.
+   *
+   *   • Console output is teed into `artifactConsoleLog` so an agent can read
+   *     back what its own page logged and threw (WS14-9).
    *
    * Installed on `app` rather than on the view because PreviewSessionManager
-   * owns the WebContentsView and does not expose it.
+   * owns the WebContentsView and does not expose it. `web-contents-created`
+   * fires at construction, before `loadURL` — which is precisely why console
+   * capture lives here and not behind the post-load CDP attach.
    */
-  private installWindowOpenGuard(): void {
-    if (this.windowOpenGuardInstalled) return
-    this.windowOpenGuardInstalled = true
+  private installWebContentsGuards(): void {
+    if (this.webContentsGuardsInstalled) return
+    this.webContentsGuardsInstalled = true
 
     app.on('web-contents-created', (_event, contents) => {
-      if (![...this.configured.values()].includes(contents.session)) return
+      const artifactId = this.sessionOwners.get(contents.session)
+      if (!artifactId) return
+
       contents.setWindowOpenHandler(({ url }) => {
         if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
         return { action: 'deny' }
+      })
+
+      contents.on('console-message', (details) => {
+        artifactConsoleLog.record(artifactId, {
+          level: details.level,
+          text: details.message,
+          source: details.sourceId,
+          line: details.lineNumber
+        })
+      })
+
+      // A renderer crash produces no console output at all, and is the one
+      // failure an agent would otherwise read as "nothing went wrong".
+      contents.on('render-process-gone', (_e, gone) => {
+        artifactConsoleLog.record(artifactId, {
+          level: 'error',
+          text: `The artifact's renderer process ended (${gone.reason}).`
+        })
+      })
+
+      contents.on('did-fail-load', (_e, code, description, validatedURL, isMainFrame) => {
+        if (!isMainFrame || code === -3 /* ERR_ABORTED — a navigation we replaced */) return
+        artifactConsoleLog.record(artifactId, {
+          level: 'error',
+          text: `Failed to load ${validatedURL}: ${description} (${code}).`
+        })
       })
     })
   }
