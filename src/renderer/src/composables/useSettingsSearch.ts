@@ -695,6 +695,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Agent authored documents HTML SVG Markdown Mermaid artifact panel versioned store publish'
   },
   {
+    id: 'artifacts.networkAllowlist',
+    section: 'chat',
+    label: 'Artifact Network Allowlist',
+    description:
+      'Artifact HTML network egress allowed hosts CDN unpkg jsdelivr tailwind fonts sandbox security block localhost'
+  },
+  {
     id: 'chat.speech.enabled',
     section: 'chat',
     label: 'Speech',

@@ -311,6 +311,11 @@ export interface SettingsSchema {
   // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
   /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */
   'artifacts.enabled': boolean
+  /**
+   * Hosts an HTML artifact may load from. Everything not listed is cancelled,
+   * and `file://` / localhost are refused regardless of what is listed here.
+   */
+  'artifacts.networkAllowlist': string[]
 
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */

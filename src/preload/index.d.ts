@@ -570,6 +570,27 @@ declare global {
         id: string,
         version?: import('../shared/artifacts').ArtifactVersionRef
       ) => Promise<import('../shared/artifacts').ArtifactVersionContent | null>
+      // Artifact view (WS14-5 — `html` on a partition-isolated WebContentsView)
+      artifactsOpenView: (
+        id: string,
+        version?: import('../shared/artifacts').ArtifactVersionRef
+      ) => Promise<import('../shared/preview/preview').PreviewSession>
+      artifactsCloseView: (id: string) => Promise<void>
+      artifactsOpenExternal: (
+        id: string,
+        version?: import('../shared/artifacts').ArtifactVersionRef
+      ) => Promise<import('../shared/artifacts').ArtifactExportResult>
+      artifactsSaveAs: (
+        id: string,
+        version?: import('../shared/artifacts').ArtifactVersionRef
+      ) => Promise<import('../shared/artifacts').ArtifactExportResult>
+      artifactsSaveScreenshot: (
+        id: string,
+        dataUri: string
+      ) => Promise<import('../shared/artifacts').ArtifactExportResult>
+      onArtifactBlockedRequest: (
+        callback: (blocked: import('../shared/artifacts').ArtifactBlockedRequest) => void
+      ) => () => void
       // Professor learning store (WS5 — global professor.db lesson store)
       professorListLessons: (
         filter?: import('../shared/professor').ProfessorLessonFilter

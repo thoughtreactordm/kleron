@@ -1,0 +1,178 @@
+// =============================================================================
+// ArtifactViewService — the WebContentsView behind an `html` artifact (WS14-5).
+// =============================================================================
+// Owns two things the renderer must never touch:
+//
+//   1. The `artifact:<id>` partition — a non-`persist:` session, so cookies and
+//      localStorage live in memory and are invisible to both the app's default
+//      session and every other artifact. The `kleron-artifact://` handler and
+//      the egress policy are installed on it here, because a partitioned
+//      session inherits neither from the default session.
+//
+//   2. The `kind: 'static'` PreviewSession that mounts it. Artifacts reuse
+//      PreviewSessionManager wholesale (WS14-4) rather than growing a second
+//      WebContentsView owner — that shared CDP attach is what lets WS14-9 hand
+//      the agent a screenshot of its own artifact.
+//
+// Configuration is one-way: an Electron session cannot be reconfigured after
+// creation, so the allowlist is read per-request from settings rather than
+// captured at setup time.
+// =============================================================================
+
+import { app, session as electronSession, shell, type Session } from 'electron'
+import {
+  artifactUrl,
+  type ArtifactBlockedRequest,
+  type ArtifactVersionRef
+} from '../../../shared/artifacts'
+import type { PreviewSession } from '../../../shared/preview/preview'
+import { settingsService } from '../SettingsService'
+import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
+import { registerArtifactProtocolHandler } from './artifactProtocol'
+import { applyArtifactNetworkPolicy } from './artifactNetworkPolicy'
+import { artifactStoreService } from './ArtifactStoreService'
+
+/** Partition string for an artifact. Not `persist:` — storage is ephemeral. */
+export function artifactPartition(id: string): string {
+  return `artifact:${id}`
+}
+
+export class ArtifactViewService {
+  /** artifactId → preview session id, for artifacts currently mounted. */
+  private readonly mounted = new Map<string, string>()
+  /** partition → configured session, so setup runs exactly once per artifact. */
+  private readonly configured = new Map<string, Session>()
+  /** artifactId → the artifact's own `meta.network` additions. */
+  private readonly extraOrigins = new Map<string, string[]>()
+
+  private onBlocked: ((blocked: ArtifactBlockedRequest) => void) | null = null
+  private windowOpenGuardInstalled = false
+
+  /** Report cancelled requests to the panel so a broken CDN fetch is visible. */
+  setBlockedListener(listener: (blocked: ArtifactBlockedRequest) => void): void {
+    this.onBlocked = listener
+  }
+
+  /** Preview session id for a mounted artifact, or null when it isn't mounted. */
+  getSessionId(artifactId: string): string | null {
+    return this.mounted.get(artifactId) ?? null
+  }
+
+  /**
+   * Mount (or re-point) the view for `artifactId` at `version` and return the
+   * session the renderer positions.
+   *
+   * A session's `staticUrl` is fixed at creation, so switching versions tears
+   * the old session down and mounts a fresh one; asking for the version that is
+   * already loaded reuses the live session, and revives it if it was stopped or
+   * crashed.
+   */
+  async open(artifactId: string, version: ArtifactVersionRef = 'latest'): Promise<PreviewSession> {
+    const meta = artifactStoreService.get(artifactId)
+    if (!meta) throw new Error(`Artifact "${artifactId}" no longer exists.`)
+    if (meta.type !== 'html') {
+      throw new Error(`Artifact "${artifactId}" is ${meta.type}; only html mounts a web view.`)
+    }
+
+    const resolved = artifactStoreService.resolveVersion(meta, version)
+    if (!resolved) throw new Error(`Artifact "${artifactId}" has no version ${String(version)}.`)
+
+    // Refreshed before the session is configured: a new version may widen the
+    // artifact's own network additions.
+    this.extraOrigins.set(artifactId, meta.network ?? [])
+
+    const url = artifactUrl(artifactId, resolved.version)
+    const manager = getPreviewSessionManager()
+
+    const existingId = this.mounted.get(artifactId)
+    if (existingId) {
+      const existing = manager.get(existingId)
+      if (existing && existing.staticUrl === url) {
+        if (existing.status === 'ready' || existing.status === 'starting') return existing
+        if (existing.status === 'sleeping') return manager.wake(existingId)
+        return manager.restart(existingId)
+      }
+      await manager.stop(existingId)
+      this.mounted.delete(artifactId)
+    }
+
+    // Protocol handler + egress policy must be live before the view loads.
+    this.ensureSession(artifactId)
+
+    const created = manager.create({
+      kind: 'static',
+      staticUrl: url,
+      partition: artifactPartition(artifactId)
+    })
+    this.mounted.set(artifactId, created.id)
+    return manager.start(created.id)
+  }
+
+  /** Unmount the artifact's view. Idempotent; the partition itself persists. */
+  async close(artifactId: string): Promise<void> {
+    const sessionId = this.mounted.get(artifactId)
+    if (!sessionId) return
+    this.mounted.delete(artifactId)
+    await getPreviewSessionManager().stop(sessionId)
+  }
+
+  /**
+   * Effective allowlist for an artifact — the user's setting plus the
+   * artifact's declared extras. Read fresh on every request so an edit in
+   * Settings applies on the next reload.
+   */
+  private allowlistFor(artifactId: string): string[] {
+    const configured = settingsService.get('artifacts.networkAllowlist')
+    const base = Array.isArray(configured) ? (configured as string[]) : []
+    return [...base, ...(this.extraOrigins.get(artifactId) ?? [])]
+  }
+
+  /** Create and configure the artifact's partition session, once. */
+  private ensureSession(artifactId: string): Session {
+    const partition = artifactPartition(artifactId)
+    const cached = this.configured.get(partition)
+    if (cached) return cached
+
+    const target = electronSession.fromPartition(partition)
+    registerArtifactProtocolHandler(target)
+    applyArtifactNetworkPolicy(
+      target,
+      artifactId,
+      () => this.allowlistFor(artifactId),
+      (blocked) => this.onBlocked?.(blocked)
+    )
+
+    // Agent-authored markup gets no device access of any kind.
+    target.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
+    target.setPermissionCheckHandler(() => false)
+    target.setDevicePermissionHandler(() => false)
+
+    this.configured.set(partition, target)
+    this.installWindowOpenGuard()
+    return target
+  }
+
+  /**
+   * `window.open` / `target="_blank"` inside an artifact would otherwise spawn a
+   * real BrowserWindow outside every guard above. Deny it, and hand plain web
+   * links to the user's browser instead — the click was a user gesture, and the
+   * browser is the right place for the open web.
+   *
+   * Installed on `app` rather than on the view because PreviewSessionManager
+   * owns the WebContentsView and does not expose it.
+   */
+  private installWindowOpenGuard(): void {
+    if (this.windowOpenGuardInstalled) return
+    this.windowOpenGuardInstalled = true
+
+    app.on('web-contents-created', (_event, contents) => {
+      if (![...this.configured.values()].includes(contents.session)) return
+      contents.setWindowOpenHandler(({ url }) => {
+        if (/^https?:\/\//i.test(url)) void shell.openExternal(url)
+        return { action: 'deny' }
+      })
+    })
+  }
+}
+
+export const artifactViewService = new ArtifactViewService()

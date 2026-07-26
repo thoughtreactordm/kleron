@@ -2,6 +2,7 @@
 // Shared Settings Metadata — per-key metadata driving validation + UI generation
 // ---------------------------------------------------------------------------
 
+import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import type { SettingMetadata } from './types'
 
 export const SETTINGS_METADATA: readonly SettingMetadata[] = [
@@ -955,6 +956,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description:
       'Let agents publish self-contained documents (HTML, SVG, Markdown, Mermaid) into the git-tracked `.kleron/artifacts/` store and open them in the Artifact panel',
+    group: 'chat'
+  },
+  {
+    key: 'artifacts.networkAllowlist',
+    valueType: 'string[]',
+    default: [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
+    description:
+      'Hosts an HTML artifact is allowed to load scripts, styles and fonts from. Everything else is cancelled; `file://` and localhost stay blocked whatever is listed here',
     group: 'chat'
   },
 

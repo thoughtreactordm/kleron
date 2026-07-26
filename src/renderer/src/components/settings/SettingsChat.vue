@@ -124,6 +124,20 @@
         <USwitch v-model="artifactsEnabled" />
       </UFormField>
 
+      <UFormField
+        v-show="vis('artifacts.networkAllowlist')"
+        label="Artifact network allowlist"
+        description="Hosts an HTML artifact may load scripts, styles and fonts from. Everything else is cancelled; file:// and localhost stay blocked whatever is listed here."
+      >
+        <UInputTags
+          v-model="artifactNetworkAllowlist"
+          placeholder="cdn.example.com"
+          icon="i-lucide-globe"
+          add-on-blur
+          class="w-full"
+        />
+      </UFormField>
+
       <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
       <UFormField
         v-show="vis('chat.speech.enabled')"
@@ -374,6 +388,11 @@ const chatQueueAutoSend = computed({
 const artifactsEnabled = computed({
   get: () => settingsStore.get('artifacts.enabled') as boolean,
   set: (v: boolean) => settingsStore.set('artifacts.enabled', v)
+})
+
+const artifactNetworkAllowlist = computed({
+  get: () => settingsStore.get('artifacts.networkAllowlist') as string[],
+  set: (v: string[]) => settingsStore.set('artifacts.networkAllowlist', v)
 })
 
 // ── Speech (TTS) ──────────────────────────────────────────────────────────────

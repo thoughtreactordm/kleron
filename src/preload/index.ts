@@ -966,6 +966,40 @@ const api = {
       import('../shared/artifacts').ArtifactVersionContent | null
     >,
 
+  // Artifact view (WS14-5 — `html` on a partition-isolated WebContentsView).
+  // Returns the static PreviewSession whose bounds ArtifactPanel reports.
+  artifactsOpenView: (id: string, version?: import('../shared/artifacts').ArtifactVersionRef) =>
+    ipcRenderer.invoke('artifacts:openView', id, version) as Promise<
+      import('../shared/preview/preview').PreviewSession
+    >,
+  artifactsCloseView: (id: string) =>
+    ipcRenderer.invoke('artifacts:closeView', id) as Promise<void>,
+  artifactsOpenExternal: (id: string, version?: import('../shared/artifacts').ArtifactVersionRef) =>
+    ipcRenderer.invoke('artifacts:openExternal', id, version) as Promise<
+      import('../shared/artifacts').ArtifactExportResult
+    >,
+  artifactsSaveAs: (id: string, version?: import('../shared/artifacts').ArtifactVersionRef) =>
+    ipcRenderer.invoke('artifacts:saveAs', id, version) as Promise<
+      import('../shared/artifacts').ArtifactExportResult
+    >,
+  artifactsSaveScreenshot: (id: string, dataUri: string) =>
+    ipcRenderer.invoke('artifacts:saveScreenshot', id, dataUri) as Promise<
+      import('../shared/artifacts').ArtifactExportResult
+    >,
+  /** Requests the egress policy cancelled, so the panel can explain a broken artifact. */
+  onArtifactBlockedRequest: (
+    callback: (blocked: import('../shared/artifacts').ArtifactBlockedRequest) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      blocked: import('../shared/artifacts').ArtifactBlockedRequest
+    ): void => callback(blocked)
+    ipcRenderer.on('artifacts:blocked-request', handler)
+    return () => {
+      ipcRenderer.removeListener('artifacts:blocked-request', handler)
+    }
+  },
+
   // Professor learning store (WS5 — global professor.db lesson store)
   professorListLessons: (filter?: import('../shared/professor').ProfessorLessonFilter) =>
     ipcRenderer.invoke('professor:list', filter) as Promise<

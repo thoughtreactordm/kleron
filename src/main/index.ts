@@ -143,7 +143,7 @@ app.whenReady().then(() => {
   registerLoopHandlers()
   registerTaskBindingHandlers(() => getCurrentProjectPath())
   registerWikiHandlers()
-  registerArtifactHandlers()
+  registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
   registerProfessorHandlers()
   registerWorkstreamHandlers()

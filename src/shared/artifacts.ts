@@ -27,6 +27,40 @@ export const ARTIFACT_TYPE_INFO: Record<ArtifactType, { ext: string; mime: strin
 }
 
 /**
+ * Hosts an HTML artifact may reach over the network out of the box (WS14-5).
+ *
+ * Artifacts are agent-authored markup running inside the desktop app, so the
+ * default is deny-all with a narrow CDN carve-out — enough for the Tailwind /
+ * React / D3 idioms artifacts are actually written in, without granting
+ * unrestricted egress. Users extend this via `artifacts.networkAllowlist`, and
+ * a single artifact can widen it further via its own `meta.network`.
+ */
+export const DEFAULT_ARTIFACT_NETWORK_ALLOWLIST = [
+  'unpkg.com',
+  'cdn.jsdelivr.net',
+  'cdn.tailwindcss.com',
+  'fonts.googleapis.com',
+  'fonts.gstatic.com'
+]
+
+/** Pushed to the renderer whenever the network policy cancels a request. */
+export interface ArtifactBlockedRequest {
+  artifactId: string
+  url: string
+  reason: string
+}
+
+/**
+ * Outcome of a toolbar export action (open-in-browser, save-as, screenshot).
+ * `saved: false` with no `error` means the user cancelled the file dialog.
+ */
+export interface ArtifactExportResult {
+  saved: boolean
+  path?: string
+  error?: string
+}
+
+/**
  * Artifact ids are `<ulid>-<slug>` — lowercase, mirroring the kanban card id
  * convention. Lowercase matters: the id is the *host* of a
  * `kleron-artifact://<id>/<version>` URL and Chromium normalizes standard-scheme

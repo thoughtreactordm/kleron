@@ -2,6 +2,7 @@
 // Shared Settings Defaults — the authoritative default value for every key
 // ---------------------------------------------------------------------------
 
+import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import type { SettingsSchema } from './types'
 
 export const SETTINGS_DEFAULTS: SettingsSchema = {
@@ -147,6 +148,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Chat — Artifacts
   'artifacts.enabled': true,
+  'artifacts.networkAllowlist': [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
 
   // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,
