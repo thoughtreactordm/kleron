@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJZJHPBBK42F08BMV74ZFA
 title: 'Agent self-review loop: screenshot + console back to the agent'
-status: todo
+status: in-review
 priority: medium
 labels:
   - artifacts
@@ -15,7 +15,7 @@ dependsOn:
 effort: high
 order: 9
 created: '2026-07-25T21:30:28.277Z'
-updated: '2026-07-25T21:39:20.177Z'
+updated: '2026-07-26T19:22:17.978Z'
 ---
 The payoff for choosing `WebContentsView` over a sandboxed iframe on day one: the agent can look at what it built and fix it. Spec: [[spec-artifacts]] §6.
 
