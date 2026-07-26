@@ -19,7 +19,9 @@ export const createArtifactShape = {
   type: z
     .enum(ARTIFACT_TYPES)
     .describe(
-      'Artifact kind: "html" (standalone page), "svg", "markdown", or "mermaid" (diagram source)'
+      'Artifact kind: "html" (standalone page), "svg", "markdown", or "mermaid" (diagram source). ' +
+        'There is no "react" kind — for a React app, write a standalone "html" page that loads ' +
+        'React from a CDN.'
     ),
   title: z.string().describe('Human-readable title shown in the panel and in chat'),
   path: z

@@ -27,6 +27,27 @@ export const ARTIFACT_TYPE_INFO: Record<ArtifactType, { ext: string; mime: strin
 }
 
 /**
+ * Rejection message for a type Kleron has no renderer for.
+ *
+ * `react` is the one agents reach for unprompted, so it is named rather than
+ * left to a bare "unknown type": rendering it needs an in-page Babel/esbuild
+ * and a React runtime, which v1 deliberately does not ship (spec §6). The
+ * workaround — a standalone HTML page pulling React off the CDN allowlist —
+ * gets stated at the point of refusal instead of in the docs.
+ */
+export function unsupportedArtifactTypeMessage(type: string): string {
+  const hint =
+    String(type).toLowerCase() === 'react'
+      ? ' React artifacts are not supported — publish a standalone "html" page that loads React' +
+        ' from an allowlisted CDN instead.'
+      : ''
+  return (
+    `Unsupported artifact type ${JSON.stringify(type)}.` +
+    ` Supported types: ${ARTIFACT_TYPES.join(', ')}.${hint}`
+  )
+}
+
+/**
  * Hosts an HTML artifact may reach over the network out of the box (WS14-5).
  *
  * Artifacts are agent-authored markup running inside the desktop app, so the

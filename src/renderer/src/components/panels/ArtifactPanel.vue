@@ -41,14 +41,13 @@
 
           <div class="ml-auto flex items-center gap-0.5">
             <UButton
-              v-if="isHtml"
               icon="i-lucide-refresh-cw"
               size="xs"
               variant="ghost"
               color="neutral"
-              :disabled="!viewReady"
+              :disabled="isHtml && !viewReady"
               title="Reload"
-              @click="view.reload()"
+              @click="reload"
             />
             <UButton
               v-if="isHtml"
@@ -121,12 +120,48 @@
           </div>
         </div>
 
-        <!-- svg / markdown / mermaid render inline — WS14-6 -->
+        <!-- svg / markdown / mermaid render inline, straight in the renderer —
+             no WebContentsView, so every one of them is sanitized or parsed
+             before it reaches the DOM (WS14-6). -->
+        <div
+          v-else-if="contentLoading"
+          class="flex flex-1 items-center justify-center"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-8 animate-spin text-muted"
+          />
+        </div>
+
+        <PanelEmpty
+          v-else-if="contentError"
+          icon="i-lucide-file-x"
+          title="Can't read this artifact"
+          :description="contentError"
+        />
+
+        <ArtifactSvgView
+          v-else-if="entry.meta.type === 'svg'"
+          :source="content ?? ''"
+        />
+
+        <ArtifactMermaidView
+          v-else-if="entry.meta.type === 'mermaid'"
+          :source="content ?? ''"
+        />
+
+        <MarkdownViewer
+          v-else-if="entry.meta.type === 'markdown'"
+          :content="content ?? ''"
+        />
+
+        <!-- Unreachable through the store (it validates on ingest and on read),
+             but a hand-edited `meta.json` should say what went wrong. -->
         <PanelEmpty
           v-else
-          icon="i-lucide-hammer"
-          title="Renderer not wired yet"
-          :description="`${entry.meta.type} artifacts render here once WS14-6 lands.`"
+          icon="i-lucide-file-question"
+          title="Can't render this artifact"
+          :description="unsupportedArtifactTypeMessage(entry.meta.type)"
         />
       </template>
 
@@ -146,8 +181,13 @@ import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
+import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
+import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
 import { getArtifactEntry, ensureArtifactLoaded } from '@renderer/composables/useArtifactPanel'
+import { useArtifactContent } from '@renderer/composables/useArtifactContent'
 import { useArtifactView } from '@renderer/composables/useArtifactView'
+import { unsupportedArtifactTypeMessage } from '@shared/artifacts'
 
 const props = defineProps<{
   params: {
@@ -189,6 +229,27 @@ const view = useArtifactView({
 
 const { ready: viewReady, error: viewError, lastBlocked: blocked } = view
 const capturing = ref(false)
+
+/**
+ * Inline types need the source text itself. `html` is excluded: its bytes go
+ * straight to the web view over `kleron-artifact://` and pulling them into the
+ * renderer would be a pointless copy of a whole page.
+ */
+const {
+  content,
+  loading: contentLoading,
+  error: contentError,
+  reload: reloadContent
+} = useArtifactContent(
+  computed(() => (isHtml.value ? null : (entry.value?.artifactId ?? null))),
+  computed(() => entry.value?.version ?? null)
+)
+
+/** Reload means "re-run the page" for html and "re-read the file" inline. */
+function reload(): void {
+  if (isHtml.value) view.reload()
+  else void reloadContent()
+}
 
 onMounted(async () => {
   disposeActiveWatch = props.params?.api?.onDidActiveChange?.((e) => {

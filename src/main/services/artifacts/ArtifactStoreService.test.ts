@@ -66,9 +66,11 @@ describe('ArtifactStoreService', () => {
     })
 
     it('rejects an unknown type and an unreadable source', () => {
+      // `react` is the type agents reach for; the refusal names the workaround
+      // rather than leaving them to guess (spec §6).
       expect(() =>
         svc.create({ type: 'react' as never, title: 'x', path: source('a.html', 'x') })
-      ).toThrow(/Unknown artifact type/)
+      ).toThrow(/Unsupported artifact type "react".*standalone "html" page/s)
       expect(() => svc.create({ type: 'html', title: 'x', path: 'nope.html' })).toThrow(
         /not readable/
       )

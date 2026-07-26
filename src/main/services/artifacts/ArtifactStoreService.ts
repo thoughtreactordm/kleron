@@ -34,6 +34,7 @@ import {
   ARTIFACT_META_FILE,
   ARTIFACT_TYPE_INFO,
   ARTIFACT_TYPES,
+  unsupportedArtifactTypeMessage,
   type ArtifactIngestInput,
   type ArtifactIngestResult,
   type ArtifactMeta,
@@ -292,7 +293,7 @@ export class ArtifactStoreService {
 
 function assertType(type: ArtifactType): ArtifactType {
   if (!ARTIFACT_TYPES.includes(type)) {
-    throw new Error(`Unknown artifact type: ${JSON.stringify(type)}`)
+    throw new Error(unsupportedArtifactTypeMessage(String(type)))
   }
   return type
 }
