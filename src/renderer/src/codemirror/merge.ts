@@ -69,6 +69,17 @@ export interface CreateMergeEditorOptions {
   readOnly?: boolean
   /** Extra extensions installed into every pane (the `diffActions` facet). */
   extensions?: Extension
+  /**
+   * Render one per-chunk control, so the buttons can be app components rather
+   * than the package's bare `<button>`s. Returns the element to place in the
+   * chunk's control row; `action` is already wired to accept/revert that chunk
+   * and already calls `preventDefault`.
+   *
+   * Unified mode only — the side-by-side revert column recreates its buttons on
+   * every viewport measure with no removal hook, so anything needing teardown
+   * would leak there.
+   */
+  mergeControl?: (type: 'accept' | 'reject', action: (e: MouseEvent) => void) => HTMLElement
   /** Fired when the modified document changes, for whatever reason. */
   onModifiedChange?: (content: string) => void
   /** Fired whenever the chunk count or the cursor's chunk changes. */
@@ -198,9 +209,10 @@ function createUnifiedMerge(
         original: options.original,
         gutter: true,
         highlightChanges: true,
-        // The package's own per-chunk buttons. Hidden when the tab is view-only:
-        // a control that cannot act is worse than no control.
-        mergeControls: !readOnly,
+        // Hidden when the tab is view-only: a control that cannot act is worse
+        // than no control. Otherwise the caller's renderer if it supplied one,
+        // falling back to the package's plain buttons.
+        mergeControls: readOnly ? false : (options.mergeControl ?? true),
         // `allowInlineDiffs` stays off (the package default). It renders a
         // single-token change inline instead of as a deleted/inserted pair,
         // which reads better — but it does that by suppressing the deleted

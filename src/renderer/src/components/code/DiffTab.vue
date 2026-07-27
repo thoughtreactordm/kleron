@@ -95,8 +95,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  h,
+  onMounted,
+  onUnmounted,
+  ref,
+  render,
+  shallowRef,
+  watch
+} from 'vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
+// Explicit, unlike everywhere else in the app: Nuxt UI components arrive by
+// compile-time auto-import, which only rewrites identifiers a *template* uses.
+// This one is mounted imperatively into a CodeMirror widget, so it has to be a
+// real binding.
+import UButton from '@nuxt/ui/components/Button.vue'
 import type { DiffTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
 import { useReviewStore } from '@renderer/stores/reviewStore'
@@ -123,6 +138,68 @@ const edited = ref(false)
 // an editor's internal graph is the hazard CodeTab documents. Nothing in the
 // template reads through it — the chunk counts come from `chunkState`.
 const handle = shallowRef<MergeHandle | null>(null)
+
+// ── Per-chunk controls ──────────────────────────────────────────────────────
+
+/**
+ * The app context the imperatively-rendered chunk buttons run in.
+ *
+ * A vnode rendered outside a component tree has no access to provides, the
+ * Nuxt UI app config or the icon collections, and a `UButton` without them
+ * renders unstyled. Grabbing the context here and stamping it on each vnode is
+ * what makes them ordinary app buttons rather than orphans.
+ */
+const appContext = getCurrentInstance()?.appContext ?? null
+
+/** Hosts with a live Vue subtree, so they can be unmounted rather than dropped. */
+const mountedControls = new Set<HTMLElement>()
+
+/**
+ * Render one of the merge view's per-chunk controls.
+ *
+ * The listener goes on the host rather than the button because it does not
+ * depend on `UButton` forwarding an `onMousedown` attr, and `mousedown` rather
+ * than `click` because these sit inside the editor's contenteditable — by the
+ * time a click completes the press has already moved the caret. `action`
+ * already calls `preventDefault`.
+ *
+ * "Revert" rather than the package's "Reject" so one verb is used everywhere:
+ * the toolbar, the palette commands and these all say the same thing.
+ */
+function renderMergeControl(
+  type: 'accept' | 'reject',
+  action: (e: MouseEvent) => void
+): HTMLElement {
+  const host = document.createElement('span')
+  host.addEventListener('mousedown', action)
+
+  const accept = type === 'accept'
+  const vnode = h(UButton, {
+    label: accept ? 'Accept' : 'Revert',
+    icon: accept ? 'i-lucide-check' : 'i-lucide-undo-2',
+    title: accept ? 'Keep the modified side' : 'Restore the original',
+    size: 'xs',
+    variant: 'soft',
+    color: accept ? 'success' : 'error'
+  })
+  if (appContext) vnode.appContext = appContext
+
+  // Synchronous, so the widget's DOM is complete before CodeMirror inserts it —
+  // a later mutation inside a widget is not something the view expects.
+  render(vnode, host)
+  mountedControls.add(host)
+  return host
+}
+
+/**
+ * Unmount every chunk button. Their hosts belong to CodeMirror widgets, which
+ * are thrown away wholesale on destroy, so without this the component instances
+ * inside them are never torn down.
+ */
+function unmountMergeControls(): void {
+  for (const host of mountedControls) render(null, host)
+  mountedControls.clear()
+}
 
 /**
  * Last value this component pushed to (or took from) the store.
@@ -284,6 +361,7 @@ function mountMergeEditor(): void {
   const original = previous?.getOriginal() ?? props.tab.original
   const modified = previous?.getModified() ?? props.tab.modified
   previous?.destroy()
+  unmountMergeControls()
   container.replaceChildren()
 
   const current = createMergeEditor({
@@ -295,6 +373,7 @@ function mountMergeEditor(): void {
     // the same way CodeTab does.
     languageId: languageIdFromPath(props.tab.filepath),
     readOnly: props.tab.readOnly,
+    mergeControl: renderMergeControl,
     extensions: diffActions.of({
       accept,
       revert,
@@ -365,5 +444,6 @@ onUnmounted(() => {
   codeStore.unregisterDiffEditor(props.tab.id)
   handle.value?.destroy()
   handle.value = null
+  unmountMergeControls()
 })
 </script>

@@ -74,7 +74,7 @@
       v-if="hasProject"
       #default
     >
-      <span>{{ appStore.currentProject?.name }}</span>
+      <UBadge>{{ appStore.currentProject?.name }}</UBadge>
     </template>
 
     <template #right>

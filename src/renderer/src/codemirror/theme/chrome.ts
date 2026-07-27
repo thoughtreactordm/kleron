@@ -263,7 +263,7 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
        */
       '.cm-deletedChunk': {
         position: 'relative',
-        minHeight: '1.5em'
+        minHeight: '1.9em'
       },
       '.cm-deletedLine': {
         background: twHexAlpha('red', isDark ? 400 : 500, 0.18)
@@ -283,21 +283,13 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         background: twHex('green', isDark ? 400 : 500)
       },
       '.cm-inlineChangedLineGutter': { background: c.accent },
-      // The package's own accept/reject buttons, restyled as app chrome.
-      '.cm-deletedChunk .cm-chunkButtons button': {
-        font: 'inherit',
-        fontSize: '11px',
-        lineHeight: '1.4',
-        padding: '0 6px',
-        color: c.fg,
-        border: `1px solid ${c.border}`,
-        borderRadius: 'var(--ui-radius, 0.25rem)'
-      },
-      '.cm-deletedChunk .cm-chunkButtons button[name=accept]': {
-        background: twHexAlpha('green', isDark ? 500 : 400, 0.25)
-      },
-      '.cm-deletedChunk .cm-chunkButtons button[name=reject]': {
-        background: twHexAlpha('red', isDark ? 500 : 400, 0.25)
+      // The chunk controls are real `UButton`s mounted by `DiffTab` (see
+      // `renderMergeControl`), so they need no colours here — only the row that
+      // holds them, which the package leaves as bare absolute positioning.
+      '.cm-chunkButtons': {
+        display: 'flex',
+        gap: '4px',
+        alignItems: 'center'
       },
       '.cm-collapsedLines': {
         color: c.muted,
