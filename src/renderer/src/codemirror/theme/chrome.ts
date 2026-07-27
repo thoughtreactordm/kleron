@@ -41,21 +41,23 @@ export function resolveVariant(
 }
 
 /**
- * Is the app currently rendering on a light surface?
+ * Is the app currently rendering in light mode?
  *
- * Kleron has no `colorMode` setting yet — light mode is latent, not exposed
- * (see the WS9 "Light Mode audit" card). Until it is, this probes the actual
- * rendered background the same way `ArtifactMermaidView` does, so the light
- * palette variants activate on their own the day the switch lands.
+ * Reads the `dark` class, because that class *is* the contract: Nuxt UI
+ * declares `@variant dark (&:where(.dark, .dark *))` and defines its light
+ * token set on `.light, :host, :root`, so an element with no class is light by
+ * Nuxt UI's own reckoning — hence the negation rather than a check for
+ * `.light`. Everything that can change the mode (`UColorModeSwitch`, VueUse's
+ * `useColorMode`, a future in-app setting) expresses itself through it.
+ *
+ * This used to sample the computed background of `#app`, which never once
+ * reported light: nothing sets a background on that element, so the probe read
+ * `rgba(0, 0, 0, 0)`, hit the zero-alpha guard and returned false every time.
+ * Reading the class is also immune to being sampled mid-transition, which a
+ * pixel probe is not.
  */
-export function isLightSurface(): boolean {
-  const el = document.getElementById('app') ?? document.body
-  if (!el) return false
-  const channels = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)
-  if (!channels || channels.length < 3) return false
-  const [r, g, b, a] = channels.map(Number)
-  if (a === 0) return false
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b >= 128
+export function isLightColorMode(): boolean {
+  return !document.documentElement.classList.contains('dark')
 }
 
 interface ChromeColors {

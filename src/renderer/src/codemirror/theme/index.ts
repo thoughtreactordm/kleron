@@ -30,7 +30,7 @@ export function buildEditorTheme(options: EditorThemeOptions): Extension {
   ]
 }
 
-export { buildChromeTheme, isLightSurface, resolveVariant, type ChromeOptions } from './chrome'
+export { buildChromeTheme, isLightColorMode, resolveVariant, type ChromeOptions } from './chrome'
 export { buildHighlightExtension, highlightStyleFor } from './highlight'
 export {
   currentEditorTheme,

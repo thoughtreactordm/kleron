@@ -1,4 +1,4 @@
-import { watch, nextTick } from 'vue'
+import { watch, nextTick, onScopeDispose } from 'vue'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
@@ -10,7 +10,7 @@ import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
 import {
   buildEditorTheme,
-  isLightSurface,
+  isLightColorMode,
   resolveVariant,
   setEditorTheme
 } from '@renderer/codemirror/theme'
@@ -91,7 +91,7 @@ async function syncEditorTheme(): Promise<void> {
   const neutral = settings.get('appearance.neutralColor')
   const primary = settings.get('appearance.primaryColor')
   const paletteId = settings.get('editor.syntaxPalette')
-  const variant = resolveVariant(oled, dim, isLightSurface())
+  const variant = resolveVariant(oled, dim, isLightColorMode())
 
   const key = `${paletteId}|${variant}|${neutral}|${primary}`
   if (key === lastEditorThemeKey) return
@@ -152,6 +152,21 @@ function titlebarBgHex(neutral: string, oled: boolean, dim: boolean): string {
   return twHex(neutral, 900)
 }
 
+/**
+ * Paint the Electron titlebar overlay for the current appearance.
+ *
+ * Light mode is handled here rather than inside `titlebarBgHex` because dim and
+ * OLED are refinements *of* dark — in light mode neither applies, so the branch
+ * has to come before them rather than alongside.
+ */
+function applyTitleBarOverlay(neutral: string, oled: boolean, dim: boolean): void {
+  if (isLightColorMode()) {
+    window.api.setTitleBarOverlay(twHex(neutral, 50), twHex(neutral, 600))
+    return
+  }
+  window.api.setTitleBarOverlay(titlebarBgHex(neutral, oled, dim), twHex(neutral, 400))
+}
+
 // ── Composable ────────────────────────────────────────────────────────────
 
 /**
@@ -199,7 +214,7 @@ export function useThemeSync(): void {
       // Titlebar reads directly from Tailwind palette — no CSS var timing issues
       const dim = settings.get('appearance.dimMode')
       const oled = settings.get('appearance.oledMode') && !dim
-      window.api.setTitleBarOverlay(titlebarBgHex(neutral, oled, dim), twHex(neutral, 400))
+      applyTitleBarOverlay(neutral, oled, dim)
 
       await nextTick()
       await syncMonacoTheme()
@@ -220,7 +235,7 @@ export function useThemeSync(): void {
 
       // Re-sync titlebar
       const neutral = settings.get('appearance.neutralColor')
-      window.api.setTitleBarOverlay(titlebarBgHex(neutral, effectiveOled, dim), twHex(neutral, 400))
+      applyTitleBarOverlay(neutral, effectiveOled, dim)
 
       await nextTick()
       await syncMonacoTheme()
@@ -241,7 +256,7 @@ export function useThemeSync(): void {
       document.documentElement.classList.toggle('oled', effectiveOled)
 
       const neutral = settings.get('appearance.neutralColor')
-      window.api.setTitleBarOverlay(titlebarBgHex(neutral, effectiveOled, dim), twHex(neutral, 400))
+      applyTitleBarOverlay(neutral, effectiveOled, dim)
 
       await nextTick()
       await syncMonacoTheme()
@@ -264,6 +279,34 @@ export function useThemeSync(): void {
     },
     { immediate: true }
   )
+
+  // ── Color mode ──────────────────────────────────────────────────────────
+  //
+  // Every watcher above is a *settings* watcher, but the light/dark switch is
+  // not a setting: `UColorModeSwitch` (and VueUse's `useColorMode` beneath it)
+  // writes a class on `<html>` and touches Pinia not at all. Nothing was
+  // listening, so the editor kept whichever variant it last computed.
+  //
+  // Observing the attribute rather than reaching for Nuxt UI's own composable
+  // keeps this working for any source of the class — the switch today, a
+  // persisted setting or an OS-level `system` mode later — and needs no import
+  // from a package we only depend on transitively.
+  //
+  // The `oled` and `dim` watchers above write to this same attribute, so this
+  // fires for them too; `syncEditorTheme`'s dedupe key absorbs the duplicate.
+  const colorModeObserver = new MutationObserver(() => {
+    void syncEditorTheme()
+    applyTitleBarOverlay(
+      settings.get('appearance.neutralColor'),
+      settings.get('appearance.oledMode') && !settings.get('appearance.dimMode'),
+      settings.get('appearance.dimMode')
+    )
+  })
+  colorModeObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class']
+  })
+  onScopeDispose(() => colorModeObserver.disconnect())
 
   // ── Terminal ANSI palette ────────────────────────────────────────────────
   watch(
