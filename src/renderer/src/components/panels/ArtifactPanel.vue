@@ -71,12 +71,14 @@
           />
 
           <div class="ml-auto flex items-center gap-0.5">
+            <!-- Never disabled: for html this doubles as the recovery path
+                 when the view is *not* ready, which is the only time the user
+                 reaches for it. -->
             <UButton
               icon="i-lucide-refresh-cw"
               size="xs"
               variant="ghost"
               color="neutral"
-              :disabled="isHtml && !viewReady"
               title="Reload"
               @click="reload"
             />
@@ -269,9 +271,16 @@ const viewAreaRef = ref<HTMLElement | null>(null)
 /**
  * Hidden while this panel is an inactive tab in its group — otherwise the
  * overlay would paint straight over whichever sibling panel is showing.
+ *
+ * `isVisible`, **not** `isActive`. Dockview defines active as
+ * `group.api.isActive && isPanelVisible` (dockviewPanel.ts `runEvents`), so
+ * `isActive` goes false the moment focus lands in any other group — clicking a
+ * terminal would blank the artifact until you clicked back into it. `isVisible`
+ * is the selected-tab-in-its-group signal this actually wants, and it is
+ * indifferent to focus.
  */
-const panelActive = ref(props.params?.api?.isActive ?? true)
-let disposeActiveWatch: { dispose: () => void } | null = null
+const panelVisible = ref(props.params?.api?.isVisible ?? true)
+let disposeVisibilityWatch: { dispose: () => void } | null = null
 
 /**
  * The controller registers watchers and window listeners, so it is created
@@ -283,7 +292,7 @@ const view = useArtifactView({
   artifactId: computed(() => (isHtml.value ? (entry.value?.artifactId ?? null) : null)),
   version: computed(() => entry.value?.version ?? null),
   areaRef: viewAreaRef,
-  panelActive
+  panelVisible
 })
 
 const { ready: viewReady, error: viewError, lastBlocked: blocked, screenshotUri } = view
@@ -397,8 +406,8 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
 })
 
 onMounted(async () => {
-  disposeActiveWatch = props.params?.api?.onDidActiveChange?.((e) => {
-    panelActive.value = e.isActive
+  disposeVisibilityWatch = props.params?.api?.onDidVisibilityChange?.((e) => {
+    panelVisible.value = e.isVisible
   })
 
   // Re-open / layout-restore: rebind from the persisted artifactId if needed.
@@ -415,7 +424,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
-  disposeActiveWatch?.dispose()
+  disposeVisibilityWatch?.dispose()
 })
 
 // ── Toolbar actions ─────────────────────────────────────────────────────────
