@@ -116,6 +116,14 @@
         "WS9",
         "WS13"
       ]
+    },
+    {
+      "tag": "WS15",
+      "name": "CodeMirror Editor",
+      "description": "Experimental full replacement of Monaco with CodeMirror 6 across all three editing surfaces (CodeTab, DiffTab, wiki MarkdownEditor) — tightly coupled to Kleron instead of a VS Code clone. Pillars: native theme engine derived from the app Tailwind palette (curated syntax palettes, match-UI by default); LSP-over-IPC language intelligence (main-process server manager: TS + Volar + rust-analyzer ported onto one unified client); interactive diff via @codemirror/merge (chunk accept/reject — an agent-review surface); first-class editor command registry feeding keymaps + command palette; wiki editor parity with portable wikilink completion. Deliberate cuts: minimap, sticky scroll, theme catalog (monaco-themes), wiki live-preview. Lives on branch experiment/codemirror-editor; the branch is the rollback. Supersedes WS8-1, absorbs WS8-2 fix-by-design, WS8-3 rebases onto CM if this lands. Spec: [[spec-codemirror-editor]].",
+      "color": "fuchsia",
+      "order": 14,
+      "cardCounter": 10
     }
   ],
   "config": {
