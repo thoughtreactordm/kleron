@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTBDQJZGCNMRD4ZC94M2AF
 title: Editor command registry + palette/keybinding integration
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - editor
@@ -13,9 +13,9 @@ workstreamId: WS15-4
 dependsOn:
   - 01KYGTATN5PR7RT3PG0RT1W8ER
 effort: medium
-order: 1
+order: 3
 created: '2026-07-27T03:36:59.889Z'
-updated: '2026-07-27T17:29:44.343Z'
+updated: '2026-07-27T17:45:24.773Z'
 ---
 **Agent:** _tbd_ (effort: medium) · one registry, three consumers: keymaps, command palette, store dispatch.
 

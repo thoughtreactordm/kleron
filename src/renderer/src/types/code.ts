@@ -15,6 +15,14 @@ export interface CodeTab {
    * `codeStore.consumePendingReveal`.
    */
   pendingReveal?: { line: number; column: number } | null
+  /**
+   * Take keyboard focus as soon as the view mounts. Set by open paths the user
+   * drove from somewhere else in the UI — the command palette, most visibly —
+   * where landing in the editor ready to type is the whole point. A pending
+   * reveal focuses on its own, so this only matters for a plain open. Consumed
+   * once via `codeStore.consumePendingFocus`.
+   */
+  pendingFocus?: boolean
 }
 
 /**

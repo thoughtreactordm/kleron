@@ -405,6 +405,7 @@ onMounted(() => {
   codeStore.registerEditor(props.tab.id, handle.view)
   codeStore.registerSaveFn(props.tab.id, saveTab)
   codeStore.consumePendingReveal(props.tab.id)
+  codeStore.consumePendingFocus(props.tab.id)
 
   // Scrolling produces no CodeMirror update, so the overlay needs the raw event.
   handle.view.scrollDOM.addEventListener('scroll', updateOverlay, { passive: true })

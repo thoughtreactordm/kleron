@@ -23,6 +23,13 @@ export interface OpenFileOptions {
    * an artifact directory holds.
    */
   raw?: boolean
+  /**
+   * Land the caret in the editor once it mounts. Set by open paths the user
+   * drove from a dismissable overlay — the command palette — where the next
+   * thing they want to do is type. Only honoured by the EditorPanel branch;
+   * the wiki, markdown and media panels manage their own focus.
+   */
+  focus?: boolean
 }
 
 /** True when `filepath` lives inside a project's `.kleron/` directory. */
@@ -70,7 +77,8 @@ export function useFileOpen(): {
 
     await editorPanel.openFile(filepath, {
       pin: !(options?.preview ?? true),
-      line: options?.reveal?.line
+      line: options?.reveal?.line,
+      focus: options?.focus
     })
   }
 

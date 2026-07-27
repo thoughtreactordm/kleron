@@ -950,7 +950,9 @@ async function openFileResult(relPath: string): Promise<void> {
   pushRecent(projectPath, 'file', relPath)
   const absolutePath = join(projectPath, relPath)
   try {
-    await openFile(absolutePath)
+    // The palette is a keyboard flow end to end; landing in the editor unable
+    // to type is the one step that broke it.
+    await openFile(absolutePath, { focus: true })
   } catch {
     // file unreadable — ignore
   }

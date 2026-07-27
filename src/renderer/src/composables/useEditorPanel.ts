@@ -11,6 +11,8 @@ export interface EditorOpenOptions {
   pin?: boolean
   /** Supply content directly to skip the fs:readFile IPC (e.g. for files outside the project dir). */
   content?: string
+  /** Land the caret in the editor once it mounts. See `codeStore.openFile`. */
+  focus?: boolean
 }
 
 export interface DiffOpenOptions {
@@ -63,7 +65,11 @@ export function useEditorPanel(): {
     const language = languageFromExt(resolvedPath)
     const preview = !(options?.pin ?? false)
     const reveal = options?.line ? { line: options.line, column: options.column ?? 1 } : undefined
-    codeStore.openFile(resolvedPath, content, language, { preview, reveal })
+    codeStore.openFile(resolvedPath, content, language, {
+      preview,
+      reveal,
+      focus: options?.focus
+    })
     ensureVisible()
   }
 

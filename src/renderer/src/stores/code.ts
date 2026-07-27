@@ -177,10 +177,18 @@ export const useCodeStore = defineStore('code', () => {
       preview?: boolean
       reveal?: { line: number; column: number }
       instanceId?: string
+      /**
+       * Put the caret in the editor once it mounts. Off by default so passive
+       * opens (an agent surfacing a file, a diff landing in the background)
+       * do not yank focus out from under the user.
+       */
+      focus?: boolean
     }
   ): string {
     const preview = options?.preview ?? false
     const reveal = options?.reveal ?? null
+    // A reveal focuses the view on its own, so asking for both is redundant.
+    const focus = (options?.focus ?? false) && !reveal
 
     // Cross-instance dedup: if the file is already open anywhere, focus it
     const existing = findTabAcrossInstances(filepath)
@@ -190,6 +198,7 @@ export const useCodeStore = defineStore('code', () => {
         existing.instance.activeTabId = existing.tab.id
         existing.instance.activeTabKind = 'editor'
         if (reveal) revealIn(existing.tab.id, reveal.line, reveal.column)
+        if (focus) focusIn(existing.tab.id)
         return existing.tab.id
       }
       // Preview tab in another instance — promote if opening as pinned
@@ -198,6 +207,7 @@ export const useCodeStore = defineStore('code', () => {
       existing.instance.activeTabId = existing.tab.id
       existing.instance.activeTabKind = 'editor'
       if (reveal) revealIn(existing.tab.id, reveal.line, reveal.column)
+      if (focus) focusIn(existing.tab.id)
       return existing.tab.id
     }
 
@@ -217,7 +227,8 @@ export const useCodeStore = defineStore('code', () => {
           savedContent: content,
           isDirty: false,
           preview: true,
-          pendingReveal: reveal
+          pendingReveal: reveal,
+          pendingFocus: focus
         }
         inst.tabs.splice(idx, 1, tab)
         inst.activeTabId = id
@@ -238,7 +249,8 @@ export const useCodeStore = defineStore('code', () => {
       savedContent: content,
       isDirty: false,
       preview,
-      pendingReveal: reveal
+      pendingReveal: reveal,
+      pendingFocus: focus
     }
 
     inst.tabs.push(tab)
@@ -275,6 +287,44 @@ export const useCodeStore = defineStore('code', () => {
       if (!v) return
       v.requestMeasure()
       revealPosition(v, line, column)
+    })
+  }
+
+  /**
+   * Focus the tab's view, or arm `pendingFocus` when it has not mounted yet —
+   * the same open/mount race `revealIn` handles.
+   */
+  function focusIn(tabId: string): void {
+    const inst = findInstanceOfTab(tabId)
+    const tab = inst?.tabs.find((t) => t.id === tabId)
+    if (!tab) return
+    const view = editorRefs.get(tabId)
+    if (!view) {
+      tab.pendingFocus = true
+      return
+    }
+    tab.pendingFocus = false
+    focusOnNextFrame(tabId)
+  }
+
+  function consumePendingFocus(tabId: string): void {
+    const inst = findInstanceOfTab(tabId)
+    const tab = inst?.tabs.find((t) => t.id === tabId)
+    if (!tab?.pendingFocus) return
+    tab.pendingFocus = false
+    focusOnNextFrame(tabId)
+  }
+
+  /**
+   * A frame late, deliberately. Every caller arrives here from an overlay the
+   * user just dismissed — the command palette above all — and those restore
+   * focus to whatever held it when they opened. Focusing synchronously would
+   * lose that race and drop the caret back in the chat composer, which is the
+   * long-standing "opened a file, still can't type" complaint.
+   */
+  function focusOnNextFrame(tabId: string): void {
+    requestAnimationFrame(() => {
+      editorRefs.get(tabId)?.focus()
     })
   }
 
@@ -599,6 +649,8 @@ export const useCodeStore = defineStore('code', () => {
     openFile,
     revealIn,
     consumePendingReveal,
+    focusIn,
+    consumePendingFocus,
     pinTab,
     closeTab,
     setActive,
