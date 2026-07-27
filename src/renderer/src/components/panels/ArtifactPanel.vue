@@ -71,6 +71,18 @@
           />
 
           <div class="ml-auto flex items-center gap-0.5">
+            <!-- Hand this artifact to any configured model, whatever agent is
+                 driving chat (WS14-11). -->
+            <UButton
+              icon="i-lucide-wand-sparkles"
+              size="xs"
+              variant="ghost"
+              color="neutral"
+              :loading="refineRunning"
+              :disabled="refineRunning"
+              title="Refine with…"
+              @click="refineOpen = true"
+            />
             <!-- Never disabled: for html this doubles as the recovery path
                  when the view is *not* ready, which is the only time the user
                  reaches for it. -->
@@ -123,6 +135,21 @@
             </UDropdownMenu>
           </div>
         </div>
+
+        <!-- Refinement run state. The artifact underneath stays live and
+             unchanged throughout — a new version only appears once the run
+             lands, and a failure says so instead of no-op'ing (WS14-11). -->
+        <UAlert
+          v-if="refineRun"
+          :icon="refineNotice.icon"
+          :color="refineNotice.color"
+          :description="refineNotice.description"
+          variant="subtle"
+          :ui="{ root: 'rounded-none border-x-0 border-t-0', description: 'text-xs' }"
+          :actions="refineNotice.actions"
+          :close="!refineRunning"
+          @update:open="refine.dismiss()"
+        />
 
         <!-- Blocked-request notice: a cancelled CDN fetch is otherwise a silent
              "why is this unstyled?" mystery. -->
@@ -226,17 +253,27 @@
         v-else
         :instance-id="instanceId"
       />
+
+      <ArtifactRefineDialog
+        v-if="entry?.meta"
+        v-model:open="refineOpen"
+        :title="entry.meta.title"
+        :from-version="entry.version"
+        :submitting="starting"
+        @submit="startRefine"
+      />
     </div>
   </DockviewProviders>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import type { DockviewPanelApi } from 'dockview-core'
-import type { DropdownMenuItem } from '@nuxt/ui'
+import type { AlertProps, DropdownMenuItem } from '@nuxt/ui'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
 import ArtifactEmptyState from './artifacts/ArtifactEmptyState.vue'
+import ArtifactRefineDialog from './artifacts/ArtifactRefineDialog.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'
@@ -246,9 +283,14 @@ import {
   setArtifactVersion
 } from '@renderer/composables/useArtifactPanel'
 import { useArtifactContent } from '@renderer/composables/useArtifactContent'
+import {
+  artifactRefineRequests,
+  hydrateArtifactRefine,
+  useArtifactRefine
+} from '@renderer/composables/useArtifactRefine'
 import { useArtifactVersionActions } from '@renderer/composables/useArtifactVersionActions'
 import { useArtifactView } from '@renderer/composables/useArtifactView'
-import { unsupportedArtifactTypeMessage } from '@shared/artifacts'
+import { unsupportedArtifactTypeMessage, type ArtifactRefineTarget } from '@shared/artifacts'
 
 const props = defineProps<{
   params: {
@@ -405,10 +447,107 @@ const actionItems = computed<DropdownMenuItem[][]>(() => {
   return groups
 })
 
+// ── Refine with… (WS14-11) ──────────────────────────────────────────────────
+
+const refineOpen = ref(false)
+const starting = ref(false)
+
+const refine = useArtifactRefine(computed(() => entry.value?.artifactId ?? null))
+const { run: refineRun, running: refineRunning } = refine
+
+/**
+ * One alert covering the whole lifecycle. The failure and cancellation copy is
+ * the point of it: a run that produced nothing has to say so, since the panel
+ * otherwise looks identical either way.
+ */
+const refineNotice = computed(
+  (): {
+    icon: string
+    color: AlertProps['color']
+    description: string
+    actions?: AlertProps['actions']
+  } => {
+    const current = refineRun.value
+    if (current?.status === 'running') {
+      return {
+        icon: 'i-lucide-loader-circle',
+        color: 'info',
+        description: `Refining v${current.fromVersion} with ${current.target}…`,
+        actions: [
+          {
+            label: 'Cancel',
+            color: 'neutral',
+            variant: 'subtle',
+            onClick: () => void refine.cancel()
+          }
+        ]
+      }
+    }
+    if (current?.status === 'failed') {
+      return {
+        icon: 'i-lucide-alert-circle',
+        color: 'error',
+        description: `Refinement failed — ${current.error ?? 'the model returned nothing usable'}. v${current.fromVersion} is unchanged.`
+      }
+    }
+    if (current?.status === 'cancelled') {
+      return {
+        icon: 'i-lucide-ban',
+        color: 'neutral',
+        description: `Refinement cancelled. v${current.fromVersion} is unchanged.`
+      }
+    }
+    if (current?.unchanged) {
+      return {
+        icon: 'i-lucide-equal',
+        color: 'warning',
+        description: `${current.target} returned the same document — no new version was added.`
+      }
+    }
+    return {
+      icon: 'i-lucide-check',
+      color: 'success',
+      description: `${current?.target ?? 'The model'} produced v${current?.version ?? ''}.`
+    }
+  }
+)
+
+async function startRefine(payload: ArtifactRefineTarget & { instruction: string }): Promise<void> {
+  const current = entry.value
+  if (!current) return
+
+  starting.value = true
+  try {
+    await refine.start({ ...payload, artifactId: current.artifactId, version: current.version })
+    refineOpen.value = false
+  } catch (err) {
+    toast.add({
+      title: 'Refine',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-alert-circle'
+    })
+  } finally {
+    starting.value = false
+  }
+}
+
+// Palette entry (`artifact:refine`) drives whichever panel is active.
+watch(
+  () => artifactRefineRequests(instanceId.value),
+  (count, previous) => {
+    if (count > (previous ?? 0) && entry.value?.meta) refineOpen.value = true
+  }
+)
+
 onMounted(async () => {
   disposeVisibilityWatch = props.params?.api?.onDidVisibilityChange?.((e) => {
     panelVisible.value = e.isVisible
   })
+
+  // A run started before this panel existed (or before it was re-opened) is
+  // still main's; adopt it rather than showing an idle header.
+  if (entry.value?.artifactId) void hydrateArtifactRefine(entry.value.artifactId)
 
   // Re-open / layout-restore: rebind from the persisted artifactId if needed.
   if (entry.value) return
@@ -421,6 +560,7 @@ onMounted(async () => {
   } finally {
     hydrating.value = false
   }
+  void hydrateArtifactRefine(artifactId)
 })
 
 onBeforeUnmount(() => {

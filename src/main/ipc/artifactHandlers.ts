@@ -5,8 +5,10 @@ import {
   ARTIFACT_TYPE_INFO,
   type ArtifactBlockedRequest,
   type ArtifactExportResult,
+  type ArtifactRefineRequest,
   type ArtifactVersionRef
 } from '../../shared/artifacts'
+import { artifactRefineService } from '../services/artifacts/ArtifactRefineService'
 import { artifactStoreService } from '../services/artifacts/ArtifactStoreService'
 import { artifactViewService } from '../services/artifacts/ArtifactViewService'
 
@@ -44,6 +46,23 @@ export function registerArtifactHandlers(getMainWindow: () => BrowserWindow | nu
   )
 
   ipcMain.handle('artifacts:closeView', (_event, id: string) => artifactViewService.close(id))
+
+  // ── Refine with… (WS14-11) ────────────────────────────────────────────────
+  // The one renderer-initiated write path: the run itself is dispatched and
+  // ingested in main, so the renderer only ever asks for one and watches the
+  // `artifacts:refine-state` broadcasts that follow.
+
+  ipcMain.handle('artifacts:refine', (_event, request: ArtifactRefineRequest) =>
+    artifactRefineService.start(request)
+  )
+
+  ipcMain.handle('artifacts:refineCancel', (_event, runId: string) =>
+    artifactRefineService.cancel(runId)
+  )
+
+  ipcMain.handle('artifacts:refineActive', (_event, artifactId: string) =>
+    artifactRefineService.activeRun(artifactId)
+  )
 
   // ── Toolbar actions ───────────────────────────────────────────────────────
 

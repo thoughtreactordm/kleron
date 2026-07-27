@@ -1,5 +1,6 @@
 import { useCommandRegistry } from './useCommandRegistry'
-import { useArtifactPanel } from './useArtifactPanel'
+import { getArtifactEntry, useArtifactPanel } from './useArtifactPanel'
+import { requestArtifactRefine } from './useArtifactRefine'
 import { dockviewApi } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
 
@@ -29,6 +30,31 @@ export function useArtifactCommands(): void {
         })
       }
     })
+  })
+
+  // The dialog itself lives in the panel — the palette only has to say which
+  // one, preferring whatever artifact is already in front of the user.
+  registerAction('artifact:refine', () => {
+    const api = dockviewApi.value
+    if (!api) return
+
+    const bound = (id: string): boolean =>
+      id.startsWith('artifact-') && !!getArtifactEntry(id)?.meta
+    const active = api.activePanel
+    const panel = active && bound(active.id) ? active : api.panels.find((p) => bound(p.id))
+
+    if (!panel) {
+      toast.add({
+        title: 'No artifact open',
+        description: 'Open one first — refining works on the artifact in front of you.',
+        color: 'neutral',
+        icon: 'i-lucide-shapes'
+      })
+      return
+    }
+
+    panel.api.setActive()
+    requestArtifactRefine(panel.id)
   })
 
   registerAction('artifact:close-all', () => {

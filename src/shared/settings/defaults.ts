@@ -149,6 +149,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Chat — Artifacts
   'artifacts.enabled': true,
   'artifacts.networkAllowlist': [...DEFAULT_ARTIFACT_NETWORK_ALLOWLIST],
+  'artifacts.refineExecutor': 'local-agent',
+  'artifacts.refineAgent': '',
 
   // Chat — Speech (TTS/STT)
   'chat.speech.enabled': false,

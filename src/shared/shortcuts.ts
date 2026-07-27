@@ -65,6 +65,7 @@ export type ShortcutAction =
   | 'wiki.back'
   | 'wiki.forward'
   | 'artifacts.openLatest'
+  | 'artifacts.refine'
   | 'ouro.checkpoint.approve'
   | 'ouro.checkpoint.reject'
   | 'ouro.alarm.dismiss'
@@ -144,6 +145,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'wiki.forward': 'alt_arrowright',
   // Artifacts (WS14-3) — bindable; unbound by default
   'artifacts.openLatest': '',
+  'artifacts.refine': '',
   // Ouro checkpoints (LM-15) — bindable; unbound by default
   'ouro.checkpoint.approve': '',
   'ouro.checkpoint.reject': '',

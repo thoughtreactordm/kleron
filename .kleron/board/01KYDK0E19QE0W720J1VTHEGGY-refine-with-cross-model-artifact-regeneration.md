@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDK0E19QE0W720J1VTHEGGY
 title: '"Refine with…" cross-model artifact regeneration'
-status: todo
+status: in-progress
 priority: low
 labels:
   - artifacts
@@ -15,9 +15,9 @@ dependsOn:
   - 01KYDJXEE805BWWZWWNY6K6339
   - 01KYDK00RRPJHXWRZWJVNBNH4N
 effort: high
-order: 11
+order: 0
 created: '2026-07-25T21:30:56.424Z'
-updated: '2026-07-25T21:39:20.197Z'
+updated: '2026-07-27T13:15:02.600Z'
 ---
 Hand any artifact to any configured model for a revision, independent of whichever agent is driving the current chat. Spec: [[spec-artifacts]] §10.
 

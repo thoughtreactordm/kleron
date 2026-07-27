@@ -19,13 +19,14 @@ import { emitLoopRunEvent } from './emitLoopRunEvent'
 import { createClaudeCliRunner, createClaudeCloudExecutor } from './executors/ClaudeCloudExecutor'
 import { createCodexCliRunner, createCodexCloudExecutor } from './executors/CodexCloudExecutor'
 import { createDelegateExecutor } from './executors/DelegateExecutor'
-import { createExecutorRegistry } from './executors/ExecutorRegistry'
+import { createExecutorRegistry, type ExecutorRegistry } from './executors/ExecutorRegistry'
 import { createLocalAgentExecutor } from './executors/LocalAgentExecutor'
 import { loopGraphService } from './LoopGraphService'
 import { loopRunService } from './loopRunHost'
 import { createOuroRuntime, type OuroRuntime } from './OuroRuntime'
 
 let instance: OuroRuntime | null = null
+let registry: ExecutorRegistry | null = null
 
 function resolveProjectCwd(): string {
   return getCurrentProjectPath() ?? process.cwd()
@@ -68,10 +69,17 @@ function onParserStreamEvents(listener: (events: StreamEvent[]) => void): () => 
   })
 }
 
-/** Shared runtime bound to the open project's graph/run stores + local/cloud executors. */
-export function getOuroRuntime(): OuroRuntime {
-  if (!instance) {
-    const executors = createExecutorRegistry([
+/**
+ * The built-in executors, wired once with their production deps.
+ *
+ * Ouro is the reason they exist, but it is not the only caller: the artifact
+ * "Refine with…" action (WS14-11) dispatches one-shot runs through the same
+ * registry, so a model reachable in a loop node is reachable from the panel
+ * without a second run path.
+ */
+export function getExecutorRegistry(): ExecutorRegistry {
+  if (!registry) {
+    registry = createExecutorRegistry([
       createLocalAgentExecutor({
         sessions: agentSessionService,
         resolveCwd: () => getCurrentProjectPath() ?? '',
@@ -95,12 +103,19 @@ export function getOuroRuntime(): OuroRuntime {
         cli: createCodexCliRunner('codex', productionCliEnv)
       })
     ])
+  }
+  return registry
+}
+
+/** Shared runtime bound to the open project's graph/run stores + local/cloud executors. */
+export function getOuroRuntime(): OuroRuntime {
+  if (!instance) {
     instance = createOuroRuntime({
       runs: loopRunService,
       graphs: {
         read: (id) => loopGraphService.read(id)
       },
-      executors,
+      executors: getExecutorRegistry(),
       emit: emitLoopRunEvent,
       // BoardSource (LM-20): progress notes land on iteration rows + node-exited reason.
       kanban: kanbanService

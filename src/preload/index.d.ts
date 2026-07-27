@@ -593,6 +593,17 @@ declare global {
         id: string,
         dataUri: string
       ) => Promise<import('../shared/artifacts').ArtifactExportResult>
+      // Refine with… (WS14-11 — cross-model artifact regeneration)
+      artifactsRefine: (
+        request: import('../shared/artifacts').ArtifactRefineRequest
+      ) => Promise<import('../shared/artifacts').ArtifactRefineRun>
+      artifactsRefineCancel: (runId: string) => Promise<boolean>
+      artifactsRefineActive: (
+        artifactId: string
+      ) => Promise<import('../shared/artifacts').ArtifactRefineRun | null>
+      onArtifactRefineState: (
+        callback: (run: import('../shared/artifacts').ArtifactRefineRun) => void
+      ) => () => void
       onArtifactBlockedRequest: (
         callback: (blocked: import('../shared/artifacts').ArtifactBlockedRequest) => void
       ) => () => void

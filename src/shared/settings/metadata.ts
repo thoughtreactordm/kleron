@@ -966,6 +966,22 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Hosts an HTML artifact is allowed to load scripts, styles and fonts from. Everything else is cancelled; `file://` and localhost stay blocked whatever is listed here',
     group: 'chat'
   },
+  {
+    key: 'artifacts.refineExecutor',
+    valueType: 'string',
+    default: 'local-agent',
+    description:
+      'Where the artifact panel\'s "Refine with…" action runs by default — a local CLI agent, a cheap local delegate model, or Claude / Codex cloud. Each run still lets you pick something else',
+    group: 'chat'
+  },
+  {
+    key: 'artifacts.refineAgent',
+    valueType: 'string',
+    default: '',
+    description:
+      "Model the default refine executor uses. Blank means that executor's own default (the Claude CLI default, or the Delegator's default delegate)",
+    group: 'chat'
+  },
 
   // ── Chat — Speech (TTS/STT) ─────────────────────────────────────────────────
   {

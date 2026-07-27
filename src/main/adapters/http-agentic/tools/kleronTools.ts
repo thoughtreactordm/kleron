@@ -47,6 +47,7 @@ import {
   SCREENSHOT_ARTIFACT_DESCRIPTION,
   screenshotArtifactShape
 } from './artifactToolSchemas'
+import { ARTIFACT_OPEN_CHANNEL } from '../../../../shared/artifacts'
 import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
@@ -68,7 +69,7 @@ const KANBAN_DONE_LIFECYCLE_HINT =
 const KLERON_OPEN_CARD_CHANNEL = 'kleron:open-card'
 const KLERON_OPEN_DOC_CHANNEL = 'kleron:open-doc'
 const KLERON_OPEN_PROJECT_CHANNEL = 'kleron:open-project'
-export const KLERON_OPEN_ARTIFACT_CHANNEL = 'kleron:open-artifact'
+export const KLERON_OPEN_ARTIFACT_CHANNEL = ARTIFACT_OPEN_CHANNEL
 
 function slog(event: string, meta?: Record<string, unknown>): void {
   console.log(`[KleronTools] ${JSON.stringify({ event, ts: Date.now(), ...meta })}`)

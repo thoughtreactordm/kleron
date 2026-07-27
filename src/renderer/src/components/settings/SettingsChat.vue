@@ -138,6 +138,42 @@
         />
       </UFormField>
 
+      <UFormField
+        v-show="vis('artifacts.refineExecutor')"
+        label="Refine artifacts with"
+        description="Where the artifact panel's Refine action runs by default. Every refinement still lets you pick something else for that one run."
+      >
+        <USelect
+          v-model="artifactRefineExecutor"
+          :items="refineExecutorItems"
+          value-key="value"
+          class="w-64"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('artifacts.refineAgent')"
+        label="Refine model"
+        description="The model that executor refines with. Leave it unset to use the executor's own default — the Claude CLI default, or the Delegator's default delegate."
+      >
+        <div class="flex items-center gap-1">
+          <AgentSelector
+            :selected-id="artifactRefineAgent || null"
+            variant="outline"
+            @select="artifactRefineAgent = $event"
+          />
+          <UButton
+            v-if="artifactRefineAgent"
+            icon="i-lucide-x"
+            size="xs"
+            color="neutral"
+            variant="ghost"
+            aria-label="Clear the refine model"
+            @click="artifactRefineAgent = ''"
+          />
+        </div>
+      </UFormField>
+
       <!-- ── Speech (TTS/STT) ───────────────────────────────────────────── -->
       <UFormField
         v-show="vis('chat.speech.enabled')"
@@ -291,6 +327,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
+import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
@@ -393,6 +430,26 @@ const artifactsEnabled = computed({
 const artifactNetworkAllowlist = computed({
   get: () => settingsStore.get('artifacts.networkAllowlist') as string[],
   set: (v: string[]) => settingsStore.set('artifacts.networkAllowlist', v)
+})
+
+// The same executor catalog Ouro's node inspector picks from — a refinement is
+// a one-shot run on the very same registry.
+const refineExecutorItems = LOOP_EXECUTOR_OPTIONS.map((o) => ({
+  label: o.label,
+  value: o.id,
+  description: o.description
+}))
+
+const artifactRefineExecutor = computed({
+  get: () =>
+    loopExecutorOption(settingsStore.get('artifacts.refineExecutor') as string)?.id ??
+    LOOP_EXECUTOR_IDS.LOCAL_AGENT,
+  set: (v: string) => settingsStore.set('artifacts.refineExecutor', v)
+})
+
+const artifactRefineAgent = computed({
+  get: () => (settingsStore.get('artifacts.refineAgent') as string) ?? '',
+  set: (v: string) => settingsStore.set('artifacts.refineAgent', v)
 })
 
 // ── Speech (TTS) ──────────────────────────────────────────────────────────────

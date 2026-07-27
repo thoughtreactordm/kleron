@@ -159,6 +159,52 @@ export interface ArtifactOpenPayload {
   version: number
 }
 
+/** Channel the open payload above rides on. */
+export const ARTIFACT_OPEN_CHANNEL = 'kleron:open-artifact'
+
+/** Channel every `ArtifactRefineRun` transition is pushed to the renderer on. */
+export const ARTIFACT_REFINE_CHANNEL = 'artifacts:refine-state'
+
+/**
+ * Where a "Refine with…" run is dispatched (WS14-11). `executorId` names an
+ * ExecutorRegistry registration (`LOOP_EXECUTOR_IDS`) and `agentId` is that
+ * executor's own model id — a catalog agent for `local-agent`, a
+ * `<brand>:<model>` delegate id for `delegate`, blank for its default.
+ */
+export interface ArtifactRefineTarget {
+  executorId: string
+  agentId?: string
+}
+
+export interface ArtifactRefineRequest extends ArtifactRefineTarget {
+  artifactId: string
+  /** Revision to revise from. Defaults to the latest. */
+  version?: ArtifactVersionRef
+  instruction: string
+}
+
+export type ArtifactRefineStatus = 'running' | 'done' | 'failed' | 'cancelled'
+
+/** One refinement run — the panel's whole view of an in-flight regeneration. */
+export interface ArtifactRefineRun {
+  runId: string
+  artifactId: string
+  status: ArtifactRefineStatus
+  executorId: string
+  /** Model/agent label for panel chrome, e.g. `claude-opus-5` or `ollama:qwen3:8b`. */
+  target: string
+  instruction: string
+  /** Revision the run started from. */
+  fromVersion: number
+  startedAt: string
+  endedAt?: string
+  /** Revision the run produced, once ingested. */
+  version?: number
+  /** A `done` run whose output was byte-identical, so no version was appended. */
+  unchanged?: boolean
+  error?: string
+}
+
 /** Build the sandbox URL for a version, e.g. `kleron-artifact://<id>/v2`. */
 export function artifactUrl(id: string, version: ArtifactVersionRef = 'latest'): string {
   return `${ARTIFACT_SCHEME}://${id}/${version === 'latest' ? 'latest' : `v${version}`}`

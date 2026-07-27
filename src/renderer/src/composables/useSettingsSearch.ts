@@ -702,6 +702,19 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Artifact HTML network egress allowed hosts CDN unpkg jsdelivr tailwind fonts sandbox security block localhost'
   },
   {
+    id: 'artifacts.refineExecutor',
+    section: 'chat',
+    label: 'Refine Artifacts With',
+    description:
+      'Artifact refine with cross model regeneration executor local CLI delegate cheap Claude Codex cloud default'
+  },
+  {
+    id: 'artifacts.refineAgent',
+    section: 'chat',
+    label: 'Refine Model',
+    description: 'Artifact refine default model agent delegate brand revision regenerate'
+  },
+  {
     id: 'chat.speech.enabled',
     section: 'chat',
     label: 'Speech',

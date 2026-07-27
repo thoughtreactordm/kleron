@@ -988,6 +988,31 @@ const api = {
     ipcRenderer.invoke('artifacts:saveScreenshot', id, dataUri) as Promise<
       import('../shared/artifacts').ArtifactExportResult
     >,
+  // Refine with… (WS14-11 — hand the artifact to any configured model). Start
+  // rejects when the run never got off the ground; everything after that
+  // arrives on `artifacts:refine-state`.
+  artifactsRefine: (request: import('../shared/artifacts').ArtifactRefineRequest) =>
+    ipcRenderer.invoke('artifacts:refine', request) as Promise<
+      import('../shared/artifacts').ArtifactRefineRun
+    >,
+  artifactsRefineCancel: (runId: string) =>
+    ipcRenderer.invoke('artifacts:refineCancel', runId) as Promise<boolean>,
+  artifactsRefineActive: (artifactId: string) =>
+    ipcRenderer.invoke('artifacts:refineActive', artifactId) as Promise<
+      import('../shared/artifacts').ArtifactRefineRun | null
+    >,
+  onArtifactRefineState: (
+    callback: (run: import('../shared/artifacts').ArtifactRefineRun) => void
+  ) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      run: import('../shared/artifacts').ArtifactRefineRun
+    ): void => callback(run)
+    ipcRenderer.on('artifacts:refine-state', handler)
+    return () => {
+      ipcRenderer.removeListener('artifacts:refine-state', handler)
+    }
+  },
   /** Requests the egress policy cancelled, so the panel can explain a broken artifact. */
   onArtifactBlockedRequest: (
     callback: (blocked: import('../shared/artifacts').ArtifactBlockedRequest) => void

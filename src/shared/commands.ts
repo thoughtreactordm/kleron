@@ -639,6 +639,12 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-shapes'
   },
   {
+    id: 'artifact:refine',
+    label: 'Refine Artifact With…',
+    category: 'Artifacts',
+    icon: 'i-lucide-wand-sparkles'
+  },
+  {
     id: 'artifact:close-all',
     label: 'Close All Artifact Panels',
     category: 'Artifacts',
@@ -759,6 +765,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'wiki:forward': 'wiki.forward',
   // Artifacts
   'artifact:open-latest': 'artifacts.openLatest',
+  'artifact:refine': 'artifacts.refine',
   // Panel navigation (Go menu)
   'panel:nextTab': 'panel.nextTab',
   'panel:previousTab': 'panel.previousTab',

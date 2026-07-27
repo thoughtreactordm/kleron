@@ -316,6 +316,10 @@ export interface SettingsSchema {
    * and `file://` / localhost are refused regardless of what is listed here.
    */
   'artifacts.networkAllowlist': string[]
+  /** Executor the artifact "Refine with…" action opens on (a `LOOP_EXECUTOR_IDS` value) */
+  'artifacts.refineExecutor': string
+  /** Model that executor refines with — a catalog agent id, or `<brand>:<model>` for a delegate */
+  'artifacts.refineAgent': string
 
   // Chat — Speech (TTS/STT)
   /** Master toggle — all chat speech features are disabled when false */
