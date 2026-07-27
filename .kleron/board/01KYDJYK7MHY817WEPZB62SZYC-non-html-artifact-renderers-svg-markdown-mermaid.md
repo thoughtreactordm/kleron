@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJYK7MHY817WEPZB62SZYC
 title: 'Non-HTML artifact renderers: svg, markdown, mermaid'
-status: in-review
+status: done
 priority: medium
 labels:
   - artifacts
@@ -13,9 +13,9 @@ workstreamId: WS14-6
 dependsOn:
   - 01KYDJY9F7WQGBEJ7XM0HVZZKY
 effort: medium
-order: 7
+order: 10
 created: '2026-07-25T21:29:56.211Z'
-updated: '2026-07-26T00:55:08.301Z'
+updated: '2026-07-27T13:14:59.838Z'
 ---
 Everything that isn't `html` renders renderer-side in the same panel behind a type switch — no `WebContentsView` needed. Spec: [[spec-artifacts]] §6.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJXEE805BWWZWWNY6K6339
 title: 'Preload bridge, open-handler, and ArtifactPanel registration'
-status: in-review
+status: done
 priority: high
 labels:
   - artifacts
@@ -13,9 +13,9 @@ workstreamId: WS14-3
 dependsOn:
   - 01KYDJX1HQ8NNAVQCM59TA2T7N
 effort: medium
-order: 4
+order: 7
 created: '2026-07-25T21:29:18.534Z'
-updated: '2026-07-25T23:05:15.285Z'
+updated: '2026-07-27T13:14:59.794Z'
 ---
 Wire `kleron:open-artifact` through to a registered multi-instance panel. Spec: [[spec-artifacts]] §7.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJX1HQ8NNAVQCM59TA2T7N
 title: 'Authoring surface: kleron_create_artifact tool + create_artifact marker verb'
-status: in-review
+status: done
 priority: high
 labels:
   - artifacts
@@ -14,9 +14,9 @@ workstreamId: WS14-2
 dependsOn:
   - 01KYDJWJMS48CMTM93H8CB4Q6X
 effort: high
-order: 3
+order: 6
 created: '2026-07-25T21:29:05.334Z'
-updated: '2026-07-25T22:44:37.418Z'
+updated: '2026-07-27T13:14:59.778Z'
 ---
 One tool definition reaching all three delivery channels. Spec: [[spec-artifacts]] §3, §5.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJWJMS48CMTM93H8CB4Q6X
 title: 'Artifact store + kleron-artifact:// protocol'
-status: in-review
+status: done
 priority: high
 labels:
   - artifacts
@@ -11,9 +11,9 @@ labels:
 workstream: WS14
 workstreamId: WS14-1
 effort: high
-order: 2
+order: 5
 created: '2026-07-25T21:28:50.072Z'
-updated: '2026-07-25T21:48:58.399Z'
+updated: '2026-07-27T13:14:59.757Z'
 ---
 Foundation card. On-disk versioned artifact store plus a privileged custom scheme to serve it. Spec: [[spec-artifacts]] §4, §6.
 

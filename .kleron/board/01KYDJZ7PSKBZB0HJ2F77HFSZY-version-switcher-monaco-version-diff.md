@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDJZ7PSKBZB0HJ2F77HFSZY
 title: Version switcher + Monaco version diff
-status: in-review
+status: done
 priority: medium
 labels:
   - artifacts
@@ -13,9 +13,9 @@ workstreamId: WS14-8
 dependsOn:
   - 01KYDJY9F7WQGBEJ7XM0HVZZKY
 effort: medium
-order: 8
+order: 12
 created: '2026-07-25T21:30:17.176Z'
-updated: '2026-07-26T18:43:24.939Z'
+updated: '2026-07-27T13:14:59.868Z'
 ---
 Surface the version history that the on-disk `vN` layout already produces. Spec: [[spec-artifacts]] §4, §9.
 
