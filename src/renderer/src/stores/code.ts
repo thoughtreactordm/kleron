@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import { EditorView } from '@codemirror/view'
 import { runEditorCommandOn } from '../codemirror/commandRegistry'
+import { normalizePath } from '../codemirror/docRegistry'
 import type { MergeHandle } from '../codemirror/merge'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
@@ -384,6 +385,67 @@ export const useCodeStore = defineStore('code', () => {
     tab.isDirty = tab.content !== nextSavedContent
   }
 
+  /**
+   * Adopt content that something other than the owning editor just wrote to
+   * `filepath`.
+   *
+   * The diff surface's apply action writes straight to disk. Without this, an
+   * editor tab already open on that file keeps the pre-apply text and — being
+   * clean — sits one keystroke away from saving it back over whatever was just
+   * applied, silently undoing the review.
+   *
+   * A tab with unsaved edits is deliberately left alone and reported instead:
+   * overwriting it would trade one kind of data loss for another. The caller
+   * decides how to say so.
+   */
+  function adoptExternalWrite(
+    filepath: string,
+    content: string
+  ): { updated: number; conflicted: CodeTab[] } {
+    // Paths reach the editor from git, chat and the explorer with different
+    // separator conventions, so compare on the registry's canonical form
+    // rather than raw equality.
+    const target = normalizePath(filepath)
+    let updated = 0
+    const conflicted: CodeTab[] = []
+
+    for (const inst of instances.value) {
+      for (const tab of inst.tabs) {
+        if (normalizePath(tab.filepath) !== target) continue
+        if (tab.isDirty) {
+          conflicted.push(tab)
+          continue
+        }
+        if (tab.content === content) continue
+
+        const view = editorRefs.get(tab.id)
+        if (view) {
+          // A changeset rather than a fresh state, so undo history and scroll
+          // survive; the caret is clamped because the new text may be shorter.
+          const { anchor, head } = view.state.selection.main
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: content },
+            selection: {
+              anchor: Math.min(anchor, content.length),
+              head: Math.min(head, content.length)
+            },
+            scrollIntoView: false
+          })
+        }
+
+        // After the dispatch, not before: the view's update listener runs
+        // synchronously and calls `markDirty`, which would compare against the
+        // old baseline and leave the tab looking dirty.
+        tab.content = content
+        tab.savedContent = content
+        tab.isDirty = false
+        updated += 1
+      }
+    }
+
+    return { updated, conflicted }
+  }
+
   // ── Editor / save-fn registries (keyed by tab id, instance-agnostic) ─
 
   function registerEditor(id: string, view: EditorView): void {
@@ -700,6 +762,7 @@ export const useCodeStore = defineStore('code', () => {
     setActive,
     markDirty,
     markSaved,
+    adoptExternalWrite,
     registerEditor,
     unregisterEditor,
     registerSaveFn,

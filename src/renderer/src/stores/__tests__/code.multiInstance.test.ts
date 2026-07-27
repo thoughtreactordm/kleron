@@ -292,3 +292,69 @@ describe('editor multi-instance — saveAllDirty across instances', () => {
     expect(tab!.content).toBe('modified')
   })
 })
+
+describe('editor — adopting a write made behind an open editor (WS15-5)', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+    code.ensureInstance('editor-2')
+  })
+
+  it('refreshes a clean tab so it cannot save the stale text back', () => {
+    // The bug this exists for: apply a reverted diff, then type one character
+    // in the still-open editor and watch the revert get overwritten.
+    const tabId = code.openFile('/a.ts', 'before', 'typescript')
+
+    const result = code.adoptExternalWrite('/a.ts', 'after')
+
+    expect(result.updated).toBe(1)
+    expect(result.conflicted).toHaveLength(0)
+    const tab = code.getTab(tabId)!
+    expect(tab.content).toBe('after')
+    // Baseline moves too, or the tab would show as dirty against the old text.
+    expect(tab.savedContent).toBe('after')
+    expect(tab.isDirty).toBe(false)
+  })
+
+  it('leaves a dirty tab alone and reports it', () => {
+    const tabId = code.openFile('/a.ts', 'before', 'typescript')
+    code.markDirty(tabId, 'my unsaved work')
+
+    const result = code.adoptExternalWrite('/a.ts', 'after')
+
+    expect(result.updated).toBe(0)
+    expect(result.conflicted.map((t) => t.id)).toEqual([tabId])
+    // Discarding the user's typing would trade one data loss for another.
+    expect(code.getTab(tabId)!.content).toBe('my unsaved work')
+  })
+
+  it('reaches tabs in every instance, not just the active one', () => {
+    const first = code.openFile('/a.ts', 'before', 'typescript')
+    // Cross-instance dedup focuses the existing tab rather than opening a
+    // second, so the two instances need different files to both hold one.
+    const second = code.openFile('/b.ts', 'before', 'typescript', { instanceId: 'editor-2' })
+
+    expect(code.adoptExternalWrite('/b.ts', 'after').updated).toBe(1)
+    expect(code.getTab(second)!.content).toBe('after')
+    expect(code.getTab(first)!.content).toBe('before')
+  })
+
+  it('matches paths that differ only by separator', () => {
+    const tabId = code.openFile('C:/src/a.ts', 'before', 'typescript')
+
+    expect(code.adoptExternalWrite('C:\\src\\a.ts', 'after').updated).toBe(1)
+    expect(code.getTab(tabId)!.content).toBe('after')
+  })
+
+  it('is a no-op when the buffer already matches', () => {
+    code.openFile('/a.ts', 'same', 'typescript')
+
+    const result = code.adoptExternalWrite('/a.ts', 'same')
+
+    expect(result.updated).toBe(0)
+    expect(result.conflicted).toHaveLength(0)
+  })
+})

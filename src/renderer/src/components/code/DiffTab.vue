@@ -332,12 +332,27 @@ async function applyToFile(): Promise<void> {
     await window.api.fsWriteFile(target, content)
     baselineContent = content
     edited.value = false
-    toast.add({
-      title: 'Applied to file',
-      description: props.tab.title,
-      color: 'success',
-      icon: 'i-lucide-check'
-    })
+
+    // The same file may also be open as an ordinary editor tab still holding
+    // the pre-apply text. Left alone it is clean, stale, and one keystroke from
+    // saving the reverted changes straight back over this write.
+    const { conflicted } = codeStore.adoptExternalWrite(target, content)
+
+    if (conflicted.length > 0) {
+      toast.add({
+        title: 'Applied — but an open editor is out of sync',
+        description: `${conflicted[0].title} has unsaved changes, so it was left alone. Saving it will overwrite what you just applied.`,
+        color: 'warning',
+        icon: 'i-lucide-triangle-alert'
+      })
+    } else {
+      toast.add({
+        title: 'Applied to file',
+        description: props.tab.title,
+        color: 'success',
+        icon: 'i-lucide-check'
+      })
+    }
   } catch (err) {
     console.error('[DiffTab:apply] write failed:', target, err)
     toast.add({
