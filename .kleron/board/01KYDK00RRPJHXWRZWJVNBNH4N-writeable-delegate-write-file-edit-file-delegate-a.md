@@ -1,7 +1,7 @@
 ---
 taskId: 01KYDK00RRPJHXWRZWJVNBNH4N
 title: 'Writeable delegate: write_file/edit_file + delegate.allowBash setting'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - artifacts
@@ -12,9 +12,9 @@ labels:
 workstream: WS14
 workstreamId: WS14-10
 effort: medium
-order: 0
+order: 10
 created: '2026-07-25T21:30:42.839Z'
-updated: '2026-07-27T12:25:41.873Z'
+updated: '2026-07-27T12:42:10.225Z'
 ---
 Open the delegate up so cheap models can author artifacts (and do real work in Ouro loop nodes) instead of only reading. Spec: [[spec-artifacts]] §10.
 
