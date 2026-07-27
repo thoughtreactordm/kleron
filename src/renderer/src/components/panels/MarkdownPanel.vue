@@ -2,11 +2,17 @@
   <DockviewProviders>
     <div class="panel-body">
       <div class="flex flex-col h-full overflow-hidden">
+        <!--
+          `activation-mode="manual"`: Reka selects a tab on focus by default, so a
+          stray focus on the strip would switch the open document. Click and
+          enter/space select regardless of the mode.
+        -->
         <UTabs
           v-if="specStore.tabs.length > 0"
           :items="tabItems"
           :model-value="specStore.activeTabId ?? undefined"
           :unmount-on-hide="false"
+          activation-mode="manual"
           color="neutral"
           variant="link"
           size="xs"

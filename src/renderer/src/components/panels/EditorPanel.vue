@@ -2,11 +2,19 @@
   <DockviewProviders>
     <div class="panel-body">
       <div class="flex flex-col h-full overflow-hidden">
+        <!--
+          `activation-mode="manual"`: Reka activates a tab on focus by default, so
+          anything that lands focus on the strip silently switches the open file —
+          and its roving-focus entry falls through to the trigger at index 0 when it
+          cannot resolve the active one. Selection stays on click and enter/space,
+          neither of which ever consulted the activation mode.
+        -->
         <UTabs
           v-if="allTabs.length > 0"
           :items="tabItems"
           :model-value="instance?.activeTabId ?? undefined"
           :unmount-on-hide="false"
+          activation-mode="manual"
           color="neutral"
           variant="link"
           size="xs"

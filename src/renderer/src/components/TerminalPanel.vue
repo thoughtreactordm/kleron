@@ -3,11 +3,18 @@
     id="terminal-panel"
     class="flex flex-col h-full overflow-hidden bg-elevated font-mono text-sm"
   >
+    <!--
+      `activation-mode="manual"`: Reka selects a tab on focus by default, which
+      lets a stray focus on the strip switch the running terminal out from under
+      the user — and `add_tab` is a trigger like any other, so it would spawn a
+      terminal too. Click and enter/space select regardless of the mode.
+    -->
     <UTabs
       v-if="pane && pane.tabs.length > 0"
       :items="tabItems"
       :model-value="pane.activeTabId ?? undefined"
       :content="false"
+      activation-mode="manual"
       color="neutral"
       variant="link"
       size="xs"
