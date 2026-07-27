@@ -100,6 +100,48 @@
       </table>
     </div>
 
+    <!-- Editor keybindings — fixed, generated from the CodeMirror registry -->
+    <div
+      v-if="filteredEditorRows.length"
+      class="space-y-2"
+    >
+      <div class="space-y-0.5">
+        <p class="type-section-label text-muted">Editor Commands</p>
+        <p class="type-caption text-dimmed">
+          Built into the code editor and active while it has focus. Not rebindable yet — every one
+          of them is also searchable in the command palette.
+        </p>
+      </div>
+
+      <div class="border border-default rounded-lg overflow-hidden text-sm">
+        <table class="w-full">
+          <tbody>
+            <tr
+              v-for="row in filteredEditorRows"
+              :key="row.id"
+              class="border-b border-default last:border-b-0"
+            >
+              <td
+                class="px-4 py-2.5"
+                style="width: 40%"
+              >
+                {{ row.label }}
+              </td>
+              <td
+                class="px-4 py-2.5 text-muted"
+                style="width: 28%"
+              >
+                {{ row.category }}
+              </td>
+              <td class="px-4 py-2.5">
+                <span class="font-mono text-xs text-muted">{{ formatBinding(row.binding) }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
     <!-- Conflict confirmation modal -->
     <UModal
       v-model:open="conflictOpen"
@@ -157,6 +199,7 @@
 import { ref, computed, onUnmounted } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
+import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
 
 const settingsStore = useSettingsStore()
 
@@ -217,6 +260,30 @@ const filteredRows = computed(() => {
   if (!q) return rows.value
   return rows.value.filter(
     (r) => r.label.toLowerCase().includes(q) || formatBinding(r.current).toLowerCase().includes(q)
+  )
+})
+
+// ── Editor keybindings (read-only) ─────────────────────────────────────────
+
+// Generated from the CodeMirror command registry rather than `SHORTCUT_DEFAULTS`
+// — these bindings live inside the editor's own keymap, so the recorder above
+// cannot rebind them. Listing them here keeps the settings page an honest
+// inventory of what the keyboard does.
+const editorRows = computed(() =>
+  EDITOR_COMMANDS.flatMap((command) => {
+    if (command.unavailable) return []
+    const binding = editorCommandBinding(command)
+    return binding
+      ? [{ id: command.id, label: command.label, category: command.category, binding }]
+      : []
+  })
+)
+
+const filteredEditorRows = computed(() => {
+  const q = search.value.trim().toLowerCase()
+  if (!q) return editorRows.value
+  return editorRows.value.filter(
+    (r) => r.label.toLowerCase().includes(q) || formatBinding(r.binding).toLowerCase().includes(q)
   )
 })
 

@@ -1,21 +1,67 @@
 import { useCodeStore } from '@renderer/stores/code'
-import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
+import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
 import { useCommandRegistry } from './useCommandRegistry'
 
 /**
- * Wire the editor code-navigation commands (Go to Definition / References /
- * Symbol / Line) so the command palette entries actually run. Each dispatches
- * the corresponding built-in Monaco action against the active editor.
+ * Bridge the CodeMirror command registry into the app command palette.
  *
- * The same `go:*` ids are handled by TopMenu's actionHandlers for menu-bar
- * clicks; this composable covers the command-palette path. Call once at app
- * init, alongside the other command composables.
+ * Every entry in `EDITOR_COMMANDS` becomes a palette command in the `Editor`
+ * category, carrying its keybinding as a shortcut hint, and dispatches through
+ * `codeStore.runEditorCommand` against the focused view. Adding a command to
+ * the registry is therefore enough to make it searchable — there is no second
+ * list to keep in sync, which is what the Monaco `getSupportedActions()`
+ * introspection used to buy us.
+ *
+ * The four `go:*` commands register under their menu-schema id rather than their
+ * registry id, because the Go menu already seeds those into the palette;
+ * `registerCommand` updates the existing entry in place, so they gain an action
+ * and a shortcut hint without turning into duplicates.
+ *
+ * Call once at app init, alongside the other command composables.
  */
 export function useEditorCommands(): void {
   const codeStore = useCodeStore()
-  const { registerAction } = useCommandRegistry()
+  const { registerCommand } = useCommandRegistry()
 
-  for (const [menuId, monacoActionId] of Object.entries(EDITOR_NAV_ACTIONS)) {
-    registerAction(menuId, () => codeStore.runEditorAction(monacoActionId))
+  for (const command of EDITOR_COMMANDS) {
+    // Deferred a frame on purpose. The palette runs `action()` and *then*
+    // closes, and closing hands focus back to whatever held it before the
+    // palette opened — which would undo the view focus these commands depend
+    // on, and steal focus from the panel `gotoLine` opens. Running after the
+    // teardown frame lets the editor keep what it takes.
+    const run = (): void => {
+      requestAnimationFrame(() => {
+        codeStore.runEditorCommand(command.id)
+      })
+    }
+
+    registerCommand(
+      {
+        id: MENU_ID_BY_COMMAND[command.id] ?? command.id,
+        label: command.label,
+        category: 'Editor',
+        icon: command.icon,
+        shortcut: editorCommandBinding(command)
+      },
+      run
+    )
   }
 }
+
+/**
+ * Go-menu action id → registry command id. The menu schema owns these ids, so
+ * they keep their `go:` namespace; `TopMenu` and the app-level shortcut
+ * handlers in `App.vue` dispatch through this map.
+ */
+export const EDITOR_NAV_COMMANDS = {
+  'go:definition': 'editor.goToDefinition',
+  'go:references': 'editor.goToReferences',
+  'go:symbol': 'editor.goToSymbol',
+  'go:line': 'editor.gotoLine'
+} as const
+
+export type EditorNavMenuId = keyof typeof EDITOR_NAV_COMMANDS
+
+const MENU_ID_BY_COMMAND: Record<string, string> = Object.fromEntries(
+  Object.entries(EDITOR_NAV_COMMANDS).map(([menuId, commandId]) => [commandId, menuId])
+)

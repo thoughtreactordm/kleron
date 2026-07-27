@@ -38,6 +38,19 @@ export {
 } from './completion'
 
 export {
+  EDITOR_COMMANDS,
+  cmKeyToBinding,
+  editorCommandBinding,
+  editorCommandKeymap,
+  editorKeyBindings,
+  formatDocumentHandler,
+  getEditorCommand,
+  runEditorCommandOn,
+  type EditorCommand,
+  type EditorCommandCategory
+} from './commandRegistry'
+
+export {
   readEditorSettings,
   displayExtensions,
   behaviorExtensions,

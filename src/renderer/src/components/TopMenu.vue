@@ -262,7 +262,7 @@ import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
+import { EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 
 const appStore = useAppStore()
 const codeStore = useCodeStore()
@@ -410,10 +410,10 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:ouro': () => toggleDockviewPanel('ouro'),
   'view:settings': () => toggleSettings(),
   'go:file': () => {},
-  'go:definition': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition']),
-  'go:references': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:references']),
-  'go:symbol': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:symbol']),
-  'go:line': () => codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:line']),
+  'go:definition': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition']),
+  'go:references': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references']),
+  'go:symbol': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:symbol']),
+  'go:line': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:line']),
   'panel:nextTab': () => {},
   'panel:previousTab': () => {},
   'panel:nextGroup': () => {},

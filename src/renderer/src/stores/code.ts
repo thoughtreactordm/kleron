@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type * as Monaco from 'monaco-editor'
 import { EditorView } from '@codemirror/view'
+import { runEditorCommandOn } from '../codemirror/commandRegistry'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -457,17 +458,22 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
-   * Run a named editor action on the focused view.
+   * Run a registered editor command (see `codemirror/commandRegistry`) against
+   * the focused view. This is the dispatch path for the menu bar, the command
+   * palette and app-level shortcuts; in-editor keystrokes go through the
+   * generated keymap instead and never reach here.
    *
-   * Stubbed for the CodeMirror conversion: the four Monaco action ids the menus
-   * still pass in (`editor.action.revealDefinition` and friends) have no CM
-   * equivalent until the command registry lands in WS15-4, which replaces both
-   * the ids and this lookup. Focusing the view is the honest partial behaviour
-   * — the menu item does *something* rather than silently doing nothing.
+   * The view is focused first because the palette and menus steal focus to open,
+   * and commands that raise a panel (`gotoLine`) or extend a selection are
+   * meaningless against a blurred editor.
+   *
+   * Returns false when no editor is focused or the command declined the call.
    */
-  function runEditorAction(actionId: string): void {
-    console.debug('[code] editor action not yet bound to CodeMirror:', actionId)
-    getActiveEditorInstance()?.focus()
+  function runEditorCommand(id: string): boolean {
+    const view = getActiveEditorInstance()
+    if (!view) return false
+    view.focus()
+    return runEditorCommandOn(view, id)
   }
 
   function activeEditorHasFocus(): boolean {
@@ -610,7 +616,7 @@ export const useCodeStore = defineStore('code', () => {
     registerDiffEditor,
     unregisterDiffEditor,
     getActiveEditorInstance,
-    runEditorAction,
+    runEditorCommand,
     activeEditorHasFocus,
     getActiveSelectionCard,
     clearAll

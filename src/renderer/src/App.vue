@@ -84,13 +84,12 @@ import { useWikiOpenHandlers } from '@renderer/composables/useWikiOpenHandlers'
 import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
 import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
 import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
-import { useEditorCommands } from '@renderer/composables/useEditorCommands'
+import { useEditorCommands, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 import { useProfessorContext } from '@renderer/composables/useProfessorContext'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
-import { EDITOR_NAV_ACTIONS } from '@renderer/monaco/editorNavActions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
@@ -492,7 +491,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (goDefKey && matchesNuxtShortcut(e, goDefKey) && codeStore.activeEditorHasFocus()) {
     e.preventDefault()
     e.stopPropagation()
-    codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:definition'])
+    codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition'])
     return
   }
 
@@ -500,7 +499,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (findRefsKey && matchesNuxtShortcut(e, findRefsKey) && codeStore.activeEditorHasFocus()) {
     e.preventDefault()
     e.stopPropagation()
-    codeStore.runEditorAction(EDITOR_NAV_ACTIONS['go:references'])
+    codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references'])
     return
   }
 

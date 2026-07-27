@@ -302,7 +302,6 @@ const GIT_OP_META: Record<GitOp, { label: string; icon: string }> = {
 }
 const isLoadingFiles = ref(false)
 const allFiles = ref<string[]>([])
-const editorActions = ref<{ id: string; label: string; run: () => void }[]>([])
 
 // ── Dynamic badge-width → input padding ───────────────────────────────────
 
@@ -497,10 +496,7 @@ watch(
 watch(
   () => props.modelValue,
   async (open) => {
-    if (!open) {
-      editorActions.value = []
-      return
-    }
+    if (!open) return
     isCommandMode.value = props.mode === 'command'
     isTerminalMode.value = props.mode === 'terminal'
     isChatMode.value = props.mode === 'chat'
@@ -511,12 +507,6 @@ watch(
     gitPhase.value = 'none'
     gitOp.value = null
     searchTerm.value = ''
-
-    // Editor actions in the palette came from Monaco's `getSupportedActions()`
-    // introspection, which CodeMirror has no equivalent of. WS15-4 refills this
-    // from the command registry — the single source that also generates the
-    // keymaps — so the list stays empty until then.
-    editorActions.value = []
 
     // Load file list when palette opens
     if (store.currentProject?.path) {
@@ -894,29 +884,6 @@ const groups = computed((): any[] => {
           onSelect: () => runCommand(cmd)
         }))
       })
-    }
-
-    if (editorActions.value.length > 0) {
-      const filteredEditor = editorActions.value
-        .map((a) => ({ action: a, score: fuzzyScore(query, a.label) }))
-        .filter(({ score }) => score > 0)
-        .sort((a, b) => b.score - a.score)
-      if (filteredEditor.length > 0) {
-        result.push({
-          id: 'editor-actions',
-          label: 'Editor Actions',
-          ignoreFilter: true,
-          items: filteredEditor.map(({ action: a }) => ({
-            id: a.id,
-            label: a.label,
-            icon: 'i-lucide-code-2',
-            onSelect: () => {
-              a.run()
-              emit('update:modelValue', false)
-            }
-          }))
-        })
-      }
     }
 
     return result

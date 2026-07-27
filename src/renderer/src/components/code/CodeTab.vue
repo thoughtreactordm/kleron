@@ -48,7 +48,12 @@ import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
-import { createEditor, type EditorHandle, type LanguageId } from '@renderer/codemirror'
+import {
+  createEditor,
+  formatDocumentHandler,
+  type EditorHandle,
+  type LanguageId
+} from '@renderer/codemirror'
 import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 
@@ -347,6 +352,14 @@ onMounted(() => {
     // HTML and `.tsx` to plain TypeScript.
     extensions: [
       search({ top: true }),
+      // Satisfies the registry's `editor.formatDocument`, which owns the
+      // keybinding and palette entry but not the formatting itself. Resaving
+      // matches the format-on-save path: the buffer on disk stays the buffer on
+      // screen. Views without this facet (diff panes) report the command as
+      // unhandled.
+      formatDocumentHandler.of(() => {
+        void runFormatPass(true)
+      }),
       // Above the default keymap so the app's save always wins.
       Prec.high(
         keymap.of([

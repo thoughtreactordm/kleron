@@ -36,6 +36,7 @@ import {
   rectangularSelection
 } from '@codemirror/view'
 import { computed, effectScope, watch } from 'vue'
+import { editorCommandKeymap } from './commandRegistry'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
 import { languageIdFromPath, loadLanguage, type LanguageId } from './languages'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
@@ -142,6 +143,9 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
         ...foldKeymap,
         ...lintKeymap
       ]),
+      // Above the stock keymaps (Prec.high) so a registry entry can override a
+      // CodeMirror default rather than merely restate it.
+      editorCommandKeymap(),
       EditorState.readOnly.of(options.readOnly ?? false),
       EditorView.editable.of(!options.readOnly),
 

@@ -8,16 +8,29 @@ import {
 import { useShortcuts } from './useShortcuts'
 import type { ShortcutAction } from '@shared/shortcuts'
 
+/** A runtime command seed, optionally carrying its own display binding. */
+export type RegisterableCommand = CommandSeed & { shortcut?: string }
+
 // Module-level singleton so all consumers share the same command list.
 let _commands: Ref<Command[]> | null = null
 let _resolve: ((action: ShortcutAction) => string) | null = null
 
+// Bindings owned by a subsystem rather than by `settings.shortcuts` — editor
+// commands carry their own CodeMirror keybinding, for instance. Held separately
+// so the shortcut refresh below can restore them instead of blanking them out
+// every time the user's shortcut settings change.
+const _staticShortcuts = new Map<string, string>()
+
+function shortcutFor(id: string): string | undefined {
+  const action = COMMAND_SHORTCUT_MAP[id]
+  const key = action && _resolve ? _resolve(action) : ''
+  return key || _staticShortcuts.get(id) || undefined
+}
+
 function refreshShortcutsInternal(): void {
   if (!_commands || !_resolve) return
   for (const cmd of _commands.value) {
-    const action = COMMAND_SHORTCUT_MAP[cmd.id]
-    const key = action ? _resolve(action) : ''
-    cmd.shortcut = key || undefined
+    cmd.shortcut = shortcutFor(cmd.id)
   }
 }
 
@@ -53,7 +66,7 @@ function ensureInit(): Ref<Command[]> {
 export function useCommandRegistry(): {
   commands: Ref<Command[]>
   registerAction: (id: string, action: () => void) => void
-  registerCommand: (seed: CommandSeed, action: () => void) => void
+  registerCommand: (seed: RegisterableCommand, action: () => void) => void
   refreshShortcuts: () => void
 } {
   const commands = ensureInit()
@@ -72,18 +85,24 @@ export function useCommandRegistry(): {
   /**
    * Add a new command at runtime (not from the menu schema).
    * If a command with the same id already exists, its action is updated.
+   *
+   * A `shortcut` on the seed is a subsystem-owned binding (an editor keymap
+   * entry, say) used as the display hint when the command has no entry in
+   * `COMMAND_SHORTCUT_MAP` for the user to rebind.
    */
-  function registerCommand(seed: CommandSeed, action: () => void): void {
+  function registerCommand(seed: RegisterableCommand, action: () => void): void {
+    const { shortcut: staticShortcut, ...rest } = seed
+    if (staticShortcut) _staticShortcuts.set(seed.id, staticShortcut)
+
     const existing = commands.value.find((c) => c.id === seed.id)
     if (existing) {
       existing.action = action
+      existing.shortcut = shortcutFor(seed.id)
       return
     }
-    const shortcutAction = COMMAND_SHORTCUT_MAP[seed.id]
-    const shortcut = shortcutAction && _resolve ? _resolve(shortcutAction) || undefined : undefined
     commands.value.push({
-      ...seed,
-      shortcut,
+      ...rest,
+      shortcut: shortcutFor(seed.id),
       action
     })
   }
