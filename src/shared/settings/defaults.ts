@@ -193,6 +193,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.enabled': false,
   'agents.delegator.defaultDelegate': '',
   'agents.delegator.assertiveness': 'insist',
+  'agents.delegator.allowBash': false,
 
   // Agents — Codex
   'chat.codexMultiTurn': true,

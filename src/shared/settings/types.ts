@@ -370,6 +370,8 @@ export interface SettingsSchema {
   'agents.delegator.defaultDelegate': string
   /** How hard to steer a Claude orchestrator toward the delegate tools (Claude ignores tool descriptions; the system-prompt steer is the real lever) */
   'agents.delegator.assertiveness': DelegatorAssertiveness
+  /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
+  'agents.delegator.allowBash': boolean
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

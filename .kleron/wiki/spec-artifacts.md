@@ -111,7 +111,7 @@ Open via `addInstancePanel('artifact', { extraParams: { artifactId }, referenceI
 **Rendering:** WS14-4 generalize `PreviewSessionManager` for static sources · WS14-5 ArtifactPanel on `WebContentsView` + network allowlist · WS14-6 svg/markdown/mermaid renderers
 **Chat:** WS14-7 inline artifact card
 **Iteration:** WS14-8 version switcher + Monaco diff · WS14-9 agent self-review loop (screenshot + console back to agent)
-**Model reach:** WS14-10 writeable delegate + `delegate.allowBash` · WS14-11 "Refine with…" cross-model regeneration
+**Model reach:** WS14-10 writeable delegate + `agents.delegator.allowBash` · WS14-11 "Refine with…" cross-model regeneration
 
 ### Parallelization
 
@@ -125,7 +125,7 @@ Serialize on file overlap per CLAUDE.md: **WS14-5 / WS14-6** both own `ArtifactP
 - **Persistence:** create, restart, confirm the chat card still opens it.
 - **Versioning:** update by `id` twice → v1/v2/v3 on disk, switcher works, diff renders.
 - **Self-review:** agent creates an HTML artifact, screenshots it, corrects a visual defect in v2.
-- **Delegate:** `write_file`/`edit_file` work; `bash` refused until `delegate.allowBash` is on.
+- **Delegate:** `write_file`/`edit_file` work; `bash` refused until `agents.delegator.allowBash` is on.
 - **Idempotency:** re-run an unchanged artifact write; `git status` stays clean.
 
 ## Related

@@ -1,0 +1,123 @@
+// delegate/toolCatalog.ts — the delegate's tool catalog, kept pure (WS14-10).
+//
+// Split out of `./index` (which is electron-bound) so the catalog policy — which
+// core tools a delegate may call, and which are refused — is unit-testable
+// (vitest has no electron stub, see [[vitest-no-electron-stub]]). `./index` owns
+// the wiring: it reads the settings gate and executes the wiki tools against
+// `wikiService`.
+//
+// Policy (spec-artifacts §10): a delegate reads, writes and edits inside the
+// project root unconditionally — `write_file`/`edit_file` are confined by
+// `resolveInCwd`, so the blast radius is the project. `bash` is the one core tool
+// held behind an off-by-default setting, because a shell escapes that confinement.
+// Any OTHER mutating core tool added later still stays out until it is listed in
+// `DELEGATE_WRITE_TOOLS` on purpose.
+
+import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
+import type { ToolDefinition } from '../../adapters/http-agentic/request'
+
+/** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
+export const WIKI_READ = 'wiki_read'
+export const WIKI_SEARCH = 'wiki_search'
+
+/** The gated core tool: a shell breaks project-root confinement, so it is opt-in. */
+export const BASH_TOOL = 'bash'
+
+/**
+ * Mutating core tools a delegate gets unconditionally. Both resolve their path
+ * through `resolveInCwd`, so they cannot touch anything outside the project root.
+ */
+export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 'edit_file'])
+
+/** The refusal a delegate sees when it calls `bash` with the setting off. */
+export const BASH_REFUSAL =
+  "Tool 'bash' is disabled for delegates. Enable Settings → Runtime Adapter → " +
+  'Delegator → "Allow Shell Commands" to let delegates run commands.'
+
+/** Whether the delegate's catalog includes a given core tool. */
+function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): boolean {
+  if (name === BASH_TOOL) return allowBash
+  return !mutating || DELEGATE_WRITE_TOOLS.has(name)
+}
+
+/**
+ * The tool catalog advertised to a KRA delegate: the read tools (read_file,
+ * list_dir, grep), the confined write tools, `bash` when explicitly allowed, plus
+ * wiki read/search.
+ */
+export function buildDelegateTools(allowBash: boolean): ToolDefinition[] {
+  const tools: ToolDefinition[] = CORE_TOOLS.filter((t) =>
+    isDelegateTool(t.name, t.mutating, allowBash)
+  ).map((t) => ({
+    type: 'function',
+    function: { name: t.name, description: t.description, parameters: t.parameters }
+  }))
+  tools.push(
+    {
+      type: 'function',
+      function: {
+        name: WIKI_READ,
+        description:
+          'Read a single wiki document from the `.kleron/wiki/` vault by its vault-relative ' +
+          'name (without the `.md` extension). Returns null when not found.',
+        parameters: {
+          type: 'object',
+          properties: { name: { type: 'string', description: 'Vault-relative document name' } },
+          required: ['name']
+        }
+      }
+    },
+    {
+      type: 'function',
+      function: {
+        name: WIKI_SEARCH,
+        description:
+          'Search wiki documents and board cards by title and content. Returns scored results.',
+        parameters: {
+          type: 'object',
+          properties: { query: { type: 'string', description: 'Search query' } },
+          required: ['query']
+        }
+      }
+    }
+  )
+  return tools
+}
+
+/**
+ * Guard a model-requested tool name before it reaches the core dispatcher.
+ * Returns a refusal message when the delegate may not call it (a small model can
+ * still name `bash` from its priors even though it was never advertised), or null
+ * when the call is allowed through.
+ */
+export function refuseDelegateTool(name: string, allowBash: boolean): string | null {
+  if (name === BASH_TOOL && !allowBash) return BASH_REFUSAL
+  const core = CORE_TOOLS.find((t) => t.name === name)
+  if (core && !isDelegateTool(core.name, core.mutating, allowBash)) {
+    return `Tool '${name}' is not available to delegates.`
+  }
+  return null
+}
+
+/** Claude CLI tool names pre-approved for a delegate one-shot (the KRA policy, CLI-side). */
+const CLAUDE_ALLOWED_TOOLS = ['Read', 'Glob', 'Grep', 'Write', 'Edit']
+/** The Claude CLI's name for the shell tool. */
+const BASH_TOOL_CLI = 'Bash'
+
+/**
+ * Permission flags for the Claude one-shot runner — the same policy the KRA
+ * catalog advertises, expressed in CLI tool names.
+ *
+ * `--allowedTools` pre-approves the writes (the CLI's default headless
+ * permissions decline them, so without it a "writeable delegate" cannot write).
+ * It is additive, NOT exclusive — smoke-tested: a one-shot with `Bash` absent
+ * from the allowlist still ran `echo hi`, because the user's own settings
+ * allowlist still applies. So withholding the shell needs the deny side:
+ * `--disallowedTools Bash` removes the tool outright.
+ */
+export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
+  const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, BASH_TOOL_CLI] : CLAUDE_ALLOWED_TOOLS
+  const args = ['--allowedTools', allowed.join(',')]
+  if (!allowBash) args.push('--disallowedTools', BASH_TOOL_CLI)
+  return args
+}

@@ -1141,7 +1141,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'boolean',
     default: false,
     description:
-      'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded, read-only subtasks (read-and-digest) to a cheaper model — protecting its own context and tuning cost/latency.',
+      'Expose the Delegator tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency.',
     group: 'ai'
   },
   {
@@ -1158,6 +1158,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'insist',
     description:
       'How hard to steer a Claude orchestrator toward the delegate tools (Claude weights a system-prompt instruction far more than a tool description, so this is the real lever). Suggest = expose tools only; Encourage = soft "prefer delegating"; Insist = imperative "you MUST delegate read-and-digest work"; Force = imperative AND disables Claude\'s native subagent (Task) tool so delegation is the only offload path. Only affects Claude sessions with the delegator enabled.',
+    group: 'ai'
+  },
+  {
+    key: 'agents.delegator.allowBash',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those are confined to the project root; a shell is not, which is why it is opt-in.',
     group: 'ai'
   },
   {

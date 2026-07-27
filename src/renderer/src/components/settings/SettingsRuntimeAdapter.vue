@@ -57,7 +57,12 @@
         </UFormField>
 
         <p
-          v-show="vis('agents.delegator.enabled') || vis('agents.delegator.defaultDelegate')"
+          v-show="
+            vis('agents.delegator.enabled') ||
+            vis('agents.delegator.defaultDelegate') ||
+            vis('agents.delegator.assertiveness') ||
+            vis('agents.delegator.allowBash')
+          "
           class="type-section-label text-muted pt-2"
         >
           Delegator
@@ -65,7 +70,7 @@
         <UFormField
           v-show="vis('agents.delegator.enabled')"
           label="Enable Delegator"
-          description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded, read-only subtasks (read-and-digest) to a cheaper model — protecting its own context and tuning cost/latency."
+          description="Expose the delegate tools (kleron_delegate / _await / _status) so an orchestrating agent can offload bounded subtasks (read-and-digest, or authoring a file) to a cheaper model — protecting its own context and tuning cost/latency."
         >
           <USwitch v-model="delegatorEnabled" />
         </UFormField>
@@ -93,6 +98,16 @@
             value-key="value"
             :disabled="!delegatorEnabled"
             class="w-64"
+          />
+        </UFormField>
+        <UFormField
+          v-show="vis('agents.delegator.allowBash')"
+          label="Allow Shell Commands"
+          description="Let delegates run shell commands (builds, tests, git) via the `bash` tool. Off → `bash` is refused with an explanatory message. Delegates can always read, create and edit files, but those stay inside the project root; a shell does not, which is why this is opt-in."
+        >
+          <USwitch
+            v-model="delegatorAllowBash"
+            :disabled="!delegatorEnabled"
           />
         </UFormField>
       </div>
@@ -163,6 +178,11 @@ const delegatorAssertiveness = computed({
   get: () => settingsStore.get('agents.delegator.assertiveness') as DelegatorAssertiveness,
   set: (v: DelegatorAssertiveness) => settingsStore.set('agents.delegator.assertiveness', v)
 })
+const delegatorAllowBash = computed({
+  get: () => settingsStore.get('agents.delegator.allowBash') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.delegator.allowBash', v)
+})
+
 const assertivenessItems: { label: string; value: DelegatorAssertiveness }[] = [
   { label: 'Suggest — expose tools, no push', value: 'suggest' },
   { label: 'Encourage — soft "prefer delegating"', value: 'encourage' },

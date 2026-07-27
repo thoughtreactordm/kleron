@@ -1882,14 +1882,18 @@ const changeSettings = defineTool({
 const delegate = defineTool({
   name: 'kleron_delegate',
   description:
-    'Run a bounded, read-only job on a separate CHEAPER model (a small local model or a cheap ' +
-    'tier) and get a jobId back immediately; collect the result with kleron_delegate_await. ' +
-    'Prefer this over spawning your own subagent for read-and-digest work: point it at large ' +
-    'files or wiki docs and ask for a summary or extraction — the cheaper model does the ' +
-    'reading, so the raw content never enters your context and it costs a fraction of reading it ' +
-    'yourself or launching a full-price subagent. It has read-only tools only (read file, grep, ' +
-    'list dir, wiki read/search) — no writes or commands. Start several jobs and await each to ' +
-    'run them in parallel. Preload files/wikiDocs to seed its context.',
+    'Run a bounded job on a separate CHEAPER model (a small local model or a cheap tier) and get ' +
+    'a jobId back immediately; collect the result with kleron_delegate_await. Prefer this over ' +
+    'spawning your own subagent for read-and-digest work: point it at large files or wiki docs ' +
+    'and ask for a summary or extraction — the cheaper model does the reading, so the raw content ' +
+    'never enters your context and it costs a fraction of reading it yourself or launching a ' +
+    'full-price subagent. It can also AUTHOR files for you: its tools are read file, grep, list ' +
+    'dir, wiki read/search, write file and edit file, all confined to the project directory ' +
+    '(paths outside it are rejected). Shell commands are refused unless the user enabled ' +
+    'Settings → Delegator → Allow Shell Commands, so do not rely on builds or tests running. ' +
+    'Give it a precise, self-contained brief — a cheap model will not infer intent — and say ' +
+    'which file to write when you want output on disk. Start several jobs and await each to run ' +
+    'them in parallel. Preload files/wikiDocs to seed its context.',
   inputSchema: {
     prompt: z
       .string()

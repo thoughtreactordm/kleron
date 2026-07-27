@@ -1,9 +1,10 @@
 // delegate/index.ts — electron-bound wiring for the delegate harness (WS7-1).
 //
 // This is the injection seam that keeps `./runners` electron-free: it resolves
-// the HTTP provider, assembles the READ-ONLY tool catalog (core non-mutating
-// tools + wiki read/search), builds the tool dispatcher, reads files/wiki docs
-// for context preload, and dispatches to the right runner by parsed delegate id.
+// the HTTP provider, assembles the tool catalog (`./toolCatalog` — read + confined
+// write tools, `bash` behind a setting, plus wiki read/search), builds the tool
+// dispatcher, reads files/wiki docs for context preload, and dispatches to the
+// right runner by parsed delegate id.
 // WS7-2's `DelegateJobService` calls `runDelegate`. See [[delegator-design]] (Q1, Q2).
 
 import { promises as fs } from 'fs'
@@ -12,10 +13,10 @@ import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
 import { wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
-import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
-import type { ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
+import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
+import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
 import { parseDelegateId, pickDelegateId } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
 import {
@@ -45,63 +46,33 @@ export interface RunDelegateOptions {
   signal?: AbortSignal
 }
 
-// ── Read-only tool wiring (the seam) ─────────────────────────────────────────
+// ── Tool wiring (the seam) ───────────────────────────────────────────────────
 
-/** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
-const WIKI_READ = 'wiki_read'
-const WIKI_SEARCH = 'wiki_search'
-
-/**
- * The read-only tool catalog advertised to a KRA delegate: every non-mutating
- * core tool (read_file, list_dir, grep) plus wiki read/search. Filtering on
- * `!mutating` is self-maintaining — a future mutating core tool never leaks in.
- */
-function buildReadOnlyTools(): ToolDefinition[] {
-  const tools: ToolDefinition[] = CORE_TOOLS.filter((t) => !t.mutating).map((t) => ({
-    type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.parameters }
-  }))
-  tools.push(
-    {
-      type: 'function',
-      function: {
-        name: WIKI_READ,
-        description:
-          'Read a single wiki document from the `.kleron/wiki/` vault by its vault-relative ' +
-          'name (without the `.md` extension). Returns null when not found.',
-        parameters: {
-          type: 'object',
-          properties: { name: { type: 'string', description: 'Vault-relative document name' } },
-          required: ['name']
-        }
-      }
-    },
-    {
-      type: 'function',
-      function: {
-        name: WIKI_SEARCH,
-        description:
-          'Search wiki documents and board cards by title and content. Returns scored results.',
-        parameters: {
-          type: 'object',
-          properties: { query: { type: 'string', description: 'Search query' } },
-          required: ['query']
-        }
-      }
-    }
-  )
-  return tools
+/** Whether delegates may run shell commands (off by default — a shell escapes the root). */
+function delegateAllowBash(): boolean {
+  try {
+    return settingsService.get('agents.delegator.allowBash') === true
+  } catch {
+    return false
+  }
 }
 
 /**
  * Build the tool dispatcher for a delegate run: wiki tools hit `wikiService`
  * directly; everything else routes through the core dispatcher (which rejects
- * unknown tools). Read-only tools don't spawn long work, so the fast, bounded
- * `grep`/`read` calls run to completion regardless of the internal timeout.
+ * unknown tools) after the catalog guard refuses anything the delegate may not
+ * call — a small model can name `bash` from its priors even when it was never
+ * advertised.
  */
-function makeRunTool(cwd: string, signal: AbortSignal): (call: ToolCall) => Promise<ToolResult> {
+function makeRunTool(
+  cwd: string,
+  signal: AbortSignal,
+  allowBash: boolean
+): (call: ToolCall) => Promise<ToolResult> {
   return async (call) => {
     const name = call.function.name
+    const refusal = refuseDelegateTool(name, allowBash)
+    if (refusal) return { content: refusal, isError: true }
     let input: Record<string, unknown>
     try {
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
@@ -187,7 +158,7 @@ function delegateNumCtx(): number | undefined {
 
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
- * Resolves the brand-qualified id, assembles read-only tools + preloaded
+ * Resolves the brand-qualified id, assembles the tool catalog + preloaded
  * context, and dispatches to the KRA or Claude runner. Never throws — an invalid
  * id or provider error becomes a `{ success: false, error }`.
  */
@@ -211,12 +182,15 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
   const cwd = opts.cwd ?? getCurrentProjectPath() ?? process.cwd()
   const timeoutMs = opts.timeoutSeconds ? opts.timeoutSeconds * 1000 : undefined
   const preload = await buildPreload(cwd, opts.files, opts.wikiDocs)
+  const allowBash = delegateAllowBash()
 
   if (target.brand === 'claude') {
     return runClaudeDelegate({
       model: target.model,
       prompt: opts.prompt,
       preload,
+      allowBash,
+      cwd,
       timeoutMs,
       signal: opts.signal
     })
@@ -239,8 +213,9 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       model: target.model,
       prompt: opts.prompt,
       preload,
-      tools: buildReadOnlyTools(),
-      runTool: makeRunTool(cwd, controller.signal),
+      tools: buildDelegateTools(allowBash),
+      runTool: makeRunTool(cwd, controller.signal, allowBash),
+      allowBash,
       numCtx: delegateNumCtx(),
       timeoutMs,
       signal: opts.signal

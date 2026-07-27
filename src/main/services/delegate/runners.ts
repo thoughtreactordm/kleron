@@ -3,7 +3,7 @@
 // A delegate takes a prompt (plus optional preloaded context) and returns a
 // single structured result: `{ text, tokens, cost? }`. Two runners:
 //   • KRA bounded runner — drives the shared `runLoop` (the http-agentic tool
-//     loop) with a FRESH message array, a text-collecting emitter, a read-only
+//     loop) with a FRESH message array, a text-collecting emitter, a caller-built
 //     tool subset, its own AbortController + wall-clock timeout, and a low
 //     iteration cap. This is the awaitable run API that `HttpAgenticSession`
 //     (persistent/broadcast-only) never exposed.
@@ -13,13 +13,14 @@
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound
-// wiring (provider resolution, the read-only tool catalog + wiki tools, reading
-// files/wiki docs for preload) lives in `./index`, which injects `provider`,
-// `tools`, and `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
+// wiring (provider resolution, the tool catalog + wiki tools, reading files/wiki
+// docs for preload) lives in `./index`, which injects `provider`, `tools`, and
+// `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
 
 import { spawn } from 'child_process'
 import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
 import { resolveLoginShellPATH } from '../shells'
+import { claudeDelegatePermissionArgs } from './toolCatalog'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -58,11 +59,25 @@ export const DELEGATE_DEFAULTS = {
   maxPreloadBytes: 200_000
 } as const
 
-const DELEGATE_SYSTEM_PROMPT =
-  'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
-  'read-only tools to gather exactly what you need, then reply with a single concise, ' +
-  'self-contained answer to the request. Do not ask clarifying questions — work with ' +
-  'what is available. Do not attempt to modify files or run commands.'
+/**
+ * The delegate's system prompt. It may read and it may write/edit files inside the
+ * project root; shell access rides `allowBash` (off by default), so the prompt says
+ * so explicitly rather than letting the model burn iterations on a refused `bash`.
+ */
+export function delegateSystemPrompt(allowBash: boolean): string {
+  return (
+    'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
+    'tools to gather exactly what you need, then reply with a single concise, self-contained ' +
+    'answer to the request. Do not ask clarifying questions — work with what is available. ' +
+    'You may read, create and edit files, but only inside the project directory — paths ' +
+    'outside it are rejected. ' +
+    (allowBash
+      ? 'You may run shell commands in the project directory.'
+      : 'You cannot run shell commands — do not attempt it.') +
+    ' When the task asks for a file to be written, write it and then report what you did ' +
+    'rather than pasting the whole file back.'
+  )
+}
 
 /**
  * Format preloaded docs into one leading context block, capped at
@@ -104,11 +119,13 @@ export interface KraDelegateParams {
   provider: HttpProvider
   model: string
   prompt: string
-  /** Read-only tool catalog advertised to the delegate (assembled by the caller). */
+  /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
-  /** Executes one tool call — dispatches core read tools + wiki tools (caller-owned). */
+  /** Executes one tool call — dispatches core read/write tools + wiki tools (caller-owned). */
   runTool(call: ToolCall): Promise<ToolResult>
   preload?: PreloadDoc[]
+  /** Shell access granted (`agents.delegator.allowBash`) — reflected in the system prompt. */
+  allowBash?: boolean
   temperature?: number
   numCtx?: number
   timeoutMs?: number
@@ -142,7 +159,9 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const onExternalAbort = (): void => controller.abort()
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
-  const messages: ChatMessage[] = [{ role: 'system', content: DELEGATE_SYSTEM_PROMPT }]
+  const messages: ChatMessage[] = [
+    { role: 'system', content: delegateSystemPrompt(params.allowBash === true) }
+  ]
   const preloadBlock = formatPreload(params.preload)
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
 
@@ -216,6 +235,10 @@ export interface ClaudeDelegateParams {
   model: string
   prompt: string
   preload?: PreloadDoc[]
+  /** Shell access granted (`agents.delegator.allowBash`) — adds `Bash` to the allowlist. */
+  allowBash?: boolean
+  /** Project root the one-shot runs in; writes resolve against it. */
+  cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
 }
@@ -230,14 +253,25 @@ interface ClaudeJsonResult {
 
 /**
  * Run a Claude CLI one-shot (`claude -p --output-format json --model <m>`) and
- * return its result + real token/cost usage. A plain one-shot: the delegate runs
- * with the CLI's own default headless permissions (no explicit tool lock — design
- * Q-follow-up). Never throws — spawn/timeout/parse failures become `{ success:false }`.
+ * return its result + real token/cost usage. The permission flags
+ * (`claudeDelegatePermissionArgs`) mirror the KRA catalog: reads + write/edit
+ * pre-approved, `Bash` denied outright unless `allowBash` — the CLI's default
+ * headless permissions decline every write, so without them a "writeable
+ * delegate" could not write (WS14-10; this is the permission answer
+ * [[delegator-design]] left open). Never throws — spawn/timeout/parse failures
+ * become `{ success:false }`.
  */
 export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
   const stdin = formatPreload(params.preload) + params.prompt
-  const args = ['-p', '--output-format', 'json', '--model', params.model]
+  const args = [
+    '-p',
+    '--output-format',
+    'json',
+    '--model',
+    params.model,
+    ...claudeDelegatePermissionArgs(params.allowBash === true)
+  ]
   const loginPath = resolveLoginShellPATH()
   const env = { ...process.env, ...(loginPath ? { PATH: loginPath } : {}) }
   const startedAt = Date.now()
@@ -253,7 +287,7 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
   return new Promise<DelegateRunResult>((resolve) => {
     let proc: ReturnType<typeof spawn>
     try {
-      proc = spawn('claude', args, { env })
+      proc = spawn('claude', args, { env, cwd: params.cwd })
     } catch (err) {
       resolve(fail(`Failed to launch claude: ${err instanceof Error ? err.message : String(err)}`))
       return

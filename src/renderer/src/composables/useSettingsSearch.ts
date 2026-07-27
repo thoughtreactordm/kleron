@@ -782,6 +782,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Delegator assertiveness pushiness Claude steer strength system prompt suggest encourage insist force disable native subagent Task runtime adapter'
   },
+  {
+    id: 'agents.delegator.allowBash',
+    section: 'adapter',
+    label: 'Allow Shell Commands',
+    description:
+      'Delegator delegate bash shell commands allow write edit files project root builds tests git runtime adapter'
+  },
 
   // Project Management — Kanban
   {

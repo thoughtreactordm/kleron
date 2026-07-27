@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenAiCompatProvider } from '../../../adapters/http-agentic/providers/openaiCompat'
-import { formatPreload, resolveTimeoutMs, runKraDelegate } from '../runners'
+import { delegateSystemPrompt, formatPreload, resolveTimeoutMs, runKraDelegate } from '../runners'
 import type { ToolCall } from '../../../adapters/http-agentic/request'
 
 /** A fetch that returns each queued SSE body once, in order. */
@@ -138,6 +138,19 @@ describe('runKraDelegate', () => {
     expect(result.success).toBe(true)
     expect(result.text).toBe('direct answer')
     expect(noTools).toHaveLength(0)
+  })
+})
+
+describe('delegateSystemPrompt', () => {
+  it('tells the delegate it may write inside the project, and never claims read-only', () => {
+    const prompt = delegateSystemPrompt(false)
+    expect(prompt).toMatch(/read, create and edit files/)
+    expect(prompt).not.toMatch(/read-only/)
+    expect(prompt).toMatch(/cannot run shell commands/)
+  })
+
+  it('grants shell commands when allowBash is on', () => {
+    expect(delegateSystemPrompt(true)).toMatch(/may run shell commands/)
   })
 })
 
