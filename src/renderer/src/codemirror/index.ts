@@ -51,6 +51,20 @@ export {
 } from './commandRegistry'
 
 export {
+  applySearchQuery,
+  countMatches,
+  editorOverlay,
+  headlessSearch,
+  jumpToLine,
+  readSearchQuery,
+  searchActions,
+  type EditorOverlayHandlers,
+  type SearchMatchCount,
+  type SearchQueryPatch,
+  type SearchQuerySpec
+} from './search'
+
+export {
   readEditorSettings,
   displayExtensions,
   behaviorExtensions,

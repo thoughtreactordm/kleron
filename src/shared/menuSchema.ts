@@ -18,6 +18,8 @@ export type MenuActionId =
   | 'edit:cut'
   | 'edit:copy'
   | 'edit:paste'
+  | 'edit:find'
+  | 'edit:replace'
   | 'view:explorer'
   | 'view:agents'
   | 'view:terminal'
@@ -95,6 +97,10 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Cut', action: 'edit:cut', disabled: true },
         { label: 'Copy', action: 'edit:copy', disabled: true },
         { label: 'Paste', action: 'edit:paste', disabled: true }
+      ],
+      [
+        { label: 'Find…', action: 'edit:find', kbds: ['ctrl', 'f'] },
+        { label: 'Replace…', action: 'edit:replace', kbds: ['ctrl', 'h'] }
       ]
     ]
   },

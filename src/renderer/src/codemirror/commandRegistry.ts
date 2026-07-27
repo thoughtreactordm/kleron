@@ -37,10 +37,16 @@ import {
   moveLineUp,
   toggleComment
 } from '@codemirror/commands'
-import { gotoLine, selectNextOccurrence, selectSelectionMatches } from '@codemirror/search'
+import {
+  findNext,
+  findPrevious,
+  selectNextOccurrence,
+  selectSelectionMatches
+} from '@codemirror/search'
 import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { openFindOverlay, openGotoLineOverlay, readSearchQuery } from './search'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -186,6 +192,19 @@ function toggleWordWrap(): boolean {
   return true
 }
 
+/**
+ * Find-next / find-previous with a sane cold start. CodeMirror's own versions
+ * fall back to `openSearchPanel` when there is no valid query, which under
+ * `headlessSearch` would open a panel that draws nothing — so an empty query
+ * opens the widget instead.
+ */
+function findRelative(direction: 1 | -1): (view: EditorView) => boolean {
+  return (view) => {
+    if (!readSearchQuery(view).valid) return openFindOverlay(false)(view)
+    return direction > 0 ? findNext(view) : findPrevious(view)
+  }
+}
+
 /** Placeholder `run` for commands the LSP layer will own (WS15-6). */
 function notYetImplemented(id: string): (view: EditorView) => boolean {
   return () => {
@@ -204,9 +223,45 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     id: 'editor.gotoLine',
     label: 'Go to Line…',
     category: 'Navigation',
-    keybinding: 'Mod-Alt-g',
+    // Not CodeMirror's own `Mod-Alt-g`: that collides with the app-level
+    // `editor.goToDefinition` shortcut, whose capture-phase handler in `App.vue`
+    // swallows the key before the view ever sees it. `Mod-g` is what the Go menu
+    // has always advertised, and matches VS Code; `findNext` keeps F3.
+    keybinding: 'Mod-g',
     icon: 'i-lucide-corner-down-right',
-    run: gotoLine
+    run: openGotoLineOverlay
+  },
+  {
+    id: 'editor.find',
+    label: 'Find…',
+    category: 'Navigation',
+    keybinding: 'Mod-f',
+    icon: 'i-lucide-search',
+    run: openFindOverlay(false)
+  },
+  {
+    id: 'editor.replace',
+    label: 'Replace…',
+    category: 'Navigation',
+    keybinding: 'Mod-h',
+    icon: 'i-lucide-replace',
+    run: openFindOverlay(true)
+  },
+  {
+    id: 'editor.findNext',
+    label: 'Find Next',
+    category: 'Navigation',
+    keybinding: 'F3',
+    icon: 'i-lucide-chevron-down',
+    run: findRelative(1)
+  },
+  {
+    id: 'editor.findPrevious',
+    label: 'Find Previous',
+    category: 'Navigation',
+    keybinding: 'Shift-F3',
+    icon: 'i-lucide-chevron-up',
+    run: findRelative(-1)
   },
   {
     id: 'editor.goToDefinition',

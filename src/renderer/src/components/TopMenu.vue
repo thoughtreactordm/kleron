@@ -262,7 +262,7 @@ import { basename } from 'path-browserify'
 import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
-import { EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
+import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 
 const appStore = useAppStore()
 const codeStore = useCodeStore()
@@ -397,6 +397,8 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'edit:cut': () => {},
   'edit:copy': () => {},
   'edit:paste': () => {},
+  'edit:find': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:find']),
+  'edit:replace': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:replace']),
   'view:explorer': () => toggleDockviewPanel('explorer'),
   'view:agents': () => toggleDockviewPanel('agents'),
   'view:terminal': () => toggleDockviewPanel('terminal'),

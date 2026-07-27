@@ -5,6 +5,16 @@
       class="size-full"
     />
 
+    <!-- Find/replace and go-to-line chrome, in place of CodeMirror's own panels -->
+    <EditorFindWidget
+      ref="findWidgetRef"
+      :get-view="getView"
+    />
+    <EditorGotoLineDialog
+      ref="gotoLineRef"
+      :get-view="getView"
+    />
+
     <!-- Selection actions — follow the end of the selection, like Monaco's did -->
     <div
       v-if="overlayStyle"
@@ -39,7 +49,6 @@
 </template>
 
 <script setup lang="ts">
-import { search } from '@codemirror/search'
 import { Prec, Text } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
 import { onMounted, onUnmounted, ref } from 'vue'
@@ -50,12 +59,16 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
 import {
   createEditor,
+  editorOverlay,
   formatDocumentHandler,
+  headlessSearch,
   type EditorHandle,
   type LanguageId
 } from '@renderer/codemirror'
 import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
+import EditorFindWidget from './EditorFindWidget.vue'
+import EditorGotoLineDialog from './EditorGotoLineDialog.vue'
 
 const props = defineProps<{
   tab: CodeTab
@@ -66,6 +79,16 @@ const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 
 const containerRef = ref<HTMLElement | null>(null)
+const findWidgetRef = ref<InstanceType<typeof EditorFindWidget> | null>(null)
+const gotoLineRef = ref<InstanceType<typeof EditorGotoLineDialog> | null>(null)
+
+/**
+ * Handed to the overlay widgets so they can reach the view without holding a
+ * reactive reference to it — see the `editorHandle` note below.
+ */
+function getView(): EditorView | null {
+  return editorHandle?.view ?? null
+}
 
 // Plain `let`, not a ref: the handle owns an EditorView, and a Vue proxy over a
 // CodeMirror view is both pointless (nothing in the template reads it) and a
@@ -351,7 +374,13 @@ onMounted(() => {
     // `tab.language` is the Monaco-flavoured id and would mis-resolve `.vue` to
     // HTML and `.tsx` to plain TypeScript.
     extensions: [
-      search({ top: true }),
+      // CodeMirror's search state without CodeMirror's search panel — the query,
+      // the commands and the match highlighting stay, the DOM is `EditorFindWidget`.
+      headlessSearch,
+      editorOverlay.of({
+        openFind: (options) => findWidgetRef.value?.open(options),
+        openGotoLine: () => gotoLineRef.value?.open()
+      }),
       // Satisfies the registry's `editor.formatDocument`, which owns the
       // keybinding and palette entry but not the formatting itself. Resaving
       // matches the format-on-save path: the buffer on disk stays the buffer on
@@ -370,11 +399,24 @@ onMounted(() => {
               void saveTab()
               return true
             }
+          },
+          {
+            // Above `searchKeymap`'s own Escape, which would close the headless
+            // panel (killing match highlighting) and leave the widget on screen.
+            key: 'Escape',
+            run: () => {
+              if (!findWidgetRef.value?.isOpen) return false
+              findWidgetRef.value.close()
+              return true
+            }
           }
         ])
       ),
       EditorView.updateListener.of((update) => {
         if (update.selectionSet || update.docChanged || update.geometryChanged) updateOverlay()
+        // The match count and the "N of M" index both move when the document or
+        // the selection does, and neither is derivable from the widget's state.
+        if (update.selectionSet || update.docChanged) findWidgetRef.value?.refresh()
       }),
       EditorView.domEventHandlers({
         blur: () => {

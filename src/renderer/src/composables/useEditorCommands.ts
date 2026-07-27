@@ -62,6 +62,16 @@ export const EDITOR_NAV_COMMANDS = {
 
 export type EditorNavMenuId = keyof typeof EDITOR_NAV_COMMANDS
 
+/** Same idea for the Edit menu's find/replace leaves. */
+export const EDITOR_EDIT_COMMANDS = {
+  'edit:find': 'editor.find',
+  'edit:replace': 'editor.replace'
+} as const
+
+export type EditorEditMenuId = keyof typeof EDITOR_EDIT_COMMANDS
+
 const MENU_ID_BY_COMMAND: Record<string, string> = Object.fromEntries(
-  Object.entries(EDITOR_NAV_COMMANDS).map(([menuId, commandId]) => [commandId, menuId])
+  [...Object.entries(EDITOR_NAV_COMMANDS), ...Object.entries(EDITOR_EDIT_COMMANDS)].map(
+    ([menuId, commandId]) => [commandId, menuId]
+  )
 )
