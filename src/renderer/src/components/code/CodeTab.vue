@@ -10,7 +10,7 @@
       ref="findWidgetRef"
       :get-view="getView"
     />
-    <EditorGotoLineDialog
+    <EditorGotoLineWidget
       ref="gotoLineRef"
       :get-view="getView"
     />
@@ -68,7 +68,7 @@ import {
 import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
-import EditorGotoLineDialog from './EditorGotoLineDialog.vue'
+import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
 
 const props = defineProps<{
   tab: CodeTab
@@ -80,7 +80,7 @@ const contextCardsStore = useContextCardsStore()
 
 const containerRef = ref<HTMLElement | null>(null)
 const findWidgetRef = ref<InstanceType<typeof EditorFindWidget> | null>(null)
-const gotoLineRef = ref<InstanceType<typeof EditorGotoLineDialog> | null>(null)
+const gotoLineRef = ref<InstanceType<typeof EditorGotoLineWidget> | null>(null)
 
 /**
  * Handed to the overlay widgets so they can reach the view without holding a
@@ -405,6 +405,10 @@ onMounted(() => {
             // panel (killing match highlighting) and leave the widget on screen.
             key: 'Escape',
             run: () => {
+              if (gotoLineRef.value?.isOpen) {
+                gotoLineRef.value.close()
+                return true
+              }
               if (!findWidgetRef.value?.isOpen) return false
               findWidgetRef.value.close()
               return true

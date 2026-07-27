@@ -233,9 +233,15 @@ export const searchActions = {
 /** `120`, `120:8`, `+20`, `-20` — the notation CodeMirror's own panel accepts. */
 const LINE_SPEC = /^([+-])?(\d+)(?::(\d+))?$/
 
-export function jumpToLine(view: EditorView, spec: string): boolean {
+/**
+ * Document offset `spec` points at, or null when it does not parse. Relative
+ * specs resolve against the caret, and out-of-range lines clamp rather than
+ * fail — typing `9` on the way to `900` should preview the last line, not
+ * blank out.
+ */
+export function resolveLinePosition(view: EditorView, spec: string): number | null {
   const match = LINE_SPEC.exec(spec.trim())
-  if (!match) return false
+  if (!match) return null
 
   const [, sign, lineText, columnText] = match
   const { state } = view
@@ -245,12 +251,30 @@ export function jumpToLine(view: EditorView, spec: string): boolean {
 
   const line = state.doc.line(Math.max(1, Math.min(state.doc.lines, target)))
   const column = columnText ? Number(columnText) : 1
-  const pos = Math.min(line.to, line.from + Math.max(0, column - 1))
+  return Math.min(line.to, line.from + Math.max(0, column - 1))
+}
+
+/** Move the caret to `spec` and focus the editor. */
+export function jumpToLine(view: EditorView, spec: string): boolean {
+  const pos = resolveLinePosition(view, spec)
+  if (pos === null) return false
 
   view.dispatch({
     selection: EditorSelection.cursor(pos),
     effects: EditorView.scrollIntoView(pos, { y: 'center' })
   })
   view.focus()
+  return true
+}
+
+/**
+ * Scroll `spec` into view without touching the selection, so the widget can
+ * show where you are about to land while you are still typing. Dismissing
+ * restores the scroll position, which is why this must not move the caret.
+ */
+export function previewLine(view: EditorView, spec: string): boolean {
+  const pos = resolveLinePosition(view, spec)
+  if (pos === null) return false
+  view.dispatch({ effects: EditorView.scrollIntoView(pos, { y: 'center' }) })
   return true
 }

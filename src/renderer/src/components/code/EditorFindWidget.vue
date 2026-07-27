@@ -29,7 +29,7 @@
               placeholder="Find"
               autocomplete="off"
               spellcheck="false"
-              :color="queryValid ? 'neutral' : 'error'"
+              :color="queryValid ? 'primary' : 'error'"
               :highlight="!queryValid"
               :ui="{ root: 'w-56', base: 'font-mono' }"
               @keydown.enter.prevent="findRelative($event.shiftKey ? -1 : 1)"
@@ -111,7 +111,6 @@
               placeholder="Replace"
               autocomplete="off"
               spellcheck="false"
-              color="neutral"
               :ui="{ root: 'w-56', base: 'font-mono' }"
               @keydown.enter.prevent="
                 $event.ctrlKey || $event.metaKey ? runReplaceAll() : runReplace()
