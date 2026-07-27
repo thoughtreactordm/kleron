@@ -1,6 +1,7 @@
 <template>
   <UModal
     :open="modelValue"
+    :content="{ onCloseAutoFocus }"
     @update:open="$emit('update:modelValue', $event)"
   >
     <template #content>
@@ -940,9 +941,42 @@ const groups = computed((): any[] => {
   return fileGroups
 })
 
+// ── Focus handoff ──────────────────────────────────────────────────────────
+
+/**
+ * Set by actions that deliberately move the caret somewhere on the way out, so
+ * `onCloseAutoFocus` knows to leave it there.
+ */
+let focusHandedOff = false
+
+watch(
+  () => props.modelValue,
+  (open) => {
+    if (open) focusHandedOff = false
+  }
+)
+
+/**
+ * With no `DialogTrigger` to restore to, reka captures whatever held focus when
+ * the palette opened and calls it the trigger (`DialogContentImpl`'s `onMounted`),
+ * then focuses it when the leave transition ends — a good ~180ms after an action
+ * has already put the caret where the user wants it. Preventing the default
+ * stops both that restore and `FocusScope`'s own fallback to
+ * `previouslyFocusedElement`.
+ *
+ * Only when an action claimed focus: dismissing the palette without picking
+ * anything should still hand focus back to where it came from.
+ */
+function onCloseAutoFocus(event: Event): void {
+  if (focusHandedOff) event.preventDefault()
+}
+
 // ── Selection handling ─────────────────────────────────────────────────────
 
 async function openFileResult(relPath: string): Promise<void> {
+  // Before the close: the restore fires on unmount, and the read below may not
+  // have resolved by then.
+  focusHandedOff = true
   emit('update:modelValue', false)
   const projectPath = store.currentProject?.path
   if (!projectPath) return
