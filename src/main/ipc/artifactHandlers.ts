@@ -8,7 +8,7 @@ import {
   type ArtifactRefineRequest,
   type ArtifactVersionRef
 } from '../../shared/artifacts'
-import { artifactRefineService } from '../services/artifacts/ArtifactRefineService'
+import { artifactRefineService } from '../services/artifacts/artifactRefineHost'
 import { artifactStoreService } from '../services/artifacts/ArtifactStoreService'
 import { artifactViewService } from '../services/artifacts/ArtifactViewService'
 

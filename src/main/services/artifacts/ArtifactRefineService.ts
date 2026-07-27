@@ -16,8 +16,10 @@
 // Nothing touches the store until a run reaches `done`: a failed, cancelled or
 // empty run leaves the artifact exactly as it was.
 //
-// Electron-free (deps are injected, production defaults lazily required) so it
-// is unit-testable in a node environment — see [[vitest-no-electron-stub]].
+// Electron-free — every dep is injected, so it is unit-testable in a node
+// environment (see [[vitest-no-electron-stub]]). Production wiring lives in
+// `artifactRefineHost.ts`; a lazy `require()` fallback is NOT an option here,
+// since relative requires do not survive the bundle into `out/main/index.js`.
 // =============================================================================
 
 import fs from 'fs'
@@ -49,11 +51,11 @@ export interface ArtifactRefineStore {
 }
 
 export interface ArtifactRefineDeps {
-  store?: ArtifactRefineStore
+  store: ArtifactRefineStore
   /** Resolve an ExecutorRegistry id; null when nothing is registered under it. */
-  resolveExecutor?: (id: string) => Executor | null
-  broadcast?: (channel: string, ...args: unknown[]) => void
-  resolveRoot?: () => string | null
+  resolveExecutor: (id: string) => Executor | null
+  broadcast: (channel: string, ...args: unknown[]) => void
+  resolveRoot: () => string | null
   now?: () => Date
   mintId?: () => string
   /** Poll cadence for executors that dispatch asynchronously (the cloud pair). */
@@ -101,46 +103,26 @@ export class ArtifactRefineService {
   /** artifactId → runId. One refinement per artifact at a time. */
   private readonly active = new Map<string, string>()
 
-  constructor(deps: ArtifactRefineDeps = {}) {
+  constructor(deps: ArtifactRefineDeps) {
     this.deps = deps
   }
 
-  // ── Dependencies (lazy so vitest can import without electron) ──────────────
+  // ── Dependencies ───────────────────────────────────────────────────────────
 
   private get store(): ArtifactRefineStore {
-    if (this.deps.store) return this.deps.store
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    return require('./ArtifactStoreService').artifactStoreService as ArtifactRefineStore
+    return this.deps.store
   }
 
   private resolveExecutor(id: string): Executor | null {
-    if (this.deps.resolveExecutor) return this.deps.resolveExecutor(id)
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { getExecutorRegistry } = require('../loop/ouroRuntimeHost') as {
-      getExecutorRegistry: () => { tryResolve: (id: string) => Executor | null }
-    }
-    return getExecutorRegistry().tryResolve(id)
+    return this.deps.resolveExecutor(id)
   }
 
   private emit(channel: string, ...args: unknown[]): void {
-    if (this.deps.broadcast) {
-      this.deps.broadcast(channel, ...args)
-      return
-    }
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { broadcast } = require('../windowBroadcast') as {
-      broadcast: (channel: string, ...args: unknown[]) => void
-    }
-    broadcast(channel, ...args)
+    this.deps.broadcast(channel, ...args)
   }
 
   private root(): string {
-    const resolve =
-      this.deps.resolveRoot ??
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      (require('../projectState') as { getCurrentProjectPath: () => string | null })
-        .getCurrentProjectPath
-    const root = resolve()
+    const root = this.deps.resolveRoot()
     if (!root) throw new Error('No project is open in Kleron.')
     return root
   }
@@ -468,6 +450,3 @@ function ensureStagingDir(dir: string): void {
 function posix(p: string): string {
   return p.split(path.sep).join('/')
 }
-
-/** Shared singleton bound to the currently-open project. */
-export const artifactRefineService = new ArtifactRefineService()
