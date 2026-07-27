@@ -118,7 +118,7 @@ function lockChatGroup(api: DockviewApi): void {
 
 let draggedPanelId: string | null = null
 
-function isPointerOutsideWindow(e: PointerEvent): boolean {
+function isPointerOutsideWindow(e: MouseEvent): boolean {
   return (
     e.clientX < 0 ||
     e.clientY < 0 ||
@@ -127,12 +127,37 @@ function isPointerOutsideWindow(e: PointerEvent): boolean {
   )
 }
 
-function onDragEnd(e: PointerEvent): void {
-  const panelId = draggedPanelId
+/**
+ * Drag teardown, wired to every event that can plausibly end one.
+ *
+ * `isPanelDragging` hides every native `WebContentsView` (artifact + preview
+ * panels) behind a still frame, so a flag that never clears leaves those panels
+ * frozen or blank until the user reloads them. It used to clear on `pointerup`
+ * alone — but dockview's default DnD backend is native HTML5 drag-and-drop, and
+ * Chromium suppresses pointer events for the whole drag and ends it with
+ * `dragend`, never a `pointerup`. One tab drag was enough to wedge the flag on
+ * for the rest of the session.
+ *
+ * The pop-out gesture still keys off `pointerup` specifically: `dragend` reports
+ * the drag source's own coordinates, not where the pointer was released, so it
+ * cannot tell "dropped outside the window" from "dropped on a tab strip".
+ */
+let releaseDragListeners: (() => void) | null = null
+
+function endDrag(): void {
+  releaseDragListeners?.()
+  releaseDragListeners = null
   draggedPanelId = null
+  // Let dockview finish its own drop handling before the views come back, or
+  // they repaint at the layout's pre-drop bounds.
   setTimeout(() => {
     isPanelDragging.value = false
   }, 50)
+}
+
+function onPointerUp(e: PointerEvent): void {
+  const panelId = draggedPanelId
+  endDrag()
 
   if (panelId && panelId !== 'chat' && isPointerOutsideWindow(e)) {
     layout.popOutPanel(panelId, {
@@ -141,6 +166,29 @@ function onDragEnd(e: PointerEvent): void {
       width: 800,
       height: 600
     })
+  }
+}
+
+function beginDrag(panelId: string | null): void {
+  releaseDragListeners?.()
+  draggedPanelId = panelId
+  isPanelDragging.value = true
+
+  const onEnd = (): void => endDrag()
+  document.addEventListener('pointerup', onPointerUp as EventListener)
+  document.addEventListener('pointercancel', onEnd)
+  document.addEventListener('dragend', onEnd, true)
+  document.addEventListener('drop', onEnd, true)
+  // Last resort: a drag that ends in a way none of the above reports (dropped
+  // on another application, window blurred mid-drag) must not strand the flag.
+  const watchdog = window.setTimeout(onEnd, 30_000)
+
+  releaseDragListeners = () => {
+    window.clearTimeout(watchdog)
+    document.removeEventListener('pointerup', onPointerUp as EventListener)
+    document.removeEventListener('pointercancel', onEnd)
+    document.removeEventListener('dragend', onEnd, true)
+    document.removeEventListener('drop', onEnd, true)
   }
 }
 
@@ -163,14 +211,11 @@ function onReady(event: DockviewReadyEvent): void {
 
   event.api.onWillDragPanel((e) => {
     if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
-    draggedPanelId = e.panel.id
-    isPanelDragging.value = true
-    document.addEventListener('pointerup', onDragEnd as EventListener, { once: true })
+    beginDrag(e.panel.id)
   })
 
   event.api.onWillDragGroup(() => {
-    isPanelDragging.value = true
-    document.addEventListener('pointerup', onDragEnd as EventListener, { once: true })
+    beginDrag(null)
   })
 
   // Allow splits above/below chat but block tab-stacking into its group
@@ -411,6 +456,11 @@ onBeforeUnmount(() => {
     clearTimeout(persistTimer)
     layout.persistLayout()
   }
+  // A drag in flight would otherwise leave document listeners and the
+  // native-view-hiding flag behind.
+  releaseDragListeners?.()
+  releaseDragListeners = null
+  isPanelDragging.value = false
   dockviewApi.value = null
 })
 </script>
