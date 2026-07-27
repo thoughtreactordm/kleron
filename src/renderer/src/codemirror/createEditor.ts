@@ -84,6 +84,14 @@ export interface CreateEditorOptions {
   languageId?: LanguageId
   /** Render the content read-only (diff panes, previews). */
   readOnly?: boolean
+  /**
+   * Caret to open on, as document offsets. Seeded into the initial state rather
+   * than dispatched afterwards, so the view never renders at 0:0 first. Offsets
+   * are clamped: a remembered position may outlive an edit that shortened the
+   * file. Scrolling it into view is the caller's job — the view has not measured
+   * anything yet at this point.
+   */
+  selection?: { anchor: number; head: number }
   /** Extra extensions from the calling surface (diff chunks, wiki completion…). */
   extensions?: Extension
   /** Fired after any document change, with the new document. */
@@ -123,8 +131,15 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   let languageId: LanguageId =
     options.languageId ?? entry?.languageId ?? (path ? languageIdFromPath(path) : 'plaintext')
 
+  const initialDoc = entry ? entry.doc : (options.doc ?? '')
+  // `Text` and `string` both report length in characters.
+  const clamp = (offset: number): number => Math.min(Math.max(offset, 0), initialDoc.length)
+
   const state = EditorState.create({
-    doc: entry ? entry.doc : (options.doc ?? ''),
+    doc: initialDoc,
+    selection: options.selection
+      ? { anchor: clamp(options.selection.anchor), head: clamp(options.selection.head) }
+      : undefined,
     extensions: [
       // ── Fixed base ───────────────────────────────────────────────────────
       layoutTheme,

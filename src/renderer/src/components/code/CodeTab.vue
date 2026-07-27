@@ -62,6 +62,8 @@ import {
   editorOverlay,
   formatDocumentHandler,
   headlessSearch,
+  recallCursor,
+  rememberCursor,
   type EditorHandle,
   type LanguageId
 } from '@renderer/codemirror'
@@ -366,10 +368,16 @@ onMounted(() => {
   const container = containerRef.value
   if (!container) return
 
+  // Where the caret was last time this file was open. A pending reveal (opened
+  // at a specific line from git blame, a stack trace, the palette) is the
+  // stronger intent and takes the slot instead.
+  const remembered = props.tab.pendingReveal ? null : recallCursor(props.tab.filepath)
+
   const handle = createEditor({
     parent: container,
     path: props.tab.filepath,
     doc: props.tab.content,
+    selection: remembered ?? undefined,
     // No `languageId`: the grammar is detected from the path. The store's
     // `tab.language` is the Monaco-flavoured id and would mis-resolve `.vue` to
     // HTML and `.tsx` to plain TypeScript.
@@ -421,6 +429,13 @@ onMounted(() => {
         // The match count and the "N of M" index both move when the document or
         // the selection does, and neither is derivable from the widget's state.
         if (update.selectionSet || update.docChanged) findWidgetRef.value?.refresh()
+        // Recorded as it moves rather than on teardown: a preview tab is replaced
+        // outright, and `onUnmounted` runs after the store has already swapped the
+        // tab out from under this component.
+        if (update.selectionSet) {
+          const { anchor, head } = update.state.selection.main
+          rememberCursor(props.tab.filepath, { anchor, head })
+        }
       }),
       EditorView.domEventHandlers({
         blur: () => {
@@ -452,6 +467,19 @@ onMounted(() => {
   codeStore.registerSaveFn(props.tab.id, saveTab)
   codeStore.consumePendingReveal(props.tab.id)
   codeStore.consumePendingFocus(props.tab.id)
+
+  // The caret is already in the restored state, but the view was created this
+  // tick and has not measured its line heights, so it renders at the top with
+  // the cursor somewhere off screen. A frame late, the geometry is real.
+  if (remembered) {
+    requestAnimationFrame(() => {
+      if (destroyed) return
+      handle.view.requestMeasure()
+      handle.view.dispatch({
+        effects: EditorView.scrollIntoView(handle.view.state.selection.main.head, { y: 'center' })
+      })
+    })
+  }
 
   // Scrolling produces no CodeMirror update, so the overlay needs the raw event.
   handle.view.scrollDOM.addEventListener('scroll', updateOverlay, { passive: true })

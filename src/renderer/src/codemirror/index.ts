@@ -19,6 +19,8 @@ export {
   type DocEntry
 } from './docRegistry'
 
+export { rememberCursor, recallCursor, forgetCursor, type CursorPosition } from './cursorMemory'
+
 export {
   languageIdFromPath,
   loadLanguage,
