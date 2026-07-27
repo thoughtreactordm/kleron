@@ -87,6 +87,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
+    key: 'editor.syntaxPalette',
+    valueType: 'string',
+    default: 'ember',
+    description: 'Curated syntax colour palette, shared by the editor and inline code previews',
+    group: 'editor',
+    enum: ['ember', 'kiln', 'frost', 'signal']
+  },
+  {
     key: 'editor.minimap',
     valueType: 'boolean',
     default: true,

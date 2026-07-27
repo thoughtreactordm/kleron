@@ -21,6 +21,18 @@
         />
       </UFormField>
       <UFormField
+        label="Palette"
+        size="xs"
+      >
+        <USelect
+          v-model="syntaxPalette"
+          :items="PALETTE_ITEMS"
+          value-key="value"
+          size="xs"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
         label="Language"
         size="xs"
       >
@@ -120,6 +132,16 @@
         label="Quick suggestions"
         size="xs"
       />
+      <USwitch
+        v-model="dimMode"
+        label="Dim"
+        size="xs"
+      />
+      <USwitch
+        v-model="oledMode"
+        label="OLED"
+        size="xs"
+      />
       <UButton
         label="Remount"
         icon="i-lucide-rotate-ccw"
@@ -141,6 +163,7 @@
       <span>doc length: {{ docLength }}</span>
       <span>registry length: {{ registryLength }}</span>
       <span>open docs: {{ openDocs.join(', ') || 'none' }}</span>
+      <span>themed views: {{ themedViews }}</span>
     </footer>
   </div>
 </template>
@@ -171,6 +194,7 @@ import type { SettingsSchema } from '@shared/settings/schema'
 import { createEditor, type EditorHandle } from '@renderer/codemirror'
 import { LANGUAGE_IDS, type LanguageId } from '@renderer/codemirror/languages'
 import { getDocForPath, registeredPaths } from '@renderer/codemirror/docRegistry'
+import { PALETTE_ITEMS, registeredViewCount } from '@renderer/codemirror/theme'
 import { useSettingsStore } from '@renderer/stores/settings'
 
 const settings = useSettingsStore()
@@ -267,6 +291,7 @@ function setting<K extends SettingsKey>(key: K): WritableComputedRef<SettingsSch
   })
 }
 
+const syntaxPalette = setting('editor.syntaxPalette')
 const fontSize = setting('editor.fontSize')
 const tabSize = setting('editor.tabSize')
 const lineHeight = setting('editor.lineHeight')
@@ -292,6 +317,18 @@ const whitespaceItems = [
   { label: 'boundary', value: 'boundary' },
   { label: 'all', value: 'all' }
 ]
+
+// Appearance toggles live in the Appearance tab, but the whole point of this
+// harness is checking that a palette change reaches a *live* view — so mirror
+// the two that drive the theme variant here.
+const oledMode = setting('appearance.oledMode')
+const dimMode = setting('appearance.dimMode')
+
+/** Registry leaks show up here: destroying a view must decrement this. */
+const themedViews = computed(() => {
+  void mounts.value
+  return registeredViewCount()
+})
 
 const openDocs = computed(() => {
   void docLength.value

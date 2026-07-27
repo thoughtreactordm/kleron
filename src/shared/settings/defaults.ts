@@ -23,6 +23,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.fontFamily': 'Menlo, Monaco, Courier New, monospace',
   'editor.fontSize': 14,
   'editor.theme': 'vs-dark',
+  'editor.syntaxPalette': 'ember',
   'editor.minimap': true,
   'editor.wordWrap': 'off',
   'editor.lineNumbers': 'on',

@@ -98,6 +98,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Color Theme',
     description: 'Monaco editor color theme'
   },
+  {
+    id: 'editor.syntaxPalette',
+    section: 'editor',
+    label: 'Syntax Palette',
+    description:
+      'Curated syntax colour palette shared by the editor and inline code previews ember kiln frost signal'
+  },
   // Editor — Display
   {
     id: 'editor.minimap',

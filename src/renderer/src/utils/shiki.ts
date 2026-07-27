@@ -1,6 +1,8 @@
 import { ref, readonly } from 'vue'
 import { getSingletonHighlighter } from 'shiki'
 import type { BundledLanguage, BundledTheme, Highlighter } from 'shiki'
+import { buildShikiTheme } from '@renderer/codemirror/theme/shikiTheme'
+import type { ThemeVariant } from '@renderer/codemirror/theme/roles'
 
 export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'typescript',
@@ -48,47 +50,16 @@ export const MARKDOWN_HIGHLIGHT_OPTIONS = {
   fallbackLanguage: 'text' as BundledLanguage
 }
 
-const DEFAULT_THEME: BundledTheme = 'one-dark-pro'
+// Shiki renders every code preview *outside* the editor — chat blocks, file
+// references, the explorer preview. It used to map a Monaco theme id onto the
+// nearest bundled Shiki theme, which is why a snippet in chat never quite
+// matched the same file open in a tab. It now loads a theme generated from the
+// same curated palette the editor uses (`codemirror/theme/roles.ts`), so the
+// two match by construction rather than by approximation.
 
-const MONACO_TO_SHIKI: Record<string, BundledTheme> = {
-  'vs-dark': 'dark-plus',
-  vs: 'light-plus',
-  'hc-black': 'github-dark-high-contrast',
-  dracula: 'dracula',
-  'github-dark': 'github-dark',
-  'github-light': 'github-light',
-  github: 'github-light',
-  monokai: 'monokai',
-  'monokai-bright': 'monokai',
-  'night-owl': 'night-owl',
-  nord: 'nord',
-  'solarized-dark': 'solarized-dark',
-  'solarized-light': 'solarized-light',
-  'oceanic-next': 'material-theme-ocean',
-  'tomorrow-night': 'vitesse-dark',
-  'tomorrow-night-blue': 'tokyo-night',
-  'tomorrow-night-bright': 'vitesse-dark',
-  'tomorrow-night-eighties': 'vitesse-dark',
-  tomorrow: 'vitesse-light',
-  cobalt: 'night-owl',
-  cobalt2: 'night-owl',
-  'chrome-devtools': 'light-plus',
-  'clouds-midnight': 'dark-plus',
-  sunburst: 'ayu-dark',
-  'upstream-sunburst': 'ayu-dark',
-  twilight: 'ayu-dark',
-  'vibrant-ink': 'synthwave-84',
-  blackboard: 'dark-plus',
-  'espresso-libre': 'monokai',
-  'pastels-on-dark': 'catppuccin-mocha',
-  'birds-of-paradise': 'everforest-dark',
-  dawn: 'rose-pine-dawn',
-  idle: 'min-light',
-  lazy: 'min-dark',
-  amy: 'poimandres'
-}
+const FALLBACK_THEME: BundledTheme = 'one-dark-pro'
 
-const _currentTheme = ref<BundledTheme>(DEFAULT_THEME)
+const _currentTheme = ref<string>(FALLBACK_THEME)
 export const currentTheme = readonly(_currentTheme)
 
 let highlighterPromise: Promise<Highlighter> | null = null
@@ -96,23 +67,35 @@ let highlighterPromise: Promise<Highlighter> | null = null
 export function getHighlighter(): Promise<Highlighter> {
   if (!highlighterPromise) {
     highlighterPromise = getSingletonHighlighter({
-      themes: [DEFAULT_THEME],
+      themes: [FALLBACK_THEME],
       langs: SHIKI_LANGUAGES
     })
   }
   return highlighterPromise
 }
 
-export async function syncShikiTheme(monacoThemeId: string): Promise<void> {
-  const shikiTheme = MONACO_TO_SHIKI[monacoThemeId] ?? DEFAULT_THEME
-  if (shikiTheme === _currentTheme.value) return
-
+/**
+ * Load and select the Shiki theme for a Kleron syntax palette + variant.
+ *
+ * Themes are registered under `kleron-<palette>-<variant>`; re-selecting an
+ * already-loaded one is a no-op, but a *changed* appearance (different neutral,
+ * so a different preview background) reloads it under the same name.
+ */
+export async function syncShikiTheme(
+  paletteId: string,
+  variant: ThemeVariant,
+  neutral = 'stone'
+): Promise<void> {
+  const theme = buildShikiTheme(paletteId, variant, neutral)
   const highlighter = await getHighlighter()
+
   const loaded = highlighter.getLoadedThemes() as string[]
-  if (!loaded.includes(shikiTheme)) {
-    await highlighter.loadTheme(shikiTheme)
+  // `loadTheme` replaces an existing registration of the same name, which is
+  // what we want when only the derived background changed.
+  if (!loaded.includes(theme.name) || _currentTheme.value !== theme.name) {
+    await highlighter.loadTheme(theme as Parameters<Highlighter['loadTheme']>[0])
   }
-  _currentTheme.value = shikiTheme
+  _currentTheme.value = theme.name
 }
 
 export function resolveLanguage(lang: string): BundledLanguage {

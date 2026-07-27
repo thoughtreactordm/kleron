@@ -16,18 +16,14 @@
  *     resizes panels without firing `window.resize`, so a `ResizeObserver` on
  *     the parent drives `requestMeasure`.
  *
- * The theme compartment is a deliberate placeholder: it currently holds
- * CodeMirror's stock highlight style, and WS15-2 swaps in the match-UI chrome
- * plus the curated syntax palettes without touching this file.
+ * The theme compartment is fed by `theme/registry.ts`: the view registers its
+ * compartment on creation and picks up the stored theme immediately, so an
+ * editor opened after an appearance change is correct on its first frame rather
+ * than flashing a default.
  */
 
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
-import {
-  defaultHighlightStyle,
-  foldKeymap,
-  indentOnInput,
-  syntaxHighlighting
-} from '@codemirror/language'
+import { foldKeymap, indentOnInput } from '@codemirror/language'
 import { lintKeymap } from '@codemirror/lint'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
 import { Compartment, EditorState, type Extension, type Text } from '@codemirror/state'
@@ -42,6 +38,7 @@ import {
 import { computed, effectScope, watch } from 'vue'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
 import { languageIdFromPath, loadLanguage, type LanguageId } from './languages'
+import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
 import {
   behaviorExtensions,
   behaviorKey,
@@ -136,7 +133,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
 
       // ── Language (async) and theme (WS15-2) slots ────────────────────────
       languageCompartment.of([]),
-      themeCompartment.of(syntaxHighlighting(defaultHighlightStyle, { fallback: true })),
+      themeCompartment.of(currentEditorTheme()),
 
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
@@ -149,6 +146,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   })
 
   const view = new EditorView({ state, parent: options.parent })
+  registerEditorView(view, themeCompartment)
 
   let destroyed = false
 
@@ -212,6 +210,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
       destroyed = true
       observer.disconnect()
       scope.stop()
+      unregisterEditorView(view)
       view.destroy()
       if (path) releaseDoc(path)
     }

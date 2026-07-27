@@ -91,6 +91,8 @@ export interface SettingsSchema {
   'editor.fontSize': number
   /** Monaco color theme ID (from built-in or community themes) */
   'editor.theme': string
+  /** Curated syntax colour palette for the CodeMirror editor and Shiki previews */
+  'editor.syntaxPalette': string
   /** Show the minimap in the code editor */
   'editor.minimap': boolean
   /** How lines wrap in the editor */

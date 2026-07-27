@@ -1,0 +1,243 @@
+/**
+ * Editor chrome derived from the app's Tailwind palette.
+ *
+ * This is the "stop looking like VS Code" half of the theme engine: background,
+ * gutter, selection, cursor, panels and tooltips all come from the same
+ * neutral/primary the rest of the UI uses, so the editor reads as part of Kleron
+ * rather than an embedded foreign app.
+ *
+ * The role mapping started from `buildMatchUIColors` in `monaco.ts` — same
+ * shades for the same jobs, so the switch is not also a visual redesign — but
+ * it targets CodeMirror's CSS classes instead of Monaco's colour tokens, and it
+ * adds the light branch Monaco never had.
+ *
+ * Precedence matches `useThemeSync`/`buildXtermTheme` exactly: **dim wins over
+ * OLED.** Getting that wrong is how the editor ends up disagreeing with the
+ * terminal sitting next to it.
+ */
+
+import { EditorView } from '@codemirror/view'
+import type { Extension } from '@codemirror/state'
+import { twHex, twHexAlpha } from '@renderer/utils/cssColor'
+import type { ThemeVariant } from './roles'
+
+export interface ChromeOptions {
+  neutral: string
+  primary: string
+  variant: ThemeVariant
+}
+
+/** Resolve the appearance settings into the single variant everything keys off. */
+export function resolveVariant(
+  oledSetting: boolean,
+  dimSetting: boolean,
+  isLight = false
+): ThemeVariant {
+  if (isLight) return 'light'
+  // Dim takes precedence over OLED — same rule as buildMatchUIColors/buildXtermTheme.
+  if (dimSetting) return 'dim'
+  if (oledSetting) return 'oled'
+  return 'dark'
+}
+
+/**
+ * Is the app currently rendering on a light surface?
+ *
+ * Kleron has no `colorMode` setting yet — light mode is latent, not exposed
+ * (see the WS9 "Light Mode audit" card). Until it is, this probes the actual
+ * rendered background the same way `ArtifactMermaidView` does, so the light
+ * palette variants activate on their own the day the switch lands.
+ */
+export function isLightSurface(): boolean {
+  const el = document.getElementById('app') ?? document.body
+  if (!el) return false
+  const channels = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)
+  if (!channels || channels.length < 3) return false
+  const [r, g, b, a] = channels.map(Number)
+  if (a === 0) return false
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b >= 128
+}
+
+interface ChromeColors {
+  bg: string
+  fg: string
+  border: string
+  subtle: string
+  muted: string
+  accent: string
+  selection: string
+  inactiveSelection: string
+  lineHighlight: string
+  matchingBracket: string
+  searchMatch: string
+  searchMatchSelected: string
+  gutterFg: string
+  gutterActiveFg: string
+}
+
+function buildChromeColors({ neutral, primary, variant }: ChromeOptions): ChromeColors {
+  if (variant === 'light') {
+    return {
+      bg: twHex(neutral, 50),
+      fg: twHex(neutral, 900),
+      border: twHex(neutral, 300),
+      subtle: twHex(neutral, 100),
+      muted: twHex(neutral, 500),
+      accent: twHex(primary, 600),
+      selection: twHexAlpha(primary, 300, 0.45),
+      inactiveSelection: twHexAlpha(primary, 300, 0.25),
+      lineHighlight: twHexAlpha(neutral, 300, 0.3),
+      matchingBracket: twHexAlpha(primary, 400, 0.4),
+      searchMatch: twHexAlpha(primary, 400, 0.45),
+      searchMatchSelected: twHexAlpha(primary, 500, 0.6),
+      gutterFg: twHex(neutral, 400),
+      gutterActiveFg: twHex(neutral, 700)
+    }
+  }
+
+  // Dim takes precedence over OLED.
+  const dim = variant === 'dim'
+  const oled = variant === 'oled'
+  const bg = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
+  // Dim and OLED both deepen surface/border one shade.
+  const deepen = dim || oled
+
+  return {
+    bg,
+    fg: twHex(neutral, 100),
+    border: deepen ? twHex(neutral, 800) : twHex(neutral, 700),
+    subtle: deepen ? twHex(neutral, 900) : twHex(neutral, 800),
+    muted: twHex(neutral, 500),
+    accent: twHex(primary, 400),
+    selection: twHexAlpha(primary, 800, 0.5),
+    inactiveSelection: twHexAlpha(primary, 800, 0.3),
+    lineHighlight: twHexAlpha(neutral, 800, 0.3),
+    matchingBracket: twHexAlpha(primary, 700, 0.3),
+    searchMatch: twHexAlpha(primary, 700, 0.4),
+    searchMatchSelected: twHexAlpha(primary, 600, 0.55),
+    gutterFg: twHex(neutral, 500),
+    gutterActiveFg: twHex(neutral, 100)
+  }
+}
+
+/** Build the `EditorView.theme` extension for the current appearance settings. */
+export function buildChromeTheme(options: ChromeOptions): Extension {
+  const c = buildChromeColors(options)
+  const isDark = options.variant !== 'light'
+
+  return EditorView.theme(
+    {
+      '&': {
+        color: c.fg,
+        backgroundColor: c.bg
+      },
+      '.cm-content': {
+        caretColor: c.accent
+      },
+      '.cm-cursor, .cm-dropCursor': {
+        borderLeftColor: c.accent,
+        borderLeftWidth: '2px'
+      },
+      '&.cm-focused .cm-selectionBackground, .cm-selectionBackground, .cm-content ::selection': {
+        backgroundColor: c.selection
+      },
+      '&:not(.cm-focused) .cm-selectionBackground': {
+        backgroundColor: c.inactiveSelection
+      },
+      '.cm-activeLine': {
+        backgroundColor: c.lineHighlight
+      },
+
+      // Gutters
+      '.cm-gutters': {
+        backgroundColor: c.bg,
+        color: c.gutterFg,
+        borderRight: `1px solid ${c.border}`
+      },
+      '.cm-activeLineGutter': {
+        backgroundColor: c.lineHighlight,
+        color: c.gutterActiveFg
+      },
+      '.cm-foldPlaceholder': {
+        backgroundColor: c.subtle,
+        border: `1px solid ${c.border}`,
+        color: c.muted
+      },
+
+      // Brackets and matches
+      '.cm-matchingBracket, &.cm-focused .cm-matchingBracket': {
+        backgroundColor: c.matchingBracket,
+        outline: `1px solid ${c.accent}`
+      },
+      '.cm-nonmatchingBracket': {
+        outline: `1px solid ${twHex('red', isDark ? 400 : 600)}`
+      },
+      '.cm-searchMatch': {
+        backgroundColor: c.searchMatch
+      },
+      '.cm-searchMatch.cm-searchMatch-selected': {
+        backgroundColor: c.searchMatchSelected
+      },
+      '.cm-selectionMatch': {
+        backgroundColor: c.inactiveSelection
+      },
+
+      // Panels (search, and whatever later cards add)
+      '.cm-panels': {
+        backgroundColor: c.subtle,
+        color: c.fg,
+        borderColor: c.border
+      },
+      '.cm-panels.cm-panels-top': { borderBottom: `1px solid ${c.border}` },
+      '.cm-panels.cm-panels-bottom': { borderTop: `1px solid ${c.border}` },
+      '.cm-panel input, .cm-panel button': {
+        backgroundColor: c.bg,
+        color: c.fg,
+        border: `1px solid ${c.border}`,
+        borderRadius: 'var(--ui-radius, 0.25rem)'
+      },
+
+      // Tooltips and completion
+      '.cm-tooltip': {
+        backgroundColor: c.subtle,
+        border: `1px solid ${c.border}`,
+        borderRadius: 'var(--ui-radius, 0.25rem)',
+        color: c.fg
+      },
+      '.cm-tooltip-autocomplete > ul > li': {
+        color: c.fg
+      },
+      '.cm-tooltip-autocomplete > ul > li[aria-selected]': {
+        backgroundColor: c.selection,
+        color: c.fg
+      },
+      '.cm-completionIcon': { color: c.muted },
+      '.cm-completionDetail': { color: c.muted },
+      '.cm-completionMatchedText': {
+        color: c.accent,
+        textDecoration: 'none'
+      },
+
+      // Indentation markers (@replit/codemirror-indentation-markers)
+      '& .cm-indent-markers::before': {
+        background: `repeating-linear-gradient(to right, ${twHexAlpha(
+          options.neutral,
+          isDark ? 700 : 300,
+          0.6
+        )} 0 1px, transparent 1px var(--indent-marker-width))`
+      },
+
+      // Scrollbars — match the app's own chrome rather than the platform default.
+      '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
+      '.cm-scroller::-webkit-scrollbar-track': { background: 'transparent' },
+      '.cm-scroller::-webkit-scrollbar-thumb': {
+        background: twHexAlpha(options.neutral, isDark ? 600 : 400, 0.35),
+        borderRadius: '5px'
+      },
+      '.cm-scroller::-webkit-scrollbar-thumb:hover': {
+        background: twHexAlpha(options.neutral, isDark ? 500 : 500, 0.55)
+      }
+    },
+    { dark: isDark }
+  )
+}

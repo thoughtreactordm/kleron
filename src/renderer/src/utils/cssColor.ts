@@ -34,7 +34,7 @@ function byteHex(n: number): string {
   return n.toString(16).padStart(2, '0')
 }
 
-type Shade = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950
+export type Shade = 50 | 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900 | 950
 
 /**
  * Look up a Tailwind palette color and return it as #rrggbb hex.

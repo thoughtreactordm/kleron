@@ -54,6 +54,19 @@
               class="w-48"
             />
           </UFormField>
+
+          <UFormField
+            v-show="vis('editor.syntaxPalette')"
+            label="Syntax Palette"
+            :description="syntaxPaletteDescription"
+          >
+            <USelect
+              v-model="syntaxPalette"
+              :items="PALETTE_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
         </div>
       </div>
 
@@ -573,6 +586,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { MONACO_THEMES } from '@renderer/monaco'
+import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 
@@ -583,7 +597,13 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const fontGroupVisible = computed(() =>
-  ['editor.fontFamily', 'editor.fontSize', 'editor.fontLigatures', 'editor.theme'].some(vis)
+  [
+    'editor.fontFamily',
+    'editor.fontSize',
+    'editor.fontLigatures',
+    'editor.theme',
+    'editor.syntaxPalette'
+  ].some(vis)
 )
 const displayGroupVisible = computed(() =>
   [
@@ -757,6 +777,16 @@ const theme = computed({
   get: () => settingsStore.get('editor.theme'),
   set: (v: string) => settingsStore.set('editor.theme', v)
 })
+
+const syntaxPalette = computed({
+  get: () => settingsStore.get('editor.syntaxPalette'),
+  set: (v: string) => settingsStore.set('editor.syntaxPalette', v)
+})
+
+// Each palette explains itself — surface the selected one rather than a generic
+// blurb, so the trade-off (Signal relies least on colour vision, Kiln drops cool
+// hues entirely) is visible at the moment of choosing.
+const syntaxPaletteDescription = computed(() => getPalette(syntaxPalette.value).description)
 
 const minimap = computed({
   get: () => settingsStore.get('editor.minimap'),

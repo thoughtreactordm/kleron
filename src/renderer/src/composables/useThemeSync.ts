@@ -8,6 +8,12 @@ import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'
 import { syncShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
+import {
+  buildEditorTheme,
+  isLightSurface,
+  resolveVariant,
+  setEditorTheme
+} from '@renderer/codemirror/theme'
 
 // ── xterm Terminal registry ────────────────────────────────────────────────
 
@@ -59,6 +65,42 @@ export function buildXtermTheme(
     selectionBackground,
     ...palette
   }
+}
+
+// ── CodeMirror sync ───────────────────────────────────────────────────────
+
+/** Last applied appearance, so repeated watcher fires collapse to one apply. */
+let lastEditorThemeKey = ''
+
+/**
+ * Push the derived theme to every live CodeMirror view, then to Shiki and
+ * markdown so inline previews match. All three read the same curated palette,
+ * so "the editor and the chat block agree" is structural rather than something
+ * we maintain by hand.
+ *
+ * Deduplicated because six watchers call this and every one of them fires at
+ * init with `immediate: true` — and `syncMarkdownTheme` re-registers a
+ * markdown-it plugin each time it runs.
+ *
+ * Monaco keeps its own path until WS15-10 rips it out.
+ */
+async function syncEditorTheme(): Promise<void> {
+  const settings = useSettingsStore()
+  const dim = settings.get('appearance.dimMode')
+  const oled = settings.get('appearance.oledMode') && !dim
+  const neutral = settings.get('appearance.neutralColor')
+  const primary = settings.get('appearance.primaryColor')
+  const paletteId = settings.get('editor.syntaxPalette')
+  const variant = resolveVariant(oled, dim, isLightSurface())
+
+  const key = `${paletteId}|${variant}|${neutral}|${primary}`
+  if (key === lastEditorThemeKey) return
+  lastEditorThemeKey = key
+
+  setEditorTheme(buildEditorTheme({ paletteId, variant, neutral, primary }))
+  await syncShikiTheme(paletteId, variant, neutral)
+  // The Shiki theme registration just changed underneath markdown-it.
+  await syncMarkdownTheme()
 }
 
 // ── Monaco sync ───────────────────────────────────────────────────────────
@@ -133,6 +175,7 @@ export function useThemeSync(): void {
       appConfig.ui.colors.primary = primary
       await nextTick()
       await syncMonacoTheme()
+      await syncEditorTheme()
       syncXtermTheme()
     },
     { immediate: true }
@@ -160,6 +203,7 @@ export function useThemeSync(): void {
 
       await nextTick()
       await syncMonacoTheme()
+      await syncEditorTheme()
       syncXtermTheme()
     },
     { immediate: true }
@@ -180,6 +224,7 @@ export function useThemeSync(): void {
 
       await nextTick()
       await syncMonacoTheme()
+      await syncEditorTheme()
       syncXtermTheme()
     },
     { immediate: true }
@@ -200,18 +245,22 @@ export function useThemeSync(): void {
 
       await nextTick()
       await syncMonacoTheme()
+      await syncEditorTheme()
       syncXtermTheme()
     },
     { immediate: true }
   )
 
-  // ── Monaco theme (Match UI toggle + editor.theme + OLED changes) ─────────
+  // ── Editor theme (Match UI toggle, Monaco theme, syntax palette) ─────────
   watch(
-    [() => settings.get('appearance.editorMatchUI'), () => settings.get('editor.theme')],
+    [
+      () => settings.get('appearance.editorMatchUI'),
+      () => settings.get('editor.theme'),
+      () => settings.get('editor.syntaxPalette')
+    ],
     async () => {
       await syncMonacoTheme()
-      await syncShikiTheme(settings.get('editor.theme'))
-      await syncMarkdownTheme()
+      await syncEditorTheme()
     },
     { immediate: true }
   )
