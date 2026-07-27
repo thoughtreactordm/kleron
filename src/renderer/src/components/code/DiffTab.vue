@@ -70,6 +70,19 @@
       </template>
 
       <span class="ml-auto flex items-center gap-3 text-xs text-muted select-none">
+        <UTooltip
+          v-if="tab.modifiedFromBuffer"
+          text="This file has unsaved changes in an open editor, so the modified side is that buffer rather than what is on disk."
+        >
+          <span class="flex items-center gap-1 text-warning">
+            <UIcon
+              name="i-lucide-file-pen"
+              class="size-3"
+            />
+            Unsaved buffer
+          </span>
+        </UTooltip>
+
         <span>{{ chunkLabel }}</span>
 
         <UButton

@@ -29,6 +29,12 @@ export interface DiffOpenOptions {
    * is withheld instead of writing somewhere nonexistent.
    */
   applyPath?: string | null
+  /**
+   * `modified` was read off the working tree. Lets the diff prefer an open
+   * editor's unsaved buffer, which is a newer picture of the same file. Do not
+   * pass it for agent-proposed content — that is a proposal, not the file.
+   */
+  modifiedFromDisk?: boolean
 }
 
 export function useEditorPanel(): {
@@ -89,6 +95,7 @@ export function useEditorPanel(): {
   ): void {
     codeStore.openDiff(filePath, original, modified, {
       readOnly: options?.readOnly ?? true,
+      modifiedFromDisk: options?.modifiedFromDisk ?? false,
       ...(options && 'applyPath' in options ? { applyPath: options.applyPath } : {})
     })
     ensureVisible()

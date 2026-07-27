@@ -59,6 +59,13 @@ export interface DiffTab {
    * one file split and another inline; seeded from `editor.diffLayout`.
    */
   sideBySide: boolean
+  /**
+   * The modified side came from an editor's unsaved buffer rather than from
+   * disk. Surfaced in the toolbar: a diff that quietly compares against
+   * something other than the file would make the reviewer's decisions wrong
+   * without ever telling them why.
+   */
+  modifiedFromBuffer: boolean
 }
 
 export interface EditorInstance {

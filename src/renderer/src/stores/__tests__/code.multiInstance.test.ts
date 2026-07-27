@@ -358,3 +358,70 @@ describe('editor — adopting a write made behind an open editor (WS15-5)', () =
     expect(result.conflicted).toHaveLength(0)
   })
 })
+
+describe('editor — diffing against an unsaved buffer (WS15-5)', () => {
+  let code: ReturnType<typeof useCodeStore>
+
+  beforeEach(() => {
+    setupHarness()
+    code = useCodeStore()
+    code.ensureInstance(PRIMARY_EDITOR_INSTANCE_ID)
+  })
+
+  it('prefers an open editor’s unsaved text over the disk read', () => {
+    const tabId = code.openFile('/a.ts', 'on disk', 'typescript')
+    code.markDirty(tabId, 'unsaved work')
+
+    const diffId = code.openDiff('/a.ts', 'at HEAD', 'on disk', { modifiedFromDisk: true })
+
+    const diff = code.getDiffTab(diffId)!
+    expect(diff.modified).toBe('unsaved work')
+    expect(diff.modifiedFromBuffer).toBe(true)
+  })
+
+  it('leaves an agent proposal alone — it is not a picture of the file', () => {
+    const tabId = code.openFile('/a.ts', 'on disk', 'typescript')
+    code.markDirty(tabId, 'unsaved work')
+
+    // No `modifiedFromDisk`: substituting here would replace what the agent
+    // proposed with what the user happens to have typed.
+    const diffId = code.openDiff('/a.ts', 'at HEAD', 'agent proposal')
+
+    const diff = code.getDiffTab(diffId)!
+    expect(diff.modified).toBe('agent proposal')
+    expect(diff.modifiedFromBuffer).toBe(false)
+  })
+
+  it('uses the disk read when the open editor is clean', () => {
+    code.openFile('/a.ts', 'on disk', 'typescript')
+
+    const diffId = code.openDiff('/a.ts', 'at HEAD', 'on disk', { modifiedFromDisk: true })
+
+    expect(code.getDiffTab(diffId)!.modifiedFromBuffer).toBe(false)
+  })
+
+  it('re-resolves the buffer when an existing diff tab is reopened', () => {
+    const tabId = code.openFile('/a.ts', 'on disk', 'typescript')
+    const diffId = code.openDiff('/a.ts', 'at HEAD', 'on disk', { modifiedFromDisk: true })
+    expect(code.getDiffTab(diffId)!.modifiedFromBuffer).toBe(false)
+
+    code.markDirty(tabId, 'typed since')
+    code.openDiff('/a.ts', 'at HEAD', 'on disk', { modifiedFromDisk: true })
+
+    expect(code.getDiffTab(diffId)!.modified).toBe('typed since')
+    expect(code.getDiffTab(diffId)!.modifiedFromBuffer).toBe(true)
+  })
+
+  it('treats applying a buffer-seeded diff as that tab’s save, not a conflict', () => {
+    const tabId = code.openFile('/a.ts', 'on disk', 'typescript')
+    code.markDirty(tabId, 'unsaved work')
+
+    // The diff was seeded from this buffer and applied unchanged, so the write
+    // is exactly what the tab already holds.
+    const result = code.adoptExternalWrite('/a.ts', 'unsaved work')
+
+    expect(result.conflicted).toHaveLength(0)
+    expect(result.updated).toBe(1)
+    expect(code.getTab(tabId)!.isDirty).toBe(false)
+  })
+})

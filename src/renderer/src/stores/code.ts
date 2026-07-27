@@ -386,6 +386,23 @@ export const useCodeStore = defineStore('code', () => {
   }
 
   /**
+   * The live text for `filepath` when an open editor holds unsaved edits for
+   * it, or null when every editor on that file is in step with disk.
+   *
+   * This is the truer "current" version of a file: it is what a save would put
+   * on disk a moment from now.
+   */
+  function unsavedBufferFor(filepath: string): string | null {
+    const target = normalizePath(filepath)
+    for (const inst of instances.value) {
+      for (const tab of inst.tabs) {
+        if (tab.isDirty && normalizePath(tab.filepath) === target) return tab.content
+      }
+    }
+    return null
+  }
+
+  /**
    * Adopt content that something other than the owning editor just wrote to
    * `filepath`.
    *
@@ -412,11 +429,23 @@ export const useCodeStore = defineStore('code', () => {
     for (const inst of instances.value) {
       for (const tab of inst.tabs) {
         if (normalizePath(tab.filepath) !== target) continue
+
+        if (tab.content === content) {
+          // Already in step. A *dirty* tab matching exactly means this write
+          // came from its own buffer — the diff was seeded from it — so this
+          // is that tab's save, not a conflict with it.
+          if (tab.isDirty) {
+            tab.savedContent = content
+            tab.isDirty = false
+            updated += 1
+          }
+          continue
+        }
+
         if (tab.isDirty) {
           conflicted.push(tab)
           continue
         }
-        if (tab.content === content) continue
 
         const view = editorRefs.get(tab.id)
         if (view) {
@@ -497,18 +526,36 @@ export const useCodeStore = defineStore('code', () => {
       instanceId?: string
       /** Explicit write target; `null` for buffer-only diffs. Defaults to `filepath`. */
       applyPath?: string | null
+      /**
+       * `modified` was read off the working tree, so an editor holding unsaved
+       * edits for the same file has a newer version of it.
+       *
+       * Only the callers that actually read the file pass this. An
+       * agent-proposed diff must never be substituted — its modified side is a
+       * proposal, not a picture of the file.
+       */
+      modifiedFromDisk?: boolean
     }
   ): string {
     const readOnly = options?.readOnly ?? true
     const applyPath = options && 'applyPath' in options ? (options.applyPath ?? null) : filepath
     const inst = resolveInstance(options?.instanceId)
 
+    // Reviewing HEAD against a stale copy of the working tree is worse than
+    // useless: the chunks are wrong, so every accept/revert decision is made
+    // about text the file does not contain, and applying writes that stale
+    // text back — discarding the unsaved edits without ever showing them.
+    const buffer = options?.modifiedFromDisk ? unsavedBufferFor(filepath) : null
+    const effectiveModified = buffer ?? modified
+    const modifiedFromBuffer = buffer !== null
+
     const existing = inst.diffTabs.find((t) => t.filepath === filepath)
     if (existing) {
       existing.original = original
-      existing.modified = modified
+      existing.modified = effectiveModified
       existing.readOnly = readOnly
       existing.applyPath = applyPath
+      existing.modifiedFromBuffer = modifiedFromBuffer
       inst.activeTabId = existing.id
       inst.activeTabKind = 'diff'
       return existing.id
@@ -522,9 +569,10 @@ export const useCodeStore = defineStore('code', () => {
       title: getTitle(filepath),
       language: languageFromExt(filepath),
       original,
-      modified,
+      modified: effectiveModified,
       readOnly,
       applyPath,
+      modifiedFromBuffer,
       sideBySide: useSettingsStore().get('editor.diffLayout') === 'sideBySide'
     }
     inst.diffTabs.push(tab)

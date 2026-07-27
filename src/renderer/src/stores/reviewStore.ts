@@ -103,7 +103,11 @@ export const useReviewStore = defineStore('review', () => {
     if (!tab) return
     tab.isReviewed = true
     useEditorPanel().openDiff(tab.filepath, tab.originalContent, tab.modifiedContent, {
-      readOnly: false
+      readOnly: false,
+      // `modifiedContent` was read from the working tree, possibly some time
+      // ago (the queue is filled on every git refresh). An editor with unsaved
+      // edits for this file holds a newer version of it.
+      modifiedFromDisk: true
     })
   }
 

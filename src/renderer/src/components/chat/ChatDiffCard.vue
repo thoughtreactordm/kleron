@@ -160,8 +160,13 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
         window.api.fsReadFile(absPath).catch(() => '')
       ])
       // Editable: `modified` here is the real working-tree content, so chunk
-      // accept/revert and apply write meaningful bytes back to `absPath`.
-      editorPanel.openDiff(absPath, original, modified, { readOnly: false })
+      // accept/revert and apply write meaningful bytes back to `absPath` — and
+      // an open editor's unsaved buffer supersedes the read, for the same
+      // reason it is safe to write to.
+      editorPanel.openDiff(absPath, original, modified, {
+        readOnly: false,
+        modifiedFromDisk: true
+      })
       return
     } catch {
       /* fall through */
