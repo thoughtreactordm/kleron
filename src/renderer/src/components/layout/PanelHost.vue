@@ -39,6 +39,8 @@ import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
 import ProfessorPanel from '../panels/ProfessorPanel.vue'
 import OuroPanel from '../panels/OuroPanel.vue'
+// Temporary WS15-1 harness — removed with the Monaco rip-out in WS15-10.
+import CodeMirrorLabPanel from '../panels/CodeMirrorLabPanel.vue'
 
 export default {
   components: {
@@ -60,6 +62,7 @@ export default {
     kanbanPanel: KanbanPanel,
     professorPanel: ProfessorPanel,
     ouroPanel: OuroPanel,
+    cmLabPanel: CodeMirrorLabPanel,
     panelTab: PanelTab,
     panelActions: PanelActions,
     panelTabAdd: PanelTabAdd
