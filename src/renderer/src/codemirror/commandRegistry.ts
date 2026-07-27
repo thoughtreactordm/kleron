@@ -43,9 +43,11 @@ import {
   selectNextOccurrence,
   selectSelectionMatches
 } from '@codemirror/search'
+import { goToNextChunk, goToPreviousChunk } from '@codemirror/merge'
 import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { diffActions, type DiffActions } from './diffActions'
 import { openFindOverlay, openGotoLineOverlay, readSearchQuery } from './search'
 
 // ---------------------------------------------------------------------------
@@ -62,6 +64,7 @@ export type EditorCommandCategory =
   | 'Editing'
   | 'Folding'
   | 'Formatting'
+  | 'Diff'
   | 'View'
 
 export interface EditorCommand {
@@ -202,6 +205,22 @@ function findRelative(direction: 1 | -1): (view: EditorView) => boolean {
   return (view) => {
     if (!readSearchQuery(view).valid) return openFindOverlay(false)(view)
     return direction > 0 ? findNext(view) : findPrevious(view)
+  }
+}
+
+/**
+ * Chunk verbs delegate to whatever diff surface published the `diffActions`
+ * facet — see `diffActions.ts` for why they cannot be plain `StateCommand`s.
+ * In a view without the facet (any ordinary code tab) they report the keystroke
+ * as unhandled.
+ */
+function runDiffAction(action: keyof DiffActions): (view: EditorView) => boolean {
+  return (view) => {
+    const actions = view.state.facet(diffActions)
+    if (!actions) return false
+    const result = actions[action]()
+    // `toggleLayout` returns void; treat "it ran" as handled.
+    return result === undefined ? true : result
   }
 }
 
@@ -448,6 +467,62 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     keybinding: 'Shift-Alt-f',
     icon: 'i-lucide-wand-sparkles',
     run: runFormatDocument
+  },
+
+  // ── Diff ──────────────────────────────────────────────────────────────────
+  // F7 / Shift-F7 match VS Code's "next/previous difference". The chunk verbs
+  // get no binding on purpose: there is no cross-editor convention to borrow,
+  // and inventing a chord here would collide with something a user already has.
+  {
+    id: 'editor.nextChange',
+    label: 'Next Change',
+    category: 'Diff',
+    keybinding: 'F7',
+    icon: 'i-lucide-chevron-down',
+    run: (view) => goToNextChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+  },
+  {
+    id: 'editor.previousChange',
+    label: 'Previous Change',
+    category: 'Diff',
+    keybinding: 'Shift-F7',
+    icon: 'i-lucide-chevron-up',
+    run: (view) => goToPreviousChunk({ state: view.state, dispatch: (tr) => view.dispatch(tr) })
+  },
+  {
+    id: 'editor.acceptChange',
+    label: 'Accept Change',
+    category: 'Diff',
+    icon: 'i-lucide-check',
+    run: runDiffAction('accept')
+  },
+  {
+    id: 'editor.revertChange',
+    label: 'Revert Change',
+    category: 'Diff',
+    icon: 'i-lucide-undo-2',
+    run: runDiffAction('revert')
+  },
+  {
+    id: 'editor.acceptAllChanges',
+    label: 'Accept All Changes',
+    category: 'Diff',
+    icon: 'i-lucide-check-check',
+    run: runDiffAction('acceptAll')
+  },
+  {
+    id: 'editor.revertAllChanges',
+    label: 'Revert All Changes',
+    category: 'Diff',
+    icon: 'i-lucide-rotate-ccw',
+    run: runDiffAction('revertAll')
+  },
+  {
+    id: 'editor.toggleDiffLayout',
+    label: 'Toggle Diff Layout (Inline / Side-by-Side)',
+    category: 'Diff',
+    icon: 'i-lucide-columns-2',
+    run: runDiffAction('toggleLayout')
   },
 
   // ── View ──────────────────────────────────────────────────────────────────

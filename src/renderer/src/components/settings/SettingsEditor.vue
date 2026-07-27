@@ -83,6 +83,19 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('editor.diffLayout')"
+            label="Diff Layout"
+            description="How new diff tabs open. Each tab can still be toggled on its own."
+          >
+            <USelect
+              v-model="diffLayout"
+              :items="DIFF_LAYOUT_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
+
+          <UFormField
             v-show="vis('editor.wordWrap')"
             label="Word Wrap"
             description="How long lines wrap in the editor."
@@ -608,6 +621,7 @@ const fontGroupVisible = computed(() =>
 const displayGroupVisible = computed(() =>
   [
     'editor.minimap',
+    'editor.diffLayout',
     'editor.wordWrap',
     'editor.lineNumbers',
     'editor.renderWhitespace',
@@ -666,6 +680,11 @@ const WORD_WRAP_ITEMS = [
   { label: 'Off', value: 'off' },
   { label: 'On', value: 'on' },
   { label: 'Bounded', value: 'bounded' }
+]
+
+const DIFF_LAYOUT_ITEMS = [
+  { label: 'Inline', value: 'inline' },
+  { label: 'Side by Side', value: 'sideBySide' }
 ]
 
 const LINE_NUMBERS_ITEMS = [
@@ -791,6 +810,12 @@ const syntaxPaletteDescription = computed(() => getPalette(syntaxPalette.value).
 const minimap = computed({
   get: () => settingsStore.get('editor.minimap'),
   set: (v: boolean) => settingsStore.set('editor.minimap', v)
+})
+
+const diffLayout = computed({
+  get: () => settingsStore.get('editor.diffLayout'),
+  set: (v: string) =>
+    settingsStore.set('editor.diffLayout', v as SettingsSchema['editor.diffLayout'])
 })
 
 const wordWrap = computed({

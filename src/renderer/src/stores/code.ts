@@ -1,19 +1,21 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
-import type * as Monaco from 'monaco-editor'
 import { EditorView } from '@codemirror/view'
 import { runEditorCommandOn } from '../codemirror/commandRegistry'
+import type { MergeHandle } from '../codemirror/merge'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useSettingsStore } from './settings'
 import { languageFromExt } from '../utils/languageFromExt'
 
 // Editor instance registry — lives outside Pinia state to avoid Vue reactivity on DOM objects
 const editorRefs = new Map<string, EditorView>()
 
-// Diff editor instance registry — parallel map for Monaco diff editors.
-// DiffTab is still on Monaco; it converts in WS15-6.
-const diffEditorRefs = new Map<string, Monaco.editor.IStandaloneDiffEditor>()
+// Diff editor instance registry — parallel map for merge views. A `MergeHandle`
+// rather than an `EditorView` because a side-by-side diff owns two of them, and
+// the accept/revert verbs span both.
+const diffEditorRefs = new Map<string, MergeHandle>()
 
 /**
  * Resolve a 1-based line / 1-based column into a document offset, clamped to
@@ -428,9 +430,15 @@ export const useCodeStore = defineStore('code', () => {
     filepath: string,
     original: string,
     modified: string,
-    options?: { readOnly?: boolean; instanceId?: string }
+    options?: {
+      readOnly?: boolean
+      instanceId?: string
+      /** Explicit write target; `null` for buffer-only diffs. Defaults to `filepath`. */
+      applyPath?: string | null
+    }
   ): string {
     const readOnly = options?.readOnly ?? true
+    const applyPath = options && 'applyPath' in options ? (options.applyPath ?? null) : filepath
     const inst = resolveInstance(options?.instanceId)
 
     const existing = inst.diffTabs.find((t) => t.filepath === filepath)
@@ -438,6 +446,7 @@ export const useCodeStore = defineStore('code', () => {
       existing.original = original
       existing.modified = modified
       existing.readOnly = readOnly
+      existing.applyPath = applyPath
       inst.activeTabId = existing.id
       inst.activeTabKind = 'diff'
       return existing.id
@@ -452,12 +461,34 @@ export const useCodeStore = defineStore('code', () => {
       language: languageFromExt(filepath),
       original,
       modified,
-      readOnly
+      readOnly,
+      applyPath,
+      sideBySide: useSettingsStore().get('editor.diffLayout') === 'sideBySide'
     }
     inst.diffTabs.push(tab)
     inst.activeTabId = id
     inst.activeTabKind = 'diff'
     return id
+  }
+
+  /**
+   * Mirror an in-editor edit of the modified side back into the tab.
+   *
+   * One-way, like `markDirty`: the merge view's document is the source of truth
+   * while the tab is open, and `DiffTab` only pushes store values back into the
+   * view when they change *at the store* (an agent refreshing the diff).
+   */
+  function updateDiffModified(id: string, modified: string): void {
+    const inst = findInstanceOfTab(id)
+    const tab = inst?.diffTabs.find((t) => t.id === id)
+    if (tab) tab.modified = modified
+  }
+
+  /** Persist the per-tab unified/side-by-side choice. */
+  function setDiffLayout(id: string, sideBySide: boolean): void {
+    const inst = findInstanceOfTab(id)
+    const tab = inst?.diffTabs.find((t) => t.id === id)
+    if (tab) tab.sideBySide = sideBySide
   }
 
   function closeDiffTab(id: string, instanceId?: string): void {
@@ -491,12 +522,23 @@ export const useCodeStore = defineStore('code', () => {
     }
   }
 
-  function registerDiffEditor(id: string, editor: Monaco.editor.IStandaloneDiffEditor): void {
-    diffEditorRefs.set(id, editor)
+  function registerDiffEditor(id: string, handle: MergeHandle): void {
+    diffEditorRefs.set(id, handle)
   }
 
   function unregisterDiffEditor(id: string): void {
     diffEditorRefs.delete(id)
+  }
+
+  function getDiffHandle(id: string): MergeHandle | null {
+    return diffEditorRefs.get(id) ?? null
+  }
+
+  /** The modified pane of the active diff tab, or null when a code tab is active. */
+  function getActiveDiffView(): EditorView | null {
+    const inst = getInstance(activeInstanceId.value)
+    if (!inst || !inst.activeTabId || inst.activeTabKind !== 'diff') return null
+    return diffEditorRefs.get(inst.activeTabId)?.view ?? null
   }
 
   // ── Global editor operations (active instance) ──────────────────────
@@ -520,14 +562,16 @@ export const useCodeStore = defineStore('code', () => {
    * Returns false when no editor is focused or the command declined the call.
    */
   function runEditorCommand(id: string): boolean {
-    const view = getActiveEditorInstance()
+    // A diff's modified pane is a real editor and carries the same keymap, so
+    // find, go-to-line and the chunk commands all dispatch into it too.
+    const view = getActiveEditorInstance() ?? getActiveDiffView()
     if (!view) return false
     view.focus()
     return runEditorCommandOn(view, id)
   }
 
   function activeEditorHasFocus(): boolean {
-    return getActiveEditorInstance()?.hasFocus ?? false
+    return (getActiveEditorInstance() ?? getActiveDiffView())?.hasFocus ?? false
   }
 
   function getActiveSelectionCard(): ContextCard | null {
@@ -663,10 +707,14 @@ export const useCodeStore = defineStore('code', () => {
     saveActiveTab,
     saveAllDirty,
     openDiff,
+    updateDiffModified,
+    setDiffLayout,
     closeDiffTab,
     setActiveDiff,
     registerDiffEditor,
     unregisterDiffEditor,
+    getDiffHandle,
+    getActiveDiffView,
     getActiveEditorInstance,
     runEditorCommand,
     activeEditorHasFocus,

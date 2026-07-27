@@ -95,6 +95,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['ember', 'kiln', 'frost', 'signal']
   },
   {
+    key: 'editor.diffLayout',
+    valueType: 'string',
+    default: 'inline',
+    description: 'How new diff tabs render — inline (unified) or side-by-side',
+    group: 'editor',
+    enum: ['inline', 'sideBySide']
+  },
+  {
     key: 'editor.minimap',
     valueType: 'boolean',
     default: true,

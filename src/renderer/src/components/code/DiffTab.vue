@@ -1,141 +1,369 @@
 <template>
-  <!-- Diff nav toolbar rendered above the diff editor -->
-  <div class="flex flex-col h-full overflow-hidden">
-    <div class="flex items-center gap-1 px-2 py-1 border-b border-default shrink-0">
-      <UTooltip :text="isSideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
+  <div class="flex h-full flex-col overflow-hidden">
+    <div class="flex shrink-0 items-center gap-1 border-b border-default px-2 py-1">
+      <UTooltip :text="tab.sideBySide ? 'Switch to inline diff' : 'Switch to side-by-side diff'">
         <UButton
-          :icon="isSideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
+          :icon="tab.sideBySide ? 'i-lucide-columns-2' : 'i-lucide-align-left'"
           size="xs"
           variant="ghost"
           color="neutral"
-          @click="toggleSideBySide"
+          @click="toggleLayout"
         />
       </UTooltip>
-      <div class="h-4 w-px bg-[var(--ui-border)] mx-1" />
-      <UTooltip text="Previous change">
+
+      <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
+
+      <UTooltip text="Previous change (Shift+F7)">
         <UButton
           icon="i-lucide-chevron-up"
           size="xs"
           variant="ghost"
           color="neutral"
-          @click="goToPrevDiff"
+          :disabled="chunkState.total === 0"
+          @click="goToPrev"
         />
       </UTooltip>
-      <UTooltip text="Next change">
+      <UTooltip text="Next change (F7)">
         <UButton
           icon="i-lucide-chevron-down"
           size="xs"
           variant="ghost"
           color="neutral"
-          @click="goToNextDiff"
+          :disabled="chunkState.total === 0"
+          @click="goToNext"
         />
       </UTooltip>
-      <span class="ml-auto text-xs text-muted select-none">
-        {{ tab.readOnly ? 'Read-only diff' : 'Editable diff' }}
+
+      <template v-if="!tab.readOnly">
+        <div class="mx-1 h-4 w-px bg-[var(--ui-border)]" />
+
+        <UTooltip text="Accept this change — keep the modified side">
+          <UButton
+            icon="i-lucide-check"
+            size="xs"
+            variant="ghost"
+            color="success"
+            :disabled="chunkState.total === 0"
+            @click="accept"
+          />
+        </UTooltip>
+        <UTooltip text="Revert this change — restore the original">
+          <UButton
+            icon="i-lucide-undo-2"
+            size="xs"
+            variant="ghost"
+            color="error"
+            :disabled="chunkState.total === 0"
+            @click="revert"
+          />
+        </UTooltip>
+
+        <UDropdownMenu :items="bulkItems">
+          <UButton
+            icon="i-lucide-ellipsis"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            :disabled="chunkState.total === 0"
+          />
+        </UDropdownMenu>
+      </template>
+
+      <span class="ml-auto flex items-center gap-3 text-xs text-muted select-none">
+        <span>{{ chunkLabel }}</span>
+
+        <UButton
+          v-if="canApply"
+          size="xs"
+          variant="soft"
+          color="primary"
+          icon="i-lucide-save"
+          :loading="applying"
+          @click="applyToFile"
+        >
+          {{ edited ? 'Apply •' : 'Apply' }}
+        </UButton>
+        <span v-else-if="tab.readOnly">Read-only diff</span>
       </span>
     </div>
 
     <div
       ref="containerRef"
-      class="flex-1 min-h-0"
+      class="min-h-0 flex-1 overflow-hidden"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import * as monaco from 'monaco-editor'
-import { ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import type { DropdownMenuItem } from '@nuxt/ui'
 import type { DiffTab } from '@renderer/types/code'
 import { useCodeStore } from '@renderer/stores/code'
-import { useSettingsStore } from '@renderer/stores/settings'
+import { useReviewStore } from '@renderer/stores/reviewStore'
+import {
+  createMergeEditor,
+  diffActions,
+  languageIdFromPath,
+  type DiffChunkState,
+  type MergeHandle
+} from '@renderer/codemirror'
 
 const props = defineProps<{ tab: DiffTab }>()
 
 const codeStore = useCodeStore()
-const settingsStore = useSettingsStore()
+const reviewStore = useReviewStore()
+const toast = useToast()
+
 const containerRef = ref<HTMLElement | null>(null)
+const chunkState = ref<DiffChunkState>({ total: 0, current: 0 })
+const applying = ref(false)
+const edited = ref(false)
 
-let diffEditor: monaco.editor.IStandaloneDiffEditor | null = null
-const isSideBySide = ref(false)
+// `shallowRef`, not `ref`: the handle owns EditorViews, and deep reactivity over
+// an editor's internal graph is the hazard CodeTab documents. Nothing in the
+// template reads through it — the chunk counts come from `chunkState`.
+const handle = shallowRef<MergeHandle | null>(null)
 
-// Safe initial theme for editor creation — useThemeSync handles runtime changes.
-const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
-const initialEditorTheme = settingsStore.get('editor.theme')
-const initialTheme = settingsStore.get('appearance.editorMatchUI')
-  ? 'match-ui'
-  : BUILTIN.has(initialEditorTheme)
-    ? initialEditorTheme
-    : 'vs-dark'
+/**
+ * Last value this component pushed to (or took from) the store.
+ *
+ * The store and the merge view both hold the modified text, so the watcher below
+ * needs to tell "an agent refreshed this diff" from "the echo of an edit we just
+ * made". Comparing against what we last exchanged does that without a flag that
+ * has to be cleared on every path.
+ */
+let syncedOriginal = props.tab.original
+let syncedModified = props.tab.modified
 
-function buildEditorOptions(): monaco.editor.IDiffEditorConstructionOptions {
-  return {
-    automaticLayout: true,
-    renderSideBySide: isSideBySide.value,
-    readOnly: props.tab.readOnly,
-    fontSize: settingsStore.get('editor.fontSize'),
-    fontFamily: settingsStore.get('editor.fontFamily'),
-    fontLigatures: settingsStore.get('editor.fontLigatures'),
-    minimap: { enabled: false },
-    wordWrap: settingsStore.get('editor.wordWrap'),
-    lineNumbers: settingsStore.get('editor.lineNumbers'),
-    smoothScrolling: settingsStore.get('editor.smoothScrolling'),
-    scrollBeyondLastLine: false
+/**
+ * The modified text as last written to (or read from) the apply target.
+ *
+ * `edited` is measured against this rather than a one-way flag, so applying
+ * clears the marker and a subsequent undo back to the applied text clears it
+ * again. It is *not* the same as "differs from the original" — a chat proposal
+ * differs from disk the moment it opens, and that is not the user's edit.
+ */
+let baselineContent = props.tab.modified
+
+const applyTarget = computed(() =>
+  props.tab.applyPath === undefined ? props.tab.filepath : props.tab.applyPath
+)
+const canApply = computed(() => !props.tab.readOnly && !!applyTarget.value)
+
+const chunkLabel = computed(() => {
+  const { total, current } = chunkState.value
+  if (total === 0) return 'No changes'
+  const noun = total === 1 ? 'change' : 'changes'
+  return current > 0 ? `${current} of ${total} ${noun}` : `${total} ${noun}`
+})
+
+const bulkItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Accept all changes',
+      icon: 'i-lucide-check-check',
+      onSelect: () => void acceptAll()
+    },
+    {
+      label: 'Revert all changes',
+      icon: 'i-lucide-rotate-ccw',
+      onSelect: () => void revertAll()
+    }
+  ]
+])
+
+// ── Chunk verbs ─────────────────────────────────────────────────────────────
+//
+// Each returns a boolean so the same functions can back both the toolbar and
+// the `diffActions` facet the command registry dispatches through.
+
+function accept(): boolean {
+  return runChunkAction(() => handle.value?.accept() ?? false)
+}
+
+function revert(): boolean {
+  return runChunkAction(() => handle.value?.revert() ?? false)
+}
+
+function acceptAll(): boolean {
+  return runChunkAction(() => handle.value?.acceptAll() ?? false)
+}
+
+function revertAll(): boolean {
+  return runChunkAction(() => handle.value?.revertAll() ?? false)
+}
+
+function runChunkAction(action: () => boolean): boolean {
+  if (props.tab.readOnly) return false
+  const acted = action()
+  if (acted) refreshChunkState()
+  return acted
+}
+
+function goToNext(): void {
+  handle.value?.goToNext()
+  handle.value?.focus()
+}
+
+function goToPrev(): void {
+  handle.value?.goToPrev()
+  handle.value?.focus()
+}
+
+// ── Layout ──────────────────────────────────────────────────────────────────
+
+/**
+ * Unified and side-by-side are structurally different renderers, so switching
+ * rebuilds the view. What carries across is the *review state*, not the store
+ * values: chunks resolved so far live in the merge view's own original document
+ * (accepting advances it), and would be thrown away by re-reading `tab.original`.
+ */
+function toggleLayout(): void {
+  codeStore.setDiffLayout(props.tab.id, !props.tab.sideBySide)
+}
+
+// ── Apply ───────────────────────────────────────────────────────────────────
+
+/**
+ * Write the modified side to disk.
+ *
+ * This is the whole "act on it" payoff: a diff that started as an agent
+ * proposal, was edited and had chunks reverted, lands on disk as whatever the
+ * reviewer left in the buffer.
+ */
+async function applyToFile(): Promise<void> {
+  const target = applyTarget.value
+  const current = handle.value
+  if (!target || !current || applying.value) return
+
+  applying.value = true
+  const content = current.getModified()
+  try {
+    await window.api.fsWriteFile(target, content)
+    baselineContent = content
+    edited.value = false
+    toast.add({
+      title: 'Applied to file',
+      description: props.tab.title,
+      color: 'success',
+      icon: 'i-lucide-check'
+    })
+  } catch (err) {
+    console.error('[DiffTab:apply] write failed:', target, err)
+    toast.add({
+      title: 'Could not apply changes',
+      description: String(err),
+      color: 'error',
+      icon: 'i-lucide-triangle-alert'
+    })
+  } finally {
+    applying.value = false
   }
 }
 
-function setModels(): void {
-  if (!diffEditor) return
-  const original = monaco.editor.createModel(props.tab.original, props.tab.language)
-  const modified = monaco.editor.createModel(props.tab.modified, props.tab.language)
-  diffEditor.setModel({ original, modified })
+// ── Review integration ──────────────────────────────────────────────────────
+
+function refreshChunkState(): void {
+  const current = handle.value
+  if (!current) return
+  chunkState.value = current.chunkState()
+  // No-ops when this file is not queued for review, so the diff surface stays
+  // usable outside the review flow.
+  reviewStore.reportChunkState(props.tab.filepath, chunkState.value.total)
 }
 
-onMounted(() => {
-  if (!containerRef.value) return
-  diffEditor = monaco.editor.createDiffEditor(containerRef.value, buildEditorOptions())
-  setModels()
-  codeStore.registerDiffEditor(props.tab.id, diffEditor)
+// ── Lifecycle ───────────────────────────────────────────────────────────────
 
-  monaco.editor.setTheme(initialTheme)
-})
+function mountMergeEditor(): void {
+  const container = containerRef.value
+  if (!container) return
 
-onUnmounted(() => {
-  // Dispose models to avoid memory leaks before destroying the editor
-  const model = diffEditor?.getModel()
-  model?.original?.dispose()
-  model?.modified?.dispose()
-  diffEditor?.dispose()
-  diffEditor = null
-  codeStore.unregisterDiffEditor(props.tab.id)
-})
+  const previous = handle.value
+  // Carry the live documents over a layout switch; fall back to the store on a
+  // first mount.
+  const original = previous?.getOriginal() ?? props.tab.original
+  const modified = previous?.getModified() ?? props.tab.modified
+  previous?.destroy()
+  container.replaceChildren()
 
-// React to content/language changes (e.g. agent updates the diff)
-watch(
-  () => [props.tab.original, props.tab.modified, props.tab.language] as const,
-  () => {
-    if (!diffEditor) return
-    const model = diffEditor.getModel()
-    if (!model) {
-      setModels()
-      return
+  const current = createMergeEditor({
+    parent: container,
+    original,
+    modified,
+    layout: props.tab.sideBySide ? 'split' : 'unified',
+    // `tab.language` is the Monaco-flavoured id; the path resolves the grammar
+    // the same way CodeTab does.
+    languageId: languageIdFromPath(props.tab.filepath),
+    readOnly: props.tab.readOnly,
+    extensions: diffActions.of({
+      accept,
+      revert,
+      acceptAll,
+      revertAll,
+      toggleLayout
+    }),
+    onModifiedChange: (content) => {
+      syncedModified = content
+      edited.value = content !== baselineContent
+      codeStore.updateDiffModified(props.tab.id, content)
+    },
+    onChunkState: (state) => {
+      chunkState.value = state
+      reviewStore.reportChunkState(props.tab.filepath, state.total)
     }
-    monaco.editor.setModelLanguage(model.original, props.tab.language)
-    monaco.editor.setModelLanguage(model.modified, props.tab.language)
-    model.original.setValue(props.tab.original)
-    model.modified.setValue(props.tab.modified)
+  })
+
+  handle.value = current
+  codeStore.registerDiffEditor(props.tab.id, current)
+
+  syncedOriginal = original
+  syncedModified = modified
+
+  // The merge extension computes its first diff in a follow-up transaction, so
+  // the count is not available on this frame.
+  requestAnimationFrame(() => {
+    if (handle.value === current) refreshChunkState()
+  })
+}
+
+onMounted(mountMergeEditor)
+
+watch(
+  () => props.tab.sideBySide,
+  () => mountMergeEditor()
+)
+
+// Content pushed in from outside — an agent refreshing the diff, or a git
+// refresh re-reading the working tree. Locally-made edits arrive here too (via
+// `updateDiffModified`) and are filtered out by the sync marker, which is what
+// stops the view from being reset on every keystroke.
+watch(
+  () => [props.tab.original, props.tab.modified] as const,
+  ([original, modified]) => {
+    const current = handle.value
+    if (!current) return
+    if (original !== syncedOriginal) {
+      syncedOriginal = original
+      current.setOriginal(original)
+    }
+    if (modified !== syncedModified) {
+      syncedModified = modified
+      baselineContent = modified
+      edited.value = false
+      current.setModified(modified)
+    }
+    refreshChunkState()
   }
 )
 
-function toggleSideBySide(): void {
-  isSideBySide.value = !isSideBySide.value
-  diffEditor?.updateOptions({ renderSideBySide: isSideBySide.value })
-}
+watch(
+  () => props.tab.filepath,
+  (filepath) => void handle.value?.setLanguage(languageIdFromPath(filepath))
+)
 
-function goToNextDiff(): void {
-  diffEditor?.getModifiedEditor().trigger('keyboard', 'editor.action.diffReview.next', null)
-}
-
-function goToPrevDiff(): void {
-  diffEditor?.getModifiedEditor().trigger('keyboard', 'editor.action.diffReview.prev', null)
-}
+onUnmounted(() => {
+  codeStore.unregisterDiffEditor(props.tab.id)
+  handle.value?.destroy()
+  handle.value = null
+})
 </script>

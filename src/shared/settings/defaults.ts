@@ -24,6 +24,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.fontSize': 14,
   'editor.theme': 'vs-dark',
   'editor.syntaxPalette': 'ember',
+  'editor.diffLayout': 'inline',
   'editor.minimap': true,
   'editor.wordWrap': 'off',
   'editor.lineNumbers': 'on',

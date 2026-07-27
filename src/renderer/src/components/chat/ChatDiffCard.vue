@@ -159,15 +159,20 @@ async function openInEditor(file: DiffCardFile): Promise<void> {
         window.api.gitGetFileAtRef(props.baselineSha, filePath).catch(() => ''),
         window.api.fsReadFile(absPath).catch(() => '')
       ])
-      editorPanel.openDiff(absPath, original, modified, { readOnly: true })
+      // Editable: `modified` here is the real working-tree content, so chunk
+      // accept/revert and apply write meaningful bytes back to `absPath`.
+      editorPanel.openDiff(absPath, original, modified, { readOnly: false })
       return
     } catch {
       /* fall through */
     }
   }
 
+  // Read-only, with nothing to apply to: this pair is *reconstructed* from the
+  // patch and only contains the hunks, so writing it to `absPath` would truncate
+  // the file down to the changed regions.
   const { original, modified } = reconstructFromPatch(file.patch)
-  editorPanel.openDiff(absPath, original, modified, { readOnly: true })
+  editorPanel.openDiff(absPath, original, modified, { readOnly: true, applyPath: null })
 }
 
 /** Best-effort before/after from a unified patch (enough for slice Diff view). */

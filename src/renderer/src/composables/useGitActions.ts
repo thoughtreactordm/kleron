@@ -207,13 +207,16 @@ export function useGitActions(): UseGitActions {
       window.api.fsReadFile(absolutePath).catch(() => '')
     ])
 
-    reviewStore.openDiff({
+    // Queue then activate: `openDiff` only records the file, `setActive` is what
+    // opens the interactive diff in the editor.
+    const id = reviewStore.openDiff({
       filepath: absolutePath,
       title: basename(relativePath),
       language: languageFromExt(relativePath),
       originalContent,
       modifiedContent
     })
+    reviewStore.setActive(id)
   }
 
   // --- Staging / discard ---

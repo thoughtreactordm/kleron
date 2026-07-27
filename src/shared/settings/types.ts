@@ -93,6 +93,8 @@ export interface SettingsSchema {
   'editor.theme': string
   /** Curated syntax colour palette for the CodeMirror editor and Shiki previews */
   'editor.syntaxPalette': string
+  /** How new diff tabs render before the per-tab toggle is used */
+  'editor.diffLayout': 'inline' | 'sideBySide'
   /** Show the minimap in the code editor */
   'editor.minimap': boolean
   /** How lines wrap in the editor */

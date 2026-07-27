@@ -227,6 +227,65 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         )} 0 1px, transparent 1px var(--indent-marker-width))`
       },
 
+      // Merge / diff chunks (@codemirror/merge).
+      //
+      // The package's base theme hardcodes its own reds and greens; these
+      // override them with the same green/red the git panel and the chat diff
+      // cards use, so "added" reads as one colour across the whole app. Line
+      // fills stay low-alpha because a chunk can be hundreds of lines tall —
+      // the saturated colour goes on the changed *characters* and the gutter
+      // stripe, which are the parts the eye actually needs to land on.
+      '&.cm-merge-a .cm-changedLine, .cm-deletedChunk': {
+        backgroundColor: twHexAlpha('red', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
+      },
+      '&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine': {
+        backgroundColor: twHexAlpha('green', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
+      },
+      '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText': {
+        background: twHexAlpha('red', isDark ? 400 : 500, 0.3)
+      },
+      '&.cm-merge-b .cm-changedText': {
+        background: twHexAlpha('green', isDark ? 400 : 500, 0.3)
+      },
+      // Unified mode paints both sides into one editor, so it is not `cm-merge-b`.
+      '.cm-deletedChunk .cm-deletedText, .cm-deletedLine': {
+        background: twHexAlpha('red', isDark ? 400 : 500, 0.18)
+      },
+      '.cm-insertedLine': {
+        background: twHexAlpha('green', isDark ? 400 : 500, 0.18)
+      },
+      '.cm-changeGutter': { width: '3px', paddingLeft: '1px' },
+      '&.cm-merge-a .cm-changedLineGutter, .cm-deletedLineGutter': {
+        background: twHex('red', isDark ? 400 : 500)
+      },
+      '&.cm-merge-b .cm-changedLineGutter': {
+        background: twHex('green', isDark ? 400 : 500)
+      },
+      '.cm-inlineChangedLineGutter': { background: c.accent },
+      // The package's own accept/reject buttons, restyled as app chrome.
+      '.cm-deletedChunk .cm-chunkButtons button': {
+        font: 'inherit',
+        fontSize: '11px',
+        lineHeight: '1.4',
+        padding: '0 6px',
+        color: c.fg,
+        border: `1px solid ${c.border}`,
+        borderRadius: 'var(--ui-radius, 0.25rem)'
+      },
+      '.cm-deletedChunk .cm-chunkButtons button[name=accept]': {
+        background: twHexAlpha('green', isDark ? 500 : 400, 0.25)
+      },
+      '.cm-deletedChunk .cm-chunkButtons button[name=reject]': {
+        background: twHexAlpha('red', isDark ? 500 : 400, 0.25)
+      },
+      '.cm-collapsedLines': {
+        color: c.muted,
+        background: c.subtle,
+        borderTop: `1px solid ${c.border}`,
+        borderBottom: `1px solid ${c.border}`
+      },
+      '.cm-collapsedLines:hover': { color: c.accent },
+
       // Scrollbars — match the app's own chrome rather than the platform default.
       '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
       '.cm-scroller::-webkit-scrollbar-track': { background: 'transparent' },

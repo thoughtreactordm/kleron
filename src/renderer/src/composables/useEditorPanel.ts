@@ -18,9 +18,17 @@ export interface EditorOpenOptions {
 export interface DiffOpenOptions {
   /**
    * When true the modified pane is read-only (default). Pass false for
-   * agent-proposed-change flows where the user needs to edit the modified side.
+   * agent-proposed-change flows where the user needs to edit the modified side
+   * and resolve chunks.
    */
   readOnly?: boolean
+  /**
+   * Where an applied diff is written. Defaults to `filePath`; pass `null` when
+   * the path is a display label rather than a location (artifact version
+   * comparisons, a before/after reconstructed from a patch) so the apply action
+   * is withheld instead of writing somewhere nonexistent.
+   */
+  applyPath?: string | null
 }
 
 export function useEditorPanel(): {
@@ -79,7 +87,10 @@ export function useEditorPanel(): {
     modified: string,
     options?: DiffOpenOptions
   ): void {
-    codeStore.openDiff(filePath, original, modified, { readOnly: options?.readOnly ?? true })
+    codeStore.openDiff(filePath, original, modified, {
+      readOnly: options?.readOnly ?? true,
+      ...(options && 'applyPath' in options ? { applyPath: options.applyPath } : {})
+    })
     ensureVisible()
   }
 

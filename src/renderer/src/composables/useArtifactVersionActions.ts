@@ -34,15 +34,18 @@ export function useArtifactVersionActions(): {
     if (!original) return `Version ${older} is missing from the store.`
     if (!modified) return `Version ${newer} is missing from the store.`
 
-    // A synthetic sibling of the real `vN` files: it keeps the extension (so
-    // Monaco picks the language) and lives in the artifact's own directory (so
+    // A synthetic sibling of the real `vN` files: it keeps the extension (so the
+    // editor picks the language) and lives in the artifact's own directory (so
     // the editor's filepath-keyed tab reuse is per artifact, per version pair)
-    // without pretending to be a file anyone could save.
+    // without pretending to be a file anyone could save — hence `applyPath: null`.
     const ext = ARTIFACT_TYPE_INFO[modified.type as ArtifactType]?.ext ?? 'txt'
     const dir = newerPath?.replace(/[/\\][^/\\]*$/, '') ?? artifactId
     const label = `v${older}..v${newer}.${ext}`
 
-    editorPanel.openDiff(`${dir}/${label}`, original.content, modified.content, { readOnly: true })
+    editorPanel.openDiff(`${dir}/${label}`, original.content, modified.content, {
+      readOnly: true,
+      applyPath: null
+    })
     return null
   }
 

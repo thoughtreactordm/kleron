@@ -107,6 +107,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
   },
   // Editor — Display
   {
+    id: 'editor.diffLayout',
+    section: 'editor',
+    label: 'Diff Layout',
+    description: 'How new diff tabs open — inline unified or side by side split'
+  },
+  {
     id: 'editor.minimap',
     section: 'editor',
     label: 'Minimap',

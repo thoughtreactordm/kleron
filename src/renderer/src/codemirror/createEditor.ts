@@ -20,6 +20,13 @@
  * compartment on creation and picks up the stored theme immediately, so an
  * editor opened after an appearance change is correct on its first frame rather
  * than flashing a default.
+ *
+ * `editorFoundation` splits those guarantees away from view *construction*,
+ * because `MergeView` (WS15-5) builds its own two `EditorView`s from
+ * `EditorStateConfig`s and will not accept a view we made. A foundation hands
+ * out extensions first and is `attach`ed to whatever view ends up owning them,
+ * so a diff pane gets the same settings clusters, theme wiring and language
+ * loading as a normal tab instead of a hand-copied subset.
  */
 
 import { history, historyKeymap, defaultKeymap } from '@codemirror/commands'
@@ -66,6 +73,160 @@ const layoutTheme = EditorView.theme({
   '&': { height: '100%', maxHeight: '100%' },
   '.cm-scroller': { overflowY: 'auto' }
 })
+
+export interface EditorFoundationOptions {
+  /** Grammar to load into the language compartment. */
+  languageId: LanguageId
+  /** Render the content read-only (diff originals, previews). */
+  readOnly?: boolean
+  /**
+   * Pin the view to its parent's height and scroll internally (the default).
+   *
+   * Merge panes set this to false: a `MergeView` sizes both editors to their
+   * content and scrolls the `.cm-mergeView` wrapper instead, which is what
+   * keeps the two sides vertically aligned.
+   */
+  fill?: boolean
+  /** Extra extensions from the calling surface. */
+  extensions?: Extension
+}
+
+export interface EditorFoundation {
+  /** Hand these to `EditorState.create`. */
+  readonly extensions: Extension
+  /** Language currently loaded into the language compartment. */
+  readonly languageId: LanguageId
+  /**
+   * Bind the foundation to the view that was built from its extensions: starts
+   * the grammar load, the settings watchers and the theme registration. Pass
+   * `parent` to also drive `requestMeasure` from a `ResizeObserver`.
+   */
+  attach(view: EditorView, parent?: HTMLElement): void
+  /** Swap the language, loading its grammar on demand. */
+  setLanguage(id: LanguageId): Promise<void>
+  /** Tear down watchers, the observer and the theme registration. */
+  destroy(): void
+}
+
+/**
+ * The settings/theme/language machinery of an editor, minus the view.
+ *
+ * Everything here is view-agnostic on purpose — see the module header. A caller
+ * builds its own `EditorView` (or lets `MergeView` build one) from
+ * `extensions`, then calls `attach`.
+ */
+export function editorFoundation(options: EditorFoundationOptions): EditorFoundation {
+  const displayCompartment = new Compartment()
+  const behaviorCompartment = new Compartment()
+  const wrapCompartment = new Compartment()
+  const languageCompartment = new Compartment()
+  const themeCompartment = new Compartment()
+
+  const scope = effectScope(true)
+  const settings = scope.run(() => computed(readEditorSettings))!
+  const initial = settings.value
+
+  let languageId = options.languageId
+  let view: EditorView | null = null
+  let observer: ResizeObserver | null = null
+  let destroyed = false
+
+  const extensions: Extension = [
+    // ── Fixed base ─────────────────────────────────────────────────────────
+    options.fill === false ? [] : layoutTheme,
+    history(),
+    highlightSpecialChars(),
+    dropCursor(),
+    rectangularSelection(),
+    crosshairCursor(),
+    indentOnInput(),
+    highlightSelectionMatches(),
+    EditorState.allowMultipleSelections.of(true),
+    keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap, ...foldKeymap, ...lintKeymap]),
+    // Above the stock keymaps (Prec.high) so a registry entry can override a
+    // CodeMirror default rather than merely restate it.
+    editorCommandKeymap(),
+    EditorState.readOnly.of(options.readOnly ?? false),
+    EditorView.editable.of(!options.readOnly),
+
+    // ── Settings clusters ──────────────────────────────────────────────────
+    displayCompartment.of(displayExtensions(initial)),
+    behaviorCompartment.of(behaviorExtensions(initial)),
+    wrapCompartment.of(wrapExtensions(initial)),
+
+    // ── Language (async) and theme slots ───────────────────────────────────
+    languageCompartment.of([]),
+    themeCompartment.of(currentEditorTheme()),
+
+    options.extensions ?? []
+  ]
+
+  async function applyLanguage(id: LanguageId): Promise<void> {
+    const extension = await loadLanguage(id)
+    // The tab may have closed, or another `setLanguage` may have won, while the
+    // grammar chunk was in flight.
+    if (destroyed || !view || id !== languageId) return
+    view.dispatch({ effects: languageCompartment.reconfigure(extension) })
+  }
+
+  return {
+    extensions,
+    get languageId() {
+      return languageId
+    },
+
+    attach(target: EditorView, parent?: HTMLElement): void {
+      view = target
+      registerEditorView(target, themeCompartment)
+      void applyLanguage(languageId)
+
+      scope.run(() => {
+        watch(
+          () => displayKey(settings.value),
+          () =>
+            target.dispatch({
+              effects: displayCompartment.reconfigure(displayExtensions(settings.value))
+            })
+        )
+        watch(
+          () => behaviorKey(settings.value),
+          () =>
+            target.dispatch({
+              effects: behaviorCompartment.reconfigure(behaviorExtensions(settings.value))
+            })
+        )
+        watch(
+          () => settings.value.wordWrap,
+          () =>
+            target.dispatch({
+              effects: wrapCompartment.reconfigure(wrapExtensions(settings.value))
+            })
+        )
+      })
+
+      // CodeMirror has no `automaticLayout`; panels resize without a window event.
+      if (parent) {
+        observer = new ResizeObserver(() => target.requestMeasure())
+        observer.observe(parent)
+      }
+    },
+
+    async setLanguage(id: LanguageId): Promise<void> {
+      languageId = id
+      await applyLanguage(id)
+    },
+
+    destroy(): void {
+      if (destroyed) return
+      destroyed = true
+      observer?.disconnect()
+      observer = null
+      scope.stop()
+      if (view) unregisterEditorView(view)
+      view = null
+    }
+  }
+}
 
 export interface CreateEditorOptions {
   /** Element the view mounts into. */
@@ -118,122 +279,47 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
   const path = options.path ?? null
   const entry = path ? acquireDoc(path, options.doc ?? '', options.languageId) : null
 
-  const displayCompartment = new Compartment()
-  const behaviorCompartment = new Compartment()
-  const wrapCompartment = new Compartment()
-  const languageCompartment = new Compartment()
-  const themeCompartment = new Compartment()
-
-  const scope = effectScope(true)
-  const settings = scope.run(() => computed(readEditorSettings))!
-  const initial = settings.value
-
-  let languageId: LanguageId =
+  const languageId: LanguageId =
     options.languageId ?? entry?.languageId ?? (path ? languageIdFromPath(path) : 'plaintext')
 
   const initialDoc = entry ? entry.doc : (options.doc ?? '')
   // `Text` and `string` both report length in characters.
   const clamp = (offset: number): number => Math.min(Math.max(offset, 0), initialDoc.length)
 
-  const state = EditorState.create({
-    doc: initialDoc,
-    selection: options.selection
-      ? { anchor: clamp(options.selection.anchor), head: clamp(options.selection.head) }
-      : undefined,
+  const foundation = editorFoundation({
+    languageId,
+    readOnly: options.readOnly,
     extensions: [
-      // ── Fixed base ───────────────────────────────────────────────────────
-      layoutTheme,
-      history(),
-      highlightSpecialChars(),
-      dropCursor(),
-      rectangularSelection(),
-      crosshairCursor(),
-      indentOnInput(),
-      highlightSelectionMatches(),
-      EditorState.allowMultipleSelections.of(true),
-      keymap.of([
-        ...defaultKeymap,
-        ...historyKeymap,
-        ...searchKeymap,
-        ...foldKeymap,
-        ...lintKeymap
-      ]),
-      // Above the stock keymaps (Prec.high) so a registry entry can override a
-      // CodeMirror default rather than merely restate it.
-      editorCommandKeymap(),
-      EditorState.readOnly.of(options.readOnly ?? false),
-      EditorView.editable.of(!options.readOnly),
-
-      // ── Settings clusters ────────────────────────────────────────────────
-      displayCompartment.of(displayExtensions(initial)),
-      behaviorCompartment.of(behaviorExtensions(initial)),
-      wrapCompartment.of(wrapExtensions(initial)),
-
-      // ── Language (async) and theme (WS15-2) slots ────────────────────────
-      languageCompartment.of([]),
-      themeCompartment.of(currentEditorTheme()),
-
       EditorView.updateListener.of((update) => {
         if (!update.docChanged) return
         if (path) syncDoc(path, update.state.doc)
         options.onChange?.(update.state.doc, update.view)
       }),
-
       options.extensions ?? []
     ]
   })
 
-  const view = new EditorView({ state, parent: options.parent })
-  registerEditorView(view, themeCompartment)
-
-  let destroyed = false
-
-  // ── Language loading ───────────────────────────────────────────────────────
-  async function applyLanguage(id: LanguageId): Promise<void> {
-    const extension = await loadLanguage(id)
-    // The tab may have closed, or another `setLanguage` may have won, while the
-    // grammar chunk was in flight.
-    if (destroyed || id !== languageId) return
-    view.dispatch({ effects: languageCompartment.reconfigure(extension) })
-  }
-  void applyLanguage(languageId)
-
-  // ── Settings reconfiguration ───────────────────────────────────────────────
-  scope.run(() => {
-    watch(
-      () => displayKey(settings.value),
-      () =>
-        view.dispatch({
-          effects: displayCompartment.reconfigure(displayExtensions(settings.value))
-        })
-    )
-    watch(
-      () => behaviorKey(settings.value),
-      () =>
-        view.dispatch({
-          effects: behaviorCompartment.reconfigure(behaviorExtensions(settings.value))
-        })
-    )
-    watch(
-      () => settings.value.wordWrap,
-      () => view.dispatch({ effects: wrapCompartment.reconfigure(wrapExtensions(settings.value)) })
-    )
+  const state = EditorState.create({
+    doc: initialDoc,
+    selection: options.selection
+      ? { anchor: clamp(options.selection.anchor), head: clamp(options.selection.head) }
+      : undefined,
+    extensions: foundation.extensions
   })
 
-  // ── Layout ─────────────────────────────────────────────────────────────────
-  // CodeMirror has no `automaticLayout`; panels resize without a window event.
-  const observer = new ResizeObserver(() => view.requestMeasure())
-  observer.observe(options.parent)
+  const view = new EditorView({ state, parent: options.parent })
+  foundation.attach(view, options.parent)
+
+  let destroyed = false
 
   return {
     view,
     path: entry?.path ?? null,
     get languageId() {
-      return languageId
+      return foundation.languageId
     },
-    async setLanguage(id: LanguageId): Promise<void> {
-      languageId = id
-      await applyLanguage(id)
+    setLanguage(id: LanguageId): Promise<void> {
+      return foundation.setLanguage(id)
     },
     setDoc(content: string): void {
       view.dispatch({
@@ -246,9 +332,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
     destroy(): void {
       if (destroyed) return
       destroyed = true
-      observer.disconnect()
-      scope.stop()
-      unregisterEditorView(view)
+      foundation.destroy()
       view.destroy()
       if (path) releaseDoc(path)
     }

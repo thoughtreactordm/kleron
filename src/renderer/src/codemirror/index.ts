@@ -5,7 +5,24 @@
  * for the architecture and what ports vs. dies.
  */
 
-export { createEditor, type CreateEditorOptions, type EditorHandle } from './createEditor'
+export {
+  createEditor,
+  editorFoundation,
+  type CreateEditorOptions,
+  type EditorFoundation,
+  type EditorFoundationOptions,
+  type EditorHandle
+} from './createEditor'
+
+export {
+  createMergeEditor,
+  type CreateMergeEditorOptions,
+  type DiffChunkState,
+  type DiffLayout,
+  type MergeHandle
+} from './merge'
+
+export { diffActions, type DiffActions } from './diffActions'
 
 export {
   acquireDoc,

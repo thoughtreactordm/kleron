@@ -26,12 +26,13 @@ export interface CodeTab {
 }
 
 /**
- * A diff tab shows a before/after comparison using Monaco's diff editor.
+ * A diff tab shows a before/after comparison on `@codemirror/merge`.
  * `original` is the baseline content (e.g. HEAD), `modified` is the new
  * version (e.g. working copy or agent-proposed change).
  *
- * `readOnly: false` enables agent-proposed-change flows where the user can
- * accept edits. Defaults to true (Git diff, read-only inspection).
+ * `readOnly: false` turns it into a review surface: the modified side is
+ * editable and each chunk can be accepted (keep modified) or reverted (restore
+ * original). Defaults to true — a diff you can only read.
  */
 export interface DiffTab {
   id: string
@@ -42,8 +43,22 @@ export interface DiffTab {
   language: string
   original: string
   modified: string
-  /** When true the modified pane is read-only (default for Git diffs) */
+  /** When true the modified pane is read-only and chunk controls are hidden */
   readOnly: boolean
+  /**
+   * Where the modified side can be written. Defaults to `filepath`.
+   *
+   * `null` marks a buffer-only diff — one where `filepath` is a *label* rather
+   * than a location (artifact version comparisons, a before/after reconstructed
+   * from a patch). Those have nothing to apply to, so the apply action is
+   * withheld instead of silently writing to a path that does not exist.
+   */
+  applyPath?: string | null
+  /**
+   * Side-by-side rather than unified rendering. Per-tab so a reviewer can keep
+   * one file split and another inline; seeded from `editor.diffLayout`.
+   */
+  sideBySide: boolean
 }
 
 export interface EditorInstance {

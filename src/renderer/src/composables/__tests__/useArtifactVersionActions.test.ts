@@ -53,7 +53,9 @@ describe('useArtifactVersionActions (WS14-8)', () => {
     expect(original).toBe('<p>first</p>')
     expect(modified).toBe('<p>third</p>')
     expect(path).toBe(`/proj/.kleron/artifacts/${ARTIFACT}/v1..v3.html`)
-    expect(options).toEqual({ readOnly: true })
+    // `applyPath: null` — the path above is a label for tab reuse, not a file,
+    // so the diff surface must withhold its apply action (WS15-5).
+    expect(options).toEqual({ readOnly: true, applyPath: null })
   })
 
   it('keeps each version pair on its own diff tab', async () => {
