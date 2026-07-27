@@ -477,10 +477,10 @@ export class PreviewSessionManager extends EventEmitter {
     session.status = 'ready'
     session.lastActiveAt = Date.now()
     this.emitChanged(session)
-    // Retention screenshots + concurrent-session cap apply to static sessions
-    // exactly as they do to dev-server ones.
+    // Retention screenshots apply to static sessions exactly as they do to
+    // dev-server ones. The concurrent-session cap does not — see
+    // enforceSessionCap for why an artifact view is not an over-subscription.
     this.startScreenshotCapture(record)
-    await this.enforceSessionCap(session.id).catch(() => {})
 
     return session
   }
@@ -679,11 +679,29 @@ export class PreviewSessionManager extends EventEmitter {
    * Enforce the concurrent-session cap. If the number of `ready` sessions
    * (excluding `excludeSessionId`) is at or above the cap, sleep the
    * least-recently-active `ready` session to make room.
+   *
+   * **Only `dev-server` sessions participate**, on either side. The cap exists
+   * because a preview session owns a running dev server — a real process with
+   * a port, a file watcher and a bundler's memory footprint — and more than one
+   * of those at a time is what it is there to prevent.
+   *
+   * A `static` session (WS14-4 artifacts) owns none of that: it is a
+   * `WebContentsView` pointed at bytes on disk. Counting them meant every new
+   * artifact view, agent screenshot or preview start silently slept whichever
+   * artifact panel was already open — destroying its view and leaving the panel
+   * blank with no path back, since nothing on the renderer side wakes a slept
+   * session. Two artifact panels side by side is a legitimate layout, not an
+   * over-subscription.
    */
   private async enforceSessionCap(excludeSessionId?: string): Promise<void> {
     const cap = 1
     const readySessions = Array.from(this.records.values())
-      .filter((r) => r.session.status === 'ready' && r.session.id !== excludeSessionId)
+      .filter(
+        (r) =>
+          r.session.kind === 'dev-server' &&
+          r.session.status === 'ready' &&
+          r.session.id !== excludeSessionId
+      )
       .sort((a, b) => a.session.lastActiveAt - b.session.lastActiveAt)
 
     // Sleep enough sessions to stay within the cap (cap - 1 because the
@@ -885,9 +903,15 @@ export class PreviewSessionManager extends EventEmitter {
   setVisible(sessionId: string, visible: boolean): void {
     const record = this.records.get(sessionId)
     if (!record) return
+    const unchanged = record.lastVisible === visible
     record.lastVisible = visible
     const view = record.view
     if (!view || view.webContents.isDestroyed()) return
+    // Redundant toggles are not free: hiding a WebContentsView releases its
+    // compositor surface, and re-showing it can leave the view blank until
+    // something forces a repaint. A resize that pushes the same value on every
+    // frame must not put the view through that.
+    if (unchanged) return
     try {
       view.setVisible(visible)
     } catch {
