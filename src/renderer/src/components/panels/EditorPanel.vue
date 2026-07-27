@@ -180,6 +180,12 @@ function onTabSelect(value: string | number): void {
   if (tab?.preview) {
     codeStore.pinTab(id)
   }
+  // Selecting a tab leaves the caret on the trigger button, so the file you just
+  // switched to cannot be typed into until you click it. This fires only for a
+  // deliberate selection — a click, or enter/space under manual activation — so
+  // programmatic activation (an agent surfacing a file, a diff landing in the
+  // background) still keeps its hands off the user's focus.
+  codeStore.focusIn(id)
 }
 
 function onCloseTab(id: string): void {
