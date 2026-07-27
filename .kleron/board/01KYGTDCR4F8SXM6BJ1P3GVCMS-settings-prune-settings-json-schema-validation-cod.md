@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTDCR4F8SXM6BJ1P3GVCMS
 title: Settings prune + settings.json schema validation (codemirror-json-schema)
-status: backlog
+status: todo
 priority: medium
 labels:
   - editor
@@ -15,9 +15,9 @@ dependsOn:
   - 01KYGTATN5PR7RT3PG0RT1W8ER
   - 01KYGTBRWVQE6DQ988HY610441
 effort: medium
-order: 92
+order: 9
 created: '2026-07-27T03:38:04.419Z'
-updated: '2026-07-27T03:38:04.419Z'
+updated: '2026-07-27T15:58:46.417Z'
 ---
 **Agent:** _tbd_ (effort: medium) · execute the settings disposition table; no orphaned keys, no dead UI.
 

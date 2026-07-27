@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTBRWVQE6DQ988HY610441
 title: DiffTab → interactive merge/review surface (@codemirror/merge)
-status: backlog
+status: todo
 priority: high
 labels:
   - editor
@@ -14,9 +14,9 @@ dependsOn:
   - 01KYGT9DYA0PJMV4D23CDQ3TP9
   - 01KYGTATN5PR7RT3PG0RT1W8ER
 effort: high
-order: 88
+order: 5
 created: '2026-07-27T03:37:11.322Z'
-updated: '2026-07-27T03:37:11.322Z'
+updated: '2026-07-27T15:58:46.381Z'
 ---
 **Agent:** _tbd_ (effort: high) · the biggest CM win: diffs you can act on, not just look at.
 

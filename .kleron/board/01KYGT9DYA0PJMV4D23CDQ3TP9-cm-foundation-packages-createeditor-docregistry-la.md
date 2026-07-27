@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGT9DYA0PJMV4D23CDQ3TP9
 title: 'CM foundation: packages, createEditor, docRegistry, languages'
-status: backlog
+status: todo
 priority: high
 labels:
   - editor
@@ -10,9 +10,9 @@ labels:
 workstream: WS15
 workstreamId: WS15-1
 effort: high
-order: 84
+order: 1
 created: '2026-07-27T03:35:54.569Z'
-updated: '2026-07-27T03:35:54.569Z'
+updated: '2026-07-27T15:58:46.335Z'
 ---
 **Agent:** _tbd_ (effort: high) · CodeMirror 6 foundation layer — the module everything else builds on.
 
