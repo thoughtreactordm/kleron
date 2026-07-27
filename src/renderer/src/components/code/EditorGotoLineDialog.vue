@@ -20,9 +20,6 @@
         :ui="{ root: 'w-full', base: 'font-mono' }"
         @keydown.enter.prevent="submit"
       />
-      <p class="mt-2 text-xs text-muted">
-        {{ valid ? hint : 'Not a line number.' }}
-      </p>
     </template>
 
     <template #footer>
@@ -63,9 +60,15 @@ const spec = ref('')
 const inputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
 
 const lineCount = ref(1)
-const hint = computed(() => `1 to ${lineCount.value}. Prefix with + or - to jump relative.`)
 const valid = computed(
   () => spec.value.length === 0 || /^[+-]?\d+(?::\d+)?$/.test(spec.value.trim())
+)
+
+/** Doubles as the validation message — the modal's own description slot. */
+const hint = computed(() =>
+  valid.value
+    ? `1 to ${lineCount.value}. Prefix with + or - to jump relative.`
+    : 'Not a line number.'
 )
 
 function submit(): void {

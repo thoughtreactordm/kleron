@@ -1,138 +1,147 @@
 <template>
-  <div
+  <UCard
     v-if="isOpen"
-    class="absolute top-2 right-4 z-20 flex items-start gap-1 rounded-md border border-default bg-elevated p-1 shadow-lg"
+    variant="subtle"
+    class="absolute top-2 right-4 z-20 shadow-lg"
+    :ui="{ body: 'p-1 sm:p-1' }"
     @keydown.esc.stop.prevent="close"
   >
-    <UTooltip :text="showReplace ? 'Hide replace' : 'Show replace'">
-      <UButton
-        size="xs"
-        color="neutral"
-        variant="ghost"
-        :icon="showReplace ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
-        :aria-expanded="showReplace"
-        aria-label="Toggle replace"
-        @click="toggleReplace"
-      />
-    </UTooltip>
-
-    <div class="flex flex-col gap-1">
-      <!-- Find row -->
-      <div class="flex items-center gap-1">
-        <UInput
-          ref="findInputRef"
-          v-model="searchText"
+    <div class="flex items-start gap-1">
+      <UTooltip :text="showReplace ? 'Hide replace' : 'Show replace'">
+        <UButton
           size="xs"
-          placeholder="Find"
-          autocomplete="off"
-          spellcheck="false"
-          :color="queryValid ? 'neutral' : 'error'"
-          :highlight="!queryValid"
-          :ui="{ root: 'w-64', base: 'pe-[5.5rem] font-mono' }"
-          @keydown.enter.prevent="findRelative($event.shiftKey ? -1 : 1)"
-        >
-          <template #trailing>
-            <div class="flex items-center gap-px">
-              <UTooltip
-                v-for="toggle in TOGGLES"
-                :key="toggle.key"
-                :text="toggle.label"
-              >
-                <UButton
-                  size="xs"
-                  :icon="toggle.icon"
-                  :color="toggles[toggle.key] ? 'primary' : 'neutral'"
-                  :variant="toggles[toggle.key] ? 'soft' : 'ghost'"
-                  :aria-pressed="toggles[toggle.key]"
-                  :aria-label="toggle.label"
-                  :ui="{ base: 'p-1' }"
-                  @click="flip(toggle.key)"
-                />
-              </UTooltip>
-            </div>
-          </template>
-        </UInput>
-
-        <span class="w-24 shrink-0 truncate text-xs tabular-nums text-muted">
-          {{ matchLabel }}
-        </span>
-
-        <UTooltip text="Previous match">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-chevron-up"
-            aria-label="Previous match"
-            :disabled="!hasMatches"
-            @click="findRelative(-1)"
-          />
-        </UTooltip>
-        <UTooltip text="Next match">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-chevron-down"
-            aria-label="Next match"
-            :disabled="!hasMatches"
-            @click="findRelative(1)"
-          />
-        </UTooltip>
-        <UTooltip text="Close">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-x"
-            aria-label="Close find"
-            @click="close"
-          />
-        </UTooltip>
-      </div>
-
-      <!-- Replace row -->
-      <div
-        v-if="showReplace"
-        class="flex items-center gap-1"
-      >
-        <UInput
-          ref="replaceInputRef"
-          v-model="replaceText"
-          size="xs"
-          placeholder="Replace"
-          autocomplete="off"
-          spellcheck="false"
           color="neutral"
-          :ui="{ root: 'w-64', base: 'font-mono' }"
-          @keydown.enter.prevent="$event.ctrlKey || $event.metaKey ? runReplaceAll() : runReplace()"
+          variant="ghost"
+          :icon="showReplace ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+          :aria-expanded="showReplace"
+          aria-label="Toggle replace"
+          @click="toggleReplace"
         />
+      </UTooltip>
 
-        <UTooltip text="Replace">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-replace"
-            aria-label="Replace"
-            :disabled="!hasMatches"
-            @click="runReplace"
+      <div class="flex flex-col gap-1">
+        <!-- Find -->
+        <div class="flex items-center gap-2">
+          <UFieldGroup size="xs">
+            <UInput
+              ref="findInputRef"
+              v-model="searchText"
+              placeholder="Find"
+              autocomplete="off"
+              spellcheck="false"
+              :color="queryValid ? 'neutral' : 'error'"
+              :highlight="!queryValid"
+              :ui="{ root: 'w-56', base: 'font-mono' }"
+              @keydown.enter.prevent="findRelative($event.shiftKey ? -1 : 1)"
+            />
+            <UTooltip
+              v-for="toggle in TOGGLES"
+              :key="toggle.key"
+              :text="toggle.label"
+            >
+              <UButton
+                :icon="toggle.icon"
+                :color="toggles[toggle.key] ? 'primary' : 'neutral'"
+                :variant="toggles[toggle.key] ? 'subtle' : 'outline'"
+                :aria-pressed="toggles[toggle.key]"
+                :aria-label="toggle.label"
+                @click="flip(toggle.key)"
+              />
+            </UTooltip>
+          </UFieldGroup>
+
+          <UBadge
+            :color="queryValid ? 'neutral' : 'error'"
+            variant="subtle"
+            size="sm"
+            :label="matchLabel"
+            :ui="{ base: 'w-24 justify-center tabular-nums' }"
           />
-        </UTooltip>
-        <UTooltip text="Replace all">
-          <UButton
-            size="xs"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-replace-all"
-            aria-label="Replace all"
-            :disabled="!hasMatches"
-            @click="runReplaceAll"
+
+          <USeparator
+            orientation="vertical"
+            decorative
+            class="h-5"
           />
-        </UTooltip>
+
+          <UFieldGroup size="xs">
+            <UTooltip text="Previous match">
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevron-up"
+                aria-label="Previous match"
+                :disabled="!hasMatches"
+                @click="findRelative(-1)"
+              />
+            </UTooltip>
+            <UTooltip text="Next match">
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-chevron-down"
+                aria-label="Next match"
+                :disabled="!hasMatches"
+                @click="findRelative(1)"
+              />
+            </UTooltip>
+          </UFieldGroup>
+
+          <UTooltip text="Close">
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-x"
+              aria-label="Close find"
+              @click="close"
+            />
+          </UTooltip>
+        </div>
+
+        <!-- Replace -->
+        <div
+          v-if="showReplace"
+          class="flex items-center gap-2"
+        >
+          <UFieldGroup size="xs">
+            <UInput
+              ref="replaceInputRef"
+              v-model="replaceText"
+              placeholder="Replace"
+              autocomplete="off"
+              spellcheck="false"
+              color="neutral"
+              :ui="{ root: 'w-56', base: 'font-mono' }"
+              @keydown.enter.prevent="
+                $event.ctrlKey || $event.metaKey ? runReplaceAll() : runReplace()
+              "
+            />
+            <UTooltip text="Replace">
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-replace"
+                aria-label="Replace"
+                :disabled="!hasMatches"
+                @click="runReplace"
+              />
+            </UTooltip>
+            <UTooltip text="Replace all">
+              <UButton
+                color="neutral"
+                variant="outline"
+                icon="i-lucide-replace-all"
+                aria-label="Replace all"
+                :disabled="!hasMatches"
+                @click="runReplaceAll"
+              />
+            </UTooltip>
+          </UFieldGroup>
+        </div>
       </div>
     </div>
-  </div>
+  </UCard>
 </template>
 
 <script setup lang="ts">
@@ -193,7 +202,7 @@ const replaceInputRef = ref<{ inputRef?: HTMLInputElement } | null>(null)
 const hasMatches = computed(() => queryValid.value && matches.value.total > 0)
 
 const matchLabel = computed(() => {
-  if (!searchText.value) return ''
+  if (!searchText.value) return 'No search'
   if (!queryValid.value) return 'Bad pattern'
   if (matches.value.total === 0) return 'No results'
   const total = matches.value.capped ? `${matches.value.total}+` : String(matches.value.total)
