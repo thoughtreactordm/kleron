@@ -217,12 +217,12 @@
         />
       </template>
 
-      <!-- Nothing bound (e.g. spawned without an artifactId param) -->
-      <PanelEmpty
+      <!-- Nothing bound (e.g. spawned without an artifactId param) — the empty
+           state doubles as the artifact browser, so the panel is a way *in*
+           rather than a dead end (WS14-10). -->
+      <ArtifactEmptyState
         v-else
-        icon="i-lucide-shapes"
-        title="No artifact open"
-        description="Ask an agent to create an artifact, or open one from the command palette."
+        :instance-id="instanceId"
       />
     </div>
   </DockviewProviders>
@@ -234,6 +234,7 @@ import type { DockviewPanelApi } from 'dockview-core'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import ArtifactEmptyState from './artifacts/ArtifactEmptyState.vue'
 import ArtifactSvgView from './artifacts/ArtifactSvgView.vue'
 import ArtifactMermaidView from './artifacts/ArtifactMermaidView.vue'
 import MarkdownViewer from '../shared/markdown/MarkdownViewer.vue'

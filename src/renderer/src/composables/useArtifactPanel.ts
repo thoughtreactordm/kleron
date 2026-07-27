@@ -1,5 +1,6 @@
 import { reactive } from 'vue'
 import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
+import { recordArtifactVisit } from '@renderer/composables/useArtifactRecents'
 import type { ArtifactMeta, ArtifactOpenPayload } from '@shared/artifacts'
 
 /**
@@ -115,7 +116,10 @@ async function loadInto(
   })
 
   // Titles are only known after the read on the restore path.
-  if (meta) dockviewApi.value?.getPanel(instanceId)?.api.setTitle(artifactTabLabel(meta.title))
+  if (meta) {
+    dockviewApi.value?.getPanel(instanceId)?.api.setTitle(artifactTabLabel(meta.title))
+    recordArtifactVisit(artifactId)
+  }
 }
 
 /**
@@ -125,6 +129,25 @@ async function loadInto(
 export async function ensureArtifactLoaded(instanceId: string, artifactId: string): Promise<void> {
   if (entries.has(instanceId)) return
   await loadInto(instanceId, artifactId)
+}
+
+/**
+ * Bind an artifact into a panel that is already open — the browser empty state
+ * picking something from its own host (WS14-10). Loading in place beats
+ * spawning a sibling, which would leave the panel the user clicked in sitting
+ * empty next to the one they wanted. The `artifactId` param is written through
+ * so a layout restore rebinds it like any agent-opened panel.
+ */
+export async function bindArtifactToInstance(
+  instanceId: string,
+  artifactId: string,
+  version?: number | null
+): Promise<void> {
+  const panel = dockviewApi.value?.getPanel(instanceId)
+  if (!panel) return
+  panel.api.updateParameters({ ...(panel.params ?? {}), artifactId })
+  await loadInto(instanceId, artifactId, version)
+  panel.api.setActive()
 }
 
 /**
