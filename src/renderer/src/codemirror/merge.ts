@@ -201,7 +201,13 @@ function createUnifiedMerge(
         // The package's own per-chunk buttons. Hidden when the tab is view-only:
         // a control that cannot act is worse than no control.
         mergeControls: !readOnly,
-        allowInlineDiffs: true,
+        // `allowInlineDiffs` stays off (the package default). It renders a
+        // single-token change inline instead of as a deleted/inserted pair,
+        // which reads better — but it does that by suppressing the deleted
+        // chunk's *content* while still emitting its container, and that
+        // container is what holds the Accept/Reject buttons. The result is a
+        // button row with no box, floating over the next line. Readability is
+        // not worth unusable controls.
         collapseUnchanged: collapseFor(options.original, options.modified),
         diffConfig: DIFF_CONFIG
       }),

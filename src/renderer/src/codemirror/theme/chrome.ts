@@ -235,21 +235,42 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       // fills stay low-alpha because a chunk can be hundreds of lines tall —
       // the saturated colour goes on the changed *characters* and the gutter
       // stripe, which are the parts the eye actually needs to land on.
-      '&.cm-merge-a .cm-changedLine, .cm-deletedChunk': {
+      '&.cm-merge-a .cm-changedLine': {
         backgroundColor: twHexAlpha('red', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
       },
       '&.cm-merge-b .cm-changedLine, .cm-inlineChangedLine': {
         backgroundColor: twHexAlpha('green', isDark ? 500 : 400, isDark ? 0.11 : 0.13)
       },
-      '&.cm-merge-a .cm-changedText, .cm-deletedChunk .cm-deletedText': {
+      '&.cm-merge-a .cm-changedText': {
         background: twHexAlpha('red', isDark ? 400 : 500, 0.3)
       },
       '&.cm-merge-b .cm-changedText': {
         background: twHexAlpha('green', isDark ? 400 : 500, 0.3)
       },
-      // Unified mode paints both sides into one editor, so it is not `cm-merge-b`.
-      '.cm-deletedChunk .cm-deletedText, .cm-deletedLine': {
+      /*
+       * The deleted-chunk container carries no fill of its own, and this is not
+       * a style preference — the package renders one of these for *every* chunk,
+       * including a chunk that only adds lines, where it holds nothing but the
+       * Accept/Reject buttons. Tinting the container would paint a red strip
+       * across an insertion. The red goes on the deleted lines themselves.
+       *
+       * `position: relative` and the height floor exist for that same empty
+       * case: the package puts `.cm-chunkButtons` at `position: absolute` and
+       * never positions its parent, so with nothing else in the box the chunk
+       * collapses to zero height and the buttons escape to the editor's edge,
+       * overlapping the following line and each other. Anchoring them to their
+       * own chunk and reserving a row keeps them where they belong and hittable.
+       */
+      '.cm-deletedChunk': {
+        position: 'relative',
+        minHeight: '1.5em'
+      },
+      '.cm-deletedLine': {
         background: twHexAlpha('red', isDark ? 400 : 500, 0.18)
+      },
+      // Changed characters inside a deleted line — the part worth reading.
+      '.cm-deletedChunk .cm-deletedText': {
+        background: twHexAlpha('red', isDark ? 400 : 500, 0.32)
       },
       '.cm-insertedLine': {
         background: twHexAlpha('green', isDark ? 400 : 500, 0.18)
