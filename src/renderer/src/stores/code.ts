@@ -1,16 +1,39 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type * as Monaco from 'monaco-editor'
+import { EditorView } from '@codemirror/view'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { languageFromExt } from '../utils/languageFromExt'
 
 // Editor instance registry — lives outside Pinia state to avoid Vue reactivity on DOM objects
-const editorRefs = new Map<string, Monaco.editor.IStandaloneCodeEditor>()
+const editorRefs = new Map<string, EditorView>()
 
-// Diff editor instance registry — parallel map for Monaco diff editors
+// Diff editor instance registry — parallel map for Monaco diff editors.
+// DiffTab is still on Monaco; it converts in WS15-6.
 const diffEditorRefs = new Map<string, Monaco.editor.IStandaloneDiffEditor>()
+
+/**
+ * Resolve a 1-based line / 1-based column into a document offset, clamped to
+ * the document. Reveal callers come from git blame, stack traces and the
+ * preview picker, so out-of-range positions are routine rather than a bug.
+ */
+function offsetAt(view: EditorView, line: number, column: number): number {
+  const doc = view.state.doc
+  const target = doc.line(Math.min(Math.max(line, 1), doc.lines))
+  return Math.min(target.from + Math.max(column - 1, 0), target.to)
+}
+
+/** Move the cursor to `line`/`column`, centre it, and focus the view. */
+function revealPosition(view: EditorView, line: number, column: number): void {
+  const pos = offsetAt(view, line, column)
+  view.dispatch({
+    selection: { anchor: pos },
+    effects: EditorView.scrollIntoView(pos, { y: 'center' })
+  })
+  view.focus()
+}
 
 // Save function registry — each CodeTab registers its save callback so the menu can trigger saves
 const saveFnRefs = new Map<string, () => Promise<void>>()
@@ -227,11 +250,9 @@ export const useCodeStore = defineStore('code', () => {
     const inst = findInstanceOfTab(tabId)
     const tab = inst?.tabs.find((t) => t.id === tabId)
     if (!tab) return
-    const editor = editorRefs.get(tabId)
-    if (editor) {
-      editor.revealPositionInCenter({ lineNumber: line, column })
-      editor.setPosition({ lineNumber: line, column })
-      editor.focus()
+    const view = editorRefs.get(tabId)
+    if (view) {
+      revealPosition(view, line, column)
       tab.pendingReveal = null
     } else {
       tab.pendingReveal = { line, column }
@@ -242,17 +263,17 @@ export const useCodeStore = defineStore('code', () => {
     const inst = findInstanceOfTab(tabId)
     const tab = inst?.tabs.find((t) => t.id === tabId)
     if (!tab || !tab.pendingReveal) return
-    const editor = editorRefs.get(tabId)
-    if (!editor) return
+    const view = editorRefs.get(tabId)
+    if (!view) return
     const { line, column } = tab.pendingReveal
     tab.pendingReveal = null
+    // A frame late: the view was created this tick and has not measured its
+    // line heights yet, so scrolling now would centre on stale geometry.
     requestAnimationFrame(() => {
-      const e = editorRefs.get(tabId)
-      if (!e) return
-      e.layout()
-      e.revealPositionInCenter({ lineNumber: line, column })
-      e.setPosition({ lineNumber: line, column })
-      e.focus()
+      const v = editorRefs.get(tabId)
+      if (!v) return
+      v.requestMeasure()
+      revealPosition(v, line, column)
     })
   }
 
@@ -312,8 +333,8 @@ export const useCodeStore = defineStore('code', () => {
 
   // ── Editor / save-fn registries (keyed by tab id, instance-agnostic) ─
 
-  function registerEditor(id: string, editor: Monaco.editor.IStandaloneCodeEditor): void {
-    editorRefs.set(id, editor)
+  function registerEditor(id: string, view: EditorView): void {
+    editorRefs.set(id, view)
   }
 
   function unregisterEditor(id: string): void {
@@ -348,12 +369,6 @@ export const useCodeStore = defineStore('code', () => {
         return fn ? fn() : Promise.resolve()
       })
     )
-  }
-
-  function applyFontOptions(fontFamily: string, fontSize: number): void {
-    editorRefs.forEach((editor) => {
-      editor.updateOptions({ fontFamily, fontSize })
-    })
   }
 
   // ── Diff operations ─────────────────────────────────────────────────
@@ -435,22 +450,28 @@ export const useCodeStore = defineStore('code', () => {
 
   // ── Global editor operations (active instance) ──────────────────────
 
-  function getActiveEditorInstance(): Monaco.editor.IStandaloneCodeEditor | null {
+  function getActiveEditorInstance(): EditorView | null {
     const inst = getInstance(activeInstanceId.value)
     if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
     return editorRefs.get(inst.activeTabId) ?? null
   }
 
+  /**
+   * Run a named editor action on the focused view.
+   *
+   * Stubbed for the CodeMirror conversion: the four Monaco action ids the menus
+   * still pass in (`editor.action.revealDefinition` and friends) have no CM
+   * equivalent until the command registry lands in WS15-4, which replaces both
+   * the ids and this lookup. Focusing the view is the honest partial behaviour
+   * — the menu item does *something* rather than silently doing nothing.
+   */
   function runEditorAction(actionId: string): void {
-    const editor = getActiveEditorInstance()
-    if (!editor) return
-    editor.focus()
-    void editor.getAction(actionId)?.run()
+    console.debug('[code] editor action not yet bound to CodeMirror:', actionId)
+    getActiveEditorInstance()?.focus()
   }
 
   function activeEditorHasFocus(): boolean {
-    const editor = getActiveEditorInstance()
-    return !!editor && editor.hasTextFocus()
+    return getActiveEditorInstance()?.hasFocus ?? false
   }
 
   function getActiveSelectionCard(): ContextCard | null {
@@ -458,18 +479,19 @@ export const useCodeStore = defineStore('code', () => {
     if (!inst || !inst.activeTabId || inst.activeTabKind !== 'editor') return null
     const tab = inst.tabs.find((t) => t.id === inst.activeTabId)
     if (!tab) return null
-    const editor = editorRefs.get(inst.activeTabId)
-    if (!editor) return null
-    const selection = editor.getSelection()
-    const model = editor.getModel()
-    if (!selection || selection.isEmpty() || !model) return null
-    const text = model.getValueInRange(selection)
+    const view = editorRefs.get(inst.activeTabId)
+    if (!view) return null
+    const range = view.state.selection.main
+    if (range.empty) return null
+    const text = view.state.sliceDoc(range.from, range.to)
     if (!text) return null
+    const startLine = view.state.doc.lineAt(range.from).number
+    const endLine = view.state.doc.lineAt(range.to).number
     const fileName = tab.filepath.split(/[/\\]/).pop() ?? tab.filepath
     return {
       id: crypto.randomUUID(),
       type: 'code-selection',
-      title: `${fileName}:${selection.startLineNumber}–${selection.endLineNumber}`,
+      title: `${fileName}:${startLine}–${endLine}`,
       summary: text.slice(0, 100),
       content: text,
       preview: text.slice(0, 300),
@@ -477,8 +499,8 @@ export const useCodeStore = defineStore('code', () => {
         panelId: inst.id,
         metadata: {
           filePath: tab.filepath,
-          startLine: selection.startLineNumber,
-          endLine: selection.endLineNumber,
+          startLine,
+          endLine,
           language: tab.language
         }
       },
@@ -582,7 +604,6 @@ export const useCodeStore = defineStore('code', () => {
     unregisterSaveFn,
     saveActiveTab,
     saveAllDirty,
-    applyFontOptions,
     openDiff,
     closeDiffTab,
     setActiveDiff,

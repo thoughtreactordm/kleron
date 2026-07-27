@@ -136,8 +136,6 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
-import { useCodeStore } from '../stores/code'
-import { SURFACED_EDITOR_ACTION_IDS } from '@renderer/monaco/editorNavActions'
 import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
@@ -260,7 +258,6 @@ const { agents } = useAgentConfig()
 const capStore = useCapabilitiesStore()
 const { kickoff } = useKickoff()
 const store = useAppStore()
-const codeStore = useCodeStore()
 const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
@@ -515,27 +512,11 @@ watch(
     gitOp.value = null
     searchTerm.value = ''
 
-    // Snapshot Monaco actions before focus shifts to the palette input
-    if (codeStore.activeTabKind === 'editor') {
-      const editor = codeStore.getActiveEditorInstance()
-      if (editor) {
-        editorActions.value = editor
-          .getSupportedActions()
-          .filter((a) => !a.id.startsWith('kleron.') && !SURFACED_EDITOR_ACTION_IDS.has(a.id))
-          .map((a) => ({
-            id: a.id,
-            label: a.label,
-            run: () => {
-              editor.focus()
-              void a.run()
-            }
-          }))
-      } else {
-        editorActions.value = []
-      }
-    } else {
-      editorActions.value = []
-    }
+    // Editor actions in the palette came from Monaco's `getSupportedActions()`
+    // introspection, which CodeMirror has no equivalent of. WS15-4 refills this
+    // from the command registry — the single source that also generates the
+    // keymaps — so the list stays empty until then.
+    editorActions.value = []
 
     // Load file list when palette opens
     if (store.currentProject?.path) {

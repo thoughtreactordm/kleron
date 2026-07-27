@@ -1,7 +1,21 @@
+/**
+ * Formatter coordinator — engine-agnostic.
+ *
+ * Formerly `monaco/formatterCoordinator.ts`. The valuable part of that module
+ * was always string-in/string-out (`formatCode`) plus the "which formatter is
+ * active" state; only the *apply* seam was Monaco-shaped, and CodeMirror
+ * surfaces apply their own changesets. So the coordinator moved out of
+ * `monaco/` and the Monaco-bound `formatEditorContent` helper died with it.
+ *
+ * `activate()` still registers Monaco's document-formatting provider for the
+ * surfaces that have not been converted yet (DiffTab, MarkdownEditor). Those
+ * imports are dynamic, so this module carries no static Monaco dependency and
+ * the registration lines simply delete themselves out when `monaco/` goes.
+ */
+
 import { watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import type { IDisposable } from 'monaco-editor'
-import type * as monaco from 'monaco-editor'
 import { useSettingsStore } from '@renderer/stores/settings'
 
 let currentDisposable: IDisposable | null = null
@@ -20,7 +34,7 @@ async function loadProjectConfig(): Promise<{
 }
 
 async function activate(formatter: 'prettier' | 'biome'): Promise<void> {
-  console.log(`[formatterCoordinator] Activating formatter: ${formatter}`)
+  console.log(`[formatting] Activating formatter: ${formatter}`)
   currentDisposable?.dispose()
   currentDisposable = null
   activeFormatter = formatter
@@ -29,25 +43,34 @@ async function activate(formatter: 'prettier' | 'biome'): Promise<void> {
 
   if (formatter === 'biome') {
     try {
-      const { registerBiomeFormatter, applyProjectConfig } = await import('./biomeFormatter')
+      const { registerBiomeFormatter, applyProjectConfig } =
+        await import('@renderer/monaco/biomeFormatter')
       currentDisposable = registerBiomeFormatter()
-      console.log('[formatterCoordinator] Biome formatter registered successfully')
       if (config.biome) {
         applyProjectConfig(config.biome)
       }
     } catch (err) {
-      console.error('[formatterCoordinator] Failed to activate Biome:', err)
+      console.error('[formatting] Failed to activate Biome:', err)
     }
   } else {
-    const { registerPrettierFormatter, applyProjectConfig } = await import('./prettierFormatter')
+    const { registerPrettierFormatter, applyProjectConfig } =
+      await import('@renderer/monaco/prettierFormatter')
     if (config.prettier) {
       applyProjectConfig(config.prettier)
     }
     currentDisposable = registerPrettierFormatter()
-    console.log('[formatterCoordinator] Prettier formatter registered')
   }
 }
 
+/**
+ * Format `source` and hand the result back as a string. Never throws — a
+ * formatter that fails returns the input unchanged, so callers can apply the
+ * result unconditionally.
+ *
+ * `languageId` is the Monaco-flavoured language name (`typescript`, `vue`,
+ * `json`…) that Prettier/Biome key their parsers off; it is deliberately not
+ * the CodeMirror `LanguageId`.
+ */
 export async function formatCode(
   source: string,
   languageId: string,
@@ -55,34 +78,19 @@ export async function formatCode(
 ): Promise<string> {
   try {
     if (languageId === 'rust') {
-      const rust = await import('./rustLanguage')
+      const rust = await import('@renderer/monaco/rustLanguage')
       return await rust.formatRustCode(source, filePath)
     }
     if (activeFormatter === 'biome') {
-      const biome = await import('./biomeFormatter')
+      const biome = await import('@renderer/monaco/biomeFormatter')
       return await biome.formatCode(source, languageId, filePath)
     }
-    const prettier = await import('./prettierFormatter')
+    const prettier = await import('@renderer/monaco/prettierFormatter')
     return await prettier.formatCode(source, languageId)
   } catch (err) {
-    console.warn('[formatterCoordinator] formatCode failed:', err)
+    console.warn('[formatting] formatCode failed:', err)
     return source
   }
-}
-
-export async function formatEditorContent(
-  editor: monaco.editor.IStandaloneCodeEditor
-): Promise<void> {
-  if (editor.getModel()?.getLanguageId() === 'rust') {
-    const rust = await import('./rustLanguage')
-    return rust.formatRustEditorContent(editor)
-  }
-  if (activeFormatter === 'biome') {
-    const biome = await import('./biomeFormatter')
-    return biome.formatEditorContent(editor)
-  }
-  const prettier = await import('./prettierFormatter')
-  return prettier.formatEditorContent(editor)
 }
 
 export function initFormatterCoordinator(): void {

@@ -3,7 +3,7 @@ import './assets/chat-markdown.css'
 import './monaco-env'
 import './monaco'
 import { registerSettingsJsonSchema } from './monaco'
-import { initFormatterCoordinator } from './monaco/formatterCoordinator'
+import { initFormatterCoordinator } from './formatting'
 import { registerRustLanguageSupport } from './monaco/rustLanguage'
 import { initMarkdown } from './utils/markdown'
 

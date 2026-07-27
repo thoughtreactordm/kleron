@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTATN5PR7RT3PG0RT1W8ER
 title: CodeTab conversion to CodeMirror (non-blocking format-on-save)
-status: todo
+status: in-progress
 priority: high
 labels:
   - editor
@@ -13,9 +13,9 @@ dependsOn:
   - 01KYGT9DYA0PJMV4D23CDQ3TP9
   - 01KYGTA2Y2MHXAT1HC7A7CKRNM
 effort: high
-order: 3
+order: 1
 created: '2026-07-27T03:36:40.356Z'
-updated: '2026-07-27T15:58:46.361Z'
+updated: '2026-07-27T17:17:27.597Z'
 ---
 **Agent:** _tbd_ (effort: high) · convert the main code editing surface; absorbs the WS8-2 save-slow fix by design.
 

@@ -1,38 +1,55 @@
 <template>
-  <div class="code-tab-container">
+  <div class="relative size-full">
     <div
       ref="containerRef"
-      class="code-tab-editor"
+      class="size-full"
     />
 
-    <!-- Drag-to-chat handle — appears when text is selected -->
-    <UTooltip
-      v-if="dragHandleVisible"
-      text="Drag selection to chat as context"
+    <!-- Selection actions — follow the end of the selection, like Monaco's did -->
+    <div
+      v-if="overlayStyle"
+      class="absolute z-10 flex items-center gap-px"
+      :style="overlayStyle"
     >
-      <div
-        class="code-drag-handle"
-        :style="dragHandleStyle"
-        draggable="true"
-        @dragstart="onDragStart"
-      >
-        <span class="code-drag-handle__icon">⠿</span>
-      </div>
-    </UTooltip>
+      <UTooltip text="Drag selection to chat as context">
+        <div
+          class="flex size-5 cursor-grab items-center justify-center rounded-l bg-primary text-xs leading-none text-inverted opacity-85 transition-opacity select-none hover:opacity-100 active:cursor-grabbing"
+          draggable="true"
+          @dragstart="onDragStart"
+        >
+          <span class="pointer-events-none">⠿</span>
+        </div>
+      </UTooltip>
+
+      <UTooltip text="Pin selection to chat">
+        <button
+          type="button"
+          class="flex size-5 cursor-pointer items-center justify-center rounded-r bg-primary text-inverted opacity-85 transition-opacity hover:opacity-100"
+          @mousedown.prevent
+          @click="pinSelectionToChat"
+        >
+          <UIcon
+            name="i-lucide-pin"
+            class="pointer-events-none size-3"
+          />
+        </button>
+      </UTooltip>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import * as monaco from 'monaco-editor'
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { search } from '@codemirror/search'
+import { Prec, Text } from '@codemirror/state'
+import { EditorView, keymap } from '@codemirror/view'
+import { onMounted, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useSettingsStore, settingsFilePath } from '@renderer/stores/settings'
-import { formatEditorContent, formatCode } from '@renderer/monaco/formatterCoordinator'
-import { acquireModel, releaseModel } from '@renderer/monaco/modelRegistry'
-import { installEditorOpener } from '@renderer/monaco/editorNavigation'
+import { createEditor, type EditorHandle, type LanguageId } from '@renderer/codemirror'
+import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 
 const props = defineProps<{
@@ -44,163 +61,59 @@ const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 
 const containerRef = ref<HTMLElement | null>(null)
-// shallowRef, NOT ref: a Monaco editor must never be deeply reactive. A plain
-// ref() wraps the editor's entire internal object graph in Vue proxies, and
-// editor.dispose() (on tab close) then walks/mutates that graph through thousands
-// of proxies — which hung the app permanently on close. shallowRef keeps the
-// editor instance raw while still tracking the .value assignment.
-const editorRef = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
+
+// Plain `let`, not a ref: the handle owns an EditorView, and a Vue proxy over a
+// CodeMirror view is both pointless (nothing in the template reads it) and a
+// hazard (deep reactivity over an editor's internal graph is what hung tab
+// close under Monaco). Nothing outside this component needs it either — the
+// store gets the raw view via `registerEditor`.
+let editorHandle: EditorHandle | null = null
+
 let autoSaveTimer: ReturnType<typeof setTimeout> | null = null
+let destroyed = false
 
 // A single in-flight save promise per tab. Concurrent triggers (Ctrl+S while an
 // autosave is mid-write) coalesce onto it instead of racing through boolean
 // flags, which is what previously left the dirty flag wedged.
 let saveInFlight: Promise<void> | null = null
 
-// ── Drag handle state ──────────────────────────────────────────────────────
+// One format pass at a time — two in flight would race to apply results computed
+// from different documents. A request that arrives mid-pass is queued instead of
+// dropped, so the edit that triggered it still gets formatted; `queuedResave`
+// carries whether any of the coalesced requests wanted the result written back.
+let formatInFlight = false
+let queuedResave: boolean | null = null
 
-const dragHandleVisible = ref(false)
-const dragHandleStyle = ref<{ top: string; left: string }>({ top: '0px', left: '0px' })
+// Set while a format result is being dispatched, so the change listener does not
+// treat the formatter's own edit as user typing and (re)arm the autosave timer.
+let applyingFormat = false
 
-let selectionSnapshot: monaco.Selection | null = null
-
-function updateDragHandle(editor: monaco.editor.IStandaloneCodeEditor): void {
-  const selection = editor.getSelection()
-  if (!selection || selection.isEmpty()) {
-    dragHandleVisible.value = false
-    selectionSnapshot = null
-    return
-  }
-
-  selectionSnapshot = selection
-
-  const endPos = { lineNumber: selection.endLineNumber, column: selection.endColumn }
-  const pixelPos = editor.getScrolledVisiblePosition(endPos)
-
-  if (!pixelPos) {
-    dragHandleVisible.value = false
-    return
-  }
-
-  dragHandleStyle.value = {
-    top: `${pixelPos.top + 4}px`,
-    left: `${pixelPos.left + 8}px`
-  }
-  dragHandleVisible.value = true
+/**
+ * CodeMirror language id → the id Prettier/Biome key their parsers off.
+ *
+ * The store's `tab.language` cannot stand in for this: `languageFromExt` reports
+ * `.vue` as `html` and `.tsx` as `typescript` — right for the formatter, wrong
+ * for the grammar — so the two consumers need separate lookups. Ids absent from
+ * this table are already what the formatter expects.
+ */
+const FORMATTER_LANGUAGES: Partial<Record<LanguageId, string>> = {
+  tsx: 'typescript',
+  jsx: 'javascript',
+  sass: 'scss'
 }
 
-function onDragStart(e: DragEvent): void {
-  const editor = editorRef.value
-  if (!editor || !selectionSnapshot || selectionSnapshot.isEmpty()) return
-
-  const model = editor.getModel()
-  const selectedText = model?.getValueInRange(selectionSnapshot) ?? ''
-  if (!selectedText) return
-
-  const filePath = props.tab.filepath
-  const fileName = filePath.split(/[/\\]/).pop() ?? filePath
-  const startLine = selectionSnapshot.startLineNumber
-  const endLine = selectionSnapshot.endLineNumber
-  const title = `${fileName}:${startLine}–${endLine}`
-
-  const card: ContextCard = {
-    id: crypto.randomUUID(),
-    type: 'code-selection',
-    title,
-    summary: selectedText.slice(0, 100),
-    content: selectedText,
-    preview: selectedText.slice(0, 300),
-    source: {
-      panelId: 'editor',
-      metadata: { filePath, startLine, endLine, language: props.tab.language }
-    },
-    pinned: false,
-    createdAt: Date.now()
-  }
-
-  if (e.dataTransfer) {
-    e.dataTransfer.effectAllowed = 'copy'
-    e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(card))
-    e.dataTransfer.setData('text/plain', selectedText)
-  }
+function formatterLanguage(): string {
+  const id = editorHandle?.languageId ?? 'plaintext'
+  return FORMATTER_LANGUAGES[id] ?? id
 }
-
-// Capture a safe initial theme for editor creation only.  Runtime theme
-// changes are handled globally by useThemeSync (monaco.editor.setTheme).
-const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
-const initialEditorTheme = settingsStore.get('editor.theme')
-const initialTheme = settingsStore.get('appearance.editorMatchUI')
-  ? 'match-ui'
-  : BUILTIN.has(initialEditorTheme)
-    ? initialEditorTheme
-    : 'vs-dark'
-
-const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOptions>(() => ({
-  automaticLayout: true,
-
-  // Font
-  fontSize: settingsStore.get('editor.fontSize'),
-  fontFamily: settingsStore.get('editor.fontFamily'),
-  fontLigatures: settingsStore.get('editor.fontLigatures'),
-
-  lineHeight: settingsStore.get('editor.lineHeight'),
-
-  // Display
-  minimap: { enabled: settingsStore.get('editor.minimap') },
-  wordWrap: settingsStore.get('editor.wordWrap'),
-  lineNumbers: settingsStore.get('editor.lineNumbers'),
-  renderWhitespace: settingsStore.get('editor.renderWhitespace'),
-  renderLineHighlight: settingsStore.get('editor.renderLineHighlight'),
-  smoothScrolling: settingsStore.get('editor.smoothScrolling'),
-  stickyScroll: { enabled: settingsStore.get('editor.stickyScroll') },
-  scrollBeyondLastLine: settingsStore.get('editor.scrollBeyondLastLine'),
-  mouseWheelZoom: settingsStore.get('editor.mouseWheelZoom'),
-  padding: {
-    top: settingsStore.get('editor.padding.top'),
-    bottom: settingsStore.get('editor.padding.bottom')
-  },
-
-  // Cursor
-  cursorBlinking: settingsStore.get('editor.cursorBlinking'),
-  cursorStyle: settingsStore.get('editor.cursorStyle'),
-
-  // Behavior
-  tabSize: settingsStore.get('editor.tabSize'),
-  insertSpaces: settingsStore.get('editor.insertSpaces'),
-  bracketPairColorization: { enabled: settingsStore.get('editor.bracketPairColorization') },
-  guides: {
-    indentation: settingsStore.get('editor.guides.indentation'),
-    bracketPairs: settingsStore.get('editor.guides.bracketPairs')
-  },
-  folding: settingsStore.get('editor.folding'),
-  linkedEditing: settingsStore.get('editor.linkedEditing'),
-  formatOnType: settingsStore.get('editor.formatOnType'),
-  autoClosingBrackets: settingsStore.get('editor.autoClosingBrackets'),
-  autoClosingQuotes: settingsStore.get('editor.autoClosingQuotes'),
-  matchBrackets: settingsStore.get('editor.matchBrackets'),
-
-  // Suggestions & hover
-  quickSuggestions: settingsStore.get('editor.quickSuggestions'),
-  suggestOnTriggerCharacters: settingsStore.get('editor.suggestOnTriggerCharacters'),
-  acceptSuggestionOnEnter: settingsStore.get('editor.acceptSuggestionOnEnter'),
-  tabCompletion: settingsStore.get('editor.tabCompletion'),
-  snippetSuggestions: settingsStore.get('editor.snippetSuggestions'),
-  wordBasedSuggestions: settingsStore.get('editor.wordBasedSuggestions'),
-  parameterHints: { enabled: settingsStore.get('editor.parameterHints') },
-  hover: {
-    enabled: settingsStore.get('editor.hover.enabled'),
-    delay: settingsStore.get('editor.hover.delay')
-  },
-  inlayHints: { enabled: settingsStore.get('editor.inlayHints') }
-}))
 
 // ── Save ────────────────────────────────────────────────────────────────────
 
 /**
- * Persist the tab's model to disk. The Monaco model — not the Pinia store — is
- * the source of truth; we read `model.getValue()` at write time so whatever is
- * on screen is exactly what lands on disk. Concurrent calls coalesce onto a
- * single in-flight promise.
+ * Persist the tab to disk. The CodeMirror document — not the Pinia store — is
+ * the source of truth; we read it at write time so whatever is on screen is
+ * exactly what lands on disk. Concurrent calls coalesce onto a single in-flight
+ * promise.
  */
 function saveTab(): Promise<void> {
   if (saveInFlight) return saveInFlight
@@ -210,55 +123,109 @@ function saveTab(): Promise<void> {
   return saveInFlight
 }
 
+/**
+ * Write first, format second.
+ *
+ * The old Monaco path awaited the formatter *before* touching disk, so Ctrl+S on
+ * a large file left the dirty dot lit and the UI unresponsive for as long as
+ * Prettier took. Here the bytes on screen hit disk immediately and the tab goes
+ * clean; formatting runs detached and re-saves silently if it changed anything.
+ * The user's feedback loop is one `fsWriteFile` regardless of file size.
+ */
 async function doSave(): Promise<void> {
-  const editor = editorRef.value
-  const model = editor?.getModel()
-  if (!editor || !model) return
+  const handle = editorHandle
+  if (!handle || !props.tab.isDirty) return
 
-  const tab = props.tab
-  if (!tab.isDirty) return
+  const content = handle.getValue()
+  if (!(await writeToDisk(content))) return
+  codeStore.markSaved(props.tab.id, content)
 
   if (settingsStore.get('editor.formatOnSave')) {
-    await formatBeforeSave(editor, model)
+    void runFormatPass(true)
   }
+}
 
-  const content = model.getValue()
+async function writeToDisk(content: string): Promise<boolean> {
   try {
-    await (tab.filepath === settingsFilePath
+    await (props.tab.filepath === settingsFilePath
       ? window.api.settingsWriteFile(content)
-      : window.api.fsWriteFile(tab.filepath, content))
-    codeStore.markSaved(tab.id, content)
+      : window.api.fsWriteFile(props.tab.filepath, content))
+    return true
   } catch (err) {
-    console.error('[CodeTab:save] write failed:', tab.filepath, err)
+    console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
+    return false
   }
 }
 
 /**
- * Format the buffer in place before saving. Applied as an undoable editor edit
- * with the cursor/scroll position restored afterwards — no `setValue`, so the
- * undo stack and caret survive (the old format-on-save path stomped both).
+ * Format the buffer and apply the result as an ordinary (undoable) changeset.
+ * `resave` writes the formatted text back silently — the save path sets it, the
+ * format-on-paste path does not.
+ *
+ * If the user typed while the formatter was running, their text wins and the
+ * result is dropped; re-applying it would silently revert those keystrokes.
  */
-async function formatBeforeSave(
-  editor: monaco.editor.IStandaloneCodeEditor,
-  model: monaco.editor.ITextModel
-): Promise<void> {
-  const current = model.getValue()
-  let formatted: string
-  try {
-    formatted = await formatCode(current, model.getLanguageId(), props.tab.filepath)
-  } catch (err) {
-    console.error('[CodeTab:save] format failed:', err)
+async function runFormatPass(resave: boolean): Promise<void> {
+  if (!editorHandle) return
+  if (formatInFlight) {
+    queuedResave = (queuedResave ?? false) || resave
     return
   }
-  if (formatted === current) return
 
-  const viewState = editor.saveViewState()
-  editor.pushUndoStop()
-  editor.executeEdits('format-on-save', [
-    { range: model.getFullModelRange(), text: formatted, forceMoveMarkers: true }
-  ])
-  editor.pushUndoStop()
-  if (viewState) editor.restoreViewState(viewState)
+  formatInFlight = true
+  try {
+    const before = editorHandle.getValue()
+    const formatted = await formatCode(before, formatterLanguage(), props.tab.filepath)
+    if (destroyed || !editorHandle) return
+
+    const view = editorHandle.view
+    if (view.state.doc.toString() !== before) return
+    if (formatted === before) return
+
+    applyFormatted(view, formatted)
+
+    if (resave) {
+      const content = view.state.doc.toString()
+      if (await writeToDisk(content)) codeStore.markSaved(props.tab.id, content)
+    }
+  } finally {
+    formatInFlight = false
+  }
+
+  if (queuedResave !== null) {
+    const next = queuedResave
+    queuedResave = null
+    await runFormatPass(next)
+  }
+}
+
+/**
+ * Replace the document with `formatted`, keeping the caret on the same
+ * line/column and the viewport where it was. A whole-document changeset would
+ * otherwise collapse the selection to the start and jump the scroller to the
+ * top.
+ */
+function applyFormatted(view: EditorView, formatted: string): void {
+  const head = view.state.selection.main.head
+  const line = view.state.doc.lineAt(head)
+  const column = head - line.from
+  const scrollTop = view.scrollDOM.scrollTop
+
+  const next = Text.of(formatted.split(/\r\n|\r|\n/))
+  const target = next.line(Math.min(line.number, next.lines))
+  const anchor = Math.min(target.from + column, target.to)
+
+  applyingFormat = true
+  try {
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: formatted },
+      selection: { anchor },
+      scrollIntoView: false
+    })
+  } finally {
+    applyingFormat = false
+  }
+  view.scrollDOM.scrollTop = scrollTop
 }
 
 function scheduleAutoSave(): void {
@@ -270,144 +237,176 @@ function scheduleAutoSave(): void {
   }, settingsStore.get('editor.autoSaveDelay'))
 }
 
+// ── Selection: drag handle + pin-to-chat ───────────────────────────────────
+
+const overlayStyle = ref<{ top: string; left: string } | null>(null)
+
+interface SelectionSnapshot {
+  text: string
+  startLine: number
+  endLine: number
+}
+
+function currentSelection(): SelectionSnapshot | null {
+  const view = editorHandle?.view
+  if (!view) return null
+  const range = view.state.selection.main
+  if (range.empty) return null
+  const text = view.state.sliceDoc(range.from, range.to)
+  if (!text) return null
+  return {
+    text,
+    startLine: view.state.doc.lineAt(range.from).number,
+    endLine: view.state.doc.lineAt(range.to).number
+  }
+}
+
+/**
+ * Park the action cluster just past the end of the selection. `coordsAtPos`
+ * gives viewport coordinates, so everything is rebased onto the container; a
+ * selection scrolled out of the visible band hides the cluster entirely.
+ */
+function updateOverlay(): void {
+  const view = editorHandle?.view
+  const container = containerRef.value
+  if (!view || !container) {
+    overlayStyle.value = null
+    return
+  }
+
+  const range = view.state.selection.main
+  if (range.empty) {
+    overlayStyle.value = null
+    return
+  }
+
+  const coords = view.coordsAtPos(range.to)
+  const box = container.getBoundingClientRect()
+  if (!coords || coords.bottom < box.top || coords.top > box.bottom) {
+    overlayStyle.value = null
+    return
+  }
+
+  overlayStyle.value = {
+    top: `${coords.top - box.top + 4}px`,
+    left: `${coords.right - box.left + 8}px`
+  }
+}
+
+function buildSelectionCard(sel: SelectionSnapshot, pinned: boolean): ContextCard {
+  const filePath = props.tab.filepath
+  const fileName = filePath.split(/[/\\]/).pop() ?? filePath
+  return {
+    id: crypto.randomUUID(),
+    type: 'code-selection',
+    title: `${fileName}:${sel.startLine}–${sel.endLine}`,
+    summary: sel.text.slice(0, 100),
+    content: sel.text,
+    preview: sel.text.slice(0, 300),
+    source: {
+      panelId: 'editor',
+      metadata: {
+        filePath,
+        startLine: sel.startLine,
+        endLine: sel.endLine,
+        language: props.tab.language
+      }
+    },
+    pinned,
+    createdAt: Date.now()
+  }
+}
+
+function onDragStart(e: DragEvent): void {
+  const sel = currentSelection()
+  if (!sel || !e.dataTransfer) return
+
+  e.dataTransfer.effectAllowed = 'copy'
+  e.dataTransfer.setData(CONTEXT_CARD_MIME, JSON.stringify(buildSelectionCard(sel, false)))
+  e.dataTransfer.setData('text/plain', sel.text)
+}
+
+function pinSelectionToChat(): void {
+  const sel = currentSelection()
+  if (!sel) return
+  contextCardsStore.add(buildSelectionCard(sel, true))
+}
+
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 
 onMounted(() => {
   const container = containerRef.value
   if (!container) return
 
-  const model = acquireModel(props.tab.filepath, props.tab.content, props.tab.language)
-  const editor = monaco.editor.create(container, {
-    ...monacoOptions.value,
-    model,
-    theme: initialTheme
+  const handle = createEditor({
+    parent: container,
+    path: props.tab.filepath,
+    doc: props.tab.content,
+    // No `languageId`: the grammar is detected from the path. The store's
+    // `tab.language` is the Monaco-flavoured id and would mis-resolve `.vue` to
+    // HTML and `.tsx` to plain TypeScript.
+    extensions: [
+      search({ top: true }),
+      // Above the default keymap so the app's save always wins.
+      Prec.high(
+        keymap.of([
+          {
+            key: 'Mod-s',
+            preventDefault: true,
+            run: () => {
+              void saveTab()
+              return true
+            }
+          }
+        ])
+      ),
+      EditorView.updateListener.of((update) => {
+        if (update.selectionSet || update.docChanged || update.geometryChanged) updateOverlay()
+      }),
+      EditorView.domEventHandlers({
+        blur: () => {
+          if (settingsStore.get('editor.autoSave') === 'onFocusChange') void saveTab()
+          return false
+        },
+        paste: () => {
+          // The pasted text is not in the document yet — format on the next tick.
+          if (settingsStore.get('editor.formatOnPaste')) {
+            setTimeout(() => void runFormatPass(false), 0)
+          }
+          return false
+        }
+      })
+    ],
+    // The document is authoritative; edits mirror into the store one-way so the
+    // rest of the app (tab dirty dot, close-confirm, selection cards) stays in
+    // sync. No value is ever pushed back into the view, so there is no loop.
+    onChange: (doc) => {
+      codeStore.markDirty(props.tab.id, doc.toString())
+      if (props.tab.preview) codeStore.pinTab(props.tab.id)
+      if (!applyingFormat) scheduleAutoSave()
+    }
   })
-  editorRef.value = editor
 
-  codeStore.registerEditor(props.tab.id, editor)
+  editorHandle = handle
+
+  codeStore.registerEditor(props.tab.id, handle.view)
   codeStore.registerSaveFn(props.tab.id, saveTab)
   codeStore.consumePendingReveal(props.tab.id)
-  installEditorOpener(editor)
 
-  // Model is authoritative; mirror edits into the store one-way so the rest of
-  // the app (tab dirty dot, close-confirm, selection cards) stays in sync. No
-  // value is ever pushed back into the editor, so there is no feedback loop.
-  model.onDidChangeContent(() => {
-    codeStore.markDirty(props.tab.id, model.getValue())
-    if (props.tab.preview) codeStore.pinTab(props.tab.id)
-    scheduleAutoSave()
-  })
-
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-    void saveTab()
-  })
-
-  editor.addAction({
-    id: 'kleron.pinToChat',
-    label: 'Pin to Chat',
-    contextMenuGroupId: '9_cutcopypaste',
-    contextMenuOrder: 99,
-    precondition: 'editorHasSelection',
-    run: (ed) => {
-      const selection = ed.getSelection()
-      const m = ed.getModel()
-      if (!selection || selection.isEmpty() || !m) return
-      const selectedText = m.getValueInRange(selection)
-      const filePath = props.tab.filepath
-      const fileName = filePath.split(/[/\\]/).pop() ?? filePath
-      const startLine = selection.startLineNumber
-      const endLine = selection.endLineNumber
-      const card: ContextCard = {
-        id: crypto.randomUUID(),
-        type: 'code-selection',
-        title: `${fileName}:${startLine}–${endLine}`,
-        summary: selectedText.slice(0, 100),
-        content: selectedText,
-        preview: selectedText.slice(0, 300),
-        source: {
-          panelId: 'editor',
-          metadata: { filePath, startLine, endLine, language: props.tab.language }
-        },
-        pinned: true,
-        createdAt: Date.now()
-      }
-      contextCardsStore.add(card)
-    }
-  })
-
-  editor.onDidBlurEditorText(() => {
-    if (settingsStore.get('editor.autoSave') === 'onFocusChange') {
-      void saveTab()
-    }
-  })
-
-  editor.onDidPaste(() => {
-    if (settingsStore.get('editor.formatOnPaste')) {
-      formatEditorContent(editor).catch(() => {})
-    }
-  })
-
-  editor.onDidChangeCursorSelection(() => updateDragHandle(editor))
-  editor.onDidScrollChange(() => updateDragHandle(editor))
+  // Scrolling produces no CodeMirror update, so the overlay needs the raw event.
+  handle.view.scrollDOM.addEventListener('scroll', updateOverlay, { passive: true })
 })
 
-// Push live settings changes (font, minimap, the rest) into the editor. The
-// model is owned by the registry, so updateOptions never touches buffer state.
-watch(monacoOptions, (opts) => editorRef.value?.updateOptions(opts), { deep: true })
-
 onUnmounted(() => {
+  destroyed = true
   if (autoSaveTimer !== null) clearTimeout(autoSaveTimer)
   codeStore.unregisterEditor(props.tab.id)
   codeStore.unregisterSaveFn(props.tab.id)
-  // Dispose the editor view but keep the model in the registry's hands; the
-  // registry disposes it once the last reference is released.
-  editorRef.value?.dispose()
-  editorRef.value = null
-  releaseModel(props.tab.filepath)
+  // `destroy()` tears down the view, its settings watchers, the resize observer
+  // and the registry hold in one call — the document itself survives until the
+  // last holder releases it.
+  editorHandle?.view.scrollDOM.removeEventListener('scroll', updateOverlay)
+  editorHandle?.destroy()
+  editorHandle = null
 })
 </script>
-
-<style scoped>
-.code-tab-container {
-  position: relative;
-  width: 100%;
-  height: 100%;
-}
-
-.code-tab-editor {
-  width: 100%;
-  height: 100%;
-}
-
-.code-drag-handle {
-  position: absolute;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  background: var(--ui-primary);
-  color: var(--ui-primary-foreground, #fff);
-  font-size: 12px;
-  cursor: grab;
-  opacity: 0.85;
-  user-select: none;
-  pointer-events: all;
-  transition: opacity 0.1s ease;
-}
-
-.code-drag-handle:hover {
-  opacity: 1;
-}
-
-.code-drag-handle:active {
-  cursor: grabbing;
-}
-
-.code-drag-handle__icon {
-  line-height: 1;
-  pointer-events: none;
-}
-</style>
