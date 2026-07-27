@@ -21,10 +21,14 @@
       :description="error"
     />
 
+    <!-- Mermaid sizes a diagram by its node count, so a small graph arrives a
+         few hundred px wide and unreadable in a full panel — it opts into
+         scaling up to fit, unlike hand-authored SVG. -->
     <ArtifactSvgView
       v-else
       :source="svg"
       surface="app"
+      upscale-to-fit
     />
   </div>
 </template>
