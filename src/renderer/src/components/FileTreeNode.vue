@@ -183,6 +183,8 @@ import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
+import { parseArtifactPath } from '@shared/artifacts'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import type { FileNode } from '@renderer/types'
@@ -195,6 +197,7 @@ import type { ContextCard } from '@shared/contextCards'
 const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
 const { openFile } = useFileOpen()
+const { openArtifact } = useArtifactPanel()
 const appStore = useAppStore()
 const gitStore = useGitStore()
 const toast = useToast()
@@ -625,6 +628,37 @@ async function openInExternalEditor(): Promise<void> {
   await window.api.editorOpenExternal(props.node.path)
 }
 
+/**
+ * Artifact affordances (WS14-10). An artifact is a directory of opaque `vN`
+ * files, so clicking one is ambiguous by default: the directory only expands,
+ * and the version files are agent-authored markup nobody wants raw. These two
+ * entries make both intents explicit — render it, or read the source.
+ */
+const artifactRef = computed(() => parseArtifactPath(props.node.path))
+
+const artifactContextItems = computed<ContextMenuItem[]>(() => {
+  const target = artifactRef.value
+  if (!target) return []
+
+  const items: ContextMenuItem[] = [
+    {
+      label: target.version === null ? 'Open Artifact' : `Open Artifact (v${target.version})`,
+      icon: 'i-lucide-shapes',
+      onSelect: () => void openArtifact(target)
+    }
+  ]
+
+  if (props.node.type === 'file') {
+    items.push({
+      label: 'Open Source in Editor',
+      icon: 'i-lucide-file-code',
+      onSelect: () => void openFile(props.node.path, { preview: false, raw: true })
+    })
+  }
+
+  return items
+})
+
 // -------------------------------------------------------------------------
 // Pin to Chat
 // -------------------------------------------------------------------------
@@ -651,6 +685,7 @@ function pinToChat(): void {
 // -------------------------------------------------------------------------
 
 const fileContextItems = computed<ContextMenuItem[][]>(() => [
+  ...(artifactContextItems.value.length > 0 ? [artifactContextItems.value] : []),
   [
     {
       label: 'Pin to Chat',
@@ -695,6 +730,7 @@ const fileContextItems = computed<ContextMenuItem[][]>(() => [
 ])
 
 const dirContextItems = computed<ContextMenuItem[][]>(() => [
+  ...(artifactContextItems.value.length > 0 ? [artifactContextItems.value] : []),
   [
     {
       label: 'Pin to Chat',

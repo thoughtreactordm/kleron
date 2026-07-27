@@ -6,6 +6,8 @@
 // `kleron-artifact://` scheme. See [[spec-artifacts]] §4 and §6.
 // =============================================================================
 
+import { KLERON_DIR } from './kanban'
+
 /** Artifact directory, relative to `KLERON_DIR`. */
 export const ARTIFACTS_DIR = 'artifacts'
 
@@ -160,4 +162,42 @@ export interface ArtifactOpenPayload {
 /** Build the sandbox URL for a version, e.g. `kleron-artifact://<id>/v2`. */
 export function artifactUrl(id: string, version: ArtifactVersionRef = 'latest'): string {
   return `${ARTIFACT_SCHEME}://${id}/${version === 'latest' ? 'latest' : `v${version}`}`
+}
+
+/** Where a path inside `.kleron/artifacts/` points. */
+export interface ArtifactPathRef {
+  id: string
+  /** Version number when the path names a `vN.<ext>` file; null for the rest. */
+  version: number | null
+}
+
+/**
+ * Resolve a filesystem path to the artifact it belongs to (WS14-10).
+ *
+ * `.kleron/` is an ordinary directory to the file explorer, so an artifact
+ * shows up there as a folder of opaque `vN` files. Recognising those paths is
+ * what lets a click open the ArtifactPanel instead of dumping raw markup into
+ * the editor. Matches the artifact directory itself, its `meta.json` and any
+ * version file; anything nested deeper — or a malformed id — is not an
+ * artifact and routes normally.
+ */
+export function parseArtifactPath(filepath: string): ArtifactPathRef | null {
+  const segments = filepath.replace(/\\/g, '/').split('/')
+  const at = segments.lastIndexOf(KLERON_DIR)
+  if (at === -1 || segments[at + 1] !== ARTIFACTS_DIR) return null
+
+  const id = segments[at + 2]
+  if (!id || !ARTIFACT_ID_PATTERN.test(id)) return null
+
+  // Past the artifact directory: `meta.json` and a trailing slash both mean
+  // "this artifact, latest version"; only `vN.<ext>` pins a revision. Anything
+  // else the directory happens to hold is left to route as a plain file.
+  const rest = segments.slice(at + 3)
+  if (rest.length > 1) return null
+  if (rest.length === 0 || rest[0] === '' || rest[0] === ARTIFACT_META_FILE) {
+    return { id, version: null }
+  }
+
+  const pinned = /^v(\d+)\./.exec(rest[0])
+  return pinned ? { id, version: Number(pinned[1]) } : null
 }

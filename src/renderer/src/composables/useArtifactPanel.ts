@@ -16,6 +16,16 @@ import type { ArtifactMeta, ArtifactOpenPayload } from '@shared/artifacts'
  * instance ↔ artifact binding and its hydration across layout restore.
  */
 
+/**
+ * What `openArtifact` will take: the `kleron:open-artifact` broadcast payload,
+ * a bare id, or an explorer path's `{ id, version }`. Title and version are
+ * both optional hints — the store read fills in whatever is missing.
+ */
+export type ArtifactOpenRequest =
+  | ArtifactOpenPayload
+  | string
+  | { id: string; title?: string; version?: number | null }
+
 export interface ArtifactEntry {
   /** `<ulid>-<slug>` id of the bound artifact. */
   artifactId: string
@@ -77,9 +87,14 @@ function artifactTabLabel(title: string): string {
 
 /**
  * Read the artifact record into `instanceId`'s entry. `version` pins a specific
- * revision; omitted, the entry tracks the latest one on disk.
+ * revision; omitted — or naming a revision that isn't on disk, which an
+ * explorer path can — the entry tracks the latest one.
  */
-async function loadInto(instanceId: string, artifactId: string, version?: number): Promise<void> {
+async function loadInto(
+  instanceId: string,
+  artifactId: string,
+  version?: number | null
+): Promise<void> {
   let meta: ArtifactMeta | null = null
   let error: string | null = null
   try {
@@ -90,10 +105,12 @@ async function loadInto(instanceId: string, artifactId: string, version?: number
   }
 
   const latest = meta?.versions.at(-1)?.version ?? 0
+  const pinned = meta?.versions.some((v) => v.version === version) ? (version as number) : latest
+
   entries.set(instanceId, {
     artifactId,
     meta,
-    version: version ?? latest,
+    version: pinned,
     error
   })
 
@@ -130,7 +147,7 @@ export function disposeArtifactInstance(instanceId: string): void {
 }
 
 export function useArtifactPanel(): {
-  openArtifact: (payload: ArtifactOpenPayload | string) => Promise<void>
+  openArtifact: (request: ArtifactOpenRequest) => Promise<void>
   openLatestArtifact: () => Promise<boolean>
 } {
   const layout = useLayoutStore()
@@ -138,14 +155,20 @@ export function useArtifactPanel(): {
   /**
    * Open (or refocus) the panel for an artifact. Accepts the broadcast payload
    * — which already carries title/version, so a fresh panel can be titled
-   * before the store read resolves — or a bare id.
+   * before the store read resolves — a bare id, or the `{ id, version }` a
+   * parsed explorer path yields.
    */
-  async function openArtifact(payload: ArtifactOpenPayload | string): Promise<void> {
+  async function openArtifact(request: ArtifactOpenRequest): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
 
-    const artifactId = typeof payload === 'string' ? payload : payload.id
-    const known = typeof payload === 'string' ? null : payload
+    const {
+      id: artifactId,
+      title,
+      version
+    } = typeof request === 'string'
+      ? { id: request, title: undefined, version: undefined }
+      : request
 
     // Reuse the existing panel for this artifact — a re-published version
     // refreshes it in place rather than stacking up duplicates.
@@ -153,7 +176,7 @@ export function useArtifactPanel(): {
       if (entry.artifactId !== artifactId) continue
       const panel = api.getPanel(id)
       if (!panel) continue
-      await loadInto(id, artifactId, known?.version)
+      await loadInto(id, artifactId, version)
       panel.api.setActive()
       return
     }
@@ -163,11 +186,11 @@ export function useArtifactPanel(): {
       extraParams: { artifactId },
       referenceId: 'chat',
       direction: 'right',
-      title: known ? artifactTabLabel(known.title) : 'Artifact'
+      title: title ? artifactTabLabel(title) : 'Artifact'
     })
     if (!instanceId) return
 
-    await loadInto(instanceId, artifactId, known?.version)
+    await loadInto(instanceId, artifactId, version)
     api.getPanel(instanceId)?.api.setActive()
   }
 

@@ -2,10 +2,13 @@ import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useMediaPanel, isMediaPath } from '@renderer/composables/useMediaPanel'
+import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
+import { parseArtifactPath } from '@shared/artifacts'
 
 /**
  * Central file open routing (M1 — WS-E; wiki routing added 0.9 — B1;
- * media routing added WS9-3):
+ * media routing added WS9-3; artifact routing added WS14-10):
+ * - inside `.kleron/artifacts/`  → ArtifactPanel (rendered, not raw source)
  * - .md inside `.kleron/`        → WikiPanel (browser-style reader/editor)
  * - .md elsewhere                → MarkdownPanel (TipTap rich editor — unchanged)
  * - image / audio / video        → MediaPanel (display + native playback)
@@ -14,6 +17,12 @@ import { useMediaPanel, isMediaPath } from '@renderer/composables/useMediaPanel'
 export interface OpenFileOptions {
   preview?: boolean
   reveal?: { line: number; column: number }
+  /**
+   * Skip the artifact branch and treat the path as an ordinary file. The
+   * explorer's "Open Source in Editor" needs this to reach the raw `vN` markup
+   * an artifact directory holds.
+   */
+  raw?: boolean
 }
 
 /** True when `filepath` lives inside a project's `.kleron/` directory. */
@@ -28,10 +37,22 @@ export function useFileOpen(): {
   const { openMarkdown } = useMarkdownPanel()
   const { openWiki } = useWikiPanel()
   const { openMedia } = useMediaPanel()
+  const { openArtifact } = useArtifactPanel()
   const editorPanel = useEditorPanel()
 
   async function openFile(filepath: string, options?: OpenFileOptions): Promise<void> {
     const ext = filepath.split('.').pop()?.toLowerCase() ?? ''
+
+    // Ahead of the extension checks: an artifact's version files carry ordinary
+    // `.html` / `.md` / `.svg` extensions, and every one of them should land in
+    // the ArtifactPanel rather than the editor or the wiki.
+    if (!options?.raw) {
+      const artifact = parseArtifactPath(filepath)
+      if (artifact) {
+        await openArtifact(artifact)
+        return
+      }
+    }
 
     if (ext === 'md') {
       if (isKleronMarkdown(filepath)) {
