@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTA2Y2MHXAT1HC7A7CKRNM
 title: Native theme engine + curated syntax palettes
-status: in-progress
+status: in-review
 priority: high
 labels:
   - editor
@@ -15,7 +15,7 @@ dependsOn:
 effort: high
 order: 1
 created: '2026-07-27T03:36:16.065Z'
-updated: '2026-07-27T16:30:48.635Z'
+updated: '2026-07-27T17:01:57.247Z'
 ---
 **Agent:** _tbd_ (effort: high) · the "stop looking like VS Code" card — native theme engine, match-UI by default.
 

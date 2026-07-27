@@ -82,6 +82,7 @@
         class="flex items-center gap-2 justify-end w-full"
         :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
       >
+        <UColorModeSwitch />
         <UDropdownMenu
           v-if="hasProject"
           :items="presetItems"
