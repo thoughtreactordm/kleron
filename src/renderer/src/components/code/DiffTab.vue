@@ -165,6 +165,17 @@ const mountedControls = new Set<HTMLElement>()
  *
  * "Revert" rather than the package's "Reject" so one verb is used everywhere:
  * the toolbar, the palette commands and these all say the same thing.
+ *
+ * `as: 'span'` is what lets it look like an actual `UButton`. The merge
+ * package's base theme carries `.cm-deletedChunk button { color: white;
+ * border-radius: 3px; border: none }`, and at (0,1,1) that outranks every
+ * Tailwind utility class the component puts on itself — Tailwind emits no
+ * `@layer` here, so specificity decides and the button loses. Rendering the
+ * root as a span means the selector never matches and the variant governs its
+ * own appearance, rather than the theme re-declaring colours it does not own.
+ * The press is handled on the host, so nothing depended on the native element;
+ * `role` keeps it announced correctly, and the keyboard route to these actions
+ * is the toolbar and the palette commands, which are real buttons.
  */
 function renderMergeControl(
   type: 'accept' | 'reject',
@@ -175,11 +186,13 @@ function renderMergeControl(
 
   const accept = type === 'accept'
   const vnode = h(UButton, {
+    as: 'span',
+    role: 'button',
     label: accept ? 'Accept' : 'Revert',
     icon: accept ? 'i-lucide-check' : 'i-lucide-undo-2',
     title: accept ? 'Keep the modified side' : 'Restore the original',
     size: 'xs',
-    variant: 'soft',
+    variant: 'subtle',
     color: accept ? 'success' : 'error'
   })
   if (appContext) vnode.appContext = appContext

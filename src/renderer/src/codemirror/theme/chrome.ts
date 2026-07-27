@@ -283,9 +283,11 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
         background: twHex('green', isDark ? 400 : 500)
       },
       '.cm-inlineChangedLineGutter': { background: c.accent },
-      // The chunk controls are real `UButton`s mounted by `DiffTab` (see
-      // `renderMergeControl`), so they need no colours here — only the row that
-      // holds them, which the package leaves as bare absolute positioning.
+      // The chunk controls are `UButton`s mounted by `DiffTab` (see
+      // `renderMergeControl`), which style themselves — deliberately not
+      // `<button>` elements, so the package's own `.cm-deletedChunk button`
+      // rule cannot outrank their utility classes. All that is left here is the
+      // row holding them, which the package leaves as bare absolute positioning.
       '.cm-chunkButtons': {
         display: 'flex',
         gap: '4px',
