@@ -24,6 +24,12 @@ export interface ArtifactViewController {
   /** Most recent request the egress policy cancelled, for the panel's warning. */
   lastBlocked: Ref<ArtifactBlockedRequest | null>
   ready: ComputedRef<boolean>
+  /**
+   * Still frame of the last live paint, set while the view is hidden for a DOM
+   * overlay or a panel drag. The panel paints it over the tracked rectangle so
+   * the artifact appears to stay put instead of blinking out.
+   */
+  screenshotUri: Ref<string | null>
   reload: () => Promise<void>
   /** Capture the artifact as a PNG data URI, or null when the view isn't up. */
   capture: () => Promise<string | null>
@@ -57,7 +63,9 @@ export function useArtifactView(options: {
 
   // Swap the live view for a still frame while a DOM overlay or a panel drag
   // would otherwise be painted underneath it.
-  const { isSwapped } = useWebviewScreenSwap(computed(() => session.value?.id ?? null))
+  const { isSwapped, screenshotUri } = useWebviewScreenSwap(
+    computed(() => session.value?.id ?? null)
+  )
 
   // ── Bounds + visibility ───────────────────────────────────────────────────
 
@@ -210,7 +218,17 @@ export function useArtifactView(options: {
     lastBlocked.value = null
   }
 
-  return { session, mounting, error, lastBlocked, ready, reload, capture, dismissBlocked }
+  return {
+    session,
+    mounting,
+    error,
+    lastBlocked,
+    ready,
+    screenshotUri,
+    reload,
+    capture,
+    dismissBlocked
+  }
 }
 
 /**

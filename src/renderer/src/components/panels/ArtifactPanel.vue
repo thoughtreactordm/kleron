@@ -161,6 +161,15 @@
               class="size-8 animate-spin text-muted"
             />
           </div>
+
+          <!-- Screen swap: the last live frame, held in place while the native
+               view is hidden so a dropdown doesn't blank the artifact out. -->
+          <img
+            v-if="screenshotUri"
+            :src="screenshotUri"
+            alt=""
+            class="pointer-events-none absolute inset-0 z-2 size-full object-contain"
+          />
         </div>
 
         <!-- svg / markdown / mermaid render inline, straight in the renderer —
@@ -276,7 +285,7 @@ const view = useArtifactView({
   panelActive
 })
 
-const { ready: viewReady, error: viewError, lastBlocked: blocked } = view
+const { ready: viewReady, error: viewError, lastBlocked: blocked, screenshotUri } = view
 const capturing = ref(false)
 
 /**

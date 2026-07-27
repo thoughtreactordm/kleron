@@ -19,18 +19,27 @@ export function useWebviewScreenSwap(sessionId: Ref<string | null>): {
 
   const shouldSwap = computed(() => overlayActive.value || isPanelDragging.value)
 
+  // Bumped on every transition so a capture that resolves after the overlay has
+  // already closed can tell it is stale.
+  let swapToken = 0
+
   watch(shouldSwap, async (swap) => {
     const id = sessionId.value
     if (!id) return
+    const token = ++swapToken
 
-    if (swap) {
-      const uri = await window.api.previewCapturePage(id)
-      if (uri) screenshotUri.value = uri
-      window.api.previewSetVisible(id, false)
-    } else {
+    if (!swap) {
       window.api.previewSetVisible(id, true)
       screenshotUri.value = null
+      return
     }
+
+    const uri = await window.api.previewCapturePage(id)
+    // A quick open-and-dismiss can land the restore before this resolves —
+    // applying the frame then would hide a view nothing is going to show again.
+    if (token !== swapToken) return
+    if (uri) screenshotUri.value = uri
+    window.api.previewSetVisible(id, false)
   })
 
   return { screenshotUri, isSwapped: shouldSwap }
