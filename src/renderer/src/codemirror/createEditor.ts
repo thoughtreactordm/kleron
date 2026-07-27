@@ -48,6 +48,24 @@ import {
   wrapExtensions
 } from './settingsExtensions'
 
+/**
+ * Fill the parent element and scroll internally.
+ *
+ * CodeMirror's base theme gives `.cm-scroller` `height: 100%` but leaves
+ * `.cm-editor` at `height: auto`, so out of the box the editor grows to the
+ * full document height, the scroller's percentage height resolves against that,
+ * and a long file simply overflows its panel with nothing to scroll. Pinning
+ * the editor to the parent is what turns the scroller on. The base theme also
+ * only sets `overflow-x`, so the vertical axis is ours to declare.
+ *
+ * This is layout rather than appearance, which is why it lives here and not in
+ * the chrome theme — it must not be rebuilt when the palette changes.
+ */
+const layoutTheme = EditorView.theme({
+  '&': { height: '100%', maxHeight: '100%' },
+  '.cm-scroller': { overflowY: 'auto' }
+})
+
 export interface CreateEditorOptions {
   /** Element the view mounts into. */
   parent: HTMLElement
@@ -108,6 +126,7 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
     doc: entry ? entry.doc : (options.doc ?? ''),
     extensions: [
       // ── Fixed base ───────────────────────────────────────────────────────
+      layoutTheme,
       history(),
       highlightSpecialChars(),
       dropCursor(),
