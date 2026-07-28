@@ -1,6 +1,10 @@
 /**
  * Go to definition, find all references, go to symbol.
  *
+ * `clickToDefinition.ts` drives the first of those from the mouse; everything
+ * it needs — resolving at an offset rather than the caret, and asking without
+ * announcing the answer — is exported from here.
+ *
  * These are the three commands the registry declared as `unavailable` when
  * WS15-4 landed; this module fills in their `run`. All three are asynchronous
  * and CodeMirror commands are not, so each returns `true` the moment it decides
@@ -58,9 +62,16 @@ function context(view: EditorView): LspDocumentInfo | null {
   return info
 }
 
+/**
+ * Where to ask about. Defaults to the caret because that is what a keyboard
+ * command means by "here"; the mouse passes an offset instead, since a
+ * modifier-click must resolve what is *under the pointer* without first
+ * dragging the selection there.
+ */
 function requestParams(
   view: EditorView,
-  info: LspDocumentInfo
+  info: LspDocumentInfo,
+  pos = view.state.selection.main.head
 ): { document: LspTextDocument; position: LspPosition } {
   return {
     document: textDocument(
@@ -69,7 +80,7 @@ function requestParams(
       view.state.doc.toString(),
       currentVersion(info.path)
     ),
-    position: offsetToPosition(view.state.doc, view.state.selection.main.head)
+    position: offsetToPosition(view.state.doc, pos)
   }
 }
 
@@ -164,6 +175,40 @@ function fileLabel(path: string): string {
 // ---------------------------------------------------------------------------
 
 export function goToDefinition(view: EditorView): boolean {
+  return definitionCommand(view)
+}
+
+/**
+ * The same command, resolved at a document offset — what `clickToDefinition`
+ * runs on a modifier-click. Returns false when there is no server behind this
+ * view, which is how the click falls through to CodeMirror's own handling
+ * (Ctrl-click adds a cursor) instead of appearing to do nothing.
+ */
+export function goToDefinitionAt(view: EditorView, pos: number): boolean {
+  return definitionCommand(view, pos)
+}
+
+/**
+ * The locations at `pos`, or null when there is nothing to ask or nothing came
+ * back.
+ *
+ * Silent by design: this is the probe behind the modifier-hover underline, and
+ * a pointer crossing a comment must not raise the messages an invoked command
+ * rightly does.
+ */
+export async function definitionsAt(view: EditorView, pos: number): Promise<LspLocation[] | null> {
+  const info = context(view)
+  if (!info) return null
+
+  const capabilities = capabilitiesFor(info.languageId)
+  if (capabilities && !capabilities.definition) return null
+
+  const result = await lspRequest('definition', requestParams(view, info, pos))
+  if (!result.ok || result.result.length === 0) return null
+  return result.result
+}
+
+function definitionCommand(view: EditorView, pos?: number): boolean {
   const info = context(view)
   if (!info) return false
 
@@ -174,7 +219,7 @@ export function goToDefinition(view: EditorView): boolean {
   }
 
   void (async () => {
-    const result = await lspRequest('definition', requestParams(view, info))
+    const result = await lspRequest('definition', requestParams(view, info, pos))
     if (!result.ok) {
       say(view, `Go to definition failed: ${result.error}`)
       return

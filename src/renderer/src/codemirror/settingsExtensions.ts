@@ -41,6 +41,7 @@ import {
 import { indentationMarkers } from '@replit/codemirror-indentation-markers'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { completionExtensions } from './completion'
+import { clickToDefinitionExtension } from './lsp/clickToDefinition'
 import { lspCompletionSource, lspInteractionExtensions } from './lsp/client'
 
 /** Normalised view of every `editor.*` key CodeMirror actually consumes. */
@@ -83,6 +84,8 @@ export interface EditorSettings {
   lspCompletions: boolean
   /** Ask the server for hover documentation (`editor.lsp.hover`). */
   lspHover: boolean
+  /** Modifier-click a symbol to jump to it (`editor.lsp.clickToDefinition`). */
+  lspClickToDefinition: boolean
 }
 
 /**
@@ -127,7 +130,8 @@ export function readEditorSettings(): EditorSettings {
 
     lspEnabled: get('editor.lsp.enabled'),
     lspCompletions: get('editor.lsp.completions'),
-    lspHover: get('editor.lsp.hover')
+    lspHover: get('editor.lsp.hover'),
+    lspClickToDefinition: get('editor.lsp.clickToDefinition')
   }
 }
 
@@ -212,7 +216,10 @@ export function behaviorExtensions(s: EditorSettings): Extension {
       enabled: s.lspEnabled,
       hover: s.hoverEnabled && s.lspHover,
       hoverDelay: s.hoverDelay
-    })
+    }),
+    // Installed here rather than folded into `lspInteractionExtensions` to keep
+    // `client.ts` from importing `navigation.ts`, which imports it back.
+    s.lspEnabled && s.lspClickToDefinition ? clickToDefinitionExtension() : []
   ]
 
   if (s.matchBrackets) extensions.push(bracketMatching())
@@ -281,6 +288,7 @@ export function behaviorKey(s: EditorSettings): string {
     s.hoverDelay,
     s.lspEnabled,
     s.lspCompletions,
-    s.lspHover
+    s.lspHover,
+    s.lspClickToDefinition
   ].join('|')
 }

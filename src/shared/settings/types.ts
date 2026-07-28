@@ -163,6 +163,8 @@ export interface SettingsSchema {
   'editor.lsp.completions': boolean
   /** Ask the language server for hover documentation */
   'editor.lsp.hover': boolean
+  /** Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition */
+  'editor.lsp.clickToDefinition': boolean
   /** Quiet period in ms before an edit is sent to the language server */
   'editor.lsp.syncDelay': number
   /** Run a language server for TypeScript and JavaScript files */

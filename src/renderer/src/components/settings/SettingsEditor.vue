@@ -369,6 +369,14 @@
             </UFormField>
 
             <UFormField
+              v-show="vis('editor.lsp.clickToDefinition')"
+              label="Click to Definition"
+              description="Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition. Holding the modifier underlines symbols the server can resolve."
+            >
+              <USwitch v-model="lspClickToDefinition" />
+            </UFormField>
+
+            <UFormField
               v-show="vis('editor.lsp.syncDelay')"
               label="Sync Delay"
               description="Quiet period in milliseconds before an edit is sent to the language server (0–2000). Requests you make yourself always carry the current text."
@@ -569,6 +577,7 @@ const languageServerGroupVisible = computed(() =>
     'editor.lsp.completions',
     'editor.lsp.diagnostics',
     'editor.lsp.hover',
+    'editor.lsp.clickToDefinition',
     'editor.lsp.syncDelay',
     'editor.lsp.typescript',
     'editor.lsp.vue',
@@ -827,6 +836,11 @@ const lspDiagnostics = computed({
 const lspHover = computed({
   get: () => settingsStore.get('editor.lsp.hover'),
   set: (v: boolean) => settingsStore.set('editor.lsp.hover', v)
+})
+
+const lspClickToDefinition = computed({
+  get: () => settingsStore.get('editor.lsp.clickToDefinition'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.clickToDefinition', v)
 })
 
 const lspSyncDelay = computed({

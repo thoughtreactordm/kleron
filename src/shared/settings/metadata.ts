@@ -358,6 +358,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
+    key: 'editor.lsp.clickToDefinition',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Ctrl-click (Cmd-click on macOS) a symbol to jump to its definition, underlining it while the modifier is held',
+    group: 'editor'
+  },
+  {
     key: 'editor.lsp.syncDelay',
     valueType: 'number',
     default: 250,

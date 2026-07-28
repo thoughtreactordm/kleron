@@ -274,6 +274,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Ask the language server for type information when hovering a symbol'
   },
   {
+    id: 'editor.lsp.clickToDefinition',
+    section: 'editor',
+    label: 'Click to Definition',
+    description:
+      'Ctrl-click or Cmd-click a symbol to jump to its definition (go to definition, follow symbol)'
+  },
+  {
     id: 'editor.lsp.syncDelay',
     section: 'editor',
     label: 'Language Server Sync Delay',

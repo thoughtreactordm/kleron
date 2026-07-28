@@ -58,6 +58,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.lsp.diagnostics': true,
   'editor.lsp.completions': true,
   'editor.lsp.hover': true,
+  'editor.lsp.clickToDefinition': true,
   'editor.lsp.syncDelay': 250,
   'editor.lsp.typescript': true,
   'editor.lsp.vue': true,
