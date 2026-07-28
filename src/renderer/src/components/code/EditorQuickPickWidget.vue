@@ -1,8 +1,10 @@
 <template>
+  <!-- `bg-elevated` overrides the `subtle` variant's `bg-elevated/50`: a
+       floating list is unreadable with the document showing through it. -->
   <UCard
     v-if="request"
     variant="subtle"
-    class="absolute top-2 left-1/2 z-20 w-[min(38rem,calc(100%-2rem))] -translate-x-1/2 shadow-lg"
+    class="bg-elevated absolute top-2 left-1/2 z-20 w-[min(38rem,calc(100%-2rem))] -translate-x-1/2 shadow-lg"
     :ui="{ body: 'p-0 sm:p-0' }"
     @keydown.esc.stop.prevent="dismiss"
   >

@@ -1,8 +1,10 @@
 <template>
+  <!-- `bg-elevated` overrides the `subtle` variant's `bg-elevated/50`: a
+       floating widget is unreadable with the document showing through it. -->
   <UCard
     v-if="isOpen"
     variant="subtle"
-    class="absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
+    class="bg-elevated absolute top-2 left-1/2 z-20 -translate-x-1/2 shadow-lg"
     :ui="{ body: 'p-1 sm:p-1' }"
     @keydown.esc.stop.prevent="dismiss"
   >
