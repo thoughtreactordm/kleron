@@ -51,6 +51,23 @@ function injectCodeCopyButtons(html: string): string {
     .replace(/<\/pre>/g, '</pre></div>')
 }
 
+/**
+ * Markdown for surfaces that are not chat messages — LSP hover tooltips and
+ * completion documentation.
+ *
+ * Same pipeline (and so the same Shiki theme and file-ref handling), minus the
+ * copy buttons: those are wired to a click handler that only exists inside a
+ * message bubble, so anywhere else they render as chrome that does nothing.
+ */
+export function renderMarkdownPlain(text: string): string {
+  try {
+    return md.render(unwrapWholeFence(text))
+  } catch (err) {
+    console.error('[renderMarkdownPlain] markdown render failed, falling back to plaintext:', err)
+    return `<p style="white-space: pre-wrap">${md.utils.escapeHtml(text)}</p>`
+  }
+}
+
 export function renderMarkdown(text: string): string {
   try {
     return injectCodeCopyButtons(md.render(unwrapWholeFence(text)))

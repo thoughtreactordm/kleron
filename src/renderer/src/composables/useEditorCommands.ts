@@ -1,6 +1,8 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { EDITOR_COMMANDS, editorCommandBinding } from '@renderer/codemirror/commandRegistry'
+import { setNavigationHost } from '@renderer/codemirror'
 import { useCommandRegistry } from './useCommandRegistry'
+import { useEditorPanel } from './useEditorPanel'
 
 /**
  * Bridge the CodeMirror command registry into the app command palette.
@@ -22,6 +24,16 @@ import { useCommandRegistry } from './useCommandRegistry'
 export function useEditorCommands(): void {
   const codeStore = useCodeStore()
   const { registerCommand } = useCommandRegistry()
+
+  // Teach the LSP navigation commands how to open a file they do not own. They
+  // cannot import `useEditorPanel` themselves — it reaches `stores/code`, which
+  // imports the command registry, which imports them — so the dependency is
+  // installed from here instead, the same shape Monaco's `installEditorOpener`
+  // used to break the identical cycle.
+  setNavigationHost({
+    openLocation: (path, line, column) =>
+      useEditorPanel().openFile(path, { pin: true, line, column })
+  })
 
   for (const command of EDITOR_COMMANDS) {
     // Deferred a frame on purpose. The palette runs `action()` and *then*

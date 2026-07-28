@@ -22,9 +22,9 @@
  * discoverable in the palette and the settings reference, and re-declaring the
  * same key for the same command is behaviourally inert.
  *
- * Commands the LSP layer will own (go-to-definition and friends) are registered
- * now with `unavailable: true` so the menu and palette entries that already
- * point at them keep resolving; WS15-6 fills in their `run`.
+ * `unavailable` marks an entry that resolves but cannot run — it is excluded
+ * from the keymap and drawn disabled in the palette. Nothing carries it today;
+ * the go-to-definition family that did was filled in by WS15-6.
  */
 
 import { foldAll, foldCode, unfoldAll, unfoldCode } from '@codemirror/language'
@@ -48,6 +48,7 @@ import { EditorSelection, Facet, Prec, type Extension } from '@codemirror/state'
 import { EditorView, keymap, type KeyBinding } from '@codemirror/view'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { diffActions, type DiffActions } from './diffActions'
+import { goToDefinition, goToReferences, goToSymbol } from './lsp/navigation'
 import { openFindOverlay, openGotoLineOverlay, readSearchQuery } from './search'
 
 // ---------------------------------------------------------------------------
@@ -196,6 +197,18 @@ function toggleWordWrap(): boolean {
 }
 
 /**
+ * Global like word wrap, and for the same reason: a language server is a
+ * process shared by every open file, so switching it off from one tab has to
+ * mean switching it off everywhere. Each editor's sync plugin watches the
+ * setting and opens or closes its document in response.
+ */
+function toggleLanguageServers(): boolean {
+  const settings = useSettingsStore()
+  void settings.set('editor.lsp.enabled', !settings.get('editor.lsp.enabled'))
+  return true
+}
+
+/**
  * Find-next / find-previous with a sane cold start. CodeMirror's own versions
  * fall back to `openSearchPanel` when there is no valid query, which under
  * `headlessSearch` would open a panel that draws nothing — so an empty query
@@ -221,14 +234,6 @@ function runDiffAction(action: keyof DiffActions): (view: EditorView) => boolean
     const result = actions[action]()
     // `toggleLayout` returns void; treat "it ran" as handled.
     return result === undefined ? true : result
-  }
-}
-
-/** Placeholder `run` for commands the LSP layer will own (WS15-6). */
-function notYetImplemented(id: string): (view: EditorView) => boolean {
-  return () => {
-    console.debug('[editor] command not implemented until the LSP layer lands:', id)
-    return false
   }
 }
 
@@ -282,29 +287,37 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     icon: 'i-lucide-chevron-up',
     run: findRelative(-1)
   },
+  // The three LSP verbs. Each reports the keystroke as unhandled in a view with
+  // no language server behind it — a plaintext file, a diff pane — so the key
+  // falls through instead of appearing to do nothing.
+  //
+  // Definition and references carry no `keybinding`: theirs are user-editable
+  // app shortcuts (`editor.goToDefinition`, `editor.findReferences` in
+  // `shared/shortcuts.ts`) dispatched from `App.vue`'s capture handler, and a
+  // second binding declared here would shadow whatever the user had chosen.
   {
     id: 'editor.goToDefinition',
     label: 'Go to Definition',
     category: 'Navigation',
     icon: 'i-lucide-square-arrow-out-up-right',
-    unavailable: true,
-    run: notYetImplemented('editor.goToDefinition')
+    run: goToDefinition
   },
   {
     id: 'editor.goToReferences',
     label: 'Find All References',
     category: 'Navigation',
     icon: 'i-lucide-list-tree',
-    unavailable: true,
-    run: notYetImplemented('editor.goToReferences')
+    run: goToReferences
   },
   {
+    // The Go menu has advertised Ctrl+Shift+O for this since the menu schema
+    // was written, but nothing ever bound it. This is where it becomes real.
     id: 'editor.goToSymbol',
     label: 'Go to Symbol in File…',
     category: 'Navigation',
+    keybinding: 'Mod-Shift-o',
     icon: 'i-lucide-braces',
-    unavailable: true,
-    run: notYetImplemented('editor.goToSymbol')
+    run: goToSymbol
   },
 
   // ── Selection ─────────────────────────────────────────────────────────────
@@ -533,6 +546,15 @@ export const EDITOR_COMMANDS: EditorCommand[] = [
     keybinding: 'Alt-z',
     icon: 'i-lucide-wrap-text',
     run: toggleWordWrap
+  },
+  {
+    // No binding: this is a "something is wrong, turn it off" escape hatch
+    // rather than a daily verb, and it deserves the deliberation of the palette.
+    id: 'editor.toggleLanguageServer',
+    label: 'Toggle Language Servers',
+    category: 'View',
+    icon: 'i-lucide-server-cog',
+    run: toggleLanguageServers
   }
 ]
 

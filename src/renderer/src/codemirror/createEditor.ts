@@ -46,6 +46,7 @@ import { computed, effectScope, watch } from 'vue'
 import { editorCommandKeymap } from './commandRegistry'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
 import { languageIdFromPath, loadLanguage, type LanguageId } from './languages'
+import { lspExtensions } from './lsp/client'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
 import {
   behaviorExtensions,
@@ -295,6 +296,13 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
         if (path) syncDoc(path, update.state.doc)
         options.onChange?.(update.state.doc, update.view)
       }),
+      // Language servers attach to *files*, which is exactly what having a
+      // `path` means here — so a code tab and the wiki editor both get LSP
+      // without asking for it, and a scratch buffer or a diff pane (which
+      // builds its views from `editorFoundation` directly) never does.
+      // Completion and hover are not here: they live in the settings clusters,
+      // where their settings can reconfigure them without rebuilding the view.
+      path ? lspExtensions({ path: entry?.path ?? path, languageId }) : [],
       options.extensions ?? []
     ]
   })

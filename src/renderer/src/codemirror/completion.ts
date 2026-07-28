@@ -6,9 +6,10 @@
  * app layers extra sources on top by adding another `languageData` provider —
  * rather than `override`, which would throw the language's own sources away.
  *
- * Today only the word source is wired. LSP (WS15-6), wikilinks (WS15-7, porting
- * `monaco/wikiCompletionMatching.ts` as-is) and snippets slot into
- * `extraSources` without touching this module's shape.
+ * The word source is built in; the LSP source (WS15-6) arrives through
+ * `extraSources`, which is also where wikilinks (WS15-7, porting
+ * `monaco/wikiCompletionMatching.ts` as-is) and snippets will slot in without
+ * touching this module's shape.
  */
 
 import { autocompletion, completeAnyWord, type CompletionSource } from '@codemirror/autocomplete'
@@ -23,8 +24,8 @@ export interface CompletionConfig {
    * Whether a source's trigger characters (`.`, `<`, …) may open the popup on
    * their own (`editor.suggestOnTriggerCharacters`). Core CodeMirror has no
    * trigger-character concept — sources decide for themselves whether to return
-   * results at a given position — so this is passed through for the LSP source
-   * to honour in WS15-6 rather than consumed here.
+   * results at a given position — so this is not consumed here; the LSP source
+   * reads the setting itself, against the character list its server advertised.
    */
   suggestOnTriggerCharacters?: boolean
   /** Sources contributed by later cards (LSP, wiki, snippets). */

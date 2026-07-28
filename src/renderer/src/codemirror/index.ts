@@ -80,10 +80,22 @@ export {
   resolveLinePosition,
   searchActions,
   type EditorOverlayHandlers,
+  type QuickPickItem,
+  type QuickPickRequest,
   type SearchMatchCount,
   type SearchQueryPatch,
   type SearchQuerySpec
 } from './search'
+
+// Only the two seams a panel or composable actually reaches for. The rest of
+// the LSP surface — server status, capabilities, the converters — is reachable
+// at `@renderer/codemirror/lsp` by whoever needs it next.
+export {
+  notifyDocumentSaved,
+  setNavigationHost,
+  type LspDocumentInfo,
+  type NavigationHost
+} from './lsp'
 
 export {
   readEditorSettings,

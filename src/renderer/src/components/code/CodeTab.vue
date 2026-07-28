@@ -14,6 +14,10 @@
       ref="gotoLineRef"
       :get-view="getView"
     />
+    <EditorQuickPickWidget
+      ref="quickPickRef"
+      :focus-editor="focusEditor"
+    />
 
     <!-- Selection actions — follow the end of the selection, like Monaco's did -->
     <div
@@ -62,6 +66,7 @@ import {
   editorOverlay,
   formatDocumentHandler,
   headlessSearch,
+  notifyDocumentSaved,
   recallCursor,
   rememberCursor,
   type EditorHandle,
@@ -71,6 +76,7 @@ import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
 import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
+import EditorQuickPickWidget from './EditorQuickPickWidget.vue'
 
 const props = defineProps<{
   tab: CodeTab
@@ -80,9 +86,12 @@ const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
 const contextCardsStore = useContextCardsStore()
 
+const toast = useToast()
+
 const containerRef = ref<HTMLElement | null>(null)
 const findWidgetRef = ref<InstanceType<typeof EditorFindWidget> | null>(null)
 const gotoLineRef = ref<InstanceType<typeof EditorGotoLineWidget> | null>(null)
+const quickPickRef = ref<InstanceType<typeof EditorQuickPickWidget> | null>(null)
 
 /**
  * Handed to the overlay widgets so they can reach the view without holding a
@@ -90,6 +99,10 @@ const gotoLineRef = ref<InstanceType<typeof EditorGotoLineWidget> | null>(null)
  */
 function getView(): EditorView | null {
   return editorHandle?.view ?? null
+}
+
+function focusEditor(): void {
+  editorHandle?.view.focus()
 }
 
 // Plain `let`, not a ref: the handle owns an EditorView, and a Vue proxy over a
@@ -180,6 +193,10 @@ async function writeToDisk(content: string): Promise<boolean> {
     await (props.tab.filepath === settingsFilePath
       ? window.api.settingsWriteFile(content)
       : window.api.fsWriteFile(props.tab.filepath, content))
+    // Servers that only run their real checker on save (rust-analyzer's
+    // `checkOnSave`, a linter behind tsserver) publish nothing until they are
+    // told the bytes actually landed.
+    if (editorHandle) notifyDocumentSaved(editorHandle.view)
     return true
   } catch (err) {
     console.error('[CodeTab:save] write failed:', props.tab.filepath, err)
@@ -387,7 +404,9 @@ onMounted(() => {
       headlessSearch,
       editorOverlay.of({
         openFind: (options) => findWidgetRef.value?.open(options),
-        openGotoLine: () => gotoLineRef.value?.open()
+        openGotoLine: () => gotoLineRef.value?.open(),
+        openQuickPick: (request) => quickPickRef.value?.open(request),
+        notify: (message) => toast.add({ title: message, icon: 'i-lucide-info', color: 'neutral' })
       }),
       // Satisfies the registry's `editor.formatDocument`, which owns the
       // keybinding and palette entry but not the formatting itself. Resaving
@@ -413,6 +432,10 @@ onMounted(() => {
             // panel (killing match highlighting) and leave the widget on screen.
             key: 'Escape',
             run: () => {
+              if (quickPickRef.value?.isOpen) {
+                quickPickRef.value.close()
+                return true
+              }
               if (gotoLineRef.value?.isOpen) {
                 gotoLineRef.value.close()
                 return true

@@ -13,7 +13,12 @@
  * `stickyScroll`, `theme`, `mouseWheelZoom`, `smoothScrolling`, `cursorStyle`,
  * `bracketPairColorization`, `guides.bracketPairs`, `linkedEditing`,
  * `formatOnType`, `snippetSuggestions` — are read by nobody. `inlayHints` and
- * `parameterHints` are deferred until the LSP lands (WS15-6/8).
+ * `parameterHints` stay unread even now that the LSP layer exists: CodeMirror
+ * ships neither, so both are custom widget work the spec defers.
+ *
+ * The `editor.lsp.*` cluster lives here too, because completion and hover are
+ * settings-driven and belong in a compartment that can reconfigure without
+ * rebuilding the view. Document sync does not — `createEditor` owns that.
  */
 
 import {
@@ -39,6 +44,7 @@ import {
 import { indentationMarkers } from '@replit/codemirror-indentation-markers'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { completionExtensions } from './completion'
+import { lspCompletionSource, lspInteractionExtensions } from './lsp/client'
 
 /** Normalised view of every `editor.*` key CodeMirror actually consumes. */
 export interface EditorSettings {
@@ -71,9 +77,15 @@ export interface EditorSettings {
   tabCompletion: boolean
   wordBasedSuggestions: boolean
 
-  /** Consumed by the LSP hover source in WS15-6; no extension of its own yet. */
   hoverEnabled: boolean
   hoverDelay: number
+
+  /** Master switch — off means no LSP completion source and no LSP hover. */
+  lspEnabled: boolean
+  /** Ask the server for completions (`editor.lsp.completions`). */
+  lspCompletions: boolean
+  /** Ask the server for hover documentation (`editor.lsp.hover`). */
+  lspHover: boolean
 }
 
 /**
@@ -119,7 +131,11 @@ export function readEditorSettings(): EditorSettings {
     wordBasedSuggestions: get('editor.wordBasedSuggestions') !== 'off',
 
     hoverEnabled: get('editor.hover.enabled'),
-    hoverDelay: get('editor.hover.delay')
+    hoverDelay: get('editor.hover.delay'),
+
+    lspEnabled: get('editor.lsp.enabled'),
+    lspCompletions: get('editor.lsp.completions'),
+    lspHover: get('editor.lsp.hover')
   }
 }
 
@@ -192,7 +208,18 @@ export function behaviorExtensions(s: EditorSettings): Extension {
     completionExtensions({
       wordBased: s.wordBasedSuggestions,
       activateOnTyping: s.quickSuggestions,
-      suggestOnTriggerCharacters: s.suggestOnTriggerCharacters
+      suggestOnTriggerCharacters: s.suggestOnTriggerCharacters,
+      // The source is a no-op in a view with no `lspDocument` facet, so it can
+      // be listed unconditionally — this cluster only decides whether the LSP
+      // layer is *asked*, not whether the view is file-backed.
+      extraSources: s.lspEnabled && s.lspCompletions ? [lspCompletionSource] : []
+    }),
+    // Hover lives here rather than with the document sync so `editor.hover.*`
+    // reconfigures it in place instead of rebuilding the view.
+    lspInteractionExtensions({
+      enabled: s.lspEnabled,
+      hover: s.hoverEnabled && s.lspHover,
+      hoverDelay: s.hoverDelay
     })
   ]
 
@@ -257,6 +284,11 @@ export function behaviorKey(s: EditorSettings): string {
     s.suggestOnTriggerCharacters,
     s.acceptSuggestionOnEnter,
     s.tabCompletion,
-    s.wordBasedSuggestions
+    s.wordBasedSuggestions,
+    s.hoverEnabled,
+    s.hoverDelay,
+    s.lspEnabled,
+    s.lspCompletions,
+    s.lspHover
   ].join('|')
 }

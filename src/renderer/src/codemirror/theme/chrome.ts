@@ -303,6 +303,46 @@ export function buildChromeTheme(options: ChromeOptions): Extension {
       },
       '.cm-collapsedLines:hover': { color: c.accent },
 
+      // Diagnostics (@codemirror/lint, driven by the LSP client).
+      //
+      // The package draws its squiggles as a repeating background image in
+      // fixed reds and yellows, which reads as a foreign app's warning colour
+      // sitting inside ours — and paints over the line highlight besides. A
+      // wavy underline in the app's own severity colours is both cheaper and
+      // correct in every theme variant, so the image is switched off outright.
+      '.cm-lintRange': { backgroundImage: 'none' },
+      '.cm-lintRange-error': {
+        textDecoration: `underline wavy ${twHex('red', isDark ? 400 : 500)}`,
+        textDecorationSkipInk: 'none'
+      },
+      '.cm-lintRange-warning': {
+        textDecoration: `underline wavy ${twHex('amber', isDark ? 400 : 500)}`,
+        textDecorationSkipInk: 'none'
+      },
+      '.cm-lintRange-info': {
+        textDecoration: `underline wavy ${twHex('blue', isDark ? 400 : 500)}`,
+        textDecorationSkipInk: 'none'
+      },
+      '.cm-lintRange-hint': {
+        textDecoration: `underline dotted ${c.muted}`,
+        textDecorationSkipInk: 'none'
+      },
+      '.cm-tooltip-lint': { maxWidth: '32rem' },
+      '.cm-diagnostic': {
+        padding: '4px 8px',
+        borderLeftWidth: '3px',
+        borderLeftStyle: 'solid',
+        whiteSpace: 'pre-wrap'
+      },
+      '.cm-diagnostic-error': { borderLeftColor: twHex('red', isDark ? 400 : 500) },
+      '.cm-diagnostic-warning': { borderLeftColor: twHex('amber', isDark ? 400 : 500) },
+      '.cm-diagnostic-info': { borderLeftColor: twHex('blue', isDark ? 400 : 500) },
+      '.cm-diagnostic-hint': { borderLeftColor: c.border },
+      '.cm-diagnosticSource': { color: c.muted, fontSize: '90%' },
+      '.cm-lint-marker-error': { color: twHex('red', isDark ? 400 : 500) },
+      '.cm-lint-marker-warning': { color: twHex('amber', isDark ? 400 : 500) },
+      '.cm-lint-marker-info': { color: twHex('blue', isDark ? 400 : 500) },
+
       // Scrollbars — match the app's own chrome rather than the platform default.
       '.cm-scroller::-webkit-scrollbar': { width: '10px', height: '10px' },
       '.cm-scroller::-webkit-scrollbar-track': { background: 'transparent' },

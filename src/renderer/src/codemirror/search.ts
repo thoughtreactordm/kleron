@@ -61,11 +61,46 @@ export const headlessSearch: Extension = [
 // The bridge to the Vue chrome
 // ---------------------------------------------------------------------------
 
+/** One row in a quick pick — a reference, a document symbol. */
+export interface QuickPickItem {
+  id: string
+  label: string
+  /** Dimmed trailing context: a container path, or a file location. */
+  description?: string
+  /** A line of source, shown under the label. */
+  detail?: string
+  icon?: string
+  /** Indentation depth, so a symbol tree does not flatten into a list. */
+  depth?: number
+}
+
+export interface QuickPickRequest {
+  title: string
+  placeholder: string
+  items: QuickPickItem[]
+  /** Shown in place of the list when nothing matches the filter. */
+  emptyMessage: string
+  /** Commit. The surface closes itself afterwards. */
+  onPick: (item: QuickPickItem) => void
+}
+
 export interface EditorOverlayHandlers {
   /** Reveal the find widget, optionally with the replace row expanded. */
   openFind: (options: { replace: boolean }) => void
   /** Reveal the go-to-line dialog. */
   openGotoLine: () => void
+  /**
+   * Present a list to choose from — LSP references and document symbols
+   * (WS15-6). Same division of labour as the two above: the command decides
+   * what goes in the list, the surface decides what it looks like.
+   */
+  openQuickPick: (request: QuickPickRequest) => void
+  /**
+   * A transient message with nowhere better to go — "No definition found".
+   * Routed through the surface rather than a toast because this module is
+   * plain TypeScript and the toast composable is a renderer auto-import.
+   */
+  notify: (message: string) => void
 }
 
 /**
