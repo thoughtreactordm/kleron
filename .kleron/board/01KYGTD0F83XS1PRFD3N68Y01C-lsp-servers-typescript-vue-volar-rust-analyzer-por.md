@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTD0F83XS1PRFD3N68Y01C
 title: 'LSP servers: TypeScript + Vue (Volar) + rust-analyzer port'
-status: todo
+status: in-review
 priority: high
 labels:
   - editor
@@ -14,9 +14,9 @@ workstreamId: WS15-8
 dependsOn:
   - 01KYGTC5PGSEGXNBHVH1M9EBE4
 effort: high
-order: 8
+order: 5
 created: '2026-07-27T03:37:51.847Z'
-updated: '2026-07-27T15:58:46.410Z'
+updated: '2026-07-28T01:02:42.084Z'
 ---
 **Agent:** _tbd_ (effort: high) · three real servers on the unified client; the bespoke rust path dies.
 
