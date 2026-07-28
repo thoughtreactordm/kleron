@@ -59,10 +59,9 @@
           </template>
         </UTabs>
 
-        <PanelEmpty
+        <EditorEmptyState
           v-else
-          icon="i-lucide-code-2"
-          title="Open a file to start editing"
+          :instance-id="instanceId"
         />
       </div>
 
@@ -100,8 +99,8 @@ import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useCodeStore, PRIMARY_EDITOR_INSTANCE_ID } from '@renderer/stores/code'
 import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
+import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
 import DockviewProviders from './DockviewProviders.vue'
-import PanelEmpty from './_shared/PanelEmpty.vue'
 
 const props = defineProps<{
   params?: {

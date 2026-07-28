@@ -185,6 +185,7 @@ import { useFileSystem } from '@renderer/composables/useFileSystem'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
+import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import type { FileNode } from '@renderer/types'
@@ -315,93 +316,11 @@ watch(refreshDir, (dir) => {
   }
 })
 
-// -- File-extension → devicon-plain mapping (monotone icons) ---------------
-const extIconMap: Record<string, string> = {
-  // Languages
-  ts: 'devicon-plain:typescript',
-  tsx: 'devicon-plain:typescript',
-  js: 'devicon-plain:javascript',
-  jsx: 'devicon-plain:javascript',
-  vue: 'devicon-plain:vuejs',
-  py: 'devicon-plain:python',
-  rs: 'devicon-plain:rust',
-  go: 'devicon-plain:go',
-  java: 'devicon-plain:java',
-  c: 'devicon-plain:c',
-  cpp: 'devicon-plain:cplusplus',
-  h: 'devicon-plain:c',
-  cs: 'devicon-plain:csharp',
-  rb: 'devicon-plain:ruby',
-  php: 'devicon-plain:php',
-  swift: 'devicon-plain:swift',
-  kt: 'devicon-plain:kotlin',
-  dart: 'devicon-plain:dart',
-  lua: 'devicon-plain:lua',
-  scala: 'devicon-plain:scala',
-  hs: 'devicon-plain:haskell',
-  ex: 'devicon-plain:elixir',
-  exs: 'devicon-plain:elixir',
-  r: 'devicon-plain:r',
-  pl: 'devicon-plain:perl',
-  sh: 'devicon-plain:bash',
-  bash: 'devicon-plain:bash',
-  ps1: 'devicon-plain:powershell',
-
-  // Markup & style
-  html: 'devicon-plain:html5',
-  htm: 'devicon-plain:html5',
-  css: 'devicon-plain:css3',
-  xml: 'devicon-plain:xml',
-
-  // Data & config
-  json: 'devicon-plain:json',
-  yaml: 'devicon-plain:yaml',
-  yml: 'devicon-plain:yaml',
-  md: 'i-lucide-file-text',
-  mdx: 'i-lucide-file-text',
-
-  // Tooling
-  astro: 'devicon-plain:astro'
-}
-
-// -- Filename → icon mapping (config files without meaningful extensions) ----
-const nameIconMap: Record<string, string> = {
-  dockerfile: 'devicon-plain:docker',
-  'docker-compose.yml': 'devicon-plain:docker',
-  'docker-compose.yaml': 'devicon-plain:docker',
-  '.gitignore': 'devicon-plain:git',
-  '.gitattributes': 'devicon-plain:git',
-  '.eslintrc': 'devicon-plain:eslint',
-  '.eslintrc.js': 'devicon-plain:eslint',
-  '.eslintrc.cjs': 'devicon-plain:eslint',
-  'eslint.config.js': 'devicon-plain:eslint',
-  'eslint.config.mjs': 'devicon-plain:eslint',
-  'eslint.config.ts': 'devicon-plain:eslint',
-  'webpack.config.js': 'devicon-plain:webpack',
-  'package.json': 'devicon-plain:npm',
-  'package-lock.json': 'devicon-plain:npm',
-  '.npmrc': 'devicon-plain:npm',
-  'pnpm-lock.yaml': 'devicon-plain:pnpm',
-  'vitest.config.ts': 'devicon-plain:vitest',
-  'vitest.config.js': 'devicon-plain:vitest'
-}
-
-// -- Directory name → icon mapping ---
-const dirIconMap: Record<string, string> = {
-  node_modules: 'devicon-plain:nodejs',
-  '.git': 'devicon-plain:git',
-  '.gitlab': 'devicon-plain:gitlab'
-}
-
 const nodeIcon = computed(() => {
   if (props.node.type === 'directory') {
-    return dirIconMap[props.node.name] ?? 'i-lucide-folder'
+    return directoryIcon(props.node.name)
   }
-  const name = props.node.name.toLowerCase()
-  if (nameIconMap[name]) return nameIconMap[name]
-  const ext = props.node.ext
-  if (ext && extIconMap[ext]) return extIconMap[ext]
-  return 'i-lucide-file'
+  return fileIcon(props.node.name, props.node.ext)
 })
 
 function dirOf(p: string): string {

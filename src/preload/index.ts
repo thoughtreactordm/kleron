@@ -325,6 +325,12 @@ const api = {
   fsListAllFiles: (rootDir: string) =>
     ipcRenderer.invoke('fs:listAllFiles', rootDir) as Promise<string[]>,
 
+  // Recently-modified project files, newest first (WS15 — editor empty state)
+  fsRecentFiles: (rootDir: string, limit?: number) =>
+    ipcRenderer.invoke('fs:recentFiles', rootDir, limit) as Promise<
+      { path: string; modified: number }[]
+    >,
+
   // Slash command discovery for chat typeahead
   listSlashCommands: (projectPath?: string) =>
     ipcRenderer.invoke('slashCommands:list', projectPath) as Promise<

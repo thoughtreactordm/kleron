@@ -180,6 +180,11 @@ declare global {
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
+      // Recently-modified project files, newest first (WS15 — editor empty state)
+      fsRecentFiles: (
+        rootDir: string,
+        limit?: number
+      ) => Promise<{ path: string; modified: number }[]>
       // Slash command discovery for chat typeahead
       listSlashCommands: (projectPath?: string) => Promise<
         Array<{

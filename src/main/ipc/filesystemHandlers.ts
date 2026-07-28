@@ -16,6 +16,74 @@ import path from 'path'
 import { assertWithinProject } from '../services/projectState'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
+/**
+ * Every file in `rootDir` the user would consider part of the project, as paths
+ * relative to it. Deliberately outside `assertWithinProject` — the file explorer
+ * and command palette both browse checkouts the app has not opened as a project.
+ */
+async function listProjectFiles(rootDir: string): Promise<string[]> {
+  // Prefer git ls-files — it respects .gitignore automatically
+  try {
+    const { execFile } = await import('child_process')
+    const { promisify } = await import('util')
+    const execFileAsync = promisify(execFile)
+    const { stdout } = await execFileAsync(
+      'git',
+      ['ls-files', '--cached', '--others', '--exclude-standard'],
+      { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
+    )
+    const files = stdout.split('\n').filter(Boolean)
+    if (files.length > 0) return files
+  } catch {
+    // Not a git repo or git not available — fall through to manual walk
+  }
+
+  // Fallback: manual walk with common build/tool dirs excluded
+  const IGNORE_DIRS = new Set([
+    'node_modules',
+    'dist',
+    'out',
+    'build',
+    '.cache',
+    '.turbo',
+    '__pycache__',
+    '.venv',
+    'venv',
+    'target',
+    '.gradle',
+    'vendor',
+    'coverage',
+    '.nyc_output',
+    '.parcel-cache',
+    '.next',
+    '.nuxt',
+    '.svelte-kit',
+    'storybook-static',
+    '.expo',
+    '.angular'
+  ])
+  const results: string[] = []
+  async function walk(dir: string): Promise<void> {
+    let entries: fs.Dirent[]
+    try {
+      entries = await fs.promises.readdir(dir, { withFileTypes: true })
+    } catch {
+      return
+    }
+    for (const entry of entries) {
+      if (entry.name.startsWith('.') || IGNORE_DIRS.has(entry.name)) continue
+      const fullPath = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        await walk(fullPath)
+      } else if (entry.isFile()) {
+        results.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'))
+      }
+    }
+  }
+  await walk(rootDir)
+  return results
+}
+
 export function registerFilesystemHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('fs:readDirectory', async (_event, dirPath: string) => {
     const entries = fs.readdirSync(dirPath, { withFileTypes: true })
@@ -33,67 +101,31 @@ export function registerFilesystemHandlers(fileWatcherService: FileWatcherServic
       })
   })
 
-  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => {
-    // Prefer git ls-files — it respects .gitignore automatically
-    try {
-      const { execFile } = await import('child_process')
-      const { promisify } = await import('util')
-      const execFileAsync = promisify(execFile)
-      const { stdout } = await execFileAsync(
-        'git',
-        ['ls-files', '--cached', '--others', '--exclude-standard'],
-        { cwd: rootDir, maxBuffer: 10 * 1024 * 1024 }
-      )
-      const files = stdout.split('\n').filter(Boolean)
-      if (files.length > 0) return files
-    } catch {
-      // Not a git repo or git not available — fall through to manual walk
+  ipcMain.handle('fs:listAllFiles', async (_e, rootDir: string) => listProjectFiles(rootDir))
+
+  // Recently-modified project files (WS15 — editor empty state). Same listing as
+  // fs:listAllFiles, stat'd and ordered newest-first. The cap is generous
+  // because the caller filters by its own notion of an openable file before it
+  // slices; returning only a handful here would let a run of images or docs
+  // starve the list.
+  ipcMain.handle('fs:recentFiles', async (_e, rootDir: string, limit?: number) => {
+    const files = await listProjectFiles(rootDir)
+    const stamped: { path: string; modified: number }[] = []
+
+    // Sequential rather than a Promise.all over the whole repo — a large
+    // checkout is tens of thousands of paths, and flooding the thread pool
+    // stalls every other fs IPC behind it.
+    for (const rel of files) {
+      try {
+        const stat = await fs.promises.stat(path.join(rootDir, rel))
+        stamped.push({ path: rel, modified: stat.mtimeMs })
+      } catch {
+        // Listed but unreadable — a stale index entry or a broken symlink.
+      }
     }
 
-    // Fallback: manual walk with common build/tool dirs excluded
-    const IGNORE_DIRS = new Set([
-      'node_modules',
-      'dist',
-      'out',
-      'build',
-      '.cache',
-      '.turbo',
-      '__pycache__',
-      '.venv',
-      'venv',
-      'target',
-      '.gradle',
-      'vendor',
-      'coverage',
-      '.nyc_output',
-      '.parcel-cache',
-      '.next',
-      '.nuxt',
-      '.svelte-kit',
-      'storybook-static',
-      '.expo',
-      '.angular'
-    ])
-    const results: string[] = []
-    async function walk(dir: string): Promise<void> {
-      let entries: fs.Dirent[]
-      try {
-        entries = await fs.promises.readdir(dir, { withFileTypes: true })
-      } catch {
-        return
-      }
-      for (const entry of entries) {
-        if (entry.name.startsWith('.') || IGNORE_DIRS.has(entry.name)) continue
-        const fullPath = path.join(dir, entry.name)
-        if (entry.isDirectory()) {
-          await walk(fullPath)
-        } else if (entry.isFile()) {
-          results.push(path.relative(rootDir, fullPath).replace(/\\/g, '/'))
-        }
-      }
-    }
-    await walk(rootDir)
-    return results
+    stamped.sort((a, b) => b.modified - a.modified)
+    return stamped.slice(0, limit ?? 200)
   })
 
   // -----------------------------------------------------------------------

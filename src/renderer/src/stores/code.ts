@@ -7,6 +7,7 @@ import type { MergeHandle } from '../codemirror/merge'
 import type { CodeTab, DiffTab, EditorInstance } from '../types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useAppStore } from './app'
 import { useSettingsStore } from './settings'
 import { languageFromExt } from '../utils/languageFromExt'
 
@@ -44,6 +45,9 @@ const saveFnRefs = new Map<string, () => Promise<void>>()
 
 export const PRIMARY_EDITOR_INSTANCE_ID = 'editor'
 
+/** Max files remembered in the per-project "recently opened" list. */
+const MAX_RECENTS = 20
+
 function generateId(): string {
   return crypto.randomUUID()
 }
@@ -56,6 +60,51 @@ function getTitle(filepath: string): string {
 export const useCodeStore = defineStore('code', () => {
   const instances = ref<EditorInstance[]>([])
   const activeInstanceId = ref<string>(PRIMARY_EDITOR_INSTANCE_ID)
+
+  // ── Recently-opened files (per project, persisted) ────────────────────
+  //
+  // Absolute paths, newest first. Drives the editor's empty state, which is the
+  // only thing that reads it — a closed tab leaves no other trace, and "what was
+  // I last in" is the question that watermark answers.
+
+  const recents = ref<string[]>([])
+
+  function recentsKey(): string | null {
+    const path = useAppStore().currentProject?.path
+    return path ? `kleron-editor-recents:${path}` : null
+  }
+
+  function loadRecents(): void {
+    const key = recentsKey()
+    if (!key) {
+      recents.value = []
+      return
+    }
+    try {
+      const raw = localStorage.getItem(key)
+      const parsed: unknown = raw ? JSON.parse(raw) : []
+      recents.value = Array.isArray(parsed) ? parsed.filter((p) => typeof p === 'string') : []
+    } catch {
+      recents.value = []
+    }
+  }
+
+  function persistRecents(): void {
+    const key = recentsKey()
+    if (key) localStorage.setItem(key, JSON.stringify(recents.value))
+  }
+
+  function recordVisit(filepath: string): void {
+    if (!filepath) return
+    recents.value = [filepath, ...recents.value.filter((p) => p !== filepath)].slice(0, MAX_RECENTS)
+    persistRecents()
+  }
+
+  /** Drop a path from the list — used when opening it turns out to fail. */
+  function forgetRecent(filepath: string): void {
+    recents.value = recents.value.filter((p) => p !== filepath)
+    persistRecents()
+  }
 
   // ── Instance helpers ──────────────────────────────────────────────────
 
@@ -192,6 +241,10 @@ export const useCodeStore = defineStore('code', () => {
     const reveal = options?.reveal ?? null
     // A reveal focuses the view on its own, so asking for both is redundant.
     const focus = (options?.focus ?? false) && !reveal
+
+    // Recorded before the dedup branch below — re-opening a file that is already
+    // in a tab is still a visit, and should float it back to the top.
+    recordVisit(filepath)
 
     // Cross-instance dedup: if the file is already open anywhere, focus it
     const existing = findTabAcrossInstances(filepath)
@@ -775,7 +828,20 @@ export const useCodeStore = defineStore('code', () => {
     editorRefs.clear()
     diffEditorRefs.clear()
     saveFnRefs.clear()
+    // In-memory only — the persisted list is what the next open of this project
+    // reads back.
+    recents.value = []
   }
+
+  /** Re-read the recents list for whichever project is now open. */
+  function reloadRecents(): void {
+    loadRecents()
+  }
+
+  // The store is often created after a project is already open (an editor panel
+  // mounting from a restored layout), so seed from storage rather than waiting
+  // for the next open event.
+  loadRecents()
 
   return {
     // Instance management
@@ -830,6 +896,12 @@ export const useCodeStore = defineStore('code', () => {
     runEditorCommand,
     activeEditorHasFocus,
     getActiveSelectionCard,
+
+    // Recently-opened files
+    recents,
+    forgetRecent,
+    reloadRecents,
+
     clearAll
   }
 })
@@ -839,4 +911,7 @@ const lifecycle = useProjectLifecycle()
 lifecycle.onProjectClose(() => {
   const store = useCodeStore()
   store.clearAll()
+})
+lifecycle.onProjectOpen(() => {
+  useCodeStore().reloadRecents()
 })
