@@ -1,7 +1,7 @@
 <template>
   <SettingsSection
     label="Editor"
-    description="Monaco editor display, cursor, and behavior settings."
+    description="Code editor display, cursor, and behavior settings."
   >
     <div class="space-y-8">
       <!-- Font -->
@@ -43,19 +43,6 @@
           </UFormField>
 
           <UFormField
-            v-show="vis('editor.theme')"
-            label="Color Theme"
-            description="Monaco editor color theme."
-          >
-            <USelect
-              v-model="theme"
-              :items="MONACO_THEMES"
-              value-key="value"
-              class="w-48"
-            />
-          </UFormField>
-
-          <UFormField
             v-show="vis('editor.syntaxPalette')"
             label="Syntax Palette"
             :description="syntaxPaletteDescription"
@@ -74,14 +61,6 @@
       <div v-show="displayGroupVisible">
         <p class="type-section-label text-muted mb-4">Display</p>
         <div class="space-y-4">
-          <UFormField
-            v-show="vis('editor.minimap')"
-            label="Minimap"
-            description="Show the code minimap on the right side."
-          >
-            <USwitch v-model="minimap" />
-          </UFormField>
-
           <UFormField
             v-show="vis('editor.diffLayout')"
             label="Diff Layout"
@@ -135,22 +114,6 @@
           </UFormField>
 
           <UFormField
-            v-show="vis('editor.smoothScrolling')"
-            label="Smooth Scrolling"
-            description="Animate scrolling in the editor."
-          >
-            <USwitch v-model="smoothScrolling" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.stickyScroll')"
-            label="Sticky Scroll"
-            description="Show sticky class/function scope headers while scrolling."
-          >
-            <USwitch v-model="stickyScroll" />
-          </UFormField>
-
-          <UFormField
             v-show="vis('editor.renderLineHighlight')"
             label="Current Line Highlight"
             description="How the line containing the cursor is highlighted."
@@ -184,14 +147,6 @@
             description="Allow scrolling past the final line of the file."
           >
             <USwitch v-model="scrollBeyondLastLine" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.mouseWheelZoom')"
-            label="Mouse Wheel Zoom"
-            description="Zoom the editor font with Ctrl + mouse wheel."
-          >
-            <USwitch v-model="mouseWheelZoom" />
           </UFormField>
 
           <UFormField
@@ -233,24 +188,11 @@
           <UFormField
             v-show="vis('editor.cursorBlinking')"
             label="Cursor Blinking"
-            description="Cursor animation style."
+            description="Whether the cursor blinks or stays solid."
           >
             <USelect
               v-model="cursorBlinking"
               :items="CURSOR_BLINKING_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.cursorStyle')"
-            label="Cursor Style"
-            description="Cursor shape."
-          >
-            <USelect
-              v-model="cursorStyle"
-              :items="CURSOR_STYLE_ITEMS"
               value-key="value"
               class="w-48"
             />
@@ -286,27 +228,11 @@
           </UFormField>
 
           <UFormField
-            v-show="vis('editor.bracketPairColorization')"
-            label="Bracket Pair Colorization"
-            description="Colorize matching bracket pairs."
-          >
-            <USwitch v-model="bracketPairColorization" />
-          </UFormField>
-
-          <UFormField
             v-show="vis('editor.guides.indentation')"
             label="Indentation Guides"
             description="Show indentation guide lines."
           >
             <USwitch v-model="guidesIndentation" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.guides.bracketPairs')"
-            label="Bracket Pair Guides"
-            description="Show bracket pair guide lines."
-          >
-            <USwitch v-model="guidesBracketPairs" />
           </UFormField>
 
           <UFormField
@@ -318,58 +244,19 @@
           </UFormField>
 
           <UFormField
-            v-show="vis('editor.linkedEditing')"
-            label="Linked Editing"
-            description="Edit matching HTML/XML tags simultaneously."
+            v-show="vis('editor.autoClosingPairs')"
+            label="Auto Closing Pairs"
+            description="Automatically insert the closing bracket or quote as you type."
           >
-            <USwitch v-model="linkedEditing" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.formatOnType')"
-            label="Format on Type"
-            description="Format the current line as you type (requires a language formatter)."
-          >
-            <USwitch v-model="formatOnType" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.autoClosingBrackets')"
-            label="Auto Closing Brackets"
-            description="When to automatically insert a closing bracket."
-          >
-            <USelect
-              v-model="autoClosingBrackets"
-              :items="AUTO_CLOSING_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.autoClosingQuotes')"
-            label="Auto Closing Quotes"
-            description="When to automatically insert a closing quote."
-          >
-            <USelect
-              v-model="autoClosingQuotes"
-              :items="AUTO_CLOSING_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
+            <USwitch v-model="autoClosingPairs" />
           </UFormField>
 
           <UFormField
             v-show="vis('editor.matchBrackets')"
             label="Match Brackets"
-            description="When to highlight the bracket matching the cursor."
+            description="Highlight the bracket matching the one at the cursor."
           >
-            <USelect
-              v-model="matchBrackets"
-              :items="MATCH_BRACKETS_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
+            <USwitch v-model="matchBrackets" />
           </UFormField>
         </div>
       </div>
@@ -397,74 +284,25 @@
           <UFormField
             v-show="vis('editor.acceptSuggestionOnEnter')"
             label="Accept Suggestion on Enter"
-            description="Whether Enter accepts the selected suggestion."
+            description="Whether Enter accepts the selected suggestion instead of inserting a newline."
           >
-            <USelect
-              v-model="acceptSuggestionOnEnter"
-              :items="ACCEPT_SUGGESTION_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
+            <USwitch v-model="acceptSuggestionOnEnter" />
           </UFormField>
 
           <UFormField
             v-show="vis('editor.tabCompletion')"
             label="Tab Completion"
-            description="Whether Tab completes the nearest suggestion or snippet."
+            description="Whether Tab accepts the selected suggestion instead of indenting."
           >
-            <USelect
-              v-model="tabCompletion"
-              :items="TAB_COMPLETION_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.snippetSuggestions')"
-            label="Snippet Suggestions"
-            description="Where snippet suggestions appear in the suggestion list."
-          >
-            <USelect
-              v-model="snippetSuggestions"
-              :items="SNIPPET_SUGGESTIONS_ITEMS"
-              value-key="value"
-              class="w-48"
-            />
+            <USwitch v-model="tabCompletion" />
           </UFormField>
 
           <UFormField
             v-show="vis('editor.wordBasedSuggestions')"
             label="Word Based Suggestions"
-            description="Source of word-based (non-semantic) completions."
+            description="Offer completions drawn from words already in the document."
           >
-            <USelect
-              v-model="wordBasedSuggestions"
-              :items="WORD_BASED_SUGGESTIONS_ITEMS"
-              value-key="value"
-              class="w-56"
-            />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.parameterHints')"
-            label="Parameter Hints"
-            description="Show parameter hints while typing function arguments."
-          >
-            <USwitch v-model="parameterHints" />
-          </UFormField>
-
-          <UFormField
-            v-show="vis('editor.inlayHints')"
-            label="Inlay Hints"
-            description="Show inline inlay hints (inferred types, parameter names)."
-          >
-            <USelect
-              v-model="inlayHints"
-              :items="INLAY_HINTS_ITEMS"
-              value-key="value"
-              class="w-56"
-            />
+            <USwitch v-model="wordBasedSuggestions" />
           </UFormField>
 
           <UFormField
@@ -677,7 +515,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { MONACO_THEMES } from '@renderer/monaco'
 import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
@@ -689,44 +526,29 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const fontGroupVisible = computed(() =>
-  [
-    'editor.fontFamily',
-    'editor.fontSize',
-    'editor.fontLigatures',
-    'editor.theme',
-    'editor.syntaxPalette'
-  ].some(vis)
+  ['editor.fontFamily', 'editor.fontSize', 'editor.fontLigatures', 'editor.syntaxPalette'].some(vis)
 )
 const displayGroupVisible = computed(() =>
   [
-    'editor.minimap',
     'editor.diffLayout',
     'editor.wordWrap',
     'editor.lineNumbers',
     'editor.renderWhitespace',
     'editor.renderLineHighlight',
-    'editor.smoothScrolling',
-    'editor.stickyScroll',
     'editor.scrollBeyondLastLine',
-    'editor.mouseWheelZoom',
     'editor.lineHeight',
     'editor.padding.top',
     'editor.padding.bottom'
   ].some(vis)
 )
-const cursorGroupVisible = computed(() => ['editor.cursorBlinking', 'editor.cursorStyle'].some(vis))
+const cursorGroupVisible = computed(() => vis('editor.cursorBlinking'))
 const behaviorGroupVisible = computed(() =>
   [
     'editor.tabSize',
     'editor.insertSpaces',
-    'editor.bracketPairColorization',
     'editor.guides.indentation',
-    'editor.guides.bracketPairs',
     'editor.folding',
-    'editor.linkedEditing',
-    'editor.formatOnType',
-    'editor.autoClosingBrackets',
-    'editor.autoClosingQuotes',
+    'editor.autoClosingPairs',
     'editor.matchBrackets'
   ].some(vis)
 )
@@ -736,10 +558,7 @@ const intelliSenseGroupVisible = computed(() =>
     'editor.suggestOnTriggerCharacters',
     'editor.acceptSuggestionOnEnter',
     'editor.tabCompletion',
-    'editor.snippetSuggestions',
     'editor.wordBasedSuggestions',
-    'editor.parameterHints',
-    'editor.inlayHints',
     'editor.hover.enabled',
     'editor.hover.delay'
   ].some(vis)
@@ -769,8 +588,7 @@ const settingsStore = useSettingsStore()
 
 const WORD_WRAP_ITEMS = [
   { label: 'Off', value: 'off' },
-  { label: 'On', value: 'on' },
-  { label: 'Bounded', value: 'bounded' }
+  { label: 'On', value: 'on' }
 ]
 
 const DIFF_LAYOUT_ITEMS = [
@@ -786,22 +604,13 @@ const LINE_NUMBERS_ITEMS = [
 
 const RENDER_WHITESPACE_ITEMS = [
   { label: 'None', value: 'none' },
-  { label: 'Boundary', value: 'boundary' },
+  { label: 'Trailing', value: 'trailing' },
   { label: 'All', value: 'all' }
 ]
 
 const CURSOR_BLINKING_ITEMS = [
   { label: 'Blink', value: 'blink' },
-  { label: 'Smooth', value: 'smooth' },
-  { label: 'Phase', value: 'phase' },
-  { label: 'Expand', value: 'expand' },
   { label: 'Solid', value: 'solid' }
-]
-
-const CURSOR_STYLE_ITEMS = [
-  { label: 'Line', value: 'line' },
-  { label: 'Block', value: 'block' },
-  { label: 'Underline', value: 'underline' }
 ]
 
 const AUTO_SAVE_ITEMS = [
@@ -822,52 +631,6 @@ const RENDER_LINE_HIGHLIGHT_ITEMS = [
   { label: 'All', value: 'all' }
 ]
 
-const AUTO_CLOSING_ITEMS = [
-  { label: 'Always', value: 'always' },
-  { label: 'Language Defined', value: 'languageDefined' },
-  { label: 'Before Whitespace', value: 'beforeWhitespace' },
-  { label: 'Never', value: 'never' }
-]
-
-const MATCH_BRACKETS_ITEMS = [
-  { label: 'Always', value: 'always' },
-  { label: 'Near', value: 'near' },
-  { label: 'Never', value: 'never' }
-]
-
-const ACCEPT_SUGGESTION_ITEMS = [
-  { label: 'On', value: 'on' },
-  { label: 'Smart', value: 'smart' },
-  { label: 'Off', value: 'off' }
-]
-
-const TAB_COMPLETION_ITEMS = [
-  { label: 'Off', value: 'off' },
-  { label: 'On', value: 'on' },
-  { label: 'Only Snippets', value: 'onlySnippets' }
-]
-
-const SNIPPET_SUGGESTIONS_ITEMS = [
-  { label: 'Top', value: 'top' },
-  { label: 'Bottom', value: 'bottom' },
-  { label: 'Inline', value: 'inline' },
-  { label: 'None', value: 'none' }
-]
-
-const WORD_BASED_SUGGESTIONS_ITEMS = [
-  { label: 'Off', value: 'off' },
-  { label: 'Current Document', value: 'currentDocument' },
-  { label: 'Matching Documents', value: 'matchingDocuments' },
-  { label: 'All Documents', value: 'allDocuments' }
-]
-
-const INLAY_HINTS_ITEMS = [
-  { label: 'On', value: 'on' },
-  { label: 'Off', value: 'off' },
-  { label: 'On (unless Alt held)', value: 'onUnlessPressed' },
-  { label: 'Off (unless Alt held)', value: 'offUnlessPressed' }
-]
-
 const fontFamily = computed({
   get: () => settingsStore.get('editor.fontFamily'),
   set: (v: string) => settingsStore.set('editor.fontFamily', v)
@@ -883,11 +646,6 @@ const fontLigatures = computed({
   set: (v: boolean) => settingsStore.set('editor.fontLigatures', v)
 })
 
-const theme = computed({
-  get: () => settingsStore.get('editor.theme'),
-  set: (v: string) => settingsStore.set('editor.theme', v)
-})
-
 const syntaxPalette = computed({
   get: () => settingsStore.get('editor.syntaxPalette'),
   set: (v: string) => settingsStore.set('editor.syntaxPalette', v)
@@ -897,11 +655,6 @@ const syntaxPalette = computed({
 // blurb, so the trade-off (Signal relies least on colour vision, Kiln drops cool
 // hues entirely) is visible at the moment of choosing.
 const syntaxPaletteDescription = computed(() => getPalette(syntaxPalette.value).description)
-
-const minimap = computed({
-  get: () => settingsStore.get('editor.minimap'),
-  set: (v: boolean) => settingsStore.set('editor.minimap', v)
-})
 
 const diffLayout = computed({
   get: () => settingsStore.get('editor.diffLayout'),
@@ -926,26 +679,10 @@ const renderWhitespace = computed({
     settingsStore.set('editor.renderWhitespace', v as SettingsSchema['editor.renderWhitespace'])
 })
 
-const smoothScrolling = computed({
-  get: () => settingsStore.get('editor.smoothScrolling'),
-  set: (v: boolean) => settingsStore.set('editor.smoothScrolling', v)
-})
-
-const stickyScroll = computed({
-  get: () => settingsStore.get('editor.stickyScroll'),
-  set: (v: boolean) => settingsStore.set('editor.stickyScroll', v)
-})
-
 const cursorBlinking = computed({
   get: () => settingsStore.get('editor.cursorBlinking'),
   set: (v: string) =>
     settingsStore.set('editor.cursorBlinking', v as SettingsSchema['editor.cursorBlinking'])
-})
-
-const cursorStyle = computed({
-  get: () => settingsStore.get('editor.cursorStyle'),
-  set: (v: string) =>
-    settingsStore.set('editor.cursorStyle', v as SettingsSchema['editor.cursorStyle'])
 })
 
 const tabSize = computed({
@@ -958,29 +695,14 @@ const insertSpaces = computed({
   set: (v: boolean) => settingsStore.set('editor.insertSpaces', v)
 })
 
-const bracketPairColorization = computed({
-  get: () => settingsStore.get('editor.bracketPairColorization'),
-  set: (v: boolean) => settingsStore.set('editor.bracketPairColorization', v)
-})
-
 const guidesIndentation = computed({
   get: () => settingsStore.get('editor.guides.indentation'),
   set: (v: boolean) => settingsStore.set('editor.guides.indentation', v)
 })
 
-const guidesBracketPairs = computed({
-  get: () => settingsStore.get('editor.guides.bracketPairs'),
-  set: (v: boolean) => settingsStore.set('editor.guides.bracketPairs', v)
-})
-
 const folding = computed({
   get: () => settingsStore.get('editor.folding'),
   set: (v: boolean) => settingsStore.set('editor.folding', v)
-})
-
-const linkedEditing = computed({
-  get: () => settingsStore.get('editor.linkedEditing'),
-  set: (v: boolean) => settingsStore.set('editor.linkedEditing', v)
 })
 
 const formatOnSave = computed({
@@ -1037,11 +759,6 @@ const scrollBeyondLastLine = computed({
   set: (v: boolean) => settingsStore.set('editor.scrollBeyondLastLine', v)
 })
 
-const mouseWheelZoom = computed({
-  get: () => settingsStore.get('editor.mouseWheelZoom'),
-  set: (v: boolean) => settingsStore.set('editor.mouseWheelZoom', v)
-})
-
 const paddingTop = computed({
   get: () => settingsStore.get('editor.padding.top'),
   set: (v: number) => settingsStore.set('editor.padding.top', v)
@@ -1052,30 +769,14 @@ const paddingBottom = computed({
   set: (v: number) => settingsStore.set('editor.padding.bottom', v)
 })
 
-const formatOnType = computed({
-  get: () => settingsStore.get('editor.formatOnType'),
-  set: (v: boolean) => settingsStore.set('editor.formatOnType', v)
-})
-
-const autoClosingBrackets = computed({
-  get: () => settingsStore.get('editor.autoClosingBrackets'),
-  set: (v: string) =>
-    settingsStore.set(
-      'editor.autoClosingBrackets',
-      v as SettingsSchema['editor.autoClosingBrackets']
-    )
-})
-
-const autoClosingQuotes = computed({
-  get: () => settingsStore.get('editor.autoClosingQuotes'),
-  set: (v: string) =>
-    settingsStore.set('editor.autoClosingQuotes', v as SettingsSchema['editor.autoClosingQuotes'])
+const autoClosingPairs = computed({
+  get: () => settingsStore.get('editor.autoClosingPairs'),
+  set: (v: boolean) => settingsStore.set('editor.autoClosingPairs', v)
 })
 
 const matchBrackets = computed({
   get: () => settingsStore.get('editor.matchBrackets'),
-  set: (v: string) =>
-    settingsStore.set('editor.matchBrackets', v as SettingsSchema['editor.matchBrackets'])
+  set: (v: boolean) => settingsStore.set('editor.matchBrackets', v)
 })
 
 const quickSuggestions = computed({
@@ -1090,37 +791,17 @@ const suggestOnTriggerCharacters = computed({
 
 const acceptSuggestionOnEnter = computed({
   get: () => settingsStore.get('editor.acceptSuggestionOnEnter'),
-  set: (v: string) =>
-    settingsStore.set(
-      'editor.acceptSuggestionOnEnter',
-      v as SettingsSchema['editor.acceptSuggestionOnEnter']
-    )
+  set: (v: boolean) => settingsStore.set('editor.acceptSuggestionOnEnter', v)
 })
 
 const tabCompletion = computed({
   get: () => settingsStore.get('editor.tabCompletion'),
-  set: (v: string) =>
-    settingsStore.set('editor.tabCompletion', v as SettingsSchema['editor.tabCompletion'])
-})
-
-const snippetSuggestions = computed({
-  get: () => settingsStore.get('editor.snippetSuggestions'),
-  set: (v: string) =>
-    settingsStore.set('editor.snippetSuggestions', v as SettingsSchema['editor.snippetSuggestions'])
+  set: (v: boolean) => settingsStore.set('editor.tabCompletion', v)
 })
 
 const wordBasedSuggestions = computed({
   get: () => settingsStore.get('editor.wordBasedSuggestions'),
-  set: (v: string) =>
-    settingsStore.set(
-      'editor.wordBasedSuggestions',
-      v as SettingsSchema['editor.wordBasedSuggestions']
-    )
-})
-
-const parameterHints = computed({
-  get: () => settingsStore.get('editor.parameterHints'),
-  set: (v: boolean) => settingsStore.set('editor.parameterHints', v)
+  set: (v: boolean) => settingsStore.set('editor.wordBasedSuggestions', v)
 })
 
 const hoverEnabled = computed({
@@ -1171,11 +852,5 @@ const lspRust = computed({
 const hoverDelay = computed({
   get: () => settingsStore.get('editor.hover.delay'),
   set: (v: number) => settingsStore.set('editor.hover.delay', v)
-})
-
-const inlayHints = computed({
-  get: () => settingsStore.get('editor.inlayHints'),
-  set: (v: string) =>
-    settingsStore.set('editor.inlayHints', v as SettingsSchema['editor.inlayHints'])
 })
 </script>

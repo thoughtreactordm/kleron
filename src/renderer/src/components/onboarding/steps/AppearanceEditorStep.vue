@@ -65,10 +65,10 @@
       </UFormField>
 
       <UFormField
-        label="Minimap"
-        description="Show the code minimap on the right edge of the editor."
+        label="Indentation guides"
+        description="Show the vertical guide lines that mark each indent level."
       >
-        <USwitch v-model="minimap" />
+        <USwitch v-model="indentationGuides" />
       </UFormField>
 
       <UFormField
@@ -148,9 +148,9 @@ const lineNumbers = computed({
   set: (v: boolean) => settingsStore.set('editor.lineNumbers', v ? 'on' : 'off')
 })
 
-const minimap = computed({
-  get: () => settingsStore.get('editor.minimap'),
-  set: (v: boolean) => settingsStore.set('editor.minimap', v)
+const indentationGuides = computed({
+  get: () => settingsStore.get('editor.guides.indentation'),
+  set: (v: boolean) => settingsStore.set('editor.guides.indentation', v)
 })
 
 const wordWrap = computed({

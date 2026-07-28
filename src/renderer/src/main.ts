@@ -2,7 +2,7 @@ import './assets/main.css'
 import './assets/chat-markdown.css'
 import './monaco-env'
 import './monaco'
-import { registerSettingsJsonSchema } from './monaco'
+import { initSettingsJsonSchema } from './codemirror/settingsJson'
 import { initFormatterCoordinator } from './formatting'
 import { initMarkdown } from './utils/markdown'
 
@@ -59,7 +59,9 @@ if (popoutPanelId) {
   // Normal full app mount
   Promise.all([import('./App.vue'), import('./router')]).then(
     ([{ default: App }, { default: router }]) => {
-      registerSettingsJsonSchema()
+      // Resolves the settings.json path so an editor tab on it gets schema
+      // completion, hover and lint the moment it opens.
+      void initSettingsJsonSchema()
 
       const app = createApp(App)
 

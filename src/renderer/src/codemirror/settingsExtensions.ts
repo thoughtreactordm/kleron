@@ -1,20 +1,17 @@
 /**
  * `editor.*` settings → CodeMirror extensions.
  *
- * Settings are read once into a flat, already-normalised snapshot
- * (`readEditorSettings`) and then split across the compartment clusters
- * `createEditor` reconfigures independently: **display**, **behavior** and
- * **wrap**. Nothing here recreates a view.
+ * Settings are read once into a flat snapshot (`readEditorSettings`) and then
+ * split across the compartment clusters `createEditor` reconfigures
+ * independently: **display**, **behavior** and **wrap**. Nothing here recreates
+ * a view.
  *
- * Normalisation matters because the schema is still Monaco-shaped on this card
- * (spec §5 defers the prune to WS15-9): Monaco's four-state
- * `autoClosingBrackets` collapses to a boolean, `renderWhitespace: 'boundary'`
- * becomes `'trailing'`, and the keys marked *Cut* in the spec — `minimap`,
- * `stickyScroll`, `theme`, `mouseWheelZoom`, `smoothScrolling`, `cursorStyle`,
- * `bracketPairColorization`, `guides.bracketPairs`, `linkedEditing`,
- * `formatOnType`, `snippetSuggestions` — are read by nobody. `inlayHints` and
- * `parameterHints` stay unread even now that the LSP layer exists: CodeMirror
- * ships neither, so both are custom widget work the spec defers.
+ * Since WS15-9 the `editor.*` schema is CodeMirror-shaped rather than
+ * Monaco-shaped, so this is a straight read: every key here is consumed, and
+ * every consumed key exists. The only remaining translation is cosmetic —
+ * `wordWrap` and `cursorBlinking` are enums in the schema because that is how
+ * they read in settings.json, and booleans here because that is what the
+ * extensions take.
  *
  * The `editor.lsp.*` cluster lives here too, because completion and hover are
  * settings-driven and belong in a compartment that can reconfigure without
@@ -96,9 +93,6 @@ export function readEditorSettings(): EditorSettings {
   const settings = useSettingsStore()
   const get = settings.get
 
-  // Monaco's `boundary` has no CM equivalent; the spec folds it into `trailing`.
-  const whitespace = get('editor.renderWhitespace')
-
   return {
     fontFamily: get('editor.fontFamily'),
     fontSize: get('editor.fontSize'),
@@ -109,26 +103,24 @@ export function readEditorSettings(): EditorSettings {
 
     tabSize: get('editor.tabSize'),
     insertSpaces: get('editor.insertSpaces'),
-    // CM has no bounded wrap; the spec drops that state.
-    wordWrap: get('editor.wordWrap') !== 'off',
+    wordWrap: get('editor.wordWrap') === 'on',
 
     lineNumbers: get('editor.lineNumbers'),
     folding: get('editor.folding'),
     renderLineHighlight: get('editor.renderLineHighlight'),
-    renderWhitespace: whitespace === 'boundary' ? 'trailing' : whitespace,
+    renderWhitespace: get('editor.renderWhitespace'),
     scrollPastEnd: get('editor.scrollBeyondLastLine'),
     indentationGuides: get('editor.guides.indentation'),
-    cursorBlink: get('editor.cursorBlinking') !== 'solid',
+    cursorBlink: get('editor.cursorBlinking') === 'blink',
 
-    matchBrackets: get('editor.matchBrackets') !== 'never',
-    autoClosingPairs:
-      get('editor.autoClosingBrackets') !== 'never' || get('editor.autoClosingQuotes') !== 'never',
+    matchBrackets: get('editor.matchBrackets'),
+    autoClosingPairs: get('editor.autoClosingPairs'),
 
     quickSuggestions: get('editor.quickSuggestions'),
     suggestOnTriggerCharacters: get('editor.suggestOnTriggerCharacters'),
-    acceptSuggestionOnEnter: get('editor.acceptSuggestionOnEnter') !== 'off',
-    tabCompletion: get('editor.tabCompletion') !== 'off',
-    wordBasedSuggestions: get('editor.wordBasedSuggestions') !== 'off',
+    acceptSuggestionOnEnter: get('editor.acceptSuggestionOnEnter'),
+    tabCompletion: get('editor.tabCompletion'),
+    wordBasedSuggestions: get('editor.wordBasedSuggestions'),
 
     hoverEnabled: get('editor.hover.enabled'),
     hoverDelay: get('editor.hover.delay'),
@@ -139,7 +131,7 @@ export function readEditorSettings(): EditorSettings {
   }
 }
 
-/** CSS `line-height` for the Monaco-shaped `editor.lineHeight` value. */
+/** CSS `line-height` for the overloaded `editor.lineHeight` value. */
 function lineHeightCss(lineHeight: number): string {
   if (lineHeight <= 0) return '1.5'
   return lineHeight < 8 ? String(lineHeight) : `${lineHeight}px`

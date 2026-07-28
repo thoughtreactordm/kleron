@@ -47,6 +47,7 @@ import { editorCommandKeymap } from './commandRegistry'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
 import { languageIdFromPath, loadLanguage, type LanguageId } from './languages'
 import { lspExtensions } from './lsp/client'
+import { settingsJsonExtensions } from './settingsJson'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
 import {
   behaviorExtensions,
@@ -303,6 +304,8 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
       // Completion and hover are not here: they live in the settings clusters,
       // where their settings can reconfigure them without rebuilding the view.
       path ? lspExtensions({ path: entry?.path ?? path, languageId }) : [],
+      // settings.json gets its own schema service — no language server covers it.
+      settingsJsonExtensions(path ?? undefined),
       options.extensions ?? []
     ]
   })

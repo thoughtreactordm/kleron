@@ -282,6 +282,7 @@ const api = {
     ipcRenderer.invoke('settings:set', key, value) as Promise<void>,
   settingsReset: (key: string) => ipcRenderer.invoke('settings:reset', key) as Promise<void>,
   settingsOpenFile: () => ipcRenderer.invoke('settings:openFile') as Promise<void>,
+  settingsGetFilePath: () => ipcRenderer.invoke('settings:getFilePath') as Promise<string>,
   settingsWriteFile: (content: string) =>
     ipcRenderer.invoke('settings:writeFile', content) as Promise<void>,
   onSettingsChanged: (callback: (settings: Record<string, unknown>) => void): (() => void) => {

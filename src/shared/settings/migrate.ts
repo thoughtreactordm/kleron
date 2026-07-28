@@ -1,0 +1,118 @@
+// ---------------------------------------------------------------------------
+// WS15-9 key migration — Monaco-shaped editor.* → CodeMirror-shaped editor.*
+// ---------------------------------------------------------------------------
+//
+// The editor moved from Monaco to CodeMirror, and the `editor.*` schema moved
+// with it: keys CodeMirror has no equivalent for are gone, `autoClosingBrackets`
+// and `autoClosingQuotes` merged, and several Monaco enums whose states all
+// meant the same thing to CodeMirror became booleans.
+//
+// A settings.json written before that change is still on disk in every existing
+// profile. This folds it into the current shape, keeping the user's intent
+// wherever the old value expressed one.
+
+import { SETTINGS_METADATA } from './metadata'
+
+/** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
+const REMOVED_KEYS = [
+  'editor.theme',
+  'editor.minimap',
+  'editor.stickyScroll',
+  'editor.mouseWheelZoom',
+  'editor.smoothScrolling',
+  'editor.cursorStyle',
+  'editor.bracketPairColorization',
+  'editor.guides.bracketPairs',
+  'editor.linkedEditing',
+  'editor.formatOnType',
+  'editor.snippetSuggestions',
+  'editor.parameterHints',
+  'editor.inlayHints'
+] as const
+
+/**
+ * Rewrite a stored value that no longer matches its key's type, keeping the
+ * user's intent. Returns `undefined` when the stored value needs no rewrite (or
+ * is unrecognisable, in which case the caller's validation drops it).
+ */
+function migrateValue(key: string, value: unknown): unknown | undefined {
+  switch (key) {
+    // Monaco tri/quad-states whose only meaningful distinction in CodeMirror is
+    // on-vs-off. Anything but the explicit "off" state means on.
+    case 'editor.matchBrackets':
+      return typeof value === 'string' ? value !== 'never' : undefined
+    case 'editor.acceptSuggestionOnEnter':
+    case 'editor.tabCompletion':
+    case 'editor.wordBasedSuggestions':
+      return typeof value === 'string' ? value !== 'off' : undefined
+
+    // `bounded` wrap has no CodeMirror equivalent; it wrapped, so it becomes on.
+    case 'editor.wordWrap':
+      return value === 'bounded' ? 'on' : undefined
+
+    // CodeMirror highlights trailing whitespace, not "boundary" whitespace.
+    case 'editor.renderWhitespace':
+      return value === 'boundary' ? 'trailing' : undefined
+
+    // Only blink-vs-solid survives; every animated Monaco style was a blink.
+    case 'editor.cursorBlinking':
+      return typeof value === 'string' && value !== 'blink' && value !== 'solid'
+        ? 'blink'
+        : undefined
+
+    default:
+      return undefined
+  }
+}
+
+/**
+ * Fold a pre-WS15-9 settings.json into the current schema, in place: drop keys
+ * the CodeMirror editor cannot honour, merge `autoClosingBrackets`/`Quotes`
+ * into `autoClosingPairs`, and coerce the enums that became booleans.
+ *
+ * Returns true when anything changed, so the caller can persist the result and
+ * stop paying for the migration on every launch.
+ */
+export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
+  let changed = false
+
+  // Merge before the cut, so the old pair still has values to read.
+  const brackets = raw['editor.autoClosingBrackets']
+  const quotes = raw['editor.autoClosingQuotes']
+  if (brackets !== undefined || quotes !== undefined) {
+    if (raw['editor.autoClosingPairs'] === undefined) {
+      // Either half being enabled means the user wanted auto-closing. An absent
+      // half is at its old default, `languageDefined`, which was enabled.
+      raw['editor.autoClosingPairs'] = brackets !== 'never' || quotes !== 'never'
+    }
+    delete raw['editor.autoClosingBrackets']
+    delete raw['editor.autoClosingQuotes']
+    changed = true
+  }
+
+  for (const key of REMOVED_KEYS) {
+    if (key in raw) {
+      delete raw[key]
+      changed = true
+    }
+  }
+
+  for (const key of Object.keys(raw)) {
+    const migrated = migrateValue(key, raw[key])
+    if (migrated !== undefined) {
+      raw[key] = migrated
+      changed = true
+    }
+  }
+
+  // Anything still unrecognised (a hand-typed typo, a key from a newer build)
+  // would fail validation on write anyway — drop it rather than round-trip it.
+  for (const key of Object.keys(raw)) {
+    if (!SETTINGS_METADATA.some((m) => m.key === key)) {
+      delete raw[key]
+      changed = true
+    }
+  }
+
+  return changed
+}

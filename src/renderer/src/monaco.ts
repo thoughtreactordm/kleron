@@ -29,11 +29,9 @@
 
 import loader from '@monaco-editor/loader'
 import * as monaco from 'monaco-editor'
-import { json as monacoJson } from 'monaco-editor'
 import 'monaco-editor/esm/vs/basic-languages/rust/rust.contribution'
 import themeList from '../../../node_modules/monaco-themes/themes/themelist.json'
 import { twHex, twHexAlpha } from '@renderer/utils/cssColor'
-import { SETTINGS_METADATA } from '@shared/settings'
 import { configureTypeScriptDefaults } from './monaco/tsConfig'
 
 // Use local node_modules — not CDN
@@ -270,65 +268,3 @@ export async function applyMatchUITheme(
 }
 
 ensureMatchUIThemeDefined()
-
-// ── Settings JSON schema ────────────────────────────────────────────────────
-
-/**
- * Build a JSON Schema object from SETTINGS_METADATA and register it with
- * Monaco's JSON language service. This provides autocomplete, enum validation,
- * and hover tooltips when settings.json is open in the editor.
- */
-export function registerSettingsJsonSchema(): void {
-  const properties: Record<string, object> = {}
-
-  for (const meta of SETTINGS_METADATA) {
-    const key = meta.key as string
-    const prop: Record<string, unknown> = { description: meta.description }
-
-    switch (meta.valueType) {
-      case 'boolean':
-        prop.type = 'boolean'
-        break
-      case 'number':
-        prop.type = 'number'
-        if (meta.min !== undefined) prop.minimum = meta.min
-        if (meta.max !== undefined) prop.maximum = meta.max
-        if (meta.enum) prop.enum = meta.enum.map(Number)
-        break
-      case 'string':
-        prop.type = 'string'
-        if (meta.enum) prop.enum = [...meta.enum]
-        break
-      case 'string[]':
-        prop.type = 'array'
-        prop.items = { type: 'string' }
-        break
-      case 'record':
-        prop.type = 'object'
-        prop.additionalProperties = { type: 'string' }
-        break
-    }
-
-    properties[key] = prop
-  }
-
-  const schema = {
-    $schema: 'http://json-schema.org/draft-07/schema#',
-    type: 'object',
-    title: 'Kleron Settings',
-    additionalProperties: false,
-    properties
-  }
-
-  monacoJson.jsonDefaults.setDiagnosticsOptions({
-    validate: true,
-    allowComments: true,
-    schemas: [
-      {
-        uri: 'kleron://settings-schema.json',
-        fileMatch: ['**/kleron/settings.json'],
-        schema
-      }
-    ]
-  })
-}

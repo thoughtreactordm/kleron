@@ -93,12 +93,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Enable ligatures for fonts that support them Fira Code JetBrains Mono'
   },
   {
-    id: 'editor.theme',
-    section: 'editor',
-    label: 'Color Theme',
-    description: 'Monaco editor color theme'
-  },
-  {
     id: 'editor.syntaxPalette',
     section: 'editor',
     label: 'Syntax Palette',
@@ -111,12 +105,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'editor',
     label: 'Diff Layout',
     description: 'How new diff tabs open — inline unified or side by side split'
-  },
-  {
-    id: 'editor.minimap',
-    section: 'editor',
-    label: 'Minimap',
-    description: 'Show the code minimap on the right side'
   },
   {
     id: 'editor.wordWrap',
@@ -137,18 +125,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'When to render whitespace characters'
   },
   {
-    id: 'editor.smoothScrolling',
-    section: 'editor',
-    label: 'Smooth Scrolling',
-    description: 'Animate scrolling in the editor'
-  },
-  {
-    id: 'editor.stickyScroll',
-    section: 'editor',
-    label: 'Sticky Scroll',
-    description: 'Show sticky class function scope headers while scrolling'
-  },
-  {
     id: 'editor.renderLineHighlight',
     section: 'editor',
     label: 'Current Line Highlight',
@@ -167,12 +143,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Allow scrolling past the final line of the file'
   },
   {
-    id: 'editor.mouseWheelZoom',
-    section: 'editor',
-    label: 'Mouse Wheel Zoom',
-    description: 'Zoom the editor font with Control and the mouse wheel'
-  },
-  {
     id: 'editor.padding.top',
     section: 'editor',
     label: 'Padding Top',
@@ -189,13 +159,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     id: 'editor.cursorBlinking',
     section: 'editor',
     label: 'Cursor Blinking',
-    description: 'Cursor animation style'
-  },
-  {
-    id: 'editor.cursorStyle',
-    section: 'editor',
-    label: 'Cursor Style',
-    description: 'Cursor shape'
+    description: 'Whether the cursor blinks or stays solid'
   },
   // Editor — Behavior
   {
@@ -211,34 +175,16 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Insert spaces instead of a tab character when pressing Tab'
   },
   {
-    id: 'editor.bracketPairColorization',
-    section: 'editor',
-    label: 'Bracket Pair Colorization',
-    description: 'Colorize matching bracket pairs'
-  },
-  {
     id: 'editor.guides.indentation',
     section: 'editor',
     label: 'Indentation Guides',
     description: 'Show indentation guide lines'
   },
   {
-    id: 'editor.guides.bracketPairs',
-    section: 'editor',
-    label: 'Bracket Pair Guides',
-    description: 'Show bracket pair guide lines'
-  },
-  {
     id: 'editor.folding',
     section: 'editor',
     label: 'Code Folding',
     description: 'Enable code folding in the gutter'
-  },
-  {
-    id: 'editor.linkedEditing',
-    section: 'editor',
-    label: 'Linked Editing',
-    description: 'Edit matching HTML XML tags simultaneously'
   },
   // Editor — Formatting
   {
@@ -259,12 +205,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'editor',
     label: 'Format on Paste',
     description: 'Auto-format content when pasting into the editor'
-  },
-  {
-    id: 'editor.formatOnType',
-    section: 'editor',
-    label: 'Format on Type',
-    description: 'Automatically format code while typing'
   },
   {
     id: 'editor.quickSuggestions',
@@ -291,28 +231,10 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Insert the best matching suggestion when pressing Tab'
   },
   {
-    id: 'editor.snippetSuggestions',
-    section: 'editor',
-    label: 'Snippet Suggestions',
-    description: 'Control where snippets appear in completion suggestions'
-  },
-  {
     id: 'editor.wordBasedSuggestions',
     section: 'editor',
     label: 'Word Based Suggestions',
     description: 'Include words from open documents in completion suggestions'
-  },
-  {
-    id: 'editor.parameterHints',
-    section: 'editor',
-    label: 'Parameter Hints',
-    description: 'Show function signature and parameter hints while typing'
-  },
-  {
-    id: 'editor.inlayHints',
-    section: 'editor',
-    label: 'Inlay Hints',
-    description: 'Show inline type parameter and value hints'
   },
   {
     id: 'editor.hover.enabled',
@@ -376,16 +298,10 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Run rust-analyzer for Rust files'
   },
   {
-    id: 'editor.autoClosingBrackets',
+    id: 'editor.autoClosingPairs',
     section: 'editor',
-    label: 'Auto Closing Brackets',
-    description: 'Automatically insert closing brackets while typing'
-  },
-  {
-    id: 'editor.autoClosingQuotes',
-    section: 'editor',
-    label: 'Auto Closing Quotes',
-    description: 'Automatically insert closing quotes while typing'
+    label: 'Auto Closing Pairs',
+    description: 'Automatically insert the closing bracket or quote as you type'
   },
   {
     id: 'editor.matchBrackets',

@@ -11,3 +11,7 @@ export {
 } from './schema'
 
 export { ANSI_PALETTES, type AnsiPalette } from './ansiPalettes'
+
+export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'
+
+export { migrateStoredSettings } from './migrate'

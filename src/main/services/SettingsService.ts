@@ -2,7 +2,12 @@ import { app } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { EventEmitter } from 'events'
-import { SETTINGS_DEFAULTS, SETTINGS_METADATA, type SettingsSchema } from '@shared/settings'
+import {
+  migrateStoredSettings,
+  SETTINGS_DEFAULTS,
+  SETTINGS_METADATA,
+  type SettingsSchema
+} from '@shared/settings'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -78,11 +83,17 @@ export class SettingsService extends EventEmitter {
   /** Read settings.json from disk and merge with defaults. */
   load(): void {
     const raw = readJsonFile(this.filePath)
+    const migrated = migrateStoredSettings(raw)
     this.userOverrides = raw as Partial<SettingsSchema>
 
     // Ensure the file exists (create empty {} on first launch)
     if (!fs.existsSync(this.filePath)) {
       writeJsonFile(this.filePath, {})
+    } else if (migrated) {
+      // Write the migrated shape back once, so the next launch is a plain read
+      // and settings.json stops showing schema errors for keys we dropped.
+      console.log('[SettingsService] Migrated settings.json to the current editor schema')
+      this.persist()
     }
   }
 
@@ -139,6 +150,9 @@ export class SettingsService extends EventEmitter {
       this.debounceTimer = setTimeout(() => {
         this.debounceTimer = null
         const raw = readJsonFile(this.filePath)
+        // Migrate in memory only — the user may be mid-edit in an editor tab,
+        // and writing back underneath them would fight the buffer.
+        migrateStoredSettings(raw)
         this.userOverrides = raw as Partial<SettingsSchema>
         this.emit('changed', this.getAll())
       }, 100)
@@ -151,12 +165,17 @@ export class SettingsService extends EventEmitter {
     })
   }
 
-  /** Signal the renderer to open settings.json in a Monaco tab. */
+  /** Absolute path of settings.json — the renderer matches editor tabs against it. */
+  getFilePath(): string {
+    return this.filePath
+  }
+
+  /** Signal the renderer to open settings.json in an editor tab. */
   openInEditor(): void {
     this.emit('openFile', this.filePath)
   }
 
-  /** Write raw content to settings.json (used when saving from the Monaco editor). */
+  /** Write raw content to settings.json (used when saving from the editor). */
   writeFileContent(content: string): void {
     fs.writeFileSync(this.filePath, content, 'utf-8')
   }
@@ -195,12 +214,15 @@ export class SettingsService extends EventEmitter {
       ['settings.reopenLastProject', 'startup.reopenLastProject'],
       ['settings.skipDeleteConfirm', 'general.skipDeleteConfirm'],
       ['settings.editor.fontFamily', 'editor.fontFamily'],
-      ['settings.editor.fontSize', 'editor.fontSize'],
-      ['settings.editor.theme', 'editor.theme']
+      ['settings.editor.fontSize', 'editor.fontSize']
     ]
 
+    // Legacy keys with no destination — swept out of electron-store, not carried
+    // over. `editor.theme` was a Monaco theme id and left with Monaco (WS15-9).
+    const OBSOLETE_KEYS = ['settings.editor.theme']
+
     const migrated: Partial<SettingsSchema> = {}
-    const keysToClean: string[] = []
+    const keysToClean: string[] = OBSOLETE_KEYS.filter((k) => storeGet(k) !== undefined)
 
     for (const [storeKey, schemaKey] of KEY_MAP) {
       const val = storeGet(storeKey)

@@ -48,6 +48,7 @@
     "@vue/typescript-plugin": "^3.3.8",
     "better-sqlite3": "^12.9.0",
     "chokidar": "^5.0.0",
+    "codemirror-json-schema": "^0.8.1",
     "dockview-core": "^6.6.1",
     "dockview-vue": "^6.6.1",
     "dompurify": "^3.4.12",

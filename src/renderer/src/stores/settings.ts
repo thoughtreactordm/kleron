@@ -58,13 +58,20 @@ export const useSettingsStore = defineStore('settings', () => {
 })
 
 // ── Settings file path ─────────────────────────────────────────────────────
-// Set when the file is opened for editing so CodeTab can detect it and use
-// the settings-specific save path instead of the project-guarded fsWriteFile.
+// Resolved at startup (and again when the settings panel opens the file) so
+// CodeTab can detect it and use the settings-specific save path instead of the
+// project-guarded fsWriteFile — and so an editor tab on it gets JSON-schema
+// completion, hover and lint from `codemirror/settingsJson`.
 
 export let settingsFilePath: string | null = null
 
 export function setSettingsFilePath(path: string): void {
   settingsFilePath = path
+}
+
+/** Read the resolved path. Prefer this over importing the mutable binding. */
+export function getSettingsFilePath(): string | null {
+  return settingsFilePath
 }
 
 // ── IPC listener bootstrap ─────────────────────────────────────────────────

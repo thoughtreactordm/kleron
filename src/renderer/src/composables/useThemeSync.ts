@@ -105,6 +105,10 @@ async function syncEditorTheme(): Promise<void> {
 
 // ── Monaco sync ───────────────────────────────────────────────────────────
 
+// `editor.theme` was a Monaco theme id and went with the rest of the
+// Monaco-only keys in WS15-9. What is left of Monaco follows the app chrome and
+// nothing else; the code editor's colours come from `editor.syntaxPalette` via
+// `syncEditorTheme`.
 async function syncMonacoTheme(): Promise<void> {
   const settings = useSettingsStore()
   if (settings.get('appearance.editorMatchUI')) {
@@ -113,12 +117,12 @@ async function syncMonacoTheme(): Promise<void> {
     await applyMatchUITheme(
       settings.get('appearance.neutralColor'),
       settings.get('appearance.primaryColor'),
-      settings.get('editor.theme'),
+      undefined,
       oled,
       dim
     )
   } else {
-    await applyMonacoTheme(settings.get('editor.theme'))
+    await applyMonacoTheme(isLightColorMode() ? 'vs' : 'vs-dark')
   }
 }
 
@@ -266,13 +270,9 @@ export function useThemeSync(): void {
     { immediate: true }
   )
 
-  // ── Editor theme (Match UI toggle, Monaco theme, syntax palette) ─────────
+  // ── Editor theme (Match UI toggle, syntax palette) ───────────────────────
   watch(
-    [
-      () => settings.get('appearance.editorMatchUI'),
-      () => settings.get('editor.theme'),
-      () => settings.get('editor.syntaxPalette')
-    ],
+    [() => settings.get('appearance.editorMatchUI'), () => settings.get('editor.syntaxPalette')],
     async () => {
       await syncMonacoTheme()
       await syncEditorTheme()

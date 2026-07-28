@@ -89,44 +89,28 @@ export interface SettingsSchema {
   'editor.fontFamily': string
   /** Editor font size in pixels */
   'editor.fontSize': number
-  /** Monaco color theme ID (from built-in or community themes) */
-  'editor.theme': string
   /** Curated syntax colour palette for the CodeMirror editor and Shiki previews */
   'editor.syntaxPalette': string
   /** How new diff tabs render before the per-tab toggle is used */
   'editor.diffLayout': 'inline' | 'sideBySide'
-  /** Show the minimap in the code editor */
-  'editor.minimap': boolean
   /** How lines wrap in the editor */
-  'editor.wordWrap': 'off' | 'on' | 'bounded'
+  'editor.wordWrap': 'off' | 'on'
   /** Line number display mode */
   'editor.lineNumbers': 'on' | 'off' | 'relative'
   /** Number of spaces per tab stop */
   'editor.tabSize': number
   /** Insert spaces when pressing Tab */
   'editor.insertSpaces': boolean
-  /** Colorize matching bracket pairs */
-  'editor.bracketPairColorization': boolean
   /** Enable font ligatures in the code editor */
   'editor.fontLigatures': boolean
   /** When to render whitespace characters */
-  'editor.renderWhitespace': 'none' | 'boundary' | 'all'
+  'editor.renderWhitespace': 'none' | 'trailing' | 'all'
   /** Editor cursor animation style */
-  'editor.cursorBlinking': 'blink' | 'smooth' | 'phase' | 'expand' | 'solid'
-  /** Editor cursor shape */
-  'editor.cursorStyle': 'line' | 'block' | 'underline'
-  /** Animate scrolling in the editor */
-  'editor.smoothScrolling': boolean
-  /** Show sticky scroll context headers (class/function scopes) */
-  'editor.stickyScroll': boolean
+  'editor.cursorBlinking': 'blink' | 'solid'
   /** Show indentation guides */
   'editor.guides.indentation': boolean
-  /** Show bracket pair guides */
-  'editor.guides.bracketPairs': boolean
   /** Enable code folding */
   'editor.folding': boolean
-  /** Edit matching HTML tags simultaneously */
-  'editor.linkedEditing': boolean
   /** Auto-format files on save (requires language formatter) */
   'editor.formatOnSave': boolean
   /** Auto-format content when pasting into the editor */
@@ -147,16 +131,10 @@ export interface SettingsSchema {
   'editor.lineHeight': number
   /** Reserve scroll space past the last line */
   'editor.scrollBeyondLastLine': boolean
-  /** Zoom the editor font with Ctrl + mouse wheel */
-  'editor.mouseWheelZoom': boolean
-  /** Format the current line as you type */
-  'editor.formatOnType': boolean
-  /** When to auto-close brackets */
-  'editor.autoClosingBrackets': 'always' | 'languageDefined' | 'beforeWhitespace' | 'never'
-  /** When to auto-close quotes */
-  'editor.autoClosingQuotes': 'always' | 'languageDefined' | 'beforeWhitespace' | 'never'
-  /** When to highlight matching brackets */
-  'editor.matchBrackets': 'always' | 'near' | 'never'
+  /** Auto-close brackets and quotes as you type */
+  'editor.autoClosingPairs': boolean
+  /** Highlight the bracket matching the one at the cursor */
+  'editor.matchBrackets': boolean
   /** Padding above the first line, in pixels */
   'editor.padding.top': number
   /** Padding below the last line, in pixels */
@@ -166,21 +144,15 @@ export interface SettingsSchema {
   /** Show suggestions when typing trigger characters (e.g. ".") */
   'editor.suggestOnTriggerCharacters': boolean
   /** Whether pressing Enter accepts the selected suggestion */
-  'editor.acceptSuggestionOnEnter': 'on' | 'smart' | 'off'
-  /** Whether Tab completes the nearest suggestion / snippet */
-  'editor.tabCompletion': 'off' | 'on' | 'onlySnippets'
-  /** Where snippet suggestions appear in the suggestion list */
-  'editor.snippetSuggestions': 'top' | 'bottom' | 'inline' | 'none'
-  /** Source of word-based (non-semantic) completions */
-  'editor.wordBasedSuggestions': 'off' | 'currentDocument' | 'matchingDocuments' | 'allDocuments'
-  /** Show parameter hints while typing function arguments */
-  'editor.parameterHints': boolean
+  'editor.acceptSuggestionOnEnter': boolean
+  /** Whether Tab accepts the selected suggestion (otherwise Tab indents) */
+  'editor.tabCompletion': boolean
+  /** Offer word-based (non-semantic) completions from the current document */
+  'editor.wordBasedSuggestions': boolean
   /** Show hover tooltips (types, docs) */
   'editor.hover.enabled': boolean
   /** Delay in ms before the hover tooltip appears */
   'editor.hover.delay': number
-  /** Show inline inlay hints (inferred types, parameter names) */
-  'editor.inlayHints': 'on' | 'off' | 'onUnlessPressed' | 'offUnlessPressed'
 
   // Language servers (LSP)
   /** Master switch for language-server features */

@@ -16,6 +16,15 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['src/**/*.{test,spec}.ts'],
-    setupFiles: ['./vitest.setup.ts']
+    setupFiles: ['./vitest.setup.ts'],
+    server: {
+      deps: {
+        // `codemirror-json-schema` ships bundler-only ESM: its dist uses
+        // extensionless relative imports, which Vite's node resolver cannot
+        // follow. Inlining routes it through the same transform the app build
+        // uses. (Same reason for `json-schema-library`, which it imports as CJS.)
+        inline: ['codemirror-json-schema', 'json-schema-library']
+      }
+    }
   }
 })

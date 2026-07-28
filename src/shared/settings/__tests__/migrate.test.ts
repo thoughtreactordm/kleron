@@ -1,0 +1,170 @@
+import { describe, it, expect } from 'vitest'
+import { SETTINGS_DEFAULTS, SETTINGS_METADATA, migrateStoredSettings } from '@shared/settings'
+
+// ---------------------------------------------------------------------------
+// WS15-9: a settings.json written against the Monaco-shaped schema has to keep
+// booting. These cover the three ways a stored value can be wrong now — a key
+// that no longer exists, a pair that merged into one key, and an enum that
+// became a boolean — plus the guarantee that whatever comes out is writable.
+// ---------------------------------------------------------------------------
+
+/** A settings.json as an pre-WS15-9 profile would have had it on disk. */
+function legacyProfile(): Record<string, unknown> {
+  return {
+    'editor.fontSize': 15,
+    'editor.theme': 'monokai',
+    'editor.minimap': false,
+    'editor.stickyScroll': false,
+    'editor.cursorStyle': 'block',
+    'editor.bracketPairColorization': false,
+    'editor.guides.bracketPairs': false,
+    'editor.linkedEditing': true,
+    'editor.formatOnType': true,
+    'editor.mouseWheelZoom': true,
+    'editor.smoothScrolling': true,
+    'editor.snippetSuggestions': 'top',
+    'editor.parameterHints': false,
+    'editor.inlayHints': 'offUnlessPressed',
+    'editor.autoClosingBrackets': 'always',
+    'editor.autoClosingQuotes': 'always',
+    'editor.matchBrackets': 'near',
+    'editor.wordWrap': 'bounded',
+    'editor.renderWhitespace': 'boundary',
+    'editor.cursorBlinking': 'phase',
+    'editor.acceptSuggestionOnEnter': 'smart',
+    'editor.tabCompletion': 'onlySnippets',
+    'editor.wordBasedSuggestions': 'allDocuments',
+    'terminal.fontSize': 13
+  }
+}
+
+describe('migrateStoredSettings', () => {
+  it('reports no change for a profile already on the current schema', () => {
+    const raw: Record<string, unknown> = { 'editor.fontSize': 15, 'editor.wordWrap': 'on' }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw).toEqual({ 'editor.fontSize': 15, 'editor.wordWrap': 'on' })
+  })
+
+  it('reports no change for an empty (fresh) profile', () => {
+    const raw: Record<string, unknown> = {}
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw).toEqual({})
+  })
+
+  it('drops every key the CodeMirror editor cannot honour', () => {
+    const raw = legacyProfile()
+    expect(migrateStoredSettings(raw)).toBe(true)
+
+    for (const key of [
+      'editor.theme',
+      'editor.minimap',
+      'editor.stickyScroll',
+      'editor.cursorStyle',
+      'editor.bracketPairColorization',
+      'editor.guides.bracketPairs',
+      'editor.linkedEditing',
+      'editor.formatOnType',
+      'editor.mouseWheelZoom',
+      'editor.smoothScrolling',
+      'editor.snippetSuggestions',
+      'editor.parameterHints',
+      'editor.inlayHints'
+    ]) {
+      expect(raw, key).not.toHaveProperty(key)
+    }
+  })
+
+  it('keeps settings that were never part of the prune', () => {
+    const raw = legacyProfile()
+    migrateStoredSettings(raw)
+    expect(raw['editor.fontSize']).toBe(15)
+    expect(raw['terminal.fontSize']).toBe(13)
+  })
+
+  it('merges the auto-closing pair into one boolean', () => {
+    const raw = legacyProfile()
+    migrateStoredSettings(raw)
+    expect(raw['editor.autoClosingPairs']).toBe(true)
+    expect(raw).not.toHaveProperty('editor.autoClosingBrackets')
+    expect(raw).not.toHaveProperty('editor.autoClosingQuotes')
+  })
+
+  it('only turns auto-closing off when both halves were off', () => {
+    const bothOff: Record<string, unknown> = {
+      'editor.autoClosingBrackets': 'never',
+      'editor.autoClosingQuotes': 'never'
+    }
+    migrateStoredSettings(bothOff)
+    expect(bothOff['editor.autoClosingPairs']).toBe(false)
+
+    const oneOff: Record<string, unknown> = {
+      'editor.autoClosingBrackets': 'never',
+      'editor.autoClosingQuotes': 'languageDefined'
+    }
+    migrateStoredSettings(oneOff)
+    expect(oneOff['editor.autoClosingPairs']).toBe(true)
+  })
+
+  it('carries intent across the enums that became booleans', () => {
+    const raw = legacyProfile()
+    migrateStoredSettings(raw)
+
+    // 'near' highlighted brackets, so it stays on; 'never' would not.
+    expect(raw['editor.matchBrackets']).toBe(true)
+    expect(raw['editor.acceptSuggestionOnEnter']).toBe(true)
+    expect(raw['editor.tabCompletion']).toBe(true)
+    expect(raw['editor.wordBasedSuggestions']).toBe(true)
+
+    const off: Record<string, unknown> = {
+      'editor.matchBrackets': 'never',
+      'editor.tabCompletion': 'off',
+      'editor.wordBasedSuggestions': 'off'
+    }
+    migrateStoredSettings(off)
+    expect(off['editor.matchBrackets']).toBe(false)
+    expect(off['editor.tabCompletion']).toBe(false)
+    expect(off['editor.wordBasedSuggestions']).toBe(false)
+  })
+
+  it('folds the dropped enum states onto the surviving ones', () => {
+    const raw = legacyProfile()
+    migrateStoredSettings(raw)
+    expect(raw['editor.wordWrap']).toBe('on')
+    expect(raw['editor.renderWhitespace']).toBe('trailing')
+    expect(raw['editor.cursorBlinking']).toBe('blink')
+  })
+
+  it('leaves surviving enum states alone', () => {
+    const raw: Record<string, unknown> = {
+      'editor.wordWrap': 'off',
+      'editor.renderWhitespace': 'all',
+      'editor.cursorBlinking': 'solid'
+    }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['editor.wordWrap']).toBe('off')
+    expect(raw['editor.renderWhitespace']).toBe('all')
+    expect(raw['editor.cursorBlinking']).toBe('solid')
+  })
+
+  it('drops keys that are not in the schema at all', () => {
+    const raw: Record<string, unknown> = { 'editor.notAThing': true, 'editor.fontSize': 15 }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).toEqual({ 'editor.fontSize': 15 })
+  })
+
+  it('leaves every migrated value valid against its metadata', () => {
+    const raw = legacyProfile()
+    migrateStoredSettings(raw)
+
+    for (const [key, value] of Object.entries(raw)) {
+      const meta = SETTINGS_METADATA.find((m) => m.key === key)
+      expect(meta, `${key} survived migration but is not in the schema`).toBeDefined()
+      expect(typeof value, `${key} has the wrong runtime type`).toBe(
+        typeof SETTINGS_DEFAULTS[key as keyof typeof SETTINGS_DEFAULTS]
+      )
+      if (meta?.valueType === 'string' && meta.enum) {
+        expect(meta.enum, `${key} migrated to a state the schema rejects`).toContain(value)
+      }
+    }
+  })
+})

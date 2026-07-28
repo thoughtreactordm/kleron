@@ -80,13 +80,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 32
   },
   {
-    key: 'editor.theme',
-    valueType: 'string',
-    default: 'vs-dark',
-    description: 'Monaco color theme ID (from built-in or community themes)',
-    group: 'editor'
-  },
-  {
     key: 'editor.syntaxPalette',
     valueType: 'string',
     default: 'ember',
@@ -103,19 +96,12 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['inline', 'sideBySide']
   },
   {
-    key: 'editor.minimap',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show the minimap in the code editor',
-    group: 'editor'
-  },
-  {
     key: 'editor.wordWrap',
     valueType: 'string',
     default: 'off',
     description: 'How lines wrap in the editor',
     group: 'editor',
-    enum: ['off', 'on', 'bounded']
+    enum: ['off', 'on']
   },
   {
     key: 'editor.lineNumbers',
@@ -142,13 +128,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
-    key: 'editor.bracketPairColorization',
-    valueType: 'boolean',
-    default: true,
-    description: 'Colorize matching bracket pairs',
-    group: 'editor'
-  },
-  {
     key: 'editor.fontLigatures',
     valueType: 'boolean',
     default: false,
@@ -161,37 +140,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'none',
     description: 'When to render whitespace characters',
     group: 'editor',
-    enum: ['none', 'boundary', 'all']
+    enum: ['none', 'trailing', 'all']
   },
   {
     key: 'editor.cursorBlinking',
     valueType: 'string',
     default: 'blink',
-    description: 'Editor cursor animation style',
+    description: 'Whether the cursor blinks or stays solid',
     group: 'editor',
-    enum: ['blink', 'smooth', 'phase', 'expand', 'solid']
-  },
-  {
-    key: 'editor.cursorStyle',
-    valueType: 'string',
-    default: 'line',
-    description: 'Editor cursor shape',
-    group: 'editor',
-    enum: ['line', 'block', 'underline']
-  },
-  {
-    key: 'editor.smoothScrolling',
-    valueType: 'boolean',
-    default: false,
-    description: 'Animate scrolling in the editor',
-    group: 'editor'
-  },
-  {
-    key: 'editor.stickyScroll',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show sticky scroll context headers (class/function scopes)',
-    group: 'editor'
+    enum: ['blink', 'solid']
   },
   {
     key: 'editor.guides.indentation',
@@ -201,24 +158,10 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
-    key: 'editor.guides.bracketPairs',
-    valueType: 'boolean',
-    default: true,
-    description: 'Show bracket pair guides',
-    group: 'editor'
-  },
-  {
     key: 'editor.folding',
     valueType: 'boolean',
     default: true,
     description: 'Enable code folding',
-    group: 'editor'
-  },
-  {
-    key: 'editor.linkedEditing',
-    valueType: 'boolean',
-    default: false,
-    description: 'Edit matching HTML tags simultaneously',
     group: 'editor'
   },
   {
@@ -301,42 +244,18 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor'
   },
   {
-    key: 'editor.mouseWheelZoom',
+    key: 'editor.autoClosingPairs',
     valueType: 'boolean',
-    default: false,
-    description: 'Zoom the editor font with Ctrl + mouse wheel',
+    default: true,
+    description: 'Automatically insert the closing bracket or quote as you type',
     group: 'editor'
-  },
-  {
-    key: 'editor.formatOnType',
-    valueType: 'boolean',
-    default: false,
-    description: 'Format the current line as you type (requires a language formatter)',
-    group: 'editor'
-  },
-  {
-    key: 'editor.autoClosingBrackets',
-    valueType: 'string',
-    default: 'languageDefined',
-    description: 'When to automatically insert closing brackets',
-    group: 'editor',
-    enum: ['always', 'languageDefined', 'beforeWhitespace', 'never']
-  },
-  {
-    key: 'editor.autoClosingQuotes',
-    valueType: 'string',
-    default: 'languageDefined',
-    description: 'When to automatically insert closing quotes',
-    group: 'editor',
-    enum: ['always', 'languageDefined', 'beforeWhitespace', 'never']
   },
   {
     key: 'editor.matchBrackets',
-    valueType: 'string',
-    default: 'always',
-    description: 'When to highlight the bracket matching the cursor',
-    group: 'editor',
-    enum: ['always', 'near', 'never']
+    valueType: 'boolean',
+    default: true,
+    description: 'Highlight the bracket matching the one at the cursor',
+    group: 'editor'
   },
   {
     key: 'editor.padding.top',
@@ -372,41 +291,23 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   },
   {
     key: 'editor.acceptSuggestionOnEnter',
-    valueType: 'string',
-    default: 'on',
-    description: 'Whether the Enter key accepts the selected suggestion ("smart" only on a change)',
-    group: 'editor',
-    enum: ['on', 'smart', 'off']
+    valueType: 'boolean',
+    default: true,
+    description: 'Whether the Enter key accepts the selected suggestion',
+    group: 'editor'
   },
   {
     key: 'editor.tabCompletion',
-    valueType: 'string',
-    default: 'off',
-    description: 'Whether the Tab key completes the nearest suggestion or snippet',
-    group: 'editor',
-    enum: ['off', 'on', 'onlySnippets']
-  },
-  {
-    key: 'editor.snippetSuggestions',
-    valueType: 'string',
-    default: 'inline',
-    description: 'Where snippet suggestions appear relative to other suggestions',
-    group: 'editor',
-    enum: ['top', 'bottom', 'inline', 'none']
+    valueType: 'boolean',
+    default: false,
+    description: 'Whether the Tab key accepts the selected suggestion instead of indenting',
+    group: 'editor'
   },
   {
     key: 'editor.wordBasedSuggestions',
-    valueType: 'string',
-    default: 'matchingDocuments',
-    description: 'Source of word-based (non-semantic) completions',
-    group: 'editor',
-    enum: ['off', 'currentDocument', 'matchingDocuments', 'allDocuments']
-  },
-  {
-    key: 'editor.parameterHints',
     valueType: 'boolean',
     default: true,
-    description: 'Show parameter hints while typing function arguments',
+    description: 'Offer word-based (non-semantic) completions from the current document',
     group: 'editor'
   },
   {
@@ -424,14 +325,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'editor',
     min: 0,
     max: 2000
-  },
-  {
-    key: 'editor.inlayHints',
-    valueType: 'string',
-    default: 'on',
-    description: 'Show inline inlay hints (inferred types and parameter names)',
-    group: 'editor',
-    enum: ['on', 'off', 'onUnlessPressed', 'offUnlessPressed']
   },
 
   // ── Language servers ─────────────────────────────────────────────────────
