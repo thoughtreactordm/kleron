@@ -155,16 +155,5 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     singleton: true,
     minWidth: 420
-  },
-  // Temporary WS15-1 scratch harness for the CodeMirror foundation. Listing it
-  // here is what surfaces it in the `+` menu and the command palette; both it
-  // and `CodeMirrorLabPanel.vue` go away with the Monaco rip-out in WS15-10.
-  cmLab: {
-    id: 'cmLab',
-    title: 'CM Lab',
-    icon: 'i-lucide-flask-conical',
-    defaultSlot: 'right',
-    singleton: true,
-    minWidth: 420
   }
 }

@@ -121,7 +121,7 @@ const DIFF_CONFIG = { scanLimit: 500, timeout: 1000 }
 /**
  * Above this many lines, unchanged stretches collapse to a clickable band.
  *
- * Small diffs stay fully readable (which is what the Monaco version did), and
+ * Small diffs stay fully readable (which is what the previous diff view did), and
  * large ones stop rendering thousands of untouched lines the reviewer scrolled
  * past anyway. The threshold is on the larger side because collapsing is a
  * readability *cost* when the whole file already fits in a few screens.

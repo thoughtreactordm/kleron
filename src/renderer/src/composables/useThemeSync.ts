@@ -82,7 +82,8 @@ let lastEditorThemeKey = ''
  * markdown-it plugin each time it runs.
  *
  * There is no toggle for this. The old `appearance.editorMatchUI` switch gated
- * a Monaco-only theme path and left this one running unconditionally, so the
+ * a theme path that died with the previous engine and left this one running
+ * unconditionally, so the
  * editor already always matched the UI; WS15-9 dropped the switch rather than
  * keep advertising a choice that was not one.
  */

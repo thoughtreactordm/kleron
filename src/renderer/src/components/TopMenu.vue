@@ -307,8 +307,8 @@ const openSourcePackages = [
     license: 'MIT'
   },
   {
-    name: 'Monaco Editor',
-    description: 'The code editor that powers VS Code, embedded in the browser',
+    name: 'CodeMirror',
+    description: 'Extensible code editor component for the web',
     license: 'MIT'
   },
   { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }

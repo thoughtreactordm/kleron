@@ -6,8 +6,8 @@
  * independently: **display**, **behavior** and **wrap**. Nothing here recreates
  * a view.
  *
- * Since WS15-9 the `editor.*` schema is CodeMirror-shaped rather than
- * Monaco-shaped, so this is a straight read: every key here is consumed, and
+ * Since WS15-9 the `editor.*` schema is CodeMirror-shaped rather than shaped
+ * around the previous engine, so this is a straight read: every key here is consumed, and
  * every consumed key exists. The only remaining translation is cosmetic —
  * `wordWrap` and `cursorBlinking` are enums in the schema because that is how
  * they read in settings.json, and booleans here because that is what the

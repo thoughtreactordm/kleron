@@ -205,7 +205,6 @@ export interface SettingsSchema {
   'appearance.oledMode': boolean
   /** Deepen all neutral backgrounds one shade (overrides OLED while active) */
   'appearance.dimMode': boolean
-  /** Auto-derive Monaco editor colors from the UI palette */
   /** Curated ANSI color palette for the terminal */
   'appearance.terminalAnsiPalette': string
   /** Override the default UI font (Nunito Sans) with a custom system font */

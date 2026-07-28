@@ -9,9 +9,9 @@ import { describe, expect, it } from 'vitest'
 import { isSettingsFile, settingsJsonExtensions } from './settingsJson'
 
 // ---------------------------------------------------------------------------
-// WS15-9: settings.json validation moved off the Monaco JSON worker onto
-// codemirror-json-schema. These assert the generated schema still says what the
-// old `setDiagnosticsOptions` schema said, and that a pruned key is now an
+// WS15-9: settings.json validation moved off the previous engine's JSON worker
+// onto codemirror-json-schema. These assert the generated schema still says what
+// the old diagnostics-options schema said, and that a pruned key is now an
 // error rather than silently accepted.
 // ---------------------------------------------------------------------------
 

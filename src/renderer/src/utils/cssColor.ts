@@ -3,7 +3,7 @@
  *
  * Tailwind CSS v4 stores palette colors as oklch strings. A 1x1 canvas
  * converts any CSS color (oklch, lab, srgb, rgb, hex) to sRGB bytes,
- * giving us reliable hex values for Monaco, xterm, and Electron APIs.
+ * giving us reliable hex values for the editor, xterm, and Electron APIs.
  */
 
 import twColors from 'tailwindcss/colors'

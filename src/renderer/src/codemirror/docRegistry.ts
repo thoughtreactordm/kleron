@@ -3,8 +3,8 @@
  *
  * Why this exists
  * ---------------
- * This is the CodeMirror port of `monaco/modelRegistry.ts`, and it keeps the
- * same contract the store already relies on:
+ * This is the CodeMirror port of the previous engine's model registry, and it
+ * keeps the same contract the store already relies on:
  *
  *   - **One document per absolute path.** A file opened twice resolves to the
  *     same `Text`, so an open buffer with unsaved edits is never clobbered by a
@@ -16,9 +16,9 @@
  *   - **Language detection on first acquire**, from the path, unless the caller
  *     names one explicitly.
  *
- * What is deliberately different from Monaco
- * ------------------------------------------
- * Monaco models are mutable, shared, and *are* the editing state, so two views
+ * What is deliberately different from the previous engine
+ * -------------------------------------------------------
+ * Its models were mutable, shared, and *were* the editing state, so two views
  * on one model stayed in sync for free. CodeMirror state is immutable and lives
  * in the view. The registry therefore holds the most recent doc snapshot, which
  * the owning view pushes back via `syncDoc` on every change. That is enough for
@@ -54,7 +54,8 @@ const entries = new Map<string, DocEntry>()
 const docPaths = new WeakMap<Text, string>()
 
 /**
- * Canonical key for a path — mirrors what `monaco.Uri.file` did for us:
+ * Canonical key for a path — mirrors what the previous engine's file URIs did
+ * for us:
  * back-slashes become forward slashes and a Windows drive letter is
  * lower-cased, so `C:\src\a.ts` and `c:/src/a.ts` are one document.
  */

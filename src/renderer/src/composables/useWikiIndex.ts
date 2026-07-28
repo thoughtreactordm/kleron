@@ -10,7 +10,7 @@ import { useAppStore } from '@renderer/stores/app'
 // A reactive mirror of `wikiGetIndex()` ({ name, title, kind }), refreshed on
 // `wiki:changed` + `kanban:changed`. It lets render-time code (the wikilink
 // markdown-it plugin, B2) decide resolved-vs-broken SYNCHRONOUSLY, and gives
-// the Monaco `[[` completion provider (B3) the doc/card list. It is a
+// the `[[` completion source (B3) the doc/card list. It is a
 // module-level singleton so every consumer shares one mirror and one set of
 // IPC listeners.
 //

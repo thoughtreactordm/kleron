@@ -1,10 +1,10 @@
 // ---------------------------------------------------------------------------
-// WS15-9 key migration — Monaco-shaped editor.* → CodeMirror-shaped editor.*
+// WS15-9 key migration — legacy editor.* → CodeMirror-shaped editor.*
 // ---------------------------------------------------------------------------
 //
-// The editor moved from Monaco to CodeMirror, and the `editor.*` schema moved
-// with it: keys CodeMirror has no equivalent for are gone, `autoClosingBrackets`
-// and `autoClosingQuotes` merged, and several Monaco enums whose states all
+// The editor moved to CodeMirror, and the `editor.*` schema moved with it:
+// keys CodeMirror has no equivalent for are gone, `autoClosingBrackets`
+// and `autoClosingQuotes` merged, and several legacy enums whose states all
 // meant the same thing to CodeMirror became booleans.
 //
 // A settings.json written before that change is still on disk in every existing
@@ -15,7 +15,7 @@ import { SETTINGS_METADATA } from './metadata'
 
 /** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
 const REMOVED_KEYS = [
-  // Gated a Monaco-only theme path. The CodeMirror theme always derives from
+  // Gated a theme path that died with the previous engine. The CodeMirror theme always derives from
   // the UI palette, so the switch could not turn "match the UI" off.
   'appearance.editorMatchUI',
   'editor.theme',
@@ -40,7 +40,7 @@ const REMOVED_KEYS = [
  */
 function migrateValue(key: string, value: unknown): unknown | undefined {
   switch (key) {
-    // Monaco tri/quad-states whose only meaningful distinction in CodeMirror is
+    // Legacy tri/quad-states whose only meaningful distinction in CodeMirror is
     // on-vs-off. Anything but the explicit "off" state means on.
     case 'editor.matchBrackets':
       return typeof value === 'string' ? value !== 'never' : undefined
@@ -57,7 +57,7 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
     case 'editor.renderWhitespace':
       return value === 'boundary' ? 'trailing' : undefined
 
-    // Only blink-vs-solid survives; every animated Monaco style was a blink.
+    // Only blink-vs-solid survives; every animated legacy style was a blink.
     case 'editor.cursorBlinking':
       return typeof value === 'string' && value !== 'blink' && value !== 'solid'
         ? 'blink'

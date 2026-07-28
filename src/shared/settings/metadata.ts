@@ -66,7 +66,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   {
     key: 'editor.fontFamily',
     valueType: 'string',
-    default: 'Menlo, Monaco, Courier New, monospace',
+    default: 'Menlo, Courier New, monospace',
     description: 'Font stack for the code editor',
     group: 'editor'
   },
@@ -392,7 +392,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   {
     key: 'terminal.fontFamily',
     valueType: 'string',
-    default: 'Menlo, Monaco, Courier New, monospace',
+    default: 'Menlo, Courier New, monospace',
     description: 'Font stack for the terminal (separate from editor)',
     group: 'terminal'
   },
@@ -1296,7 +1296,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'string',
     default: 'read',
     description:
-      'View mode a wiki doc opens in by default — read (polished reader) or edit (in-panel Monaco)',
+      'View mode a wiki doc opens in by default — read (polished reader) or edit (in-panel editor)',
     group: 'projectManagement',
     enum: ['read', 'edit']
   },

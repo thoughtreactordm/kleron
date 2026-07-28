@@ -8,7 +8,7 @@ export interface CodeTab {
   isDirty: boolean
   preview: boolean
   /**
-   * Optional line/column the editor should jump to as soon as Monaco mounts
+   * Optional line/column the editor should jump to as soon as the view mounts
    * for this tab. Set when opening a file from a source-jump action (e.g.
    * the preview picker's editable target). Consumed once by
    * `onEditorMount` / `setActive`, then cleared via

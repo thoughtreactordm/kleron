@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { SETTINGS_DEFAULTS, SETTINGS_METADATA, migrateStoredSettings } from '@shared/settings'
 
 // ---------------------------------------------------------------------------
-// WS15-9: a settings.json written against the Monaco-shaped schema has to keep
+// WS15-9: a settings.json written against the legacy editor schema has to keep
 // booting. These cover the three ways a stored value can be wrong now — a key
 // that no longer exists, a pair that merged into one key, and an enum that
 // became a boolean — plus the guarantee that whatever comes out is writable.

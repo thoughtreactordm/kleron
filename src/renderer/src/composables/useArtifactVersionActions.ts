@@ -6,7 +6,7 @@ import { ARTIFACT_TYPE_INFO, type ArtifactType } from '@shared/artifacts'
  *
  * Both actions hand off to EditorPanel rather than growing a second viewer
  * inside ArtifactPanel: artifacts are real files under `.kleron/artifacts/`, so
- * "compare" is Monaco's existing diff mode and "open source" is an ordinary
+ * "compare" is the editor's existing diff mode and "open source" is an ordinary
  * editor tab that saves straight back to disk.
  *
  * Failures come back as a message instead of a thrown error — the caller owns

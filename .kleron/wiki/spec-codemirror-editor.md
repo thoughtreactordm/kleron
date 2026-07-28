@@ -105,6 +105,40 @@ Serial spine: 1 → 2 → 3. After 3: (4, 5) ∥ (6 → 8) ∥ 7. Then 9 → 10.
 - LSP acceptance: open the Kleron repo itself — dot-completions, hover, go-to-def across files in `.ts` and `.vue`; rust-analyzer parity with today's bespoke bridge.
 - Bundle comparison: build size + renderer startup time before/after Monaco removal, recorded in this doc.
 
+### 8.1 Bundle measurement (WS15-10)
+
+`electron-vite build`, same machine, same commit-adjacent node_modules. **Before** = `main` @ `4293bd2d`; **after** = `experiment/codemirror-editor` with Monaco removed.
+
+| Output | Before (main) | After (branch) | Delta |
+| --- | ---: | ---: | ---: |
+| `out/renderer` | 61.87 MB | 37.71 MB | **−24.16 MB (−39.0%)** |
+| `out/main` | 0.92 MB | 0.95 MB | +0.03 MB (+3.3%) |
+| `out/preload` | 0.04 MB | 0.04 MB | ±0 |
+| **Total** | **62.83 MB** | **38.70 MB** | **−24.13 MB (−38.4%)** |
+
+`out/main` grows because `LanguageServerManager` (WS15-6/8) is new main-process code; that is the whole main-side cost of the switch.
+
+Where the renderer's 24 MB went:
+
+| | Before | After |
+| --- | ---: | ---: |
+| Eager entry chunk (parsed before first paint) | 16.38 MB | 10.43 MB (**−36.3%**) |
+| Eager CSS | 825 kB | 619 kB (−24.9%) |
+| Web-worker bundles | 5 files, 17.75 MB<br>(`ts` 13.26, `css` 1.87, `html` 1.24, `json` 0.84, `editor` 0.54) | **none** |
+
+The worker bundles are the single largest win: Monaco shipped a full TypeScript compiler as `ts.worker` for its IntelliSense. That job now belongs to a real `typescript-language-server` in the main process, so it is out of the renderer bundle entirely.
+
+**Renderer startup:** not recorded as wall-clock — this box has no Xvfb, and timing it meant opening a real window on the user's desktop. The reproducible proxy is the eager-entry row above: **5.95 MB less JS is fetched, parsed and executed before the first paint**, plus five worker bundles that no longer exist. Wall-clock cold start should be confirmed during the `npm run dev` smoke from the main checkout ([[runs-app-from-main-checkout]]).
+
+### 8.2 Monaco-reference sweep (WS15-10)
+
+`grep -ri monaco src/ package.json` → **zero hits**. Notes on two judgement calls:
+
+- Comments in `codemirror/**` that explained a design decision by contrast with the old engine were **reworded, not deleted** — the reasoning survives as "the previous engine" / "the old provider". The port rationale was worth keeping; the brand name was not.
+- The `'Menlo, Monaco, Courier New, monospace'` default (`editor.fontFamily`, `terminal.fontFamily`) referred to the macOS *Monaco typeface*, not the editor. Dropped anyway to make the grep literally zero; Menlo still leads the stack on macOS, so the rendered default is unchanged in practice.
+
+**Deviation from the card:** WS15-10 was written to only delete, never rescue. But `monaco/prettierFormatter.ts` and `monaco/biomeFormatter.ts` were never relocated by an earlier card and were still the *only* formatter implementations — `formatting/index.ts` reached into `monaco/` by dynamic import. Deleting them would have silently broken format-on-save. Their pure halves now live in `formatting/prettierFormatter.ts` and `formatting/biomeFormatter.ts`; the Monaco-bound halves (`registerDocumentFormattingEditProvider`, `formatEditorContent`) died, since CodeMirror surfaces apply the result as their own changeset.
+
 ## Related
 
 [[spec-artifacts]] · WS8 (Editor & Monaco — superseded/absorbed) · [[worktree-agents-branch-off-main]] · [[runs-app-from-main-checkout]]

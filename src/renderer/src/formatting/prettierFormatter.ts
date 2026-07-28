@@ -1,28 +1,21 @@
 /**
- * Prettier document formatting provider for Monaco.
- *
- * Registers a DocumentFormattingEditProvider for each supported language so
- * that Shift+Alt+F ("Format Document"), format-on-save, and format-on-paste
- * all route through Prettier instead of Monaco's built-in formatters.
+ * Prettier formatting — string in, string out.
  *
  * Implementation notes:
  * - Uses Prettier's standalone (browser) build — no Node APIs required.
  * - Each parser plugin is imported lazily so the heavy WASM / parse tables are
  *   only loaded once per session rather than at startup.
- * - Config resolution: the renderer cannot read the filesystem directly, so
- *   we rely on sensible Prettier defaults.  If the project later exposes a
- *   preload IPC for reading .prettierrc we can wire that in here.
+ * - Project config arrives via `applyProjectConfig`; the renderer cannot read
+ *   the filesystem itself, so the main process resolves `.prettierrc` for us.
  * - Errors are swallowed silently so a formatter failure never prevents saving.
  */
 
-import * as monaco from 'monaco-editor'
-import type { IDisposable } from 'monaco-editor'
 import type { Options as PrettierOptions } from 'prettier'
 import * as prettierStandalone from 'prettier/standalone'
 
 // ── Language → Prettier parser mapping ────────────────────────────────────────
 
-/** Monaco language IDs that we support via Prettier. */
+/** Editor language IDs that we support via Prettier. */
 type SupportedLanguage =
   | 'typescript'
   | 'javascript'
@@ -149,9 +142,9 @@ export function applyProjectConfig(config: Record<string, unknown>): void {
 // ── Core format helper ────────────────────────────────────────────────────────
 
 /**
- * Format `source` using Prettier for the given Monaco language ID.
- * Returns the formatted string, or undefined if formatting fails or the
- * language is unsupported.
+ * Format `source` using Prettier for the given language ID. Returns the
+ * formatted string, or undefined if formatting fails or the language is
+ * unsupported.
  */
 async function formatWithPrettier(source: string, languageId: string): Promise<string | undefined> {
   if (!SUPPORTED_LANGUAGES.includes(languageId as SupportedLanguage)) return undefined
@@ -173,72 +166,7 @@ async function formatWithPrettier(source: string, languageId: string): Promise<s
   }
 }
 
-// ── Monaco edit provider ──────────────────────────────────────────────────────
-
-/**
- * Build a full-document text edit that replaces all content with formatted output.
- * Returns an empty array (no edits) when Prettier fails or output is unchanged.
- */
-async function provideFormattingEdits(
-  model: monaco.editor.ITextModel
-): Promise<monaco.languages.TextEdit[]> {
-  const source = model.getValue()
-  const languageId = model.getLanguageId()
-  const formatted = await formatWithPrettier(source, languageId)
-
-  if (formatted === undefined || formatted === source) return []
-
-  // Replace the entire document content
-  const fullRange = model.getFullModelRange()
-  return [{ range: fullRange, text: formatted }]
-}
-
-// ── Registration ──────────────────────────────────────────────────────────────
-
-export function registerPrettierFormatter(): IDisposable {
-  const provider: monaco.languages.DocumentFormattingEditProvider = {
-    provideDocumentFormattingEdits(model, _options, token) {
-      if (token.isCancellationRequested) return []
-      return provideFormattingEdits(model)
-    }
-  }
-
-  const disposables: IDisposable[] = []
-  for (const language of SUPPORTED_LANGUAGES) {
-    disposables.push(monaco.languages.registerDocumentFormattingEditProvider(language, provider))
-  }
-
-  return {
-    dispose() {
-      for (const d of disposables) d.dispose()
-    }
-  }
-}
-
 export async function formatCode(source: string, languageId: string): Promise<string> {
   const result = await formatWithPrettier(source, languageId)
   return result ?? source
-}
-
-export async function formatEditorContent(
-  editor: monaco.editor.IStandaloneCodeEditor
-): Promise<void> {
-  const model = editor.getModel()
-  if (!model) return
-
-  const edits = await provideFormattingEdits(model)
-  if (edits.length === 0) return
-
-  // Use pushEditOperations so undo works correctly
-  editor.pushUndoStop()
-  model.pushEditOperations(
-    [],
-    edits.map((e) => ({
-      range: e.range,
-      text: e.text ?? '',
-      forceMoveMarkers: true
-    })),
-    () => null
-  )
-  editor.pushUndoStop()
 }

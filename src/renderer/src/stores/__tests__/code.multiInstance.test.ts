@@ -16,9 +16,9 @@ import { PANEL_METADATA } from '@shared/panels'
 //   • Active-instance tracking through setActive / setActiveDiff
 //   • clearAll resets all instances
 //
-// What is NOT tested here (requires DOM + Dockview + Monaco):
+// What is NOT tested here (requires DOM + Dockview + CodeMirror):
 //   • EditorPanel component receiving instanceId from Dockview params
-//   • Monaco editor ref registration / reveal / font options
+//   • Editor view registration / reveal / font options
 //   • Drag-to-move UI interactions
 // ---------------------------------------------------------------------------
 

@@ -20,7 +20,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'general.minimalTopMenu': false,
 
   // Editor
-  'editor.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'editor.fontFamily': 'Menlo, Courier New, monospace',
   'editor.fontSize': 14,
   'editor.syntaxPalette': 'ember',
   'editor.diffLayout': 'inline',
@@ -64,7 +64,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.lsp.rust': true,
 
   // Terminal
-  'terminal.fontFamily': 'Menlo, Monaco, Courier New, monospace',
+  'terminal.fontFamily': 'Menlo, Courier New, monospace',
   'terminal.fontSize': 14,
   'terminal.defaultShell': 'auto',
   'terminal.cursorBlink': true,

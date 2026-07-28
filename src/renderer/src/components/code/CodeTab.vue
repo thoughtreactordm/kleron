@@ -26,7 +26,7 @@
       </div>
     </div>
 
-    <!-- Selection actions — follow the end of the selection, like Monaco's did -->
+    <!-- Selection actions — follow the end of the selection, as they always have -->
     <div
       v-if="overlayStyle"
       class="absolute z-10 flex items-center gap-px"
@@ -124,7 +124,7 @@ function focusEditor(): void {
 // Plain `let`, not a ref: the handle owns an EditorView, and a Vue proxy over a
 // CodeMirror view is both pointless (nothing in the template reads it) and a
 // hazard (deep reactivity over an editor's internal graph is what hung tab
-// close under Monaco). Nothing outside this component needs it either — the
+// close under the previous engine). Nothing outside this component needs it either — the
 // store gets the raw view via `registerEditor`.
 let editorHandle: EditorHandle | null = null
 
@@ -185,7 +185,7 @@ function saveTab(): Promise<void> {
 /**
  * Write first, format second.
  *
- * The old Monaco path awaited the formatter *before* touching disk, so Ctrl+S on
+ * The old save path awaited the formatter *before* touching disk, so Ctrl+S on
  * a large file left the dirty dot lit and the UI unresponsive for as long as
  * Prettier took. Here the bytes on screen hit disk immediately and the tab goes
  * clean; formatting runs detached and re-saves silently if it changed anything.
@@ -412,7 +412,7 @@ onMounted(() => {
     doc: props.tab.content,
     selection: remembered ?? undefined,
     // No `languageId`: the grammar is detected from the path. The store's
-    // `tab.language` is the Monaco-flavoured id and would mis-resolve `.vue` to
+    // `tab.language` is the legacy editor's flavour of id and would mis-resolve `.vue` to
     // HTML and `.tsx` to plain TypeScript.
     extensions: [
       // CodeMirror's search state without CodeMirror's search panel — the query,

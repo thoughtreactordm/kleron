@@ -7,8 +7,8 @@
  * rather than `override`, which would throw the language's own sources away.
  *
  * The word source is built in; the LSP source (WS15-6) arrives through
- * `extraSources`, which is also where wikilinks (WS15-7, porting
- * `monaco/wikiCompletionMatching.ts` as-is) and snippets will slot in without
+ * `extraSources`, which is also where wikilinks (WS15-7, reusing
+ * `wikiCompletionMatching.ts` as-is) and snippets will slot in without
  * touching this module's shape.
  */
 

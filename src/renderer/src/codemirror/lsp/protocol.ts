@@ -3,9 +3,9 @@
  *
  * Everything the protocol says in its own vocabulary — line/character
  * positions, numeric kind enums, markup unions, snippet syntax, `file://` URIs
- * — translated into what CodeMirror wants. Ported from `monaco/rustLanguage.ts`,
- * where the same table of mappings sat behind Monaco's types; nothing here was
- * ever Rust-specific.
+ * — translated into what CodeMirror wants. Ported from the old Rust language
+ * module, where the same table of mappings sat behind the previous engine's
+ * types; nothing here was ever Rust-specific.
  *
  * The module is deliberately **pure**: data in, data out, no IPC, no view, no
  * settings. That is what lets the mappings be unit-tested directly, and it is

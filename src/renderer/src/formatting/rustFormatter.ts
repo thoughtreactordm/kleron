@@ -1,7 +1,7 @@
 /**
  * rustfmt, as one of the formatters `formatCode` can pick.
  *
- * All that survives of `monaco/rustLanguage.ts`, which WS15-8 deleted: its
+ * All that survives of the old Rust language module, which WS15-8 deleted: its
  * completion, hover, definition, reference, symbol and diagnostic providers are
  * now rust-analyzer answering through the one CodeMirror LSP client, like every
  * other language. Formatting never went through the language server, so it did

@@ -62,7 +62,7 @@ onMounted(() => {
     parent: container,
     // A path makes the document registry-backed (shared with any other view on
     // the same file, and surviving a close/reopen); the kanban card body passes
-    // none and gets a scratch buffer, exactly as it did under Monaco.
+    // none and gets a scratch buffer, exactly as it did under the previous engine.
     path: props.filePath || undefined,
     doc: props.modelValue,
     // Forced rather than derived from the path: a card body has no path at all,
@@ -70,7 +70,7 @@ onMounted(() => {
     languageId: 'markdown',
     extensions: [
       // Prose wraps unconditionally here — `editor.wordWrap` governs code, and
-      // Monaco's options for this component hardcoded `wordWrap: 'on'` for the
+      // the previous engine's options for this component hardcoded `wordWrap: 'on'` for the
       // same reason. Harmless alongside the settings-driven wrap compartment:
       // both feed the same facet.
       EditorView.lineWrapping,

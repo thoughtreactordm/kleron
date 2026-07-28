@@ -321,7 +321,7 @@ const commandPalette = useCommandPaletteStore()
 
 // ── Capture-phase shortcut listener ───────────────────────────────────────
 // Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
-// widgets (Monaco, xterm) consume keydown events before the app sees them.
+// widgets (CodeMirror, xterm) consume keydown events before the app sees them.
 // This capture-phase listener intercepts shortcuts before any child element
 // can swallow them, and implements chord (multi-key sequence) detection.
 
@@ -446,7 +446,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
-  // Context cards & preview — capture phase so they work inside Monaco/xterm
+  // Context cards & preview — capture phase so they work inside the editor/xterm
   const ccClearKey = resolve('contextCards.clearAll')
   if (ccClearKey && matchesNuxtShortcut(e, ccClearKey)) {
     e.preventDefault()
@@ -504,7 +504,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   }
 
   // Chat tool-permission decisions — capture phase so a quick allow/deny works
-  // even while focus is in the composer, Monaco, or a terminal. Allow/Deny only
+  // even while focus is in the composer, the editor, or a terminal. Allow/Deny only
   // swallow the keystroke when a gated request was actually pending.
   const permAllowKey = resolve('chat.permission.allow')
   if (permAllowKey && matchesNuxtShortcut(e, permAllowKey)) {
@@ -647,7 +647,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
-  // Panel navigation & toggles — capture phase so they work inside Monaco/xterm/inputs
+  // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs
   const api = dockviewApi.value
   if (api) {
     const nextTabKey = resolve('panel.nextTab')

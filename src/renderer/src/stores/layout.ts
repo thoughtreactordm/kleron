@@ -284,6 +284,24 @@ export const useLayoutStore = defineStore('layout', () => {
     return Object.keys(customs ?? {})
   })
 
+  /**
+   * True when the persisted layout names a panel type this build no longer has.
+   *
+   * Dockview resolves components by string at *render* time, so a stale id
+   * restores into a broken tile rather than throwing somewhere we could catch
+   * it. Retiring a panel type therefore has to invalidate the layouts that
+   * mention it — WS15-10 removing the CM Lab harness is the first case.
+   *
+   * The whole layout is discarded rather than surgically edited: pruning views
+   * out of dockview's serialized grid means rebalancing branches and dropping
+   * emptied leaves, which is far more ways to corrupt a layout than a one-time
+   * reset to the active preset is worth.
+   */
+  function referencesUnknownPanel(state: SerializedDockview): boolean {
+    const ids = Object.keys(state?.panels ?? {})
+    return ids.some((id) => !(PANEL_METADATA[id] ?? PANEL_METADATA[id.replace(/-\d+$/, '')]))
+  }
+
   async function hydrate(): Promise<void> {
     const settings = useSettingsStore()
     const preset = settings.get(PRESET_SETTINGS_KEY) as string
@@ -293,7 +311,11 @@ export const useLayoutStore = defineStore('layout', () => {
     const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
     if (raw) {
       try {
-        savedState.value = JSON.parse(raw) as SerializedDockview
+        const parsed = JSON.parse(raw) as SerializedDockview
+        if (referencesUnknownPanel(parsed)) {
+          throw new Error('layout references a retired panel type')
+        }
+        savedState.value = parsed
         localStorage.setItem(STORAGE_KEY, raw)
         localStorage.removeItem(LEGACY_STORAGE_KEY)
       } catch {
@@ -329,6 +351,13 @@ export const useLayoutStore = defineStore('layout', () => {
     const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
     const layout = customs?.[name]
     if (!layout) return
+    // A custom preset saved before a panel type was retired restores broken
+    // tiles; fall back to the default rather than replay it. See
+    // `referencesUnknownPanel`.
+    if (referencesUnknownPanel(layout)) {
+      buildPreset(api, 'Building')
+      return
+    }
     await closeAllPopouts()
     activePreset.value = name
     api.fromJSON(layout)

@@ -1,12 +1,12 @@
 /**
  * Schema-aware editing for settings.json.
  *
- * The Monaco JSON worker used to supply completion, hover and validation for
- * settings.json through `monacoJson.setDiagnosticsOptions` and a `fileMatch`
+ * The previous engine's JSON worker used to supply completion, hover and
+ * validation for settings.json through its diagnostics options and a `fileMatch`
  * glob. CodeMirror has no equivalent language service, so `codemirror-json-schema`
  * takes over, driven by the same generated draft-07 schema.
  *
- * It is wired in **JSON5** rather than strict JSON. Monaco ran with
+ * It is wired in **JSON5** rather than strict JSON. That worker ran with
  * `allowComments: true` and `SettingsService` strips `//` and block comments
  * before parsing, so a commented settings.json is legal — but the
  * `@codemirror/lang-json` grammar has no comments and reports every one as a

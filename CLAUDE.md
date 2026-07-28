@@ -11,7 +11,7 @@ Kleron is an Electron desktop **agentic command center** — a panel-based works
 - **Component library**: `@nuxt/ui` v4.6 (used standalone in Vue 3)
 - **Styling**: Tailwind CSS v4.2
 - **Panel system**: Dockview v5 (`dockview-core` + `dockview-vue`)
-- **Code editor**: Monaco Editor (in EditorPanel — tabbed, with diff mode and IntelliSense)
+- **Code editor**: CodeMirror 6 (in EditorPanel — tabbed, with diff mode and LSP-backed IntelliSense)
 - **Syntax highlighting**: Shiki v4 (inline previews in chat/explorer)
 - **Terminal**: xterm.js 5 + node-pty
 - **Routing**: Vue Router v4
@@ -44,14 +44,14 @@ src/
 - **Settings consumer**: Use `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted
 - **Settings source of truth**: `src/shared/settings/schema.ts` — all new settings keys must be added here first
 - **Settings UI**: Every new setting must also be wired into the appropriate tab component in `src/renderer/src/components/settings/` (computed getter/setter, template control, description) — the schema alone does not surface in the UI
-- **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → Monaco → xterm theme updates
+- **Theme sync**: `useThemeSync` composable (initialized once in `App.vue`) is the canonical bridge for Nuxt UI → CodeMirror → xterm theme updates
 - **Theme derivation**: Uses direct Tailwind palette hex lookup, not runtime CSS var / oklch resolution
 
 ## App Layout
 
 - **Top Header**: Logo | File/View/Go menus | Layout preset selector (Planning / Building / Debugging / Review) | `+`
 - **Panel layout**: Dockable panels arranged around an omnipresent **Chat** panel in the center column. Panels dock into left / right / bottom slots with tab stacking and drag-to-move.
-- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed Monaco with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
+- **Panel inventory**: ChatPanel (center, always-visible), FileExplorerPanel (left), TerminalPanel (bottom), AgentsPanel (right), GitPanel (right), MarkdownPanel (right), EditorPanel (right — tabbed CodeMirror with diff support), PreviewPanel (right), InsightsPanel (right), WellbeingPanel, SettingsPanel, DynamicTimerPanel
 - **No route-based views** — all features are panels. Only `/welcome` survives as a route.
 
 ## Milestones
@@ -79,7 +79,7 @@ src/
 
 ## Debugging Approach
 
-- **Third-party UI components** (Dockview, Monaco, xterm, etc.): FIRST inspect the rendered DOM for injected classes/themes, THEN check the component's props/API for theme overrides, BEFORE theorizing about CSS specificity or cascade. Most styling issues in these libraries are solved by a prop or class override, not custom CSS.
+- **Third-party UI components** (Dockview, CodeMirror, xterm, etc.): FIRST inspect the rendered DOM for injected classes/themes, THEN check the component's props/API for theme overrides, BEFORE theorizing about CSS specificity or cascade. Most styling issues in these libraries are solved by a prop or class override, not custom CSS.
 - **ESM/module errors**: When the user suggests a specific cause or restart, investigate that path immediately — check actual import paths, barrel exports, and file extensions before dismissing.
 - **General rule**: State a diagnosis hypothesis before editing. Reproduce or inspect before patching. Do not apply speculative fixes in a loop.
 

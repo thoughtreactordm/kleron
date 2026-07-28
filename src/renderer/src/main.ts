@@ -1,7 +1,5 @@
 import './assets/main.css'
 import './assets/chat-markdown.css'
-import './monaco-env'
-import './monaco'
 import { initSettingsJsonSchema } from './codemirror/settingsJson'
 import { initFormatterCoordinator } from './formatting'
 import { initMarkdown } from './utils/markdown'

@@ -1,8 +1,8 @@
 /**
  * CodeMirror foundation — the public surface every editing panel builds on.
  *
- * Replaces `src/renderer/src/monaco/`. See `.kleron/wiki/spec-codemirror-editor`
- * for the architecture and what ports vs. dies.
+ * See `.kleron/wiki/spec-codemirror-editor` for the architecture and what
+ * ported from the previous engine vs. died with it.
  */
 
 export {

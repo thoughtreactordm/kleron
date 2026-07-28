@@ -3,9 +3,9 @@
  *
  * Appearance settings change in one place (`useThemeSync`) but have to reach
  * every open editor at once — a tab, a diff pane, a wiki editor, a pop-out
- * window. CodeMirror has no global theme call the way Monaco's
- * `monaco.editor.setTheme` did, so views register their theme compartment here
- * and `setEditorTheme` dispatches a reconfigure to all of them.
+ * window. CodeMirror has no global `setTheme` call the way the previous engine
+ * did, so views register their theme compartment here and `setEditorTheme`
+ * dispatches a reconfigure to all of them.
  *
  * The current theme is also *stored*, so an editor created after a theme change
  * opens correctly themed instead of flashing the default first.

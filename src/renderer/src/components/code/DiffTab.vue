@@ -410,7 +410,7 @@ function mountMergeEditor(): void {
     original,
     modified,
     layout: props.tab.sideBySide ? 'split' : 'unified',
-    // `tab.language` is the Monaco-flavoured id; the path resolves the grammar
+    // `tab.language` is the legacy editor's flavour of id; the path resolves the grammar
     // the same way CodeTab does.
     languageId: languageIdFromPath(props.tab.filepath),
     readOnly: props.tab.readOnly,

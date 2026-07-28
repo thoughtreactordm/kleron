@@ -1,11 +1,11 @@
 /**
  * Editor command registry — one declaration, three consumers.
  *
- * Monaco shipped a command registry of its own: every action had a stable id,
- * a default keybinding, and `getSupportedActions()` to enumerate them, which is
- * what the command palette introspected. CodeMirror has none of that — it has
- * bare functions and keymap arrays — so the registry that Monaco gave us for
- * free is written out here instead.
+ * The previous engine shipped a command registry of its own: every action had a
+ * stable id, a default keybinding, and `getSupportedActions()` to enumerate
+ * them, which is what the command palette introspected. CodeMirror has none of
+ * that — it has bare functions and keymap arrays — so the registry we used to
+ * get for free is written out here instead.
  *
  * Each entry is the single source for:
  *   1. **The keymap.** `editorCommandKeymap()` turns every entry with a

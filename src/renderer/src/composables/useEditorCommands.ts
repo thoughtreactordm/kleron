@@ -11,7 +11,7 @@ import { useEditorPanel } from './useEditorPanel'
  * category, carrying its keybinding as a shortcut hint, and dispatches through
  * `codeStore.runEditorCommand` against the focused view. Adding a command to
  * the registry is therefore enough to make it searchable — there is no second
- * list to keep in sync, which is what the Monaco `getSupportedActions()`
+ * list to keep in sync, which is what the previous engine's `getSupportedActions()`
  * introspection used to buy us.
  *
  * The four `go:*` commands register under their menu-schema id rather than their
@@ -28,7 +28,7 @@ export function useEditorCommands(): void {
   // Teach the LSP navigation commands how to open a file they do not own. They
   // cannot import `useEditorPanel` themselves — it reaches `stores/code`, which
   // imports the command registry, which imports them — so the dependency is
-  // installed from here instead, the same shape Monaco's `installEditorOpener`
+  // installed from here instead, the same shape the previous engine's editor-opener hook
   // used to break the identical cycle.
   setNavigationHost({
     openLocation: (path, line, column) =>

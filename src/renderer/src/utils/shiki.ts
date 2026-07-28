@@ -51,7 +51,7 @@ export const MARKDOWN_HIGHLIGHT_OPTIONS = {
 }
 
 // Shiki renders every code preview *outside* the editor — chat blocks, file
-// references, the explorer preview. It used to map a Monaco theme id onto the
+// references, the explorer preview. It used to map the editor's theme id onto the
 // nearest bundled Shiki theme, which is why a snippet in chat never quite
 // matched the same file open in a tab. It now loads a theme generated from the
 // same curated palette the editor uses (`codemirror/theme/roles.ts`), so the

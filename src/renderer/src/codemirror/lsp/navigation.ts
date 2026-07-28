@@ -8,8 +8,8 @@
  *
  * **Why cross-file navigation is installed rather than imported.** Opening a
  * file means `useEditorPanel`, which reaches `stores/code`, which imports
- * `commandRegistry`, which imports this module — a cycle. Monaco had the same
- * problem and solved it by patching a service at startup (`editorNavigation.ts`);
+ * `commandRegistry`, which imports this module — a cycle. The previous engine
+ * had the same problem and solved it by patching one of its services at startup;
  * the same shape works here without the private API: `useEditorCommands`
  * installs a host once at app init, and this module never learns what an editor
  * panel is.

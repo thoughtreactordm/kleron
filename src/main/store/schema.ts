@@ -5,7 +5,7 @@ export interface RecentProject {
 }
 
 export interface EditorSettings {
-  fontFamily: string // default: 'Menlo, Monaco, Courier New, monospace'
+  fontFamily: string // default: 'Menlo, Courier New, monospace'
   fontSize: number // default: 14
   theme: 'vs' | 'vs-dark' | 'hc-black' // default: 'vs-dark'
 }
@@ -36,7 +36,7 @@ export const defaults: AppStore = {
   settings: {
     reopenLastProject: true,
     editor: {
-      fontFamily: 'Menlo, Monaco, Courier New, monospace',
+      fontFamily: 'Menlo, Courier New, monospace',
       fontSize: 14,
       theme: 'vs-dark'
     }

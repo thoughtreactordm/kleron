@@ -6,10 +6,10 @@
  * neutral/primary the rest of the UI uses, so the editor reads as part of Kleron
  * rather than an embedded foreign app.
  *
- * The role mapping started from `buildMatchUIColors` in `monaco.ts` — same
- * shades for the same jobs, so the switch is not also a visual redesign — but
- * it targets CodeMirror's CSS classes instead of Monaco's colour tokens, and it
- * adds the light branch Monaco never had.
+ * The role mapping started from the previous engine's `buildMatchUIColors` —
+ * same shades for the same jobs, so the switch is not also a visual redesign —
+ * but it targets CodeMirror's CSS classes instead of that engine's colour
+ * tokens, and it adds the light branch the old theme never had.
  *
  * Precedence matches `useThemeSync`/`buildXtermTheme` exactly: **dim wins over
  * OLED.** Getting that wrong is how the editor ends up disagreeing with the

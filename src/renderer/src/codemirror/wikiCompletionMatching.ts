@@ -4,8 +4,8 @@
 // The prefix-matching / insert-text / filtering helpers behind the completion
 // source in `wikiCompletion.ts`. Deliberately editor-agnostic: no editor import
 // at all, so the logic stays unit-testable in a plain node environment — which
-// is also why it survived the Monaco → CodeMirror port (WS15-7) untouched apart
-// from this header and the note on `bracketColumn`.
+// is also why it survived the CodeMirror port (WS15-7) untouched apart from
+// this header and the note on `bracketColumn`.
 // ---------------------------------------------------------------------------
 
 import { WIKI_DIR } from '@shared/wiki'
@@ -33,8 +33,8 @@ export function isVaultPath(filepath: string): boolean {
  * replacement range. Returns `null` when the cursor is not inside an open,
  * unterminated `[[…` on the current line.
  *
- * `bracketColumn` is 1-based — Monaco's convention, kept when this module moved
- * to `codemirror/` so the matcher and its tests stayed untouched. CodeMirror
+ * `bracketColumn` is 1-based — the previous engine's convention, kept when this
+ * module moved to `codemirror/` so the matcher and its tests stayed untouched. CodeMirror
  * callers subtract 1 before adding it to the line's start offset.
  *
  * `textBeforeCursor` is the slice of the current line from column 1 up to (not

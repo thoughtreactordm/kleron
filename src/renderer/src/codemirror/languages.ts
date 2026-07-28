@@ -2,7 +2,7 @@
  * CodeMirror language registry — extension → language id → lazily-loaded
  * `LanguageSupport`.
  *
- * Monaco shipped every language it knew about in one bundle. CodeMirror's
+ * The previous engine shipped every language it knew about in one bundle. CodeMirror's
  * grammars are separate packages, so the registry here only maps a language
  * *id* eagerly; the parser itself is pulled in by dynamic `import()` the first
  * time a file of that type is opened. Loaders are memoised, so a second file of

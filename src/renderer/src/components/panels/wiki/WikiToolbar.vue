@@ -77,7 +77,7 @@
       />
     </UTooltip>
 
-    <!-- Open in EditorPanel (Monaco), when the doc exists on disk -->
+    <!-- Open in EditorPanel, when the doc exists on disk -->
     <UTooltip text="Open in Editor">
       <UButton
         icon="i-lucide-external-link"

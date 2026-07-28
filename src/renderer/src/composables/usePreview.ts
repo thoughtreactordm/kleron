@@ -200,7 +200,7 @@ export function usePreview(options: UsePreviewOptions = {}): UsePreviewReturn {
   // Source jump lands on the exact (line, column) from
   // data-kleron-source. useFileOpen forces the CODE view open per the
   // WS-C disclosure card acceptance; the code store stashes the reveal on
-  // the tab if Monaco isn't mounted yet and applies it on mount.
+  // the tab if the editor isn't mounted yet and applies it on mount.
   setJumpToSourceHandler((source) => {
     void openFile(source.file, {
       reveal: { line: source.line, column: source.column }

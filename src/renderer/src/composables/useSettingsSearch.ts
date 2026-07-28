@@ -10,7 +10,7 @@ export interface SearchableEntry {
 const SECTION_LABELS: Record<string, string> = {
   startup: 'Startup',
   general: 'General',
-  editor: 'Editor Monaco',
+  editor: 'Editor CodeMirror',
   terminal: 'Terminal',
   appearance: 'Appearance Theme',
   layout: 'Layout Panels Panel Defaults',
@@ -952,7 +952,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     id: 'wiki.defaultMode',
     section: 'projectManagement',
     label: 'Default View Mode',
-    description: 'Wiki doc default view mode read edit reader monaco wiki panel open'
+    description: 'Wiki doc default view mode read edit reader editor wiki panel open'
   },
   {
     id: 'wiki.showToc',

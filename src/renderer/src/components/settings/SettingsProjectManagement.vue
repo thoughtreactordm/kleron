@@ -132,7 +132,7 @@
         <UFormField
           v-show="vis('wiki.defaultMode')"
           label="Default View Mode"
-          description="Which view a wiki doc opens in by default — Read (polished reader) or Edit (in-panel Monaco). Switchable live from the wiki toolbar."
+          description="Which view a wiki doc opens in by default — Read (polished reader) or Edit (in-panel editor). Switchable live from the wiki toolbar."
         >
           <USelect
             v-model="wikiDefaultMode"

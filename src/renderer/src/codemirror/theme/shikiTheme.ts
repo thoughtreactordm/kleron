@@ -2,9 +2,9 @@
  * The same palettes, projected into a TextMate theme for Shiki.
  *
  * Shiki still renders every inline preview outside the editor — chat code
- * blocks, file references, the explorer preview. Previously those mapped a
- * Monaco theme id onto the *nearest* bundled Shiki theme (`MONACO_TO_SHIKI`),
- * which is why a snippet in chat never quite matched the same file open in a
+ * blocks, file references, the explorer preview. Previously those mapped the
+ * editor's theme id onto the *nearest* bundled Shiki theme, which is a lossy
+ * match — which is why a snippet in chat never quite matched the same file open in a
  * tab. Generating the theme from `roles.ts` instead makes them the same colours
  * by construction — one design system, two renderers.
  *

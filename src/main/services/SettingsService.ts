@@ -218,7 +218,8 @@ export class SettingsService extends EventEmitter {
     ]
 
     // Legacy keys with no destination — swept out of electron-store, not carried
-    // over. `editor.theme` was a Monaco theme id and left with Monaco (WS15-9).
+    // over. `editor.theme` named a theme of the previous editor engine and left
+    // with it (WS15-9).
     const OBSOLETE_KEYS = ['settings.editor.theme']
 
     const migrated: Partial<SettingsSchema> = {}
