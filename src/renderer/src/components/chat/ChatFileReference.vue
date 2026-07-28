@@ -18,12 +18,18 @@
         >
       </div>
       <div class="file-ref-header-actions">
-        <UTooltip text="Open in editor">
+        <!--
+          `i-lucide-code` is the Editor panel's own icon (see shared/panels.ts).
+          The external-link glyph this used to carry read as "opens outside the
+          app", which is the one thing this button does not do.
+        -->
+        <UTooltip :text="loadError ? 'File could not be read' : 'Open in Editor panel'">
           <UButton
             size="xs"
             variant="ghost"
             color="neutral"
-            icon="i-lucide-external-link"
+            icon="i-lucide-code"
+            :disabled="!!loadError"
             @click="handleOpen"
           />
         </UTooltip>
@@ -136,7 +142,16 @@ const resolvedFilePath = computed(() =>
 function handleOpen(): void {
   void editorPanel.openFile(resolvedFilePath.value, {
     line: props.line,
-    content: fileContent.value
+    // Hand over the preview's copy only once it has actually loaded. `content`
+    // is checked for nullish, and `''` is not nullish — passing the empty
+    // string while the read is still in flight (or after it failed) opened a
+    // blank tab whose savedContent was empty, so a save would have truncated
+    // the file. Omitting it makes the editor read from disk itself.
+    ...(fileContent.value ? { content: fileContent.value } : {}),
+    // An explicit Open is a deliberate open, not a hover-glance: pin the tab so
+    // the next preview does not replace it, and put the caret in it.
+    pin: true,
+    focus: true
   })
   emit('close')
 }
