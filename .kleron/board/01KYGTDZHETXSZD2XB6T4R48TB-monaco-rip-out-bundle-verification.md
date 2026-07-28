@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTDZHETXSZD2XB6T4R48TB
 title: Monaco rip-out + bundle verification
-status: todo
+status: in-review
 priority: medium
 labels:
   - editor
@@ -17,9 +17,9 @@ dependsOn:
   - 01KYGTCF5J3SZRPED3PQP4PB0N
   - 01KYGTDCR4F8SXM6BJ1P3GVCMS
 effort: medium
-order: 10
+order: 6
 created: '2026-07-27T03:38:23.661Z'
-updated: '2026-07-27T15:58:46.427Z'
+updated: '2026-07-28T15:23:48.488Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Monaco leaves the building; prove the experiment's weight claim.
 
