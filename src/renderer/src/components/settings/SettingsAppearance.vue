@@ -142,14 +142,6 @@
       </UFormField>
 
       <UFormField
-        v-show="vis('appearance.editorMatchUI')"
-        label="Match UI"
-        description="Auto-derive Monaco editor colors from the active UI palette. When off, uses the Editor color theme."
-      >
-        <USwitch v-model="editorMatchUI" />
-      </UFormField>
-
-      <UFormField
         v-show="vis('appearance.terminalAnsiPalette')"
         label="Terminal ANSI Palette"
         description="Curated 16-color palette for terminal output."
@@ -337,11 +329,6 @@ const oledMode = computed({
 const dimMode = computed({
   get: () => settingsStore.get('appearance.dimMode'),
   set: (v: boolean) => settingsStore.set('appearance.dimMode', v)
-})
-
-const editorMatchUI = computed({
-  get: () => settingsStore.get('appearance.editorMatchUI'),
-  set: (v: boolean) => settingsStore.set('appearance.editorMatchUI', v)
 })
 
 const terminalAnsiPalette = computed({

@@ -82,7 +82,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.uiFont': '',
   'appearance.oledMode': false,
   'appearance.dimMode': false,
-  'appearance.editorMatchUI': false,
   'appearance.terminalAnsiPalette': 'default',
   'appearance.uiScale': 1.0,
   'appearance.uiFontScale': 1,

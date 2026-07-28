@@ -15,6 +15,9 @@ import { SETTINGS_METADATA } from './metadata'
 
 /** Keys the CodeMirror editor has no equivalent for. Dropped on first read. */
 const REMOVED_KEYS = [
+  // Gated a Monaco-only theme path. The CodeMirror theme always derives from
+  // the UI palette, so the switch could not turn "match the UI" off.
+  'appearance.editorMatchUI',
   'editor.theme',
   'editor.minimap',
   'editor.stickyScroll',

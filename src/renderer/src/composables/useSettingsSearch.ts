@@ -439,12 +439,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Deepen all neutral backgrounds one shade preserves theme colors darker values overrides OLED Mode'
   },
   {
-    id: 'appearance.editorMatchUI',
-    section: 'appearance',
-    label: 'Match UI',
-    description: 'Auto-derive Monaco editor colors from the active UI palette'
-  },
-  {
     id: 'appearance.terminalAnsiPalette',
     section: 'appearance',
     label: 'Terminal ANSI Palette',

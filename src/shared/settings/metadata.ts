@@ -597,13 +597,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'appearance'
   },
   {
-    key: 'appearance.editorMatchUI',
-    valueType: 'boolean',
-    default: false,
-    description: 'Auto-derive Monaco editor colors from the UI palette',
-    group: 'appearance'
-  },
-  {
     key: 'appearance.terminalAnsiPalette',
     valueType: 'string',
     default: 'default',

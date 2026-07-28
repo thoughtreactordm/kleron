@@ -11,6 +11,7 @@ import { SETTINGS_DEFAULTS, SETTINGS_METADATA, migrateStoredSettings } from '@sh
 /** A settings.json as an pre-WS15-9 profile would have had it on disk. */
 function legacyProfile(): Record<string, unknown> {
   return {
+    'appearance.editorMatchUI': true,
     'editor.fontSize': 15,
     'editor.theme': 'monokai',
     'editor.minimap': false,
@@ -56,6 +57,7 @@ describe('migrateStoredSettings', () => {
     expect(migrateStoredSettings(raw)).toBe(true)
 
     for (const key of [
+      'appearance.editorMatchUI',
       'editor.theme',
       'editor.minimap',
       'editor.stickyScroll',

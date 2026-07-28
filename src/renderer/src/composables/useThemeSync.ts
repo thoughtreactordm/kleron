@@ -4,7 +4,6 @@ import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
-import { applyMatchUITheme, applyMonacoTheme } from '@renderer/monaco'
 import { syncShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
@@ -82,7 +81,10 @@ let lastEditorThemeKey = ''
  * init with `immediate: true` — and `syncMarkdownTheme` re-registers a
  * markdown-it plugin each time it runs.
  *
- * Monaco keeps its own path until WS15-10 rips it out.
+ * There is no toggle for this. The old `appearance.editorMatchUI` switch gated
+ * a Monaco-only theme path and left this one running unconditionally, so the
+ * editor already always matched the UI; WS15-9 dropped the switch rather than
+ * keep advertising a choice that was not one.
  */
 async function syncEditorTheme(): Promise<void> {
   const settings = useSettingsStore()
@@ -101,29 +103,6 @@ async function syncEditorTheme(): Promise<void> {
   await syncShikiTheme(paletteId, variant, neutral)
   // The Shiki theme registration just changed underneath markdown-it.
   await syncMarkdownTheme()
-}
-
-// ── Monaco sync ───────────────────────────────────────────────────────────
-
-// `editor.theme` was a Monaco theme id and went with the rest of the
-// Monaco-only keys in WS15-9. What is left of Monaco follows the app chrome and
-// nothing else; the code editor's colours come from `editor.syntaxPalette` via
-// `syncEditorTheme`.
-async function syncMonacoTheme(): Promise<void> {
-  const settings = useSettingsStore()
-  if (settings.get('appearance.editorMatchUI')) {
-    const dim = settings.get('appearance.dimMode')
-    const oled = settings.get('appearance.oledMode') && !dim
-    await applyMatchUITheme(
-      settings.get('appearance.neutralColor'),
-      settings.get('appearance.primaryColor'),
-      undefined,
-      oled,
-      dim
-    )
-  } else {
-    await applyMonacoTheme(isLightColorMode() ? 'vs' : 'vs-dark')
-  }
 }
 
 // ── xterm sync ────────────────────────────────────────────────────────────
@@ -180,7 +159,7 @@ function applyTitleBarOverlay(neutral: string, oled: boolean, dim: boolean): voi
  *   1. Nuxt UI (runtime `appConfig.ui.colors`)
  *   2. CSS custom properties (`--ui-radius`, zoom)
  *   3. Electron titlebar overlay (neutral-900)
- *   4. Monaco (Match UI mode or selected theme) and xterm
+ *   4. CodeMirror (plus Shiki/markdown previews) and xterm
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
@@ -193,7 +172,6 @@ export function useThemeSync(): void {
     async (primary) => {
       appConfig.ui.colors.primary = primary
       await nextTick()
-      await syncMonacoTheme()
       await syncEditorTheme()
       syncXtermTheme()
     },
@@ -221,7 +199,6 @@ export function useThemeSync(): void {
       applyTitleBarOverlay(neutral, oled, dim)
 
       await nextTick()
-      await syncMonacoTheme()
       await syncEditorTheme()
       syncXtermTheme()
     },
@@ -242,7 +219,6 @@ export function useThemeSync(): void {
       applyTitleBarOverlay(neutral, effectiveOled, dim)
 
       await nextTick()
-      await syncMonacoTheme()
       await syncEditorTheme()
       syncXtermTheme()
     },
@@ -263,18 +239,16 @@ export function useThemeSync(): void {
       applyTitleBarOverlay(neutral, effectiveOled, dim)
 
       await nextTick()
-      await syncMonacoTheme()
       await syncEditorTheme()
       syncXtermTheme()
     },
     { immediate: true }
   )
 
-  // ── Editor theme (Match UI toggle, syntax palette) ───────────────────────
+  // ── Editor theme (syntax palette) ────────────────────────────────────────
   watch(
-    [() => settings.get('appearance.editorMatchUI'), () => settings.get('editor.syntaxPalette')],
+    () => settings.get('editor.syntaxPalette'),
     async () => {
-      await syncMonacoTheme()
       await syncEditorTheme()
     },
     { immediate: true }
