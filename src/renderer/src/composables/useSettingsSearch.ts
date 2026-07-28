@@ -327,6 +327,55 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Delay before editor hover information appears'
   },
   {
+    id: 'editor.lsp.enabled',
+    section: 'editor',
+    label: 'Language Servers',
+    description:
+      'Run language servers (LSP) for completions, problems, hover documentation and go to definition'
+  },
+  {
+    id: 'editor.lsp.completions',
+    section: 'editor',
+    label: 'Server Completions',
+    description: 'Include language server suggestions in the completion popup (IntelliSense)'
+  },
+  {
+    id: 'editor.lsp.diagnostics',
+    section: 'editor',
+    label: 'Problems',
+    description: 'Underline errors and warnings reported by the language server (diagnostics, lint)'
+  },
+  {
+    id: 'editor.lsp.hover',
+    section: 'editor',
+    label: 'Server Hover Documentation',
+    description: 'Ask the language server for type information when hovering a symbol'
+  },
+  {
+    id: 'editor.lsp.syncDelay',
+    section: 'editor',
+    label: 'Language Server Sync Delay',
+    description: 'Quiet period before an edit is sent to the language server'
+  },
+  {
+    id: 'editor.lsp.typescript',
+    section: 'editor',
+    label: 'TypeScript Language Server',
+    description: 'Run a language server for TypeScript and JavaScript files (tsserver)'
+  },
+  {
+    id: 'editor.lsp.vue',
+    section: 'editor',
+    label: 'Vue Language Server',
+    description: 'Run a language server for Vue single file components (Volar)'
+  },
+  {
+    id: 'editor.lsp.rust',
+    section: 'editor',
+    label: 'Rust Language Server',
+    description: 'Run rust-analyzer for Rust files'
+  },
+  {
     id: 'editor.autoClosingBrackets',
     section: 'editor',
     label: 'Auto Closing Brackets',

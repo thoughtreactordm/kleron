@@ -182,6 +182,24 @@ export interface SettingsSchema {
   /** Show inline inlay hints (inferred types, parameter names) */
   'editor.inlayHints': 'on' | 'off' | 'onUnlessPressed' | 'offUnlessPressed'
 
+  // Language servers (LSP)
+  /** Master switch for language-server features */
+  'editor.lsp.enabled': boolean
+  /** Underline problems the language server reports */
+  'editor.lsp.diagnostics': boolean
+  /** Include language-server results in the completion popup */
+  'editor.lsp.completions': boolean
+  /** Ask the language server for hover documentation */
+  'editor.lsp.hover': boolean
+  /** Quiet period in ms before an edit is sent to the language server */
+  'editor.lsp.syncDelay': number
+  /** Run a language server for TypeScript and JavaScript files */
+  'editor.lsp.typescript': boolean
+  /** Run a language server for Vue single-file components */
+  'editor.lsp.vue': boolean
+  /** Run rust-analyzer for Rust files */
+  'editor.lsp.rust': boolean
+
   // Terminal
   /** Font stack for the terminal (separate from editor) */
   'terminal.fontFamily': string

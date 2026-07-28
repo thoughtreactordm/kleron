@@ -493,6 +493,85 @@
         </div>
       </div>
 
+      <!-- Language servers -->
+      <div v-if="languageServerGroupVisible">
+        <p class="type-section-label text-muted mb-4">Language Servers</p>
+        <div class="space-y-4">
+          <UFormField
+            v-show="vis('editor.lsp.enabled')"
+            label="Language Servers"
+            description="Run real language servers for supported files — completions, problems, hover documentation and go-to-definition."
+          >
+            <USwitch v-model="lspEnabled" />
+          </UFormField>
+
+          <template v-if="lspEnabled">
+            <UFormField
+              v-show="vis('editor.lsp.completions')"
+              label="Server Completions"
+              description="Include language-server suggestions in the completion popup."
+            >
+              <USwitch v-model="lspCompletions" />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.diagnostics')"
+              label="Problems"
+              description="Underline errors and warnings the language server reports."
+            >
+              <USwitch v-model="lspDiagnostics" />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.hover')"
+              label="Server Hover Documentation"
+              description="Ask the language server for type information when hovering a symbol. Requires Hover Tooltips above."
+            >
+              <USwitch v-model="lspHover" />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.syncDelay')"
+              label="Sync Delay"
+              description="Quiet period in milliseconds before an edit is sent to the language server (0–2000). Requests you make yourself always carry the current text."
+            >
+              <UInput
+                v-model.number="lspSyncDelay"
+                type="number"
+                :min="0"
+                :max="2000"
+                :step="50"
+                class="w-32"
+              />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.typescript')"
+              label="TypeScript & JavaScript"
+              description="Run a language server for .ts, .tsx, .js and .jsx files."
+            >
+              <USwitch v-model="lspTypescript" />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.vue')"
+              label="Vue"
+              description="Run a language server for Vue single-file components."
+            >
+              <USwitch v-model="lspVue" />
+            </UFormField>
+
+            <UFormField
+              v-show="vis('editor.lsp.rust')"
+              label="Rust"
+              description="Run rust-analyzer for Rust files."
+            >
+              <USwitch v-model="lspRust" />
+            </UFormField>
+          </template>
+        </div>
+      </div>
+
       <!-- Formatting -->
       <div v-show="vis('editor.formatter')">
         <p class="type-section-label text-muted mb-4">Formatting</p>
@@ -663,6 +742,18 @@ const intelliSenseGroupVisible = computed(() =>
     'editor.inlayHints',
     'editor.hover.enabled',
     'editor.hover.delay'
+  ].some(vis)
+)
+const languageServerGroupVisible = computed(() =>
+  [
+    'editor.lsp.enabled',
+    'editor.lsp.completions',
+    'editor.lsp.diagnostics',
+    'editor.lsp.hover',
+    'editor.lsp.syncDelay',
+    'editor.lsp.typescript',
+    'editor.lsp.vue',
+    'editor.lsp.rust'
   ].some(vis)
 )
 const autoSaveGroupVisible = computed(() =>
@@ -1035,6 +1126,46 @@ const parameterHints = computed({
 const hoverEnabled = computed({
   get: () => settingsStore.get('editor.hover.enabled'),
   set: (v: boolean) => settingsStore.set('editor.hover.enabled', v)
+})
+
+const lspEnabled = computed({
+  get: () => settingsStore.get('editor.lsp.enabled'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.enabled', v)
+})
+
+const lspCompletions = computed({
+  get: () => settingsStore.get('editor.lsp.completions'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.completions', v)
+})
+
+const lspDiagnostics = computed({
+  get: () => settingsStore.get('editor.lsp.diagnostics'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.diagnostics', v)
+})
+
+const lspHover = computed({
+  get: () => settingsStore.get('editor.lsp.hover'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.hover', v)
+})
+
+const lspSyncDelay = computed({
+  get: () => settingsStore.get('editor.lsp.syncDelay'),
+  set: (v: number) => settingsStore.set('editor.lsp.syncDelay', v)
+})
+
+const lspTypescript = computed({
+  get: () => settingsStore.get('editor.lsp.typescript'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.typescript', v)
+})
+
+const lspVue = computed({
+  get: () => settingsStore.get('editor.lsp.vue'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.vue', v)
+})
+
+const lspRust = computed({
+  get: () => settingsStore.get('editor.lsp.rust'),
+  set: (v: boolean) => settingsStore.set('editor.lsp.rust', v)
 })
 
 const hoverDelay = computed({

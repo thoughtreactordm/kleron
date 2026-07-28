@@ -434,6 +434,67 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['on', 'off', 'onUnlessPressed', 'offUnlessPressed']
   },
 
+  // ── Language servers ─────────────────────────────────────────────────────
+  {
+    key: 'editor.lsp.enabled',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Run language servers for supported files, providing completions, diagnostics, hover documentation and go-to-definition',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.diagnostics',
+    valueType: 'boolean',
+    default: true,
+    description: 'Underline errors and warnings reported by the language server',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.completions',
+    valueType: 'boolean',
+    default: true,
+    description: 'Include language-server suggestions in the completion popup',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.hover',
+    valueType: 'boolean',
+    default: true,
+    description: 'Ask the language server for type information when hovering a symbol',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.syncDelay',
+    valueType: 'number',
+    default: 250,
+    description: 'Quiet period in milliseconds before an edit is sent to the language server',
+    group: 'editor',
+    min: 0,
+    max: 2000
+  },
+  {
+    key: 'editor.lsp.typescript',
+    valueType: 'boolean',
+    default: true,
+    description: 'Run a language server for TypeScript and JavaScript files',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.vue',
+    valueType: 'boolean',
+    default: true,
+    description: 'Run a language server for Vue single-file components',
+    group: 'editor'
+  },
+  {
+    key: 'editor.lsp.rust',
+    valueType: 'boolean',
+    default: true,
+    description: 'Run rust-analyzer for Rust files',
+    group: 'editor'
+  },
+
   // ── Terminal ─────────────────────────────────────────────────────────────
   {
     key: 'terminal.fontFamily',

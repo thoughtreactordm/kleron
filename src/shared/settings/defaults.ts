@@ -68,6 +68,14 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.hover.enabled': true,
   'editor.hover.delay': 300,
   'editor.inlayHints': 'on',
+  'editor.lsp.enabled': true,
+  'editor.lsp.diagnostics': true,
+  'editor.lsp.completions': true,
+  'editor.lsp.hover': true,
+  'editor.lsp.syncDelay': 250,
+  'editor.lsp.typescript': true,
+  'editor.lsp.vue': true,
+  'editor.lsp.rust': true,
 
   // Terminal
   'terminal.fontFamily': 'Menlo, Monaco, Courier New, monospace',
