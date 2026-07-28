@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTC5PGSEGXNBHVH1M9EBE4
 title: 'LSP core: LanguageServerManager (main) + unified CM client'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - editor
@@ -14,9 +14,9 @@ workstreamId: WS15-6
 dependsOn:
   - 01KYGT9DYA0PJMV4D23CDQ3TP9
 effort: xhigh
-order: 1
+order: 5
 created: '2026-07-27T03:37:24.431Z'
-updated: '2026-07-27T23:33:09.801Z'
+updated: '2026-07-28T14:12:11.592Z'
 ---
 **Agent:** _tbd_ (effort: xhigh) · the architectural heart: real language servers over IPC, one protocol path.
 

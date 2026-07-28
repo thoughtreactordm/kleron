@@ -1,7 +1,7 @@
 ---
 taskId: 01KYGTCF5J3SZRPED3PQP4PB0N
 title: Wiki MarkdownEditor conversion (parity + wikilink completion)
-status: todo
+status: in-review
 priority: medium
 labels:
   - editor
@@ -13,9 +13,9 @@ workstreamId: WS15-7
 dependsOn:
   - 01KYGT9DYA0PJMV4D23CDQ3TP9
 effort: medium
-order: 7
+order: 4
 created: '2026-07-27T03:37:34.129Z'
-updated: '2026-07-27T15:58:46.400Z'
+updated: '2026-07-28T14:12:18.651Z'
 ---
 **Agent:** _tbd_ (effort: medium) · straight parity conversion — no live-preview provisions (rendered view mode already covers it).
 
