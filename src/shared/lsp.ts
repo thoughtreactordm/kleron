@@ -1,0 +1,266 @@
+// =============================================================================
+// LSP bridge — wire types
+// =============================================================================
+// One protocol path, three consumers: the main-process `LanguageServerManager`
+// that talks to real servers, the preload bridge that carries the payloads, and
+// the CodeMirror client extension that renders the answers.
+//
+// These are deliberately *narrow* mirrors of the LSP structures rather than a
+// dependency on `vscode-languageserver-protocol`: only the fields Kleron reads
+// are declared, everything crosses `contextBridge` as plain JSON, and the
+// numeric enums (completion kind, symbol kind, diagnostic severity) stay as
+// numbers so an unknown value from a future server degrades instead of failing
+// to parse. The renderer's converters own the number → editor concept mapping.
+//
+// Supersedes `@shared/rustLanguage`, which stays until WS15-8 ports the
+// rust-analyzer path onto this bridge and deletes it.
+// =============================================================================
+
+/**
+ * The CodeMirror `LanguageId` a document was resolved to
+ * (`renderer/src/codemirror/languages.ts`).
+ *
+ * Left as a bare string on purpose: main must not import renderer types, and
+ * the server registry already treats an id it has no config for as "no server
+ * for this file" — so a typo degrades to plain editing rather than a crash.
+ */
+export type LspLanguageId = string
+
+// ---------------------------------------------------------------------------
+// Positions and documents
+// ---------------------------------------------------------------------------
+
+/**
+ * Zero-based line, and a zero-based character offset *in UTF-16 code units* —
+ * the encoding we negotiate in `initialize` (`positionEncodings: ['utf-16']`).
+ * That is also how JavaScript strings and CodeMirror documents count, so the
+ * conversion to a document offset is a plain line-start plus character.
+ */
+export interface LspPosition {
+  line: number
+  character: number
+}
+
+export interface LspRange {
+  start: LspPosition
+  end: LspPosition
+}
+
+export interface LspTextEdit {
+  range: LspRange
+  newText: string
+}
+
+/**
+ * A document as the renderer sees it, sent whole with every request.
+ *
+ * Full text rather than incremental deltas: the manager re-syncs a server from
+ * these snapshots after a crash restart, and a delta stream would have nothing
+ * to replay. `version` is monotonic per document and is what lets a late
+ * response be discarded against a newer buffer.
+ */
+export interface LspTextDocument {
+  /** `file://` URI — the key every server and diagnostic payload uses. */
+  uri: string
+  /** OS path, used to resolve the workspace root and pick a server. */
+  filePath: string
+  languageId: LspLanguageId
+  text: string
+  version: number
+}
+
+export interface LspDocumentPositionRequest {
+  document: LspTextDocument
+  position: LspPosition
+}
+
+export interface LspDocumentRequest {
+  document: LspTextDocument
+}
+
+/** Every bridge call resolves rather than rejects — LSP failure is normal. */
+export type LspResult<T> = { ok: true; result: T } | { ok: false; error: string }
+
+// ---------------------------------------------------------------------------
+// Payloads
+// ---------------------------------------------------------------------------
+
+export interface LspDiagnostic {
+  range: LspRange
+  /** 1 = error, 2 = warning, 3 = information, 4 = hint. */
+  severity?: number
+  code?: string | number
+  source?: string
+  message: string
+}
+
+export interface LspDiagnosticsPayload {
+  uri: string
+  diagnostics: LspDiagnostic[]
+  /** Document version the server diagnosed, when it reports one. */
+  version?: number
+}
+
+/**
+ * How a completion request was triggered — servers use this to decide whether
+ * to answer at all, which is what makes `editor.suggestOnTriggerCharacters`
+ * mean something over LSP (CodeMirror itself has no trigger-character concept).
+ */
+export interface LspCompletionContext {
+  /** 1 = invoked, 2 = trigger character, 3 = re-request for an incomplete list. */
+  triggerKind: 1 | 2 | 3
+  triggerCharacter?: string
+}
+
+export interface LspCompletionRequest extends LspDocumentPositionRequest {
+  context?: LspCompletionContext
+}
+
+export interface LspCompletionItem {
+  label: string | { label: string; detail?: string; description?: string }
+  /** LSP `CompletionItemKind`; 1 = Text … 25 = TypeParameter. */
+  kind?: number
+  detail?: string
+  documentation?: unknown
+  sortText?: string
+  filterText?: string
+  insertText?: string
+  /** 1 = plain text, 2 = snippet. */
+  insertTextFormat?: number
+  textEdit?:
+    | LspTextEdit
+    | {
+        newText: string
+        insert: LspRange
+        replace: LspRange
+      }
+  additionalTextEdits?: LspTextEdit[]
+  commitCharacters?: string[]
+  deprecated?: boolean
+  preselect?: boolean
+  data?: unknown
+}
+
+export interface LspCompletionList {
+  isIncomplete?: boolean
+  items: LspCompletionItem[]
+}
+
+export interface LspHover {
+  /** `string`, `MarkupContent`, `MarkedString` or an array of them. */
+  contents: unknown
+  range?: LspRange
+}
+
+export interface LspLocation {
+  uri: string
+  range: LspRange
+}
+
+export interface LspSymbolInformation {
+  name: string
+  /** LSP `SymbolKind`; 1 = File … 26 = TypeParameter. */
+  kind: number
+  /** Flat `SymbolInformation` shape. */
+  location?: LspLocation
+  /** Hierarchical `DocumentSymbol` shape. */
+  range?: LspRange
+  selectionRange?: LspRange
+  children?: LspSymbolInformation[]
+  detail?: string
+  containerName?: string
+}
+
+// ---------------------------------------------------------------------------
+// Requests — one channel, a typed map
+// ---------------------------------------------------------------------------
+
+/**
+ * Every request the bridge carries, as `kind → { params, result }`.
+ *
+ * A single `lsp:request` channel with a discriminated payload beats a channel
+ * per method: the preload bridge, the handler and the client each stay one
+ * function, and adding a method is an entry here rather than four edits across
+ * three processes.
+ */
+export interface LspRequestMap {
+  completion: { params: LspCompletionRequest; result: LspCompletionList }
+  hover: { params: LspDocumentPositionRequest; result: LspHover | null }
+  definition: { params: LspDocumentPositionRequest; result: LspLocation[] }
+  references: { params: LspDocumentPositionRequest; result: LspLocation[] }
+  documentSymbols: { params: LspDocumentRequest; result: LspSymbolInformation[] }
+}
+
+export type LspRequestKind = keyof LspRequestMap
+export type LspRequestParams<K extends LspRequestKind> = LspRequestMap[K]['params']
+export type LspRequestResult<K extends LspRequestKind> = LspRequestMap[K]['result']
+
+/** The `{ kind, params }` pair as it crosses IPC, correlated per kind. */
+export type LspRequestEnvelope = {
+  [K in LspRequestKind]: { kind: K; params: LspRequestParams<K> }
+}[LspRequestKind]
+
+// ---------------------------------------------------------------------------
+// Notifications — fire and forget
+// ---------------------------------------------------------------------------
+
+/**
+ * Document lifecycle, sent one-way (`ipcRenderer.send`). These must not be
+ * `invoke`: a `didChange` on every debounce tick that awaited a round trip
+ * would put IPC latency on the typing path for no answer.
+ */
+export type LspNotification =
+  | { kind: 'didOpen'; document: LspTextDocument }
+  | { kind: 'didChange'; document: LspTextDocument }
+  | { kind: 'didSave'; document: LspTextDocument }
+  | { kind: 'didClose'; uri: string; filePath: string; languageId: LspLanguageId }
+
+// ---------------------------------------------------------------------------
+// Server status
+// ---------------------------------------------------------------------------
+
+export type LspServerState =
+  /** No server is configured for this language (the default until WS15-8). */
+  | 'unavailable'
+  /** Spawned, `initialize` in flight. */
+  | 'starting'
+  /** Initialized and answering. */
+  | 'running'
+  /** Died; a restart is scheduled. */
+  | 'restarting'
+  /** Shut down deliberately (project closed, app quitting). */
+  | 'stopped'
+  /** Gave up — binary missing, or the restart budget is spent. */
+  | 'failed'
+
+/**
+ * What the server told us it can do, narrowed to the features the client
+ * actually asks for. The client checks these before issuing a request, so a
+ * server without `references` produces a "no references" message rather than a
+ * ten-second timeout.
+ */
+export interface LspServerCapabilities {
+  completion: boolean
+  /** Characters that may open the popup on their own; the server's list. */
+  completionTriggerCharacters: string[]
+  hover: boolean
+  definition: boolean
+  references: boolean
+  documentSymbols: boolean
+}
+
+export interface LspServerStatus {
+  /** Registry id of the server config (`typescript`, `rust-analyzer`, …). */
+  serverId: string
+  /** Workspace root this session is scoped to. */
+  root: string
+  /** Language ids the session serves. */
+  languageIds: LspLanguageId[]
+  state: LspServerState
+  /** Crash reason, missing binary, or what it is waiting on. */
+  message?: string
+  /** Consecutive crash restarts; reset to 0 once a session initializes. */
+  restarts: number
+  /** Resolved at `initialize`; absent until the session is running. */
+  capabilities?: LspServerCapabilities
+}

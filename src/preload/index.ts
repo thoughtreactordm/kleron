@@ -22,6 +22,15 @@ import type {
   RustSymbolInformation,
   RustTextDocument
 } from '@shared/rustLanguage'
+import type {
+  LspDiagnosticsPayload,
+  LspNotification,
+  LspRequestKind,
+  LspRequestParams,
+  LspRequestResult,
+  LspResult,
+  LspServerStatus
+} from '@shared/lsp'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
 // `windowsPty` option to enable the right ConPTY reflow heuristics.
@@ -537,6 +546,30 @@ const api = {
     ipcRenderer.on('rust:diagnostics', handler)
     return () => {
       ipcRenderer.removeListener('rust:diagnostics', handler)
+    }
+  },
+
+  // Language servers (WS15-6) — one request channel, one notify channel, two
+  // push channels. `lspNotify` is `send` rather than `invoke` because document
+  // sync runs on the typing path and has no answer worth awaiting.
+  lspRequest: <K extends LspRequestKind>(kind: K, params: LspRequestParams<K>) =>
+    ipcRenderer.invoke('lsp:request', { kind, params }) as Promise<LspResult<LspRequestResult<K>>>,
+  lspNotify: (notification: LspNotification): void => {
+    ipcRenderer.send('lsp:notify', notification)
+  },
+  lspStatuses: () => ipcRenderer.invoke('lsp:status') as Promise<LspServerStatus[]>,
+  onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void): (() => void) => {
+    const handler = (_: unknown, payload: LspDiagnosticsPayload): void => callback(payload)
+    ipcRenderer.on('lsp:diagnostics', handler)
+    return () => {
+      ipcRenderer.removeListener('lsp:diagnostics', handler)
+    }
+  },
+  onLspServerStatus: (callback: (status: LspServerStatus) => void): (() => void) => {
+    const handler = (_: unknown, status: LspServerStatus): void => callback(status)
+    ipcRenderer.on('lsp:serverStatus', handler)
+    return () => {
+      ipcRenderer.removeListener('lsp:serverStatus', handler)
     }
   },
 

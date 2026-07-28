@@ -14,6 +14,15 @@ import type {
   RustSymbolInformation,
   RustTextDocument
 } from '../shared/rustLanguage'
+import type {
+  LspDiagnosticsPayload,
+  LspNotification,
+  LspRequestKind,
+  LspRequestParams,
+  LspRequestResult,
+  LspResult,
+  LspServerStatus
+} from '../shared/lsp'
 
 declare global {
   interface Window {
@@ -328,6 +337,15 @@ declare global {
         input: RustDocumentRequest
       ) => Promise<RustLanguageResult<RustSymbolInformation[]>>
       onRustDiagnostics: (callback: (payload: RustDiagnosticsPayload) => void) => () => void
+      // Language servers (WS15-6)
+      lspRequest: <K extends LspRequestKind>(
+        kind: K,
+        params: LspRequestParams<K>
+      ) => Promise<LspResult<LspRequestResult<K>>>
+      lspNotify: (notification: LspNotification) => void
+      lspStatuses: () => Promise<LspServerStatus[]>
+      onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
+      onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
       // External editor IPC (M1 — WS-E)
       editorOpenExternal: (
         filePath: string,
