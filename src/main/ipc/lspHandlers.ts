@@ -17,12 +17,21 @@ import type { LspNotification, LspRequestEnvelope, LspServerStatus } from '@shar
 import { languageServerManager } from '../services/LanguageServerService'
 
 export function registerLspHandlers(getWindow: () => BrowserWindow | null): void {
+  // `shutdownAll()` on app quit disposes every session, and each dispose emits a
+  // final status — by then the window is gone, and touching `.webContents` on a
+  // destroyed BrowserWindow throws "Object has been destroyed" out of the quit path.
+  const push = (channel: string, payload: unknown): void => {
+    const window = getWindow()
+    if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
+    window.webContents.send(channel, payload)
+  }
+
   languageServerManager.onDiagnostics((payload) => {
-    getWindow()?.webContents.send('lsp:diagnostics', payload)
+    push('lsp:diagnostics', payload)
   })
 
   languageServerManager.onStatus((status) => {
-    getWindow()?.webContents.send('lsp:serverStatus', status)
+    push('lsp:serverStatus', status)
   })
 
   ipcMain.handle('lsp:request', async (_event, envelope: LspRequestEnvelope) =>
