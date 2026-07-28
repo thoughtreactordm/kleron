@@ -141,6 +141,17 @@ export function editorFoundation(options: EditorFoundationOptions): EditorFounda
     dropCursor(),
     rectangularSelection(),
     crosshairCursor(),
+    // Alt is the multi-cursor modifier, not Ctrl/Cmd — those now navigate
+    // (`lsp/clickToDefinition`), and Alt already owned the drag half of the
+    // gesture through `rectangularSelection` above. So Alt-click adds a cursor
+    // and Alt-drag adds a column of them, which is one coherent rule rather
+    // than two modifiers that each do half of multi-cursor.
+    //
+    // The cost, and it is not avoidable: an Alt-drag now *adds* its rectangle
+    // to whatever was selected where stock CodeMirror replaced it.
+    // `MouseSelection` reads this facet once, at mousedown, so a click and the
+    // drag that starts with the same event cannot answer it differently.
+    EditorView.clickAddsSelectionRange.of((event) => event.altKey),
     indentOnInput(),
     highlightSelectionMatches(),
     EditorState.allowMultipleSelections.of(true),

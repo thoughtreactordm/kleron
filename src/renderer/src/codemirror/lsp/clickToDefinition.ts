@@ -4,11 +4,13 @@
  *
  * Three things are worth knowing about the shape of this:
  *
- *   - **The click is stolen, not shared.** CodeMirror's own `mousedown` reads a
- *     modifier-click as "add a cursor", so the handler has to return true to
- *     claim the event — otherwise a jump also leaves a stray second cursor
- *     behind. It only claims clicks `goToDefinitionAt` can act on, so a
- *     plaintext buffer or a diff pane keeps the multi-cursor behaviour.
+ *   - **The click is stolen, not shared.** CodeMirror's own `mousedown` would
+ *     drag the caret to wherever was clicked, which is exactly the position you
+ *     are navigating *away* from, so the handler returns true to claim the
+ *     event. It only claims clicks `goToDefinitionAt` can act on, so a
+ *     plaintext buffer or a diff pane keeps the stock behaviour. Multi-cursor
+ *     is not in the way: `createEditor` moves that to Alt, precisely so this
+ *     modifier is free.
  *   - **The underline waits for the server.** It marks the word under the
  *     pointer only once a `definition` request has confirmed there is somewhere
  *     to go. An underline that leads to "No definition found" is a worse lie
