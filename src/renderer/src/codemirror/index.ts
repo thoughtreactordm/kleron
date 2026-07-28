@@ -56,6 +56,15 @@ export {
   type GhostTextSuggestion
 } from './completion'
 
+export { wikiCompletion, wikiCompletionSource } from './wikiCompletion'
+
+export {
+  buildInsertText,
+  filterEntries,
+  isVaultPath,
+  matchWikilinkPrefix
+} from './wikiCompletionMatching'
+
 export {
   EDITOR_COMMANDS,
   cmKeyToBinding,

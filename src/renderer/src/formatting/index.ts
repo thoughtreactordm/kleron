@@ -8,9 +8,9 @@
  * `monaco/` and the Monaco-bound `formatEditorContent` helper died with it.
  *
  * `activate()` still registers Monaco's document-formatting provider for the
- * surfaces that have not been converted yet (DiffTab, MarkdownEditor). Those
- * imports are dynamic, so this module carries no static Monaco dependency and
- * the registration lines simply delete themselves out when `monaco/` goes.
+ * surfaces that have not been converted yet (DiffTab). Those imports are
+ * dynamic, so this module carries no static Monaco dependency and the
+ * registration lines simply delete themselves out when `monaco/` goes.
  */
 
 import { watch } from 'vue'

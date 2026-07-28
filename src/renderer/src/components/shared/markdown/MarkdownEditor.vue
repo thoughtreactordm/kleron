@@ -6,11 +6,10 @@
 </template>
 
 <script setup lang="ts">
-import * as monaco from 'monaco-editor'
-import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { useSettingsStore } from '@renderer/stores/settings'
-import { acquireModel, releaseModel } from '@renderer/monaco/modelRegistry'
-import { registerWikiCompletion } from '@renderer/monaco/wikiCompletion'
+import { Prec } from '@codemirror/state'
+import { EditorView, keymap } from '@codemirror/view'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { createEditor, wikiCompletion, type EditorHandle } from '@renderer/codemirror'
 
 const props = withDefaults(
   defineProps<{
@@ -27,96 +26,73 @@ const emit = defineEmits<{
   'update:dirty': [dirty: boolean]
 }>()
 
-const settingsStore = useSettingsStore()
-
 const containerRef = ref<HTMLElement | null>(null)
-const editorRef = shallowRef<monaco.editor.IStandaloneCodeEditor | null>(null)
 
+// Plain `let`, as in CodeTab: nothing in the template reads the handle, and a
+// Vue proxy over an EditorView's internal graph is a hazard rather than a
+// convenience.
+let handle: EditorHandle | null = null
+
+/** Text the document is compared against for the dirty flag. */
 let baseline = ''
-let acquiredPath: string | null = null
+/** Set while pushing `modelValue` in, so the echo is not emitted back out. */
 let suppressModelSync = false
 
-const BUILTIN = new Set(['vs', 'vs-dark', 'hc-black'])
-const initialEditorTheme = settingsStore.get('editor.theme')
-const initialTheme = settingsStore.get('appearance.editorMatchUI')
-  ? 'match-ui'
-  : BUILTIN.has(initialEditorTheme)
-    ? initialEditorTheme
-    : 'vs-dark'
-
-const monacoOptions = computed<monaco.editor.IStandaloneEditorConstructionOptions>(() => ({
-  automaticLayout: true,
-  fontSize: settingsStore.get('editor.fontSize'),
-  fontFamily: settingsStore.get('editor.fontFamily'),
-  fontLigatures: settingsStore.get('editor.fontLigatures'),
-  lineHeight: settingsStore.get('editor.lineHeight'),
-  minimap: { enabled: false },
-  wordWrap: 'on',
-  lineNumbers: settingsStore.get('editor.lineNumbers'),
-  renderWhitespace: settingsStore.get('editor.renderWhitespace'),
-  renderLineHighlight: settingsStore.get('editor.renderLineHighlight'),
-  smoothScrolling: settingsStore.get('editor.smoothScrolling'),
-  scrollBeyondLastLine: settingsStore.get('editor.scrollBeyondLastLine'),
-  padding: {
-    top: settingsStore.get('editor.padding.top'),
-    bottom: settingsStore.get('editor.padding.bottom')
-  },
-  cursorBlinking: settingsStore.get('editor.cursorBlinking'),
-  cursorStyle: settingsStore.get('editor.cursorStyle'),
-  tabSize: settingsStore.get('editor.tabSize'),
-  insertSpaces: settingsStore.get('editor.insertSpaces'),
-  quickSuggestions: settingsStore.get('editor.quickSuggestions'),
-  suggestOnTriggerCharacters: true,
-  acceptSuggestionOnEnter: settingsStore.get('editor.acceptSuggestionOnEnter'),
-  hover: { enabled: settingsStore.get('editor.hover.enabled') }
-}))
-
 function refreshDirty(): void {
-  const model = editorRef.value?.getModel()
-  if (!model) return
-  emit('update:dirty', model.getValue() !== baseline)
+  if (!handle) return
+  emit('update:dirty', handle.getValue() !== baseline)
 }
 
 defineExpose({
-  getEditor: () => editorRef.value,
-  getContent: () => editorRef.value?.getModel()?.getValue() ?? '',
+  getEditor: () => handle?.view ?? null,
+  getContent: () => handle?.getValue() ?? '',
   resetBaseline(content?: string): void {
-    baseline = content ?? editorRef.value?.getModel()?.getValue() ?? ''
+    baseline = content ?? handle?.getValue() ?? ''
     refreshDirty()
   }
 })
 
 onMounted(() => {
-  if (props.enableWikiCompletion) registerWikiCompletion()
-
   const container = containerRef.value
   if (!container) return
 
-  let model: monaco.editor.ITextModel
-  if (props.filePath) {
-    model = acquireModel(props.filePath, props.modelValue, 'markdown')
-    acquiredPath = props.filePath
-  } else {
-    model = monaco.editor.createModel(props.modelValue, 'markdown')
-  }
   baseline = props.modelValue
 
-  const editor = monaco.editor.create(container, {
-    ...monacoOptions.value,
-    model,
-    theme: initialTheme
-  })
-  editorRef.value = editor
-
-  model.onDidChangeContent(() => {
-    refreshDirty()
-    if (!suppressModelSync) {
-      emit('update:modelValue', model.getValue())
+  handle = createEditor({
+    parent: container,
+    // A path makes the document registry-backed (shared with any other view on
+    // the same file, and surviving a close/reopen); the kanban card body passes
+    // none and gets a scratch buffer, exactly as it did under Monaco.
+    path: props.filePath || undefined,
+    doc: props.modelValue,
+    // Forced rather than derived from the path: a card body has no path at all,
+    // and both surfaces are markdown regardless.
+    languageId: 'markdown',
+    extensions: [
+      // Prose wraps unconditionally here — `editor.wordWrap` governs code, and
+      // Monaco's options for this component hardcoded `wordWrap: 'on'` for the
+      // same reason. Harmless alongside the settings-driven wrap compartment:
+      // both feed the same facet.
+      EditorView.lineWrapping,
+      props.enableWikiCompletion ? wikiCompletion(() => props.filePath) : [],
+      // Above the default keymap so the host's save always wins.
+      Prec.high(
+        keymap.of([
+          {
+            key: 'Mod-s',
+            preventDefault: true,
+            run: () => {
+              emit('save')
+              return true
+            }
+          }
+        ])
+      )
+    ],
+    onChange: (doc) => {
+      refreshDirty()
+      if (!suppressModelSync) emit('update:modelValue', doc.toString())
     }
-  })
-
-  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-    emit('save')
   })
 
   refreshDirty()
@@ -125,25 +101,20 @@ onMounted(() => {
 watch(
   () => props.modelValue,
   (val) => {
-    const model = editorRef.value?.getModel()
-    if (!model || model.getValue() === val) return
+    if (!handle || handle.getValue() === val) return
+    // `setDoc` dispatches synchronously, so the flag is still up when the
+    // change listener runs.
     suppressModelSync = true
-    model.setValue(val)
+    handle.setDoc(val)
     suppressModelSync = false
   }
 )
 
-watch(monacoOptions, (opts) => editorRef.value?.updateOptions(opts), { deep: true })
-
 onUnmounted(() => {
-  const editor = editorRef.value
-  editorRef.value = null
-  const model = editor?.getModel()
-  editor?.dispose()
-  if (acquiredPath) {
-    releaseModel(acquiredPath)
-  } else {
-    model?.dispose()
-  }
+  // One call tears down the view, its settings watchers, the resize observer and
+  // the registry hold; the document itself outlives it until the last holder
+  // releases it.
+  handle?.destroy()
+  handle = null
 })
 </script>
