@@ -1,10 +1,10 @@
 // =============================================================================
 // LanguageServerManager — real language servers, supervised
 // =============================================================================
-// Generalises the rust-analyzer bridge (`RustLanguageService`) into something
-// language-agnostic: one **session** per (server config × workspace root), each
-// owning a child process, its JSON-RPC conversation and the set of documents
-// the renderer has open against it.
+// Generalises the rust-analyzer bridge that used to be `RustLanguageService`
+// (deleted in WS15-8) into something language-agnostic: one **session** per
+// (server config × workspace root), each owning a child process, its JSON-RPC
+// conversation and the set of documents the renderer has open against it.
 //
 // What the generalisation actually buys, beyond "not hard-coded to Rust":
 //
@@ -40,6 +40,7 @@ import type {
   LspHover,
   LspLocation,
   LspNotification,
+  LspRange,
   LspRequestEnvelope,
   LspRequestKind,
   LspRequestResult,
@@ -61,10 +62,14 @@ import {
   type JsonRpcMessage
 } from './lsp/jsonRpc'
 import {
-  configForLanguage,
+  configsForLanguage,
+  defaultLanguageServers,
+  resolveArgs,
+  resolveInitializationOptions,
   resolveWorkspaceRoot,
+  serverLanguageId,
   sessionKey,
-  LANGUAGE_SERVERS,
+  TYPESCRIPT_SERVER_ID,
   type LanguageServerConfig
 } from './lsp/serverRegistry'
 import { getCurrentProjectPath } from './projectState'
@@ -158,12 +163,76 @@ function normalizeLocations(result: unknown): LspLocation[] {
 }
 
 // ---------------------------------------------------------------------------
+// Merging answers from more than one server
+// ---------------------------------------------------------------------------
+//
+// A `.vue` file is open against Volar and typescript-language-server at once
+// (see the hybrid-mode note on the manager), so every request has up to two
+// answers and the renderer must be handed one. Overlap between the two is real
+// — both can see the same symbol through the same virtual code — so identical
+// entries are collapsed rather than shown twice.
+
+function dedupeBy<T>(items: readonly T[], key: (item: T) => string): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const item of items) {
+    const id = key(item)
+    if (seen.has(id)) continue
+    seen.add(id)
+    out.push(item)
+  }
+  return out
+}
+
+const rangeKey = (range: LspRange): string =>
+  `${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`
+
+function mergeCompletions(results: readonly LspCompletionList[]): LspCompletionList {
+  return {
+    isIncomplete: results.some((list) => list.isIncomplete === true),
+    items: dedupeBy(
+      results.flatMap((list) => list.items),
+      (item) =>
+        [
+          typeof item.label === 'string' ? item.label : item.label.label,
+          item.kind ?? '',
+          item.insertText ?? '',
+          item.detail ?? ''
+        ].join('\u0000')
+    )
+  }
+}
+
+function mergeLocations(results: readonly LspLocation[][]): LspLocation[] {
+  return dedupeBy(results.flat(), (location) => `${location.uri}#${rangeKey(location.range)}`)
+}
+
+/**
+ * Symbol trees are merged at the top level only. Collapsing recursively would
+ * mean reconciling two servers' idea of a symbol's children, and the picker
+ * this feeds flattens the tree anyway — a duplicated root is what shows up as a
+ * duplicate entry, and that is what this removes.
+ */
+function mergeSymbols(results: readonly LspSymbolInformation[][]): LspSymbolInformation[] {
+  return dedupeBy(results.flat(), (symbol) => {
+    const range = symbol.range ?? symbol.location?.range
+    return `${symbol.name}\u0000${symbol.kind}\u0000${range ? rangeKey(range) : ''}`
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
 
 export interface SessionCallbacks {
   onDiagnostics: (payload: LspDiagnosticsPayload) => void
   onStatus: (status: LspServerStatus) => void
+  /**
+   * A notification the session itself has no meaning for. Only Volar sends one
+   * (`tsserver/request`), and answering it needs a sibling session — which is
+   * the manager's business, not a session's.
+   */
+  onNotification?: (method: string, params: unknown) => void
 }
 
 /**
@@ -215,6 +284,18 @@ export class LanguageServerSession {
     return this.documents.size
   }
 
+  get requestTimeout(): number {
+    return this.config.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS
+  }
+
+  /**
+   * Send a raw notification. The manager uses this to answer `tsserver/request`
+   * with `tsserver/response`; nothing else should need it.
+   */
+  sendNotification(method: string, params: unknown): void {
+    this.notify(method, params)
+  }
+
   /** True while the renderer still has this document open. */
   tracks(uri: string): boolean {
     return this.documents.has(uri)
@@ -242,7 +323,7 @@ export class LanguageServerSession {
 
     let proc: ChildProcessWithoutNullStreams
     try {
-      proc = spawn(this.config.command, this.config.args, {
+      proc = spawn(this.config.command, resolveArgs(this.config, this.root), {
         cwd: this.root,
         stdio: 'pipe',
         env: this.config.env ? { ...process.env, ...this.config.env } : process.env
@@ -298,7 +379,7 @@ export class LanguageServerSession {
         rootPath: this.root,
         workspaceFolders: [{ uri: rootUri, name: path.basename(this.root) }],
         capabilities: CLIENT_CAPABILITIES,
-        initializationOptions: this.config.initializationOptions
+        initializationOptions: resolveInitializationOptions(this.config, this.root)
       },
       this.config.initializeTimeoutMs ?? DEFAULT_INITIALIZE_TIMEOUT_MS
     )
@@ -417,7 +498,10 @@ export class LanguageServerSession {
       this.notify('textDocument/didOpen', {
         textDocument: {
           uri: document.uri,
-          languageId: document.languageId,
+          // Kleron's `tsx` is LSP's `typescriptreact`, and a server that does
+          // not recognise the id it is given ignores the document entirely
+          // rather than complaining about it.
+          languageId: serverLanguageId(this.config, document.languageId),
           version: document.version,
           text: document.text
         }
@@ -456,7 +540,7 @@ export class LanguageServerSession {
 
     // The server will not publish an empty set for a file it no longer tracks,
     // so the client's lint marks would otherwise outlive the tab.
-    this.callbacks.onDiagnostics({ uri, diagnostics: [] })
+    this.callbacks.onDiagnostics({ uri, serverId: this.config.id, diagnostics: [] })
 
     if (this.documents.size === 0) this.armIdleTimer()
   }
@@ -485,7 +569,7 @@ export class LanguageServerSession {
 
   // ── JSON-RPC ──────────────────────────────────────────────────────────────
 
-  request(method: string, params: unknown, timeout = DEFAULT_REQUEST_TIMEOUT_MS): Promise<unknown> {
+  request(method: string, params: unknown, timeout = this.requestTimeout): Promise<unknown> {
     const proc = this.proc
     if (!proc) return Promise.reject(new Error(`${this.config.id} is not running`))
 
@@ -555,6 +639,7 @@ export class LanguageServerSession {
       if (!uri) return
       this.callbacks.onDiagnostics({
         uri,
+        serverId: this.config.id,
         diagnostics: Array.isArray(message.params.diagnostics)
           ? (message.params.diagnostics as LspDiagnostic[])
           : [],
@@ -568,7 +653,10 @@ export class LanguageServerSession {
       if (typeof text === 'string' && text.trim()) {
         console.debug(`[lsp:${this.config.id}]`, text.trim())
       }
+      return
     }
+
+    this.callbacks.onNotification?.(message.method, message.params)
   }
 
   /**
@@ -675,6 +763,62 @@ const CLIENT_CAPABILITIES = {
 // Manager
 // ---------------------------------------------------------------------------
 
+/**
+ * Hybrid mode, and why a language may have two servers.
+ *
+ * `@vue/language-server` 3 has no standalone mode. Its language service resolves
+ * a document's project by asking *tsserver* for it — `_vue:projectInfo` and a
+ * dozen component-metadata queries — over a pair of custom notifications
+ * (`tsserver/request` out, `tsserver/response` back) that the **client** is
+ * expected to route. It does not spawn a tsserver of its own, and a request it
+ * sends is never answered by anyone else, so a Volar left to itself simply hangs
+ * on the first completion.
+ *
+ * So a `.vue` file is opened against Volar *and* typescript-language-server, the
+ * latter carrying `@vue/typescript-plugin` so tsserver can read an SFC at all.
+ * Volar answers for the template and the SFC structure, tsserver for the types;
+ * `mergeAnswers` puts the two back together. `forwardTsserverRequest` is the
+ * routing, and it always replies — a dropped `tsserver/request` is cached as a
+ * failure by Volar for the life of the file, so "no answer" has to be spelled
+ * `null` rather than silence.
+ *
+ * This is the same arrangement the VS Code extension and nvim-lspconfig use; it
+ * is Volar's supported topology, not a workaround.
+ */
+
+/** The `workspace/executeCommand` typescript-language-server exposes for raw tsserver calls. */
+const TSSERVER_REQUEST_COMMAND = 'typescript.tsserverRequest'
+/**
+ * Forwarding budget. Longer than an editor request because the first one in a
+ * cold repository waits on tsserver loading the whole project, and answering
+ * late still beats answering `null` — which Volar would remember.
+ */
+const TSSERVER_FORWARD_TIMEOUT_MS = 30_000
+
+/** One server's answer to one request. */
+type Answer = { ok: true; value: unknown } | { ok: false; error: string }
+
+/**
+ * Fold every server's answer into the single one the renderer expects.
+ *
+ * Hover is first-wins rather than merged: the client renders one tooltip, and
+ * registry order already states the preference (Volar before tsserver for Vue,
+ * because it understands which block the cursor is in).
+ */
+function mergeAnswers(kind: LspRequestKind, answers: readonly unknown[]): unknown {
+  switch (kind) {
+    case 'completion':
+      return mergeCompletions(answers as LspCompletionList[])
+    case 'hover':
+      return (answers as (LspHover | null)[]).find((hover) => hover !== null) ?? null
+    case 'definition':
+    case 'references':
+      return mergeLocations(answers as LspLocation[][])
+    case 'documentSymbols':
+      return mergeSymbols(answers as LspSymbolInformation[][])
+  }
+}
+
 export interface LanguageServerManagerOptions {
   /** Server configs to serve from. Defaults to the shared registry. */
   registry?: readonly LanguageServerConfig[]
@@ -684,19 +828,35 @@ export interface LanguageServerManagerOptions {
 
 export class LanguageServerManager extends EventEmitter {
   private readonly sessions = new Map<string, LanguageServerSession>()
-  private readonly registry: readonly LanguageServerConfig[]
+  private readonly injectedRegistry: readonly LanguageServerConfig[] | null
   private readonly resolveProjectRoot: () => string | null
   /**
-   * Where a URI's session was found when it was opened. `didClose` carries a
+   * Where a URI's sessions were found when it was opened. `didClose` carries a
    * path so this is only a fast path, but a file deleted from disk between open
    * and close would otherwise re-resolve to a different root and leak the entry.
    */
-  private readonly sessionByUri = new Map<string, string>()
+  private readonly sessionsByUri = new Map<string, string[]>()
+  /**
+   * States that have no session behind them — an unserved language, a server
+   * whose binary is missing. Held rather than merely emitted so a renderer that
+   * reloads is seeded with them, and keyed so a keystroke does not re-announce
+   * what the user already knows.
+   */
+  private readonly announced = new Map<string, LspServerStatus>()
 
   constructor(options: LanguageServerManagerOptions = {}) {
     super()
-    this.registry = options.registry ?? LANGUAGE_SERVERS
+    this.injectedRegistry = options.registry ?? null
     this.resolveProjectRoot = options.resolveProjectRoot ?? getCurrentProjectPath
+  }
+
+  /**
+   * Built on first use, not at construction: the default registry stats the
+   * filesystem looking for servers, and this module is imported long before a
+   * window exists to want one.
+   */
+  private get registry(): readonly LanguageServerConfig[] {
+    return this.injectedRegistry ?? defaultLanguageServers()
   }
 
   onDiagnostics(listener: (payload: LspDiagnosticsPayload) => void): () => void {
@@ -709,18 +869,26 @@ export class LanguageServerManager extends EventEmitter {
     return () => this.off('status', listener)
   }
 
-  /** Current state of every live session — the seed for a renderer that reloads. */
+  /** Current state of every session and every known gap — the reload seed. */
   statuses(): LspServerStatus[] {
-    return [...this.sessions.values()].map((session) => session.status)
+    return [
+      ...this.announced.values(),
+      ...[...this.sessions.values()].map((session) => session.status)
+    ]
   }
 
   /**
-   * The live session serving a file, if one exists. Never creates. For
-   * diagnostics and tests — production callers go through `request`/`notify`,
-   * which handle the "no server for this language" case for them.
+   * The live sessions serving a file. Never creates. For diagnostics and tests —
+   * production callers go through `request`/`notify`, which handle the "no
+   * server for this language" case for them.
    */
+  sessionsFor(filePath: string, languageId: string): LanguageServerSession[] {
+    return this.lookupSessions(filePath, languageId)
+  }
+
+  /** The preferred live session for a file, if one exists. */
   sessionFor(filePath: string, languageId: string): LanguageServerSession | null {
-    return this.lookupSession(filePath, languageId)
+    return this.lookupSessions(filePath, languageId)[0] ?? null
   }
 
   // ── Notifications ─────────────────────────────────────────────────────────
@@ -732,41 +900,46 @@ export class LanguageServerManager extends EventEmitter {
    */
   notify(notification: LspNotification): void {
     if (notification.kind === 'didClose') {
-      const key = this.sessionByUri.get(notification.uri)
-      this.sessionByUri.delete(notification.uri)
-      const session = key
-        ? this.sessions.get(key)
-        : this.lookupSession(notification.filePath, notification.languageId)
-      session?.closeDocument(notification.uri)
+      const keys = this.sessionsByUri.get(notification.uri)
+      this.sessionsByUri.delete(notification.uri)
+      const sessions = keys
+        ? keys
+            .map((key) => this.sessions.get(key))
+            .filter((session): session is LanguageServerSession => session !== undefined)
+        : this.lookupSessions(notification.filePath, notification.languageId)
+      for (const session of sessions) session.closeDocument(notification.uri)
       return
     }
 
     const document = notification.document
-    const session = this.acquireSession(document.filePath, document.languageId)
-    if (!session) return
+    const sessions = this.acquireSessions(document.filePath, document.languageId)
+    if (sessions.length === 0) return
 
-    this.sessionByUri.set(document.uri, sessionKey(session.config.id, session.root))
+    this.rememberSessions(document.uri, sessions)
 
-    // Recorded now, before the server is necessarily up: a `didOpen` that races
-    // the spawn is replayed by the post-initialize resync rather than lost.
-    if (notification.kind === 'didSave') session.saveDocument(document)
-    else session.syncDocument(document)
+    for (const session of sessions) {
+      // Recorded now, before the server is necessarily up: a `didOpen` that
+      // races the spawn is replayed by the post-initialize resync rather than
+      // lost.
+      if (notification.kind === 'didSave') session.saveDocument(document)
+      else session.syncDocument(document)
 
-    void session.ensureReady().then(
-      () => {
-        // The resync replays `didOpen` for everything tracked, but not a *save*
-        // that arrived while the server was still initializing — so that one
-        // notification is re-issued here, and only if the file is still open.
-        // Re-syncing unconditionally would resurrect a document whose tab
-        // closed during startup, leaving the session pinned open forever.
-        if (notification.kind === 'didSave' && session.tracks(document.uri)) {
-          session.saveDocument(document)
+      void session.ensureReady().then(
+        () => {
+          // The resync replays `didOpen` for everything tracked, but not a
+          // *save* that arrived while the server was still initializing — so
+          // that one notification is re-issued here, and only if the file is
+          // still open. Re-syncing unconditionally would resurrect a document
+          // whose tab closed during startup, pinning the session open forever.
+          if (notification.kind === 'didSave' && session.tracks(document.uri)) {
+            session.saveDocument(document)
+          }
+        },
+        (err: unknown) => {
+          console.warn(`[lsp] ${session.config.id} failed to start:`, err)
         }
-      },
-      (err: unknown) => {
-        console.warn(`[lsp] ${session.config.id} failed to start:`, err)
-      }
-    )
+      )
+    }
   }
 
   // ── Requests ──────────────────────────────────────────────────────────────
@@ -775,25 +948,44 @@ export class LanguageServerManager extends EventEmitter {
    * Answer one editor question. Never rejects — an unconfigured language, a
    * dead server and a timeout are all `{ ok: false, error }`, because every one
    * of them means the same thing at the call site: carry on without LSP.
+   *
+   * With two servers on the document, one failing is *not* a failure: Volar
+   * timing out on a `.vue` still leaves tsserver's types, which is a better
+   * editor than none. Only an empty set of answers is an error.
    */
   async request<K extends LspRequestKind>(
     envelope: Extract<LspRequestEnvelope, { kind: K }>
   ): Promise<LspResult<LspRequestResult<K>>> {
     const document = envelope.params.document
-    const session = this.acquireSession(document.filePath, document.languageId)
-    if (!session) {
+    const sessions = this.acquireSessions(document.filePath, document.languageId)
+    if (sessions.length === 0) {
       return { ok: false, error: `No language server configured for ${document.languageId}` }
     }
 
-    try {
-      await session.ensureReady()
-      session.syncDocument(document)
-      this.sessionByUri.set(document.uri, sessionKey(session.config.id, session.root))
-      const result = await this.dispatch(session, envelope)
-      return { ok: true, result: result as LspRequestResult<K> }
-    } catch (err) {
-      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    this.rememberSessions(document.uri, sessions)
+
+    const settled: Answer[] = await Promise.all(
+      sessions.map(async (session): Promise<Answer> => {
+        try {
+          await session.ensureReady()
+          session.syncDocument(document)
+          return { ok: true, value: await this.dispatch(session, envelope) }
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : String(err) }
+        }
+      })
+    )
+
+    const answers = settled.filter((answer) => answer.ok).map((answer) => answer.value)
+    if (answers.length === 0) {
+      const failure = settled.find((answer) => !answer.ok)
+      return {
+        ok: false,
+        error: failure && !failure.ok ? failure.error : 'No language server answered'
+      }
     }
+
+    return { ok: true, result: mergeAnswers(envelope.kind, answers) as LspRequestResult<K> }
   }
 
   private async dispatch(
@@ -847,36 +1039,128 @@ export class LanguageServerManager extends EventEmitter {
     }
   }
 
-  // ── Sessions ──────────────────────────────────────────────────────────────
+  // ── Hybrid mode ───────────────────────────────────────────────────────────
 
-  /** The session for this file, if one already exists. Does not create. */
-  private lookupSession(filePath: string, languageId: string): LanguageServerSession | null {
-    const config = configForLanguage(languageId, this.registry)
-    if (!config) return null
-    const root = resolveWorkspaceRoot(filePath, config, this.resolveProjectRoot())
-    return this.sessions.get(sessionKey(config.id, root)) ?? null
+  private handleSessionNotification(
+    session: LanguageServerSession,
+    method: string,
+    params: unknown
+  ): void {
+    if (method !== 'tsserver/request') return
+    void this.forwardTsserverRequest(session, params)
   }
 
   /**
-   * The session for this file, created if needed.
+   * Route one of Volar's tsserver queries to the TypeScript session on the same
+   * root and hand the answer back.
    *
-   * Returns null — and announces `unavailable` once — when no config claims the
-   * language, which is every language until WS15-8 wires the servers up.
+   * The wire shape is `vscode-jsonrpc`'s, not ours to choose: a single
+   * positional parameter arrives wrapped, so the payload is `params[0]` and the
+   * reply has to be wrapped the same way.
    */
-  private acquireSession(filePath: string, languageId: string): LanguageServerSession | null {
-    const config = configForLanguage(languageId, this.registry)
-    if (!config) {
-      this.emit('status', {
+  private async forwardTsserverRequest(
+    session: LanguageServerSession,
+    params: unknown
+  ): Promise<void> {
+    const payload = Array.isArray(params) ? params[0] : null
+    if (!Array.isArray(payload) || payload.length < 2) return
+    const [id, command, args] = payload as [number, string, unknown]
+
+    let body: unknown = null
+    const typescript = this.sessions.get(sessionKey(TYPESCRIPT_SERVER_ID, session.root))
+
+    if (typescript) {
+      try {
+        await typescript.ensureReady()
+        const response = await typescript.request(
+          'workspace/executeCommand',
+          { command: TSSERVER_REQUEST_COMMAND, arguments: [command, args] },
+          TSSERVER_FORWARD_TIMEOUT_MS
+        )
+        body = isRecord(response) ? (response.body ?? null) : null
+      } catch (err) {
+        console.warn(
+          `[lsp] tsserver ${command} for ${session.config.id} failed:`,
+          err instanceof Error ? err.message : err
+        )
+      }
+    }
+
+    session.sendNotification('tsserver/response', [[id, body]])
+  }
+
+  // ── Sessions ──────────────────────────────────────────────────────────────
+
+  private rememberSessions(uri: string, sessions: readonly LanguageServerSession[]): void {
+    this.sessionsByUri.set(
+      uri,
+      sessions.map((session) => sessionKey(session.config.id, session.root))
+    )
+  }
+
+  /** The sessions for this file that already exist. Does not create. */
+  private lookupSessions(filePath: string, languageId: string): LanguageServerSession[] {
+    const projectRoot = this.resolveProjectRoot()
+    const found: LanguageServerSession[] = []
+
+    for (const config of configsForLanguage(languageId, this.registry)) {
+      if (config.unavailableReason) continue
+      const root = resolveWorkspaceRoot(filePath, config, projectRoot)
+      const session = this.sessions.get(sessionKey(config.id, root))
+      if (session) found.push(session)
+    }
+
+    return found
+  }
+
+  /**
+   * The sessions for this file, created as needed, in registry preference order.
+   *
+   * Returns empty — having announced why, once — when no config claims the
+   * language or every config that does is missing its binary.
+   */
+  private acquireSessions(filePath: string, languageId: string): LanguageServerSession[] {
+    const configs = configsForLanguage(languageId, this.registry)
+    const projectRoot = this.resolveProjectRoot()
+
+    if (configs.length === 0) {
+      this.announce(`none ${languageId}`, {
         serverId: 'none',
-        root: this.resolveProjectRoot() ?? '',
+        root: projectRoot ?? '',
         languageIds: [languageId],
         state: 'unavailable',
         restarts: 0
-      } satisfies LspServerStatus)
-      return null
+      })
+      return []
     }
 
-    const root = resolveWorkspaceRoot(filePath, config, this.resolveProjectRoot())
+    const sessions: LanguageServerSession[] = []
+
+    for (const config of configs) {
+      const root = resolveWorkspaceRoot(filePath, config, projectRoot)
+
+      // A missing binary is `failed` rather than `unavailable`: the difference
+      // the editor draws is "nothing serves this language" versus "something
+      // should, and here is what to install".
+      if (config.unavailableReason) {
+        this.announce(sessionKey(config.id, root), {
+          serverId: config.id,
+          root,
+          languageIds: [...config.languageIds],
+          state: 'failed',
+          message: config.unavailableReason,
+          restarts: 0
+        })
+        continue
+      }
+
+      sessions.push(this.sessionAt(config, root))
+    }
+
+    return sessions
+  }
+
+  private sessionAt(config: LanguageServerConfig, root: string): LanguageServerSession {
     const key = sessionKey(config.id, root)
 
     let session = this.sessions.get(key)
@@ -890,6 +1174,10 @@ export class LanguageServerManager extends EventEmitter {
             this.sessions.delete(key)
           }
           this.emit('status', status)
+        },
+        onNotification: (method, params) => {
+          const current = this.sessions.get(key)
+          if (current) this.handleSessionNotification(current, method, params)
         }
       })
       this.sessions.set(key, session)
@@ -897,11 +1185,20 @@ export class LanguageServerManager extends EventEmitter {
     return session
   }
 
+  private announce(key: string, status: LspServerStatus): void {
+    if (this.announced.has(key)) return
+    this.announced.set(key, status)
+    this.emit('status', status)
+  }
+
   /** Stop every server. App quit, and project switches. */
   shutdownAll(): void {
     for (const session of this.sessions.values()) session.dispose()
     this.sessions.clear()
-    this.sessionByUri.clear()
+    this.sessionsByUri.clear()
+    // Roots are about to change; what was missing where is no longer a claim
+    // worth keeping, and the next document re-announces whatever still holds.
+    this.announced.clear()
   }
 }
 

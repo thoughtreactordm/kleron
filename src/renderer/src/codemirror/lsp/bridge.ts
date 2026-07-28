@@ -17,6 +17,13 @@
  *     asynchronously and a tab can easily mount after its file has already been
  *     diagnosed, so the last payload per path is retained and replayed to a
  *     view that registers later.
+ *   - **A path can have more than one server, and so more than one of
+ *     everything.** A `.vue` file is served by Volar *and* by
+ *     typescript-language-server (Volar 3 has no standalone mode), each
+ *     publishing only its own findings and advertising only its own
+ *     capabilities. Both are therefore stored per server and combined on read —
+ *     storing them per path would make the second payload look like a
+ *     correction of the first.
  */
 
 import { reactive, readonly, type DeepReadonly } from 'vue'
@@ -100,7 +107,15 @@ export function lspNotify(notification: LspNotification): void {
 export type DiagnosticsSink = (diagnostics: LspDiagnostic[]) => void
 
 const sinks = new Map<string, Set<DiagnosticsSink>>()
-const lastDiagnostics = new Map<string, LspDiagnostic[]>()
+/** path → server id → that server's latest set. */
+const lastDiagnostics = new Map<string, Map<string, LspDiagnostic[]>>()
+
+/** Everything every server currently says about `key`, in server-id order. */
+function combinedDiagnostics(key: string): LspDiagnostic[] {
+  const byServer = lastDiagnostics.get(key)
+  if (!byServer) return []
+  return [...byServer.keys()].sort().flatMap((serverId) => byServer.get(serverId) ?? [])
+}
 
 /**
  * Receive diagnostics for `path` until the returned function is called. The
@@ -116,8 +131,7 @@ export function registerDiagnosticsSink(path: string, sink: DiagnosticsSink): ()
   }
   set.add(sink)
 
-  const held = lastDiagnostics.get(key)
-  if (held) sink(held)
+  if (lastDiagnostics.has(key)) sink(combinedDiagnostics(key))
 
   return () => {
     const current = sinks.get(key)
@@ -131,23 +145,76 @@ export function registerDiagnosticsSink(path: string, sink: DiagnosticsSink): ()
 // Server status
 // ---------------------------------------------------------------------------
 
-const statuses = reactive(new Map<LspLanguageId, LspServerStatus>())
+/**
+ * Keyed by server *and* root, not by language: two servers can claim one
+ * language, and one server can be running against two roots at once (a monorepo
+ * with a package open on either side). Collapsing either would make the last
+ * status win and the editor report whichever server spoke most recently.
+ */
+const statuses = reactive(new Map<string, LspServerStatus>())
 
-/** Live status per language id, for settings/status UI. */
-export const serverStatuses: DeepReadonly<Map<LspLanguageId, LspServerStatus>> = readonly(statuses)
+const statusKey = (status: LspServerStatus): string => `${status.serverId} ${status.root}`
 
-export function statusFor(languageId: LspLanguageId): LspServerStatus | null {
-  return statuses.get(languageId) ?? null
+/** Live status per server, for settings/status UI. */
+export const serverStatuses: DeepReadonly<Map<string, LspServerStatus>> = readonly(statuses)
+
+/** Every server that claims `languageId`, in the order they were announced. */
+export function statusesForLanguage(languageId: LspLanguageId): LspServerStatus[] {
+  return [...statuses.values()].filter((status) => status.languageIds.includes(languageId))
 }
 
 /**
- * What the server for `languageId` can do, or null when it has not initialized
+ * The status worth showing for `languageId`.
+ *
+ * Trouble outranks health: with Volar running and tsserver dead, a `.vue` file
+ * is half an editor, and saying "running" would be a lie of omission. Ordering
+ * the states by how much the user needs to know about them is what picks.
+ */
+const STATUS_PRIORITY: Record<LspServerStatus['state'], number> = {
+  failed: 0,
+  restarting: 1,
+  unavailable: 2,
+  starting: 3,
+  stopped: 4,
+  running: 5
+}
+
+export function statusFor(languageId: LspLanguageId): LspServerStatus | null {
+  const candidates = statusesForLanguage(languageId)
+  if (candidates.length === 0) return null
+  return candidates.reduce((worst, status) =>
+    STATUS_PRIORITY[status.state] < STATUS_PRIORITY[worst.state] ? status : worst
+  )
+}
+
+/**
+ * What is answerable for `languageId`, or null when nothing has initialized
  * yet. Null means "we do not know", not "it cannot" — the client optimistically
  * asks in that case, and the main process answers with whatever the server
  * says.
+ *
+ * The union across servers, because the manager fans a request out to all of
+ * them: `references` is available for a `.vue` file if *either* Volar or
+ * tsserver can answer it, and gating on one server's answer would suppress the
+ * other's.
  */
 export function capabilitiesFor(languageId: LspLanguageId): LspServerCapabilities | null {
-  return statuses.get(languageId)?.capabilities ?? null
+  const known = statusesForLanguage(languageId)
+    .map((status) => status.capabilities)
+    .filter((capabilities): capabilities is LspServerCapabilities => capabilities !== undefined)
+
+  if (known.length === 0) return null
+
+  return {
+    completion: known.some((capabilities) => capabilities.completion),
+    completionTriggerCharacters: [
+      ...new Set(known.flatMap((capabilities) => capabilities.completionTriggerCharacters))
+    ],
+    hover: known.some((capabilities) => capabilities.hover),
+    definition: known.some((capabilities) => capabilities.definition),
+    references: known.some((capabilities) => capabilities.references),
+    documentSymbols: known.some((capabilities) => capabilities.documentSymbols)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -166,22 +233,28 @@ export function startLspBridge(): void {
 
   window.api.onLspDiagnostics((payload) => {
     const key = normalizePath(uriToPath(payload.uri))
-    lastDiagnostics.set(key, payload.diagnostics)
+
+    let byServer = lastDiagnostics.get(key)
+    if (!byServer) {
+      byServer = new Map()
+      lastDiagnostics.set(key, byServer)
+    }
+    byServer.set(payload.serverId, payload.diagnostics)
+
     const set = sinks.get(key)
     if (!set) return
-    for (const sink of set) sink(payload.diagnostics)
+    const combined = combinedDiagnostics(key)
+    for (const sink of set) sink(combined)
   })
 
   window.api.onLspServerStatus?.((status) => {
-    for (const languageId of status.languageIds) statuses.set(languageId, status)
+    statuses.set(statusKey(status), status)
   })
 
   // A renderer reload leaves servers running from the previous window; seed
   // from their current state rather than waiting for the next status change.
   void window.api.lspStatuses?.().then((current) => {
-    for (const status of current) {
-      for (const languageId of status.languageIds) statuses.set(languageId, status)
-    }
+    for (const status of current) statuses.set(statusKey(status), status)
   })
 }
 

@@ -1,15 +1,22 @@
 // =============================================================================
-// Formatter IPC — formatter:resolveConfig (reads project Prettier/Biome config)
-// and formatter:biome-format (delegates to the Biome worker thread).
+// Formatter IPC — formatter:resolveConfig (reads project Prettier/Biome config),
+// formatter:biome-format (delegates to the Biome worker thread) and rust:format
+// (shells out to rustfmt).
 // =============================================================================
-// Extracted verbatim from src/main/index.ts. Channel strings, argument shapes,
-// and return shapes are unchanged.
+// The first two were extracted verbatim from src/main/index.ts; channel strings,
+// argument shapes and return shapes are unchanged.
+//
+// `rust:format` moved here in WS15-8, when the rest of `rustLanguageHandlers`
+// was deleted: it was always a one-shot `rustfmt` call and never went through a
+// language server, so it belongs beside the other formatters rather than being
+// the last survivor of a Rust-specific IPC surface.
 // =============================================================================
 
 import { ipcMain } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { getCurrentProjectPath } from '../services/projectState'
+import { formatRust } from '../services/RustFormatService'
 import { isBiomeInitialized, initBiome, formatWithBiome, biomeExtMap } from './biomeWorker'
 
 export function registerFormatterHandlers(): void {
@@ -102,5 +109,9 @@ export function registerFormatterHandlers(): void {
         ext
       })) as { ok: true; code: string } | { ok: false; error: string }
     }
+  )
+
+  ipcMain.handle('rust:format', async (_event, input: { source: string; filePath: string }) =>
+    formatRust(input)
   )
 }

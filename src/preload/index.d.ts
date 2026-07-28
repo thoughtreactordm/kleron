@@ -3,18 +3,6 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type {
-  RustCompletionList,
-  RustDiagnosticsPayload,
-  RustDocumentPositionRequest,
-  RustDocumentRequest,
-  RustFormatResult,
-  RustHover,
-  RustLanguageResult,
-  RustLocation,
-  RustSymbolInformation,
-  RustTextDocument
-} from '../shared/rustLanguage'
-import type {
   LspDiagnosticsPayload,
   LspNotification,
   LspRequestKind,
@@ -317,26 +305,10 @@ declare global {
         languageId: string,
         filePath?: string
       ) => Promise<{ ok: true; code: string } | { ok: false; error: string }>
-      rustFormat: (source: string, filePath: string) => Promise<RustFormatResult>
-      rustOpenDocument: (document: RustTextDocument) => Promise<RustLanguageResult<null>>
-      rustChangeDocument: (document: RustTextDocument) => Promise<RustLanguageResult<null>>
-      rustCloseDocument: (uri: string) => Promise<RustLanguageResult<null>>
-      rustCompletion: (
-        input: RustDocumentPositionRequest
-      ) => Promise<RustLanguageResult<RustCompletionList>>
-      rustHover: (
-        input: RustDocumentPositionRequest
-      ) => Promise<RustLanguageResult<RustHover | null>>
-      rustDefinition: (
-        input: RustDocumentPositionRequest
-      ) => Promise<RustLanguageResult<RustLocation[]>>
-      rustReferences: (
-        input: RustDocumentPositionRequest
-      ) => Promise<RustLanguageResult<RustLocation[]>>
-      rustDocumentSymbols: (
-        input: RustDocumentRequest
-      ) => Promise<RustLanguageResult<RustSymbolInformation[]>>
-      onRustDiagnostics: (callback: (payload: RustDiagnosticsPayload) => void) => () => void
+      rustFormat: (
+        source: string,
+        filePath: string
+      ) => Promise<{ ok: true; code: string } | { ok: false; error: string }>
       // Language servers (WS15-6)
       lspRequest: <K extends LspRequestKind>(
         kind: K,

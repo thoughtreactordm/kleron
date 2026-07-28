@@ -3,11 +3,17 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  configForLanguage,
+  buildLanguageServers,
+  configsForLanguage,
   findNearestMarker,
-  LANGUAGE_SERVERS,
+  resolveArgs,
+  resolveInitializationOptions,
   resolveWorkspaceRoot,
+  serverLanguageId,
   sessionKey,
+  RUST_SERVER_ID,
+  TYPESCRIPT_SERVER_ID,
+  VUE_SERVER_ID,
   type LanguageServerConfig
 } from './serverRegistry'
 
@@ -23,7 +29,16 @@ const TS: LanguageServerConfig = {
   id: 'typescript',
   command: 'typescript-language-server',
   args: ['--stdio'],
-  languageIds: ['typescript', 'tsx', 'javascript', 'jsx'],
+  languageIds: ['typescript', 'tsx', 'javascript', 'jsx', 'vue'],
+  serverLanguageIds: { tsx: 'typescriptreact', jsx: 'javascriptreact' },
+  rootMarkers: ['tsconfig.json', 'package.json', '.git']
+}
+
+const VUE: LanguageServerConfig = {
+  id: 'vue',
+  command: 'node',
+  args: (root) => ['vue-language-server', `--tsdk=${root}/lib`],
+  languageIds: ['vue'],
   rootMarkers: ['tsconfig.json', 'package.json', '.git']
 }
 
@@ -46,23 +61,88 @@ function scaffold(relative: string, files: string[] = []): string {
 }
 
 describe('the shipped registry', () => {
-  it('is empty until WS15-8 wires the servers up', () => {
-    // Not a placeholder assertion: while this holds, every language resolves to
-    // "unavailable" and the editor behaves exactly as it did before WS15-6 —
-    // which is what makes landing the machinery separately safe.
-    expect(LANGUAGE_SERVERS).toEqual([])
+  /** Build against this repo, which has all three JS servers installed. */
+  function shipped(
+    overrides: Partial<Parameters<typeof buildLanguageServers>[0]> = {}
+  ): LanguageServerConfig[] {
+    return buildLanguageServers({ appDir: process.cwd(), ...overrides })
+  }
+
+  it('serves TypeScript, Vue and Rust', () => {
+    const ids = shipped().map((config) => config.id)
+    expect(ids).toContain(TYPESCRIPT_SERVER_ID)
+    expect(ids).toContain(VUE_SERVER_ID)
+    expect(ids).toContain(RUST_SERVER_ID)
+  })
+
+  it('leaves JSON, CSS and HTML to syntax and local completions', () => {
+    // A spec decision, not an oversight: a server per markup language buys
+    // little over CodeMirror's own grammars and costs three more processes.
+    for (const language of ['json', 'css', 'html', 'markdown', 'yaml']) {
+      expect(configsForLanguage(language, shipped())).toEqual([])
+    }
+  })
+
+  it('puts Volar ahead of tsserver for .vue', () => {
+    // Preference order, and the client relies on it: the first server to answer
+    // a hover wins, and Volar is the one that knows which SFC block the cursor
+    // is in.
+    expect(configsForLanguage('vue', shipped()).map((config) => config.id)).toEqual([
+      VUE_SERVER_ID,
+      TYPESCRIPT_SERVER_ID
+    ])
+  })
+
+  it('registers a missing rust-analyzer with a reason instead of dropping it', () => {
+    // Dropping it would make `.rs` indistinguishable from `.json` — nothing
+    // serves it, nothing to say. The reason is what the editor shows.
+    const rust = shipped({ home: '/nonexistent', env: { PATH: '/nonexistent' } }).find(
+      (config) => config.id === RUST_SERVER_ID
+    )
+
+    expect(rust).toBeDefined()
+    expect(rust?.unavailableReason).toMatch(/rust-analyzer/)
+  })
+
+  it('roots Volar and tsserver identically, so hybrid mode can pair them', () => {
+    const servers = shipped()
+    const vue = servers.find((config) => config.id === VUE_SERVER_ID)
+    const ts = servers.find((config) => config.id === TYPESCRIPT_SERVER_ID)
+
+    expect(vue?.rootMarkers).toEqual(ts?.rootMarkers)
   })
 })
 
-describe('configForLanguage', () => {
-  it('finds the config that claims a language', () => {
-    expect(configForLanguage('tsx', [RUST, TS])).toBe(TS)
-    expect(configForLanguage('rust', [RUST, TS])).toBe(RUST)
+describe('configsForLanguage', () => {
+  it('finds every config that claims a language, in registry order', () => {
+    expect(configsForLanguage('tsx', [RUST, VUE, TS])).toEqual([TS])
+    expect(configsForLanguage('rust', [RUST, VUE, TS])).toEqual([RUST])
+    expect(configsForLanguage('vue', [RUST, VUE, TS])).toEqual([VUE, TS])
   })
 
-  it('returns null for a language nothing claims', () => {
-    expect(configForLanguage('cobol', [RUST, TS])).toBeNull()
-    expect(configForLanguage('rust')).toBeNull()
+  it('returns nothing for a language nothing claims', () => {
+    expect(configsForLanguage('cobol', [RUST, TS])).toEqual([])
+  })
+})
+
+describe('per-root config values', () => {
+  it('resolves args against the workspace root', () => {
+    expect(resolveArgs(VUE, '/work/app')).toEqual(['vue-language-server', '--tsdk=/work/app/lib'])
+    expect(resolveArgs(TS, '/work/app')).toEqual(['--stdio'])
+  })
+
+  it('leaves initializationOptions undefined when a config declares none', () => {
+    expect(resolveInitializationOptions(TS, '/work/app')).toBeUndefined()
+    expect(resolveInitializationOptions(RUST, '/work/app')).toBeUndefined()
+  })
+
+  it('translates Kleron language ids into the ones a server recognises', () => {
+    // typescript-language-server ignores a document whose language id no loaded
+    // plugin claims, so `tsx` has to reach it as `typescriptreact`.
+    expect(serverLanguageId(TS, 'tsx')).toBe('typescriptreact')
+    expect(serverLanguageId(TS, 'jsx')).toBe('javascriptreact')
+    expect(serverLanguageId(TS, 'typescript')).toBe('typescript')
+    expect(serverLanguageId(RUST, 'rust')).toBe('rust')
   })
 })
 

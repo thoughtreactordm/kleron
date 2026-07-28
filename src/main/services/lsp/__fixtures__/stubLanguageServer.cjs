@@ -11,10 +11,15 @@
 //     This is how a test asserts on document sync: what the *server* saw, not
 //     what the client believes it sent.
 //   - `kleron/crash` (notification) → exit immediately, for the restart path.
+//   - `kleron/askTsserver` (request) → play Volar: emit a `tsserver/request`
+//     notification, wait for the client to route it, and answer with whatever
+//     came back. That is the whole hybrid-mode contract, from the server's side.
 //
 // Flags: `--no-references` drops that capability from the initialize result,
 // `--garbage` writes an unframed line before answering (a real server logging
-// to stdout by mistake), `--slow-init <ms>` delays the initialize response.
+// to stdout by mistake), `--slow-init <ms>` delays the initialize response,
+// `--suffix <text>` appends to every completion label and symbol name so two
+// instances can be told apart when their answers are merged.
 
 const args = process.argv.slice(2)
 const hasFlag = (flag) => args.includes(flag)
@@ -22,6 +27,16 @@ const flagValue = (flag, fallback) => {
   const index = args.indexOf(flag)
   return index === -1 ? fallback : Number(args[index + 1])
 }
+const flagText = (flag, fallback) => {
+  const index = args.indexOf(flag)
+  return index === -1 ? fallback : args[index + 1]
+}
+
+const suffix = flagText('--suffix', '')
+
+/** Outstanding `kleron/askTsserver` calls, keyed by the id we sent out. */
+const tsserverPending = new Map()
+let tsserverRequestId = 0
 
 /** Everything received, in arrival order — the trace a test asserts on. */
 const received = []
@@ -98,7 +113,30 @@ function handle(message) {
     return
   }
 
+  // Answered before the notification bail-out below: this one carries no id of
+  // its own, it closes out a request we made.
+  if (message.method === 'tsserver/response') {
+    const [id, body] = message.params[0]
+    const pending = tsserverPending.get(id)
+    tsserverPending.delete(id)
+    if (pending !== undefined) respond(pending, body)
+    return
+  }
+
   if (message.id === undefined || message.id === null) return
+
+  if (message.method === 'kleron/askTsserver') {
+    const id = ++tsserverRequestId
+    tsserverPending.set(id, message.id)
+    // `vscode-jsonrpc` wraps a single positional parameter, and Volar's client
+    // unwraps it the same way — so the extra array is the protocol, not padding.
+    send({
+      jsonrpc: '2.0',
+      method: 'tsserver/request',
+      params: [[id, message.params.command, message.params.args]]
+    })
+    return
+  }
 
   switch (message.method) {
     case 'initialize': {
@@ -127,14 +165,26 @@ function handle(message) {
         isIncomplete: false,
         items: [
           {
-            label: 'alpha',
+            label: `alpha${suffix}`,
             kind: 3,
             detail: 'fn alpha()',
             insertTextFormat: 2,
-            insertText: 'alpha($1)'
+            insertText: `alpha${suffix}($1)`
           },
-          { label: 'beta', kind: 6, documentation: { kind: 'markdown', value: '**beta**' } }
+          {
+            label: `beta${suffix}`,
+            kind: 6,
+            documentation: { kind: 'markdown', value: '**beta**' }
+          }
         ]
+      })
+      break
+
+    // The shape `typescript-language-server` answers `typescript.tsserverRequest`
+    // with: the tsserver reply, under `body`.
+    case 'workspace/executeCommand':
+      respond(message.id, {
+        body: { command: message.params.command, echo: message.params.arguments }
       })
       break
 
@@ -168,7 +218,7 @@ function handle(message) {
     case 'textDocument/documentSymbol':
       respond(message.id, [
         {
-          name: 'alpha',
+          name: `alpha${suffix}`,
           kind: 12,
           range: { start: { line: 0, character: 0 }, end: { line: 2, character: 1 } },
           selectionRange: { start: { line: 0, character: 3 }, end: { line: 0, character: 8 } }

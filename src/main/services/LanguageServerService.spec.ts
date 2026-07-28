@@ -288,7 +288,7 @@ describe('document sync', () => {
 
     // The server stops publishing for a file it no longer tracks, so the client
     // has to be told the marks are gone.
-    expect(diagnostics).toEqual([{ uri: doc.uri, diagnostics: [] }])
+    expect(diagnostics).toEqual([{ uri: doc.uri, serverId: 'stub', diagnostics: [] }])
   })
 })
 
@@ -426,5 +426,206 @@ describe('crash recovery', () => {
     // Nothing is waiting on it, so no restart is scheduled and the session is
     // dropped — the next document gets a fresh one.
     expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+  }, 15_000)
+})
+
+// ---------------------------------------------------------------------------
+// Two servers on one document (WS15-8)
+// ---------------------------------------------------------------------------
+//
+// `.vue` is served by Volar *and* typescript-language-server at once, because
+// Volar 3 has no standalone mode. These use two instances of the same stub —
+// distinguished by `--suffix` — rather than the real pair: what is under test
+// is the manager's fan-out, merge and routing, none of which knows or cares
+// which servers they are.
+
+describe('hybrid languages', () => {
+  const HYBRID = 'hybrid-lang'
+
+  function hybridConfig(id: string, extraArgs: string[] = []): LanguageServerConfig {
+    return { ...stubConfig(extraArgs), id, languageIds: [HYBRID] }
+  }
+
+  function hybridDocument(): LspTextDocument {
+    return { ...document('alpha beta\n', 1), languageId: HYBRID }
+  }
+
+  function buildPair(registry: LanguageServerConfig[]): LanguageServerManager {
+    const next = new LanguageServerManager({ registry, resolveProjectRoot: () => root })
+    next.onStatus((status) => statuses.push(status))
+    next.onDiagnostics((payload) => diagnostics.push(payload))
+    return next
+  }
+
+  let pair: LanguageServerManager
+
+  afterEach(() => pair?.shutdownAll())
+
+  it('opens the document against every server that claims the language', async () => {
+    pair = buildPair([hybridConfig('vue'), hybridConfig('typescript')])
+    pair.notify({ kind: 'didOpen', document: hybridDocument() })
+
+    const sessions = pair.sessionsFor(filePath, HYBRID)
+    expect(sessions.map((session) => session.config.id)).toEqual(['vue', 'typescript'])
+
+    await Promise.all(sessions.map((session) => session.ensureReady()))
+    for (const session of sessions) {
+      const entries = (await session.request('kleron/trace', {})) as TraceEntry[]
+      expect(methodsIn(entries)).toContain('textDocument/didOpen')
+    }
+  }, 20_000)
+
+  it('concatenates completions from both servers and drops the duplicates', async () => {
+    pair = buildPair([
+      hybridConfig('vue', ['--suffix', '-vue']),
+      hybridConfig('typescript', ['--suffix', '-ts'])
+    ])
+    const doc = hybridDocument()
+
+    const distinct = await pair.request({
+      kind: 'completion',
+      params: { document: doc, position: { line: 0, character: 5 } }
+    })
+    expect(distinct.ok).toBe(true)
+    if (!distinct.ok) throw new Error(distinct.error)
+    expect(distinct.result.items.map((item) => item.label)).toEqual([
+      'alpha-vue',
+      'beta-vue',
+      'alpha-ts',
+      'beta-ts'
+    ])
+  }, 20_000)
+
+  it('collapses answers the two servers agree on', async () => {
+    // Both see the same symbol through the same virtual code, which is normal
+    // and would otherwise show the user every definition twice.
+    pair = buildPair([hybridConfig('vue'), hybridConfig('typescript')])
+    const doc = hybridDocument()
+
+    const definition = await pair.request({
+      kind: 'definition',
+      params: { document: doc, position: { line: 0, character: 1 } }
+    })
+    expect(definition.ok).toBe(true)
+    if (!definition.ok) throw new Error(definition.error)
+    expect(definition.result).toHaveLength(1)
+
+    const completion = await pair.request({
+      kind: 'completion',
+      params: { document: doc, position: { line: 0, character: 5 } }
+    })
+    if (!completion.ok) throw new Error(completion.error)
+    expect(completion.result.items.map((item) => item.label)).toEqual(['alpha', 'beta'])
+  }, 20_000)
+
+  it('answers from the survivors when one server cannot start', async () => {
+    // Half an editor beats none: Volar falling over still leaves tsserver's
+    // types, and the client should not be able to tell that anything is missing
+    // beyond the status it was told about.
+    pair = buildPair([
+      { ...hybridConfig('vue'), command: path.join(root, 'definitely-not-a-server') },
+      hybridConfig('typescript', ['--suffix', '-ts'])
+    ])
+
+    const result = await pair.request({
+      kind: 'completion',
+      params: { document: hybridDocument(), position: { line: 0, character: 5 } }
+    })
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.error)
+    expect(result.result.items.map((item) => item.label)).toEqual(['alpha-ts', 'beta-ts'])
+  }, 20_000)
+
+  it('keeps each server’s diagnostics attributable', async () => {
+    pair = buildPair([hybridConfig('vue'), hybridConfig('typescript')])
+    const doc = hybridDocument()
+    pair.notify({ kind: 'didOpen', document: doc })
+
+    const sessions = pair.sessionsFor(filePath, HYBRID)
+    await Promise.all(sessions.map((session) => session.ensureReady()))
+    diagnostics.length = 0
+    await Promise.all(
+      sessions.map((session) =>
+        session.request('kleron/publish', { uri: doc.uri, version: doc.version })
+      )
+    )
+
+    // Without the id the renderer would read the second payload as a correction
+    // of the first and show one server's findings instead of both.
+    expect(diagnostics.map((payload) => payload.serverId).sort()).toEqual(['typescript', 'vue'])
+  }, 20_000)
+
+  it('routes a tsserver query to the TypeScript session on the same root', async () => {
+    pair = buildPair([hybridConfig('vue'), hybridConfig('typescript')])
+    pair.notify({ kind: 'didOpen', document: hybridDocument() })
+
+    const [vue] = pair.sessionsFor(filePath, HYBRID)
+    await Promise.all(pair.sessionsFor(filePath, HYBRID).map((s) => s.ensureReady()))
+
+    const answer = await vue.request(
+      'kleron/askTsserver',
+      { command: '_vue:projectInfo', args: { file: filePath } },
+      10_000
+    )
+
+    // The server asked, Kleron forwarded it as `typescript.tsserverRequest`, and
+    // the TypeScript session's `body` came back — the whole hybrid-mode loop.
+    expect(answer).toEqual({
+      command: 'typescript.tsserverRequest',
+      echo: ['_vue:projectInfo', { file: filePath }]
+    })
+  }, 20_000)
+
+  it('still answers when there is no TypeScript session to route to', async () => {
+    // Volar caches a dropped request as a permanent failure for that file, so
+    // "cannot answer" has to be spelled `null` rather than silence.
+    pair = buildPair([hybridConfig('vue')])
+    pair.notify({ kind: 'didOpen', document: hybridDocument() })
+
+    const [vue] = pair.sessionsFor(filePath, HYBRID)
+    await vue.ensureReady()
+
+    await expect(
+      vue.request('kleron/askTsserver', { command: '_vue:projectInfo', args: {} }, 8000)
+    ).resolves.toBeNull()
+  }, 20_000)
+})
+
+describe('servers that are not installed', () => {
+  it('reports the reason instead of pretending the language is unserved', async () => {
+    const missing: LanguageServerConfig = {
+      ...stubConfig(),
+      id: 'rust-analyzer',
+      languageIds: ['rust'],
+      unavailableReason: 'rust-analyzer was not found on PATH'
+    }
+    const target = new LanguageServerManager({
+      registry: [missing],
+      resolveProjectRoot: () => root
+    })
+    target.onStatus((status) => statuses.push(status))
+
+    const result = await target.request({
+      kind: 'hover',
+      params: {
+        document: { ...document('alpha\n', 1), languageId: 'rust' },
+        position: { line: 0, character: 0 }
+      }
+    })
+
+    expect(result.ok).toBe(false)
+    const failed = statuses.find((status) => status.serverId === 'rust-analyzer')
+    expect(failed?.state).toBe('failed')
+    expect(failed?.message).toMatch(/not found on PATH/)
+    // Held rather than merely emitted, so a renderer that reloads is seeded
+    // with it instead of waiting for the next keystroke.
+    expect(target.statuses()).toContainEqual(failed)
+    // …and announced once, not on every notification the typing path sends.
+    statuses.length = 0
+    target.notify({ kind: 'didOpen', document: { ...document('a\n', 2), languageId: 'rust' } })
+    target.notify({ kind: 'didChange', document: { ...document('ab\n', 3), languageId: 'rust' } })
+    expect(statuses).toEqual([])
+
+    target.shutdownAll()
   }, 15_000)
 })

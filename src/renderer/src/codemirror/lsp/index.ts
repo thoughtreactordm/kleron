@@ -24,6 +24,7 @@ export {
   serverStatuses,
   startLspBridge,
   statusFor,
+  statusesForLanguage,
   _resetLspBridge
 } from './bridge'
 

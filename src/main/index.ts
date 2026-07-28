@@ -47,7 +47,6 @@ import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerRustLanguageHandlers } from './ipc/rustLanguageHandlers'
 import { registerLspHandlers } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
@@ -57,7 +56,6 @@ import { closeProfessorDatabase } from './services/ProfessorService'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
-import { rustLanguageService } from './services/RustLanguageService'
 import { languageServerManager } from './services/LanguageServerService'
 import { initGit } from './git/gitService'
 import {
@@ -163,7 +161,6 @@ app.whenReady().then(() => {
   registerTerminalHandlers()
   registerFilesystemHandlers(fileWatcherService)
   registerFormatterHandlers()
-  registerRustLanguageHandlers(() => getMainWindow())
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
 
@@ -233,7 +230,6 @@ app.on('before-quit', () => {
   wikiWatcher.stop()
   loopWatcher.stop()
   settingsService.stopWatching()
-  rustLanguageService.stop()
   languageServerManager.shutdownAll()
   kleronMcpService.stopAll().catch(() => {})
   for (const [id, term] of ptyRegistry) {

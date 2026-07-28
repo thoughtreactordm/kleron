@@ -23,6 +23,16 @@ asarUnpack:
   - resources/**
   - '**/node_modules/node-pty/**'
   - '**/node_modules/better-sqlite3/**'
+  # The language servers run as child processes, which cannot read an asar —
+  # only Electron's own patched `fs` can, and a spawned process does not have
+  # it. `serverPaths.ts` looks for the unpacked copy these produce.
+  - '**/node_modules/typescript/**'
+  - '**/node_modules/typescript-language-server/**'
+  - '**/node_modules/@vue/language-server/**'
+  - '**/node_modules/@vue/language-core/**'
+  - '**/node_modules/@vue/language-service/**'
+  - '**/node_modules/@vue/typescript-plugin/**'
+  - '**/node_modules/@volar/**'
 win:
   executableName: kleron
   # Bundle the Windows Piper binary + default voice (offline TTS). Each

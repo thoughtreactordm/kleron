@@ -12,8 +12,8 @@
 // numbers so an unknown value from a future server degrades instead of failing
 // to parse. The renderer's converters own the number → editor concept mapping.
 //
-// Supersedes `@shared/rustLanguage`, which stays until WS15-8 ports the
-// rust-analyzer path onto this bridge and deletes it.
+// Supersedes the `@shared/rustLanguage` bridge, which WS15-8 deleted once
+// rust-analyzer moved onto this one.
 // =============================================================================
 
 /**
@@ -97,6 +97,15 @@ export interface LspDiagnostic {
 export interface LspDiagnosticsPayload {
   uri: string
   diagnostics: LspDiagnostic[]
+  /**
+   * Registry id of the server that published this set.
+   *
+   * A `.vue` file is diagnosed by Volar *and* by typescript-language-server, and
+   * each publishes only its own findings. Without the id the renderer would
+   * treat the second payload as a correction of the first and show whichever
+   * arrived last instead of both.
+   */
+  serverId: string
   /** Document version the server diagnosed, when it reports one. */
   version?: number
 }
@@ -220,7 +229,7 @@ export type LspNotification =
 // ---------------------------------------------------------------------------
 
 export type LspServerState =
-  /** No server is configured for this language (the default until WS15-8). */
+  /** No server is configured for this language (JSON, CSS, HTML, Markdown…). */
   | 'unavailable'
   /** Spawned, `initialize` in flight. */
   | 'starting'

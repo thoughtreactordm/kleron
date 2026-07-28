@@ -78,7 +78,7 @@ export async function formatCode(
 ): Promise<string> {
   try {
     if (languageId === 'rust') {
-      const rust = await import('@renderer/monaco/rustLanguage')
+      const rust = await import('./rustFormatter')
       return await rust.formatRustCode(source, filePath)
     }
     if (activeFormatter === 'biome') {

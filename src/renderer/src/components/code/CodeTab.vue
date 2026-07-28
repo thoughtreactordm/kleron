@@ -19,6 +19,13 @@
       :focus-editor="focusEditor"
     />
 
+    <!-- Language-server state, but only when it is not "working" -->
+    <div class="pointer-events-none absolute right-3 bottom-2 z-10 flex justify-end">
+      <div class="pointer-events-auto">
+        <EditorLspStatus :language-id="languageId" />
+      </div>
+    </div>
+
     <!-- Selection actions — follow the end of the selection, like Monaco's did -->
     <div
       v-if="overlayStyle"
@@ -55,7 +62,7 @@
 <script setup lang="ts">
 import { Prec, Text } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
-import { onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import type { CodeTab } from '@renderer/types/code'
 import type { ContextCard } from '@shared/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
@@ -66,6 +73,7 @@ import {
   editorOverlay,
   formatDocumentHandler,
   headlessSearch,
+  languageIdFromPath,
   notifyDocumentSaved,
   recallCursor,
   rememberCursor,
@@ -76,11 +84,19 @@ import { formatCode } from '@renderer/formatting'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import EditorFindWidget from './EditorFindWidget.vue'
 import EditorGotoLineWidget from './EditorGotoLineWidget.vue'
+import EditorLspStatus from './EditorLspStatus.vue'
 import EditorQuickPickWidget from './EditorQuickPickWidget.vue'
 
 const props = defineProps<{
   tab: CodeTab
 }>()
+
+/**
+ * The grammar this file resolves to, derived from the path exactly as
+ * `createEditor` does. Not read off `editorHandle`, which is a plain `let` on
+ * purpose and therefore invisible to the template.
+ */
+const languageId = computed(() => languageIdFromPath(props.tab.filepath))
 
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
