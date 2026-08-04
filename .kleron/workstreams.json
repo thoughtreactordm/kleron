@@ -83,7 +83,7 @@
       "description": "CodeMirror 6 driven editor with custom chrome, theming, and broad LSP integrations",
       "color": "fuchsia",
       "order": 14,
-      "cardCounter": 18
+      "cardCounter": 19
     },
     {
       "tag": "WS16",
@@ -91,7 +91,29 @@
       "description": "General dumping ground for clean up tasks - eg. removing stale, brittle features, small UI or UX tweaks, etc in prep for 1.0",
       "color": "amber",
       "order": 15,
-      "cardCounter": 0
+      "cardCounter": 14
+    },
+    {
+      "tag": "WS17",
+      "name": "Agent Mode",
+      "description": "Break chat out of its privileged center-column position so the workspace can run as a pure panel grid. Today `chat` is a hardcoded singleton: `layout.ts:126` seeds it as a fixed panel, every layout preset positions panels via `referencePanel: 'chat'`, and `panelId === 'chat'` is special-cased to block close/move (`layout.ts:536`, `:638`). Agent Mode makes the chat zone hideable and promotes conversations to ordinary Dockview panels — multiple chats open side by side, closable, stackable, dockable like any other panel — with a toggle that switches between chat-centric and grid layouts without losing either arrangement. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
+      "color": "cyan",
+      "order": 16,
+      "cardCounter": 5,
+      "dependsOn": [
+        "WS9"
+      ]
+    },
+    {
+      "tag": "WS18",
+      "name": "Agent-Driven Preview",
+      "description": "Promote the Preview panel from something the user watches into a surface agents can drive and read back. The CDP plumbing already exists — `cdp-wrappers.ts` wraps inspect / screenshot / evaluate / highlight plus a raw passthrough, and `previewInspectorIpc.ts` exposes all of it to the renderer — but agents only get `kleron_preview_start` / `_status` / `_stop` (`kleronTools.ts:455-535`), so they can boot a dev server and nothing else. This workstream gives agents navigation, input dispatch, screenshot and console/network readback through gated MCP tools, so an agent can change code, look at the running result, and iterate. Includes the permission/safety model for letting an agent drive a live browser context. Extracted from the 1.0 Clean Up doc as a feature epic rather than a cleanup item.",
+      "color": "orange",
+      "order": 17,
+      "cardCounter": 5,
+      "dependsOn": [
+        "WS14"
+      ]
     }
   ],
   "config": {
