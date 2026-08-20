@@ -195,6 +195,12 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — xAI models --
   {
     ...CURSOR_AGENT_BASE,
+    id: 'cursor-grok-4.6',
+    label: 'Grok 4.6',
+    model: 'grok-4.6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
     id: 'cursor-grok-4.5',
     label: 'Grok 4.5',
     model: 'grok-4.5'
