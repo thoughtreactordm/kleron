@@ -13,6 +13,7 @@ import type {
   UpdateConversationInput,
   CreateMessageInput,
   PersistedChatMessage,
+  PersistedComposerSelection,
   UpsertAgentRunInput,
   PersistedAgentRun
 } from '../../shared/chatDb'
@@ -78,6 +79,20 @@ interface ConversationRow {
   updatedAt: number
   sessionIds: string | null
   titleManuallySet: number
+  composerSelection: string | null
+}
+
+function parseComposerSelection(raw: string | null): PersistedComposerSelection | null {
+  if (!raw) return null
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedComposerSelection>
+    return {
+      agentId: parsed.agentId ?? null,
+      effort: parsed.effort ?? null
+    }
+  } catch {
+    return null
+  }
 }
 
 function rowToConversation(row: ConversationRow): Conversation {
@@ -89,7 +104,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null,
-    titleManuallySet: row.titleManuallySet === 1
+    titleManuallySet: row.titleManuallySet === 1,
+    composerSelection: parseComposerSelection(row.composerSelection)
   }
 }
 
@@ -101,8 +117,8 @@ export function createConversation(
   const now = Date.now()
 
   db.prepare(
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet)`
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection)`
   ).run({
     id: input.id,
     title: input.title,
@@ -111,7 +127,8 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
-    titleManuallySet: 0
+    titleManuallySet: 0,
+    composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null
   })
 
   return {
@@ -122,7 +139,8 @@ export function createConversation(
     createdAt: now,
     updatedAt: now,
     sessionIds: input.sessionIds ?? null,
-    titleManuallySet: false
+    titleManuallySet: false,
+    composerSelection: input.composerSelection ?? null
   }
 }
 
@@ -201,6 +219,12 @@ export function updateConversation(
   if (input.titleManuallySet !== undefined) {
     sets.push('titleManuallySet = @titleManuallySet')
     params.titleManuallySet = input.titleManuallySet ? 1 : 0
+  }
+  if (input.composerSelection !== undefined) {
+    sets.push('composerSelection = @composerSelection')
+    params.composerSelection = input.composerSelection
+      ? JSON.stringify(input.composerSelection)
+      : null
   }
 
   if (sets.length === 0) return

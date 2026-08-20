@@ -423,6 +423,7 @@
               v-model:gag-gif-picker-open="gagGifPickerOpen"
               :input="input"
               :streaming="convIsStreaming"
+              :conversation-id="composerKey"
               @agent-change="onAgentChange"
               @gag-gif-selected="onGagGifSelected"
               @clear-chat="clearChatThread"
@@ -435,7 +436,7 @@
     <!-- Agent switch warning modal -->
     <AgentSwitchWarningDialog
       :open="agentSwitchWarningOpen"
-      :current-agent-label="chatStore.selectedAgent?.label ?? 'Unknown'"
+      :current-agent-label="composerAgent?.label ?? 'Unknown'"
       @confirm="confirmAgentSwitch"
       @cancel="cancelAgentSwitch"
       @update:open="agentSwitchWarningOpen = $event"
@@ -484,6 +485,8 @@ import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 const props = defineProps<{
   boundConversationId?: string | null
   isSpawned?: boolean
+  /** Dockview panel id — used to give a spawned panel its own pre-send draft. */
+  instanceId?: string
 }>()
 
 const emit = defineEmits<{
@@ -536,6 +539,32 @@ const isSpawnedPanel = computed(() => !!props.isSpawned)
 const effectiveConvId = computed(() =>
   isSpawnedPanel.value ? spawnedConvId.value : chatStore.currentConversationId
 )
+
+// A spawned panel with no conversation yet gets its OWN draft bucket keyed by
+// panel id; the primary panel keeps the shared `DRAFT_KEY` (null). Without this,
+// every unsent panel collapses onto the single draft and the command bar mirrors.
+const draftKey = computed<string | null>(() =>
+  isSpawnedPanel.value && props.instanceId ? chatStore.draftKeyFor(props.instanceId) : null
+)
+
+/**
+ * The key this panel's composer reads/writes. A real conversation once one
+ * exists; otherwise this panel's own draft bucket (or the primary draft).
+ */
+const composerKey = computed<string | null>(() => effectiveConvId.value ?? draftKey.value)
+
+// Materialise this spawned panel's draft bucket up front (only when it has no
+// conversation yet). `readState` falls back to the shared DRAFT_KEY for any key
+// it doesn't find, so the bucket must exist before the first composer read/write
+// or the isolation silently collapses.
+if (draftKey.value && !spawnedConvId.value) chatStore.ensureComposerDraft(draftKey.value)
+
+// Composer selection scoped to THIS panel. Spawned panels must send with (and
+// mutate) their own agent/effort/FAFO, never the globally-focused conversation's
+// — the store's `selectedAgent`/`selectedEffort`/`fafoMode` computeds track focus.
+const composerAgent = computed(() => chatStore.agentConfigFor(composerKey.value))
+const composerEffort = computed(() => chatStore.effortFor(composerKey.value))
+const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => {
   if (isSpawnedPanel.value && !spawnedConvId.value) return []
@@ -823,6 +852,11 @@ onMounted(() => {
   }
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
+  // A spawned panel bound to a background conversation must load that thread's
+  // state into the store, or its composer/messages fall back to the shared draft.
+  if (isSpawnedPanel.value && spawnedConvId.value) {
+    void chatStore.hydrateConversation(spawnedConvId.value)
+  }
 })
 
 onUnmounted(() => {
@@ -831,6 +865,8 @@ onUnmounted(() => {
   contentObserver = null
   if (pinFrame !== null) cancelAnimationFrame(pinFrame)
   unregisterDictation?.()
+  // A spawned panel closed before its first send leaves an orphan draft bucket.
+  if (draftKey.value && !spawnedConvId.value) chatStore.discardComposerDraft(draftKey.value)
 })
 
 watch(
@@ -846,7 +882,7 @@ function onAgentChange(id: string): void {
   const warnEnabled = settingsStore.get('chat.warnOnAgentSwitch') as boolean
   const session = convChatSession.value
   const hasResumeSession =
-    session.agentId && session.claudeSessionId && chatStore.selectedAgent?.supportsResume
+    session.agentId && session.claudeSessionId && composerAgent.value?.supportsResume
 
   if (warnEnabled && hasResumeSession && id !== session.agentId) {
     pendingAgentSwitch.value = id
@@ -862,7 +898,7 @@ function applyAgentSwitch(id: string): void {
   // live session — its run finalizes to 'done' and the new model starts a fresh
   // run on its next turn (see the agentRuns store). No-op when nothing changed
   // or the conversation has no live session.
-  const currentId = chatStore.selectedAgent?.id ?? null
+  const currentId = composerAgent.value?.id ?? null
   const convId = effectiveConvId.value
   if (convId && id !== currentId) {
     chatStore.endSession(convId)
@@ -870,13 +906,13 @@ function applyAgentSwitch(id: string): void {
 
   const agent = agents.value.find((a) => a.id === id)
   if (agent) {
-    chatStore.setSelectedAgent(agent)
+    chatStore.setComposerAgent(composerKey.value, agent)
     if (
       agent.capability &&
-      chatStore.selectedEffort &&
-      !normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
+      composerEffort.value &&
+      !normalizeReasoningEffort(agent.capability, composerEffort.value)
     ) {
-      chatStore.selectedEffort = null
+      chatStore.setComposerEffort(composerKey.value, null)
     }
   }
 }
@@ -980,7 +1016,7 @@ async function openPlanInMarkdown(part: Extract<ChatMessagePart, { type: 'plan' 
 async function retryLastMessage(): Promise<void> {
   if (convIsStreaming.value) return
 
-  const agent = chatStore.selectedAgent
+  const agent = composerAgent.value
   const convId = effectiveConvId.value
   const useStreamSession = agent ? usesStreamSession(agent) : false
 
@@ -1055,9 +1091,9 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   if (session.worktreePath) streamCwd = session.worktreePath
 
   const retryEffort =
-    agent.brand === 'openai' && agent.capability && chatStore.selectedEffort
-      ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
-      : chatStore.selectedEffort
+    agent.brand === 'openai' && agent.capability && composerEffort.value
+      ? normalizeReasoningEffort(agent.capability, composerEffort.value)
+      : composerEffort.value
 
   await window.api.claudeStreamStart({
     conversationId: convId,
@@ -1253,7 +1289,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
   // stream sessions take them as inline content blocks; every other transport
   // gets a persisted temp-file path baked into the prompt text and Reads it.
-  const agent = chatStore.selectedAgent
+  const agent = composerAgent.value
   const imageCards = contextCardsStore.pinnedCards.filter((c) => c.type === 'image')
   const useNativeImages =
     !!agent && usesStreamSession(agent) && agent.brand === 'claude' && !!agent.supportsVision
@@ -1306,7 +1342,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const contextPrefix = contextCardsStore.serialize(serializeOpts)
   const customHintPrefix = contextCardsStore.customHintPrefix()
   const guidancePrefix =
-    chatStore.selectedAgent && !isHttpAgenticBrand(chatStore.selectedAgent.brand)
+    composerAgent.value && !isHttpAgenticBrand(composerAgent.value.brand)
       ? await loadProfessorGuidancePrompt()
       : ''
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
@@ -1402,16 +1438,21 @@ async function dispatchQueued(
     chatStore.startNewChat()
   }
 
-  // Spawned panels with no conversation yet: create one before adding messages
+  // Spawned panels with no conversation yet: create one before adding messages.
+  // Promote this panel's own draft bucket so its composer selection carries into
+  // the real thread instead of resetting to the sticky default.
   if (opts.allowNewChat && isSpawnedPanel.value && !spawnedConvId.value) {
     const id = crypto.randomUUID()
     const title = queued.text.slice(0, 80) || 'New conversation'
+    const promoted = draftKey.value
+      ? chatStore.promoteComposerDraft(draftKey.value, id)
+      : chatStore.ensureConvState(id)
     await window.api.chatCreateConversation({
       id,
       title,
-      agentIcon: chatStore.selectedAgent?.icon ?? ''
+      agentIcon: chatStore.agentConfigFor(id)?.icon ?? '',
+      composerSelection: { agentId: promoted.agentId, effort: promoted.effort }
     })
-    chatStore.ensureConvState(id)
     spawnedConvId.value = id
     await chatStore.loadConversations()
     emit('conversation-bound', id)
@@ -1428,12 +1469,12 @@ async function dispatchQueued(
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
 
-  const agent = chatStore.selectedAgent
+  const agent = composerAgent.value
   if (agent) {
     const normalizedEffort =
-      agent.capability && chatStore.selectedEffort
-        ? normalizeReasoningEffort(agent.capability, chatStore.selectedEffort)
-        : chatStore.selectedEffort
+      agent.capability && composerEffort.value
+        ? normalizeReasoningEffort(agent.capability, composerEffort.value)
+        : composerEffort.value
     if (usesStreamSession(agent)) {
       await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks)
     } else {
@@ -1442,7 +1483,7 @@ async function dispatchQueued(
         source: 'chat',
         prompt: queued.agentPrompt,
         effort: normalizedEffort,
-        fafo: chatStore.fafoMode,
+        fafo: composerFafo.value,
         userMsgId: userMsg.id,
         skipProfessorGuidance: true
       })
@@ -1621,7 +1662,7 @@ async function streamSessionKickoff(
     const isAlive = await window.api.claudeStreamIsAlive(convId)
 
     if (!isAlive) {
-      const effort = chatStore.selectedEffort
+      const effort = composerEffort.value
       const session = convChatSession.value
 
       // Capture resume eligibility BEFORE resolving the worktree — creating a
@@ -1638,7 +1679,7 @@ async function streamSessionKickoff(
         agent,
         conversationId: convId,
         terminalId,
-        fafo: chatStore.fafoMode
+        fafo: composerFafo.value
       })
 
       const hasHistory = convMessages.value.some(

@@ -3,7 +3,7 @@ taskId: 01KYTG2WS0P0D73D0F626SAMMA
 title: >-
   Chat command bar leaks state across chats — agent / effort / FAFO are global
   refs
-status: done
+status: in-review
 priority: high
 labels:
   - renderer
@@ -42,7 +42,7 @@ The chat store already has a per-conversation state mechanism — and these thre
   - `selectedAgent` returns an `AgentConfig`; store the **id** in `ConversationState` and resolve through the agent catalog in the getter, so a stale/uninstalled agent can't be pinned into a conversation.
 - Preserve the existing availability guard: the `watch(availableAgents, …)` at `:311-315` bumps a non-runnable selection to the default. It must now run across *all* conversation states, not just the focused one.
 - **Defaults for a new chat**: inherit from the last used selection (sticky, like `chat.permissionMode` does via `settingsStore.set`) rather than resetting to the app default. Sticky-default choice should be one settings key, not three ad-hoc ones.
-- **Persistence**: `ConversationState` carries a `chatSession` — check whether these fields should round-trip through the SQLite chat persistence so selections survive a restart. If they should, do it here; if not, say why on the card.
+- **Persistence:** Agent and effort round-trip through SQLite (`conversations.composerSelection` JSON column, migration `008_composer_selection.sql`) so switching chats after a restart restores that thread's picks. FAFO stays in-memory only — reload still turns it off everywhere, matching the original doc comment. Fresh mode remains a global app setting (`chat.freshMode`); it was not moved per-chat.
 - `fafoMode`'s doc comment (`:317-320`) says it deliberately does not persist across reloads. Keep that property when making it per-chat.
 - Audit other consumers of the three refs before flipping them — `:652`, `:697`, `:765`, `:1200`, `:1412` all read `selectedAgent`, and each needs to be reading the *right* conversation's agent, not the focused one, if it runs during a background turn.
 

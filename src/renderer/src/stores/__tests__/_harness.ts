@@ -132,6 +132,8 @@ export function createApiMock(): ApiMock {
     })),
     professorWithdrawCorrectionGuidance: vi.fn(async () => null),
     professorGetGuidancePrompt: vi.fn(async () => ''),
+    capabilitiesDetect: vi.fn(async () => ({})),
+    capabilitiesRefresh: vi.fn(async () => ({})),
     settingsGetAll: vi.fn(async () => ({})),
     settingsSet: vi.fn(async () => {}),
     settingsReset: vi.fn(async () => {})
