@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTFZPRGBS7CVCG4QEBTFZPR
 title: 'CI: quality gate + cross-platform build matrix'
-status: todo
+status: backlog
 priority: high
 labels:
   - ci
@@ -10,9 +10,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-1
 effort: medium
-order: 19
+order: 0
 created: '2026-07-30T21:48:14.480Z'
-updated: '2026-07-30T21:48:14.480Z'
+updated: '2026-08-04T17:27:05.951Z'
 ---
 **Agent:** _tbd_ (effort: medium) · one manual mac workflow is the entire CI story today.
 

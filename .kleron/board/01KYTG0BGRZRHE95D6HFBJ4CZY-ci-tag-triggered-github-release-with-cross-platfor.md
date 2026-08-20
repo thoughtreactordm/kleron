@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG0BGRZRHE95D6HFBJ4CZY
 title: 'CI: tag-triggered GitHub Release with cross-platform artifacts'
-status: todo
+status: backlog
 priority: high
 labels:
   - ci
@@ -13,9 +13,9 @@ workstreamId: WS16-2
 dependsOn:
   - 01KYTFZPRGBS7CVCG4QEBTFZPR
 effort: medium
-order: 20
+order: 0
 created: '2026-07-30T21:48:35.736Z'
-updated: '2026-07-30T21:48:35.736Z'
+updated: '2026-08-04T17:27:06.879Z'
 ---
 **Agent:** _tbd_ (effort: medium) · pushing a tag should produce a downloadable 1.0, not a manual artifact hunt.
 

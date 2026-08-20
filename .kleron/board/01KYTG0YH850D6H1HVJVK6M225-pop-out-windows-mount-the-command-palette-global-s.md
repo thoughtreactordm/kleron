@@ -13,9 +13,9 @@ workstreamId: WS16-3
 workstreamDependsOn:
   - WS9
 effort: medium
-order: 21
+order: 0
 created: '2026-07-30T21:48:55.207Z'
-updated: '2026-07-30T21:48:55.207Z'
+updated: '2026-08-04T17:44:39.020Z'
 ---
 **Agent:** _tbd_ (effort: medium) · a popped-out panel is a second-class window — no palette, no shortcuts.
 
