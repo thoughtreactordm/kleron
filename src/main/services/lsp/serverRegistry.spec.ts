@@ -3,9 +3,12 @@ import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  buildLanguageServers,
+  builtinLanguageServers,
+  composeLanguageServers,
   configsForLanguage,
+  filterDisabledServers,
   findNearestMarker,
+  mergeRegistries,
   resolveArgs,
   resolveInitializationOptions,
   resolveWorkspaceRoot,
@@ -63,9 +66,9 @@ function scaffold(relative: string, files: string[] = []): string {
 describe('the shipped registry', () => {
   /** Build against this repo, which has all three JS servers installed. */
   function shipped(
-    overrides: Partial<Parameters<typeof buildLanguageServers>[0]> = {}
+    overrides: Partial<Parameters<typeof builtinLanguageServers>[0]> = {}
   ): LanguageServerConfig[] {
-    return buildLanguageServers({ appDir: process.cwd(), ...overrides })
+    return builtinLanguageServers({ appDir: process.cwd(), ...overrides })
   }
 
   it('serves TypeScript, Vue and Rust', () => {
@@ -73,6 +76,10 @@ describe('the shipped registry', () => {
     expect(ids).toContain(TYPESCRIPT_SERVER_ID)
     expect(ids).toContain(VUE_SERVER_ID)
     expect(ids).toContain(RUST_SERVER_ID)
+  })
+
+  it('tags every builtin with its source', () => {
+    for (const config of shipped()) expect(config.source).toBe('builtin')
   })
 
   it('leaves JSON, CSS and HTML to syntax and local completions', () => {
@@ -209,5 +216,70 @@ describe('sessionKey', () => {
   it('separates the same server in two workspaces', () => {
     expect(sessionKey('rust-analyzer', '/a')).not.toBe(sessionKey('rust-analyzer', '/b'))
     expect(sessionKey('rust-analyzer', '/a')).toBe(sessionKey('rust-analyzer', '/a'))
+  })
+})
+
+describe('mergeRegistries', () => {
+  it('concatenates disjoint sources in declaration order', () => {
+    expect(mergeRegistries([VUE, TS], [RUST]).map((config) => config.id)).toEqual([
+      'vue',
+      'typescript',
+      'rust-analyzer'
+    ])
+  })
+
+  it('lets a later source override an earlier one by id, keeping the first slot', () => {
+    // A `user` override of tsserver replaces its config but must not jump ahead of
+    // Volar for `.vue` — the slot is preference order, and Volar was declared first.
+    const userTs: LanguageServerConfig = { ...TS, command: 'my-tsserver', source: 'user' }
+    const merged = mergeRegistries([VUE, TS], [userTs])
+
+    expect(merged.map((config) => config.id)).toEqual(['vue', 'typescript'])
+    expect(merged[1]).toBe(userTs)
+    expect(configsForLanguage('vue', merged).map((config) => config.id)).toEqual([
+      'vue',
+      'typescript'
+    ])
+  })
+
+  it('is empty for no sources', () => {
+    expect(mergeRegistries()).toEqual([])
+  })
+})
+
+describe('filterDisabledServers', () => {
+  it('drops the servers whose id is disabled', () => {
+    expect(filterDisabledServers([RUST, VUE, TS], ['vue']).map((config) => config.id)).toEqual([
+      'rust-analyzer',
+      'typescript'
+    ])
+  })
+
+  it('removes every server when all are disabled', () => {
+    expect(filterDisabledServers([RUST], ['rust-analyzer'])).toEqual([])
+  })
+
+  it('returns the registry unchanged when nothing is disabled', () => {
+    expect(filterDisabledServers([RUST, TS], []).map((config) => config.id)).toEqual([
+      'rust-analyzer',
+      'typescript'
+    ])
+  })
+
+  it('ignores a disabled id that no server carries', () => {
+    expect(filterDisabledServers([RUST], ['gopls']).map((config) => config.id)).toEqual([
+      'rust-analyzer'
+    ])
+  })
+})
+
+describe('composeLanguageServers', () => {
+  it('is the builtins alone while catalog and user are empty seams', () => {
+    const composed = composeLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
+    const builtin = builtinLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
+    expect(composed).toEqual(builtin)
+    expect(composed).toContain(TYPESCRIPT_SERVER_ID)
+    expect(composed).toContain(VUE_SERVER_ID)
+    expect(composed).toContain(RUST_SERVER_ID)
   })
 })

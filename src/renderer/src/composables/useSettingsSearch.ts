@@ -287,24 +287,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Quiet period before an edit is sent to the language server'
   },
   {
-    id: 'editor.lsp.typescript',
-    section: 'editor',
-    label: 'TypeScript Language Server',
-    description: 'Run a language server for TypeScript and JavaScript files (tsserver)'
-  },
-  {
-    id: 'editor.lsp.vue',
-    section: 'editor',
-    label: 'Vue Language Server',
-    description: 'Run a language server for Vue single file components (Volar)'
-  },
-  {
-    id: 'editor.lsp.rust',
-    section: 'editor',
-    label: 'Rust Language Server',
-    description: 'Run rust-analyzer for Rust files'
-  },
-  {
     id: 'editor.autoClosingPairs',
     section: 'editor',
     label: 'Auto Closing Pairs',

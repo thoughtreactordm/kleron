@@ -629,3 +629,44 @@ describe('servers that are not installed', () => {
     target.shutdownAll()
   }, 15_000)
 })
+
+describe('disabled servers (editor.lsp.disabled)', () => {
+  it('reports every registered language capable, disabled or not', () => {
+    expect(manager.capableLanguageIds()).toEqual(['stub-lang'])
+    // A disabled server stays capable so the renderer keeps the file open — it
+    // just stops spawning. Re-enabling then has something to reattach.
+    manager.setDisabledServerIds(['stub'])
+    expect(manager.capableLanguageIds()).toEqual(['stub-lang'])
+  })
+
+  it('disposes a server switched off, and reattaches open files when switched back on', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+    expect(manager.sessionFor(filePath, 'stub-lang')).not.toBeNull()
+
+    // Off: the live session is disposed (a final `stopped`) and the language no
+    // longer resolves to a server — no restart involved.
+    statuses.length = 0
+    manager.setDisabledServerIds(['stub'])
+    await awaitStatus(manager, (status) => status.serverId === 'stub' && status.state === 'stopped')
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBeNull()
+
+    // On again: the still-open document is replayed to a fresh session.
+    statuses.length = 0
+    manager.setDisabledServerIds([])
+    await running(manager)
+    expect(manager.sessionFor(filePath, 'stub-lang')).not.toBeNull()
+    expect(methodsIn(await trace(manager))).toContain('textDocument/didOpen')
+  }, 15_000)
+
+  it('does nothing when the disabled set is unchanged', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+    const before = manager.sessionFor(filePath, 'stub-lang')
+
+    statuses.length = 0
+    manager.setDisabledServerIds([]) // already empty from construction
+    expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
+    expect(statuses).toEqual([])
+  })
+})

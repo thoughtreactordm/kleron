@@ -15,7 +15,6 @@ export {
   lspExtensions,
   lspHoverExtension,
   lspInteractionExtensions,
-  lspSettingForLanguage,
   notifyDocumentSaved,
   type LspDocumentInfo
 } from './client'

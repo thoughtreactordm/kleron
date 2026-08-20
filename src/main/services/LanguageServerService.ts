@@ -25,8 +25,13 @@
 // modules so they can be tested without a process; this file is the part that
 // owns the process.
 //
-// Settings are deliberately absent: the renderer's `editor.lsp.*` toggles gate
-// whether a document is ever opened, so main needs no view of them.
+// Feature settings are deliberately absent: the renderer's `editor.lsp.*`
+// toggles gate whether a document is ever opened, so main needs no view of
+// them. The one exception is `editor.lsp.disabled` — a per-server switch — which
+// main *does* honour, because disabling one of several servers on a file (Volar
+// while tsserver stays) is below the resolution of the renderer's per-document
+// gate. The wiring feeds it in through `setDisabledServerIds`; the manager
+// stays electron-free.
 // =============================================================================
 
 import { EventEmitter } from 'events'
@@ -64,6 +69,7 @@ import {
 import {
   configsForLanguage,
   defaultLanguageServers,
+  filterDisabledServers,
   resolveArgs,
   resolveInitializationOptions,
   resolveWorkspaceRoot,
@@ -347,9 +353,16 @@ export class LanguageServerSession {
       for (const message of this.stream.append(chunk)) this.handleMessage(message)
     })
 
+    // A server's stderr is its own log stream, not a Kleron fault: rust-analyzer
+    // narrates its file watcher ("notify error: No path was found" when a watched
+    // path is absent — benign, and inherent to its fallback watcher since we do
+    // not advertise `didChangeWatchedFiles`), tsserver chatters, and none of it is
+    // a warning to raise here. Real trouble surfaces through the session state
+    // (`failed`/`restarting`) and the spawn-error path below. So it goes to
+    // `debug`, the same level as a server's `window/logMessage`.
     proc.stderr.setEncoding('utf-8')
     proc.stderr.on('data', (chunk: string) => {
-      if (chunk.trim()) console.warn(`[lsp:${this.config.id}]`, chunk.trim())
+      if (chunk.trim()) console.debug(`[lsp:${this.config.id}]`, chunk.trim())
     })
 
     proc.stdin.on('error', (err) => {
@@ -819,17 +832,38 @@ function mergeAnswers(kind: LspRequestKind, answers: readonly unknown[]): unknow
   }
 }
 
+/** Whether two id sets hold the same members — the disabled-set change guard. */
+function sameIds(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const id of a) if (!b.has(id)) return false
+  return true
+}
+
 export interface LanguageServerManagerOptions {
   /** Server configs to serve from. Defaults to the shared registry. */
   registry?: readonly LanguageServerConfig[]
   /** Project root used when no root marker matches. Defaults to app state. */
   resolveProjectRoot?: () => string | null
+  /** Server ids to keep switched off (`editor.lsp.disabled`). */
+  disabledServerIds?: readonly string[]
 }
 
 export class LanguageServerManager extends EventEmitter {
   private readonly sessions = new Map<string, LanguageServerSession>()
   private readonly injectedRegistry: readonly LanguageServerConfig[] | null
   private readonly resolveProjectRoot: () => string | null
+  /**
+   * Server ids the user switched off. Filtered out of `registry` so no session
+   * spawns for them, and re-derived — sessions disposed, documents reattached —
+   * whenever `setDisabledServerIds` is handed a new set.
+   */
+  private disabledServerIds: ReadonlySet<string>
+  /**
+   * Every document the renderer has open, by URI. Sessions hold their own copies,
+   * but a server toggled off drops its sessions — this is the one place the full
+   * document survives, so re-enabling a server can replay `didOpen` to it.
+   */
+  private readonly openDocuments = new Map<string, LspTextDocument>()
   /**
    * Where a URI's sessions were found when it was opened. `didClose` carries a
    * path so this is only a fast path, but a file deleted from disk between open
@@ -848,15 +882,88 @@ export class LanguageServerManager extends EventEmitter {
     super()
     this.injectedRegistry = options.registry ?? null
     this.resolveProjectRoot = options.resolveProjectRoot ?? getCurrentProjectPath
+    this.disabledServerIds = new Set(options.disabledServerIds ?? [])
   }
 
   /**
    * Built on first use, not at construction: the default registry stats the
    * filesystem looking for servers, and this module is imported long before a
    * window exists to want one.
+   *
+   * The disabled filter is applied per-read rather than baked in, so
+   * `setDisabledServerIds` takes effect on the very next resolution.
    */
   private get registry(): readonly LanguageServerConfig[] {
+    return filterDisabledServers(this.baseRegistry, [...this.disabledServerIds])
+  }
+
+  /** The composed registry before the disabled filter — every server Kleron knows. */
+  private get baseRegistry(): readonly LanguageServerConfig[] {
     return this.injectedRegistry ?? defaultLanguageServers()
+  }
+
+  /**
+   * Every language id some registered server claims, disabled or not.
+   *
+   * The renderer keys "should I even open a document?" off this: a disabled
+   * server stays in the set so re-enabling it lights up already-open files
+   * without the renderer having to re-fetch. What a *disabled* server will not
+   * do is spawn — that filtering happens in `registry`, out of the renderer's view.
+   */
+  capableLanguageIds(): string[] {
+    const ids = new Set<string>()
+    for (const config of this.baseRegistry) {
+      for (const languageId of config.languageIds) ids.add(languageId)
+    }
+    return [...ids]
+  }
+
+  /**
+   * Switch the set of disabled servers, disposing and reattaching in place — no
+   * app restart. Newly-disabled servers lose their live sessions; newly-enabled
+   * ones pick up every document still open. A no-op when the set is unchanged,
+   * so it is safe to call on every settings change.
+   */
+  setDisabledServerIds(ids: readonly string[]): void {
+    const next = new Set(ids)
+    if (sameIds(next, this.disabledServerIds)) return
+    this.disabledServerIds = next
+
+    // Drop the sessions of servers that just went dark. Disposal emits a final
+    // `stopped`, which is what tells the editor the server is gone.
+    for (const [key, session] of [...this.sessions]) {
+      if (next.has(session.config.id)) {
+        session.dispose()
+        this.sessions.delete(key)
+      }
+    }
+    for (const [uri, keys] of [...this.sessionsByUri]) {
+      const live = keys.filter((key) => this.sessions.has(key))
+      if (live.length > 0) this.sessionsByUri.set(uri, live)
+      else this.sessionsByUri.delete(uri)
+    }
+
+    // A gap announced under the old set (a `none <lang>` for a language whose
+    // only server was off) must not outlive it — clear and let the replay below
+    // re-announce whatever still holds.
+    this.announced.clear()
+
+    // Replay open documents through the new registry: `acquireSessions` now
+    // yields any just-enabled server, and `syncDocument` sends `didOpen` only to
+    // sessions that have not seen the file — so surviving servers are untouched.
+    // `ensureReady` is what actually spawns a freshly-created session; without it
+    // the config would sit inert and the reattached server never start.
+    for (const document of this.openDocuments.values()) {
+      const sessions = this.acquireSessions(document.filePath, document.languageId)
+      if (sessions.length === 0) continue
+      this.rememberSessions(document.uri, sessions)
+      for (const session of sessions) {
+        session.syncDocument(document)
+        void session.ensureReady().catch((err: unknown) => {
+          console.warn(`[lsp] ${session.config.id} failed to reattach:`, err)
+        })
+      }
+    }
   }
 
   onDiagnostics(listener: (payload: LspDiagnosticsPayload) => void): () => void {
@@ -900,6 +1007,7 @@ export class LanguageServerManager extends EventEmitter {
    */
   notify(notification: LspNotification): void {
     if (notification.kind === 'didClose') {
+      this.openDocuments.delete(notification.uri)
       const keys = this.sessionsByUri.get(notification.uri)
       this.sessionsByUri.delete(notification.uri)
       const sessions = keys
@@ -912,6 +1020,9 @@ export class LanguageServerManager extends EventEmitter {
     }
 
     const document = notification.document
+    // Kept whether or not a server serves it now: a disabled server re-enabled
+    // later replays `didOpen` from here (`setDisabledServerIds`).
+    this.openDocuments.set(document.uri, document)
     const sessions = this.acquireSessions(document.filePath, document.languageId)
     if (sessions.length === 0) return
 
@@ -1196,6 +1307,7 @@ export class LanguageServerManager extends EventEmitter {
     for (const session of this.sessions.values()) session.dispose()
     this.sessions.clear()
     this.sessionsByUri.clear()
+    this.openDocuments.clear()
     // Roots are about to change; what was missing where is no longer a claim
     // worth keeping, and the next document re-announces whatever still holds.
     this.announced.clear()

@@ -322,6 +322,7 @@ declare global {
       ) => Promise<LspResult<LspRequestResult<K>>>
       lspNotify: (notification: LspNotification) => void
       lspStatuses: () => Promise<LspServerStatus[]>
+      lspLanguages: () => Promise<string[]>
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
       // External editor IPC (M1 — WS-E)

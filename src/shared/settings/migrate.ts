@@ -93,6 +93,27 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
     changed = true
   }
 
+  // WS15-11: the three per-language LSP booleans became one list of disabled
+  // *server ids*. A `false` meant "don't run this server", so it maps to the
+  // server's id in `editor.lsp.disabled`; the keys themselves are then dropped by
+  // the unrecognised-key sweep below (they left the schema). Read before that cut.
+  const LEGACY_LSP_SERVER_IDS: Record<string, string> = {
+    'editor.lsp.typescript': 'typescript',
+    'editor.lsp.vue': 'vue',
+    'editor.lsp.rust': 'rust-analyzer'
+  }
+  const hasLegacyLsp = Object.keys(LEGACY_LSP_SERVER_IDS).some((key) => key in raw)
+  if (hasLegacyLsp && raw['editor.lsp.disabled'] === undefined) {
+    const disabled: string[] = []
+    for (const [key, serverId] of Object.entries(LEGACY_LSP_SERVER_IDS)) {
+      if (raw[key] === false) disabled.push(serverId)
+    }
+    if (disabled.length > 0) {
+      raw['editor.lsp.disabled'] = disabled
+      changed = true
+    }
+  }
+
   for (const key of REMOVED_KEYS) {
     if (key in raw) {
       delete raw[key]

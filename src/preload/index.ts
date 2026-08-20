@@ -529,6 +529,7 @@ const api = {
     ipcRenderer.send('lsp:notify', notification)
   },
   lspStatuses: () => ipcRenderer.invoke('lsp:status') as Promise<LspServerStatus[]>,
+  lspLanguages: () => ipcRenderer.invoke('lsp:languages') as Promise<string[]>,
   onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void): (() => void) => {
     const handler = (_: unknown, payload: LspDiagnosticsPayload): void => callback(payload)
     ipcRenderer.on('lsp:diagnostics', handler)

@@ -390,30 +390,6 @@
                 class="w-32"
               />
             </UFormField>
-
-            <UFormField
-              v-show="vis('editor.lsp.typescript')"
-              label="TypeScript & JavaScript"
-              description="Run a language server for .ts, .tsx, .js and .jsx files."
-            >
-              <USwitch v-model="lspTypescript" />
-            </UFormField>
-
-            <UFormField
-              v-show="vis('editor.lsp.vue')"
-              label="Vue"
-              description="Run a language server for Vue single-file components."
-            >
-              <USwitch v-model="lspVue" />
-            </UFormField>
-
-            <UFormField
-              v-show="vis('editor.lsp.rust')"
-              label="Rust"
-              description="Run rust-analyzer for Rust files."
-            >
-              <USwitch v-model="lspRust" />
-            </UFormField>
           </template>
         </div>
       </div>
@@ -578,10 +554,7 @@ const languageServerGroupVisible = computed(() =>
     'editor.lsp.diagnostics',
     'editor.lsp.hover',
     'editor.lsp.clickToDefinition',
-    'editor.lsp.syncDelay',
-    'editor.lsp.typescript',
-    'editor.lsp.vue',
-    'editor.lsp.rust'
+    'editor.lsp.syncDelay'
   ].some(vis)
 )
 const autoSaveGroupVisible = computed(() =>
@@ -846,21 +819,6 @@ const lspClickToDefinition = computed({
 const lspSyncDelay = computed({
   get: () => settingsStore.get('editor.lsp.syncDelay'),
   set: (v: number) => settingsStore.set('editor.lsp.syncDelay', v)
-})
-
-const lspTypescript = computed({
-  get: () => settingsStore.get('editor.lsp.typescript'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.typescript', v)
-})
-
-const lspVue = computed({
-  get: () => settingsStore.get('editor.lsp.vue'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.vue', v)
-})
-
-const lspRust = computed({
-  get: () => settingsStore.get('editor.lsp.rust'),
-  set: (v: boolean) => settingsStore.set('editor.lsp.rust', v)
 })
 
 const hoverDelay = computed({

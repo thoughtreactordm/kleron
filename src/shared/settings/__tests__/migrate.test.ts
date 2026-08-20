@@ -154,6 +154,45 @@ describe('migrateStoredSettings', () => {
     expect(raw).toEqual({ 'editor.fontSize': 15 })
   })
 
+  // WS15-11: the three per-language LSP booleans became one list of disabled
+  // server *ids*. A stored `false` (don't run this server) has to survive as the
+  // right id, and the retired keys must not linger.
+  it('folds a disabled legacy LSP server onto editor.lsp.disabled by its id', () => {
+    const raw: Record<string, unknown> = { 'editor.lsp.rust': false }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['editor.lsp.disabled']).toEqual(['rust-analyzer'])
+    expect(raw).not.toHaveProperty('editor.lsp.rust')
+  })
+
+  it('maps each legacy LSP key to its server id', () => {
+    const raw: Record<string, unknown> = {
+      'editor.lsp.typescript': false,
+      'editor.lsp.vue': false,
+      'editor.lsp.rust': false
+    }
+    migrateStoredSettings(raw)
+    expect(raw['editor.lsp.disabled']).toEqual(['typescript', 'vue', 'rust-analyzer'])
+  })
+
+  it('adds no disabled entry when every legacy LSP server was on', () => {
+    const raw: Record<string, unknown> = {
+      'editor.lsp.typescript': true,
+      'editor.lsp.vue': true,
+      'editor.lsp.rust': true
+    }
+    // The keys still leave the schema, so this is a change — but nothing is
+    // disabled, which is the default and needs no key.
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw).not.toHaveProperty('editor.lsp.disabled')
+    expect(raw).not.toHaveProperty('editor.lsp.rust')
+  })
+
+  it('leaves an already-migrated editor.lsp.disabled untouched', () => {
+    const raw: Record<string, unknown> = { 'editor.lsp.disabled': ['vue'] }
+    expect(migrateStoredSettings(raw)).toBe(false)
+    expect(raw['editor.lsp.disabled']).toEqual(['vue'])
+  })
+
   it('leaves every migrated value valid against its metadata', () => {
     const raw = legacyProfile()
     migrateStoredSettings(raw)

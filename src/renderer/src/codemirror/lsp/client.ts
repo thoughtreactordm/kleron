@@ -39,6 +39,7 @@ import type { LanguageId } from '../languages'
 import {
   capabilitiesFor,
   currentVersion,
+  isLspCapableLanguage,
   lspNotify,
   lspRequest,
   nextVersion,
@@ -60,37 +61,22 @@ import {
 // ---------------------------------------------------------------------------
 
 /**
- * Language id → the setting that switches its server off.
+ * True when language servers are on *and* some server claims this language.
  *
- * This table doubles as the answer to "should we even try?": a language absent
- * from it has no server config in the main process either, so opening a
- * document for it would be an IPC round trip whose only outcome is an
- * `unavailable` status. WS15-8 adds a server config and a key here together.
+ * "Some server claims it" is asked of the main-process registry
+ * (`isLspCapableLanguage`), not a table here: which languages are served is the
+ * registry's to know, and per-server enablement (`editor.lsp.disabled`) is
+ * enforced there too — a server switched off simply stops spawning. This gate is
+ * only the coarse "is a document worth opening?" question, so a language with no
+ * server at all never costs an IPC round trip whose only answer is `unavailable`.
+ *
+ * Both reads are reactive: flipping `editor.lsp.enabled`, or the registry
+ * answering after startup, re-runs the callers that watch this.
  */
-const LSP_LANGUAGE_SETTINGS = {
-  typescript: 'editor.lsp.typescript',
-  tsx: 'editor.lsp.typescript',
-  javascript: 'editor.lsp.typescript',
-  jsx: 'editor.lsp.typescript',
-  vue: 'editor.lsp.vue',
-  rust: 'editor.lsp.rust'
-} as const
-
-type LspCapableLanguage = keyof typeof LSP_LANGUAGE_SETTINGS
-
-/** The per-language toggle for `languageId`, or null when no server serves it. */
-export function lspSettingForLanguage(
-  languageId: string
-): (typeof LSP_LANGUAGE_SETTINGS)[LspCapableLanguage] | null {
-  return LSP_LANGUAGE_SETTINGS[languageId as LspCapableLanguage] ?? null
-}
-
-/** True when language servers are on *and* this language is enabled. */
 export function lspEnabledForLanguage(languageId: string): boolean {
   const settings = useSettingsStore()
   if (!settings.get('editor.lsp.enabled')) return false
-  const key = lspSettingForLanguage(languageId)
-  return key !== null && settings.get(key)
+  return isLspCapableLanguage(languageId)
 }
 
 // ---------------------------------------------------------------------------

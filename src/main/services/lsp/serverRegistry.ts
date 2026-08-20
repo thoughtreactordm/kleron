@@ -5,7 +5,13 @@
 // languages, what marks the workspace root for it, and what to hand it at
 // `initialize`. `LanguageServerManager` turns one into a running session.
 //
-// Three servers (WS15-8):
+// The registry is composed from three sources — `builtins ++ catalog ++ user`
+// (`composeLanguageServers`) — so a bundled server, a detected one and a
+// user-declared one all land in the same shape. `builtinLanguageServers` below
+// is only the first layer; the others are seams (`catalogLanguageServers`,
+// `userLanguageServers`) that WS15-13/14 fill.
+//
+// The three builtin servers (WS15-8):
 //
 //   - **typescript-language-server** for `.ts` / `.tsx` / `.js` / `.jsx`, and —
 //     with `@vue/typescript-plugin` loaded — the TypeScript half of `.vue`.
@@ -46,12 +52,23 @@ export const TYPESCRIPT_SERVER_ID = 'typescript'
 export const VUE_SERVER_ID = 'vue'
 export const RUST_SERVER_ID = 'rust-analyzer'
 
+/**
+ * Where a config entered the registry from. `builtin` is what Kleron ships,
+ * `catalog` is a known server detected on the machine (WS15-14), `user` is one
+ * the user declared themselves (WS15-13). The settings UI reads this to say how
+ * a server got here and what may be edited; `mergeRegistries` lets a later
+ * source override an earlier one by id, so this also records who won.
+ */
+export type LspServerSource = 'builtin' | 'catalog' | 'user'
+
 /** A value that may be computed from the workspace root a session is scoped to. */
 export type PerRoot<T> = T | ((root: string) => T)
 
 export interface LanguageServerConfig {
   /** Stable id, surfaced in status payloads and logs. */
   id: string
+  /** Origin of this config. Defaults to `builtin` when a source omits it. */
+  source?: LspServerSource
   /** Executable name or absolute path; resolved through `PATH` when bare. */
   command: string
   args: PerRoot<string[]>
@@ -200,7 +217,9 @@ export interface RegistryOptions {
 }
 
 /**
- * The configured servers for this installation.
+ * The servers Kleron ships and knows how to spawn itself — the `builtin` layer
+ * of the composed registry (`builtins ++ catalog ++ user`, see
+ * `composeLanguageServers`).
  *
  * Anything that cannot be found becomes a config carrying an
  * `unavailableReason` rather than a missing entry, so the language still
@@ -209,7 +228,7 @@ export interface RegistryOptions {
  * state, and there is nothing useful to say about a `.vue` file when the Vue
  * server was never shipped.
  */
-export function buildLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
+export function builtinLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
   const { appDir, home, env, platform, execPath } = options
   const node = nodeRuntime(execPath)
   const servers: LanguageServerConfig[] = []
@@ -228,6 +247,7 @@ export function buildLanguageServers(options: RegistryOptions): LanguageServerCo
   if (vueServerEntry) {
     servers.push({
       id: VUE_SERVER_ID,
+      source: 'builtin',
       command: node.command,
       // `--tsdk` is the only channel Volar's entry point reads TypeScript from;
       // without it the server falls back to whichever copy sits next to its own
@@ -250,6 +270,7 @@ export function buildLanguageServers(options: RegistryOptions): LanguageServerCo
   if (tsServerEntry) {
     servers.push({
       id: TYPESCRIPT_SERVER_ID,
+      source: 'builtin',
       command: node.command,
       args: [tsServerEntry, '--stdio'],
       // `vue` is in the list only when the plugin that makes tsserver able to
@@ -298,6 +319,7 @@ export function buildLanguageServers(options: RegistryOptions): LanguageServerCo
   const rustAnalyzer = findExecutable('rust-analyzer', rustAnalyzerSearchDirs(home), env, platform)
   servers.push({
     id: RUST_SERVER_ID,
+    source: 'builtin',
     command: rustAnalyzer ?? 'rust-analyzer',
     args: [],
     languageIds: ['rust'],
@@ -314,8 +336,83 @@ export function buildLanguageServers(options: RegistryOptions): LanguageServerCo
   return servers
 }
 
+// ---------------------------------------------------------------------------
+// Composing sources
+// ---------------------------------------------------------------------------
+
 /**
- * Kleron's own registry, built once on first use.
+ * Known servers detected on this machine but not bundled — the `catalog` layer.
+ * Empty until WS15-14 fills it; declared now so the composition has the seam.
+ * WS15-14 will thread `RegistryOptions` (env, PATH, platform) through for the
+ * detection — nothing to detect against yet, so it takes none.
+ */
+export function catalogLanguageServers(): LanguageServerConfig[] {
+  return []
+}
+
+/**
+ * Servers the user declared themselves (`lsp.json`) — the `user` layer. Empty
+ * until WS15-13 parses that file; declared now so the composition has the seam.
+ */
+export function userLanguageServers(): LanguageServerConfig[] {
+  return []
+}
+
+/**
+ * Fold registry sources into one, later sources overriding earlier ones by id.
+ *
+ * Order in the result is *first-declaration* order, not last: `configsForLanguage`
+ * reads it as preference order (Volar before tsserver for `.vue`), and a `user`
+ * override of `typescript` must keep tsserver behind Volar rather than jump the
+ * queue for being declared later. So an id holds the slot its first appearance
+ * won and only its contents are replaced.
+ */
+export function mergeRegistries(
+  ...sources: readonly (readonly LanguageServerConfig[])[]
+): LanguageServerConfig[] {
+  const order: string[] = []
+  const byId = new Map<string, LanguageServerConfig>()
+  for (const source of sources) {
+    for (const config of source) {
+      if (!byId.has(config.id)) order.push(config.id)
+      byId.set(config.id, config)
+    }
+  }
+  return order.map((id) => byId.get(id) as LanguageServerConfig)
+}
+
+/**
+ * The registry minus the servers the user switched off (`editor.lsp.disabled`).
+ *
+ * A disabled server is *removed*, not marked: `configsForLanguage` then resolves
+ * as if it were never configured, so no session is spawned and the language
+ * falls back to whatever else serves it (or to none). Pure so the manager can
+ * re-derive it whenever the setting changes — see [[vitest-no-electron-stub]].
+ */
+export function filterDisabledServers(
+  registry: readonly LanguageServerConfig[],
+  disabledIds: readonly string[]
+): LanguageServerConfig[] {
+  if (disabledIds.length === 0) return [...registry]
+  const off = new Set(disabledIds)
+  return registry.filter((config) => !off.has(config.id))
+}
+
+/** `builtins ++ catalog ++ user`, merged by id — the full registry for `options`. */
+export function composeLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
+  return mergeRegistries(
+    builtinLanguageServers(options),
+    catalogLanguageServers(),
+    userLanguageServers()
+  )
+}
+
+// ---------------------------------------------------------------------------
+// The running app's registry
+// ---------------------------------------------------------------------------
+
+/**
+ * Kleron's own registry, composed once on first use.
  *
  * Lazy because building it touches the filesystem, and deferred to the running
  * app because `__dirname` is where Kleron's `node_modules` is found from — under
@@ -324,12 +421,25 @@ export function buildLanguageServers(options: RegistryOptions): LanguageServerCo
  */
 let cached: LanguageServerConfig[] | null = null
 
+function appRegistryOptions(): RegistryOptions {
+  return { appDir: typeof __dirname === 'string' ? __dirname : process.cwd() }
+}
+
 export function defaultLanguageServers(): readonly LanguageServerConfig[] {
-  if (!cached) {
-    cached = buildLanguageServers({
-      appDir: typeof __dirname === 'string' ? __dirname : process.cwd()
-    })
-  }
+  if (!cached) cached = composeLanguageServers(appRegistryOptions())
+  return cached
+}
+
+/**
+ * Recompose the registry from its sources and return it.
+ *
+ * The seam every runtime source change comes through: a catalog re-scan or an
+ * edited `lsp.json` recomposes here, and the manager reads the fresh set on its
+ * next `configsForLanguage`. Toggling `editor.lsp.disabled` does *not* need this
+ * — that is a filter over the composed set, applied per-read by the manager.
+ */
+export function rebuildLanguageServers(): readonly LanguageServerConfig[] {
+  cached = composeLanguageServers(appRegistryOptions())
   return cached
 }
 

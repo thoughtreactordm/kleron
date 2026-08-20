@@ -60,9 +60,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'editor.lsp.hover': true,
   'editor.lsp.clickToDefinition': true,
   'editor.lsp.syncDelay': 250,
-  'editor.lsp.typescript': true,
-  'editor.lsp.vue': true,
-  'editor.lsp.rust': true,
+  'editor.lsp.disabled': [],
 
   // Terminal
   'terminal.fontFamily': 'Menlo, Courier New, monospace',

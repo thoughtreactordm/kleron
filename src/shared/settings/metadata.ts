@@ -375,24 +375,11 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 2000
   },
   {
-    key: 'editor.lsp.typescript',
-    valueType: 'boolean',
-    default: true,
-    description: 'Run a language server for TypeScript and JavaScript files',
-    group: 'editor'
-  },
-  {
-    key: 'editor.lsp.vue',
-    valueType: 'boolean',
-    default: true,
-    description: 'Run a language server for Vue single-file components',
-    group: 'editor'
-  },
-  {
-    key: 'editor.lsp.rust',
-    valueType: 'boolean',
-    default: true,
-    description: 'Run rust-analyzer for Rust files',
+    key: 'editor.lsp.disabled',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Server ids whose language server is switched off (e.g. "typescript", "vue", "rust-analyzer") — managed from the Language Servers settings, not edited here',
     group: 'editor'
   },
 

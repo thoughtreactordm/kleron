@@ -223,6 +223,27 @@ export function capabilitiesFor(languageId: LspLanguageId): LspServerCapabilitie
 
 let started = false
 
+// ---------------------------------------------------------------------------
+// Capable languages
+// ---------------------------------------------------------------------------
+
+/**
+ * Language ids some registered server claims — the answer to "is a document even
+ * worth opening for this file?". Read from the main-process registry rather than
+ * hardcoded, so a server added there (bundled, detected or user-declared) becomes
+ * editable here with no second list to keep in step.
+ *
+ * A *disabled* server stays in this set: turning it back on should light up the
+ * files already open, and main reattaches them (`setDisabledServerIds`) without
+ * the renderer re-asking.
+ */
+const capableLanguages = reactive(new Set<string>())
+
+/** True when some server claims `languageId`. Reactive — fills once the registry answers. */
+export function isLspCapableLanguage(languageId: string): boolean {
+  return capableLanguages.has(languageId)
+}
+
 /**
  * Attach the push listeners. Idempotent and called from the first client that
  * needs it, so a build that never opens an editor never subscribes.
@@ -256,6 +277,13 @@ export function startLspBridge(): void {
   void window.api.lspStatuses?.().then((current) => {
     for (const status of current) statuses.set(statusKey(status), status)
   })
+
+  // Which languages have a server at all. One fetch: the set is static for the
+  // life of the window until a source changes (WS15-13/14), which will push.
+  void window.api.lspLanguages?.().then((languages) => {
+    capableLanguages.clear()
+    for (const language of languages) capableLanguages.add(language)
+  })
 }
 
 /** Drop every cached diagnostic and version. Test-only. */
@@ -264,5 +292,6 @@ export function _resetLspBridge(): void {
   sinks.clear()
   lastDiagnostics.clear()
   statuses.clear()
+  capableLanguages.clear()
   started = false
 }

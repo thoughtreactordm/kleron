@@ -178,12 +178,8 @@ export interface SettingsSchema {
   'editor.lsp.clickToDefinition': boolean
   /** Quiet period in ms before an edit is sent to the language server */
   'editor.lsp.syncDelay': number
-  /** Run a language server for TypeScript and JavaScript files */
-  'editor.lsp.typescript': boolean
-  /** Run a language server for Vue single-file components */
-  'editor.lsp.vue': boolean
-  /** Run rust-analyzer for Rust files */
-  'editor.lsp.rust': boolean
+  /** Server ids switched off (e.g. 'typescript', 'vue', 'rust-analyzer') */
+  'editor.lsp.disabled': string[]
 
   // Terminal
   /** Font stack for the terminal (separate from editor) */
