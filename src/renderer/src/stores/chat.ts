@@ -85,6 +85,20 @@ const STREAM_PREFIX = 'stream:'
  */
 const DRAFT_KEY = '__draft__'
 
+/**
+ * Per-panel draft key prefix. The primary chat panel owns the single `DRAFT_KEY`
+ * bucket, but spawned chat panels each need their OWN pre-send draft so their
+ * composer selection (agent/effort/FAFO/permission mode) is isolated before the
+ * first message assigns a real conversation id. Keying every unsent panel to the
+ * one `DRAFT_KEY` is exactly what made the composer bar appear "shared".
+ */
+const DRAFT_PREFIX = '__draft__:'
+
+/** A draft bucket has no SQLite row — never persist composer selection to it. */
+function isDraftKey(key: string): boolean {
+  return key === DRAFT_KEY || key.startsWith(DRAFT_PREFIX)
+}
+
 const EFFORT_LEVELS = new Set<EffortLevel>([
   'none',
   'low',
@@ -219,7 +233,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function persistComposerSelection(convKey: string): void {
-    if (convKey === DRAFT_KEY) return
+    if (isDraftKey(convKey)) return
     const state = convStates.get(convKey)
     if (!state) return
     window.api
@@ -428,6 +442,58 @@ export const useChatStore = defineStore('chat', () => {
       readState(_currentConvId.value).fafoMode = v
     }
   })
+
+  // ── Conversation-scoped composer accessors ──────────────────────────────
+  // The `selectedAgent`/`selectedEffort`/`fafoMode` computeds above always
+  // track the FOCUSED conversation. Spawned chat panels (Chat.vue) drive their
+  // own conversation independently of focus, so they must address the composer
+  // selection by explicit convId — exactly like `getMessagesFor` et al. do.
+  function effortFor(convId: string | null): EffortLevel | null {
+    return readState(convId).effort
+  }
+  function fafoFor(convId: string | null): boolean {
+    return readState(convId).fafoMode
+  }
+  function setComposerAgent(convId: string | null, agent: AgentConfig | null): void {
+    writeComposerAgent(convId, agent)
+  }
+  function setComposerEffort(convId: string | null, effort: EffortLevel | null): void {
+    writeComposerEffort(convId, effort)
+  }
+  function setFafoFor(convId: string | null, v: boolean): void {
+    readState(convId).fafoMode = v
+  }
+
+  // ── Per-panel draft buckets ─────────────────────────────────────────────
+  // Spawned chat panels have no conversation id until their first send, so each
+  // gets an instance-scoped draft key. Without this every unsent panel would
+  // read/write the single shared `DRAFT_KEY` bucket — the actual cause of the
+  // "every command bar mirrors every other" bug.
+  function draftKeyFor(instanceId: string): string {
+    return `${DRAFT_PREFIX}${instanceId}`
+  }
+
+  /** Materialise a spawned panel's own draft bucket (seeded from the sticky default). */
+  function ensureComposerDraft(key: string): void {
+    ensureConvState(key)
+  }
+
+  /**
+   * Adopt a spawned panel's draft bucket as its freshly-created conversation,
+   * carrying the panel's pre-send composer selection into the real thread.
+   * Returns the promoted state so the caller can persist its selection.
+   */
+  function promoteComposerDraft(draftKey: string, convId: string): ConversationState {
+    const bucket = convStates.get(draftKey) ?? newConversationState()
+    convStates.set(convId, bucket)
+    convStates.delete(draftKey)
+    return bucket
+  }
+
+  /** Drop a spawned panel's draft bucket when the panel closes unsent. */
+  function discardComposerDraft(key: string): void {
+    if (key.startsWith(DRAFT_PREFIX)) convStates.delete(key)
+  }
 
   /**
    * Monotonic counter bumped whenever message content changes in a way that
@@ -767,20 +833,28 @@ export const useChatStore = defineStore('chat', () => {
     void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
   }
 
+  /** Read a specific conversation's permission mode (spawned panels address by convId). */
+  function permissionModeFor(convId: string | null): PermissionMode {
+    return getPermissionMode(keyFor(convId))
+  }
+
+  /** Set a specific conversation's permission mode (mirrors the focused setter). */
+  function setPermissionModeFor(convId: string | null, mode: PermissionMode): void {
+    const convKey = keyFor(convId)
+    permissionModes.set(convKey, mode)
+    // Persist as the sticky default so the choice survives app restarts.
+    void settingsStore.set('chat.permissionMode', mode)
+    syncPermissionMode(convKey)
+    // Short-circuit: switching to Auto mid-turn should also clear any card
+    // already on screen, not just future requests. Questions / plan exits still
+    // need a human, so they stay queued.
+    if (mode === 'auto') autoAllowPending(convKey)
+  }
+
   /** Focused conversation's permission mode (writable view for the composer). */
   const focusedPermissionMode = computed<PermissionMode>({
-    get: () => getPermissionMode(keyFor(_currentConvId.value)),
-    set: (mode) => {
-      const convKey = keyFor(_currentConvId.value)
-      permissionModes.set(convKey, mode)
-      // Persist as the sticky default so the choice survives app restarts.
-      void settingsStore.set('chat.permissionMode', mode)
-      syncPermissionMode(convKey)
-      // Short-circuit: switching to Auto mid-turn should also clear any card
-      // already on screen, not just future requests. Questions / plan exits still
-      // need a human, so they stay queued.
-      if (mode === 'auto') autoAllowPending(convKey)
-    }
+    get: () => permissionModeFor(_currentConvId.value),
+    set: (mode) => setPermissionModeFor(_currentConvId.value, mode)
   })
 
   /** Auto-allow a conversation's queued generic tool requests (Auto-mode drain). */
@@ -1777,40 +1851,53 @@ export const useChatStore = defineStore('chat', () => {
     return ids
   })
 
+  /**
+   * Load a conversation's messages + composer selection into `convStates`
+   * WITHOUT changing focus. Cold-loads from SQLite once; a no-op if the
+   * conversation already has live state. Spawned panels bound to a background
+   * conversation call this so their state resolves to their own bucket instead
+   * of falling back to the shared draft.
+   */
+  async function hydrateConversation(conversationId: string): Promise<void> {
+    if (convStates.has(conversationId)) return
+    // Check whether a persistent stream session is still alive so we can
+    // reattach rather than orphan it.
+    const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
+    const [persisted, conv] = await Promise.all([
+      window.api.chatGetMessages(conversationId),
+      window.api.chatGetConversation(conversationId)
+    ])
+
+    // Re-check after the awaits — a concurrent switch/hydrate may have won.
+    if (convStates.has(conversationId)) return
+
+    const state = ensureConvState(conversationId)
+    state.messages = persisted.map(toRuntimeMessage)
+    if (alive && conv?.sessionIds?.claude) {
+      // Stream process is still running — preserve chatSession for reattach.
+      state.chatSession = {
+        claudeSessionId: conv.sessionIds.claude,
+        agentId: conv.sessionIds.claudeAgentId
+      }
+      persistentStreamConvIds.add(conversationId)
+    } else {
+      state.chatSession = conv?.sessionIds?.claude
+        ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
+        : {}
+    }
+    // Restore composer agent/effort. FAFO stays false (reload-ephemeral).
+    if (conv?.composerSelection) {
+      state.agentId = conv.composerSelection.agentId
+      state.effort = parseEffort(conv.composerSelection.effort)
+    }
+  }
+
   async function switchConversation(conversationId: string): Promise<void> {
     if (conversationId === _currentConvId.value) return
 
     // If the target already has live state (it was open / streaming in the
     // background) just refocus it — its messages and stream pointers are intact.
-    if (!convStates.has(conversationId)) {
-      // Cold conversation — load from SQLite. Check whether a persistent stream
-      // session is still alive so we can reattach rather than orphan it.
-      const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
-      const [persisted, conv] = await Promise.all([
-        window.api.chatGetMessages(conversationId),
-        window.api.chatGetConversation(conversationId)
-      ])
-
-      const state = ensureConvState(conversationId)
-      state.messages = persisted.map(toRuntimeMessage)
-      if (alive && conv?.sessionIds?.claude) {
-        // Stream process is still running — preserve chatSession for reattach.
-        state.chatSession = {
-          claudeSessionId: conv.sessionIds.claude,
-          agentId: conv.sessionIds.claudeAgentId
-        }
-        persistentStreamConvIds.add(conversationId)
-      } else {
-        state.chatSession = conv?.sessionIds?.claude
-          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
-          : {}
-      }
-      // Restore composer agent/effort. FAFO stays false (reload-ephemeral).
-      if (conv?.composerSelection) {
-        state.agentId = conv.composerSelection.agentId
-        state.effort = parseEffort(conv.composerSelection.effort)
-      }
-    }
+    await hydrateConversation(conversationId)
 
     _currentConvId.value = conversationId
     notifyScroll()
@@ -1909,6 +1996,17 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     selectedEffort,
     fafoMode,
+    agentConfigFor,
+    effortFor,
+    fafoFor,
+    setComposerAgent,
+    setComposerEffort,
+    setFafoFor,
+    draftKeyFor,
+    ensureComposerDraft,
+    promoteComposerDraft,
+    discardComposerDraft,
+    hydrateConversation,
     activeTerminalId,
     streamingTurnTerminalId,
     isStreaming,
@@ -1993,6 +2091,8 @@ export const useChatStore = defineStore('chat', () => {
     isInteractionDetached,
     clearPermissions,
     focusedPermissionMode,
+    permissionModeFor,
+    setPermissionModeFor,
     syncPermissionMode,
     cyclePermissionMode,
     allowFocusedPermission,

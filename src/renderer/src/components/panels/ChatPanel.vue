@@ -7,6 +7,7 @@
       <Chat
         :bound-conversation-id="boundConversationId"
         :is-spawned="isSpawned"
+        :instance-id="panelId"
         @conversation-bound="onConversationBound"
       />
     </div>

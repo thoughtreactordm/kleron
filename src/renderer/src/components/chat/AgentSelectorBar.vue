@@ -11,7 +11,7 @@
         @click="chatStore.toggleSidebar()"
       />
       <AgentSelector
-        :selected-id="chatStore.selectedAgent?.id"
+        :selected-id="composerAgent?.id"
         :disabled="props.streaming"
         @select="emit('agentChange', $event)"
       />
@@ -74,7 +74,7 @@
         <div
           class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
           :class="
-            chatStore.fafoMode
+            composerFafo
               ? 'bg-error/15 ring-error/50 shadow-sm shadow-error/30 brightness-125'
               : 'ring-transparent'
           "
@@ -82,15 +82,15 @@
           <UIcon
             name="i-lucide-bomb"
             class="size-3.5 transition-colors"
-            :class="chatStore.fafoMode ? 'text-error' : 'text-muted'"
+            :class="composerFafo ? 'text-error' : 'text-muted'"
           />
           <span
             class="text-xs leading-none select-none transition-colors"
-            :class="chatStore.fafoMode ? 'text-error font-semibold' : 'text-muted'"
+            :class="composerFafo ? 'text-error font-semibold' : 'text-muted'"
             >FAFO</span
           >
           <USwitch
-            v-model="chatStore.fafoMode"
+            v-model="composerFafo"
             color="error"
             size="xs"
             :disabled="props.streaming"
@@ -176,6 +176,12 @@ const props = defineProps<{
   input: string
   /** Whether THIS panel's conversation is currently streaming. */
   streaming?: boolean
+  /**
+   * The conversation this bar drives. Spawned chat panels pass their own
+   * `effectiveConvId` so the composer selection (agent/effort/FAFO/permission
+   * mode) is scoped to that panel's thread instead of the globally-focused one.
+   */
+  conversationId?: string | null
 }>()
 
 const emit = defineEmits<{
@@ -188,6 +194,17 @@ const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const { embedded } = useChatEmbed()
 
+// Conversation-scoped composer views. For the primary panel `conversationId`
+// resolves to the focused conversation, so these mirror the store's focused
+// computeds; for spawned panels they address that panel's own thread.
+const convId = computed(() => props.conversationId ?? null)
+const composerAgent = computed(() => chatStore.agentConfigFor(convId.value))
+const composerEffort = computed(() => chatStore.effortFor(convId.value))
+const composerFafo = computed<boolean>({
+  get: () => chatStore.fafoFor(convId.value),
+  set: (v) => chatStore.setFafoFor(convId.value, v)
+})
+
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
 
 const freshMode = computed({
@@ -196,7 +213,7 @@ const freshMode = computed({
 })
 
 const fafoTooltip = computed(() =>
-  chatStore.fafoMode
+  composerFafo.value
     ? 'FAFO ON — agent will run on your current branch with no worktree.'
     : 'FAFO — run without a worktree on the current branch.'
 )
@@ -220,15 +237,15 @@ const EFFORT_OPTIONS: { value: EffortLevel | null; label: string }[] = [
   { value: 'none', label: 'None' }
 ]
 
-const showEffortPicker = computed(() => chatStore.selectedAgent?.supportsEffort)
+const showEffortPicker = computed(() => composerAgent.value?.supportsEffort)
 
 const effortLabel = computed(
-  () => EFFORT_OPTIONS.find((o) => o.value === chatStore.selectedEffort)?.label ?? 'Default'
+  () => EFFORT_OPTIONS.find((o) => o.value === composerEffort.value)?.label ?? 'Default'
 )
 
 const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
-  const brand = chatStore.selectedAgent?.brand
-  const validEfforts = chatStore.selectedAgent?.validEfforts
+  const brand = composerAgent.value?.brand
+  const validEfforts = composerAgent.value?.validEfforts
   const options = validEfforts
     ? EFFORT_OPTIONS.filter((o) => o.value === null || validEfforts.includes(o.value))
     : brand === 'claude'
@@ -239,9 +256,9 @@ const effortMenuItems = computed<DropdownMenuItem[][]>(() => {
   return [
     options.map((opt) => ({
       label: opt.label,
-      icon: chatStore.selectedEffort === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
+      icon: composerEffort.value === opt.value ? 'i-lucide-check' : 'i-lucide-circle',
       onSelect: () => {
-        chatStore.selectedEffort = opt.value
+        chatStore.setComposerEffort(convId.value, opt.value)
       }
     }))
   ]
@@ -286,13 +303,13 @@ const PERMISSION_MODES: {
 
 /** The runtime adapter for the selected agent (drives capability gates). */
 const selectedAdapter = computed(() => {
-  const agent = chatStore.selectedAgent
+  const agent = composerAgent.value
   return agent ? adapterOf(agent) : undefined
 })
 
 /** Whether the selected agent runs over the persistent stream pipeline. */
 const onStreamPipeline = computed(() => {
-  const agent = chatStore.selectedAgent
+  const agent = composerAgent.value
   if (!agent) return false
   if (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)) {
     return true
@@ -313,7 +330,7 @@ const ollama = useOllamaModels()
 
 /** The selected Ollama model name, or null when a non-Ollama agent is selected. */
 const selectedOllamaModel = computed(() =>
-  chatStore.selectedAgent?.brand === 'ollama' ? (chatStore.selectedAgent.model ?? null) : null
+  composerAgent.value?.brand === 'ollama' ? (composerAgent.value.model ?? null) : null
 )
 
 // Probe the selected Ollama model's tool support so Plan mode can gate on it.
@@ -343,7 +360,7 @@ const showPermissionMode = computed(
   () => onStreamPipeline.value && availablePermissionModes.value.length > 0
 )
 
-const permissionMode = computed(() => chatStore.focusedPermissionMode)
+const permissionMode = computed(() => chatStore.permissionModeFor(convId.value))
 
 const activePermissionMode = computed(() => {
   const current = PERMISSION_MODES.find((m) => m.value === permissionMode.value)
@@ -360,7 +377,7 @@ const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
     label: m.label,
     icon: permissionMode.value === m.value ? 'i-lucide-check' : m.icon,
     onSelect: () => {
-      chatStore.focusedPermissionMode = m.value
+      chatStore.setPermissionModeFor(convId.value, m.value)
     }
   }))
 ])
@@ -369,7 +386,7 @@ const permissionMenuItems = computed<DropdownMenuItem[][]>(() => [
 
 const OLLAMA_CTX_STEPS = [2048, 4096, 8192, 16384, 32768, 65536, 131072]
 
-const showOllamaContextSlider = computed(() => chatStore.selectedAgent?.brand === 'ollama')
+const showOllamaContextSlider = computed(() => composerAgent.value?.brand === 'ollama')
 
 const ollamaCtxIndex = computed({
   get: () => {
