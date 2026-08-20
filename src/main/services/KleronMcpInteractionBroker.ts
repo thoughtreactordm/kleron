@@ -6,13 +6,32 @@
 // the same `claudeStream:respondToPermission` IPC it already uses for Claude's
 // native control protocol; requestIds carrying the `kleron-mcp:` prefix are
 // routed here instead of to the Claude CLI stdin.
+//
+// Admission: one unanswered interaction per conversation. A second wait() for
+// the same conversation is refused (not queued) so parallel tool-calling
+// cannot stack live cards or hold N MCP responses open. Callers must invoke
+// wait() BEFORE emitting the permission card — a refused call never surfaces
+// UI. Queue was considered; a queued MCP response would sit open for the
+// earlier question's duration plus its own, against interactionTimeoutMinutes.
 
 import type { PermissionDecision } from './ClaudeStreamSession'
+import { INTERACTION_BUSY_MESSAGE } from '../../shared/streamEvents'
 
 export const KLERON_MCP_REQUEST_PREFIX = 'kleron-mcp:'
 
+/** Thrown synchronously by wait() when the conversation already has a live interaction. */
+export class InteractionBusyError extends Error {
+  readonly code = 'INTERACTION_BUSY' as const
+  constructor() {
+    super(INTERACTION_BUSY_MESSAGE)
+    this.name = 'InteractionBusyError'
+  }
+}
+
 /** Fallback when the settings key is unavailable (e.g. unit tests). */
 const DEFAULT_TIMEOUT_MINUTES = 30
+
+const STREAM_DEBUG = process.env.KLERON_STREAM_DEBUG === '1'
 
 interface PendingInteraction {
   requestId: string
@@ -40,7 +59,12 @@ export class KleronMcpInteractionBroker {
   /**
    * Register a blocking interaction and await the user's decision. The caller
    * is responsible for emitting the synthetic `agent:permission-request`
-   * StreamEvent that surfaces the card.
+   * StreamEvent that surfaces the card — and MUST call this first so a refused
+   * call never emits.
+   *
+   * Throws `InteractionBusyError` synchronously when this conversation already
+   * has a pending interaction. Does not queue: the model gets an in-band tool
+   * error and can re-ask after the current card is answered.
    */
   wait(opts: {
     requestId: string
@@ -49,6 +73,28 @@ export class KleronMcpInteractionBroker {
     toolName: string
     timeoutMinutes?: number
   }): Promise<PermissionDecision> {
+    if (this.hasPendingFor(opts.conversationId)) {
+      if (STREAM_DEBUG) {
+        console.log(
+          `[KleronMcpBroker] refuse ${JSON.stringify({
+            conversationId: opts.conversationId,
+            requestId: opts.requestId,
+            toolName: opts.toolName,
+            pending: this.pendingIdsFor(opts.conversationId)
+          })}`
+        )
+      }
+      throw new InteractionBusyError()
+    }
+    if (STREAM_DEBUG) {
+      console.log(
+        `[KleronMcpBroker] admit ${JSON.stringify({
+          conversationId: opts.conversationId,
+          requestId: opts.requestId,
+          toolName: opts.toolName
+        })}`
+      )
+    }
     const timeoutMs = (opts.timeoutMinutes ?? DEFAULT_TIMEOUT_MINUTES) * 60_000
     return new Promise<PermissionDecision>((resolve, reject) => {
       const timeout = setTimeout(() => {
@@ -104,6 +150,19 @@ export class KleronMcpInteractionBroker {
     return this.cancelWhere(() => true, reason)
   }
 
+  private pendingIdsFor(conversationId: string): string[] {
+    const ids: string[] = []
+    for (const entry of this.pending.values()) {
+      if (entry.conversationId === conversationId) ids.push(entry.requestId)
+    }
+    return ids
+  }
+
+  /**
+   * Refuse-mode means only the active interaction lives in `pending`. If a
+   * queue is added later, queued entries must also live here (or in a map
+   * this walks) so interrupt/revoke cannot strand a held-open MCP response.
+   */
   private cancelWhere(predicate: (entry: PendingInteraction) => boolean, reason: string): string[] {
     const cancelled: string[] = []
     for (const [id, entry] of this.pending) {

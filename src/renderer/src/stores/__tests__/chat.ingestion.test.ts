@@ -286,4 +286,59 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(mcq).toBeTruthy()
     expect((mcq as { choices: unknown[] }).choices).toHaveLength(3)
   })
+
+  it('refuses a second AskUserQuestion while one is already pending', () => {
+    const convId = 'conv-ask-stack'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'opus', 'claude')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'q1',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Color?', options: [{ label: 'Blue' }] }] }
+        }
+      })
+    )
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'q2',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Size?', options: [{ label: 'L' }] }] }
+        }
+      })
+    )
+
+    expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['q1'])
+    expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalledTimes(1)
+    const decision = (h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mock
+      .calls[0][1]
+    expect(decision).toMatchObject({ requestId: 'q2', behavior: 'deny' })
+    expect(decision.message).toMatch(/already awaiting the user/)
+  })
+
+  it('still queues two generic gated writes in Default mode', () => {
+    const convId = 'conv-write-queue'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'opus', 'claude')
+    useSettingsStore().set('chat.permissionMode', 'default')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: { requestId: 'w1', toolName: 'write_file', toolInput: { path: 'a' } }
+      })
+    )
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: { requestId: 'w2', toolName: 'write_file', toolInput: { path: 'b' } }
+      })
+    )
+
+    expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['w1', 'w2'])
+    expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
+  })
 })

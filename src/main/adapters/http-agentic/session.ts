@@ -262,7 +262,8 @@ export class HttpAgenticSession {
     } else if (kleronGate && !kleronGate.nativeInteractionTools) {
       // ask_user is exposed whenever Kleron MCP tools are on for a non-native brand.
       lines.push(
-        'For any decision or clarification you need, call kleron_ask_user instead of asking in prose.'
+        'For any decision or clarification you need, call kleron_ask_user instead of asking in prose. ' +
+          'Issue only one outstanding question at a time — wait for the answer before asking another.'
       )
     }
     return lines.join('\n')
@@ -562,28 +563,33 @@ export class HttpAgenticSession {
 
   /**
    * Emit a synthetic `agent:permission-request` and block on the broker's
-   * decision. Throws on timeout/cancellation after broadcasting the cancel so the
-   * renderer drops the dead card. Backs both the core-tool consumer gate
-   * (`requestPermission`) and the self-gating Kleron tool handlers (via `kleronCtx`).
+   * decision. Throws InteractionBusyError (no card) when the conversation
+   * already has a live interaction. Throws on timeout/cancellation after
+   * broadcasting the cancel so the renderer drops the dead card. Backs both
+   * the core-tool consumer gate (`requestPermission`) and the self-gating
+   * Kleron tool handlers (via `kleronCtx`).
    */
   private async requestDecision(
     entry: HttpSessionEntry,
     req: { toolName: string; toolInput: Record<string, unknown>; message: string }
   ): Promise<PermissionDecision> {
     const requestId = kleronMcpInteractionBroker.nextRequestId()
+    // Claim the conversation slot BEFORE emitting the card. wait() throws
+    // InteractionBusyError synchronously on conflict — no UI, no cancel broadcast.
+    const pending = kleronMcpInteractionBroker.wait({
+      requestId,
+      conversationId: entry.conversationId,
+      sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
+      toolName: req.toolName,
+      timeoutMinutes: this.interactionTimeoutMinutes()
+    })
     this.emit(entry, {
       type: 'agent:permission-request',
       message: req.message,
       permission: { requestId, toolName: req.toolName, toolInput: req.toolInput }
     })
     try {
-      return await kleronMcpInteractionBroker.wait({
-        requestId,
-        conversationId: entry.conversationId,
-        sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
-        toolName: req.toolName,
-        timeoutMinutes: this.interactionTimeoutMinutes()
-      })
+      return await pending
     } catch (err) {
       broadcast('kleronMcp:interaction-cancelled', {
         conversationId: entry.conversationId,

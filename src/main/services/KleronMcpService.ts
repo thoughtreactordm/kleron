@@ -404,28 +404,32 @@ export class KleronMcpService {
 
   /**
    * Emit a blocking permission/interaction card and await the user's decision.
-   * Throws on timeout/cancellation after broadcasting the cancel so the renderer
-   * drops the dead card. Backs both the gated domain writes and the structured
-   * interaction verbs (ask_user / propose_plan).
+   * Throws InteractionBusyError (no card) when the conversation already has a
+   * live interaction. Throws on timeout/cancellation after broadcasting the
+   * cancel so the renderer drops the dead card. Backs both the gated domain
+   * writes and the structured interaction verbs (ask_user / propose_plan).
    */
   private async requestDecision(
     binding: McpSessionBinding,
     req: { toolName: string; toolInput: Record<string, unknown>; message: string }
   ): Promise<PermissionDecision> {
     const requestId = kleronMcpInteractionBroker.nextRequestId()
+    // Claim the conversation slot BEFORE emitting the card. wait() throws
+    // InteractionBusyError synchronously on conflict — no UI, no cancel broadcast.
+    const pending = kleronMcpInteractionBroker.wait({
+      requestId,
+      conversationId: binding.conversationId,
+      sessionToken: binding.sessionToken,
+      toolName: req.toolName,
+      timeoutMinutes: this.interactionTimeoutMinutes()
+    })
     this.emit(binding, {
       type: 'agent:permission-request',
       message: req.message,
       permission: { requestId, toolName: req.toolName, toolInput: req.toolInput }
     })
     try {
-      return await kleronMcpInteractionBroker.wait({
-        requestId,
-        conversationId: binding.conversationId,
-        sessionToken: binding.sessionToken,
-        toolName: req.toolName,
-        timeoutMinutes: this.interactionTimeoutMinutes()
-      })
+      return await pending
     } catch (err) {
       broadcast('kleronMcp:interaction-cancelled', {
         conversationId: binding.conversationId,

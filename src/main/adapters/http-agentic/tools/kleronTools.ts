@@ -90,10 +90,11 @@ export interface KleronToolContext {
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**
    * Surface a blocking permission/interaction card and resolve to the user's
-   * decision. Throws on timeout/cancellation, after broadcasting the cancel so
-   * the renderer drops the now-dead card. Both consumers wire this to
-   * `kleronMcpInteractionBroker`; they differ only in how the card is emitted
-   * and which sessionToken scopes cancellation.
+   * decision. Throws InteractionBusyError when another interaction is already
+   * pending (no card is shown). Throws on timeout/cancellation after
+   * broadcasting the cancel so the renderer drops the now-dead card. Both
+   * consumers wire this to `kleronMcpInteractionBroker`; they differ only in
+   * how the card is emitted and which sessionToken scopes cancellation.
    */
   requestDecision(req: {
     toolName: string
@@ -1355,6 +1356,7 @@ const proposePlan = defineTool({
   description:
     'Present your implementation plan to the user for approval and wait for their decision. ' +
     'Call this when you are in plan mode and the plan is ready. ' +
+    'Only one blocking interaction may be outstanding — do not call this while a question or another plan is awaiting the user. ' +
     'If the user requests changes, the result tells you their feedback — revise and call again. ' +
     'Do not begin implementation until a later turn.',
   inputSchema: {
@@ -1398,6 +1400,8 @@ const askUser = defineTool({
   description:
     'Ask the user one or more multiple-choice questions through the Kleron UI and wait for their answers. ' +
     'Use this whenever you need a decision, clarification, or preference from the user mid-task. ' +
+    "Issue only one outstanding blocking interaction at a time — if a question or approval is already waiting, wait for the user's answer before calling this again. " +
+    "Pack related choices into this call's questions array (max 4) instead of firing parallel calls. " +
     'Returns a JSON object mapping each question to the chosen option label(s), plus optional free-text notes.',
   inputSchema: {
     questions: z

@@ -18,7 +18,11 @@ import type {
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
-import type { PermissionRequest, BackgroundTask } from '@shared/streamEvents'
+import {
+  INTERACTION_BUSY_MESSAGE,
+  type PermissionRequest,
+  type BackgroundTask
+} from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
@@ -406,7 +410,9 @@ export const useChatStore = defineStore('chat', () => {
   // including AskUserQuestion and ExitPlanMode. The parser forwards these as
   // `agent:permission-request` events; we hold the pending ones per conversation
   // and answer via `claudeStreamRespondToPermission`. The CLI blocks the turn
-  // until answered, so there is at most a small queue per conversation.
+  // until answered, so generic gated tools may queue. Interactive cards
+  // (AskUserQuestion / ExitPlanMode) are capped at one live card — a second
+  // is refused in-band so question pile-up cannot block the thread.
   const pendingPermissions = reactive(new Map<string, PermissionRequest[]>())
 
   /** Pending permission requests for the focused conversation (for the UI). */
@@ -791,6 +797,22 @@ export const useChatStore = defineStore('chat', () => {
     }
     const list = pendingPermissions.get(convKey) ?? []
     if (list.some((r) => r.requestId === req.requestId)) return // de-dupe
+    // Claude's native AskUserQuestion / ExitPlanMode path does not go through
+    // the MCP broker. Cap interactive cards at one live card so a parallel
+    // batch cannot stack questionnaires the way Grok/Cursor did via MCP.
+    // Generic gated tools (writes, etc.) may still queue — that's the CLI's
+    // existing permission UX.
+    if (
+      interactive &&
+      list.some((r) => r.toolName === 'AskUserQuestion' || r.toolName === 'ExitPlanMode')
+    ) {
+      respondToPermission(convKey, {
+        requestId: req.requestId,
+        behavior: 'deny',
+        message: INTERACTION_BUSY_MESSAGE
+      })
+      return
+    }
     pendingPermissions.set(convKey, [...list, req])
   }
 

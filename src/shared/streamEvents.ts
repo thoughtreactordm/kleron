@@ -71,6 +71,16 @@ export interface PermissionSuggestion {
   [key: string]: unknown
 }
 
+/**
+ * In-band tool error when a second blocking interaction arrives while one is
+ * already pending for the conversation. The broker refuses (does not queue)
+ * so a parallel `kleron_ask_user` / `kleron_propose_plan` / gated-tool batch
+ * cannot stack live cards. Renderer uses the same copy for Claude's native
+ * AskUserQuestion path, which does not go through the broker.
+ */
+export const INTERACTION_BUSY_MESSAGE =
+  'A blocking interaction is already awaiting the user; wait for their response before issuing another.'
+
 /** Payload carried by an `agent:permission-request` StreamEvent — the renderer's
  *  contract for rendering a permission / AskUserQuestion / plan-approval card and
  *  replying via `claudeStream:respondToPermission`. */
