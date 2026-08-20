@@ -3,7 +3,7 @@ taskId: 01KYTG2WS0P0D73D0F626SAMMA
 title: >-
   Chat command bar leaks state across chats — agent / effort / FAFO are global
   refs
-status: todo
+status: done
 priority: high
 labels:
   - renderer
@@ -14,9 +14,9 @@ workstreamId: WS16-6
 workstreamDependsOn:
   - WS10
 effort: medium
-order: 24
+order: 0
 created: '2026-07-30T21:49:58.943Z'
-updated: '2026-07-30T21:49:58.943Z'
+updated: '2026-08-20T19:46:37.150Z'
 ---
 **Agent:** _tbd_ (effort: medium) · change the model in one chat and every other chat changes with it.
 
