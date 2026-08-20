@@ -7,7 +7,7 @@
       <UFormField
         v-show="vis('chat.defaultModel')"
         label="Default Chat Model"
-        description="The agent pre-selected when opening a new chat session."
+        description="The fallback agent for a new chat when you haven't picked one in the composer yet. Last composer selection (below) takes precedence."
       >
         <AgentSelector
           :selected-id="chatDefaultModel"
@@ -16,6 +16,27 @@
           class="w-64"
           @select="chatDefaultModel = $event"
         />
+      </UFormField>
+      <UFormField
+        v-show="vis('chat.lastComposerSelection')"
+        label="Last Composer Selection"
+        description="New chats start with this agent and effort — updated whenever you change them in the command bar. FAFO is never remembered across reloads."
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <AgentSelector
+            :selected-id="lastComposerAgentId"
+            block
+            variant="outline"
+            class="w-64"
+            @select="lastComposerAgentId = $event"
+          />
+          <USelect
+            v-model="lastComposerEffort"
+            :items="lastComposerEffortItems"
+            value-key="value"
+            class="w-40"
+          />
+        </div>
       </UFormField>
       <UFormField
         v-show="vis('chat.showThinkingBlocks')"
@@ -328,7 +349,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
-import type { ChatDensityMode } from '@shared/settings/schema'
+import type { ChatDensityMode, LastComposerSelection } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
@@ -344,6 +365,35 @@ const capStore = useCapabilitiesStore()
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,
   set: (v: string) => settingsStore.set('chat.defaultModel', v)
+})
+
+const lastComposerEffortItems = [
+  { label: 'Default', value: '' },
+  { label: 'Ultracode', value: 'ultracode' },
+  { label: 'Max', value: 'max' },
+  { label: 'XHigh', value: 'xhigh' },
+  { label: 'High', value: 'high' },
+  { label: 'Medium', value: 'medium' },
+  { label: 'Low', value: 'low' },
+  { label: 'None', value: 'none' }
+]
+
+function patchLastComposer(patch: Partial<LastComposerSelection>): void {
+  const current = settingsStore.get('chat.lastComposerSelection')
+  void settingsStore.set('chat.lastComposerSelection', { ...current, ...patch })
+}
+
+const lastComposerAgentId = computed({
+  get: () => {
+    const sticky = settingsStore.get('chat.lastComposerSelection')
+    return sticky.agentId || (settingsStore.get('chat.defaultModel') as string)
+  },
+  set: (v: string) => patchLastComposer({ agentId: v })
+})
+
+const lastComposerEffort = computed({
+  get: () => settingsStore.get('chat.lastComposerSelection').effort,
+  set: (v: string) => patchLastComposer({ effort: v })
 })
 
 const chatShowThinkingBlocks = computed({

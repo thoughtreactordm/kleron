@@ -139,6 +139,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.claudeStreamInput': true,
   'chat.claudeSessionIdleTimeoutMinutes': 30,
   'chat.permissionMode': 'default',
+  'chat.lastComposerSelection': { agentId: '', effort: '' },
   'chat.densityMode': 'default',
   'chat.queue.autoSend': true,
 

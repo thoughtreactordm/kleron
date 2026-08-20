@@ -903,6 +903,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     enum: ['default', 'auto', 'plan']
   },
   {
+    key: 'chat.lastComposerSelection',
+    valueType: 'record',
+    default: { agentId: '', effort: '' },
+    description:
+      'Last agent and effort picked in the composer. New chats inherit this pair. Empty agentId falls back to chat.defaultModel; FAFO is never stored.',
+    group: 'chat'
+  },
+  {
     key: 'chat.densityMode',
     valueType: 'string',
     default: 'default',

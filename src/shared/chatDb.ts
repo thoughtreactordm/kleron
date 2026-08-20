@@ -1,5 +1,11 @@
 import type { ChatMessagePart, ChatMessageRole, ChatGagGif } from '../renderer/src/types/chat'
 
+/** Composer agent + effort for a conversation. FAFO is never persisted. */
+export interface PersistedComposerSelection {
+  agentId: string | null
+  effort: string | null
+}
+
 export interface Conversation {
   id: string
   title: string
@@ -9,6 +15,7 @@ export interface Conversation {
   updatedAt: number
   sessionIds: Record<string, string> | null
   titleManuallySet: boolean
+  composerSelection: PersistedComposerSelection | null
 }
 
 export interface CreateConversationInput {
@@ -17,6 +24,7 @@ export interface CreateConversationInput {
   pinned?: boolean
   agentIcon?: string
   sessionIds?: Record<string, string>
+  composerSelection?: PersistedComposerSelection | null
 }
 
 export interface UpdateConversationInput {
@@ -25,6 +33,7 @@ export interface UpdateConversationInput {
   agentIcon?: string
   sessionIds?: Record<string, string>
   titleManuallySet?: boolean
+  composerSelection?: PersistedComposerSelection | null
 }
 
 export interface CreateMessageInput {

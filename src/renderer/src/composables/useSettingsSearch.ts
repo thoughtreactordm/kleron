@@ -606,6 +606,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'The agent pre-selected when opening a new chat session'
   },
   {
+    id: 'chat.lastComposerSelection',
+    section: 'chat',
+    label: 'Last Composer Selection',
+    description: 'Last agent and effort from the command bar seeds new chats'
+  },
+  {
     id: 'chat.showThinkingBlocks',
     section: 'chat',
     label: 'Show Thinking Blocks',

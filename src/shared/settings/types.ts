@@ -60,6 +60,17 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
  */
 export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
 
+/**
+ * Sticky last-used composer agent + effort. One settings key (not three)
+ * so new chats inherit the pair together. Empty `agentId` means "fall back
+ * to `chat.defaultModel`"; empty `effort` means the agent's default.
+ * FAFO is not stored here — it never survives a reload.
+ */
+export interface LastComposerSelection {
+  agentId: string
+  effort: string
+}
+
 // ── Settings schema interface (flat dot-notation keys) ─────────────────────
 
 /** Every user-configurable setting, keyed by flat dot-notation path. */
@@ -297,6 +308,13 @@ export interface SettingsSchema {
   'chat.claudeSessionIdleTimeoutMinutes': number
   /** Sticky default permission mode for Claude stream chats (composer Default/Auto/Plan toggle) */
   'chat.permissionMode': 'default' | 'auto' | 'plan'
+  /**
+   * Last composer agent + effort. New chats inherit this instead of resetting
+   * to `chat.defaultModel`. Empty `agentId` falls back to `chat.defaultModel`;
+   * empty `effort` means the agent's default. FAFO is intentionally omitted —
+   * it never survives a reload.
+   */
+  'chat.lastComposerSelection': LastComposerSelection
   /** Global chat transcript density (spacing + thinking/tool visibility) */
   'chat.densityMode': ChatDensityMode
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */

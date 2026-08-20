@@ -85,12 +85,24 @@ const STREAM_PREFIX = 'stream:'
  */
 const DRAFT_KEY = '__draft__'
 
-export const useChatStore = defineStore('chat', () => {
-  const { agents, availableAgents, defaultAgent, isAgentAvailable } = useAgentConfig()
-  const settingsStore = useSettingsStore()
+const EFFORT_LEVELS = new Set<EffortLevel>([
+  'none',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'ultracode'
+])
 
-  const savedModelId = settingsStore.get('chat.defaultModel') as string
-  const initialAgent = agents.value.find((a) => a.id === savedModelId) ?? defaultAgent.value
+function parseEffort(raw: string | null | undefined): EffortLevel | null {
+  if (!raw) return null
+  return EFFORT_LEVELS.has(raw as EffortLevel) ? (raw as EffortLevel) : null
+}
+
+export const useChatStore = defineStore('chat', () => {
+  const { availableAgents, defaultAgent, isAgentAvailable, getAgentById } = useAgentConfig()
+  const settingsStore = useSettingsStore()
 
   /**
    * Critical-write failure handler (errorStrategy bucket 3). Chat persistence
@@ -177,9 +189,48 @@ export const useChatStore = defineStore('chat', () => {
      * drains at once and start two concurrent turns from one queue.
      */
     queueDispatching: boolean
+    /** Catalog agent id for this conversation's composer. Resolved through the catalog on read. */
+    agentId: string | null
+    effort: EffortLevel | null
+    /**
+     * FAFO ("Fuck Around and Find Out") — next kickoff runs in the project root
+     * on the current branch, bypassing worktree isolation. Per-chat, but never
+     * persisted across reloads on purpose.
+     */
+    fafoMode: boolean
+  }
+
+  /** Last-used composer agent + effort. Empty agentId falls back to `chat.defaultModel`. */
+  function stickyComposerSelection(): { agentId: string | null; effort: EffortLevel | null } {
+    const sticky = settingsStore.get('chat.lastComposerSelection')
+    const agentId =
+      sticky.agentId ||
+      (settingsStore.get('chat.defaultModel') as string) ||
+      defaultAgent.value?.id ||
+      null
+    return { agentId, effort: parseEffort(sticky.effort) }
+  }
+
+  function persistStickySelection(agentId: string | null, effort: EffortLevel | null): void {
+    void settingsStore.set('chat.lastComposerSelection', {
+      agentId: agentId ?? '',
+      effort: effort ?? ''
+    })
+  }
+
+  function persistComposerSelection(convKey: string): void {
+    if (convKey === DRAFT_KEY) return
+    const state = convStates.get(convKey)
+    if (!state) return
+    window.api
+      .chatUpdateConversation(convKey, {
+        composerSelection: { agentId: state.agentId, effort: state.effort }
+      })
+      .catch(reportPersistFailure('composer selection'))
   }
 
   function newConversationState(): ConversationState {
+    const sticky = stickyComposerSelection()
     return {
       messages: [],
       chatSession: {},
@@ -190,7 +241,10 @@ export const useChatStore = defineStore('chat', () => {
       backgroundWaitTasks: [],
       messageQueue: [],
       queuePaused: false,
-      queueDispatching: false
+      queueDispatching: false,
+      agentId: sticky.agentId,
+      effort: sticky.effort,
+      fafoMode: false
     }
   }
 
@@ -305,24 +359,75 @@ export const useChatStore = defineStore('chat', () => {
     }
   })
 
-  const selectedAgent = ref<AgentConfig | null>(initialAgent)
-  const selectedEffort = ref<EffortLevel | null>(null)
+  /**
+   * Resolve a stored agent id through the live catalog. A stale or uninstalled
+   * id cannot be pinned into a conversation — we fall back to the first
+   * runnable agent instead of returning a dead config.
+   */
+  function resolveAgent(agentId: string | null): AgentConfig | null {
+    if (agentId) {
+      const found = getAgentById(agentId)
+      if (found && isAgentAvailable(found)) return found
+    }
+    return defaultAgent.value ?? null
+  }
+
+  /** Conversation-scoped agent, even when that conversation is not focused. */
+  function agentConfigFor(convId: string | null): AgentConfig | null {
+    return resolveAgent(readState(convId).agentId)
+  }
+
+  function writeComposerAgent(convId: string | null, agent: AgentConfig | null): void {
+    const state = readState(convId)
+    state.agentId = agent?.id ?? null
+    persistStickySelection(state.agentId, state.effort)
+    persistComposerSelection(keyFor(convId))
+  }
+
+  function writeComposerEffort(convId: string | null, effort: EffortLevel | null): void {
+    const state = readState(convId)
+    state.effort = effort
+    persistStickySelection(state.agentId, state.effort)
+    persistComposerSelection(keyFor(convId))
+  }
+
+  const selectedAgent = computed<AgentConfig | null>({
+    get: () => resolveAgent(readState(_currentConvId.value).agentId),
+    set: (agent) => writeComposerAgent(_currentConvId.value, agent)
+  })
+  const selectedEffort = computed<EffortLevel | null>({
+    get: () => readState(_currentConvId.value).effort,
+    set: (effort) => writeComposerEffort(_currentConvId.value, effort)
+  })
 
   // Dependency detection resolves AFTER the store is constructed (it's hydrated
-  // fire-and-forget). If the current selection's CLI turns out to be missing —
-  // or the user uninstalls it mid-session — bump to a runnable agent so chat
-  // never sits on a non-executable selection.
+  // fire-and-forget). If a conversation's selection's CLI turns out to be missing
+  // — or the user uninstalls it mid-session — bump that conversation to a
+  // runnable agent so chat never sits on a non-executable selection. Runs across
+  // ALL conversations, not just the focused one.
   watch(availableAgents, () => {
-    if (selectedAgent.value && !isAgentAvailable(selectedAgent.value)) {
-      selectedAgent.value = defaultAgent.value ?? null
+    const fallbackId = defaultAgent.value?.id ?? null
+    const focusedKey = keyFor(_currentConvId.value)
+    for (const [key, state] of convStates) {
+      if (!state.agentId) continue
+      const agent = getAgentById(state.agentId)
+      if (agent && isAgentAvailable(agent)) continue
+      state.agentId = fallbackId
+      persistComposerSelection(key)
+      if (key === focusedKey) persistStickySelection(state.agentId, state.effort)
     }
   })
   /**
-   * FAFO ("Fuck Around and Find Out") mode — when on, the next kickoff runs
-   * directly in the project root on the current branch, bypassing worktree
-   * isolation entirely. Does not persist across reloads on purpose.
+   * Focused conversation's FAFO toggle. `chat.freshMode` stays a global app
+   * setting — every send starts a new thread regardless of which chat is
+   * focused, and that is intentional.
    */
-  const fafoMode = ref(false)
+  const fafoMode = computed<boolean>({
+    get: () => readState(_currentConvId.value).fafoMode,
+    set: (v) => {
+      readState(_currentConvId.value).fafoMode = v
+    }
+  })
 
   /**
    * Monotonic counter bumped whenever message content changes in a way that
@@ -655,7 +760,8 @@ export const useChatStore = defineStore('chat', () => {
     if (convKey === DRAFT_KEY) return
     // Codex has no live control channel — the mode is store-only (plan prompt is
     // prepended at send time). Skip the IPC to avoid a no-op round-trip.
-    const adapter = selectedAgent.value ? adapterOf(selectedAgent.value) : undefined
+    const convAgent = agentConfigFor(convKey)
+    const adapter = convAgent ? adapterOf(convAgent) : undefined
     if (adapter && !adapter.capabilities.nativeInteractionTools && !isHttpAgenticConv(convKey))
       return
     void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
@@ -766,12 +872,10 @@ export const useChatStore = defineStore('chat', () => {
   function isHttpAgenticConv(convKey: string): boolean {
     const b = conversationBrand(convKey)
     if (b) return HTTP_AGENTIC_BRANDS.has(b)
-    // No branded message yet (fresh draft): fall back to the composer's current
-    // agent brand for the focused conversation, so the permission mode resolves
-    // correctly before the first turn lands a message.
-    return (
-      convKey === keyFor(_currentConvId.value) && isHttpAgenticBrand(selectedAgent.value?.brand)
-    )
+    // No branded message yet (fresh draft / not yet sent): fall back to this
+    // conversation's composer agent, not the focused one — a background thread
+    // that hasn't spoken still has its own selection.
+    return isHttpAgenticBrand(agentConfigFor(convKey)?.brand)
   }
 
   /** Route an incoming permission request to its owning conversation's queue. */
@@ -1455,13 +1559,18 @@ export const useChatStore = defineStore('chat', () => {
 
     const id = crypto.randomUUID()
     const title = firstMessageText.slice(0, 80) || 'New conversation'
-    const agentIcon = selectedAgent.value?.icon ?? ''
+    const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
+    const agentIcon = resolveAgent(draft.agentId)?.icon ?? ''
 
-    await window.api.chatCreateConversation({ id, title, agentIcon })
+    await window.api.chatCreateConversation({
+      id,
+      title,
+      agentIcon,
+      composerSelection: { agentId: draft.agentId, effort: draft.effort }
+    })
 
     // Adopt the draft thread (any messages already sent) as this conversation's
     // state by re-keying it, then start a fresh draft for the next new chat.
-    const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
     convStates.set(id, draft)
     convStates.set(DRAFT_KEY, newConversationState())
     for (const [term, key] of terminalOwner) {
@@ -1695,6 +1804,11 @@ export const useChatStore = defineStore('chat', () => {
         state.chatSession = conv?.sessionIds?.claude
           ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
           : {}
+      }
+      // Restore composer agent/effort. FAFO stays false (reload-ephemeral).
+      if (conv?.composerSelection) {
+        state.agentId = conv.composerSelection.agentId
+        state.effort = parseEffort(conv.composerSelection.effort)
       }
     }
 
