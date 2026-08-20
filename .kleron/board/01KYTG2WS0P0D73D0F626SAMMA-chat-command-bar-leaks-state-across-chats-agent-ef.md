@@ -3,7 +3,7 @@ taskId: 01KYTG2WS0P0D73D0F626SAMMA
 title: >-
   Chat command bar leaks state across chats — agent / effort / FAFO are global
   refs
-status: in-progress
+status: in-review
 priority: high
 labels:
   - renderer
