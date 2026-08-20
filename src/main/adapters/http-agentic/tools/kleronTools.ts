@@ -52,6 +52,7 @@ import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
 import type { StreamEvent } from '../../../../shared/streamEvents'
+import { INTERACTION_DETACHED_MESSAGE } from '../../../../shared/streamEvents'
 import type { AdapterCapabilities, AgentBrand } from '../../../../shared/adapters/types'
 import type { PermissionDecision } from '../../../services/ClaudeStreamSession'
 import type { ToolResult } from './coreTools'
@@ -201,8 +202,17 @@ async function gateOr(
     const decision = await ctx.requestDecision({ toolName, toolInput, message })
     return { allowed: decision.behavior === 'allow', message: decision.message }
   } catch (err) {
+    // A detach is not a failure — the approval card is still on screen. Hand
+    // back the wait-and-stop instruction as a normal result so the model
+    // reports back instead of retrying into an INTERACTION_BUSY refusal.
+    if (isDetached(err)) return { error: textResult(INTERACTION_DETACHED_MESSAGE) }
     return { error: textResult(errMessage(err), true) }
   }
+}
+
+/** True for the broker's "tool call released, card still live" rejection. */
+function isDetached(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === 'INTERACTION_DETACHED'
 }
 
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
@@ -1390,6 +1400,9 @@ const proposePlan = defineTool({
         })
       )
     } catch (err) {
+      // Plan review runs long by nature — detach means "still under review",
+      // not "rejected". Re-proposing would only hit the busy refusal.
+      if (isDetached(err)) return textResult(INTERACTION_DETACHED_MESSAGE)
       return textResult(errMessage(err), true)
     }
   }
@@ -1445,6 +1458,10 @@ const askUser = defineTool({
         `The user declined to answer.${decision.message ? ` Feedback: ${decision.message}` : ''}`
       )
     } catch (err) {
+      // The user is slower than the MCP client's 60s request timeout — the
+      // normal case for a multi-question planning card. Not an error: the card
+      // is live and their answers arrive as the next user turn.
+      if (isDetached(err)) return textResult(INTERACTION_DETACHED_MESSAGE)
       return textResult(errMessage(err), true)
     }
   }

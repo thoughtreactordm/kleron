@@ -683,7 +683,9 @@ export const useChatStore = defineStore('chat', () => {
     if (!list) return
     for (const req of list) {
       if (req.toolName === 'AskUserQuestion' || req.toolName === 'ExitPlanMode') continue
-      respondToPermission(convKey, {
+      // Auto-decisions land well inside the ack window, so they always deliver
+      // in-band — nothing to resume.
+      void respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
         updatedInput: req.toolInput
@@ -788,7 +790,7 @@ export const useChatStore = defineStore('chat', () => {
     // because getPermissionMode never hands them an INHERITED Auto — only one the
     // user explicitly chose on the Ollama composer's own selector.
     if (!interactive && (alwaysAllowed || getPermissionMode(convKey) === 'auto')) {
-      respondToPermission(convKey, {
+      void respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'allow',
         updatedInput: req.toolInput
@@ -806,7 +808,7 @@ export const useChatStore = defineStore('chat', () => {
       interactive &&
       list.some((r) => r.toolName === 'AskUserQuestion' || r.toolName === 'ExitPlanMode')
     ) {
-      respondToPermission(convKey, {
+      void respondToPermission(convKey, {
         requestId: req.requestId,
         behavior: 'deny',
         message: INTERACTION_BUSY_MESSAGE
@@ -847,8 +849,13 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Answer a pending permission request and write the decision to the CLI.
    * `convKey` is the conversation id (which is also the stream conversationId).
+   *
+   * Resolves true when the decision could NOT be delivered in-band — the
+   * agent's MCP client abandons a tool call after 60s, so any card the user
+   * sat with for longer answers into a dead request. The caller must then
+   * replay the decision as a user turn (see ChatPermissionPrompt's `resume`).
    */
-  function respondToPermission(
+  async function respondToPermission(
     convKey: string,
     decision: {
       requestId: string
@@ -857,18 +864,35 @@ export const useChatStore = defineStore('chat', () => {
       message?: string
       interrupt?: boolean
     }
-  ): void {
+  ): Promise<boolean> {
     dropPermission(convKey, decision.requestId)
-    if (convKey === DRAFT_KEY) return // no live session backs the draft thread
+    if (convKey === DRAFT_KEY) return false // no live session backs the draft thread
     // Strip any Vue reactive Proxies from updatedInput before IPC serialization.
     // Reactive Proxies stored in a reactive Map are lazily wrapped — spreading
     // them produces nested Proxies that fail Electron's structured-clone step.
     const safeDecision = decision.updatedInput
       ? { ...decision, updatedInput: JSON.parse(JSON.stringify(toRaw(decision.updatedInput))) }
       : decision
-    window.api.claudeStreamRespondToPermission(convKey, safeDecision).catch((err) => {
+    try {
+      const result = await window.api.claudeStreamRespondToPermission(convKey, safeDecision)
+      return result?.needsResume ?? false
+    } catch (err) {
       console.error('[chat] respondToPermission IPC error:', err, { convKey, decision })
-    })
+      return false
+    }
+  }
+
+  /**
+   * True when a live card's tool call has already been released, so a decision
+   * on it will have to be replayed as a user turn. Always false for Claude's
+   * native control-protocol cards, which have no such timeout.
+   */
+  async function isInteractionDetached(requestId: string): Promise<boolean> {
+    try {
+      return await window.api.kleronMcpIsInteractionDetached(requestId)
+    } catch {
+      return false
+    }
   }
 
   /** Allow a gated tool to run with its original (or overridden) input. */
@@ -876,9 +900,9 @@ export const useChatStore = defineStore('chat', () => {
     convKey: string,
     requestId: string,
     updatedInput?: Record<string, unknown>
-  ): void {
+  ): Promise<boolean> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    respondToPermission(convKey, {
+    return respondToPermission(convKey, {
       requestId,
       behavior: 'allow',
       updatedInput: updatedInput ?? req?.toolInput ?? {}
@@ -886,8 +910,8 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /** Deny a gated tool, optionally with feedback shown to the agent. */
-  function denyPermission(convKey: string, requestId: string, message?: string): void {
-    respondToPermission(convKey, { requestId, behavior: 'deny', message })
+  function denyPermission(convKey: string, requestId: string, message?: string): Promise<boolean> {
+    return respondToPermission(convKey, { requestId, behavior: 'deny', message })
   }
 
   /**
@@ -901,10 +925,10 @@ export const useChatStore = defineStore('chat', () => {
     requestId: string,
     answers: Record<string, string>,
     annotations?: Record<string, { notes?: string }>
-  ): void {
+  ): Promise<boolean> {
     const req = pendingPermissions.get(convKey)?.find((r) => r.requestId === requestId)
-    if (!req) return
-    allowPermission(convKey, requestId, {
+    if (!req) return Promise.resolve(false)
+    return allowPermission(convKey, requestId, {
       ...req.toolInput,
       answers,
       ...(annotations && { annotations })
@@ -1852,6 +1876,7 @@ export const useChatStore = defineStore('chat', () => {
     allowPermission,
     denyPermission,
     answerQuestions,
+    isInteractionDetached,
     clearPermissions,
     focusedPermissionMode,
     syncPermissionMode,

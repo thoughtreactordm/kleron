@@ -62,5 +62,14 @@ Grok/Cursor issues `ask_user`, appears not to wait for a response, and proceeds 
 - Repeat on Codex, which shares the broker.
 - `npm run lint && npm run typecheck` plus `KleronMcpInteractionBroker.test.ts` — add cases for the concurrent-admission path (electron-free, [[vitest-no-electron-stub]]).
 
+### Second defect — the answer never reached the agent (found in live test, 2026-08-20)
+Admission control worked: one card, no re-ask. But the agent still lost the answer.
+
+`cursor-agent` calls MCP tools as `client.callTool({name, arguments})` with no `RequestOptions`, so the SDK's default `6e4` applies — the tool call is abandoned at 60s with `MCP error -32001`. Kleron held the response open for `interactionTimeoutMinutes` (30). Answering minutes later resolved into a request nobody was reading.
+
+Not fixable by config: no timeout field in `.cursor/mcp.json`, no `MCP_*`/`CURSOR_*_TIMEOUT` env var, no `onprogress` handler (so progress keep-alive can never reset the timer), and MCP tasks throw `InvalidRequest` on its tool-executor path.
+
+Fix: the broker now *detaches* at `agents.mcp.interactionAckSeconds` (45) — tool call released with a non-error "wait, don't retry" result, while the card stays live and keeps the admission slot. A late answer comes back as `detached` and the renderer replays it as a user turn via `onSubmit()`. MCP-over-HTTP brands only; the in-process loop and Claude's stdin path are unaffected.
+
 ### Lifecycle / sign-off
 Related to WS11 (Agents & Models). Branch `ws16/ask-user-admission-control`. Push → in-review.

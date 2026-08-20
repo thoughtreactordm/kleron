@@ -182,6 +182,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Agents — Kleron MCP bridge
   'agents.mcp.enabled': true,
   'agents.mcp.interactionTimeoutMinutes': 30,
+  'agents.mcp.interactionAckSeconds': 45,
   'agents.mcp.strictClaudeConfig': false,
   'agents.mcp.alwaysAllow': [],
   'agents.guidanceRules': {},

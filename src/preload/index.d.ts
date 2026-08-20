@@ -419,6 +419,11 @@ declare global {
         conversationId: string,
         mode: 'plan' | 'acceptEdits' | 'default' | 'bypassPermissions'
       ) => Promise<boolean>
+      /**
+       * `needsResume` means the decision could not be handed to a live tool
+       * call — the agent's MCP client had already timed out the request. The
+       * caller must replay it as a user turn or the answer is lost.
+       */
       claudeStreamRespondToPermission: (
         conversationId: string,
         decision: {
@@ -428,7 +433,7 @@ declare global {
           message?: string
           interrupt?: boolean
         }
-      ) => Promise<boolean>
+      ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
       onStreamIdleEnd: (
@@ -451,6 +456,8 @@ declare global {
       }>
       kleronMcpBindTerminal: (sessionToken: string, terminalId: string) => Promise<void>
       kleronMcpRevokeByConversation: (conversationId: string) => Promise<void>
+      /** True when the card is live but its tool call was already released (60s MCP client timeout). */
+      kleronMcpIsInteractionDetached: (requestId: string) => Promise<boolean>
       kleronMcpStatus: () => Promise<{
         running: boolean
         port?: number

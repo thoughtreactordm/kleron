@@ -582,6 +582,10 @@ export class HttpAgenticSession {
       sessionToken: entry.conversationId, // no MCP session token here; convId scopes cancellation
       toolName: req.toolName,
       timeoutMinutes: this.interactionTimeoutMinutes()
+      // No `ackSeconds`: this loop calls tool handlers in-process, so there is
+      // no MCP client request timeout to duck under. Blocking for the full
+      // interaction timeout is both safe and the better UX — the tool result
+      // carries the answer directly instead of a replayed user turn.
     })
     this.emit(entry, {
       type: 'agent:permission-request',

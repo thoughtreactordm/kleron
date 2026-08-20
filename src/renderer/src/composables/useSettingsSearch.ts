@@ -735,6 +735,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Blocking agent question plan approval timeout minutes MCP bridge runtime adapter'
   },
   {
+    id: 'agents.mcp.interactionAckSeconds',
+    section: 'adapter',
+    label: 'Tool-Call Hold (seconds)',
+    description:
+      'Ack window seconds release agent tool call MCP client 60s request timeout detach question card resume follow-up message'
+  },
+  {
     id: 'agents.mcp.strictClaudeConfig',
     section: 'adapter',
     label: 'Strict Claude MCP Config',

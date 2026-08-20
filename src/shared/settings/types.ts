@@ -350,6 +350,8 @@ export interface SettingsSchema {
   'agents.mcp.enabled': boolean
   /** Minutes a blocking agent question (kleron_ask_user etc.) waits for a user response */
   'agents.mcp.interactionTimeoutMinutes': number
+  /** Seconds before a blocking question releases the agent's tool call (must stay under its MCP client timeout) */
+  'agents.mcp.interactionAckSeconds': number
   /** Pass --strict-mcp-config to Claude so only Kleron's MCP server loads (hermetic runs) */
   'agents.mcp.strictClaudeConfig': boolean
   /** Tool names auto-approved without a permission card (gated kleron_* domain tools) */

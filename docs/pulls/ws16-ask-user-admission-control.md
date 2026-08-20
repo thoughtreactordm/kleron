@@ -4,7 +4,79 @@
 **Card:** `01KYTG6VEQBJSDZ7RNQ8Q7DDTG` — WS16-12 · Concurrent kleron_ask_user calls stack up
 **Phase:** 0.9 / WS16 — related to WS11 (Agents & Models)
 
-## Summary
+## Part 2 — the answer never reached the agent
+
+Admission control landed and held: the live Grok test produced exactly one card
+and no re-ask. But the agent still lost the answer, and the cause was a second,
+independent defect that admission control had been masking.
+
+**Root cause: a blocking tool call cannot outlive its MCP client.** `cursor-agent`
+invokes tools as `this.client.callTool({name, arguments})` — two arguments, no
+`RequestOptions` — so the MCP SDK applies `n?.timeout ?? 6e4`. At 60s the client
+abandons the request and the agent sees `MCP error -32001: Request timed out`.
+Kleron meanwhile held the response open for `interactionTimeoutMinutes` (30).
+Answering minutes later resolved the broker into a request nobody was reading,
+so the reply went nowhere and the turn was already over.
+
+The 60s ceiling is not negotiable from our side:
+
+- **No config knob.** `.cursor/mcp.json` parsing accepts only the server map; the
+  bundle has no `MCP_*` / `CURSOR_*_TIMEOUT` env var.
+- **Progress keep-alive is inert.** Resetting the timer needs `onprogress`, which
+  mints the `progressToken`. cursor-agent never registers one, so no progress
+  notification can reach it and `resetTimeoutOnProgress` stays off.
+- **MCP tasks are unreachable.** The agent's tool executor uses plain `callTool`,
+  which throws `InvalidRequest` for a task-required tool.
+
+**Fix: separate the tool call's lifetime from the interaction's.** At
+`agents.mcp.interactionAckSeconds` (default 45) the broker *detaches* — it
+releases the tool call with `InteractionDetachedError` while the card stays on
+screen, the admission slot stays claimed, and the hard timeout stays armed. The
+tool returns `INTERACTION_DETACHED_MESSAGE`, a **non-error** result telling the
+model to stop and wait rather than retry. When the user finally answers,
+`resolve()` reports `detached` and the renderer replays the answer as a normal
+user turn through `onSubmit()` — the same path `approvePlan` already uses, so a
+reaped session restarts and a mid-turn answer queues.
+
+The fast path is unchanged: answer inside 45s and the tool result carries the
+answers inline. In practice that path is rare — a 3–4 question planning card
+takes minutes — so **detach is the primary flow, not a fallback**.
+
+Scope: MCP-over-HTTP brands only (Cursor/Grok, Codex). The in-process
+http-agentic loop passes no `ackSeconds` (no client, no timeout) and Claude's
+native `can_use_tool` path writes to stdin, which never times out.
+
+### Files changed (part 2)
+
+- `KleronMcpInteractionBroker.ts` — `ackSeconds`, `InteractionDetachedError`,
+  `isDetached()`, `onDetachedExpiry`; `resolve()` now returns
+  `delivered | detached | unknown`.
+- `KleronMcpService.ts` — passes `ackSeconds`; suppresses the cancel broadcast on
+  detach so the card survives.
+- `kleronTools.ts` — ask_user / propose_plan / `gateOr` map detach to a non-error
+  result.
+- `claudeStreamIpc.ts` / `kleronMcpHandlers.ts` / preload — `{delivered,
+  needsResume}` and a pre-resolve `isInteractionDetached` query.
+- `chat.ts` / `ChatPermissionPrompt.vue` / `Chat.vue` — echo when delivered,
+  `resume` when not; covers answers, plan approve/reject, and gated writes.
+- Settings — `agents.mcp.interactionAckSeconds` (schema, defaults, metadata,
+  Runtime Adapter tab, search registry).
+
+### Verification (part 2)
+
+- [x] `KleronMcpInteractionBroker.test.ts` — 7 detach cases (slot held, re-ask
+      refused, late answer reports `detached`, in-window still `delivered`, no
+      `ackSeconds` = full blocking wait, expiry callback, cancel drains)
+- [x] `chat.ingestion.test.ts` — `needsResume` true on detach, false in-band
+- [x] `npm run lint` (0 errors), `typecheck:node`, `typecheck:web`
+- [ ] Manual: Grok/Cursor ask_user, answer after 2+ min → agent resumes
+- [ ] Manual: same on Codex, and `kleron_propose_plan`
+- [ ] Manual: answer within 45s → inline tool result, single echo, no duplicate
+
+Pre-existing failures on this branch, unrelated and reproducible on a clean
+tree: `KanbanService.test.ts`, `adapters.test.ts`.
+
+## Part 1 — Summary
 
 A conversation now admits **one** blocking MCP interaction at a time. Parallel `kleron_ask_user` / `kleron_propose_plan` / gated-tool calls are refused in-band instead of stacking live question cards.
 

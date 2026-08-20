@@ -24,7 +24,7 @@ import { getAdapter } from '../../shared/adapters'
 import type { StreamEvent } from '../../shared/streamEvents'
 import { broadcast } from './windowBroadcast'
 import { settingsService } from './SettingsService'
-import { kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
+import { InteractionDetachedError, kleronMcpInteractionBroker } from './KleronMcpInteractionBroker'
 import type { PermissionDecision } from './ClaudeStreamSession'
 import {
   KLERON_TOOLS,
@@ -346,6 +346,21 @@ export class KleronMcpService {
     }
   }
 
+  /**
+   * Seconds a blocking tool call is held open before it is released back to the
+   * agent. Every brand on this transport reaches us through an MCP SDK client
+   * that calls tools without RequestOptions, so the call is abandoned at the
+   * SDK default of 60s — this must stay under that or the response lands in a
+   * request nobody is reading and the user's answer is lost.
+   */
+  private interactionAckSeconds(): number {
+    try {
+      return settingsService.get('agents.mcp.interactionAckSeconds')
+    } catch {
+      return 45
+    }
+  }
+
   // ── Tool registration (delegates to the shared KleronToolRegistry) ─────────
 
   /**
@@ -408,12 +423,23 @@ export class KleronMcpService {
    * live interaction. Throws on timeout/cancellation after broadcasting the
    * cancel so the renderer drops the dead card. Backs both the gated domain
    * writes and the structured interaction verbs (ask_user / propose_plan).
+   *
+   * Throws InteractionDetachedError once the ack window elapses — the card
+   * stays up and no cancel is broadcast, because the user is still reading it.
+   * The answer then comes back through `resolve()` reporting `detached`, and
+   * the renderer replays it as a user turn.
    */
   private async requestDecision(
     binding: McpSessionBinding,
     req: { toolName: string; toolInput: Record<string, unknown>; message: string }
   ): Promise<PermissionDecision> {
     const requestId = kleronMcpInteractionBroker.nextRequestId()
+    const dropCard = (): void => {
+      broadcast('kleronMcp:interaction-cancelled', {
+        conversationId: binding.conversationId,
+        requestId
+      })
+    }
     // Claim the conversation slot BEFORE emitting the card. wait() throws
     // InteractionBusyError synchronously on conflict — no UI, no cancel broadcast.
     const pending = kleronMcpInteractionBroker.wait({
@@ -421,7 +447,11 @@ export class KleronMcpService {
       conversationId: binding.conversationId,
       sessionToken: binding.sessionToken,
       toolName: req.toolName,
-      timeoutMinutes: this.interactionTimeoutMinutes()
+      timeoutMinutes: this.interactionTimeoutMinutes(),
+      ackSeconds: this.interactionAckSeconds(),
+      // Once detached, nothing is awaiting `pending` — the hard timeout would
+      // otherwise leave a card on screen with no interaction behind it.
+      onDetachedExpiry: dropCard
     })
     this.emit(binding, {
       type: 'agent:permission-request',
@@ -431,10 +461,7 @@ export class KleronMcpService {
     try {
       return await pending
     } catch (err) {
-      broadcast('kleronMcp:interaction-cancelled', {
-        conversationId: binding.conversationId,
-        requestId
-      })
+      if (!(err instanceof InteractionDetachedError)) dropCard()
       throw err
     }
   }

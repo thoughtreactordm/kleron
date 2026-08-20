@@ -316,6 +316,7 @@
         <ChatPermissionPrompt
           :requests="convPermissions"
           :conversation-id="effectiveConvId"
+          @resume="resumeAfterInteraction"
         />
 
         <SkillSuggestionBar
@@ -910,6 +911,18 @@ async function submitBinaryChoice(
   if (convIsStreaming.value) return
   part.selectedKey = key
   input.value = key
+  await onSubmit()
+}
+
+/**
+ * Deliver a permission decision the agent's tool call could no longer receive.
+ * Agent CLIs abandon an MCP tool call after 60s — shorter than anyone takes to
+ * answer a planning question — so the answer travels as a plain user turn
+ * instead. Routed through onSubmit for a reason: it restarts a reaped session,
+ * re-injects context, and queues if a turn happens to still be running.
+ */
+async function resumeAfterInteraction(text: string): Promise<void> {
+  input.value = text
   await onSubmit()
 }
 
