@@ -31,6 +31,24 @@ export const LANGUAGE_IDS = [
   'rust',
   'vue',
   'shell',
+  'go',
+  'php',
+  'c',
+  'cpp',
+  'java',
+  'csharp',
+  'objective-c',
+  'kotlin',
+  'scala',
+  'ruby',
+  'sql',
+  'toml',
+  'swift',
+  'lua',
+  'dockerfile',
+  'xml',
+  'perl',
+  'powershell',
   'plaintext'
 ] as const
 
@@ -73,7 +91,43 @@ const EXTENSION_LANGUAGES: Record<string, LanguageId> = {
   sh: 'shell',
   bash: 'shell',
   zsh: 'shell',
-  fish: 'shell'
+  fish: 'shell',
+  go: 'go',
+  php: 'php',
+  phtml: 'php',
+  c: 'c',
+  h: 'c',
+  cpp: 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  hpp: 'cpp',
+  hh: 'cpp',
+  hxx: 'cpp',
+  java: 'java',
+  cs: 'csharp',
+  m: 'objective-c',
+  mm: 'objective-c',
+  kt: 'kotlin',
+  kts: 'kotlin',
+  scala: 'scala',
+  sc: 'scala',
+  rb: 'ruby',
+  erb: 'ruby',
+  sql: 'sql',
+  toml: 'toml',
+  swift: 'swift',
+  lua: 'lua',
+  dockerfile: 'dockerfile',
+  xml: 'xml',
+  xsl: 'xml',
+  xsd: 'xml',
+  svg: 'xml',
+  wsdl: 'xml',
+  pl: 'perl',
+  pm: 'perl',
+  ps1: 'powershell',
+  psm1: 'powershell',
+  psd1: 'powershell'
 }
 
 /**
@@ -86,7 +140,13 @@ const FILENAME_LANGUAGES: Record<string, LanguageId> = {
   '.profile': 'shell',
   '.babelrc': 'json',
   '.eslintrc': 'json',
-  '.prettierrc': 'json'
+  '.prettierrc': 'json',
+  dockerfile: 'dockerfile',
+  makefile: 'shell',
+  gemfile: 'ruby',
+  'cargo.toml': 'toml',
+  'go.mod': 'plaintext',
+  'go.sum': 'plaintext'
 }
 
 /** Strip directories from an OS path (handles both separators). */
@@ -111,6 +171,45 @@ export function isLanguageId(id: string): id is LanguageId {
   return (LANGUAGE_IDS as readonly string[]).includes(id)
 }
 
+// ---------------------------------------------------------------------------
+// LSP language id — decoupled from the highlighting registry
+// ---------------------------------------------------------------------------
+
+/**
+ * Filenames whose LSP language id differs from the highlighting id (or has
+ * no highlighting id at all). Checked first by `lspLanguageIdFromPath`.
+ */
+const LSP_FILENAME_OVERRIDES: Record<string, string> = {
+  'go.mod': 'go.mod',
+  'go.sum': 'go.sum',
+  makefile: 'makefile'
+}
+
+/**
+ * Resolve the *LSP* language id for a file path.
+ *
+ * Unlike `languageIdFromPath` (which returns a closed `LanguageId` for
+ * highlighting and falls back to `'plaintext'`), this returns any string
+ * the LSP spec might use. For known languages the two agree; for unknown
+ * extensions this returns the extension itself, so a user server declaring
+ * `languageIds: ['nim']` matches a `.nim` file even without a grammar.
+ */
+export function lspLanguageIdFromPath(filepath: string): string {
+  const name = basename(filepath).toLowerCase()
+
+  const lspByName = LSP_FILENAME_OVERRIDES[name]
+  if (lspByName) return lspByName
+
+  const byName = FILENAME_LANGUAGES[name]
+  if (byName) return byName
+
+  const dot = name.lastIndexOf('.')
+  if (dot <= 0) return 'plaintext'
+
+  const ext = name.slice(dot + 1)
+  return EXTENSION_LANGUAGES[ext] ?? ext
+}
+
 type Loader = () => Promise<Extension>
 
 const LOADERS: Record<LanguageId, Loader> = {
@@ -132,6 +231,36 @@ const LOADERS: Record<LanguageId, Loader> = {
   vue: async () => (await import('@codemirror/lang-vue')).vue(),
   shell: async () =>
     StreamLanguage.define((await import('@codemirror/legacy-modes/mode/shell')).shell),
+  go: async () => (await import('@codemirror/lang-go')).go(),
+  php: async () => (await import('@codemirror/lang-php')).php(),
+  c: async () => StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).c),
+  cpp: async () => StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).cpp),
+  java: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).java),
+  csharp: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).csharp),
+  'objective-c': async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).objectiveC),
+  kotlin: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).kotlin),
+  scala: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/clike')).scala),
+  ruby: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/ruby')).ruby),
+  sql: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/sql')).standardSQL),
+  toml: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/toml')).toml),
+  swift: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/swift')).swift),
+  lua: async () => StreamLanguage.define((await import('@codemirror/legacy-modes/mode/lua')).lua),
+  dockerfile: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/dockerfile')).dockerFile),
+  xml: async () => StreamLanguage.define((await import('@codemirror/legacy-modes/mode/xml')).xml),
+  perl: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/perl')).perl),
+  powershell: async () =>
+    StreamLanguage.define((await import('@codemirror/legacy-modes/mode/powershell')).powerShell),
   plaintext: async () => []
 }
 

@@ -40,6 +40,7 @@ export { rememberCursor, recallCursor, forgetCursor, type CursorPosition } from 
 
 export {
   languageIdFromPath,
+  lspLanguageIdFromPath,
   loadLanguage,
   loadLanguageForPath,
   isLanguageId,

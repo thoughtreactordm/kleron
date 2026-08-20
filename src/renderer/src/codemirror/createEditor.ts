@@ -45,7 +45,12 @@ import {
 import { computed, effectScope, watch } from 'vue'
 import { editorCommandKeymap } from './commandRegistry'
 import { acquireDoc, releaseDoc, syncDoc } from './docRegistry'
-import { languageIdFromPath, loadLanguage, type LanguageId } from './languages'
+import {
+  languageIdFromPath,
+  loadLanguage,
+  lspLanguageIdFromPath,
+  type LanguageId
+} from './languages'
 import { lspExtensions } from './lsp/client'
 import { settingsJsonExtensions } from './settingsJson'
 import { currentEditorTheme, registerEditorView, unregisterEditorView } from './theme/registry'
@@ -314,7 +319,12 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
       // builds its views from `editorFoundation` directly) never does.
       // Completion and hover are not here: they live in the settings clusters,
       // where their settings can reconfigure them without rebuilding the view.
-      path ? lspExtensions({ path: entry?.path ?? path, languageId }) : [],
+      path
+        ? lspExtensions({
+            path: entry?.path ?? path,
+            languageId: lspLanguageIdFromPath(entry?.path ?? path)
+          })
+        : [],
       // settings.json gets its own schema service — no language server covers it.
       settingsJsonExtensions(path ?? undefined),
       options.extensions ?? []

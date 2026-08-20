@@ -16,7 +16,25 @@ export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'python',
   'rust',
   'bash',
-  'diff'
+  'diff',
+  'go',
+  'php',
+  'c',
+  'cpp',
+  'java',
+  'csharp',
+  'objective-c',
+  'kotlin',
+  'scala',
+  'ruby',
+  'sql',
+  'toml',
+  'swift',
+  'lua',
+  'docker',
+  'xml',
+  'perl',
+  'powershell'
 ]
 
 const LANG_ALIASES: Record<string, BundledLanguage> = {
@@ -32,7 +50,25 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
   zsh: 'bash',
   py: 'python',
   rs: 'rust',
-  htm: 'html'
+  htm: 'html',
+  rb: 'ruby',
+  kt: 'kotlin',
+  kts: 'kotlin',
+  cs: 'csharp',
+  'c#': 'csharp',
+  'c++': 'cpp',
+  cc: 'cpp',
+  cxx: 'cpp',
+  hpp: 'cpp',
+  h: 'c',
+  m: 'objective-c',
+  objc: 'objective-c',
+  sc: 'scala',
+  pl: 'perl',
+  pm: 'perl',
+  ps1: 'powershell',
+  dockerfile: 'docker',
+  phtml: 'php'
 }
 
 /**
@@ -44,7 +80,7 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
  * (uncolored) code instead of poisoning the whole document.
  */
 export const MARKDOWN_HIGHLIGHT_OPTIONS = {
-  langAlias: { jsonc: 'json', json5: 'json' },
+  langAlias: { jsonc: 'json', json5: 'json', dockerfile: 'docker' },
   // `text` is Shiki's built-in no-highlight grammar (always available without
   // loading); it isn't in the `BundledLanguage` union, hence the cast.
   fallbackLanguage: 'text' as BundledLanguage
