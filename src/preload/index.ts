@@ -714,11 +714,10 @@ const api = {
       interrupt?: boolean
     }
   ) =>
-    ipcRenderer.invoke(
-      'claudeStream:respondToPermission',
-      conversationId,
-      decision
-    ) as Promise<boolean>,
+    ipcRenderer.invoke('claudeStream:respondToPermission', conversationId, decision) as Promise<{
+      delivered: boolean
+      needsResume: boolean
+    }>,
   claudeStreamEnd: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
@@ -744,6 +743,8 @@ const api = {
     ipcRenderer.invoke('kleronMcp:bindTerminal', sessionToken, terminalId) as Promise<void>,
   kleronMcpRevokeByConversation: (conversationId: string) =>
     ipcRenderer.invoke('kleronMcp:revokeByConversation', conversationId) as Promise<void>,
+  kleronMcpIsInteractionDetached: (requestId: string) =>
+    ipcRenderer.invoke('kleronMcp:isInteractionDetached', requestId) as Promise<boolean>,
   kleronMcpStatus: () =>
     ipcRenderer.invoke('kleronMcp:status') as Promise<{
       running: boolean

@@ -71,6 +71,37 @@ export interface PermissionSuggestion {
   [key: string]: unknown
 }
 
+/**
+ * In-band tool error when a second blocking interaction arrives while one is
+ * already pending for the conversation. The broker refuses (does not queue)
+ * so a parallel `kleron_ask_user` / `kleron_propose_plan` / gated-tool batch
+ * cannot stack live cards. Renderer uses the same copy for Claude's native
+ * AskUserQuestion path, which does not go through the broker.
+ */
+export const INTERACTION_BUSY_MESSAGE =
+  'A blocking interaction is already awaiting the user; wait for their response before issuing another.'
+
+/**
+ * In-band tool result when a blocking interaction outlives the MCP client's
+ * request timeout. Agent CLIs call tools through the MCP SDK client with no
+ * `RequestOptions`, so the call is abandoned after the SDK default of 60s —
+ * far shorter than a human takes to answer a planning question. Rather than
+ * write into a response nobody is reading, the broker *detaches* the tool call
+ * at `agents.mcp.interactionAckSeconds` and hands back this text. The card
+ * stays live, the conversation's admission slot stays claimed, and the user's
+ * answer is delivered as a fresh user turn instead.
+ *
+ * Deliberately NOT an error result: the question was not lost and nothing
+ * failed, so a retry is exactly the wrong reaction.
+ */
+export const INTERACTION_DETACHED_MESSAGE =
+  'Still waiting on the user — the card is on screen and has not been answered yet. ' +
+  'This is not an error and nothing was lost. ' +
+  'Do NOT call this tool again and do NOT retry: a second blocking interaction in the same ' +
+  'conversation is refused while this one is live. ' +
+  'End your turn now with a brief note that you are waiting. ' +
+  "The user's response arrives as a new user message, and you continue from there."
+
 /** Payload carried by an `agent:permission-request` StreamEvent — the renderer's
  *  contract for rendering a permission / AskUserQuestion / plan-approval card and
  *  replying via `claudeStream:respondToPermission`. */

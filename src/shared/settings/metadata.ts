@@ -1089,6 +1089,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.mcp.interactionAckSeconds',
+    valueType: 'number',
+    default: 45,
+    min: 5,
+    max: 55,
+    description:
+      "Seconds a question holds the agent's tool call open before releasing it. Agent CLIs abandon an MCP tool call after 60s, so this must stay below that — the card stays live either way and your answer is delivered as a follow-up message",
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.strictClaudeConfig',
     valueType: 'boolean',
     default: false,

@@ -52,6 +52,7 @@ import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
 import type { StreamEvent } from '../../../../shared/streamEvents'
+import { INTERACTION_DETACHED_MESSAGE } from '../../../../shared/streamEvents'
 import type { AdapterCapabilities, AgentBrand } from '../../../../shared/adapters/types'
 import type { PermissionDecision } from '../../../services/ClaudeStreamSession'
 import type { ToolResult } from './coreTools'
@@ -90,10 +91,11 @@ export interface KleronToolContext {
   emit(partial: Omit<StreamEvent, 'agentId' | 'timestamp'>): void
   /**
    * Surface a blocking permission/interaction card and resolve to the user's
-   * decision. Throws on timeout/cancellation, after broadcasting the cancel so
-   * the renderer drops the now-dead card. Both consumers wire this to
-   * `kleronMcpInteractionBroker`; they differ only in how the card is emitted
-   * and which sessionToken scopes cancellation.
+   * decision. Throws InteractionBusyError when another interaction is already
+   * pending (no card is shown). Throws on timeout/cancellation after
+   * broadcasting the cancel so the renderer drops the now-dead card. Both
+   * consumers wire this to `kleronMcpInteractionBroker`; they differ only in
+   * how the card is emitted and which sessionToken scopes cancellation.
    */
   requestDecision(req: {
     toolName: string
@@ -200,8 +202,17 @@ async function gateOr(
     const decision = await ctx.requestDecision({ toolName, toolInput, message })
     return { allowed: decision.behavior === 'allow', message: decision.message }
   } catch (err) {
+    // A detach is not a failure — the approval card is still on screen. Hand
+    // back the wait-and-stop instruction as a normal result so the model
+    // reports back instead of retrying into an INTERACTION_BUSY refusal.
+    if (isDetached(err)) return { error: textResult(INTERACTION_DETACHED_MESSAGE) }
     return { error: textResult(errMessage(err), true) }
   }
+}
+
+/** True for the broker's "tool call released, card still live" rejection. */
+function isDetached(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === 'INTERACTION_DETACHED'
 }
 
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
@@ -1355,6 +1366,7 @@ const proposePlan = defineTool({
   description:
     'Present your implementation plan to the user for approval and wait for their decision. ' +
     'Call this when you are in plan mode and the plan is ready. ' +
+    'Only one blocking interaction may be outstanding — do not call this while a question or another plan is awaiting the user. ' +
     'If the user requests changes, the result tells you their feedback — revise and call again. ' +
     'Do not begin implementation until a later turn.',
   inputSchema: {
@@ -1388,6 +1400,9 @@ const proposePlan = defineTool({
         })
       )
     } catch (err) {
+      // Plan review runs long by nature — detach means "still under review",
+      // not "rejected". Re-proposing would only hit the busy refusal.
+      if (isDetached(err)) return textResult(INTERACTION_DETACHED_MESSAGE)
       return textResult(errMessage(err), true)
     }
   }
@@ -1398,6 +1413,8 @@ const askUser = defineTool({
   description:
     'Ask the user one or more multiple-choice questions through the Kleron UI and wait for their answers. ' +
     'Use this whenever you need a decision, clarification, or preference from the user mid-task. ' +
+    "Issue only one outstanding blocking interaction at a time — if a question or approval is already waiting, wait for the user's answer before calling this again. " +
+    "Pack related choices into this call's questions array (max 4) instead of firing parallel calls. " +
     'Returns a JSON object mapping each question to the chosen option label(s), plus optional free-text notes.',
   inputSchema: {
     questions: z
@@ -1441,6 +1458,10 @@ const askUser = defineTool({
         `The user declined to answer.${decision.message ? ` Feedback: ${decision.message}` : ''}`
       )
     } catch (err) {
+      // The user is slower than the MCP client's 60s request timeout — the
+      // normal case for a multi-question planning card. Not an error: the card
+      // is live and their answers arrive as the next user turn.
+      if (isDetached(err)) return textResult(INTERACTION_DETACHED_MESSAGE)
       return textResult(errMessage(err), true)
     }
   }

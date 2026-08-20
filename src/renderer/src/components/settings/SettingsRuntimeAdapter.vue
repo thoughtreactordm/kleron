@@ -28,6 +28,20 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('agents.mcp.interactionAckSeconds')"
+          label="Tool-Call Hold (seconds)"
+          description="How long a question holds the agent's tool call open before releasing it. Agent CLIs abandon an MCP tool call after 60s, so keep this below that — the card stays live either way, and a late answer is delivered as a follow-up message."
+        >
+          <UInput
+            v-model.number="agentsMcpInteractionAckSeconds"
+            size="sm"
+            type="number"
+            :min="5"
+            :max="55"
+            class="w-24"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('agents.mcp.strictClaudeConfig')"
           label="Strict Claude MCP Config"
           description="Pass --strict-mcp-config to Claude sessions so only Kleron's MCP server loads, ignoring your user/project MCP configs (hermetic runs)."
@@ -138,6 +152,11 @@ const agentsMcpEnabled = computed({
 const agentsMcpInteractionTimeoutMinutes = computed({
   get: () => settingsStore.get('agents.mcp.interactionTimeoutMinutes') as number,
   set: (v: number) => settingsStore.set('agents.mcp.interactionTimeoutMinutes', v)
+})
+
+const agentsMcpInteractionAckSeconds = computed({
+  get: () => settingsStore.get('agents.mcp.interactionAckSeconds') as number,
+  set: (v: number) => settingsStore.set('agents.mcp.interactionAckSeconds', v)
 })
 
 const agentsMcpStrictClaudeConfig = computed({

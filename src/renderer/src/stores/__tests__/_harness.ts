@@ -91,7 +91,11 @@ export function createApiMock(): ApiMock {
     claudeStreamStart: vi.fn(async () => {}),
     claudeStreamSendUser: vi.fn(async () => true),
     claudeStreamSetPermissionMode: vi.fn(async () => true),
-    claudeStreamRespondToPermission: vi.fn(async () => true),
+    claudeStreamRespondToPermission: vi.fn(async () => ({
+      delivered: true,
+      needsResume: false
+    })),
+    kleronMcpIsInteractionDetached: vi.fn(async () => false),
 
     // ── worktrees ──
     worktreeList: vi.fn(async () => [] as unknown[]),

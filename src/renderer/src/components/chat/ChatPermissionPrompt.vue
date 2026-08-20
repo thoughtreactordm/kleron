@@ -179,7 +179,7 @@
             size="sm"
             color="primary"
             variant="soft"
-            @click="store.allowPermission(convKey, req.requestId)"
+            @click="decideTool(req, true)"
           />
           <UTooltip
             text="Allow this and switch the thread to Auto — future tools run without prompting."
@@ -199,7 +199,7 @@
             size="sm"
             color="neutral"
             variant="soft"
-            @click="store.denyPermission(convKey, req.requestId)"
+            @click="decideTool(req, false)"
           />
         </div>
       </div>
@@ -218,6 +218,15 @@ import ChatPlanCard from './ChatPlanCard.vue'
 const props = defineProps<{
   requests: PermissionRequest[]
   conversationId: string | null
+}>()
+
+const emit = defineEmits<{
+  /**
+   * The decision could not reach the agent in-band — its MCP client had
+   * already timed out the tool call (60s, not configurable). The parent sends
+   * this text as a normal user turn so the agent picks the thread back up.
+   */
+  resume: [text: string]
 }>()
 
 const store = useChatStore()
@@ -245,31 +254,37 @@ function planContent(req: PermissionRequest): string {
 function planFilePath(req: PermissionRequest): string | undefined {
   return req.toolInput.planFilePath as string | undefined
 }
-function approvePlan(req: PermissionRequest): void {
+const APPROVE_PLAN_TEXT = 'Approved — proceed with the plan.'
+const REJECT_PLAN_TEXT = 'Rejected — please revise the plan. Do not execute yet.'
+
+async function approvePlan(req: PermissionRequest): Promise<void> {
+  // Plan review outlasts the 60s MCP tool-call timeout more often than not, so
+  // ask first whether this decision can still land in-band. Echoing and then
+  // resuming would post the same line twice.
+  const detached = await store.isInteractionDetached(req.requestId)
   // Split the turn BEFORE resolving: freeze the planning bubble (collapsing the
   // plan into a locked Approved card), echo the decision, and open a fresh bubble
   // so execution streams below the echo instead of above it. Runs while the
   // permission is still pending so the plan is treated as handled-live.
-  store.recordPermissionDecision(convKey.value, 'Approved — proceed with the plan.', 'approved')
+  if (!detached) store.recordPermissionDecision(convKey.value, APPROVE_PLAN_TEXT, 'approved')
   // Allowing ExitPlanMode releases the agent from plan mode; switching to Auto
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
   // from prompting on every edit.
-  store.allowPermission(convKey.value, req.requestId)
+  const needsResume = await store.allowPermission(convKey.value, req.requestId)
   store.focusedPermissionMode = 'auto'
+  if (needsResume && detached) emit('resume', APPROVE_PLAN_TEXT)
 }
-function rejectPlan(req: PermissionRequest): void {
-  store.recordPermissionDecision(
-    convKey.value,
-    'Rejected — please revise the plan. Do not execute yet.',
-    'rejected'
-  )
+async function rejectPlan(req: PermissionRequest): Promise<void> {
+  const detached = await store.isInteractionDetached(req.requestId)
+  if (!detached) store.recordPermissionDecision(convKey.value, REJECT_PLAN_TEXT, 'rejected')
   // Deny keeps the session in plan mode so the agent revises and re-presents.
-  store.denyPermission(
+  const needsResume = await store.denyPermission(
     convKey.value,
     req.requestId,
     'The user rejected this plan. Revise it and present an updated plan — do not execute yet.'
   )
   store.focusedPermissionMode = 'plan'
+  if (needsResume && detached) emit('resume', REJECT_PLAN_TEXT)
 }
 function openPlanMarkdown(req: PermissionRequest): void {
   const markdownStore = useMarkdownStore()
@@ -355,7 +370,7 @@ function allAnswered(req: PermissionRequest): boolean {
   // Submit button whenever the user answers purely by note.
   return questions(req).every((_, qi) => (sel[qi]?.length ?? 0) > 0 || !!reqNotes[qi]?.trim())
 }
-function submitAnswers(req: PermissionRequest): void {
+async function submitAnswers(req: PermissionRequest): Promise<void> {
   try {
     const sel = selFor(req.requestId)
     const reqNotes = notesFor(req.requestId)
@@ -373,17 +388,27 @@ function submitAnswers(req: PermissionRequest): void {
       answers,
       annotations
     })
-    // Echo the answer into the transcript so the user gets immediate feedback —
-    // the CLI blocks the turn until the agent responds, and without this the
-    // submit would silently fall back to the prior loading line (appearing to
-    // hang). Inserted before answerQuestions so it sits above the spinner.
-    recordAnswerInTranscript(req)
-    store.answerQuestions(
+    // Snapshot the summary before the per-request selection state is cleared —
+    // both the echo and the resume prompt are built from it.
+    const summary = answerSummary(req)
+    const resumeText = resumePrompt(req)
+    const needsResume = await store.answerQuestions(
       convKey.value,
       req.requestId,
       answers,
       Object.keys(annotations).length ? annotations : undefined
     )
+    if (needsResume) {
+      // The tool call is gone (MCP client 60s timeout), so the answers have to
+      // travel as a user turn. That send writes its own transcript message —
+      // echoing here too would duplicate it.
+      emit('resume', resumeText)
+    } else {
+      // Delivered in-band: the agent is mid-turn and nothing else will render
+      // the answer, so echo it or the submit appears to hang on the prior
+      // loading line.
+      store.recordPermissionDecision(convKey.value, summary)
+    }
     delete selections[req.requestId]
     delete notes[req.requestId]
     delete stepIndex[req.requestId]
@@ -411,15 +436,24 @@ function answerSummary(req: PermissionRequest): string {
 }
 
 /**
- * Echo the submitted answer into the transcript and split the turn so the
- * agent's continued response renders below it. The live card resolves over the
- * control protocol (not the normal send path), so without this echo the action
- * would leave no trace and the UI falls back to the prior loading line —
- * appearing to hang. A live permission request only originates from a real
- * (non-draft) session, so convKey is a persistable conversation id.
+ * The answers as a user turn, for when the agent's tool call has already been
+ * released. Unlike the transcript echo this spells out each full question:
+ * the model is reading it cold, one turn removed from the card, and a bare
+ * `**Stack:** Vue 3` header line is ambiguous out of that context.
  */
-function recordAnswerInTranscript(req: PermissionRequest): void {
-  store.recordPermissionDecision(convKey.value, answerSummary(req))
+function resumePrompt(req: PermissionRequest): string {
+  const sel = selFor(req.requestId)
+  const reqNotes = notesFor(req.requestId)
+  const body = questions(req)
+    .map((q, qi) => {
+      const labels = sel[qi] ?? []
+      const note = reqNotes[qi]?.trim()
+      const value = labels.length ? labels.join(', ') : (note ?? '')
+      const line = `**${q.question}**\n${value}`
+      return labels.length && note ? `${line}\n\n_${note}_` : line
+    })
+    .join('\n\n')
+  return `Answers to your questions:\n\n${body}`
 }
 
 // ── Generic tools ──────────────────────────────────────────────────────
@@ -430,8 +464,27 @@ function inputPreview(req: PermissionRequest): string {
     return ''
   }
 }
-function allowAlways(req: PermissionRequest): void {
-  store.allowPermission(convKey.value, req.requestId)
+/**
+ * Allow or deny a gated tool. A detached allow cannot run the tool — the call
+ * it would have unblocked already returned — so the agent is told to reissue
+ * it. A detached deny still needs saying, or the agent is left waiting on a
+ * card that has quietly disappeared.
+ */
+async function decideTool(req: PermissionRequest, allow: boolean): Promise<void> {
+  const needsResume = allow
+    ? await store.allowPermission(convKey.value, req.requestId)
+    : await store.denyPermission(convKey.value, req.requestId)
+  if (!needsResume) return
+  emit(
+    'resume',
+    allow
+      ? `Approved \`${req.toolName}\` — your tool call had already returned by then, so run it again.`
+      : `Denied \`${req.toolName}\` — do not retry it. Continue without it or tell me what you need.`
+  )
+}
+
+async function allowAlways(req: PermissionRequest): Promise<void> {
+  await decideTool(req, true)
   // Kleron domain tools (kleron_preview_*, kleron_kanban_*) are remembered
   // per-tool in agents.mcp.alwaysAllow — they auto-approve on future prompts
   // without flipping the whole thread to Auto. HTTP-agentic brands

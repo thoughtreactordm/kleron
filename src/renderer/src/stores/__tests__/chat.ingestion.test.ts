@@ -286,4 +286,111 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(mcq).toBeTruthy()
     expect((mcq as { choices: unknown[] }).choices).toHaveLength(3)
   })
+
+  it('refuses a second AskUserQuestion while one is already pending', () => {
+    const convId = 'conv-ask-stack'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'opus', 'claude')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'q1',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Color?', options: [{ label: 'Blue' }] }] }
+        }
+      })
+    )
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'q2',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Size?', options: [{ label: 'L' }] }] }
+        }
+      })
+    )
+
+    expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['q1'])
+    expect(h.api.claudeStreamRespondToPermission).toHaveBeenCalledTimes(1)
+    const decision = (h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mock
+      .calls[0][1]
+    expect(decision).toMatchObject({ requestId: 'q2', behavior: 'deny' })
+    expect(decision.message).toMatch(/already awaiting the user/)
+  })
+
+  it('still queues two generic gated writes in Default mode', () => {
+    const convId = 'conv-write-queue'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude', 'simple-icons:claude', 'opus', 'claude')
+    useSettingsStore().set('chat.permissionMode', 'default')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: { requestId: 'w1', toolName: 'write_file', toolInput: { path: 'a' } }
+      })
+    )
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: { requestId: 'w2', toolName: 'write_file', toolInput: { path: 'b' } }
+      })
+    )
+
+    expect(chat.focusedPermissions.map((p) => p.requestId)).toEqual(['w1', 'w2'])
+    expect(h.api.claudeStreamRespondToPermission).not.toHaveBeenCalled()
+  })
+
+  // The agent's MCP client abandons a tool call after 60s, so a card the user
+  // sat with for longer answers into a dead request. The store has to say so,
+  // or ChatPermissionPrompt echoes the answer and nothing ever sends it.
+  it('reports needsResume when the answer missed its tool call', async () => {
+    const convId = 'conv-detached'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Grok 4.5', 'simple-icons:x', 'grok-4.5', 'cursor')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'kleron-mcp:1-abc',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Stack?', options: [{ label: 'Vue 3' }] }] }
+        }
+      })
+    )
+    ;(h.api.claudeStreamRespondToPermission as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      delivered: false,
+      needsResume: true
+    })
+
+    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:1-abc', {
+      'Stack?': 'Vue 3'
+    })
+    expect(needsResume).toBe(true)
+    expect(chat.focusedPermissions).toEqual([])
+  })
+
+  it('reports no resume needed when the decision lands in-band', async () => {
+    const convId = 'conv-inband'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Grok 4.5', 'simple-icons:x', 'grok-4.5', 'cursor')
+
+    h.emitParserEvent(
+      streamEvent('agent:permission-request', term, {
+        permission: {
+          requestId: 'kleron-mcp:2-abc',
+          toolName: 'AskUserQuestion',
+          toolInput: { questions: [{ question: 'Stack?', options: [{ label: 'Vue 3' }] }] }
+        }
+      })
+    )
+
+    const needsResume = await chat.answerQuestions(convId, 'kleron-mcp:2-abc', {
+      'Stack?': 'Vue 3'
+    })
+    expect(needsResume).toBe(false)
+  })
 })

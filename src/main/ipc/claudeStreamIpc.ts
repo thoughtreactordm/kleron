@@ -45,9 +45,16 @@ export function registerClaudeStreamHandlers(): void {
       // Kleron MCP bridge interactions (kleron_ask_user etc.) reuse this
       // channel — route by requestId prefix instead of the Claude CLI stdin.
       if (decision?.requestId && KleronMcpInteractionBroker.owns(decision.requestId)) {
-        return kleronMcpInteractionBroker.resolve(decision)
+        const delivery = kleronMcpInteractionBroker.resolve(decision)
+        // Anything but a live hand-off means the agent's tool call is gone
+        // (its MCP client timed out at 60s). The renderer replays the decision
+        // as a user turn so the answer isn't silently dropped.
+        return { delivered: delivery === 'delivered', needsResume: delivery !== 'delivered' }
       }
-      return agentSessionService.respondToPermission(conversationId, decision)
+      // Claude's native control protocol writes to stdin, which has no such
+      // timeout — the CLI is still holding the turn open.
+      const written = agentSessionService.respondToPermission(conversationId, decision)
+      return { delivered: written, needsResume: false }
     }
   )
 
