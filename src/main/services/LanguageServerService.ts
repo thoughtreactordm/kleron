@@ -70,6 +70,7 @@ import {
   configsForLanguage,
   defaultLanguageServers,
   filterDisabledServers,
+  rebuildLanguageServers,
   resolveArgs,
   resolveInitializationOptions,
   resolveWorkspaceRoot,
@@ -961,6 +962,36 @@ export class LanguageServerManager extends EventEmitter {
         session.syncDocument(document)
         void session.ensureReady().catch((err: unknown) => {
           console.warn(`[lsp] ${session.config.id} failed to reattach:`, err)
+        })
+      }
+    }
+  }
+
+  /**
+   * Recompose the registry from its sources (builtins + catalog + user lsp.json)
+   * and reconcile running sessions: dispose those whose config disappeared or
+   * changed, attach new ones for freshly-declared servers. Called when an
+   * `lsp.json` file is saved.
+   */
+  rebuildRegistry(): void {
+    if (this.injectedRegistry) return
+    rebuildLanguageServers()
+
+    for (const [key, session] of [...this.sessions]) {
+      session.dispose()
+      this.sessions.delete(key)
+    }
+    this.sessionsByUri.clear()
+    this.announced.clear()
+
+    for (const document of this.openDocuments.values()) {
+      const sessions = this.acquireSessions(document.filePath, document.languageId)
+      if (sessions.length === 0) continue
+      this.rememberSessions(document.uri, sessions)
+      for (const session of sessions) {
+        session.syncDocument(document)
+        void session.ensureReady().catch((err: unknown) => {
+          console.warn(`[lsp] ${session.config.id} failed to reattach after rebuild:`, err)
         })
       }
     }

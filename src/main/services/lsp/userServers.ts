@@ -1,0 +1,356 @@
+// =============================================================================
+// User-defined language servers — lsp.json loader
+// =============================================================================
+// Reads, validates, and converts user-authored `lsp.json` files into
+// `LanguageServerConfig[]`. Two locations, merged by `mergeRegistries`:
+//
+//   1. `~/.config/kleron/lsp.json`  — global, per-user
+//   2. `.kleron/lsp.json`           — per-project, git-tracked
+//
+// The project file overrides the global by `id`, following the same precedence
+// the composed registry already uses (builtins < global < project).
+//
+// Node-only — no `electron` import — so it stays unit-testable.
+// =============================================================================
+
+import fs from 'fs'
+import path from 'path'
+import os from 'os'
+import type { LspLanguageId } from '@shared/lsp'
+import type { LanguageServerConfig } from './serverRegistry'
+import { findExecutable } from './serverPaths'
+
+// ---------------------------------------------------------------------------
+// Schema — the serializable subset of LanguageServerConfig
+// ---------------------------------------------------------------------------
+
+export interface UserServerEntry {
+  id: string
+  command: string
+  args?: string[]
+  /** Ergonomic front door — `.go`, `.py`, etc. Desugared into languageIds. */
+  extensions?: string[]
+  /** Direct language ids — takes precedence over extensions when both present. */
+  languageIds?: string[]
+  rootMarkers?: string[]
+  serverLanguageIds?: Record<string, string>
+  initializationOptions?: unknown
+  env?: Record<string, string>
+  initializeTimeoutMs?: number
+  requestTimeoutMs?: number
+  enabled?: boolean
+  /** Extra directories to search for the command (e.g. `~/.cargo/bin`). */
+  searchDirs?: string[]
+}
+
+// ---------------------------------------------------------------------------
+// Extension → language id mapping
+// ---------------------------------------------------------------------------
+// Kept small and deliberate: these are the extensions a user is most likely to
+// write in `lsp.json`. Unknown extensions pass through as-is (the user knows
+// the language id they mean; the server registry already treats an unrecognised
+// id as "no server for this file" rather than a crash).
+
+const EXTENSION_TO_LANGUAGE: Record<string, LspLanguageId> = {
+  '.ts': 'typescript',
+  '.mts': 'typescript',
+  '.cts': 'typescript',
+  '.tsx': 'tsx',
+  '.js': 'javascript',
+  '.mjs': 'javascript',
+  '.cjs': 'javascript',
+  '.jsx': 'jsx',
+  '.json': 'json',
+  '.css': 'css',
+  '.scss': 'scss',
+  '.sass': 'sass',
+  '.html': 'html',
+  '.htm': 'html',
+  '.md': 'markdown',
+  '.yaml': 'yaml',
+  '.yml': 'yaml',
+  '.py': 'python',
+  '.pyi': 'python',
+  '.rs': 'rust',
+  '.vue': 'vue',
+  '.sh': 'shell',
+  '.bash': 'shell',
+  '.zsh': 'shell',
+  '.fish': 'shell',
+  '.go': 'go',
+  '.rb': 'ruby',
+  '.java': 'java',
+  '.kt': 'kotlin',
+  '.kts': 'kotlin',
+  '.c': 'c',
+  '.h': 'c',
+  '.cpp': 'cpp',
+  '.cxx': 'cpp',
+  '.cc': 'cpp',
+  '.hpp': 'cpp',
+  '.hxx': 'cpp',
+  '.cs': 'csharp',
+  '.lua': 'lua',
+  '.zig': 'zig',
+  '.ex': 'elixir',
+  '.exs': 'elixir',
+  '.erl': 'erlang',
+  '.hrl': 'erlang',
+  '.hs': 'haskell',
+  '.lhs': 'haskell',
+  '.ml': 'ocaml',
+  '.mli': 'ocaml',
+  '.swift': 'swift',
+  '.dart': 'dart',
+  '.r': 'r',
+  '.R': 'r',
+  '.scala': 'scala',
+  '.clj': 'clojure',
+  '.cljs': 'clojure',
+  '.cljc': 'clojure',
+  '.svelte': 'svelte',
+  '.astro': 'astro',
+  '.toml': 'toml',
+  '.php': 'php',
+  '.nim': 'nim'
+}
+
+/** Desugar `.go` → `go`. Unknown extensions pass through without the dot. */
+export function extensionToLanguageId(ext: string): LspLanguageId {
+  const normalised = ext.startsWith('.') ? ext.toLowerCase() : `.${ext.toLowerCase()}`
+  return EXTENSION_TO_LANGUAGE[normalised] ?? normalised.slice(1)
+}
+
+/** Desugar an extensions array into deduplicated language ids. */
+export function extensionsToLanguageIds(extensions: string[]): LspLanguageId[] {
+  const ids = new Set<LspLanguageId>()
+  for (const ext of extensions) ids.add(extensionToLanguageId(ext))
+  return [...ids]
+}
+
+// ---------------------------------------------------------------------------
+// Validation
+// ---------------------------------------------------------------------------
+
+export interface UserServerError {
+  index: number
+  id?: string
+  message: string
+}
+
+export interface LoadResult {
+  configs: LanguageServerConfig[]
+  errors: UserServerError[]
+}
+
+function isObject(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v)
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === 'string')
+}
+
+function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: string[] } {
+  if (!isObject(raw)) {
+    return { errors: ['must be an object'] }
+  }
+
+  const errors: string[] = []
+
+  if (typeof raw.id !== 'string' || raw.id.trim() === '') {
+    errors.push('"id" must be a non-empty string')
+  }
+  if (typeof raw.command !== 'string' || raw.command.trim() === '') {
+    errors.push('"command" must be a non-empty string')
+  }
+
+  if (raw.args !== undefined && !isStringArray(raw.args)) {
+    errors.push('"args" must be an array of strings')
+  }
+  if (raw.extensions !== undefined && !isStringArray(raw.extensions)) {
+    errors.push('"extensions" must be an array of strings')
+  }
+  if (raw.languageIds !== undefined && !isStringArray(raw.languageIds)) {
+    errors.push('"languageIds" must be an array of strings')
+  }
+  if (raw.rootMarkers !== undefined && !isStringArray(raw.rootMarkers)) {
+    errors.push('"rootMarkers" must be an array of strings')
+  }
+  if (raw.searchDirs !== undefined && !isStringArray(raw.searchDirs)) {
+    errors.push('"searchDirs" must be an array of strings')
+  }
+  if (raw.serverLanguageIds !== undefined) {
+    if (
+      !isObject(raw.serverLanguageIds) ||
+      !Object.values(raw.serverLanguageIds).every((v) => typeof v === 'string')
+    ) {
+      errors.push('"serverLanguageIds" must be a Record<string, string>')
+    }
+  }
+  if (raw.env !== undefined) {
+    if (!isObject(raw.env) || !Object.values(raw.env).every((v) => typeof v === 'string')) {
+      errors.push('"env" must be a Record<string, string>')
+    }
+  }
+  if (raw.initializeTimeoutMs !== undefined && typeof raw.initializeTimeoutMs !== 'number') {
+    errors.push('"initializeTimeoutMs" must be a number')
+  }
+  if (raw.requestTimeoutMs !== undefined && typeof raw.requestTimeoutMs !== 'number') {
+    errors.push('"requestTimeoutMs" must be a number')
+  }
+  if (raw.enabled !== undefined && typeof raw.enabled !== 'boolean') {
+    errors.push('"enabled" must be a boolean')
+  }
+
+  if (!raw.extensions && !raw.languageIds) {
+    errors.push('at least one of "extensions" or "languageIds" is required')
+  }
+
+  if (errors.length > 0) return { errors }
+
+  return { entry: raw as UserServerEntry, errors: [] }
+}
+
+// ---------------------------------------------------------------------------
+// Loader
+// ---------------------------------------------------------------------------
+
+function expandHome(p: string): string {
+  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2))
+  return p
+}
+
+function resolveSearchDirs(dirs: string[] | undefined): string[] {
+  if (!dirs) return []
+  return dirs.map(expandHome)
+}
+
+function entryToConfig(entry: UserServerEntry): LanguageServerConfig {
+  const searchDirs = resolveSearchDirs(entry.searchDirs)
+  const resolved = findExecutable(entry.command, searchDirs)
+
+  const languageIds: LspLanguageId[] = entry.languageIds
+    ? [...entry.languageIds]
+    : extensionsToLanguageIds(entry.extensions!)
+
+  return {
+    id: entry.id,
+    source: 'user',
+    command: resolved ?? entry.command,
+    args: entry.args ?? [],
+    languageIds,
+    rootMarkers: entry.rootMarkers ?? ['.git'],
+    ...(entry.serverLanguageIds && { serverLanguageIds: entry.serverLanguageIds }),
+    ...(entry.initializationOptions !== undefined && {
+      initializationOptions: entry.initializationOptions
+    }),
+    ...(entry.env && { env: entry.env }),
+    ...(entry.initializeTimeoutMs !== undefined && {
+      initializeTimeoutMs: entry.initializeTimeoutMs
+    }),
+    ...(entry.requestTimeoutMs !== undefined && {
+      requestTimeoutMs: entry.requestTimeoutMs
+    }),
+    unavailableReason: resolved
+      ? undefined
+      : `${entry.command} was not found on PATH${searchDirs.length ? ` or in ${searchDirs.join(', ')}` : ''}`
+  }
+}
+
+/**
+ * Parse an lsp.json file. Returns configs + any validation errors.
+ * A malformed file produces an empty configs array with a parse error —
+ * never throws.
+ */
+export function loadLspJson(filePath: string): LoadResult {
+  if (!fs.existsSync(filePath)) return { configs: [], errors: [] }
+
+  let raw: unknown
+  try {
+    const text = fs.readFileSync(filePath, 'utf-8')
+    raw = JSON.parse(text)
+  } catch (err) {
+    return {
+      configs: [],
+      errors: [
+        {
+          index: -1,
+          message: `failed to parse ${filePath}: ${err instanceof Error ? err.message : String(err)}`
+        }
+      ]
+    }
+  }
+
+  if (!Array.isArray(raw)) {
+    return {
+      configs: [],
+      errors: [{ index: -1, message: `${filePath}: expected a JSON array of server entries` }]
+    }
+  }
+
+  const configs: LanguageServerConfig[] = []
+  const errors: UserServerError[] = []
+
+  for (let i = 0; i < raw.length; i++) {
+    const result = validateEntry(raw[i])
+    if (result.errors.length > 0) {
+      const id = isObject(raw[i]) ? String(raw[i].id ?? '') : undefined
+      for (const msg of result.errors) {
+        errors.push({ index: i, id, message: `entry ${i}: ${msg}` })
+      }
+      continue
+    }
+
+    const entry = result.entry!
+    if (entry.enabled === false) continue
+
+    configs.push(entryToConfig(entry))
+  }
+
+  return { configs, errors }
+}
+
+// ---------------------------------------------------------------------------
+// Paths
+// ---------------------------------------------------------------------------
+
+export function globalLspJsonPath(): string {
+  return path.join(os.homedir(), '.config', 'kleron', 'lsp.json')
+}
+
+export function projectLspJsonPath(projectRoot: string): string {
+  return path.join(projectRoot, '.kleron', 'lsp.json')
+}
+
+// ---------------------------------------------------------------------------
+// Public API — the function serverRegistry.ts calls
+// ---------------------------------------------------------------------------
+
+let _projectRoot: string | null = null
+
+export function setUserServersProjectRoot(root: string | null): void {
+  _projectRoot = root
+}
+
+/**
+ * Load and merge the global and project lsp.json files.
+ * Global errors are logged but do not prevent project configs from loading.
+ */
+export function loadUserServers(): { configs: LanguageServerConfig[]; errors: UserServerError[] } {
+  const globalPath = globalLspJsonPath()
+  const global = loadLspJson(globalPath)
+
+  if (!_projectRoot) return global
+
+  const projectPath = projectLspJsonPath(_projectRoot)
+  const project = loadLspJson(projectPath)
+
+  return {
+    configs: [...global.configs, ...project.configs],
+    errors: [
+      ...global.errors.map((e) => ({ ...e, message: `[global] ${e.message}` })),
+      ...project.errors.map((e) => ({ ...e, message: `[project] ${e.message}` }))
+    ]
+  }
+}

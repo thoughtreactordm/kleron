@@ -46,6 +46,7 @@ import {
   resolvePackageFile,
   rustAnalyzerSearchDirs
 } from './serverPaths'
+import { loadUserServers } from './userServers'
 
 /** Registry ids, exported because the manager routes between them by name. */
 export const TYPESCRIPT_SERVER_ID = 'typescript'
@@ -351,11 +352,16 @@ export function catalogLanguageServers(): LanguageServerConfig[] {
 }
 
 /**
- * Servers the user declared themselves (`lsp.json`) — the `user` layer. Empty
- * until WS15-13 parses that file; declared now so the composition has the seam.
+ * Servers the user declared themselves (`lsp.json`) — the `user` layer.
+ * Reads from `~/.config/kleron/lsp.json` (global) and `.kleron/lsp.json`
+ * (project), merged so project overrides global by id.
  */
 export function userLanguageServers(): LanguageServerConfig[] {
-  return []
+  const { configs, errors } = loadUserServers()
+  for (const err of errors) {
+    console.warn(`[lsp] user server config: ${err.message}`)
+  }
+  return configs
 }
 
 /**

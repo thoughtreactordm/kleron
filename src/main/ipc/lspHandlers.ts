@@ -17,11 +17,19 @@
 // disposes it live and toggling it back re-attaches the open files.
 // =============================================================================
 
+import fs from 'fs'
+import path from 'path'
 import type { BrowserWindow } from 'electron'
 import { ipcMain } from 'electron'
 import type { LspNotification, LspRequestEnvelope, LspServerStatus } from '@shared/lsp'
 import { languageServerManager } from '../services/LanguageServerService'
 import { settingsService } from '../services/SettingsService'
+import {
+  globalLspJsonPath,
+  projectLspJsonPath,
+  setUserServersProjectRoot
+} from '../services/lsp/userServers'
+import { getCurrentProjectPath } from '../services/projectState'
 
 export function registerLspHandlers(getWindow: () => BrowserWindow | null): void {
   // `shutdownAll()` on app quit disposes every session, and each dispose emits a
@@ -66,4 +74,39 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     languageServerManager.setDisabledServerIds(settingsService.get('editor.lsp.disabled'))
   applyDisabled()
   settingsService.onChange(applyDisabled)
+
+  // ── User lsp.json watchers ───────────────────────────────────────────────
+  // Seed the project root for the user server loader, then watch both paths.
+  // Editors save files mid-edit, so debounce to avoid thrashing.
+  const projectRoot = getCurrentProjectPath()
+  setUserServersProjectRoot(projectRoot)
+
+  let rebuildTimer: ReturnType<typeof setTimeout> | null = null
+  const debouncedRebuild = (): void => {
+    if (rebuildTimer) clearTimeout(rebuildTimer)
+    rebuildTimer = setTimeout(() => {
+      rebuildTimer = null
+      setUserServersProjectRoot(getCurrentProjectPath())
+      languageServerManager.rebuildRegistry()
+    }, 500)
+  }
+
+  const watchers: fs.FSWatcher[] = []
+
+  const watchLspJson = (filePath: string): void => {
+    try {
+      const dir = path.dirname(filePath)
+      const base = path.basename(filePath)
+      if (!fs.existsSync(dir)) return
+      const watcher = fs.watch(dir, (eventType, filename) => {
+        if (filename === base) debouncedRebuild()
+      })
+      watchers.push(watcher)
+    } catch {
+      // Directory does not exist yet — the user hasn't created their config.
+    }
+  }
+
+  watchLspJson(globalLspJsonPath())
+  if (projectRoot) watchLspJson(projectLspJsonPath(projectRoot))
 }
