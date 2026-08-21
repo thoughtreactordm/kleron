@@ -1,0 +1,7 @@
+[
+  {
+    "id": "tcp-demo",
+    "transport": { "kind": "tcp", "port": 9123 },
+    "languageIds": ["tcplsp"]
+  }
+]

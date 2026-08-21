@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQYV2H3C4NVBAFT0DPFE59
 title: 'Godot: GDScript via the editor''s built-in language server'
-status: todo
+status: in-review
 priority: medium
 labels:
   - editor
@@ -16,9 +16,9 @@ dependsOn:
   - 01KYMQY0QY0CKWVNGHBAKXBGAX
   - 01KYMQCHX5S57E12XHHPZF9N5G
 effort: medium
-order: 18
+order: 0
 created: '2026-07-28T16:12:08.143Z'
-updated: '2026-07-28T16:12:08.143Z'
+updated: '2026-08-21T12:36:32.335Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Godot has no server to install — it hosts one inside the running editor and you connect to it.
 

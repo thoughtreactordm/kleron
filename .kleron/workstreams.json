@@ -83,7 +83,7 @@
       "description": "CodeMirror 6 driven editor with custom chrome, theming, and broad LSP integrations",
       "color": "fuchsia",
       "order": 14,
-      "cardCounter": 19
+      "cardCounter": 20
     },
     {
       "tag": "WS16",
