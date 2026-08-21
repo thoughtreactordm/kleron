@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG834DJXD6Q9AXC39DE4P3
 title: Long tool-call results don't scroll the chat when expanded
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-14
 effort: low
-order: 32
+order: 0
 created: '2026-07-30T21:52:49.292Z'
-updated: '2026-07-30T21:52:49.292Z'
+updated: '2026-08-21T14:31:41.816Z'
 ---
 **Agent:** _tbd_ (effort: low) · expanding a long tool result leaves you looking at the wrong part of the conversation.
 

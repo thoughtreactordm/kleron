@@ -1,13 +1,16 @@
 <template>
-  <div class="tool-card">
+  <div
+    ref="rootRef"
+    class="tool-card"
+  >
     <div
       class="tool-card-header"
       :class="{ 'tool-card-header--clickable': hasBody }"
       :role="hasBody ? 'button' : undefined"
       :tabindex="hasBody ? 0 : undefined"
-      @click="hasBody && (expanded = !expanded)"
-      @keydown.enter.prevent="hasBody && (expanded = !expanded)"
-      @keydown.space.prevent="hasBody && (expanded = !expanded)"
+      @click="toggleExpanded"
+      @keydown.enter.prevent="toggleExpanded"
+      @keydown.space.prevent="toggleExpanded"
     >
       <div class="flex items-center gap-2 min-w-0">
         <UIcon
@@ -74,7 +77,7 @@
           size="xs"
           variant="ghost"
           color="neutral"
-          @click.stop="expanded = !expanded"
+          @click.stop="toggleExpanded"
         />
       </div>
     </div>
@@ -121,7 +124,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, nextTick } from 'vue'
 import type { ChatMessagePart } from '../../types'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
@@ -175,6 +178,25 @@ watch(
   },
   { immediate: true }
 )
+
+const rootRef = ref<HTMLElement | null>(null)
+
+/**
+ * Toggle the body from a user gesture (header/chevron). On expand, pull the
+ * newly revealed content into view so a card expanded up-thread doesn't leave
+ * the reader looking at the wrong place. `block: 'nearest'` is a no-op when the
+ * card is already visible, so a card near the bottom or fully on-screen never
+ * yanks — and collapse never scrolls at all. When the chat is pinned to the
+ * bottom, Chat.vue's ResizeObserver re-pins after us, so mid-stream expands
+ * still follow the stream.
+ */
+function toggleExpanded(): void {
+  if (!hasBody.value) return
+  expanded.value = !expanded.value
+  if (expanded.value) {
+    nextTick(() => rootRef.value?.scrollIntoView({ block: 'nearest' }))
+  }
+}
 
 const cardId = computed(() => toolCardId(props.toolUse.toolName, props.toolUse.toolInput))
 const docRef = computed(() => toolDocRef(props.toolUse.toolName, props.toolUse.toolInput))
