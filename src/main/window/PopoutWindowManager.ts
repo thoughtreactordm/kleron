@@ -1,7 +1,7 @@
 import { BrowserWindow, ipcMain, shell } from 'electron'
 import path from 'path'
 import { is } from '@electron-toolkit/utils'
-import type { PopoutBounds, PopoutPanelParams } from '@shared/popout'
+import type { PopoutBounds, PopoutDispatch, PopoutPanelParams } from '@shared/popout'
 import { getMainWindow } from './WindowManager'
 import { settingsService } from '../services/SettingsService'
 
@@ -207,5 +207,17 @@ export function registerPopoutHandlers(): void {
 
   ipcMain.handle('popout:closeAll', () => {
     closeAllPopoutWindows()
+  })
+
+  // A pop-out's command palette forwards actions it can't run locally (they need
+  // the dock or a panel the pop-out doesn't host) to the main window, which runs
+  // them in its fully-wired context. Surface the main window so the result of an
+  // action fired from a satellite window is actually visible.
+  ipcMain.handle('popout:dispatch', (_event, payload: PopoutDispatch) => {
+    const main = getMainWindow()
+    if (!main || main.isDestroyed()) return
+    main.webContents.send('popout:dispatch', payload)
+    if (main.isMinimized()) main.restore()
+    main.focus()
   })
 }

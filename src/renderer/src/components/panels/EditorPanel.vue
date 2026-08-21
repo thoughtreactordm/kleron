@@ -125,10 +125,18 @@ let disposeActiveWatch: { dispose: () => void } | null = null
 
 onMounted(() => {
   codeStore.ensureInstance(instanceId.value)
-  disposeActiveWatch =
-    props.params?.api?.onDidActiveChange?.((e) => {
+  const api = props.params?.api
+  if (api?.onDidActiveChange) {
+    disposeActiveWatch = api.onDidActiveChange((e) => {
       if (e.isActive) codeStore.setActiveInstance(instanceId.value)
-    }) ?? null
+    })
+  } else {
+    // No dockview api (a pop-out window): this is the only editor in its window,
+    // so it must own the active instance. Otherwise a file opened here targets
+    // the default `activeInstanceId` and lands in an instance nothing renders —
+    // which for a popped-out split editor means the file silently never shows.
+    codeStore.setActiveInstance(instanceId.value)
+  }
 })
 
 onUnmounted(() => {

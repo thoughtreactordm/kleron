@@ -64,6 +64,11 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
+import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { useFileOpen } from '@renderer/composables/useFileOpen'
+import { useKickoff } from '@renderer/composables/useKickoff'
+import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
@@ -92,6 +97,8 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
+import type { PopoutDispatch } from '@shared/popout'
+import { join } from 'path-browserify'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import CommandPalette from './components/CommandPalette.vue'
@@ -126,6 +133,10 @@ const swarm = useSwarmDispatch()
 const toast = useToast()
 const router = useRouter()
 const { openFolder } = useDialog()
+const { commands: registryCommands } = useCommandRegistry()
+const { openFile } = useFileOpen()
+const { kickoff } = useKickoff()
+const { agents } = useAgentConfig()
 
 const contentStyle = computed(() => ({
   top: 'var(--ui-header-height)',
@@ -199,11 +210,49 @@ let unsubscribeFsChanged: (() => void) | null = null
 let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
+let unsubscribePopoutDispatch: (() => void) | null = null
 let teardownProfessorContext: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
   wellbeingStore.flushPersist()
+}
+
+// A pop-out's command palette forwards actions it can't run locally to the main
+// window (see PopoutDispatch). Run them here in the fully-wired context — the
+// main-process handler has already surfaced this window.
+async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
+  if (payload.kind === 'command') {
+    registryCommands.value.find((c) => c.id === payload.commandId)?.action()
+    return
+  }
+  const projectPath = store.currentProject?.path
+  if (payload.kind === 'file') {
+    if (!projectPath) return
+    try {
+      await openFile(join(projectPath, payload.relPath), { focus: true })
+    } catch {
+      // file unreadable — ignore
+    }
+    return
+  }
+  if (payload.kind === 'terminal') {
+    terminalStore.openTab({ cwd: projectPath ?? '', command: payload.command })
+    layoutStore.ensurePanel('terminal')
+    return
+  }
+  if (payload.kind === 'chat') {
+    const agent = agents.value.find((a) => a.id === payload.agentId)
+    if (!agent) return
+    await kickoff({
+      agent,
+      source: 'chat',
+      prompt: payload.prompt,
+      effort: chatStore.selectedEffort,
+      fafo: chatStore.fafoMode
+    })
+    layoutStore.ensurePanel('terminal')
+  }
 }
 
 onMounted(async () => {
@@ -233,6 +282,9 @@ onMounted(async () => {
   })
   unsubscribePopoutDockBack = window.api.onPopoutDockBack((panelId, params) => {
     layoutStore.dockBackPanel(panelId, params)
+  })
+  unsubscribePopoutDispatch = window.api.onPopoutDispatch((payload) => {
+    void handlePopoutDispatch(payload)
   })
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
@@ -311,6 +363,7 @@ onUnmounted(() => {
   unsubscribeRemoteControlUrl?.()
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
+  unsubscribePopoutDispatch?.()
   teardownProfessorContext?.()
   taskBindingsStore.teardown()
 })
@@ -318,6 +371,7 @@ onUnmounted(() => {
 const { resolve } = useShortcuts()
 
 const commandPalette = useCommandPaletteStore()
+const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
 
 // ── Capture-phase shortcut listener ───────────────────────────────────────
 // Nuxt UI's defineShortcuts uses bubble-phase document listeners, so embedded
@@ -406,45 +460,10 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
 
   // ── Single-key capture-phase shortcuts ────────────────────────────────
 
-  const cmdToggleKey = resolve('commandPalette.toggle')
-  if (cmdToggleKey && matchesNuxtShortcut(e, cmdToggleKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    commandPalette.open('command')
-    return
-  }
-
-  const cmdFileKey = resolve('commandPalette.fileSearch')
-  if (cmdFileKey && matchesNuxtShortcut(e, cmdFileKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    commandPalette.open('file')
-    return
-  }
-
-  const cmdTerminalKey = resolve('commandPalette.terminalRun')
-  if (cmdTerminalKey && matchesNuxtShortcut(e, cmdTerminalKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    commandPalette.open('terminal')
-    return
-  }
-
-  const cmdChatKey = resolve('commandPalette.chatRun')
-  if (cmdChatKey && matchesNuxtShortcut(e, cmdChatKey)) {
-    e.preventDefault()
-    e.stopPropagation()
-    commandPalette.open('chat')
-    return
-  }
-
-  const f1Key = resolve('commandPalette.f1')
-  if (f1Key && matchesNuxtShortcut(e, f1Key)) {
-    e.preventDefault()
-    e.stopPropagation()
-    commandPalette.open('command')
-    return
-  }
+  // Palette open shortcuts live in a shared composable so the main window and
+  // pop-outs register identical bindings. Checked first (before the rest of the
+  // capture-phase shortcuts) to preserve the prior ordering.
+  if (handlePaletteKeydown(e)) return
 
   // Context cards & preview — capture phase so they work inside the editor/xterm
   const ccClearKey = resolve('contextCards.clearAll')

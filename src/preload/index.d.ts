@@ -676,6 +676,10 @@ declare global {
       onPopoutDockBack: (
         callback: (panelId: string, params?: Record<string, unknown>) => void
       ) => () => void
+      popoutDispatch: (payload: import('../shared/popout').PopoutDispatch) => Promise<void>
+      onPopoutDispatch: (
+        callback: (payload: import('../shared/popout').PopoutDispatch) => void
+      ) => () => void
     }
   }
 }

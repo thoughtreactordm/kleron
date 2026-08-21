@@ -150,6 +150,7 @@ import {
   runDiscardAll
 } from '../composables/useGitCommands'
 import { join } from 'path-browserify'
+import { isPopoutWindow, popoutHostPanelId } from '@renderer/utils/popout'
 import { CATEGORY_ORDER, type CommandCategory, type Command } from '@shared/commands'
 import type { AgentConfig } from '@renderer/types'
 
@@ -263,6 +264,16 @@ const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const gitStore = useGitStore()
+
+// ── Pop-out routing ─────────────────────────────────────────────────────────
+// In a pop-out window the command registry is unwired and there's no dock, so an
+// action only runs locally when it targets the pop-out's own hosted panel;
+// everything else is forwarded to the main window (see `PopoutDispatch`).
+const isPopout = isPopoutWindow()
+const popoutHost = popoutHostPanelId()
+// Panels that can display a file the file-open router lands on — a file-mode
+// selection runs locally when the pop-out hosts one of these.
+const FILE_DISPLAY_HOSTS = new Set(['editor', 'markdown', 'wiki'])
 
 const searchTerm = ref('')
 const isCommandMode = ref(false)
@@ -529,6 +540,15 @@ function runTerminalCommand(command: string): void {
   const projectPath = store.currentProject?.path ?? ''
   pushRecent(projectPath || undefined, 'terminal', command)
 
+  // Local in a terminal pop-out (its own per-window terminal store shows the
+  // tab); otherwise there's no terminal here to run in, so route to the main
+  // window.
+  if (isPopout && popoutHost !== 'terminal') {
+    void window.api.popoutDispatch({ kind: 'terminal', command })
+    emit('update:modelValue', false)
+    return
+  }
+
   terminalStore.openTab({ cwd: projectPath, command })
   layoutStore.ensurePanel('terminal')
 
@@ -590,6 +610,14 @@ async function runChatCommand(prompt: string): Promise<void> {
 
   emit('update:modelValue', false)
 
+  // A kickoff's agent runs surface in the main window's terminal/agents panels,
+  // and the pop-out doesn't wire the chat store — always run it in the main
+  // window, which keeps its own effort/fafo defaults.
+  if (isPopout) {
+    void window.api.popoutDispatch({ kind: 'chat', agentId: agent.id, prompt })
+    return
+  }
+
   await kickoff({
     agent,
     source: 'chat',
@@ -648,6 +676,14 @@ function submitGitConfirm(): void {
 
 function runCommand(cmd: Command): void {
   pushRecent(store.currentProject?.path, 'command', cmd.id)
+  // No command's action is wired in a pop-out, and the git sub-phases collect
+  // input against a git panel the pop-out lacks — run every command in the main
+  // window, where it (and any follow-up UI it opens) is fully wired.
+  if (isPopout) {
+    void window.api.popoutDispatch({ kind: 'command', commandId: cmd.id })
+    emit('update:modelValue', false)
+    return
+  }
   if (GIT_INPUT_OPS[cmd.id]) {
     enterGitPhase(cmd.id)
     return
@@ -982,13 +1018,24 @@ async function openFileResult(relPath: string): Promise<void> {
   if (!projectPath) return
 
   pushRecent(projectPath, 'file', relPath)
+
+  // A popped-out editor (or markdown/wiki) opens the file into itself — its
+  // per-window code store backs the panel, so `openFile` lands here. A pop-out
+  // that can't display the file has nowhere local to put it: route to main.
+  if (isPopout && !FILE_DISPLAY_HOSTS.has(popoutHost ?? '')) {
+    void window.api.popoutDispatch({ kind: 'file', relPath })
+    return
+  }
+
   const absolutePath = join(projectPath, relPath)
   try {
     // The palette is a keyboard flow end to end; landing in the editor unable
     // to type is the one step that broke it.
     await openFile(absolutePath, { focus: true })
-  } catch {
-    // file unreadable — ignore
+  } catch (err) {
+    // Usually an unreadable file; log it rather than swallow — a silent failure
+    // here reads as "the palette does nothing".
+    console.error('[CommandPalette] failed to open file:', absolutePath, err)
   }
 }
 

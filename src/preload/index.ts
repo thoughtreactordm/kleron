@@ -1180,6 +1180,18 @@ const api = {
     return () => {
       ipcRenderer.removeListener('popout:dockBack', handler)
     }
+  },
+  popoutDispatch: (payload: import('@shared/popout').PopoutDispatch) =>
+    ipcRenderer.invoke('popout:dispatch', payload) as Promise<void>,
+  onPopoutDispatch: (
+    callback: (payload: import('@shared/popout').PopoutDispatch) => void
+  ): (() => void) => {
+    const handler = (_: unknown, payload: import('@shared/popout').PopoutDispatch): void =>
+      callback(payload)
+    ipcRenderer.on('popout:dispatch', handler)
+    return () => {
+      ipcRenderer.removeListener('popout:dispatch', handler)
+    }
   }
 }
 

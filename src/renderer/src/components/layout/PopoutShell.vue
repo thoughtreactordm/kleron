@@ -52,6 +52,11 @@
           </div>
         </div>
       </div>
+
+      <CommandPalette
+        v-model="commandPalette.isOpen"
+        :mode="commandPalette.mode"
+      />
     </UTheme>
   </UApp>
 </template>
@@ -65,8 +70,12 @@ import { useSettingsStore, initSettingsListener } from '@renderer/stores/setting
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useGitStore } from '@renderer/stores/git'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
+import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
+import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
 import { useThemeSync } from '@renderer/composables/useThemeSync'
 import { initStdoutParser, destroyStdoutParser } from '@renderer/utils/stdoutParser'
+import CommandPalette from '../CommandPalette.vue'
 
 import ChatPanel from '../panels/ChatPanel.vue'
 import TerminalPanel from '../panels/TerminalPanel.vue'
@@ -102,6 +111,12 @@ const PANEL_COMPONENTS: Record<string, Component> = {
 
 const props = defineProps<{ panelId: string }>()
 
+// Command palette — its own per-window store instance keeps this pop-out's
+// palette state independent of the main window's. Shortcuts register via the
+// shared composable so the bindings never drift from the main window's.
+const commandPalette = useCommandPaletteStore()
+const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
+
 const metaId = computed(() => {
   const base = props.panelId.replace(/-\d+$/, '')
   return PANEL_METADATA[base] ? base : props.panelId
@@ -121,6 +136,10 @@ let unsubGitChanged: (() => void) | null = null
 let unsubFsChanged: (() => void) | null = null
 
 onMounted(async () => {
+  // Capture-phase so the palette shortcut fires before an embedded widget
+  // (CodeMirror, xterm) can swallow it — matches the main window's listener.
+  document.addEventListener('keydown', handlePaletteKeydown, { capture: true })
+
   // Hydrate app store with current project so panels can access the working directory
   const appStore = useAppStore()
   const projectPath = await window.api.getStartupProject()
@@ -148,6 +167,9 @@ onMounted(async () => {
   // Hydrate wellbeing stats so WellbeingPanel has data
   await useWellbeingStore().hydrate()
 
+  // Populate agent availability so the palette's chat mode can list agents.
+  useCapabilitiesStore().hydrate()
+
   // Subscribe to git change broadcasts
   unsubGitChanged = window.api.onGitChanged(() => useGitStore().refresh())
   unsubFsChanged = window.api.onFsChanged(() => useGitStore().refresh())
@@ -159,6 +181,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  document.removeEventListener('keydown', handlePaletteKeydown, { capture: true })
   unsubSettings?.()
   unsubGitChanged?.()
   unsubFsChanged?.()
