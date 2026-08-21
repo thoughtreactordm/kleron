@@ -73,7 +73,7 @@ import {
   editorOverlay,
   formatDocumentHandler,
   headlessSearch,
-  languageIdFromPath,
+  lspLanguageIdFromPath,
   notifyDocumentSaved,
   recallCursor,
   rememberCursor,
@@ -92,11 +92,14 @@ const props = defineProps<{
 }>()
 
 /**
- * The grammar this file resolves to, derived from the path exactly as
- * `createEditor` does. Not read off `editorHandle`, which is a plain `let` on
- * purpose and therefore invisible to the template.
+ * The *LSP* language id for this file — the id the client attaches under and
+ * that `statusFor` is keyed by, resolved exactly as `createEditor` does. This is
+ * deliberately `lspLanguageIdFromPath`, not the highlighting `languageIdFromPath`:
+ * an unknown extension like `.tcplsp` has no grammar (that id collapses to
+ * `plaintext`) yet still has a language server, and the status pill must key off
+ * the same id the server attached under or it can never match.
  */
-const languageId = computed(() => languageIdFromPath(props.tab.filepath))
+const languageId = computed(() => lspLanguageIdFromPath(props.tab.filepath))
 
 const codeStore = useCodeStore()
 const settingsStore = useSettingsStore()
