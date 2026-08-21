@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG0YH850D6H1HVJVK6M225
 title: 'Pop-out windows: mount the command palette + global shortcuts'
-status: in-progress
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS16-3
 workstreamDependsOn:
   - WS9
 effort: medium
-order: 0
+order: 3
 created: '2026-07-30T21:48:55.207Z'
-updated: '2026-08-21T14:38:30.600Z'
+updated: '2026-08-21T16:58:11.025Z'
 ---
 **Agent:** _tbd_ (effort: medium) · a popped-out panel is a second-class window — no palette, no shortcuts.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG48HQBRMDGPPEX28S4ME6
 title: 'Multi-instance: single-instance lock + open-to-fresh-state'
-status: todo
+status: in-review
 priority: medium
 labels:
   - main
@@ -12,9 +12,9 @@ workstreamId: WS16-8
 dependsOn:
   - 01KYTG3MAP4RGEFS6R4035XJ3P
 effort: medium
-order: 26
+order: 2
 created: '2026-07-30T21:50:43.766Z'
-updated: '2026-07-30T21:50:43.766Z'
+updated: '2026-08-21T16:58:09.942Z'
 ---
 **Agent:** _tbd_ (effort: medium) · launching Kleron twice should not fight over the same project.
 
