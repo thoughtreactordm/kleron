@@ -42,6 +42,76 @@ import { defaultLanguageServers } from '../services/lsp/serverRegistry'
 import { buildRegistrySnapshot } from '../services/lsp/registrySnapshot'
 import { getCurrentProjectPath } from '../services/projectState'
 
+// ── User lsp.json project-root reactivity ────────────────────────────────────
+// The user-server loader (`.kleron/lsp.json`) is scoped to one project root at a
+// time. That root must follow the active project — seeded once the project is
+// known at startup *and* re-seeded on every project switch — or a project's
+// declared servers silently never load. State lives at module scope so
+// `syncUserServerProjectRoot` can re-arm the project watcher long after
+// `registerLspHandlers` has returned.
+
+let lspGetWindow: (() => BrowserWindow | null) | null = null
+
+function pushToRenderer(channel: string, payload: unknown): void {
+  const window = lspGetWindow?.()
+  if (!window || window.isDestroyed() || window.webContents.isDestroyed()) return
+  window.webContents.send(channel, payload)
+}
+
+// Editors save files mid-edit, so debounce to avoid thrashing the registry.
+let rebuildTimer: ReturnType<typeof setTimeout> | null = null
+function debouncedRebuild(): void {
+  if (rebuildTimer) clearTimeout(rebuildTimer)
+  rebuildTimer = setTimeout(() => {
+    rebuildTimer = null
+    setUserServersProjectRoot(getCurrentProjectPath())
+    languageServerManager.rebuildRegistry()
+    // A hand-edited lsp.json (fixed or freshly broken) changes the table — let
+    // the settings UI re-read without the user reopening it.
+    pushToRenderer('lsp:registryChanged', null)
+  }, 500)
+}
+
+function watchLspJson(filePath: string): fs.FSWatcher | null {
+  try {
+    const dir = path.dirname(filePath)
+    const base = path.basename(filePath)
+    if (!fs.existsSync(dir)) return null
+    return fs.watch(dir, (_eventType, filename) => {
+      if (filename === base) debouncedRebuild()
+    })
+  } catch {
+    // Directory does not exist yet — the user hasn't created their config.
+    return null
+  }
+}
+
+let projectLspWatcher: fs.FSWatcher | null = null
+let projectLspWatchedRoot: string | null = null
+
+/**
+ * Point the user-server loader at `projectRoot`, recompose the registry so that
+ * project's `.kleron/lsp.json` servers appear (or disappear), and re-arm the
+ * project-scoped watcher. Call at startup once the project is known and on every
+ * project switch — this is the seam that was missing, which left project-scoped
+ * servers (e.g. a TCP language server) invisible until an unrelated lsp.json edit
+ * happened to fire the watcher.
+ */
+export function syncUserServerProjectRoot(projectRoot: string | null): void {
+  setUserServersProjectRoot(projectRoot)
+
+  if (projectRoot !== projectLspWatchedRoot) {
+    projectLspWatcher?.close()
+    projectLspWatcher = projectRoot ? watchLspJson(projectLspJsonPath(projectRoot)) : null
+    projectLspWatchedRoot = projectRoot
+  }
+
+  // Refresh the memoised registry so the settings table and attach path both see
+  // the newly-scoped servers on the next read.
+  languageServerManager.rebuildRegistry()
+  pushToRenderer('lsp:registryChanged', null)
+}
+
 export function registerLspHandlers(getWindow: () => BrowserWindow | null): void {
   // `shutdownAll()` on app quit disposes every session, and each dispose emits a
   // final status — by then the window is gone, and touching `.webContents` on a
@@ -115,40 +185,12 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
   settingsService.onChange(applyDisabled)
 
   // ── User lsp.json watchers ───────────────────────────────────────────────
-  // Seed the project root for the user server loader, then watch both paths.
-  // Editors save files mid-edit, so debounce to avoid thrashing.
-  const projectRoot = getCurrentProjectPath()
-  setUserServersProjectRoot(projectRoot)
-
-  let rebuildTimer: ReturnType<typeof setTimeout> | null = null
-  const debouncedRebuild = (): void => {
-    if (rebuildTimer) clearTimeout(rebuildTimer)
-    rebuildTimer = setTimeout(() => {
-      rebuildTimer = null
-      setUserServersProjectRoot(getCurrentProjectPath())
-      languageServerManager.rebuildRegistry()
-      // A hand-edited lsp.json (fixed or freshly broken) changes the table — let
-      // the settings UI re-read without the user reopening it.
-      push('lsp:registryChanged', null)
-    }, 500)
-  }
-
-  const watchers: fs.FSWatcher[] = []
-
-  const watchLspJson = (filePath: string): void => {
-    try {
-      const dir = path.dirname(filePath)
-      const base = path.basename(filePath)
-      if (!fs.existsSync(dir)) return
-      const watcher = fs.watch(dir, (_eventType, filename) => {
-        if (filename === base) debouncedRebuild()
-      })
-      watchers.push(watcher)
-    } catch {
-      // Directory does not exist yet — the user hasn't created their config.
-    }
-  }
-
+  // The global config watcher lives for the app's lifetime; the project root and
+  // its watcher are (re)seeded by `syncUserServerProjectRoot` here and again on
+  // every project switch (see projectHandlers + index startup). At registration
+  // the active project is usually not set yet — the startup path re-syncs once it
+  // is — so this initial call typically seeds `null` and is corrected shortly after.
+  lspGetWindow = getWindow
   watchLspJson(globalLspJsonPath())
-  if (projectRoot) watchLspJson(projectLspJsonPath(projectRoot))
+  syncUserServerProjectRoot(getCurrentProjectPath())
 }

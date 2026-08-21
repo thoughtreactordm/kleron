@@ -21,6 +21,7 @@ import { workstreamWatcher } from '../services/WorkstreamWatcher'
 import { wikiWatcher } from '../services/WikiWatcher'
 import { maybeAutoInitKanban } from './kanbanHandlers'
 import { pruneStaleBindings } from '../services/TaskWorktreeService'
+import { syncUserServerProjectRoot } from './lspHandlers'
 import type { FileWatcherService } from '../services/FileWatcherService'
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
@@ -57,6 +58,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
         .catch(() => {})
     }
     setCurrentProjectPath(pathOrNull)
+    // Re-scope user-defined language servers (.kleron/lsp.json) to the new
+    // project — handles both open (re-arm + reload) and close (null → drop).
+    syncUserServerProjectRoot(pathOrNull)
     if (pathOrNull) {
       initGit(pathOrNull)
     } else {
@@ -87,6 +91,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     })
     if (result.canceled || result.filePaths.length === 0) return null
     setCurrentProjectPath(result.filePaths[0])
+    syncUserServerProjectRoot(result.filePaths[0])
     initGit(result.filePaths[0])
 
     fileWatcherService.start(result.filePaths[0])

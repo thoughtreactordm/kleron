@@ -47,7 +47,7 @@ import { registerProjectHandlers } from './ipc/projectHandlers'
 import { registerFilesystemHandlers } from './ipc/filesystemHandlers'
 import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
-import { registerLspHandlers } from './ipc/lspHandlers'
+import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
@@ -171,6 +171,10 @@ app.whenReady().then(() => {
     try {
       if (fs.existsSync(activeProject)) {
         setCurrentProjectPath(activeProject)
+        // The LSP handlers registered above seeded a null project root (the
+        // project wasn't set yet). Re-seed now so this project's lsp.json servers
+        // load on launch, not only after an unrelated config edit.
+        syncUserServerProjectRoot(activeProject)
         initGit(activeProject)
         fileWatcherService.start(activeProject)
         kanbanWatcher.start(activeProject)
