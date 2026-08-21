@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG3MAP4RGEFS6R4035XJ3P
 title: Project switch leaves stale state behind — lifecycle teardown audit
-status: in-review
+status: done
 priority: high
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-7
 effort: medium
-order: 1
+order: 2
 created: '2026-07-30T21:50:23.061Z'
-updated: '2026-08-21T16:31:50.420Z'
+updated: '2026-08-21T19:12:26.499Z'
 ---
 **Agent:** _tbd_ (effort: medium) · open project B while A is open and pieces of A come along for the ride.
 

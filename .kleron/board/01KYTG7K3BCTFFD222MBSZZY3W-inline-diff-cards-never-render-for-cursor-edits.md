@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG7K3BCTFFD222MBSZZY3W
 title: Inline diff cards never render for Cursor edits
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -14,9 +14,9 @@ workstreamId: WS16-13
 workstreamDependsOn:
   - WS11
 effort: medium
-order: 31
+order: 7
 created: '2026-07-30T21:52:32.874Z'
-updated: '2026-08-21T19:10:30.154Z'
+updated: '2026-08-21T19:12:26.567Z'
 ---
 **Cursor edits showed as bare chips; only Claude got the inline diff.** Fixed. Codex split out to a separate card (its `--json` stream carries no diff body — see the follow-up card).
 

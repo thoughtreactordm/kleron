@@ -3,7 +3,7 @@ taskId: 01M0JVP4EK5NT0H90DACGRW0ZA
 title: >-
   Codex file edits have no mid-stream inline diff (no diff body in --json
   stream)
-status: todo
+status: done
 priority: medium
 labels:
   - main
@@ -14,9 +14,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-15
 effort: medium
-order: 43
+order: 6
 created: '2026-08-21T19:10:11.922Z'
-updated: '2026-08-21T19:10:11.922Z'
+updated: '2026-08-21T19:12:26.553Z'
 ---
 Split out of WS16-13 (which shipped the Cursor half). **Codex edits still render as bare chips mid-stream** — deliberately deferred pending a scope decision.
 
