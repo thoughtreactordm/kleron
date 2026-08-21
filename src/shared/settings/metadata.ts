@@ -1505,6 +1505,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Pinned columns (left/right) for the Streams view tables — managed from the column headers, not edited here',
     group: 'projectManagement'
   },
+  {
+    key: 'workstreams.streamsCollapsed',
+    valueType: 'string[]',
+    default: [],
+    description:
+      'Collapsed workstream group keys in the Streams view — managed from the stream headers and the collapse-all toolbar button, not edited here',
+    group: 'projectManagement'
+  },
 
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {

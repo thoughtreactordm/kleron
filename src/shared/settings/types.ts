@@ -472,6 +472,8 @@ export interface SettingsSchema {
   'workstreams.streamsSort': { id?: string; desc?: boolean }
   /** Pinned columns (left/right) for the Streams view tables (header-managed, not edited here) */
   'workstreams.streamsPinning': { left?: string[]; right?: string[] }
+  /** Collapsed workstream group keys in the Streams view (header/toolbar-managed, not edited here) */
+  'workstreams.streamsCollapsed': string[]
 
   // Dependencies / feature gating
   /**

@@ -42,20 +42,40 @@
       </div>
     </div>
 
-    <!-- One collapsible table per workstream (+ an unassigned bucket). Each table
-         scrolls within its own capped height with a sticky header; uniform fixed
-         column widths keep the stacked tables reading as one aligned grid. -->
-    <div class="flex-1 min-h-0 overflow-auto px-3 py-2 space-y-2">
-      <UCollapsible
-        v-for="group in groups"
-        :key="group.key"
-        :open="isOpen(group.key)"
-        @update:open="setOpen(group.key, $event)"
+    <!-- One collapsible table per workstream (+ an unassigned bucket). The stream
+         list is windowed: only the collapsibles within/near the viewport mount
+         (outer virtualization via useVirtualizer over the scroll container), so a
+         project with many streams — or "expand all" — never mounts every table at
+         once. Each open table further virtualizes its own rows within its capped
+         scroll; collapsed groups unmount their table (v-if). Uniform fixed column
+         widths keep the stacked tables reading as one aligned grid. -->
+    <div
+      ref="scrollParent"
+      class="flex-1 min-h-0 overflow-auto px-3 py-2"
+    >
+      <div
+        class="relative w-full"
+        :style="{ height: `${totalSize}px` }"
       >
-        <template #default="{ open: groupOpen }">
-          <div class="flex items-center gap-1.5 px-1 py-1.5 w-full cursor-pointer select-none">
+        <div
+          v-for="{ vRow, group } in virtualGroups"
+          :key="group.key"
+          :ref="measureRow"
+          :data-index="vRow.index"
+          class="absolute inset-x-0 top-0 pb-2"
+          :style="{ transform: `translateY(${vRow.start}px)` }"
+        >
+          <!-- Header is a plain toggle (no height animation): animating several
+               tables at once thrashed the outer virtualizer's ResizeObserver. The
+               table simply unmounts when collapsed (v-if), same as before. -->
+          <button
+            type="button"
+            class="flex w-full cursor-pointer select-none items-center gap-1.5 px-1 py-1.5 text-left"
+            :aria-expanded="isOpen(group.key)"
+            @click="setOpen(group.key, !isOpen(group.key))"
+          >
             <UIcon
-              :name="groupOpen ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
+              :name="isOpen(group.key) ? 'i-lucide-chevron-down' : 'i-lucide-chevron-right'"
               class="size-3.5 text-muted shrink-0"
             />
             <UBadge
@@ -74,11 +94,10 @@
               color="neutral"
               size="sm"
             />
-          </div>
-        </template>
+          </button>
 
-        <template #content>
           <UTable
+            v-if="isOpen(group.key)"
             v-model:sorting="sorting"
             v-model:column-pinning="columnPinning"
             :data="group.cards"
@@ -86,6 +105,7 @@
             :column-visibility="columnVisibility"
             :get-row-id="getRowId"
             :meta="{ class: { tr: 'group' } }"
+            :virtualize="{ estimateSize: 44, overscan: 10 }"
             sticky="header"
             :empty="filterEmpty ? 'No matching cards' : 'No cards in this stream'"
             :ui="{
@@ -198,14 +218,15 @@
               </div>
             </template>
           </UTable>
-        </template>
-      </UCollapsible>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, h, ref, resolveComponent, type VNode } from 'vue'
+import { useVirtualizer } from '@tanstack/vue-virtual'
 import type { TableColumn, TableRow, DropdownMenuItem } from '@nuxt/ui'
 import type { Column, SortingState, ColumnPinningState } from '@tanstack/vue-table'
 import type { KanbanCard, KanbanColumn, Workstream } from '@shared/kanban'
@@ -521,9 +542,16 @@ const groups = computed<StreamGroup[]>(() => {
 })
 
 // ── collapse state ──────────────────────────────────────────────────────────
-// Streams default to open; we track the collapsed keys so the toolbar can
-// collapse/expand every stream in one click. Held in memory (per session).
-const collapsed = ref<Set<string>>(new Set())
+// Streams default to open; we persist the collapsed keys as a W2 pref (managed
+// from the stream headers and the collapse-all toolbar button, not the settings
+// panel) so collapsed groups survive reloads and project sessions.
+const collapsed = computed<Set<string>>(
+  () => new Set(settingsStore.get('workstreams.streamsCollapsed') ?? [])
+)
+
+function persistCollapsed(next: Set<string>): void {
+  settingsStore.set('workstreams.streamsCollapsed', [...next])
+}
 
 function isOpen(key: string): boolean {
   return !collapsed.value.has(key)
@@ -533,13 +561,51 @@ function setOpen(key: string, open: boolean): void {
   const next = new Set(collapsed.value)
   if (open) next.delete(key)
   else next.add(key)
-  collapsed.value = next
+  persistCollapsed(next)
 }
 
 const anyOpen = computed(() => groups.value.some((g) => isOpen(g.key)))
 
 function toggleAll(): void {
-  collapsed.value = anyOpen.value ? new Set(groups.value.map((g) => g.key)) : new Set()
+  persistCollapsed(anyOpen.value ? new Set(groups.value.map((g) => g.key)) : new Set())
+}
+
+// ── outer virtualization ──────────────────────────────────────────────────────
+// The stream list is windowed over the scroll container: only the collapsibles
+// within/near the viewport mount, so switching to this view — or expanding every
+// group — never instantiates all 18+ tables (and their per-row popovers) at once.
+// Heights are dynamic (a collapsed group is a header; an open one is header +
+// capped table), so each rendered row reports its real size back for positioning.
+const scrollParent = ref<HTMLElement | null>(null)
+
+const rowVirtualizer = useVirtualizer(
+  computed(() => {
+    // Referenced so the virtualizer re-initialises once the scroll element mounts.
+    void scrollParent.value
+    return {
+      count: groups.value.length,
+      getScrollElement: () => scrollParent.value,
+      // First-paint guess only; measureRow feeds back the measured height.
+      estimateSize: (index: number) => (isOpen(groups.value[index].key) ? 360 : 44),
+      getItemKey: (index: number) => groups.value[index].key,
+      overscan: 3
+    }
+  })
+)
+
+const totalSize = computed(() => rowVirtualizer.value.getTotalSize())
+
+const virtualGroups = computed(() =>
+  rowVirtualizer.value
+    .getVirtualItems()
+    .map((vRow) => ({ vRow, group: groups.value[vRow.index] }))
+    // Guard against a transient index/length mismatch while `groups` is updating.
+    .filter((entry) => entry.group)
+)
+
+/** Report a rendered group's real height back to the virtualizer (dynamic sizing). */
+function measureRow(el: unknown): void {
+  if (el instanceof HTMLElement) rowVirtualizer.value.measureElement(el)
 }
 
 // ── cell helpers ──────────────────────────────────────────────────────────────

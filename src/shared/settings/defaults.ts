@@ -240,6 +240,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.streamsColumns': {},
   'workstreams.streamsSort': {},
   'workstreams.streamsPinning': {},
+  'workstreams.streamsCollapsed': [],
 
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
