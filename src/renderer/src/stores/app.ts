@@ -13,8 +13,19 @@ export const useAppStore = defineStore('app', () => {
   const fileExplorerWidth = ref(260)
   const agentsPanelWidth = ref(320)
 
-  async function openProject(project: Project): Promise<void> {
+  /**
+   * Open (or switch to) a project. Returns `false` without touching the current
+   * project when it's already open in another Kleron instance — no two instances
+   * may share a project's watchers/SQLite/board writes.
+   */
+  async function openProject(project: Project): Promise<boolean> {
     const lifecycle = useProjectLifecycle()
+
+    // Pre-check so a refused open never tears down the project already open. The
+    // atomic claim in `project:setPath` is still the real guard against races.
+    if (project.path !== currentProject.value?.path) {
+      if (await window.api.isProjectClaimed(project.path)) return false
+    }
 
     // If switching projects, close the old one first
     if (currentProject.value) {
@@ -22,7 +33,13 @@ export const useAppStore = defineStore('app', () => {
       await window.api.projectSetPath(null)
     }
 
-    await window.api.projectSetPath(project.path)
+    const result = await window.api.projectSetPath(project.path)
+    if (!result?.ok) {
+      // Lost a race: another instance claimed it since the pre-check. The old
+      // project has already been released above; land on a fresh state.
+      currentProject.value = null
+      return false
+    }
     await window.api.storeSet('activeProject', project.path)
     const recent = (await window.api.storeGet('recentProjects')) as RecentProject[] | undefined
     const recentList = Array.isArray(recent) ? recent : []
@@ -39,6 +56,7 @@ export const useAppStore = defineStore('app', () => {
     isFileExplorerOpen.value = true
 
     await lifecycle.emitOpen(project)
+    return true
   }
 
   async function closeProject(): Promise<void> {

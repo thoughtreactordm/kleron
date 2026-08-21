@@ -56,6 +56,11 @@ import { closeProfessorDatabase } from './services/ProfessorService'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
+import {
+  initProjectClaimRegistry,
+  claimProject,
+  releaseAllForThisProcess
+} from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerService'
 import { initGit } from './git/gitService'
 import {
@@ -164,12 +169,29 @@ app.whenReady().then(() => {
   registerLspHandlers(() => getMainWindow())
   registerPopoutHandlers()
 
+  // Cross-instance project claims — records which live instance owns which
+  // project so a second launch never restores a project already open elsewhere.
+  // The change callback nudges this instance's own renderer (e.g. the welcome
+  // recents list) to re-query.
+  initProjectClaimRegistry(app.getPath('userData'), () => {
+    const win = getMainWindow()
+    if (win && !win.isDestroyed()) {
+      try {
+        win.webContents.send('project:claims-changed')
+      } catch {
+        // Window is tearing down (e.g. during quit) — nothing to notify.
+      }
+    }
+  })
+
   // Startup: auto-reopen last project if enabled and path exists
   const activeProject = store.get('activeProject') as string | null
   const reopenLastProject = store.get('settings.reopenLastProject') ?? true
   if (reopenLastProject && activeProject) {
     try {
-      if (fs.existsSync(activeProject)) {
+      if (!fs.existsSync(activeProject)) {
+        store.set('activeProject', null)
+      } else if (claimProject(activeProject)) {
         setCurrentProjectPath(activeProject)
         // The LSP handlers registered above seeded a null project root (the
         // project wasn't set yet). Re-seed now so this project's lsp.json servers
@@ -185,7 +207,14 @@ app.whenReady().then(() => {
         // Drop bindings whose worktree was deleted while the app was closed.
         void pruneStaleBindings(activeProject)
       } else {
-        store.set('activeProject', null)
+        // Another live instance already owns this project — open to a fresh
+        // (welcome) state instead of double-opening. Leave the persisted pointer
+        // untouched: it's the global "last project", still valid for that other
+        // instance and for the next cold start once it's free.
+        console.log(
+          '[claim] last project is open in another instance; starting fresh:',
+          activeProject
+        )
       }
     } catch {
       store.set('activeProject', null)
@@ -217,6 +246,10 @@ app.whenReady().then(() => {
 
 // Kill all live PTY processes and file watcher before quitting
 app.on('before-quit', () => {
+  // Release this instance's project claims first, so a crash later in teardown
+  // can't strand a lock (a SIGKILL is covered by the PID-liveness prune instead).
+  releaseAllForThisProcess()
+
   closeAllPopoutWindows()
 
   // Stop all preview sessions. Idempotent — safe to call even if

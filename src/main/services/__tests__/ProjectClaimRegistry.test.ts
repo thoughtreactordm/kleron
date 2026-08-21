@@ -1,0 +1,83 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import fs from 'fs'
+import os from 'os'
+import path from 'path'
+import {
+  initProjectClaimRegistry,
+  claimProject,
+  releaseProject,
+  releaseAllForThisProcess,
+  isClaimedByOther,
+  listClaimedByOthers
+} from '../ProjectClaimRegistry'
+
+// A PID that is alive but is NOT this process — the parent process. Used to
+// simulate a claim held by another live Kleron instance.
+const LIVE_OTHER_PID = process.ppid
+// A PID extremely unlikely to be alive — simulates a crashed instance's stale
+// claim, which must be pruned on read (the SIGKILL recovery path).
+const DEAD_PID = 2_147_483_646
+
+let dir: string
+
+function writeRegistry(map: Record<string, { pid: number; claimedAt: string }>): void {
+  fs.writeFileSync(path.join(dir, 'open-projects.json'), JSON.stringify(map))
+}
+
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-claim-'))
+  initProjectClaimRegistry(dir)
+})
+
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true })
+})
+
+describe('ProjectClaimRegistry', () => {
+  it('claims a free project and reports it as owned (not claimed by others)', () => {
+    expect(claimProject('/proj/a')).toBe(true)
+    expect(isClaimedByOther('/proj/a')).toBe(false)
+    expect(listClaimedByOthers()).toEqual([])
+  })
+
+  it('re-claiming its own project succeeds (idempotent)', () => {
+    expect(claimProject('/proj/a')).toBe(true)
+    expect(claimProject('/proj/a')).toBe(true)
+  })
+
+  it('refuses a project held by a live OTHER instance', () => {
+    writeRegistry({ '/proj/b': { pid: LIVE_OTHER_PID, claimedAt: 'x' } })
+    expect(isClaimedByOther('/proj/b')).toBe(true)
+    expect(listClaimedByOthers()).toEqual(['/proj/b'])
+    expect(claimProject('/proj/b')).toBe(false)
+  })
+
+  it('reclaims a project whose owning instance has died (stale-lock recovery)', () => {
+    writeRegistry({ '/proj/c': { pid: DEAD_PID, claimedAt: 'x' } })
+    expect(isClaimedByOther('/proj/c')).toBe(false) // dead PID pruned on read
+    expect(claimProject('/proj/c')).toBe(true)
+  })
+
+  it('release frees this process’s claim', () => {
+    claimProject('/proj/a')
+    releaseProject('/proj/a')
+    // After release the on-disk entry for /proj/a owned by us is gone.
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
+    expect(raw['/proj/a']).toBeUndefined()
+  })
+
+  it('releaseAllForThisProcess drops every claim this process owns, keeping others', () => {
+    claimProject('/proj/a')
+    claimProject('/proj/x')
+    writeRegistry({
+      '/proj/a': { pid: process.pid, claimedAt: 'x' },
+      '/proj/x': { pid: process.pid, claimedAt: 'x' },
+      '/proj/other': { pid: LIVE_OTHER_PID, claimedAt: 'x' }
+    })
+    releaseAllForThisProcess()
+    const raw = JSON.parse(fs.readFileSync(path.join(dir, 'open-projects.json'), 'utf8'))
+    expect(raw['/proj/a']).toBeUndefined()
+    expect(raw['/proj/x']).toBeUndefined()
+    expect(raw['/proj/other']).toEqual({ pid: LIVE_OTHER_PID, claimedAt: 'x' })
+  })
+})

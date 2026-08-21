@@ -20,6 +20,15 @@ export function useProjectOpenHandler(): void {
 
   window.api.onKleronOpenProject(({ path, name }) => {
     if (!path) return
-    void appStore.openProject({ path, name: name || path })
+    void appStore.openProject({ path, name: name || path }).then((ok) => {
+      if (!ok) {
+        useToast().add({
+          title: 'Already open',
+          description: 'That project is open in another Kleron window.',
+          color: 'warning',
+          icon: 'i-lucide-lock'
+        })
+      }
+    })
   })
 }

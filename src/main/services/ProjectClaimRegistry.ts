@@ -1,0 +1,204 @@
+// =============================================================================
+// Project Claim Registry — cross-instance "who has this project open" lock.
+// =============================================================================
+// Kleron allows multiple app instances, but no two may open the SAME project
+// (two watchers, two SQLite handles and two writers on one `.kleron/` board is a
+// lost-update hazard). This module records `projectPath -> { pid, claimedAt }` in
+// a JSON file shared by every instance, guarded by an atomic mkdir lockfile.
+//
+// Stale-lock recovery is PID-liveness based: every read prunes entries whose
+// owning process is gone (`process.kill(pid, 0)` throws ESRCH), so a SIGKILL'd
+// instance never permanently blocks a project. The lockfile has an age breaker.
+//
+// Deliberately electron-free (the directory is injected via
+// `initProjectClaimRegistry`) so the logic is unit-testable without an Electron
+// stub — see stores/__tests__ conventions.
+// =============================================================================
+
+import fs from 'fs'
+import path from 'path'
+
+interface ClaimEntry {
+  pid: number
+  claimedAt: string
+}
+type ClaimMap = Record<string, ClaimEntry>
+
+const REGISTRY_FILE = 'open-projects.json'
+const LOCK_DIR = 'open-projects.lock'
+/** A held lock older than this is assumed abandoned (holder crashed mid-write). */
+const LOCK_STALE_MS = 5_000
+/** Give up waiting for the lock after this and break it, rather than deadlock. */
+const LOCK_TIMEOUT_MS = 3_000
+
+let registryDir: string | null = null
+let onChange: (() => void) | null = null
+
+/**
+ * Point the registry at a directory (typically `app.getPath('userData')`) and
+ * register an optional local-change callback (used to notify this instance's
+ * renderer). Call once at startup before any claim/release.
+ */
+export function initProjectClaimRegistry(dir: string, onChangeCb?: () => void): void {
+  registryDir = dir
+  onChange = onChangeCb ?? null
+}
+
+function requireDir(): string {
+  if (!registryDir) throw new Error('ProjectClaimRegistry not initialized')
+  return registryDir
+}
+function registryPath(): string {
+  return path.join(requireDir(), REGISTRY_FILE)
+}
+function lockPath(): string {
+  return path.join(requireDir(), LOCK_DIR)
+}
+
+/** Synchronous sleep without a busy loop — parks the thread for `ms`. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+}
+
+/** Is `pid` a live process? EPERM means it exists but we can't signal it. */
+function isAlive(pid: number): boolean {
+  if (pid === process.pid) return true
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+function readMap(): ClaimMap {
+  try {
+    const parsed = JSON.parse(fs.readFileSync(registryPath(), 'utf8')) as ClaimMap
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Return a copy with dead-PID entries dropped, plus whether anything changed. */
+function pruned(map: ClaimMap): { map: ClaimMap; changed: boolean } {
+  let changed = false
+  const out: ClaimMap = {}
+  for (const [proj, entry] of Object.entries(map)) {
+    if (entry && typeof entry.pid === 'number' && isAlive(entry.pid)) out[proj] = entry
+    else changed = true
+  }
+  return { map: out, changed }
+}
+
+function writeMap(map: ClaimMap): void {
+  const tmp = `${registryPath()}.${process.pid}.tmp`
+  fs.writeFileSync(tmp, JSON.stringify(map, null, 2))
+  fs.renameSync(tmp, registryPath())
+}
+
+/** Run `fn` while holding the cross-process lock (atomic mkdir + age breaker). */
+function withLock<T>(fn: () => T): T {
+  const lp = lockPath()
+  const start = Date.now()
+  for (;;) {
+    try {
+      fs.mkdirSync(lp)
+      break
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e
+      let age = Infinity
+      try {
+        age = Date.now() - fs.statSync(lp).mtimeMs
+      } catch {
+        continue // lock vanished between mkdir and stat — retry immediately
+      }
+      if (age > LOCK_STALE_MS || Date.now() - start > LOCK_TIMEOUT_MS) {
+        try {
+          fs.rmdirSync(lp)
+        } catch {
+          // Another instance broke it first — fine, retry the mkdir.
+        }
+        continue
+      }
+      sleepSync(25)
+    }
+  }
+  try {
+    return fn()
+  } finally {
+    try {
+      fs.rmdirSync(lp)
+    } catch {
+      // Already released (or broken by a stale-breaker) — nothing to do.
+    }
+  }
+}
+
+/** Read → prune → mutate → write, all under the lock. */
+function mutate<T>(fn: (map: ClaimMap) => { result: T; changed: boolean }): T {
+  return withLock(() => {
+    const p = pruned(readMap())
+    const { result, changed } = fn(p.map)
+    if (p.changed || changed) writeMap(p.map)
+    return result
+  })
+}
+
+/**
+ * Claim `projectPath` for this process. Returns `false` if a live OTHER instance
+ * already holds it (its own claim, a dead instance's stale claim, or no claim all
+ * succeed and (re)assign it to this process).
+ */
+export function claimProject(projectPath: string): boolean {
+  const ok = mutate((map) => {
+    const existing = map[projectPath]
+    if (existing && existing.pid !== process.pid && isAlive(existing.pid)) {
+      return { result: false, changed: false }
+    }
+    map[projectPath] = { pid: process.pid, claimedAt: new Date().toISOString() }
+    return { result: true, changed: true }
+  })
+  if (ok) onChange?.()
+  return ok
+}
+
+/** Release this process's claim on `projectPath` (no-op if it holds none). */
+export function releaseProject(projectPath: string): void {
+  const released = mutate((map) => {
+    if (map[projectPath]?.pid === process.pid) {
+      delete map[projectPath]
+      return { result: true, changed: true }
+    }
+    return { result: false, changed: false }
+  })
+  if (released) onChange?.()
+}
+
+/** Release every claim owned by this process (call on quit). */
+export function releaseAllForThisProcess(): void {
+  const released = mutate((map) => {
+    let changed = false
+    for (const [proj, entry] of Object.entries(map)) {
+      if (entry.pid === process.pid) {
+        delete map[proj]
+        changed = true
+      }
+    }
+    return { result: changed, changed }
+  })
+  if (released) onChange?.()
+}
+
+/** Read-only: is `projectPath` currently held by a live OTHER instance? */
+export function isClaimedByOther(projectPath: string): boolean {
+  const entry = pruned(readMap()).map[projectPath]
+  return !!entry && entry.pid !== process.pid
+}
+
+/** Read-only: all project paths currently held by live OTHER instances. */
+export function listClaimedByOthers(): string[] {
+  return Object.entries(pruned(readMap()).map)
+    .filter(([, e]) => e.pid !== process.pid)
+    .map(([proj]) => proj)
+}

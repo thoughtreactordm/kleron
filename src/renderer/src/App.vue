@@ -150,7 +150,16 @@ const toasterConfig = computed(() => ({
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  await store.openProject(project)
+  const ok = await store.openProject(project)
+  if (!ok) {
+    toast.add({
+      title: 'Already open',
+      description: 'That project is open in another Kleron window.',
+      color: 'warning',
+      icon: 'i-lucide-lock'
+    })
+    return
+  }
   router.push('/welcome')
 }
 

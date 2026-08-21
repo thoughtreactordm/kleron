@@ -339,16 +339,31 @@ onUnmounted(() => {
 
 watch(() => appStore.currentProject, refreshRecentProjects)
 
+function notifyAlreadyOpen(): void {
+  useToast().add({
+    title: 'Already open',
+    description: 'That project is open in another Kleron window.',
+    color: 'warning',
+    icon: 'i-lucide-lock'
+  })
+}
+
 async function handleOpenFolder(): Promise<void> {
   const project = await openFolder()
   if (!project) return
-  await appStore.openProject(project)
+  if (!(await appStore.openProject(project))) {
+    notifyAlreadyOpen()
+    return
+  }
   router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   const name = basename(path)
-  await appStore.openProject({ path, name })
+  if (!(await appStore.openProject({ path, name }))) {
+    notifyAlreadyOpen()
+    return
+  }
   router.push('/welcome')
 }
 

@@ -251,7 +251,23 @@ const api = {
   getStartupProject: () =>
     ipcRenderer.invoke('project:getStartupProject') as Promise<string | null>,
   projectSetPath: (pathOrNull: string | null) =>
-    ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<void>,
+    ipcRenderer.invoke('project:setPath', pathOrNull) as Promise<{
+      ok: boolean
+      reason?: 'claimed'
+    }>,
+  /** Project paths currently open in OTHER live Kleron instances. */
+  getClaimedByOthers: () => ipcRenderer.invoke('project:getClaimedByOthers') as Promise<string[]>,
+  /** Is this project open in another live instance right now? */
+  isProjectClaimed: (projectPath: string) =>
+    ipcRenderer.invoke('project:isClaimed', projectPath) as Promise<boolean>,
+  /** Fires when this instance's view of cross-instance claims may have changed. */
+  onProjectClaimsChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('project:claims-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('project:claims-changed', handler)
+    }
+  },
   onProjectReopen: (callback: (path: string) => void): (() => void) => {
     const handler = (_: unknown, path: string): void => callback(path)
     ipcRenderer.on('project:reopen', handler)

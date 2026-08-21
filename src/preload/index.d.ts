@@ -156,7 +156,10 @@ declare global {
       storeSet: (key: string, value: unknown) => Promise<void>
       storeSetSync: (key: string, value: unknown) => { ok: boolean; error?: string }
       getStartupProject: () => Promise<string | null>
-      projectSetPath: (pathOrNull: string | null) => Promise<void>
+      projectSetPath: (pathOrNull: string | null) => Promise<{ ok: boolean; reason?: 'claimed' }>
+      getClaimedByOthers: () => Promise<string[]>
+      isProjectClaimed: (projectPath: string) => Promise<boolean>
+      onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void

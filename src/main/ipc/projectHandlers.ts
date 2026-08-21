@@ -12,6 +12,12 @@ import { ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
 import { getCurrentProjectPath, setCurrentProjectPath } from '../services/projectState'
+import {
+  claimProject,
+  releaseProject,
+  isClaimedByOther,
+  listClaimedByOthers
+} from '../services/ProjectClaimRegistry'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { initGit, clearGit } from '../git/gitService'
@@ -26,6 +32,13 @@ import type { FileWatcherService } from '../services/FileWatcherService'
 
 export function registerProjectHandlers(fileWatcherService: FileWatcherService): void {
   ipcMain.handle('project:getStartupProject', () => getCurrentProjectPath())
+
+  // Which projects are open in OTHER live instances — the welcome screen badges
+  // and disables these so a user never clicks into an already-open project.
+  ipcMain.handle('project:getClaimedByOthers', () => listClaimedByOthers())
+  ipcMain.handle('project:isClaimed', (_event, projectPath: string) =>
+    isClaimedByOther(projectPath)
+  )
 
   ipcMain.handle('project:setPath', async (_event, pathOrNull: string | null) => {
     if (pathOrNull) {
@@ -49,13 +62,25 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       }
     }
 
-    // Close chat database and stop preview sessions for the old project before switching
     const currentProjectPath = getCurrentProjectPath()
+
+    // Claim the target before committing the switch. If a live OTHER instance
+    // already owns it, refuse and leave the current project fully intact — the
+    // renderer surfaces this without half-opening.
+    if (pathOrNull && pathOrNull !== currentProjectPath) {
+      if (!claimProject(pathOrNull)) {
+        return { ok: false as const, reason: 'claimed' as const }
+      }
+    }
+
+    // Close chat database and stop preview sessions for the old project before
+    // switching, then release its claim so another instance may take it.
     if (currentProjectPath && currentProjectPath !== pathOrNull) {
       closeChatDatabase(currentProjectPath)
       await getPreviewSessionManager()
         .stopByProjectRoot(currentProjectPath)
         .catch(() => {})
+      releaseProject(currentProjectPath)
     }
     setCurrentProjectPath(pathOrNull)
     // Re-scope user-defined language servers (.kleron/lsp.json) to the new
@@ -82,6 +107,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       wikiWatcher.stop()
       loopWatcher.stop()
     }
+    return { ok: true as const }
   })
 
   ipcMain.handle('dialog:openFolder', async () => {
@@ -90,18 +116,10 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       title: 'Open Project Folder'
     })
     if (result.canceled || result.filePaths.length === 0) return null
-    setCurrentProjectPath(result.filePaths[0])
-    syncUserServerProjectRoot(result.filePaths[0])
-    initGit(result.filePaths[0])
-
-    fileWatcherService.start(result.filePaths[0])
-    kanbanWatcher.start(result.filePaths[0])
-    workstreamWatcher.start(result.filePaths[0])
-    wikiWatcher.start(result.filePaths[0])
-    loopWatcher.start(result.filePaths[0])
-    maybeAutoInitKanban()
-    void pruneStaleBindings(result.filePaths[0])
-
+    // Return the picked path only. The actual open — claim, watchers, git,
+    // chat-db scope — is committed through `project:setPath` when the renderer
+    // calls `openProject`, so the claim gate can refuse an already-open project
+    // before any side-effects run.
     return result.filePaths[0]
   })
 }

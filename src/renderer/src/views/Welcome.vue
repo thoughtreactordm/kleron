@@ -62,10 +62,17 @@
               :key="entry.path"
               class="group relative"
             >
-              <UTooltip :text="entry.path">
+              <UTooltip
+                :text="
+                  isOpenElsewhere(entry.path)
+                    ? `${entry.path} — already open in another window`
+                    : entry.path
+                "
+              >
                 <UButton
                   :label="entry.name"
-                  icon="i-lucide-folder"
+                  :icon="isOpenElsewhere(entry.path) ? 'i-lucide-lock' : 'i-lucide-folder'"
+                  :disabled="isOpenElsewhere(entry.path)"
                   variant="ghost"
                   color="neutral"
                   size="sm"
@@ -110,7 +117,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { useAppStore } from '@renderer/stores/app'
@@ -130,6 +137,23 @@ const store = useAppStore()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
 const openError = ref('')
+// Project paths currently open in OTHER live Kleron instances — badged +
+// disabled below so a user never clicks into an already-open project.
+const claimedByOthers = ref<Set<string>>(new Set())
+
+function isOpenElsewhere(path: string): boolean {
+  return claimedByOthers.value.has(path)
+}
+
+async function refreshClaims(): Promise<void> {
+  try {
+    claimedByOthers.value = new Set(await window.api.getClaimedByOthers())
+  } catch {
+    // Best-effort; keep the last known set on a transient IPC failure.
+  }
+}
+
+let unsubscribeClaims: (() => void) | null = null
 
 onMounted(async () => {
   const raw = await window.api.storeGet('recentProjects')
@@ -139,22 +163,49 @@ onMounted(async () => {
       (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
     )
     .slice(0, 10)
+
+  await refreshClaims()
+  // Live for same-instance changes; re-poll on focus for other instances that
+  // opened/closed a project while this window was in the background.
+  unsubscribeClaims = window.api.onProjectClaimsChanged(() => void refreshClaims())
+  window.addEventListener('focus', refreshClaims)
 })
+
+onBeforeUnmount(() => {
+  unsubscribeClaims?.()
+  window.removeEventListener('focus', refreshClaims)
+})
+
+const ALREADY_OPEN_MSG = 'This project is already open in another Kleron window.'
 
 async function handleOpenFolder(): Promise<void> {
   openError.value = ''
   const project = await openFolder()
   if (!project) return
-  await store.openProject(project)
+  const ok = await store.openProject(project)
+  if (!ok) {
+    openError.value = ALREADY_OPEN_MSG
+    await refreshClaims()
+    return
+  }
   router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
   openError.value = ''
+  if (isOpenElsewhere(path)) {
+    openError.value = ALREADY_OPEN_MSG
+    return
+  }
   try {
     const name = basename(path)
 
-    await store.openProject({ path, name })
+    const ok = await store.openProject({ path, name })
+    if (!ok) {
+      openError.value = ALREADY_OPEN_MSG
+      await refreshClaims()
+      return
+    }
 
     router.push('/welcome')
   } catch (e) {
