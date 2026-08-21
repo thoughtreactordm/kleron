@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG5BKWFSRBFPTRMXB4AVN1
 title: Persist wiki scroll position and workstream collapse state
-status: todo
+status: in-review
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-10
 effort: low
-order: 28
+order: 1
 created: '2026-07-30T21:51:19.675Z'
-updated: '2026-07-30T21:51:19.675Z'
+updated: '2026-08-21T18:48:29.374Z'
 ---
 **Agent:** _tbd_ (effort: low) · two small "it forgot where I was" papercuts, one card.
 
