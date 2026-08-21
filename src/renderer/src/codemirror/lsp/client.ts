@@ -32,10 +32,9 @@ import {
   type ViewUpdate
 } from '@codemirror/view'
 import { effectScope, watch } from 'vue'
-import type { LspDiagnostic, LspTextDocument } from '@shared/lsp'
+import type { LspDiagnostic, LspLanguageId, LspTextDocument } from '@shared/lsp'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
-import type { LanguageId } from '../languages'
 import {
   capabilitiesFor,
   currentVersion,
@@ -86,7 +85,7 @@ export function lspEnabledForLanguage(languageId: string): boolean {
 export interface LspDocumentInfo {
   /** Absolute path — the document's identity everywhere in the bridge. */
   path: string
-  languageId: LanguageId
+  languageId: LspLanguageId
 }
 
 /**

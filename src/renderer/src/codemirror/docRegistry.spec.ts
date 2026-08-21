@@ -11,7 +11,7 @@ import {
   releaseDoc,
   syncDoc
 } from './docRegistry'
-import { languageIdFromPath } from './languages'
+import { languageIdFromPath, lspLanguageIdFromPath } from './languages'
 
 beforeEach(() => {
   _resetDocRegistry()
@@ -174,7 +174,28 @@ describe('languageIdFromPath', () => {
     ['/a/b.rs', 'rust'],
     ['/a/b.vue', 'vue'],
     ['/a/b.sh', 'shell'],
-    ['/a/b.zsh', 'shell']
+    ['/a/b.zsh', 'shell'],
+    ['/a/main.go', 'go'],
+    ['/a/index.php', 'php'],
+    ['/a/main.c', 'c'],
+    ['/a/util.h', 'c'],
+    ['/a/main.cpp', 'cpp'],
+    ['/a/main.cc', 'cpp'],
+    ['/a/App.java', 'java'],
+    ['/a/Program.cs', 'csharp'],
+    ['/a/main.m', 'objective-c'],
+    ['/a/Main.kt', 'kotlin'],
+    ['/a/Main.scala', 'scala'],
+    ['/a/app.rb', 'ruby'],
+    ['/a/query.sql', 'sql'],
+    ['/a/config.toml', 'toml'],
+    ['/a/main.swift', 'swift'],
+    ['/a/init.lua', 'lua'],
+    ['/a/layout.xml', 'xml'],
+    ['/a/style.xsl', 'xml'],
+    ['/a/icon.svg', 'xml'],
+    ['/a/script.pl', 'perl'],
+    ['/a/run.ps1', 'powershell']
   ])('maps %s to %s', (filepath, expected) => {
     expect(languageIdFromPath(filepath)).toBe(expected)
   })
@@ -187,6 +208,13 @@ describe('languageIdFromPath', () => {
     expect(languageIdFromPath('/home/m/.zshrc')).toBe('shell')
   })
 
+  it('recognises special filenames', () => {
+    expect(languageIdFromPath('/project/Dockerfile')).toBe('dockerfile')
+    expect(languageIdFromPath('/project/Makefile')).toBe('shell')
+    expect(languageIdFromPath('/project/Gemfile')).toBe('ruby')
+    expect(languageIdFromPath('/project/Cargo.toml')).toBe('toml')
+  })
+
   it('falls back to plaintext', () => {
     expect(languageIdFromPath('/a/LICENSE')).toBe('plaintext')
     expect(languageIdFromPath('/a/b.qqq')).toBe('plaintext')
@@ -194,5 +222,36 @@ describe('languageIdFromPath', () => {
 
   it('handles windows separators', () => {
     expect(languageIdFromPath('C:\\src\\main.rs')).toBe('rust')
+  })
+})
+
+describe('lspLanguageIdFromPath', () => {
+  it('agrees with languageIdFromPath for known languages', () => {
+    expect(lspLanguageIdFromPath('/a/b.ts')).toBe('typescript')
+    expect(lspLanguageIdFromPath('/a/b.go')).toBe('go')
+    expect(lspLanguageIdFromPath('/a/b.rs')).toBe('rust')
+    expect(lspLanguageIdFromPath('/a/b.py')).toBe('python')
+  })
+
+  it('returns the extension for unknown languages instead of plaintext', () => {
+    expect(lspLanguageIdFromPath('/a/b.nim')).toBe('nim')
+    expect(lspLanguageIdFromPath('/a/b.zig')).toBe('zig')
+    expect(lspLanguageIdFromPath('/a/b.haskell')).toBe('haskell')
+  })
+
+  it('returns proper LSP ids for special filenames', () => {
+    expect(lspLanguageIdFromPath('/project/go.mod')).toBe('go.mod')
+    expect(lspLanguageIdFromPath('/project/go.sum')).toBe('go.sum')
+    expect(lspLanguageIdFromPath('/project/Makefile')).toBe('makefile')
+  })
+
+  it('returns plaintext for extensionless files', () => {
+    expect(lspLanguageIdFromPath('/a/LICENSE')).toBe('plaintext')
+  })
+
+  it('uses highlighting id for known filenames without LSP override', () => {
+    expect(lspLanguageIdFromPath('/project/Dockerfile')).toBe('dockerfile')
+    expect(lspLanguageIdFromPath('/project/Gemfile')).toBe('ruby')
+    expect(lspLanguageIdFromPath('/project/Cargo.toml')).toBe('toml')
   })
 })
