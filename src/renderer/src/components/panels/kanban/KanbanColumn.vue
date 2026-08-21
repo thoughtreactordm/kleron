@@ -206,7 +206,7 @@
     >
       <div
         ref="scrollEl"
-        class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto scrollbar-thin"
+        class="flex flex-col gap-1.5 p-2 min-h-0 flex-1 overflow-y-auto"
         :class="canScrollDown ? FADE_MASK : ''"
         @scroll="updateScrollFade"
         @click.self="onSelectColumn"
