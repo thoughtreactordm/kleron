@@ -20,6 +20,7 @@ import type {
   LspServerStatus
 } from '@shared/lsp'
 import type { LanguageServerConfig } from './serverRegistry'
+import { DEFAULT_TCP_HOST } from './transport'
 import type { UserServerError } from './userServers'
 
 export interface RegistrySnapshotInput {
@@ -70,10 +71,15 @@ function toEntry(
   statuses: readonly LspServerStatus[]
 ): LspRegistryEntry {
   const disabled = disabledIds.has(config.id)
+  const transport = config.transport
   return {
     id: config.id,
     source: entrySource(config),
     command: config.command,
+    ...(transport?.kind === 'tcp' && {
+      address: `${transport.host ?? DEFAULT_TCP_HOST}:${transport.port}`
+    }),
+    ...(config.notes && { notes: config.notes }),
     resolved: !config.unavailableReason,
     ...(config.unavailableReason && { unavailableReason: config.unavailableReason }),
     ...(config.installHint && { installHint: config.installHint }),

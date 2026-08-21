@@ -35,7 +35,13 @@ import { lspEnabledForLanguage, statusFor } from '@renderer/codemirror/lsp'
 
 const props = defineProps<{ languageId: string }>()
 
-/** Human names for the registry ids, which are spelled for machines. */
+/**
+ * Human names for the three builtin ids, which are spelled for machines.
+ *
+ * Only the builtins live here. Catalog and user servers carry their own
+ * `displayName` in the status payload, because this file cannot know the id of
+ * a server someone declared in their own `lsp.json`.
+ */
 const SERVER_NAMES: Record<string, string> = {
   typescript: 'TypeScript',
   vue: 'Vue (Volar)',
@@ -56,7 +62,7 @@ const status = computed<Presentation | null>(() => {
   const current = statusFor(props.languageId)
   if (!current) return null
 
-  const name = SERVER_NAMES[current.serverId] ?? current.serverId
+  const name = current.displayName ?? SERVER_NAMES[current.serverId] ?? current.serverId
 
   switch (current.state) {
     case 'failed':

@@ -253,5 +253,37 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
     })
   }
 
+  // ── Godot ────────────────────────────────────────────────────────────────
+  // The one entry here with nothing to detect. Godot ships no separate server
+  // binary: the *editor* hosts one and you connect to it, so there is no PATH
+  // lookup to do and never an `unavailableReason` — "Godot is not running" is
+  // the `waiting` state, not a broken install.
+  //
+  // Port 6005 is Godot's own default (Editor Settings → Network → Language
+  // Server). Changing it there means overriding this entry from `lsp.json`,
+  // which is why there is no settings key for it — the override path already
+  // exists and covers every field, not just the port.
+  //
+  // Verified against Godot 4.7: plain TCP with standard `Content-Length`
+  // framing, no WebSocket handshake (that was Godot 3.x). `.gdshader` is
+  // deliberately absent — the server is the *GDScript* language server and
+  // returns nothing at all for shader files (no diagnostics, no symbols, no
+  // completions), so claiming it here would promise intelligence that never
+  // arrives. Shaders still get highlighting from the `gdshader` grammar.
+  servers.push({
+    id: 'godot',
+    source: 'catalog',
+    displayName: 'Godot',
+    peerLabel: 'the Godot editor',
+    notes: 'Connects to the running Godot editor. Override in lsp.json if you changed its port.',
+    transport: { kind: 'tcp', host: '127.0.0.1', port: 6005 },
+    // Nothing is spawned, so there is no command — the same shape a tcp entry
+    // in a user's `lsp.json` produces.
+    command: '',
+    args: [],
+    languageIds: ['gdscript'],
+    rootMarkers: ['project.godot']
+  })
+
   return servers
 }

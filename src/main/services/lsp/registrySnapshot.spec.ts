@@ -119,6 +119,48 @@ describe('buildRegistrySnapshot', () => {
     ])
   })
 
+  it('shows a tcp entry’s address in place of the command it does not have', () => {
+    const { entries } = snapshot({
+      registry: [
+        config({
+          id: 'godot',
+          command: '',
+          transport: { kind: 'tcp', host: '127.0.0.1', port: 6005 }
+        })
+      ]
+    })
+    expect(entries[0].address).toBe('127.0.0.1:6005')
+    // Nothing to resolve means nothing missing — the row is not an error row.
+    expect(entries[0].resolved).toBe(true)
+  })
+
+  it('defaults a tcp entry’s host when the config omits one', () => {
+    const { entries } = snapshot({
+      registry: [config({ id: 'x', command: '', transport: { kind: 'tcp', port: 9999 } })]
+    })
+    expect(entries[0].address).toBe('127.0.0.1:9999')
+  })
+
+  it('leaves address off a stdio entry', () => {
+    expect(snapshot().entries[0].address).toBeUndefined()
+  })
+
+  it('carries notes through for the row that has them', () => {
+    const { entries } = snapshot({
+      registry: [config({ notes: 'Override in lsp.json if you changed its port.' })]
+    })
+    expect(entries[0].notes).toBe('Override in lsp.json if you changed its port.')
+    expect(snapshot().entries[0].notes).toBeUndefined()
+  })
+
+  it('reads a waiting tcp peer as starting, not as a fault', () => {
+    const { entries } = snapshot({
+      registry: [config({ id: 'godot', command: '' })],
+      statuses: [status({ serverId: 'godot', state: 'waiting' })]
+    })
+    expect(entries[0].status).toBe('starting')
+  })
+
   it('passes the config paths through', () => {
     const snap = snapshot()
     expect(snap.globalConfigPath).toBe('/home/u/.config/kleron/lsp.json')

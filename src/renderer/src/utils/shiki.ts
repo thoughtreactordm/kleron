@@ -34,7 +34,10 @@ export const SHIKI_LANGUAGES: BundledLanguage[] = [
   'docker',
   'xml',
   'perl',
-  'powershell'
+  'powershell',
+  'gdscript',
+  'gdshader',
+  'gdresource'
 ]
 
 const LANG_ALIASES: Record<string, BundledLanguage> = {
@@ -68,7 +71,13 @@ const LANG_ALIASES: Record<string, BundledLanguage> = {
   pm: 'perl',
   ps1: 'powershell',
   dockerfile: 'docker',
-  phtml: 'php'
+  phtml: 'php',
+  gd: 'gdscript',
+  gdshaderinc: 'gdshader',
+  tscn: 'gdresource',
+  tres: 'gdresource',
+  godot: 'gdresource',
+  import: 'gdresource'
 }
 
 /**

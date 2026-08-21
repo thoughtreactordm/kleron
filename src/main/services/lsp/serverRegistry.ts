@@ -70,6 +70,25 @@ export type PerRoot<T> = T | ((root: string) => T)
 export interface LanguageServerConfig {
   /** Stable id, surfaced in status payloads and logs. */
   id: string
+  /**
+   * Human name for status surfaces, when the id is not one ("Godot" for
+   * `godot`, "Vue (Volar)" for `vue`). Ids are spelled for machines; this is
+   * what the editor badge says. Falls back to the id.
+   */
+  displayName?: string
+  /**
+   * For a `tcp` config, what to call the thing on the other end in the
+   * `waiting` message — "the Godot editor", not "127.0.0.1:6005". A closed port
+   * is only alarming when the user cannot tell what is supposed to be holding
+   * it open. Falls back to the address alone.
+   */
+  peerLabel?: string
+  /**
+   * One line of guidance for this server's row in the settings table — how to
+   * change a port, which editor has to be running. Not an error and not an
+   * install hint; both of those have their own fields.
+   */
+  notes?: string
   /** Origin of this config. Defaults to `builtin` when a source omits it. */
   source?: LspServerSource
   /**

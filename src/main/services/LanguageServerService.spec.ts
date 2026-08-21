@@ -823,6 +823,45 @@ describe('tcp transport', () => {
     expect(statuses.some((s) => s.state === 'failed')).toBe(false)
   }, 30_000)
 
+  it('names the peer in the waiting status when the config gives it a name', async () => {
+    // The Godot case: a closed port is the *normal* state before the editor is
+    // launched, so the message has to say what to launch. A bare address only
+    // helps someone who already knows what listens there.
+    const port = await freePort()
+    const config: LanguageServerConfig = {
+      id: 'stub-tcp',
+      displayName: 'Stub Editor',
+      peerLabel: 'the stub editor',
+      command: '',
+      args: [],
+      transport: { kind: 'tcp', host: '127.0.0.1', port },
+      reconnectIntervalMs: 150,
+      languageIds: ['stub-lang'],
+      rootMarkers: [ROOT_MARKER]
+    }
+    tcp = new LanguageServerManager({ registry: [config], resolveProjectRoot: () => root })
+    tcp.onStatus((status) => statuses.push(status))
+
+    // Nothing is listening, which is the point.
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    const waiting = await awaitStatus(tcp, (status) => status.state === 'waiting')
+
+    expect(waiting.message).toBe(`Waiting for the stub editor (127.0.0.1:${port})`)
+    // The renderer badge reads this instead of keeping its own id → name table,
+    // which could never cover a server the user declared themselves.
+    expect(waiting.displayName).toBe('Stub Editor')
+  }, 15_000)
+
+  it('falls back to the bare address when the config names no peer', async () => {
+    const port = await freePort()
+    tcp = tcpManager(port)
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    const waiting = await awaitStatus(tcp, (status) => status.state === 'waiting')
+
+    expect(waiting.message).toBe(`Waiting for 127.0.0.1:${port}`)
+    expect(waiting.displayName).toBeUndefined()
+  }, 15_000)
+
   it('leaves the peer alive when the session is disposed', async () => {
     const port = await freePort()
     stub = await startStub(port)

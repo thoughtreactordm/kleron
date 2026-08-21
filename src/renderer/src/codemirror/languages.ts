@@ -49,6 +49,9 @@ export const LANGUAGE_IDS = [
   'xml',
   'perl',
   'powershell',
+  'gdscript',
+  'gdshader',
+  'gdresource',
   'plaintext'
 ] as const
 
@@ -127,7 +130,16 @@ const EXTENSION_LANGUAGES: Record<string, LanguageId> = {
   pm: 'perl',
   ps1: 'powershell',
   psm1: 'powershell',
-  psd1: 'powershell'
+  psd1: 'powershell',
+  gd: 'gdscript',
+  gdshader: 'gdshader',
+  gdshaderinc: 'gdshader',
+  // Godot's INI-with-sections resource family. `project.godot` is caught by the
+  // `godot` extension, so it needs no `FILENAME_LANGUAGES` row of its own.
+  tscn: 'gdresource',
+  tres: 'gdresource',
+  godot: 'gdresource',
+  import: 'gdresource'
 }
 
 /**
@@ -261,6 +273,11 @@ const LOADERS: Record<LanguageId, Loader> = {
     StreamLanguage.define((await import('@codemirror/legacy-modes/mode/perl')).perl),
   powershell: async () =>
     StreamLanguage.define((await import('@codemirror/legacy-modes/mode/powershell')).powerShell),
+  // Godot's three grammars live behind one module, so removing Godot support is
+  // deleting `languages/gdscript.ts` and these rows.
+  gdscript: async () => (await import('./languages/gdscript')).gdscript(),
+  gdshader: async () => (await import('./languages/gdscript')).gdshader(),
+  gdresource: async () => (await import('./languages/gdscript')).gdresource(),
   plaintext: async () => []
 }
 

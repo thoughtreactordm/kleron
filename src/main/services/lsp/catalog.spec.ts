@@ -36,6 +36,46 @@ function findById(servers: LanguageServerConfig[], id: string): LanguageServerCo
   return servers.find((s) => s.id === id)
 }
 
+describe('godot', () => {
+  it('is a tcp entry on Godot’s own default port, with nothing to spawn', () => {
+    const godot = findById(catalogWith(), 'godot')
+    expect(godot?.transport).toEqual({ kind: 'tcp', host: '127.0.0.1', port: 6005 })
+    expect(godot?.command).toBe('')
+    expect(godot?.rootMarkers).toEqual(['project.godot'])
+  })
+
+  it('is never "not installed" — a closed port is `waiting`, not a broken install', () => {
+    // Every other catalog entry gets an `unavailableReason` when its binary is
+    // missing. Godot has no binary of its own to miss, so setting one would
+    // make "the editor is not open yet" render as an error.
+    const godot = findById(catalogWith(), 'godot')
+    expect(godot?.unavailableReason).toBeUndefined()
+    expect(godot?.installHint).toBeUndefined()
+  })
+
+  it('does not claim gdshader, which the GDScript server does not serve', () => {
+    // Verified against Godot 4.7: shader files get no diagnostics, no symbols
+    // and no completions. Claiming them would promise intelligence that never
+    // arrives and would show "Godot waiting" on a file it will never answer for.
+    const godot = findById(catalogWith(), 'godot')
+    expect(godot?.languageIds).toEqual(['gdscript'])
+  })
+
+  it('names its peer so the waiting state says what to launch', () => {
+    const godot = findById(catalogWith(), 'godot')
+    expect(godot?.displayName).toBe('Godot')
+    expect(godot?.peerLabel).toBe('the Godot editor')
+    expect(godot?.notes).toMatch(/lsp\.json/)
+  })
+
+  it('is registered whether or not a godot binary exists on this machine', () => {
+    // Detection is irrelevant: the user may run Godot from a flatpak, a
+    // sandbox, or another machine on localhost. The port is the only contract.
+    const withPath = catalogWith({ env: { PATH: root } })
+    expect(findById(withPath, 'godot')).toBeDefined()
+  })
+})
+
 describe('catalog source tagging', () => {
   it('tags every entry as catalog', () => {
     for (const config of catalogWith()) {
@@ -52,10 +92,27 @@ describe('catalog entry count', () => {
 })
 
 describe('unavailableReason when nothing is on PATH', () => {
-  it('sets a human-readable reason on every server when PATH is empty', () => {
-    for (const config of catalogWith()) {
-      expect(config.unavailableReason).toBeDefined()
-      expect(config.unavailableReason).toMatch(/not found/)
+  it('sets a human-readable reason on every spawned server when PATH is empty', () => {
+    // Scoped to entries that spawn something. A `tcp` entry has no binary to
+    // look for, so "not found" would be a false statement about it — its
+    // absent peer is the `waiting` state instead.
+    const spawned = catalogWith().filter(
+      (config) => (config.transport?.kind ?? 'stdio') === 'stdio'
+    )
+    expect(spawned.length).toBeGreaterThan(0)
+
+    for (const config of spawned) {
+      expect(config.unavailableReason, config.id).toBeDefined()
+      expect(config.unavailableReason, config.id).toMatch(/not found/)
+    }
+  })
+
+  it('leaves connect-only servers alone — there is no binary to miss', () => {
+    const connectOnly = catalogWith().filter((config) => config.transport?.kind === 'tcp')
+    expect(connectOnly.length).toBeGreaterThan(0)
+
+    for (const config of connectOnly) {
+      expect(config.unavailableReason, config.id).toBeUndefined()
     }
   })
 })

@@ -268,6 +268,12 @@ export interface LspServerCapabilities {
 export interface LspServerStatus {
   /** Registry id of the server config (`typescript`, `rust-analyzer`, …). */
   serverId: string
+  /**
+   * Human name for the status badge, when the config gives one. Ids are spelled
+   * for machines; without this the renderer would need its own id → name table,
+   * which cannot know about servers the user declared.
+   */
+  displayName?: string
   /** Workspace root this session is scoped to. */
   root: string
   /** Language ids the session serves. */
@@ -306,6 +312,14 @@ export interface LspRegistryEntry {
   source: LspRegistryEntrySource
   /** Resolved binary path when found, else the bare command as declared. */
   command: string
+  /**
+   * `host:port` for a server Kleron connects to instead of spawning. Such an
+   * entry has no `command`, and the row shows this in its place — otherwise it
+   * renders a blank line where every other row explains itself.
+   */
+  address?: string
+  /** One line of guidance for the row (how to change a port, what must run). */
+  notes?: string
   /** Whether `command` resolved to a real executable. */
   resolved: boolean
   /** Present when the binary could not be found — the reason to show. */

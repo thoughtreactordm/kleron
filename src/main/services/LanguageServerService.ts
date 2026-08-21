@@ -308,9 +308,24 @@ export class LanguageServerSession {
       : this.config.id
   }
 
+  /**
+   * What the `waiting` status says we are waiting on.
+   *
+   * A bare `127.0.0.1:6005` is only meaningful to someone who already knows
+   * what listens there. When the config names its peer, the address becomes a
+   * parenthetical — "Waiting for the Godot editor (127.0.0.1:6005)" reads as
+   * "launch Godot", which is the action the state is asking for.
+   */
+  private waitingMessage(): string {
+    const target = this.tcpTarget()
+    const peer = this.config.peerLabel
+    return peer ? `Waiting for ${peer} (${target})` : `Waiting for ${target}`
+  }
+
   get status(): LspServerStatus {
     return {
       serverId: this.config.id,
+      ...(this.config.displayName && { displayName: this.config.displayName }),
       root: this.root,
       languageIds: [...this.config.languageIds],
       state: this.state,
@@ -535,7 +550,7 @@ export class LanguageServerSession {
    * the refusal, would be the flood this state exists to avoid.
    */
   private scheduleReconnect(reason: string): void {
-    const message = `Waiting for ${this.tcpTarget()}`
+    const message = this.waitingMessage()
     const firstTime = this.state !== 'waiting'
     if (firstTime || this.message !== message) this.setState('waiting', message)
     if (firstTime) {

@@ -36,7 +36,15 @@ const ROLE_TAGS: Record<SyntaxRole, readonly Tag[]> = {
   operator: [t.operator, t.compareOperator, t.logicOperator, t.arithmeticOperator],
 
   function: [t.function(t.variableName), t.function(t.propertyName)],
-  variable: [t.variableName, t.definition(t.variableName), t.local(t.variableName)],
+  // `special(variableName)` is what every legacy stream mode emits as its CM5
+  // `variable-2` token — Ruby/Perl instance variables, Lua locals, GDScript's
+  // `$Node` paths. It was missing here, so those rendered as unstyled body text.
+  variable: [
+    t.variableName,
+    t.definition(t.variableName),
+    t.local(t.variableName),
+    t.special(t.variableName)
+  ],
   property: [t.propertyName, t.definition(t.propertyName), t.attributeValue],
   type: [t.typeName, t.className, t.namespace, t.definition(t.typeName), t.typeOperator],
 

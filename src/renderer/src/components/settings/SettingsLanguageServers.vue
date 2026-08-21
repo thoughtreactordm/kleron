@@ -75,14 +75,23 @@
             </UBadge>
           </div>
 
+          <!-- A tcp server has no command to show — its address is the
+               equivalent line, and without it the row renders blank. -->
           <p
             class="type-caption truncate font-mono"
             :class="entry.resolved ? 'text-muted' : 'text-warning'"
           >
-            {{ entry.resolved ? entry.command : entry.unavailableReason }}
+            {{ entry.resolved ? (entry.address ?? entry.command) : entry.unavailableReason }}
           </p>
 
           <p class="type-caption text-dimmed">{{ entry.languageIds.join(', ') }}</p>
+
+          <p
+            v-if="entry.notes"
+            class="type-caption text-dimmed"
+          >
+            {{ entry.notes }}
+          </p>
 
           <div
             v-if="!entry.resolved && entry.installHint"
