@@ -3,7 +3,7 @@ taskId: 01KYTG6VEQBJSDZ7RNQ8Q7DDTG
 title: >-
   Concurrent kleron_ask_user calls stack up — no per-conversation admission
   control
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -15,9 +15,9 @@ workstreamId: WS16-12
 workstreamDependsOn:
   - WS11
 effort: medium
-order: 0
+order: 1
 created: '2026-07-30T21:52:08.662Z'
-updated: '2026-08-20T15:21:00.000Z'
+updated: '2026-08-21T01:55:14.191Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the agent isn't failing to wait — it's waiting on five questions at once, and nothing stops it.
 

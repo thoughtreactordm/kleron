@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQBTN0PGF6PJNSP0M2BKPT
 title: 'User-defined language servers: lsp.json (project + global)'
-status: in-review
+status: done
 priority: medium
 labels:
   - editor
@@ -13,9 +13,9 @@ workstreamId: WS15-13
 dependsOn:
   - 01KYMQABVKCCMW3611AJ4NW5M8
 effort: medium
-order: 6
+order: 5
 created: '2026-07-28T16:01:45.118Z'
-updated: '2026-08-21T00:33:06.157Z'
+updated: '2026-08-21T01:55:14.245Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the actual "load your own" answer — a declarative file over the registry seam from WS15-11.
 

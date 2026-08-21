@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQCHX5S57E12XHHPZF9N5G
 title: 'Known-server catalog: detect-only, bundle nothing'
-status: in-review
+status: done
 priority: medium
 labels:
   - editor
@@ -14,9 +14,9 @@ dependsOn:
   - 01KYMQABVKCCMW3611AJ4NW5M8
   - 01KYMQB6EPSX4V8DWJ5CB3E0P4
 effort: medium
-order: 1
+order: 2
 created: '2026-07-28T16:02:08.932Z'
-updated: '2026-08-21T00:51:44.574Z'
+updated: '2026-08-21T01:55:14.204Z'
 ---
 **Agent:** _tbd_ (effort: medium) · rust-analyzer × N — someone writing Go already has gopls.
 

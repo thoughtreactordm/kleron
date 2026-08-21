@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG8Z0K9VTPBRGF0RFMAD0K
 title: 'Spec: what Agent Mode actually is'
-status: in-review
+status: done
 priority: high
 labels:
   - spec
@@ -10,9 +10,9 @@ labels:
 workstream: WS17
 workstreamId: WS17-1
 effort: high
-order: 20
+order: 7
 created: '2026-07-30T21:53:17.842Z'
-updated: '2026-08-02T22:40:53.517Z'
+updated: '2026-08-21T01:55:14.262Z'
 ---
 **Agent:** _tbd_ (effort: high) · the rest of this workstream is unbuildable until the shape is decided.
 

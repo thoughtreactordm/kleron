@@ -1,15 +1,15 @@
 ---
 taskId: 01KYSSCFW4JBBNZM7H6E8PC5C2
 title: Packaged builds ship the Vue language servers without their dependency closure
-status: in-review
+status: done
 priority: high
 labels: []
 triageKind: bug
 workstream: WS15
 workstreamId: WS15-18
-order: 19
+order: 6
 created: '2026-07-30T15:13:16.163Z'
-updated: '2026-07-30T15:31:01.996Z'
+updated: '2026-08-21T01:55:14.256Z'
 ---
 `electron-builder.yml` `asarUnpack` (~line 22) enumerates the language-server packages **by name** but never their transitive runtime deps. Those deps stay inside `app.asar`, which a spawned child process cannot read — the exact reason the comment above that list gives for unpacking anything. Both Vue servers are dead in every packaged build.
 

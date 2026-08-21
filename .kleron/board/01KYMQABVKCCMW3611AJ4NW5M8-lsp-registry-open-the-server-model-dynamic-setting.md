@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQABVKCCMW3611AJ4NW5M8
 title: 'LSP registry: open the server model + dynamic settings'
-status: in-review
+status: done
 priority: medium
 labels:
   - editor
@@ -16,7 +16,7 @@ dependsOn:
 effort: high
 order: 4
 created: '2026-07-28T16:00:57.202Z'
-updated: '2026-08-20T22:44:00.327Z'
+updated: '2026-08-21T01:55:14.233Z'
 ---
 **Agent:** _tbd_ (effort: high) · turn a hardcoded array into a composable registry; the foundation for every BYO-server card.
 

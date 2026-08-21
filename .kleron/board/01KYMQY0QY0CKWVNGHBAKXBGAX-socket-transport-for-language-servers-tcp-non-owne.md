@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQY0QY0CKWVNGHBAKXBGAX
 title: Socket transport for language servers (TCP) + non-owned lifecycle
-status: todo
+status: in-progress
 priority: medium
 labels:
   - editor
@@ -13,9 +13,9 @@ workstreamId: WS15-16
 dependsOn:
   - 01KYMQABVKCCMW3611AJ4NW5M8
 effort: medium
-order: 17
+order: 0
 created: '2026-07-28T16:11:41.181Z'
-updated: '2026-07-28T16:11:41.181Z'
+updated: '2026-08-21T01:55:16.214Z'
 ---
 **Agent:** _tbd_ (effort: medium) · not every language server is a child process — some are already running and you connect to them.
 

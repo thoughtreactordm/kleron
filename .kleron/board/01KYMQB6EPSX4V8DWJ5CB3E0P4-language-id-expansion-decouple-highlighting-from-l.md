@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQB6EPSX4V8DWJ5CB3E0P4
 title: Language id expansion + decouple highlighting from LSP ids
-status: in-review
+status: done
 priority: medium
 labels:
   - editor
@@ -13,9 +13,9 @@ workstreamId: WS15-12
 dependsOn:
   - 01KYMQABVKCCMW3611AJ4NW5M8
 effort: medium
-order: 21
+order: 8
 created: '2026-07-28T16:01:24.436Z'
-updated: '2026-08-20T22:58:31.147Z'
+updated: '2026-08-21T01:55:14.273Z'
 ---
 **Agent:** _tbd_ (effort: medium) · a `.go` file is `plaintext` today — no language id means no server can ever attach.
 
