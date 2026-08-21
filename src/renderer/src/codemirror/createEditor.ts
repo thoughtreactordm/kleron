@@ -354,8 +354,14 @@ export function createEditor(options: CreateEditorOptions): EditorHandle {
       return foundation.setLanguage(id)
     },
     setDoc(content: string): void {
+      // Snapshot + replay the scroll position in the same transaction: a bare
+      // whole-document replace resets the viewport to the document start, and a
+      // post-dispatch scrollTop restore clamps against CM's momentarily-shrunken
+      // scrollHeight. The effect is applied inside the measure cycle instead.
+      const scroll = view.scrollSnapshot()
       view.dispatch({
-        changes: { from: 0, to: view.state.doc.length, insert: content }
+        changes: { from: 0, to: view.state.doc.length, insert: content },
+        effects: scroll
       })
     },
     getValue(): string {

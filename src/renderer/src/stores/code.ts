@@ -504,13 +504,19 @@ export const useCodeStore = defineStore('code', () => {
         if (view) {
           // A changeset rather than a fresh state, so undo history and scroll
           // survive; the caret is clamped because the new text may be shorter.
+          // The scroll snapshot is captured before the replace and applied in the
+          // same transaction — a bare whole-document changeset otherwise resets the
+          // viewport to the document start (a direct scrollTop restore clamps
+          // silently against CM's momentarily-shrunken scrollHeight).
           const { anchor, head } = view.state.selection.main
+          const scroll = view.scrollSnapshot()
           view.dispatch({
             changes: { from: 0, to: view.state.doc.length, insert: content },
             selection: {
               anchor: Math.min(anchor, content.length),
               head: Math.min(head, content.length)
             },
+            effects: scroll,
             scrollIntoView: false
           })
         }

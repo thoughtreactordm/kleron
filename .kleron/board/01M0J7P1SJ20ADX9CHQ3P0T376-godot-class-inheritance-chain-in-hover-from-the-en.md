@@ -1,7 +1,7 @@
 ---
 taskId: 01M0J7P1SJ20ADX9CHQ3P0T376
 title: 'Godot: class inheritance chain in hover, from the engine type graph'
-status: todo
+status: in-review
 priority: low
 labels:
   - editor
@@ -15,9 +15,9 @@ workstreamId: WS15-20
 dependsOn:
   - 01KYMQYV2H3C4NVBAFT0DPFE59
 effort: medium
-order: 44
+order: 2
 created: '2026-08-21T13:20:37.681Z'
-updated: '2026-08-21T13:20:37.681Z'
+updated: '2026-08-21T13:44:15.068Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the data already arrives at startup and we throw it away.
 
