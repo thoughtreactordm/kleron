@@ -1,7 +1,7 @@
 ---
 taskId: 01KYMQD7XFP8DZV1F5118RK0CD
 title: 'Settings UI: Language Servers panel (catalog + add your own)'
-status: todo
+status: in-progress
 priority: medium
 labels:
   - editor
@@ -15,9 +15,9 @@ dependsOn:
   - 01KYMQCHX5S57E12XHHPZF9N5G
   - 01KYMQBTN0PGF6PJNSP0M2BKPT
 effort: medium
-order: 16
+order: 0
 created: '2026-07-28T16:02:31.470Z'
-updated: '2026-07-28T16:02:31.470Z'
+updated: '2026-08-21T01:10:20.948Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Tier 2 — make the whole thing discoverable instead of a file you have to know exists.
 

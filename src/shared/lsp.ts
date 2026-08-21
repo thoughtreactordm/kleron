@@ -273,3 +273,73 @@ export interface LspServerStatus {
   /** Resolved at `initialize`; absent until the session is running. */
   capabilities?: LspServerCapabilities
 }
+
+// ---------------------------------------------------------------------------
+// Registry snapshot — what the Language Servers settings UI reads
+// ---------------------------------------------------------------------------
+
+/**
+ * Where a registry entry entered from, flattened for the UI. The two `user`
+ * layers (`~/.config/kleron/lsp.json` and `.kleron/lsp.json`) are split apart
+ * into `global`/`project` here so the settings table can badge them distinctly
+ * and open the right file to edit one.
+ */
+export type LspRegistryEntrySource = 'builtin' | 'catalog' | 'global' | 'project'
+
+/**
+ * A registry entry's status for the settings table, collapsing the live
+ * per-session `LspServerState` into the handful of states the row shows.
+ * `idle` = installed and enabled but no file of its language is open right now.
+ */
+export type LspRegistryEntryStatus = 'running' | 'starting' | 'idle' | 'not-installed' | 'disabled'
+
+export interface LspRegistryEntry {
+  /** Registry id (`typescript`, `gopls`, a user-chosen id). */
+  id: string
+  source: LspRegistryEntrySource
+  /** Resolved binary path when found, else the bare command as declared. */
+  command: string
+  /** Whether `command` resolved to a real executable. */
+  resolved: boolean
+  /** Present when the binary could not be found — the reason to show. */
+  unavailableReason?: string
+  /** Copyable install command for a not-found builtin/catalog server. */
+  installHint?: string
+  languageIds: LspLanguageId[]
+  /** In `editor.lsp.disabled` — the enable/disable toggle reflects this. */
+  disabled: boolean
+  status: LspRegistryEntryStatus
+  /** A `user` entry can be edited/removed; builtin/catalog cannot. */
+  editable: boolean
+  /** Absolute path of the `lsp.json` a `user` entry was read from. */
+  configPath?: string
+}
+
+/** A parse or validation failure in one of the `lsp.json` files. */
+export interface LspConfigError {
+  scope: 'global' | 'project'
+  path: string
+  message: string
+}
+
+export interface LspRegistrySnapshot {
+  entries: LspRegistryEntry[]
+  /** lsp.json files that failed to load — surfaced as their own error rows. */
+  errors: LspConfigError[]
+  /** `~/.config/kleron/lsp.json` — the file the "Add server" flow writes. */
+  globalConfigPath: string
+  /** `.kleron/lsp.json`, or null when no project is open. */
+  projectConfigPath: string | null
+}
+
+/** The `{ id, command, … }` payload the "Add server" dialog sends to main. */
+export interface LspUserServerInput {
+  id: string
+  command: string
+  args?: string[]
+  extensions?: string[]
+  languageIds?: string[]
+  rootMarkers?: string[]
+}
+
+export type LspAddServerResult = { ok: true } | { ok: false; errors: string[] }

@@ -287,6 +287,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Quiet period before an edit is sent to the language server'
   },
   {
+    id: 'editor.lsp.disabled',
+    section: 'editor',
+    label: 'Language Servers — catalog and add your own',
+    description:
+      'See every language server Kleron knows, whether it was found, how to install a missing one, enable or disable each, and add your own via lsp.json (LSP catalog, gopls, pyright, rust-analyzer, clangd)'
+  },
+  {
     id: 'editor.autoClosingPairs',
     section: 'editor',
     label: 'Auto Closing Pairs',

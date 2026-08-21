@@ -65,7 +65,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: [],
       languageIds: ['go', 'go.mod', 'go.sum'],
       rootMarkers: ['go.mod', 'go.work', '.git'],
-      unavailableReason: found ? undefined : 'gopls was not found on PATH or in $GOPATH/bin'
+      unavailableReason: found ? undefined : 'gopls was not found on PATH or in $GOPATH/bin',
+      installHint: 'go install golang.org/x/tools/gopls@latest'
     })
   }
 
@@ -88,7 +89,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       rootMarkers: ['pyproject.toml', 'pyrightconfig.json', 'setup.py', 'setup.cfg', '.git'],
       unavailableReason: found
         ? undefined
-        : 'basedpyright-langserver (or pyright-langserver) was not found on PATH or in ~/.local/bin'
+        : 'basedpyright-langserver (or pyright-langserver) was not found on PATH or in ~/.local/bin',
+      installHint: basedpyright ? 'pip install basedpyright' : 'npm i -g pyright'
     })
   }
 
@@ -102,7 +104,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: ['server'],
       languageIds: ['python'],
       rootMarkers: ['pyproject.toml', 'ruff.toml', '.ruff.toml', '.git'],
-      unavailableReason: found ? undefined : 'ruff was not found on PATH or in ~/.local/bin'
+      unavailableReason: found ? undefined : 'ruff was not found on PATH or in ~/.local/bin',
+      installHint: 'pip install ruff'
     })
   }
 
@@ -123,7 +126,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
         rootMarkers: ['composer.json', '.git'],
         unavailableReason: found
           ? undefined
-          : 'intelephense (or phpactor) was not found on PATH or in ~/.local/bin'
+          : 'intelephense (or phpactor) was not found on PATH or in ~/.local/bin',
+        installHint: 'npm i -g intelephense'
       })
     } else {
       servers.push({
@@ -147,7 +151,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: [],
       languageIds: ['c', 'cpp', 'objective-c'],
       rootMarkers: ['compile_commands.json', 'CMakeLists.txt', '.clangd', '.git'],
-      unavailableReason: found ? undefined : 'clangd was not found on PATH or in ~/.local/bin'
+      unavailableReason: found ? undefined : 'clangd was not found on PATH or in ~/.local/bin',
+      installHint: 'https://clangd.llvm.org/installation'
     })
   }
 
@@ -163,7 +168,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       rootMarkers: ['.luarc.json', '.luarc.jsonc', '.luacheckrc', '.git'],
       unavailableReason: found
         ? undefined
-        : 'lua-language-server was not found on PATH or in ~/.local/bin'
+        : 'lua-language-server was not found on PATH or in ~/.local/bin',
+      installHint: 'brew install lua-language-server'
     })
   }
 
@@ -177,7 +183,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: [],
       languageIds: ['zig'],
       rootMarkers: ['build.zig', 'build.zig.zon', '.git'],
-      unavailableReason: found ? undefined : 'zls was not found on PATH or in ~/.local/bin'
+      unavailableReason: found ? undefined : 'zls was not found on PATH or in ~/.local/bin',
+      installHint: 'https://github.com/zigtools/zls/releases'
     })
   }
 
@@ -191,7 +198,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: [],
       languageIds: ['ruby'],
       rootMarkers: ['Gemfile', '.ruby-version', '.git'],
-      unavailableReason: found ? undefined : 'ruby-lsp was not found on PATH or in ~/.local/bin'
+      unavailableReason: found ? undefined : 'ruby-lsp was not found on PATH or in ~/.local/bin',
+      installHint: 'gem install ruby-lsp'
     })
   }
 
@@ -208,7 +216,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       rootMarkers: ['.git'],
       unavailableReason: found
         ? undefined
-        : 'bash-language-server was not found on PATH or in ~/.local/bin'
+        : 'bash-language-server was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g bash-language-server'
     })
   }
 
@@ -222,7 +231,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       args: ['lsp', 'stdio'],
       languageIds: ['toml'],
       rootMarkers: ['.git'],
-      unavailableReason: found ? undefined : 'taplo was not found on PATH or in ~/.local/bin'
+      unavailableReason: found ? undefined : 'taplo was not found on PATH or in ~/.local/bin',
+      installHint: 'cargo install taplo-cli --locked'
     })
   }
 
@@ -238,7 +248,8 @@ export function catalogLanguageServers(options: RegistryOptions): LanguageServer
       rootMarkers: ['.git'],
       unavailableReason: found
         ? undefined
-        : 'yaml-language-server was not found on PATH or in ~/.local/bin'
+        : 'yaml-language-server was not found on PATH or in ~/.local/bin',
+      installHint: 'npm i -g yaml-language-server'
     })
   }
 

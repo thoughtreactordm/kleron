@@ -686,6 +686,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-kanban-square'
   },
   {
+    id: 'settings:open-language-servers',
+    label: 'Language Servers: Open Settings',
+    category: 'Panels',
+    icon: 'i-lucide-file-cog'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',

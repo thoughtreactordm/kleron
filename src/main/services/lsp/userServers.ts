@@ -136,7 +136,13 @@ export interface UserServerError {
   index: number
   id?: string
   message: string
+  /** Which lsp.json produced this error — set by `loadUserServers`. */
+  scope?: 'global' | 'project'
+  /** Absolute path of the lsp.json that produced this error. */
+  path?: string
 }
+
+export type UserServerScope = 'global' | 'project'
 
 export interface LoadResult {
   configs: LanguageServerConfig[]
@@ -151,7 +157,7 @@ function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((x) => typeof x === 'string')
 }
 
-function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: string[] } {
+export function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: string[] } {
   if (!isObject(raw)) {
     return { errors: ['must be an object'] }
   }
@@ -209,7 +215,7 @@ function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: string[
 
   if (errors.length > 0) return { errors }
 
-  return { entry: raw as UserServerEntry, errors: [] }
+  return { entry: raw as unknown as UserServerEntry, errors: [] }
 }
 
 // ---------------------------------------------------------------------------
@@ -226,7 +232,11 @@ function resolveSearchDirs(dirs: string[] | undefined): string[] {
   return dirs.map(expandHome)
 }
 
-function entryToConfig(entry: UserServerEntry): LanguageServerConfig {
+function entryToConfig(
+  entry: UserServerEntry,
+  scope?: UserServerScope,
+  configPath?: string
+): LanguageServerConfig {
   const searchDirs = resolveSearchDirs(entry.searchDirs)
   const resolved = findExecutable(entry.command, searchDirs)
 
@@ -237,6 +247,8 @@ function entryToConfig(entry: UserServerEntry): LanguageServerConfig {
   return {
     id: entry.id,
     source: 'user',
+    ...(scope && { configScope: scope }),
+    ...(configPath && { configPath }),
     command: resolved ?? entry.command,
     args: entry.args ?? [],
     languageIds,
@@ -263,7 +275,13 @@ function entryToConfig(entry: UserServerEntry): LanguageServerConfig {
  * A malformed file produces an empty configs array with a parse error —
  * never throws.
  */
-export function loadLspJson(filePath: string): LoadResult {
+export function loadLspJson(filePath: string, scope?: UserServerScope): LoadResult {
+  const tag = (err: UserServerError): UserServerError => ({
+    ...err,
+    ...(scope && { scope }),
+    path: filePath
+  })
+
   if (!fs.existsSync(filePath)) return { configs: [], errors: [] }
 
   let raw: unknown
@@ -274,10 +292,10 @@ export function loadLspJson(filePath: string): LoadResult {
     return {
       configs: [],
       errors: [
-        {
+        tag({
           index: -1,
           message: `failed to parse ${filePath}: ${err instanceof Error ? err.message : String(err)}`
-        }
+        })
       ]
     }
   }
@@ -285,7 +303,7 @@ export function loadLspJson(filePath: string): LoadResult {
   if (!Array.isArray(raw)) {
     return {
       configs: [],
-      errors: [{ index: -1, message: `${filePath}: expected a JSON array of server entries` }]
+      errors: [tag({ index: -1, message: `${filePath}: expected a JSON array of server entries` })]
     }
   }
 
@@ -297,7 +315,7 @@ export function loadLspJson(filePath: string): LoadResult {
     if (result.errors.length > 0) {
       const id = isObject(raw[i]) ? String(raw[i].id ?? '') : undefined
       for (const msg of result.errors) {
-        errors.push({ index: i, id, message: `entry ${i}: ${msg}` })
+        errors.push(tag({ index: i, id, message: `entry ${i}: ${msg}` }))
       }
       continue
     }
@@ -305,7 +323,7 @@ export function loadLspJson(filePath: string): LoadResult {
     const entry = result.entry!
     if (entry.enabled === false) continue
 
-    configs.push(entryToConfig(entry))
+    configs.push(entryToConfig(entry, scope, filePath))
   }
 
   return { configs, errors }
@@ -339,12 +357,12 @@ export function setUserServersProjectRoot(root: string | null): void {
  */
 export function loadUserServers(): { configs: LanguageServerConfig[]; errors: UserServerError[] } {
   const globalPath = globalLspJsonPath()
-  const global = loadLspJson(globalPath)
+  const global = loadLspJson(globalPath, 'global')
 
   if (!_projectRoot) return global
 
   const projectPath = projectLspJsonPath(_projectRoot)
-  const project = loadLspJson(projectPath)
+  const project = loadLspJson(projectPath, 'project')
 
   return {
     configs: [...global.configs, ...project.configs],
@@ -353,4 +371,68 @@ export function loadUserServers(): { configs: LanguageServerConfig[]; errors: Us
       ...project.errors.map((e) => ({ ...e, message: `[project] ${e.message}` }))
     ]
   }
+}
+
+/** The current project root the loader is scoped to, if any. */
+export function getUserServersProjectRoot(): string | null {
+  return _projectRoot
+}
+
+// ---------------------------------------------------------------------------
+// Writing — the "Add server" flow
+// ---------------------------------------------------------------------------
+
+/**
+ * Validate `raw` against the same schema the loader uses, then append it to the
+ * global `lsp.json` (`~/.config/kleron/lsp.json`). Round-tripping through
+ * `validateEntry` is the point: the dialog cannot write a file the loader would
+ * reject.
+ *
+ * Refuses to touch a global file that does not already parse as a JSON array —
+ * clobbering a user's hand-edited config to append one row would be worse than
+ * failing — and rejects a duplicate id rather than silently shadowing an entry.
+ */
+export function appendGlobalUserServer(
+  raw: unknown
+): { ok: true } | { ok: false; errors: string[] } {
+  const { errors } = validateEntry(raw)
+  if (errors.length > 0) return { ok: false, errors }
+  const entry = raw as UserServerEntry
+
+  const filePath = globalLspJsonPath()
+
+  let existing: UserServerEntry[] = []
+  if (fs.existsSync(filePath)) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(fs.readFileSync(filePath, 'utf-8'))
+    } catch (err) {
+      return {
+        ok: false,
+        errors: [
+          `${filePath} is not valid JSON (${err instanceof Error ? err.message : String(err)}); fix it before adding a server`
+        ]
+      }
+    }
+    if (!Array.isArray(parsed)) {
+      return { ok: false, errors: [`${filePath}: expected a JSON array of server entries`] }
+    }
+    existing = parsed as UserServerEntry[]
+    if (existing.some((e) => isObject(e) && e.id === entry.id)) {
+      return { ok: false, errors: [`a server with id "${entry.id}" already exists in ${filePath}`] }
+    }
+  }
+
+  const next = [...existing, entry]
+  try {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true })
+    fs.writeFileSync(filePath, `${JSON.stringify(next, null, 2)}\n`, 'utf-8')
+  } catch (err) {
+    return {
+      ok: false,
+      errors: [`failed to write ${filePath}: ${err instanceof Error ? err.message : String(err)}`]
+    }
+  }
+
+  return { ok: true }
 }

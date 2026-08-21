@@ -74,4 +74,8 @@ export function usePanelCommands(): void {
   registerAction('settings:open-project-management', () => {
     openSettingsSection('projectManagement')
   })
+
+  registerAction('settings:open-language-servers', () => {
+    openSettingsSection('editor')
+  })
 }

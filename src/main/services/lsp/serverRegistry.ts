@@ -110,6 +110,21 @@ export interface LanguageServerConfig {
    * installed" for a `.rs` file instead of silently offering nothing.
    */
   unavailableReason?: string
+  /**
+   * Canonical command to install this server, shown as *copyable* text next to
+   * an `unavailableReason` (`go install …@latest`, `npm i -g intelephense`). A
+   * hint only — Kleron never runs it. Set on builtin/catalog servers a user can
+   * plausibly install; absent on `user` servers, whose command the user chose.
+   */
+  installHint?: string
+  /**
+   * For a `user` config, which `lsp.json` it was read from — `global`
+   * (`~/.config/kleron/lsp.json`) or `project` (`.kleron/lsp.json`). Lets the
+   * settings UI say where a server came from and which file to open to edit it.
+   */
+  configScope?: 'global' | 'project'
+  /** Absolute path of the `lsp.json` a `user` config was read from. */
+  configPath?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -332,7 +347,8 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
     initializeTimeoutMs: 120_000,
     unavailableReason: rustAnalyzer
       ? undefined
-      : 'rust-analyzer was not found on PATH, in ~/.cargo/bin or in a rustup toolchain'
+      : 'rust-analyzer was not found on PATH, in ~/.cargo/bin or in a rustup toolchain',
+    installHint: 'rustup component add rust-analyzer'
   })
 
   return servers

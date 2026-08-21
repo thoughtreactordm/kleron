@@ -390,6 +390,14 @@
                 class="w-32"
               />
             </UFormField>
+
+            <div
+              v-show="vis('editor.lsp.disabled')"
+              class="pt-2"
+            >
+              <p class="type-section-label text-muted mb-3">Servers</p>
+              <SettingsLanguageServers />
+            </div>
           </template>
         </div>
       </div>
@@ -502,6 +510,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { PALETTE_ITEMS, getPalette } from '@renderer/codemirror/theme'
 import type { SettingsSchema } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
+import SettingsLanguageServers from './SettingsLanguageServers.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -554,7 +563,8 @@ const languageServerGroupVisible = computed(() =>
     'editor.lsp.diagnostics',
     'editor.lsp.hover',
     'editor.lsp.clickToDefinition',
-    'editor.lsp.syncDelay'
+    'editor.lsp.syncDelay',
+    'editor.lsp.disabled'
   ].some(vis)
 )
 const autoSaveGroupVisible = computed(() =>

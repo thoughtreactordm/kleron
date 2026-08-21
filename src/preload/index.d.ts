@@ -9,7 +9,10 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
-  LspServerStatus
+  LspServerStatus,
+  LspRegistrySnapshot,
+  LspUserServerInput,
+  LspAddServerResult
 } from '../shared/lsp'
 
 declare global {
@@ -323,6 +326,9 @@ declare global {
       lspNotify: (notification: LspNotification) => void
       lspStatuses: () => Promise<LspServerStatus[]>
       lspLanguages: () => Promise<string[]>
+      lspRegistry: () => Promise<LspRegistrySnapshot>
+      lspAddUserServer: (input: LspUserServerInput) => Promise<LspAddServerResult>
+      onLspRegistryChanged: (callback: () => void) => () => void
       onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void) => () => void
       onLspServerStatus: (callback: (status: LspServerStatus) => void) => () => void
       // External editor IPC (M1 — WS-E)

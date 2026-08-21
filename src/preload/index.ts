@@ -17,7 +17,10 @@ import type {
   LspRequestParams,
   LspRequestResult,
   LspResult,
-  LspServerStatus
+  LspServerStatus,
+  LspRegistrySnapshot,
+  LspUserServerInput,
+  LspAddServerResult
 } from '@shared/lsp'
 
 // Windows build number (e.g. 26200 from "10.0.26200"). Used by xterm.js's
@@ -530,6 +533,16 @@ const api = {
   },
   lspStatuses: () => ipcRenderer.invoke('lsp:status') as Promise<LspServerStatus[]>,
   lspLanguages: () => ipcRenderer.invoke('lsp:languages') as Promise<string[]>,
+  lspRegistry: () => ipcRenderer.invoke('lsp:registry') as Promise<LspRegistrySnapshot>,
+  lspAddUserServer: (input: LspUserServerInput) =>
+    ipcRenderer.invoke('lsp:addUserServer', input) as Promise<LspAddServerResult>,
+  onLspRegistryChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('lsp:registryChanged', handler)
+    return () => {
+      ipcRenderer.removeListener('lsp:registryChanged', handler)
+    }
+  },
   onLspDiagnostics: (callback: (payload: LspDiagnosticsPayload) => void): (() => void) => {
     const handler = (_: unknown, payload: LspDiagnosticsPayload): void => callback(payload)
     ipcRenderer.on('lsp:diagnostics', handler)

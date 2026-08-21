@@ -21,14 +21,25 @@ import fs from 'fs'
 import path from 'path'
 import type { BrowserWindow } from 'electron'
 import { ipcMain } from 'electron'
-import type { LspNotification, LspRequestEnvelope, LspServerStatus } from '@shared/lsp'
+import type {
+  LspAddServerResult,
+  LspNotification,
+  LspRegistrySnapshot,
+  LspRequestEnvelope,
+  LspServerStatus,
+  LspUserServerInput
+} from '@shared/lsp'
 import { languageServerManager } from '../services/LanguageServerService'
 import { settingsService } from '../services/SettingsService'
 import {
+  appendGlobalUserServer,
   globalLspJsonPath,
+  loadUserServers,
   projectLspJsonPath,
   setUserServersProjectRoot
 } from '../services/lsp/userServers'
+import { defaultLanguageServers } from '../services/lsp/serverRegistry'
+import { buildRegistrySnapshot } from '../services/lsp/registrySnapshot'
 import { getCurrentProjectPath } from '../services/projectState'
 
 export function registerLspHandlers(getWindow: () => BrowserWindow | null): void {
@@ -63,6 +74,34 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
     async (): Promise<string[]> => languageServerManager.capableLanguageIds()
   )
 
+  // The Language Servers settings table (WS15-15): every known server, whether
+  // it was found, how it got here, and any `lsp.json` load errors.
+  ipcMain.handle('lsp:registry', async (): Promise<LspRegistrySnapshot> => {
+    const projectRoot = getCurrentProjectPath()
+    return buildRegistrySnapshot({
+      registry: defaultLanguageServers(),
+      disabledIds: settingsService.get('editor.lsp.disabled'),
+      statuses: languageServerManager.statuses(),
+      configErrors: loadUserServers().errors,
+      globalConfigPath: globalLspJsonPath(),
+      projectConfigPath: projectRoot ? projectLspJsonPath(projectRoot) : null
+    })
+  })
+
+  // "Add server" dialog: validate against the loader's own schema, append to the
+  // global lsp.json, then rebuild so the new server attaches without a restart.
+  ipcMain.handle(
+    'lsp:addUserServer',
+    async (_event, input: LspUserServerInput): Promise<LspAddServerResult> => {
+      const result = appendGlobalUserServer(input)
+      if (result.ok) {
+        languageServerManager.rebuildRegistry()
+        push('lsp:registryChanged', null)
+      }
+      return result
+    }
+  )
+
   ipcMain.on('lsp:notify', (_event, notification: LspNotification) => {
     languageServerManager.notify(notification)
   })
@@ -88,6 +127,9 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
       rebuildTimer = null
       setUserServersProjectRoot(getCurrentProjectPath())
       languageServerManager.rebuildRegistry()
+      // A hand-edited lsp.json (fixed or freshly broken) changes the table — let
+      // the settings UI re-read without the user reopening it.
+      push('lsp:registryChanged', null)
     }, 500)
   }
 
@@ -98,7 +140,7 @@ export function registerLspHandlers(getWindow: () => BrowserWindow | null): void
       const dir = path.dirname(filePath)
       const base = path.basename(filePath)
       if (!fs.existsSync(dir)) return
-      const watcher = fs.watch(dir, (eventType, filename) => {
+      const watcher = fs.watch(dir, (_eventType, filename) => {
         if (filename === base) debouncedRebuild()
       })
       watchers.push(watcher)
