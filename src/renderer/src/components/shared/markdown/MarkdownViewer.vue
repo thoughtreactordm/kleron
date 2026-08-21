@@ -23,8 +23,14 @@ const props = withDefaults(
   defineProps<{
     content: string
     wikilinkResolver?: WikilinkResolver
+    /**
+     * Reset scroll to the top when the rendered content changes. Consumers that
+     * restore their own scroll position (e.g. the wiki reader) set this false so
+     * the reset doesn't clobber the restored offset.
+     */
+    autoResetScroll?: boolean
   }>(),
-  { wikilinkResolver: undefined }
+  { wikilinkResolver: undefined, autoResetScroll: true }
 )
 
 const emit = defineEmits<{
@@ -40,6 +46,7 @@ const rebuildKey = ref(0)
 
 defineExpose({
   contentEl,
+  scrollEl,
   rebuildKey
 })
 
@@ -51,6 +58,7 @@ watch(currentTheme, () => {
 
 watch(html, () => {
   rebuildKey.value++
+  if (!props.autoResetScroll) return
   void nextTick(() => {
     if (scrollEl.value) scrollEl.value.scrollTop = 0
   })

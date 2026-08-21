@@ -14,6 +14,7 @@
         ref="viewerRef"
         :content="docBody"
         :wikilink-resolver="resolver"
+        :auto-reset-scroll="false"
         @wikilink-click="onWikilinkClick"
       />
 
@@ -36,24 +37,30 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import type { WikiTab } from '@renderer/types/wiki'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useAppStore } from '@renderer/stores/app'
 import { WIKI_DIR } from '@shared/wiki'
 import type { WikilinkResolver } from '@renderer/utils/markdownWikilink'
 import { parseFrontmatter, type FrontmatterEntry } from '@renderer/utils/frontmatter'
+import { getWikiScroll, saveWikiScroll } from '@renderer/utils/wikiScrollMemory'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
 import WikiToc from './WikiToc.vue'
 import WikiFrontmatter from './WikiFrontmatter.vue'
 import WikiBacklinks from './WikiBacklinks.vue'
 
-const props = defineProps<{
-  tab: WikiTab
-  showToc: boolean
-  showMeta: boolean
-  showBacklinks: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    tab: WikiTab
+    showToc: boolean
+    showMeta: boolean
+    showBacklinks: boolean
+    /** Whether this reader's Dockview panel is the active tab in its group. */
+    panelActive?: boolean
+  }>(),
+  { panelActive: true }
+)
 
 const emit = defineEmits<{
   navigate: [path: string, title?: string]
@@ -113,7 +120,80 @@ void loadDoc()
 watch(currentPath, () => void loadDoc())
 
 const offWiki = window.api.onWikiChanged(() => void loadDoc())
-onBeforeUnmount(() => offWiki())
+
+// ── Scroll position memory ──────────────────────────────────────────────────
+// The reader is remounted per doc (keyed in WikiPanel), so this instance owns a
+// single doc's scroll. We persist the offset per project + doc and restore it
+// once the body has laid out — restoring before layout lands at 0 or the wrong
+// spot. autoResetScroll is disabled on the viewer so its scroll-to-top doesn't
+// clobber the restored offset.
+const scrollContainer = computed<HTMLElement | null>(() => viewerRef.value?.scrollEl ?? null)
+let scrollRestored = false
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function projectPath(): string {
+  return appStore.currentProject?.path ?? ''
+}
+
+function restoreScroll(): void {
+  const el = scrollContainer.value
+  const path = currentPath.value
+  // Bail if the container isn't attached/laid out yet (e.g. Dockview hasn't
+  // finished re-attaching the panel) — setting scrollTop there would be lost.
+  if (!el || !el.isConnected || !path) return
+  const saved = getWikiScroll(projectPath(), path)
+  const max = Math.max(0, el.scrollHeight - el.clientHeight)
+  el.scrollTop = Math.min(saved, max)
+  scrollRestored = true
+}
+
+function persistScroll(): void {
+  const el = scrollContainer.value
+  // Skip while detached (e.g. a pending save firing after Dockview has pulled the
+  // panel out of the DOM) — scrollTop reads 0 there and would clobber the offset.
+  if (!el || !el.isConnected || !currentPath.value) return
+  saveWikiScroll(projectPath(), currentPath.value, el.scrollTop)
+}
+
+function onScroll(): void {
+  // Ignore events until the saved offset has been reapplied, so an early scroll
+  // (e.g. a layout reflow) can't overwrite the remembered position with 0.
+  if (!scrollRestored || saveTimer) return
+  saveTimer = setTimeout(() => {
+    saveTimer = null
+    persistScroll()
+  }, 150)
+}
+
+// Restore once the real document body renders (the viewer bumps rebuildKey from
+// 0 → 1 when content first appears, and again on any later reload).
+watch(viewerRebuildKey, () => void nextTick(restoreScroll))
+
+watch(scrollContainer, (el, prev) => {
+  prev?.removeEventListener('scroll', onScroll)
+  el?.addEventListener('scroll', onScroll, { passive: true })
+})
+
+// A Dockview tab switch keeps this component mounted but detaches/re-attaches the
+// panel DOM, which resets the scroll container to 0 without any remount or content
+// re-render. Capture the offset as the panel goes inactive (still attached here)
+// and re-apply it once it becomes active again.
+watch(
+  () => props.panelActive,
+  (active) => {
+    // On re-activation wait for Dockview to re-attach the DOM and the browser to
+    // lay it out (nextTick → rAF) before re-applying the offset.
+    if (active) void nextTick(() => requestAnimationFrame(restoreScroll))
+    else persistScroll()
+  }
+)
+
+onBeforeUnmount(() => {
+  offWiki()
+  if (saveTimer) clearTimeout(saveTimer)
+  scrollContainer.value?.removeEventListener('scroll', onScroll)
+  if (scrollRestored) persistScroll()
+})
 
 // ── Wikilink click delegation ──────────────────────────────────────────────
 function buildWikiPath(name: string): string {

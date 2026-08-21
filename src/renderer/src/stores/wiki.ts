@@ -5,6 +5,7 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { WIKI_DIR } from '@shared/wiki'
+import { clearWikiScroll } from '../utils/wikiScrollMemory'
 
 /** Max wiki docs remembered in the per-project "recently visited" list. */
 const MAX_RECENTS = 10
@@ -382,6 +383,9 @@ export const useWikiStore = defineStore('wiki', () => {
 
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
+    // Close fires before currentProject is nulled, so this still resolves to the
+    // project being torn down — clear only its offsets, not other projects'.
+    clearWikiScroll(appStore.currentProject?.path)
     clearAll()
     recents.value = []
   })

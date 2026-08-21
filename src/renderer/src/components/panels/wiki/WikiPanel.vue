@@ -44,6 +44,7 @@
             :show-toc="tocVisible"
             :show-meta="metaVisible"
             :show-backlinks="showBacklinks"
+            :panel-active="isPanelActive"
             @navigate="onNavigate"
             @navigate-new-tab="onNavigateNewTab"
           />
@@ -150,12 +151,19 @@ const showBacklinks = computed(() => settingsStore.get('wiki.showBacklinks') as 
 
 // ── Instance lifecycle ───────────────────────────────────────────────
 
+// Whether this panel is the active Dockview tab in its group. Drives the read
+// view's scroll restore: switching dockview tabs detaches/re-attaches the panel
+// DOM (resetting scroll) without unmounting, so the read view can't rely on a
+// remount to know it became visible again.
+const isPanelActive = ref(true)
+
 let disposeActiveWatch: { dispose: () => void } | null = null
 
 onMounted(() => {
   wikiStore.ensureInstance(instanceId.value)
   disposeActiveWatch =
     props.params?.api?.onDidActiveChange?.((e) => {
+      isPanelActive.value = e.isActive
       if (e.isActive) wikiStore.setActiveInstance(instanceId.value)
     }) ?? null
 })
