@@ -5,6 +5,8 @@
     :class="cardClass"
     :style="cardStyle"
     draggable="true"
+    @pointerenter="arm"
+    @focusin="arm"
     @dragstart="(onCardDragStart($event, card), (dragging = true))"
     @dragend="(onCardDragEnd(), (dragging = false))"
     @click.stop="onCardClick"
@@ -32,6 +34,7 @@
       :class="density === 'compact' ? 'top-1/2 -translate-y-1/2' : 'top-1.5'"
     >
       <KanbanCardPopover
+        v-if="armed"
         :card="card"
         @edit="emit('edit', card)"
         @pin-to-chat="emit('pin-to-chat', card)"
@@ -40,23 +43,25 @@
     </div>
 
     <div class="flex gap-1.5 items-center pr-6">
-      <UTooltip
+      <LazyTooltip
         v-if="card.priority !== 'none' && density === 'compact'"
+        :active="armed"
         :text="`${priorityLabel} priority`"
       >
         <UIcon
           :name="priorityIcon"
           :class="['size-3.5 shrink-0 mt-px', priorityColor]"
         />
-      </UTooltip>
+      </LazyTooltip>
       <span
         class="type-item-title flex-1 min-w-0 text-default leading-snug break-words"
         :class="titleClamp"
       >
         {{ card.title }}
       </span>
-      <UTooltip
+      <LazyTooltip
         v-if="cw.state.value !== 'unbound'"
+        :active="armed"
         :text="worktreeBadge.label"
       >
         <UIcon
@@ -67,7 +72,7 @@
             cw.isRunning.value && 'animate-spin'
           ]"
         />
-      </UTooltip>
+      </LazyTooltip>
     </div>
 
     <p
@@ -81,15 +86,16 @@
       v-if="density !== 'compact' && card.labels.length"
       class="flex flex-wrap gap-1 mt-2 items-center"
     >
-      <UTooltip
+      <LazyTooltip
         v-if="card.priority !== 'none'"
+        :active="armed"
         :text="`${priorityLabel} priority`"
       >
         <UIcon
           :name="priorityIcon"
           :class="['size-3.5 shrink-0 mt-px', priorityColor]"
         />
-      </UTooltip>
+      </LazyTooltip>
       <UBadge
         v-for="label in visibleLabels"
         :key="label"
@@ -117,9 +123,10 @@
       >
         [{{ workstreamId }}]
       </span>
-      <UTooltip
+      <LazyTooltip
         v-for="dep in workstreamDependsOn"
         :key="dep"
+        :active="armed"
         :text="`Depends on ${kanban.workstreamByTag(dep)?.name ?? dep}`"
       >
         <UBadge
@@ -129,7 +136,7 @@
           :label="dep"
           class="rounded-sm px-1 py-0.5 text-xs"
         />
-      </UTooltip>
+      </LazyTooltip>
     </div>
 
     <div
@@ -145,8 +152,9 @@
         size="sm"
       />
       <template v-if="density === 'detailed'">
-        <UTooltip
+        <LazyTooltip
           v-if="meta.dependsOn.length"
+          :active="armed"
           :text="`Depends on: ${meta.dependsOn.join(', ')}`"
         >
           <UBadge
@@ -156,9 +164,10 @@
             color="neutral"
             size="sm"
           />
-        </UTooltip>
-        <UTooltip
+        </LazyTooltip>
+        <LazyTooltip
           v-if="meta.blocks.length"
+          :active="armed"
           :text="`Blocks: ${meta.blocks.join(', ')}`"
         >
           <UBadge
@@ -168,30 +177,32 @@
             color="warning"
             size="sm"
           />
-        </UTooltip>
+        </LazyTooltip>
       </template>
       <div
         v-if="(density === 'detailed' && meta.branch) || meta.agent"
         class="flex items-center gap-2 ml-auto"
       >
-        <UTooltip
+        <LazyTooltip
           v-if="density === 'detailed' && meta.branch"
+          :active="armed"
           :text="meta.branch"
         >
           <UIcon
             name="i-lucide-git-branch"
             class="size-3.5 text-dimmed"
           />
-        </UTooltip>
-        <UTooltip
+        </LazyTooltip>
+        <LazyTooltip
           v-if="meta.agent"
+          :active="armed"
           :text="meta.agent"
         >
           <UIcon
             name="i-lucide-bot"
             class="size-3.5 text-dimmed"
           />
-        </UTooltip>
+        </LazyTooltip>
       </div>
     </div>
   </UCard>
@@ -206,6 +217,7 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
 import KanbanCardPopover from './KanbanCardPopover.vue'
+import LazyTooltip from '@renderer/components/shared/LazyTooltip.vue'
 
 const props = defineProps<{
   card: KanbanCard
@@ -219,6 +231,17 @@ const emit = defineEmits<{
 
 const dragging = ref(false)
 const { onCardDragStart, onCardDragEnd, activeDrag } = useKanbanDnd()
+
+// The card's floating chrome — the ⋯ menu popover and every hover tooltip — is
+// teleport/floating-ui backed and dominates mount cost when a column holds many
+// cards. None of it is visible until the pointer is on the card (the ⋯ reveals on
+// group-hover; tooltips need hover), so we don't create it until first hover or
+// focus. Once armed it stays mounted — re-arming on every enter/leave would just
+// move the cost around rather than remove it.
+const armed = ref(false)
+function arm(): void {
+  armed.value = true
+}
 
 // Dim every card in the selection while a group drag is in flight — not just the
 // one under the cursor — so the whole moving set reads as picked up.
