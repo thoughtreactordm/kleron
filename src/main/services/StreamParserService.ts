@@ -82,7 +82,7 @@ function emptyTurn(): TurnAccumulator {
   return { inputTokens: 0, outputTokens: 0, cacheCreateTokens: 0, cacheReadTokens: 0, costUsd: 0 }
 }
 
-class AgentParser {
+export class AgentParser {
   private jsonBuffer = ''
   private braceDepth = 0
   private inString = false
@@ -815,12 +815,16 @@ class AgentParser {
         const name = this.extractCursorToolName(tc)
 
         if (obj.subtype === 'started') {
+          // File-edit tools carry no before/after in the `started` frame — only
+          // `{ path, streamContent }`, which `buildEditSliceDiff` can't consume.
+          // Defer them to the `completed` frame, whose result carries the
+          // before/after snapshots, so the edit renders as a real inline diff
+          // slice instead of a bare chip.
+          if (FILE_EDIT_TOOLS.has(name)) return []
           const args = this.extractCursorToolArgs(tc)
-          const evType: StreamEventType = FILE_EDIT_TOOLS.has(name)
-            ? 'agent:file-edit'
-            : SHELL_CMD_TOOLS.has(name)
-              ? 'agent:shell-cmd'
-              : 'agent:tool-use'
+          const evType: StreamEventType = SHELL_CMD_TOOLS.has(name)
+            ? 'agent:shell-cmd'
+            : 'agent:tool-use'
           return [
             this.makeEvent(evType, this.formatToolMessage(name, args), {
               toolName: name,
@@ -831,6 +835,21 @@ class AgentParser {
         }
 
         if (obj.subtype === 'completed') {
+          // Promote a completed file edit into a diff-slice-capable file-edit
+          // event using Cursor's before/after snapshots. Emitted here (not on
+          // `started`) because only the completed frame carries them.
+          if (FILE_EDIT_TOOLS.has(name)) {
+            const payload = this.extractCursorEditPayload(tc)
+            if (payload) {
+              return [
+                this.makeEvent('agent:file-edit', this.formatToolMessage(name, payload), {
+                  toolName: name,
+                  toolInput: payload,
+                  callId
+                })
+              ]
+            }
+          }
           const result = this.extractCursorToolResult(tc)
           const content = typeof result === 'string' ? result : JSON.stringify(result)
           return [
@@ -922,6 +941,45 @@ class AgentParser {
       }
     }
     return undefined
+  }
+
+  /**
+   * Build a `buildEditSliceDiff`-consumable toolInput from a completed Cursor
+   * edit `tool_call`. Cursor's `result.success` carries `afterFullFileContent`
+   * and (for updates) `beforeFullFileContent`; mapping those onto
+   * `content` + `before_content` reuses the existing snapshot-diff path so the
+   * edit renders as a real inline diff slice. Returns a bare `{ file_path }`
+   * chip payload when the snapshot is absent, or null when there's no path.
+   */
+  private extractCursorEditPayload(tc: Record<string, unknown>): Record<string, unknown> | null {
+    for (const key of Object.keys(tc)) {
+      const inner = tc[key]
+      if (!inner || typeof inner !== 'object') continue
+      const rec = inner as Record<string, unknown>
+      if (!('args' in rec) && !('result' in rec)) continue
+      const args = rec.args as Record<string, unknown> | undefined
+      const success = (rec.result as Record<string, unknown> | undefined)?.success as
+        | Record<string, unknown>
+        | undefined
+      const filePath =
+        (typeof success?.path === 'string' ? success.path : undefined) ??
+        (typeof args?.path === 'string' ? args.path : undefined)
+      if (!filePath) return null
+      const after = success?.afterFullFileContent
+      if (typeof after === 'string') {
+        const before = success?.beforeFullFileContent
+        // Always set the before_content key (null → new file) so
+        // buildEditSliceDiff takes the snapshot branch rather than the
+        // write-tool heuristic.
+        return {
+          file_path: filePath,
+          content: after,
+          before_content: typeof before === 'string' ? before : null
+        }
+      }
+      return { file_path: filePath }
+    }
+    return null
   }
 
   /** Extract the result content from a completed Cursor `tool_call`. */
