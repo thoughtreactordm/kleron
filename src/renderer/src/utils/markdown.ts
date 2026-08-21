@@ -4,33 +4,51 @@ import taskLists from 'markdown-it-task-lists'
 import { fileRefPlugin } from './markdownFileRef'
 import { getHighlighter, currentTheme, MARKDOWN_HIGHLIGHT_OPTIONS } from './shiki'
 
-const md = new MarkdownIt({
-  html: false,
-  linkify: true,
-  typographer: false,
-  breaks: false
-})
-  .use(taskLists, { enabled: false, label: false })
-  .use(fileRefPlugin)
+function createRenderer(breaks: boolean): MarkdownIt {
+  return new MarkdownIt({
+    html: false,
+    linkify: true,
+    typographer: false,
+    breaks
+  })
+    .use(taskLists, { enabled: false, label: false })
+    .use(fileRefPlugin)
+}
+
+const md = createRenderer(false)
+
+/**
+ * The renderer for language-server prose — hover tooltips and completion
+ * documentation.
+ *
+ * It differs from the chat renderer in one way: `breaks: true`. Server
+ * documentation is generated, not authored, and the generators emit a paragraph
+ * per line rather than blank-line-separated markdown — Godot's engine docs and
+ * `##` comments both arrive as `line\nline\nline`. Collapsing those (the
+ * markdown default, and correct for prose a human wrote) turns a structured
+ * description into one run-on paragraph.
+ */
+const mdDocs = createRenderer(true)
+
+const renderers = [md, mdDocs]
+
+function applyHighlighting(highlighter: Awaited<ReturnType<typeof getHighlighter>>): void {
+  for (const renderer of renderers) {
+    renderer.use(
+      fromHighlighter(highlighter, {
+        theme: currentTheme.value,
+        ...MARKDOWN_HIGHLIGHT_OPTIONS
+      })
+    )
+  }
+}
 
 export async function initMarkdown(): Promise<void> {
-  const highlighter = await getHighlighter()
-  md.use(
-    fromHighlighter(highlighter, {
-      theme: currentTheme.value,
-      ...MARKDOWN_HIGHLIGHT_OPTIONS
-    })
-  )
+  applyHighlighting(await getHighlighter())
 }
 
 export async function syncMarkdownTheme(): Promise<void> {
-  const highlighter = await getHighlighter()
-  md.use(
-    fromHighlighter(highlighter, {
-      theme: currentTheme.value,
-      ...MARKDOWN_HIGHLIGHT_OPTIONS
-    })
-  )
+  applyHighlighting(await getHighlighter())
 }
 
 function unwrapWholeFence(text: string): string {
@@ -61,10 +79,10 @@ function injectCodeCopyButtons(html: string): string {
  */
 export function renderMarkdownPlain(text: string): string {
   try {
-    return md.render(unwrapWholeFence(text))
+    return mdDocs.render(unwrapWholeFence(text))
   } catch (err) {
     console.error('[renderMarkdownPlain] markdown render failed, falling back to plaintext:', err)
-    return `<p style="white-space: pre-wrap">${md.utils.escapeHtml(text)}</p>`
+    return `<p style="white-space: pre-wrap">${mdDocs.utils.escapeHtml(text)}</p>`
   }
 }
 

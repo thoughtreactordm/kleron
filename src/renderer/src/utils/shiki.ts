@@ -143,11 +143,24 @@ export async function syncShikiTheme(
   _currentTheme.value = theme.name
 }
 
-export function resolveLanguage(lang: string): BundledLanguage {
+/**
+ * The loaded Shiki grammar for `lang`, or null when there is none.
+ *
+ * Distinct from {@link resolveLanguage}, which must always return *something*
+ * because it feeds a highlighter call. Callers that are deciding whether to
+ * claim a language at all — tagging an untagged LSP code block, say — need the
+ * honest answer, since guessing `bash` for a Nim signature is worse than
+ * leaving it unhighlighted.
+ */
+export function knownShikiLanguage(lang: string): BundledLanguage | null {
   const normalized = lang.toLowerCase().replace(/^\./, '')
   if (LANG_ALIASES[normalized]) return LANG_ALIASES[normalized]
   if (SHIKI_LANGUAGES.includes(normalized as BundledLanguage)) {
     return normalized as BundledLanguage
   }
-  return 'bash'
+  return null
+}
+
+export function resolveLanguage(lang: string): BundledLanguage {
+  return knownShikiLanguage(lang) ?? 'bash'
 }

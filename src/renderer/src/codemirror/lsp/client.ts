@@ -35,6 +35,9 @@ import { effectScope, watch } from 'vue'
 import type { LspDiagnostic, LspLanguageId, LspTextDocument } from '@shared/lsp'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { renderMarkdownPlain } from '@renderer/utils/markdown'
+import { knownShikiLanguage } from '@renderer/utils/shiki'
+import { presentHover, type HoverOrigin } from './hoverPresentation'
+import { openUri } from './navigation'
 import {
   capabilitiesFor,
   currentVersion,
@@ -293,7 +296,9 @@ export const lspCompletionSource: CompletionSource = async (context) => {
   return {
     from: word?.from ?? context.pos,
     options: result.result.items.map((item, index) =>
-      toCompletion(item, index, { renderInfo: renderDocumentation })
+      toCompletion(item, index, {
+        renderInfo: (markdown) => renderDocumentation(markdown, info.languageId)
+      })
     ),
     // An incomplete list must be re-fetched as the user narrows it; a complete
     // one is CodeMirror's to filter locally, which is instant.
@@ -305,12 +310,87 @@ function snapshotOf(text: string, info: LspDocumentInfo): LspTextDocument {
   return textDocument(info.path, info.languageId, text, currentVersion(info.path))
 }
 
-/** Documentation body — markdown through the app's own renderer. */
-function renderDocumentation(markdown: string): Node {
+/**
+ * Lay a server's hover/documentation markdown out in three regions.
+ *
+ * The signature goes in its own block so it can be highlighted and pinned to
+ * the top; the provenance link becomes a quiet footer instead of the longest
+ * sentence in the tooltip. A payload with neither — plain prose — collapses to
+ * a single body region, so nothing gains chrome it did not ask for.
+ *
+ * `renderMarkdownPlain` escapes HTML (`html: false`), which matters more here
+ * than elsewhere: this text comes from doc comments in project files, and it is
+ * being assigned to `innerHTML`.
+ */
+function renderSections(markdown: string, languageId: string | null, className: string): Node {
   const dom = document.createElement('div')
-  dom.className = 'cm-lspDocumentation'
-  dom.innerHTML = renderMarkdownPlain(markdown)
+  dom.className = className
+
+  const { signature, body, origin } = presentHover(
+    markdown,
+    languageId ? knownShikiLanguage(languageId) : null
+  )
+
+  if (signature) {
+    const el = document.createElement('div')
+    el.className = 'cm-lspSignature'
+    el.innerHTML = renderMarkdownPlain(signature)
+    dom.appendChild(el)
+  }
+
+  if (body) {
+    const el = document.createElement('div')
+    el.className = 'cm-lspProse'
+    el.innerHTML = renderMarkdownPlain(body)
+    dom.appendChild(el)
+  }
+
+  if (origin) dom.appendChild(renderOrigin(origin))
+
   return dom
+}
+
+/**
+ * The "Defined in res://…" footer, built by hand rather than rendered.
+ *
+ * `textContent` throughout — the label is a path out of a project file, and it
+ * is the one part of the tooltip not already escaped by the markdown renderer.
+ */
+function renderOrigin(origin: HoverOrigin): HTMLElement {
+  const el = document.createElement('div')
+  el.className = 'cm-lspOrigin'
+
+  if (origin.prefix) {
+    const prefix = document.createElement('span')
+    prefix.textContent = `${origin.prefix} `
+    el.appendChild(prefix)
+  }
+
+  const link = document.createElement('span')
+  link.className = 'cm-lspOrigin-link'
+  link.textContent = origin.label
+  link.setAttribute('role', 'link')
+  link.setAttribute('tabindex', '0')
+  link.title = `Open ${origin.label}`
+  link.addEventListener('mousedown', (event) => {
+    // `mousedown`, not `click`: the tooltip is torn down on the way to a click,
+    // and stopping propagation keeps the editor from moving the caret first.
+    event.preventDefault()
+    event.stopPropagation()
+    void openUri(origin.target)
+  })
+  el.appendChild(link)
+
+  return el
+}
+
+function renderHoverBody(markdown: string, languageId: string | null): HTMLElement {
+  return renderSections(markdown, languageId, 'cm-tooltip-lspHover') as HTMLElement
+}
+
+/** Documentation body — markdown through the app's own renderer. */
+function renderDocumentation(markdown: string, languageId: string | null): Node {
+  return renderSections(markdown, languageId, 'cm-lspDocumentation')
 }
 
 // ---------------------------------------------------------------------------
@@ -352,12 +432,7 @@ export function lspHoverExtension(hoverTime: number): Extension {
         pos: range.from,
         end: range.to,
         above: true,
-        create: () => {
-          const dom = document.createElement('div')
-          dom.className = 'cm-tooltip-lspHover'
-          dom.innerHTML = renderMarkdownPlain(markdown)
-          return { dom }
-        }
+        create: () => ({ dom: renderHoverBody(markdown, info.languageId) })
       }
     },
     { hoverTime, hideOnChange: true }
@@ -382,6 +457,32 @@ const lspSurfaceTheme = EditorView.theme({
   },
   '.cm-tooltip-lspHover p, .cm-lspDocumentation p': { margin: '0 0 0.5em' },
   '.cm-tooltip-lspHover p:last-child, .cm-lspDocumentation p:last-child': { margin: '0' },
+
+  // The signature is the line the eye goes to first, so it gets the width and
+  // sits flush against the tooltip's own padding rather than floating inside a
+  // second inset box.
+  '.cm-lspSignature pre': { margin: '0' },
+  '.cm-lspSignature + .cm-lspProse': {
+    marginTop: '0.5em',
+    paddingTop: '0.5em',
+    borderTop: '1px solid var(--kleron-lsp-rule, currentColor)',
+    borderTopColor: 'color-mix(in srgb, currentColor 12%, transparent)'
+  },
+
+  // Provenance, not documentation — "Defined in res://…" is the longest line in
+  // most Godot hovers and the least important. Small, dimmed, at the bottom.
+  '.cm-lspOrigin': {
+    marginTop: '0.5em',
+    fontSize: '85%',
+    opacity: '0.65'
+  },
+  '.cm-lspOrigin-link': {
+    cursor: 'pointer',
+    textDecoration: 'underline',
+    textDecorationStyle: 'dotted',
+    textUnderlineOffset: '2px'
+  },
+  '.cm-lspOrigin-link:hover': { textDecorationStyle: 'solid' },
   '.cm-tooltip-lspHover pre, .cm-lspDocumentation pre': {
     margin: '0 0 0.5em',
     padding: '6px 8px',

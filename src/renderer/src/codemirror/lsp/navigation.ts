@@ -51,6 +51,22 @@ export function setNavigationHost(next: NavigationHost): void {
   host = next
 }
 
+/**
+ * Open the file a URI names, at its top.
+ *
+ * The hover tooltip's "Defined in …" footer uses this. It deliberately does not
+ * take a position: the server gave a file, not a range, and guessing a line
+ * would land the caret somewhere arbitrary. Go-to-definition remains the
+ * precise route; this is the "just show me that file" one.
+ */
+export async function openUri(uri: string): Promise<void> {
+  if (!host) {
+    console.warn('[lsp] no navigation host installed; cannot open', uri)
+    return
+  }
+  await host.openLocation(uriToPath(uri), 1, 1)
+}
+
 // ---------------------------------------------------------------------------
 // Shared plumbing
 // ---------------------------------------------------------------------------
