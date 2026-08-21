@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTH1GKTMJS2E2QHVVBH5XF0
 title: Editor jumps to the top of the document after a format
-status: todo
+status: done
 priority: high
 labels:
   - renderer
@@ -13,7 +13,7 @@ workstreamId: WS15-19
 effort: medium
 order: 43
 created: '2026-07-30T22:06:42.296Z'
-updated: '2026-07-30T22:06:42.296Z'
+updated: '2026-08-21T16:05:11.939Z'
 ---
 **Agent:** _tbd_ (effort: medium) · save a file 400 lines down and you're back at line 1.
 
