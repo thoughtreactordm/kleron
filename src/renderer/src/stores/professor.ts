@@ -13,6 +13,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import {
   PROFESSOR_LESSON_TYPES,
   type ProfessorLesson,
@@ -302,6 +303,35 @@ export const useProfessorStore = defineStore('professor', () => {
       })
     }
   }
+
+  // ── project lifecycle ───────────────────────────────────────────────────────
+  // PROJECT-SCOPED: lessons live in a global store but the main process filters
+  // them by the active project's `projectId` (see the header note), and the
+  // review/contextual-tip state is per-session. A switch changes the resolved
+  // scope, so clear A's data on close and re-fetch B's on open when the store is
+  // live. Clearing (not just re-scoping) avoids A's lessons flashing before B's
+  // fetch returns.
+  /** Reset lesson + review state to the cold-start baseline. */
+  function resetForProjectSwitch(): void {
+    lessons.value = []
+    contextualTips.value = []
+    reviewStatus.value = null
+    reviewSession.value = null
+    reviewQualityByLessonId.value = {}
+    reviewStartedAt.value = null
+    reviewSummary.value = []
+    selectedId.value = null
+    error.value = null
+  }
+
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    resetForProjectSwitch()
+  })
+  lifecycle.onProjectOpen(() => {
+    // Re-fetch for the new project's scope only when the panel is subscribed.
+    if (unsubscribe) void refresh()
+  })
 
   /** Drop the watcher subscription and any pending debounce. */
   function teardown(): void {

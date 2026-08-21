@@ -4,6 +4,7 @@ import { ref, computed } from 'vue'
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dockviewApi } from './layout'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export type SelectionProvider = () => ContextCard | null
 
@@ -169,6 +170,16 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     const header = `[Context: ${blocks.length} item${blocks.length === 1 ? '' : 's'} pinned]`
     return `${header}\n\n${blocks.join('\n\n')}`
   }
+
+  // PROJECT-SCOPED: cards pin selections from the current project's files,
+  // terminals, git diffs, etc. Clear them on switch so project B opens with an
+  // empty strip — identical to a cold start. (`previewExpanded` is UI-only and
+  // left alone.) The module-level `selectionProviders` map is panel-registration,
+  // not project data; panels re-register their providers on remount.
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    clearAll()
+  })
 
   return {
     cards,

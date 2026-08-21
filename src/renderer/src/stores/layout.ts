@@ -11,6 +11,7 @@ import type {
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { PANEL_METADATA, type PanelSlot } from '@shared/panels'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
@@ -35,6 +36,23 @@ export const BUILT_IN_PRESETS: LayoutPresetName[] = ['Planning', 'Building', 'De
 const STORAGE_KEY = 'layout-state-v2'
 const LEGACY_STORAGE_KEY = 'layout-state-v1'
 const PRESET_SETTINGS_KEY = 'layout.activePreset'
+
+/**
+ * Layout persistence is PROJECT-SCOPED via a per-project storage key.
+ *
+ * The serialized dockview grid embeds instance panels whose params reference
+ * project-scoped ids — chat panels carry a `conversationId`, artifact panels an
+ * `artifactId` — and their backing stores are cleared on switch. Persisting under
+ * one global key therefore let project B inherit A's arrangement *and* replay
+ * A's now-dead conversation/artifact tiles. Keying by project path (the same
+ * approach the command palette takes with `recentsKey(projectPath, mode)`) gives
+ * each project its own remembered layout, so opening B mid-session reads the very
+ * same key a cold start would. A null path (no project open, e.g. welcome) falls
+ * back to the bare key.
+ */
+function storageKeyFor(projectPath: string | null | undefined): string {
+  return projectPath ? `${STORAGE_KEY}:${projectPath}` : STORAGE_KEY
+}
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
@@ -273,6 +291,10 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
 export const useLayoutStore = defineStore('layout', () => {
   const activePreset = ref<string>('Building')
   const savedState = ref<SerializedDockview | null>(null)
+  // Flips true once the startup `hydrate()` has run. Until then, project-open
+  // events belong to the initial launch (handled by hydrate + PanelHost's
+  // onReady restore), so the lifecycle hook must not also re-apply the layout.
+  let hydrated = false
 
   const isBuiltInPreset = computed<boolean>(() =>
     BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)
@@ -308,21 +330,75 @@ export const useLayoutStore = defineStore('layout', () => {
     if (preset) {
       activePreset.value = preset
     }
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
-    if (raw) {
+    loadSavedStateForProject(useAppStore().currentProject?.path ?? null)
+    hydrated = true
+  }
+
+  /**
+   * Load the persisted layout for `projectPath` into `savedState`.
+   *
+   * When a project has no key yet, fall back once to the pre-per-project global
+   * key (and the v1 legacy key), migrating it under the project key so an
+   * upgrading user's existing layout isn't lost. A parsed layout that names a
+   * retired panel type is discarded (see {@link referencesUnknownPanel}).
+   */
+  function loadSavedStateForProject(projectPath: string | null): void {
+    const key = storageKeyFor(projectPath)
+    let raw = localStorage.getItem(key)
+    let migratedFromGlobal = false
+    if (!raw && projectPath) {
+      raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
+      migratedFromGlobal = !!raw
+    }
+
+    const dropGlobalKeys = (): void => {
+      if (!migratedFromGlobal) return
+      localStorage.removeItem(STORAGE_KEY)
+      localStorage.removeItem(LEGACY_STORAGE_KEY)
+    }
+
+    if (!raw) {
+      savedState.value = null
+      return
+    }
+    try {
+      const parsed = JSON.parse(raw) as SerializedDockview
+      if (referencesUnknownPanel(parsed)) {
+        throw new Error('layout references a retired panel type')
+      }
+      savedState.value = parsed
+      if (projectPath) {
+        localStorage.setItem(key, raw)
+        dropGlobalKeys()
+      }
+    } catch {
+      localStorage.removeItem(key)
+      dropGlobalKeys()
+      savedState.value = null
+    }
+  }
+
+  /**
+   * Re-apply `savedState` (or the default preset when there is none) to the
+   * already-mounted dockview. Used on project switch: PanelHost's onReady restore
+   * only runs on first mount, so mutating `savedState` alone would not move a
+   * single live tile.
+   */
+  function restoreLiveLayout(): void {
+    const api = dockviewApi.value
+    if (!api) return
+    if (savedState.value) {
       try {
-        const parsed = JSON.parse(raw) as SerializedDockview
-        if (referencesUnknownPanel(parsed)) {
-          throw new Error('layout references a retired panel type')
-        }
-        savedState.value = parsed
-        localStorage.setItem(STORAGE_KEY, raw)
-        localStorage.removeItem(LEGACY_STORAGE_KEY)
+        api.fromJSON(savedState.value)
+        lockChatGroup(api)
+        applyAllConstraints(api)
+        return
       } catch {
-        localStorage.removeItem(STORAGE_KEY)
-        localStorage.removeItem(LEGACY_STORAGE_KEY)
+        // Corrupt/incompatible snapshot — fall back to the default preset.
       }
     }
+    buildDefaultLayout(api)
+    applyAllConstraints(api)
   }
 
   function buildDefaultLayout(api: DockviewApi): void {
@@ -618,7 +694,10 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
     const state = api.toJSON()
     savedState.value = state
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+    localStorage.setItem(
+      storageKeyFor(useAppStore().currentProject?.path ?? null),
+      JSON.stringify(state)
+    )
   }
 
   // ── Popout windows ─────────────────────────────────────────────────────
@@ -686,6 +765,23 @@ export const useLayoutStore = defineStore('layout', () => {
   function isPoppedOut(panelId: string): boolean {
     return poppedOutPanels.value.has(panelId)
   }
+
+  // ── project lifecycle ───────────────────────────────────────────────────────
+  // On close: snapshot the *outgoing* project's layout under its key
+  // (`currentProject` is still the old project during emitClose) and close its
+  // popouts. On open: load the *incoming* project's layout and re-apply it to the
+  // live dockview — but only for genuine mid-session switches; the initial launch
+  // is driven by hydrate() + PanelHost's onReady, guarded by `hydrated`.
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(async () => {
+    persistLayout()
+    await closeAllPopouts()
+  })
+  lifecycle.onProjectOpen((project) => {
+    if (!hydrated) return
+    loadSavedStateForProject(project.path)
+    restoreLiveLayout()
+  })
 
   return {
     activePreset,

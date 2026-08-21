@@ -47,19 +47,33 @@ function onProjectOpen(cb: OpenCallback): void {
  * Emit the close event — runs all registered close callbacks.
  * Async callbacks are awaited sequentially to ensure orderly teardown
  * (e.g. terminal kill before PTY registry clear).
+ *
+ * Each callback is isolated: one store throwing must not strand the stores
+ * registered after it (a half-torn-down app is exactly the stale-state bug this
+ * registry exists to prevent). Failures are logged with the callback's index so
+ * the offending store is identifiable.
  */
 async function emitClose(): Promise<void> {
-  for (const cb of closeCallbacks) {
-    await cb()
+  for (let i = 0; i < closeCallbacks.length; i++) {
+    try {
+      await closeCallbacks[i]()
+    } catch (err) {
+      console.error(`[projectLifecycle] close callback #${i} threw; continuing teardown`, err)
+    }
   }
 }
 
 /**
  * Emit the open event — runs all registered open callbacks.
+ * Isolated per-callback for the same reason as {@link emitClose}.
  */
 async function emitOpen(project: Project): Promise<void> {
-  for (const cb of openCallbacks) {
-    await cb(project)
+  for (let i = 0; i < openCallbacks.length; i++) {
+    try {
+      await openCallbacks[i](project)
+    } catch (err) {
+      console.error(`[projectLifecycle] open callback #${i} threw; continuing init`, err)
+    }
   }
 }
 

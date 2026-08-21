@@ -2,6 +2,7 @@ import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { ContextCard } from '@shared/contextCards'
 import { useContextCardsStore } from './contextCards'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export interface TodoTask {
   id: string
@@ -101,6 +102,13 @@ export const useTodoWidgetStore = defineStore('todoWidget', () => {
     }
     useContextCardsStore().add(card)
   }
+
+  // PROJECT-SCOPED: the todo list tracks the current project's work. Clear it on
+  // switch so project B starts empty, matching a cold start.
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    tasks.value = []
+  })
 
   return {
     tasks,

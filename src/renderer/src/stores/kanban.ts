@@ -13,6 +13,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type {
   KanbanBoardSnapshot,
   KanbanCard,
@@ -564,6 +565,38 @@ export const useKanbanStore = defineStore('kanban', () => {
       })
     }
   }
+
+  // ── project lifecycle ─────────────────────────────────────────────────────
+  // PROJECT-SCOPED: the board `snapshot`, workstream registry, selection and
+  // per-column view state are all fetched for (or scoped to) the active project
+  // over IPC. Nothing here re-fetches on its own when the project changes — the
+  // `kanban:changed` watcher only fires on on-disk edits, not on switch — so
+  // reset everything on close and re-fetch on open when the store is live.
+  /** Reset all board + view state to the cold-start baseline. */
+  function resetForProjectSwitch(): void {
+    snapshot.value = null
+    error.value = null
+    selectedCardIds.value = new Set()
+    selectionAnchor.value = null
+    selectedColumnId.value = null
+    addingInColumnId.value = null
+    columnFilters.value = {}
+    columnSort.value = {}
+    pendingMoves.clear()
+    workstreamSnapshot.value = null
+    lastUsedWorkstream.value = null
+  }
+
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    resetForProjectSwitch()
+  })
+  lifecycle.onProjectOpen(() => {
+    // Only re-fetch when the panel is actively subscribed (init() ran). An
+    // un-instantiated board stays cold until something opens it, then loads B —
+    // matching cold-start laziness.
+    if (unsubscribe) void Promise.all([load(), loadWorkstreams()])
+  })
 
   /** Drop both watcher subscriptions and any pending debounce. */
   function teardown(): void {

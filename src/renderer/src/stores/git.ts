@@ -1,6 +1,7 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAppStore } from './app'
+import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { GitFileStatus, GitFileStatusValue } from '@renderer/types'
 import { swallowTransient } from '@shared/errorStrategy'
 
@@ -150,6 +151,22 @@ export const useGitStore = defineStore('git', () => {
     return dirStatuses.value.get(toRelative(absolutePath, projectRoot)) ?? null
   }
 
+  /** Reset all repo-derived state to the cold-start (no-project) baseline. */
+  function clearRepoState(): void {
+    branch.value = null
+    isDirty.value = false
+    fileStatuses.value.clear()
+    dirStatuses.value.clear()
+    stagedFiles.value = []
+    unstagedFiles.value = []
+    unpushedCount.value = 0
+    hasUpstream.value = false
+    ahead.value = 0
+    behind.value = 0
+    branches.value = { local: [], remote: [] }
+    commitLog.value = []
+  }
+
   // Watch project changes — refresh on open, clear on close
   watch(
     () => appStore.currentProject,
@@ -157,14 +174,20 @@ export const useGitStore = defineStore('git', () => {
       if (project) {
         refresh()
       } else {
-        branch.value = null
-        isDirty.value = false
-        fileStatuses.value.clear()
-        dirStatuses.value.clear()
+        clearRepoState()
       }
     },
     { immediate: true }
   )
+
+  // PROJECT-SCOPED: every field mirrors the active repo. The watcher above already
+  // reloads when `currentProject` flips to B, but that leaves A's branch, diff and
+  // commit log on screen until B's async refresh lands. Registering an explicit
+  // close clears them the moment teardown runs, so nothing from A flashes in B.
+  const lifecycle = useProjectLifecycle()
+  lifecycle.onProjectClose(() => {
+    clearRepoState()
+  })
 
   return {
     branch,

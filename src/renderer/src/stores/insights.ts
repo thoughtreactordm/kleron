@@ -7,6 +7,11 @@ export interface InsightView {
   highlight: string[]
 }
 
+// APP-SCOPED — no project-close reset. `savedViews` is a user's global library
+// of filter presets, persisted under the app-level `insights.savedViews` store
+// key and meant to be available in every project. The project-scoped insight
+// *data* lives in `insightsFeed`, which registers its own teardown; `activeView`
+// is a transient pointer into the global library and safe to keep across a switch.
 export const useInsightsStore = defineStore('insights', () => {
   const activeView = ref<InsightView | null>(null)
   const savedViews = ref<InsightView[]>([])

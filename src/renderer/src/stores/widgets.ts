@@ -62,6 +62,12 @@ function buildBridgeHtml(manifest: WidgetManifest, code: string): string {
   ].join('\n')
 }
 
+// APP-SCOPED — no project-close reset. This store is the widget *registry*
+// (builtin panels + externally-discovered widgets): a global tool surface
+// re-registered at startup, not project data. Any project-scoped payload a widget
+// surfaces flows out through `contextCards`/`todoWidget`, which reset themselves.
+// Tearing the registry down on switch would also destroy the persistent
+// thin-widget iframes appended to `document.body`, so it deliberately stays put.
 export const useWidgetStore = defineStore('widgets', () => {
   const widgets = ref<Record<string, WidgetInstance>>({})
 
