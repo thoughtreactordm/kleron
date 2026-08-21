@@ -1,0 +1,246 @@
+// =============================================================================
+// Known-server catalog — detect-only, bundle nothing
+// =============================================================================
+// Servers people actually run, found on PATH with sane defaults. A Go, Python
+// or PHP developer opens their project and gets IntelliSense with zero config
+// and zero download — the same detect-only line Helix and Zed land on.
+//
+// Every entry here is a `LanguageServerConfig` with `source: 'catalog'`. The
+// composed registry is `builtins ++ catalog ++ user`, so a user's `lsp.json`
+// can override any of these by id.
+//
+// PATH reality: a GUI app launched from a desktop entry does not inherit a
+// login shell's PATH, so per-entry `searchDirs` are load-bearing — a gopls
+// installed in `~/go/bin` must be found even when that directory is not on the
+// GUI session's PATH.
+//
+// For languages where two servers complement each other (basedpyright + ruff),
+// both are registered — declaration order is preference order for hover. For
+// alternatives that overlap completely (basedpyright vs pyright-langserver,
+// intelephense vs phpactor), only the preferred one found on disk is registered
+// and the other is skipped entirely.
+//
+// Node only — no `electron` import — so it stays unit-testable.
+// =============================================================================
+
+import os from 'os'
+import type { LanguageServerConfig, RegistryOptions } from './serverRegistry'
+import { findExecutable } from './serverPaths'
+
+// ---------------------------------------------------------------------------
+// Ecosystem search directories
+// ---------------------------------------------------------------------------
+// Where tools end up that a login shell's PATH would find but a GUI session
+// launched from a .desktop entry would not.
+
+function goSearchDirs(home: string = os.homedir(), env: NodeJS.ProcessEnv = process.env): string[] {
+  const dirs: string[] = []
+  if (env.GOBIN) dirs.push(env.GOBIN)
+  const gopath = env.GOPATH ?? `${home}/go`
+  dirs.push(`${gopath}/bin`)
+  return dirs
+}
+
+function commonSearchDirs(home: string = os.homedir()): string[] {
+  return [`${home}/.local/bin`]
+}
+
+// ---------------------------------------------------------------------------
+// Catalog builder
+// ---------------------------------------------------------------------------
+
+export function catalogLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
+  const { home = os.homedir(), env = process.env, platform = process.platform } = options
+  const servers: LanguageServerConfig[] = []
+  const common = commonSearchDirs(home)
+
+  // ── gopls ────────────────────────────────────────────────────────────────
+  {
+    const searchDirs = goSearchDirs(home, env)
+    const found = findExecutable('gopls', searchDirs, env, platform)
+    servers.push({
+      id: 'gopls',
+      source: 'catalog',
+      command: found ?? 'gopls',
+      args: [],
+      languageIds: ['go', 'go.mod', 'go.sum'],
+      rootMarkers: ['go.mod', 'go.work', '.git'],
+      unavailableReason: found ? undefined : 'gopls was not found on PATH or in $GOPATH/bin'
+    })
+  }
+
+  // ── Python type checking: basedpyright → pyright-langserver ─────────────
+  // Alternatives — register whichever is found, preferring basedpyright.
+  {
+    const basedpyright = findExecutable('basedpyright-langserver', common, env, platform)
+    const pyright = basedpyright
+      ? null
+      : findExecutable('pyright-langserver', common, env, platform)
+    const found = basedpyright ?? pyright
+    const id = basedpyright ? 'basedpyright' : 'pyright'
+
+    servers.push({
+      id,
+      source: 'catalog',
+      command: found ?? 'basedpyright-langserver',
+      args: ['--stdio'],
+      languageIds: ['python'],
+      rootMarkers: ['pyproject.toml', 'pyrightconfig.json', 'setup.py', 'setup.cfg', '.git'],
+      unavailableReason: found
+        ? undefined
+        : 'basedpyright-langserver (or pyright-langserver) was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── ruff — lint/format companion to pyright ──────────────────────────────
+  {
+    const found = findExecutable('ruff', common, env, platform)
+    servers.push({
+      id: 'ruff',
+      source: 'catalog',
+      command: found ?? 'ruff',
+      args: ['server'],
+      languageIds: ['python'],
+      rootMarkers: ['pyproject.toml', 'ruff.toml', '.ruff.toml', '.git'],
+      unavailableReason: found ? undefined : 'ruff was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── PHP: intelephense → phpactor ─────────────────────────────────────────
+  // Alternatives — register whichever is found, preferring intelephense.
+  {
+    const intelephense = findExecutable('intelephense', common, env, platform)
+    const phpactor = intelephense ? null : findExecutable('phpactor', common, env, platform)
+    const found = intelephense ?? phpactor
+
+    if (intelephense || !phpactor) {
+      servers.push({
+        id: 'intelephense',
+        source: 'catalog',
+        command: found ?? 'intelephense',
+        args: ['--stdio'],
+        languageIds: ['php'],
+        rootMarkers: ['composer.json', '.git'],
+        unavailableReason: found
+          ? undefined
+          : 'intelephense (or phpactor) was not found on PATH or in ~/.local/bin'
+      })
+    } else {
+      servers.push({
+        id: 'phpactor',
+        source: 'catalog',
+        command: phpactor,
+        args: ['language-server'],
+        languageIds: ['php'],
+        rootMarkers: ['composer.json', '.phpactor.json', '.phpactor.yml', '.git']
+      })
+    }
+  }
+
+  // ── clangd ───────────────────────────────────────────────────────────────
+  {
+    const found = findExecutable('clangd', common, env, platform)
+    servers.push({
+      id: 'clangd',
+      source: 'catalog',
+      command: found ?? 'clangd',
+      args: [],
+      languageIds: ['c', 'cpp', 'objective-c'],
+      rootMarkers: ['compile_commands.json', 'CMakeLists.txt', '.clangd', '.git'],
+      unavailableReason: found ? undefined : 'clangd was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── lua-language-server ──────────────────────────────────────────────────
+  {
+    const found = findExecutable('lua-language-server', common, env, platform)
+    servers.push({
+      id: 'lua-language-server',
+      source: 'catalog',
+      command: found ?? 'lua-language-server',
+      args: [],
+      languageIds: ['lua'],
+      rootMarkers: ['.luarc.json', '.luarc.jsonc', '.luacheckrc', '.git'],
+      unavailableReason: found
+        ? undefined
+        : 'lua-language-server was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── zls ──────────────────────────────────────────────────────────────────
+  {
+    const found = findExecutable('zls', common, env, platform)
+    servers.push({
+      id: 'zls',
+      source: 'catalog',
+      command: found ?? 'zls',
+      args: [],
+      languageIds: ['zig'],
+      rootMarkers: ['build.zig', 'build.zig.zon', '.git'],
+      unavailableReason: found ? undefined : 'zls was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── ruby-lsp ─────────────────────────────────────────────────────────────
+  {
+    const found = findExecutable('ruby-lsp', common, env, platform)
+    servers.push({
+      id: 'ruby-lsp',
+      source: 'catalog',
+      command: found ?? 'ruby-lsp',
+      args: [],
+      languageIds: ['ruby'],
+      rootMarkers: ['Gemfile', '.ruby-version', '.git'],
+      unavailableReason: found ? undefined : 'ruby-lsp was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── bash-language-server ─────────────────────────────────────────────────
+  {
+    const found = findExecutable('bash-language-server', common, env, platform)
+    servers.push({
+      id: 'bash-language-server',
+      source: 'catalog',
+      command: found ?? 'bash-language-server',
+      args: ['start'],
+      languageIds: ['shell'],
+      serverLanguageIds: { shell: 'shellscript' },
+      rootMarkers: ['.git'],
+      unavailableReason: found
+        ? undefined
+        : 'bash-language-server was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── taplo ────────────────────────────────────────────────────────────────
+  {
+    const found = findExecutable('taplo', common, env, platform)
+    servers.push({
+      id: 'taplo',
+      source: 'catalog',
+      command: found ?? 'taplo',
+      args: ['lsp', 'stdio'],
+      languageIds: ['toml'],
+      rootMarkers: ['.git'],
+      unavailableReason: found ? undefined : 'taplo was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  // ── yaml-language-server ─────────────────────────────────────────────────
+  {
+    const found = findExecutable('yaml-language-server', common, env, platform)
+    servers.push({
+      id: 'yaml-language-server',
+      source: 'catalog',
+      command: found ?? 'yaml-language-server',
+      args: ['--stdio'],
+      languageIds: ['yaml'],
+      rootMarkers: ['.git'],
+      unavailableReason: found
+        ? undefined
+        : 'yaml-language-server was not found on PATH or in ~/.local/bin'
+    })
+  }
+
+  return servers
+}

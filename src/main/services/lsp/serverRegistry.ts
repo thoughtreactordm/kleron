@@ -46,6 +46,7 @@ import {
   resolvePackageFile,
   rustAnalyzerSearchDirs
 } from './serverPaths'
+import { catalogLanguageServers } from './catalog'
 import { loadUserServers } from './userServers'
 
 /** Registry ids, exported because the manager routes between them by name. */
@@ -341,15 +342,8 @@ export function builtinLanguageServers(options: RegistryOptions): LanguageServer
 // Composing sources
 // ---------------------------------------------------------------------------
 
-/**
- * Known servers detected on this machine but not bundled — the `catalog` layer.
- * Empty until WS15-14 fills it; declared now so the composition has the seam.
- * WS15-14 will thread `RegistryOptions` (env, PATH, platform) through for the
- * detection — nothing to detect against yet, so it takes none.
- */
-export function catalogLanguageServers(): LanguageServerConfig[] {
-  return []
-}
+// `catalogLanguageServers` — the `catalog` layer — imported from `./catalog`.
+// See that module for the entries and search dirs.
 
 /**
  * Servers the user declared themselves (`lsp.json`) — the `user` layer.
@@ -408,7 +402,7 @@ export function filterDisabledServers(
 export function composeLanguageServers(options: RegistryOptions): LanguageServerConfig[] {
   return mergeRegistries(
     builtinLanguageServers(options),
-    catalogLanguageServers(),
+    catalogLanguageServers(options),
     userLanguageServers()
   )
 }

@@ -274,12 +274,19 @@ describe('filterDisabledServers', () => {
 })
 
 describe('composeLanguageServers', () => {
-  it('is the builtins alone while catalog and user are empty seams', () => {
+  it('includes builtins and catalog entries', () => {
     const composed = composeLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
-    const builtin = builtinLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
-    expect(composed).toEqual(builtin)
     expect(composed).toContain(TYPESCRIPT_SERVER_ID)
     expect(composed).toContain(VUE_SERVER_ID)
     expect(composed).toContain(RUST_SERVER_ID)
+    expect(composed).toContain('gopls')
+    expect(composed).toContain('clangd')
+  })
+
+  it('puts builtins before catalog entries', () => {
+    const composed = composeLanguageServers({ appDir: process.cwd() }).map((config) => config.id)
+    const rustIdx = composed.indexOf(RUST_SERVER_ID)
+    const goplsIdx = composed.indexOf('gopls')
+    expect(rustIdx).toBeLessThan(goplsIdx)
   })
 })
