@@ -18,6 +18,7 @@ import path from 'path'
 import os from 'os'
 import type { LspLanguageId } from '@shared/lsp'
 import type { LanguageServerConfig } from './serverRegistry'
+import type { LspTransportConfig } from './transport'
 import { findExecutable } from './serverPaths'
 
 // ---------------------------------------------------------------------------
@@ -26,7 +27,16 @@ import { findExecutable } from './serverPaths'
 
 export interface UserServerEntry {
   id: string
-  command: string
+  /**
+   * The executable to spawn. Required for a stdio server; ignored (and optional)
+   * for a `tcp` one, which Kleron connects to rather than starts.
+   */
+  command?: string
+  /**
+   * How the server is reached. Absent means stdio — `command` is spawned. A
+   * `tcp` entry connects to an already-running server on `host`/`port`.
+   */
+  transport?: LspTransportConfig
   args?: string[]
   /** Ergonomic front door — `.go`, `.py`, etc. Desugared into languageIds. */
   extensions?: string[]
@@ -157,6 +167,31 @@ function isStringArray(v: unknown): v is string[] {
   return Array.isArray(v) && v.every((x) => typeof x === 'string')
 }
 
+/**
+ * Validate the optional `transport` field. Returns whether it parsed as a `tcp`
+ * config — the caller uses that to relax the `command` requirement, since a tcp
+ * server is connected to, not spawned.
+ */
+function validateTransport(raw: unknown, errors: string[]): { isTcp: boolean } {
+  if (raw === undefined) return { isTcp: false }
+  if (!isObject(raw)) {
+    errors.push('"transport" must be an object')
+    return { isTcp: false }
+  }
+  if (raw.kind === 'stdio') return { isTcp: false }
+  if (raw.kind === 'tcp') {
+    if (typeof raw.port !== 'number' || !Number.isInteger(raw.port) || raw.port <= 0) {
+      errors.push('"transport.port" must be a positive integer')
+    }
+    if (raw.host !== undefined && typeof raw.host !== 'string') {
+      errors.push('"transport.host" must be a string')
+    }
+    return { isTcp: true }
+  }
+  errors.push('"transport.kind" must be "stdio" or "tcp"')
+  return { isTcp: false }
+}
+
 export function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: string[] } {
   if (!isObject(raw)) {
     return { errors: ['must be an object'] }
@@ -167,7 +202,12 @@ export function validateEntry(raw: unknown): { entry?: UserServerEntry; errors: 
   if (typeof raw.id !== 'string' || raw.id.trim() === '') {
     errors.push('"id" must be a non-empty string')
   }
-  if (typeof raw.command !== 'string' || raw.command.trim() === '') {
+
+  const { isTcp } = validateTransport(raw.transport, errors)
+
+  // A tcp server is connected to, not spawned, so `command` is optional and
+  // ignored for it; a stdio server still needs one.
+  if (!isTcp && (typeof raw.command !== 'string' || raw.command.trim() === '')) {
     errors.push('"command" must be a non-empty string')
   }
 
@@ -237,19 +277,24 @@ function entryToConfig(
   scope?: UserServerScope,
   configPath?: string
 ): LanguageServerConfig {
-  const searchDirs = resolveSearchDirs(entry.searchDirs)
-  const resolved = findExecutable(entry.command, searchDirs)
-
   const languageIds: LspLanguageId[] = entry.languageIds
     ? [...entry.languageIds]
     : extensionsToLanguageIds(entry.extensions!)
+
+  const isTcp = entry.transport?.kind === 'tcp'
+  const searchDirs = resolveSearchDirs(entry.searchDirs)
+  // A tcp server has no local binary to find: skip resolution entirely, so a
+  // missing `command` never becomes an `unavailableReason` that would stop us
+  // from ever connecting to a server that is perfectly reachable.
+  const resolved = isTcp ? entry.command : findExecutable(entry.command ?? '', searchDirs)
 
   return {
     id: entry.id,
     source: 'user',
     ...(scope && { configScope: scope }),
     ...(configPath && { configPath }),
-    command: resolved ?? entry.command,
+    ...(entry.transport && { transport: entry.transport }),
+    command: resolved ?? entry.command ?? '',
     args: entry.args ?? [],
     languageIds,
     rootMarkers: entry.rootMarkers ?? ['.git'],
@@ -264,9 +309,12 @@ function entryToConfig(
     ...(entry.requestTimeoutMs !== undefined && {
       requestTimeoutMs: entry.requestTimeoutMs
     }),
-    unavailableReason: resolved
-      ? undefined
-      : `${entry.command} was not found on PATH${searchDirs.length ? ` or in ${searchDirs.join(', ')}` : ''}`
+    // Only a stdio server can be "not installed"; a tcp one reports its
+    // reachability at runtime through the `waiting` state instead.
+    unavailableReason:
+      isTcp || resolved
+        ? undefined
+        : `${entry.command} was not found on PATH${searchDirs.length ? ` or in ${searchDirs.join(', ')}` : ''}`
   }
 }
 

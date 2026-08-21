@@ -37,7 +37,6 @@
 import { EventEmitter } from 'events'
 import path from 'path'
 import { pathToFileURL } from 'url'
-import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import type {
   LspCompletionList,
   LspDiagnostic,
@@ -79,6 +78,12 @@ import {
   TYPESCRIPT_SERVER_ID,
   type LanguageServerConfig
 } from './lsp/serverRegistry'
+import {
+  createTransport,
+  DEFAULT_TCP_HOST,
+  type LspTransport,
+  type TransportCloseEvent
+} from './lsp/transport'
 import { getCurrentProjectPath } from './projectState'
 
 /** Give up restarting after this many consecutive crashes. */
@@ -87,6 +92,12 @@ const MAX_RESTARTS = 5
 const IDLE_SHUTDOWN_MS = 5 * 60_000
 const DEFAULT_INITIALIZE_TIMEOUT_MS = 30_000
 const DEFAULT_REQUEST_TIMEOUT_MS = 10_000
+/**
+ * Fixed gap between reconnect attempts for a `tcp` peer. Not the `restartDelay`
+ * backoff: a refused socket is a server that is not up yet, not one that keeps
+ * dying, so patience is the right answer and there is nothing to give up on.
+ */
+const TCP_RECONNECT_INTERVAL_MS = 3000
 
 interface PendingRequest {
   resolve: (value: unknown) => void
@@ -250,7 +261,7 @@ export interface SessionCallbacks {
  * opening at once produce one spawn, not ten.
  */
 export class LanguageServerSession {
-  private proc: ChildProcessWithoutNullStreams | null = null
+  private transport: LspTransport | null = null
   private stream: MessageStream | null = null
   private nextRequestId = 0
   private readonly pending = new Map<JsonRpcId, PendingRequest>()
@@ -266,6 +277,7 @@ export class LanguageServerSession {
   private restarts = 0
   private starting: Promise<void> | null = null
   private restartTimer: ReturnType<typeof setTimeout> | null = null
+  private reconnectTimer: ReturnType<typeof setTimeout> | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
   private disposed = false
 
@@ -274,6 +286,27 @@ export class LanguageServerSession {
     readonly root: string,
     private readonly callbacks: SessionCallbacks
   ) {}
+
+  /**
+   * Whether Kleron owns the server process. A `stdio` server we spawned is ours
+   * to identify (`processId`), restart on a crash and kill on disposal; a `tcp`
+   * server is a peer we merely connect to, and every one of those is inverted.
+   */
+  private get ownsServer(): boolean {
+    return (this.config.transport?.kind ?? 'stdio') === 'stdio'
+  }
+
+  private get reconnectInterval(): number {
+    return this.config.reconnectIntervalMs ?? TCP_RECONNECT_INTERVAL_MS
+  }
+
+  /** `host:port` for a tcp config, for the `waiting` status message; else the id. */
+  private tcpTarget(): string {
+    const transport = this.config.transport
+    return transport?.kind === 'tcp'
+      ? `${transport.host ?? DEFAULT_TCP_HOST}:${transport.port}`
+      : this.config.id
+  }
 
   get status(): LspServerStatus {
     return {
@@ -316,9 +349,20 @@ export class LanguageServerSession {
    */
   ensureReady(): Promise<void> {
     if (this.disposed) return Promise.reject(new Error(`${this.config.id} session is disposed`))
-    if (this.state === 'running' && this.proc) return Promise.resolve()
+    if (this.state === 'running' && this.transport) return Promise.resolve()
     if (this.starting) return this.starting
+    // A tcp peer we are already patiently reconnecting to: the scheduled
+    // reconnect owns the next attempt, so a keystroke does not kick a fresh
+    // connect. "Not ready" is the honest answer, and a quiet one — the manager
+    // does not log a `waiting` server's rejection (see its `notify`).
+    if (this.state === 'waiting') {
+      return Promise.reject(new Error(`${this.config.id} is waiting for ${this.tcpTarget()}`))
+    }
+    return this.beginStart()
+  }
 
+  private beginStart(): Promise<void> {
+    if (this.starting) return this.starting
     this.starting = this.start().finally(() => {
       this.starting = null
     })
@@ -326,106 +370,134 @@ export class LanguageServerSession {
   }
 
   private async start(): Promise<void> {
-    this.setState('starting')
+    // A tcp peer we are retrying stays `waiting` across attempts rather than
+    // flickering `starting` → `waiting` every few seconds; a cold start (and
+    // every stdio start) announces `starting` as before.
+    if (this.state !== 'waiting') this.setState('starting')
 
-    let proc: ChildProcessWithoutNullStreams
+    let transport: LspTransport
     try {
-      proc = spawn(this.config.command, resolveArgs(this.config, this.root), {
+      transport = createTransport({
+        transport: this.config.transport,
+        command: this.config.command,
+        args: resolveArgs(this.config, this.root),
         cwd: this.root,
-        stdio: 'pipe',
-        env: this.config.env ? { ...process.env, ...this.config.env } : process.env
+        env: this.config.env ? { ...process.env, ...this.config.env } : process.env,
+        logTag: this.config.id
       })
     } catch (err) {
+      // Only a synchronous stdio spawn failure (bad arguments) lands here; a
+      // missing binary or a refused socket arrives through `onClose`.
       const reason = err instanceof Error ? err.message : String(err)
       this.fail(`Could not start ${this.config.command}: ${reason}`)
       throw new Error(reason)
     }
 
-    this.proc = proc
-    this.stream = new MessageStream({
+    this.transport = transport
+    const stream = new MessageStream({
       onError: (err, body) =>
         console.warn(`[lsp:${this.config.id}] malformed message:`, err.message, body.slice(0, 200))
     })
+    this.stream = stream
 
-    proc.stdout.on('data', (chunk: Buffer) => {
-      // A late chunk from a process we already replaced must not be decoded
+    transport.onData((chunk) => {
+      // A late chunk from a transport we already replaced must not be decoded
       // into the current session's conversation.
-      if (this.proc !== proc || !this.stream) return
-      for (const message of this.stream.append(chunk)) this.handleMessage(message)
+      if (this.transport !== transport || this.stream !== stream) return
+      for (const message of stream.append(chunk)) this.handleMessage(message)
     })
-
-    // A server's stderr is its own log stream, not a Kleron fault: rust-analyzer
-    // narrates its file watcher ("notify error: No path was found" when a watched
-    // path is absent — benign, and inherent to its fallback watcher since we do
-    // not advertise `didChangeWatchedFiles`), tsserver chatters, and none of it is
-    // a warning to raise here. Real trouble surfaces through the session state
-    // (`failed`/`restarting`) and the spawn-error path below. So it goes to
-    // `debug`, the same level as a server's `window/logMessage`.
-    proc.stderr.setEncoding('utf-8')
-    proc.stderr.on('data', (chunk: string) => {
-      if (chunk.trim()) console.debug(`[lsp:${this.config.id}]`, chunk.trim())
-    })
-
-    proc.stdin.on('error', (err) => {
-      if (this.proc === proc) this.handleExit(err.message)
-    })
-    proc.on('error', (err) => {
-      // Spawn-time failure (ENOENT for a server that is not installed) arrives
-      // here rather than as a throw, and is not worth retrying five times.
-      if (this.proc !== proc) return
-      this.proc = null
-      this.fail(`${this.config.command}: ${err.message}`)
-      this.rejectPending(err)
-    })
-    proc.on('exit', (code, signal) => {
-      if (this.proc !== proc) return
-      this.handleExit(
-        `exited${code === null ? '' : ` with code ${code}`}${signal ? ` (${signal})` : ''}`
-      )
+    transport.onClose((event) => {
+      if (this.transport !== transport) return
+      this.onTransportClose(event)
     })
 
     const rootUri = pathToFileURL(this.root).toString()
-    const result = await this.request(
-      'initialize',
-      {
-        processId: process.pid,
-        rootUri,
-        rootPath: this.root,
-        workspaceFolders: [{ uri: rootUri, name: path.basename(this.root) }],
-        capabilities: CLIENT_CAPABILITIES,
-        initializationOptions: resolveInitializationOptions(this.config, this.root)
-      },
-      this.config.initializeTimeoutMs ?? DEFAULT_INITIALIZE_TIMEOUT_MS
-    )
+    try {
+      const result = await this.request(
+        'initialize',
+        {
+          // The LSP spec defines `processId` as the pid of the process that
+          // *started* the server, so a server we merely connected to gets
+          // `null`: claiming our pid would invite it to die when Kleron does.
+          processId: this.ownsServer ? process.pid : null,
+          rootUri,
+          rootPath: this.root,
+          workspaceFolders: [{ uri: rootUri, name: path.basename(this.root) }],
+          capabilities: CLIENT_CAPABILITIES,
+          initializationOptions: resolveInitializationOptions(this.config, this.root)
+        },
+        this.config.initializeTimeoutMs ?? DEFAULT_INITIALIZE_TIMEOUT_MS
+      )
 
-    if (this.proc !== proc) throw new Error(`${this.config.id} was replaced while initializing`)
+      if (this.transport !== transport) {
+        throw new Error(`${this.config.id} was replaced while initializing`)
+      }
 
-    this.capabilities = readCapabilities(result)
-    this.notify('initialized', {})
-    this.restarts = 0
-    this.setState('running')
+      this.capabilities = readCapabilities(result)
+      this.notify('initialized', {})
+      this.restarts = 0
+      this.setState('running')
 
-    // A restart arrives here with documents already tracked; a cold start with
-    // none. Either way the server is told about everything the renderer holds.
-    this.resyncDocuments()
+      // A restart arrives here with documents already tracked; a cold start with
+      // none. Either way the server is told about everything the renderer holds.
+      this.resyncDocuments()
+    } catch (err) {
+      // A tcp peer that accepted the socket but never answered `initialize` (up
+      // but wedged) leaves us connected yet useless: `onClose` never fired, so
+      // tear the socket down here and let the reconnect own the retry. When the
+      // peer instead closed the socket, `onClose` already ran and nulled the
+      // transport — this guard skips, avoiding a double reconnect.
+      if (!this.ownsServer && this.transport === transport && !this.disposed) {
+        transport.close()
+        this.transport = null
+        this.stream = null
+        this.scheduleReconnect(err instanceof Error ? err.message : String(err))
+      }
+      throw err
+    }
   }
 
   /**
-   * A process died. Distinguishes "we killed it" (disposed / replaced) from a
-   * crash, and only the latter schedules a restart.
+   * The transport went away. Cleans up the shared state either terminal shares,
+   * then routes by ownership: a peer we do not own reconnects (its port being
+   * closed is normal), a spawn that never came up fails (ENOENT is not worth
+   * retrying), and a process that ran and died restarts on a backoff.
    */
-  private handleExit(reason: string): void {
-    this.proc = null
+  private onTransportClose(event: TransportCloseEvent): void {
+    this.transport = null
     this.stream = null
     this.serverOpen.clear()
     this.capabilities = undefined
-    this.rejectPending(new Error(`${this.config.id} ${reason}`))
+    this.rejectPending(new Error(`${this.config.id} ${event.reason}`))
 
     if (this.disposed) {
       this.setState('stopped')
       return
     }
 
+    if (!this.ownsServer) {
+      // A tcp peer. Nothing open means nobody is waiting — stop and let the
+      // manager reap us; otherwise reconnect patiently, forever.
+      if (this.documents.size === 0) this.setState('stopped', event.reason)
+      else this.scheduleReconnect(event.reason)
+      return
+    }
+
+    // stdio spawn failure (ENOENT) — not retryable.
+    if (event.failedToStart) {
+      this.fail(`${this.config.command}: ${event.reason}`)
+      return
+    }
+
+    this.scheduleRestart(event.reason)
+  }
+
+  /**
+   * A process we owned crashed. Restart it on an exponential backoff, giving up
+   * after `MAX_RESTARTS` — a server that dies on startup would otherwise respawn
+   * in a tight loop for as long as the file stays open.
+   */
+  private scheduleRestart(reason: string): void {
     // Nothing open means nobody is waiting on it — stay down until a document
     // asks for it again, and start from a clean restart budget when it does.
     if (this.documents.size === 0) {
@@ -448,7 +520,7 @@ export class LanguageServerSession {
     this.restartTimer = setTimeout(() => {
       this.restartTimer = null
       if (this.disposed || this.documents.size === 0) return
-      void this.ensureReady().catch((err) => {
+      void this.beginStart().catch((err) => {
         console.warn(`[lsp:${this.config.id}] restart failed:`, err)
       })
     }, delay)
@@ -456,41 +528,63 @@ export class LanguageServerSession {
     this.restartTimer.unref?.()
   }
 
+  /**
+   * A tcp peer is unreachable. Reconnect at a fixed interval with no cap: a
+   * closed port is a server that is not up yet, not a fault. The `waiting`
+   * status is announced once per outage — re-emitting it every retry, or logging
+   * the refusal, would be the flood this state exists to avoid.
+   */
+  private scheduleReconnect(reason: string): void {
+    const message = `Waiting for ${this.tcpTarget()}`
+    const firstTime = this.state !== 'waiting'
+    if (firstTime || this.message !== message) this.setState('waiting', message)
+    if (firstTime) {
+      // One line per outage, at `debug`, on the transition in — not per retry.
+      console.debug(`[lsp:${this.config.id}] ${message} (${reason})`)
+    }
+
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null
+      if (this.disposed || this.documents.size === 0) return
+      void this.beginStart().catch(() => {
+        // A still-refused reconnect loops back through `onTransportClose` and
+        // reschedules here. Expected while the peer is offline; silent by design.
+      })
+    }, this.reconnectInterval)
+    this.reconnectTimer.unref?.()
+  }
+
+  /** Stop reconnecting and let the manager reap us — the last tcp document closed. */
+  private stopWaiting(): void {
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
+    this.reconnectTimer = null
+    this.setState('stopped')
+  }
+
   dispose(): void {
     if (this.disposed) return
     this.disposed = true
 
     if (this.restartTimer) clearTimeout(this.restartTimer)
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer)
     if (this.idleTimer) clearTimeout(this.idleTimer)
     this.restartTimer = null
+    this.reconnectTimer = null
     this.idleTimer = null
 
-    const proc = this.proc
-    this.proc = null
+    const transport = this.transport
+    this.transport = null
     this.stream = null
     this.documents.clear()
     this.serverOpen.clear()
     this.rejectPending(new Error(`${this.config.id} stopped`))
     this.setState('stopped')
 
-    if (!proc || proc.killed) return
-    // Ask politely, then insist. Closing stdin is the signal every LSP server
-    // treats as "we are done"; a server mid-index ignores SIGTERM for a while
-    // and would otherwise outlive the app.
-    try {
-      proc.stdin.end()
-    } catch {
-      // Pipe is already gone; the kill below is what matters.
-    }
-    try {
-      proc.kill()
-    } catch {
-      // Already exited.
-    }
-    const force = setTimeout(() => {
-      if (!proc.killed) proc.kill('SIGKILL')
-    }, 2000)
-    force.unref?.()
+    // The transport's own teardown: stdio kills the child (SIGTERM→SIGKILL); tcp
+    // closes our socket only and leaves the peer — a server we do not own —
+    // running for whatever other clients it serves.
+    transport?.close()
   }
 
   // ── Documents ─────────────────────────────────────────────────────────────
@@ -506,7 +600,7 @@ export class LanguageServerSession {
     this.documents.set(document.uri, document)
     this.clearIdleTimer()
 
-    if (!this.proc || this.state !== 'running') return
+    if (!this.transport || this.state !== 'running') return
 
     if (!this.serverOpen.has(document.uri)) {
       this.notify('textDocument/didOpen', {
@@ -537,7 +631,7 @@ export class LanguageServerSession {
 
   saveDocument(document: LspTextDocument): void {
     this.syncDocument(document)
-    if (!this.proc || this.state !== 'running') return
+    if (!this.transport || this.state !== 'running') return
     this.notify('textDocument/didSave', {
       textDocument: { uri: document.uri },
       text: document.text
@@ -547,7 +641,7 @@ export class LanguageServerSession {
   closeDocument(uri: string): void {
     this.documents.delete(uri)
 
-    if (this.proc && this.state === 'running' && this.serverOpen.has(uri)) {
+    if (this.transport && this.state === 'running' && this.serverOpen.has(uri)) {
       this.notify('textDocument/didClose', { textDocument: { uri } })
     }
     this.serverOpen.delete(uri)
@@ -556,7 +650,13 @@ export class LanguageServerSession {
     // so the client's lint marks would otherwise outlive the tab.
     this.callbacks.onDiagnostics({ uri, serverId: this.config.id, diagnostics: [] })
 
-    if (this.documents.size === 0) this.armIdleTimer()
+    if (this.documents.size > 0) return
+    if (this.transport) this.armIdleTimer()
+    // A tcp peer we were reconnecting to has nothing left to serve: stop the
+    // retry loop rather than reconnect to a server nobody is waiting on. The
+    // `stopped` this emits drops the session, so a later document gets a fresh
+    // one that connects from scratch.
+    else if (this.state === 'waiting') this.stopWaiting()
   }
 
   private resyncDocuments(): void {
@@ -568,7 +668,7 @@ export class LanguageServerSession {
 
   private armIdleTimer(): void {
     this.clearIdleTimer()
-    if (this.disposed || !this.proc) return
+    if (this.disposed || !this.transport) return
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null
       if (this.documents.size === 0) this.dispose()
@@ -584,8 +684,7 @@ export class LanguageServerSession {
   // ── JSON-RPC ──────────────────────────────────────────────────────────────
 
   request(method: string, params: unknown, timeout = this.requestTimeout): Promise<unknown> {
-    const proc = this.proc
-    if (!proc) return Promise.reject(new Error(`${this.config.id} is not running`))
+    if (!this.transport) return Promise.reject(new Error(`${this.config.id} is not running`))
 
     const id = ++this.nextRequestId
     return new Promise((resolve, reject) => {
@@ -600,20 +699,20 @@ export class LanguageServerSession {
   }
 
   private notify(method: string, params: unknown): void {
-    if (!this.proc) return
+    if (!this.transport) return
     this.write({ jsonrpc: '2.0', method, params })
   }
 
   private respond(id: JsonRpcId, result: unknown): void {
-    if (!this.proc) return
+    if (!this.transport) return
     this.write({ jsonrpc: '2.0', id, result })
   }
 
   private write(message: JsonRpcMessage): void {
-    const proc = this.proc
-    if (!proc) return
+    const transport = this.transport
+    if (!transport) return
     try {
-      proc.stdin.write(encodeMessage(message))
+      transport.write(encodeMessage(message))
     } catch (err) {
       this.rejectPending(err instanceof Error ? err : new Error(String(err)))
     }
@@ -1078,7 +1177,12 @@ export class LanguageServerManager extends EventEmitter {
           }
         },
         (err: unknown) => {
-          console.warn(`[lsp] ${session.config.id} failed to start:`, err)
+          // A tcp peer that is simply offline reports `waiting`, not a fault, and
+          // rejects `ensureReady` on every keystroke — logging it would be the
+          // flood the socket path is built to avoid.
+          if (session.status.state !== 'waiting') {
+            console.warn(`[lsp] ${session.config.id} failed to start:`, err)
+          }
         }
       )
     }

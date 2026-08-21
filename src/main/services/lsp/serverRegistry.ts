@@ -48,6 +48,7 @@ import {
 } from './serverPaths'
 import { catalogLanguageServers } from './catalog'
 import { loadUserServers } from './userServers'
+import type { LspTransportConfig } from './transport'
 
 /** Registry ids, exported because the manager routes between them by name. */
 export const TYPESCRIPT_SERVER_ID = 'typescript'
@@ -71,6 +72,13 @@ export interface LanguageServerConfig {
   id: string
   /** Origin of this config. Defaults to `builtin` when a source omits it. */
   source?: LspServerSource
+  /**
+   * How this server is reached. Absent (or `{ kind: 'stdio' }`) means Kleron
+   * spawns `command` and owns the process; `{ kind: 'tcp', … }` means it is
+   * already running and Kleron only connects to it — a lifecycle where we send
+   * `processId: null`, reconnect instead of restart, and never kill the peer.
+   */
+  transport?: LspTransportConfig
   /** Executable name or absolute path; resolved through `PATH` when bare. */
   command: string
   args: PerRoot<string[]>
@@ -104,6 +112,13 @@ export interface LanguageServerConfig {
    * is answered, and the first one in a cold repository pays for project load.
    */
   requestTimeoutMs?: number
+  /**
+   * Fixed delay between reconnect attempts for a `tcp` transport — no
+   * exponential backoff and no attempt cap, because a closed port is a peer that
+   * is not up *yet*, not a binary that is broken. Ignored for `stdio` (a crash
+   * there uses the `restartDelay` backoff instead). Defaults to 3s.
+   */
+  reconnectIntervalMs?: number
   /**
    * Why this server cannot run, when it cannot. A config with a reason is still
    * registered — that is what lets the editor say "rust-analyzer is not

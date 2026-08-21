@@ -62,6 +62,13 @@ describe('buildRegistrySnapshot', () => {
     expect(entries[0].status).toBe('starting')
   })
 
+  it('reports starting for a tcp peer that is waiting to reconnect', () => {
+    // A `waiting` session is trying to reach its peer; the table shows a spinner,
+    // not a settled idle it would read as "nothing to do".
+    const { entries } = snapshot({ statuses: [status({ state: 'waiting' })] })
+    expect(entries[0].status).toBe('starting')
+  })
+
   it('is idle when installed and enabled but no session exists', () => {
     const { entries } = snapshot()
     expect(entries[0].status).toBe('idle')

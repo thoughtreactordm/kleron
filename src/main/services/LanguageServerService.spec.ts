@@ -1,7 +1,9 @@
 import fs from 'fs'
 import os from 'os'
+import net from 'net'
 import path from 'path'
 import { pathToFileURL } from 'url'
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { LspDiagnosticsPayload, LspServerStatus, LspTextDocument } from '@shared/lsp'
 import { LanguageServerManager } from './LanguageServerService'
@@ -131,6 +133,16 @@ describe('lifecycle', () => {
       documentSymbols: true
     })
     expect(statuses.map((entry) => entry.state)).toEqual(['starting', 'running'])
+  })
+
+  it('identifies itself with our pid to a server it spawned', async () => {
+    manager.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(manager)
+
+    // A stdio server is ours; the LSP spec's `processId` is the pid that started
+    // it, so it is honestly our own — the tcp path sends `null` instead.
+    const init = (await trace(manager)).find((entry) => entry.method === 'initialize')
+    expect(init?.params.processId).toBe(process.pid)
   })
 
   it('keys sessions by workspace root, so two roots get a server each', async () => {
@@ -669,4 +681,166 @@ describe('disabled servers (editor.lsp.disabled)', () => {
     expect(manager.sessionFor(filePath, 'stub-lang')).toBe(before)
     expect(statuses).toEqual([])
   })
+})
+
+// ---------------------------------------------------------------------------
+// TCP transport, non-owned lifecycle (WS15-16)
+// ---------------------------------------------------------------------------
+//
+// The same stub, reached over a socket instead of pipes (`--tcp`). What is
+// under test is the lifecycle that inverts for a server we did not spawn:
+// `processId: null`, a patient reconnect where a crash would restart, and a
+// disposal that lets the peer live.
+
+describe('tcp transport', () => {
+  let stub: ChildProcessWithoutNullStreams | null = null
+  let tcp: LanguageServerManager | null = null
+
+  /** A momentarily-free port: bind to 0, read the assignment, release it. */
+  function freePort(): Promise<number> {
+    return new Promise((resolve, reject) => {
+      const srv = net.createServer()
+      srv.on('error', reject)
+      srv.listen(0, '127.0.0.1', () => {
+        const port = (srv.address() as net.AddressInfo).port
+        srv.close(() => resolve(port))
+      })
+    })
+  }
+
+  /** Start the stub listening on `port`, resolving once it announces itself. */
+  function startStub(port: number): Promise<ChildProcessWithoutNullStreams> {
+    const proc = spawn(process.execPath, [FIXTURE, '--tcp', String(port)])
+    return new Promise((resolve, reject) => {
+      let seen = ''
+      const timer = setTimeout(() => reject(new Error('stub never listened')), 5000)
+      const onData = (chunk: Buffer): void => {
+        seen += chunk.toString('utf-8')
+        if (!/LISTENING \d+/.test(seen)) return
+        clearTimeout(timer)
+        proc.stdout.off('data', onData)
+        resolve(proc)
+      }
+      proc.stdout.on('data', onData)
+      proc.on('exit', () => {
+        clearTimeout(timer)
+        reject(new Error('stub exited before listening'))
+      })
+    })
+  }
+
+  function tcpManager(port: number): LanguageServerManager {
+    const config: LanguageServerConfig = {
+      id: 'stub-tcp',
+      // Never spawned — present only because the shape requires it.
+      command: 'unused',
+      args: [],
+      transport: { kind: 'tcp', port },
+      // A short, fixed cadence keeps the reconnect tests quick without changing
+      // the property under test (that it is fixed, not an escalating backoff).
+      reconnectIntervalMs: 150,
+      languageIds: ['stub-lang'],
+      rootMarkers: [ROOT_MARKER],
+      initializeTimeoutMs: 10_000
+    }
+    const next = new LanguageServerManager({ registry: [config], resolveProjectRoot: () => root })
+    next.onStatus((status) => statuses.push(status))
+    next.onDiagnostics((payload) => diagnostics.push(payload))
+    return next
+  }
+
+  afterEach(() => {
+    tcp?.shutdownAll()
+    tcp = null
+    stub?.kill('SIGKILL')
+    stub = null
+  })
+
+  it('connects over TCP and initializes with processId: null', async () => {
+    const port = await freePort()
+    stub = await startStub(port)
+    tcp = tcpManager(port)
+
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(tcp)
+
+    const session = tcp.sessionFor(filePath, 'stub-lang')!
+    const entries = (await session.request('kleron/trace', {})) as TraceEntry[]
+    const init = entries.find((entry) => entry.method === 'initialize')
+    // Not our process — claiming our pid would invite the peer to die with us.
+    expect(init?.params.processId).toBeNull()
+  }, 15_000)
+
+  it('waits (not restarts) when the peer drops, then reconnects and resyncs', async () => {
+    const port = await freePort()
+    stub = await startStub(port)
+    tcp = tcpManager(port)
+
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(tcp)
+    // A later edit the reconnect must replay, not the text it opened with.
+    tcp.notify({ kind: 'didChange', document: document('alpha gamma\n', 2) })
+
+    // Drop the peer. A server we do not own going away is `waiting`, never the
+    // `failed`/`restarting` a crash of our own child would be.
+    statuses.length = 0
+    stub.kill('SIGKILL')
+    const waiting = await awaitStatus(tcp, (status) => status.state === 'waiting')
+    expect(waiting.restarts).toBe(0)
+    expect(statuses.some((s) => s.state === 'failed' || s.state === 'restarting')).toBe(false)
+
+    // Bring a fresh peer up on the same port; the patient reconnect finds it.
+    statuses.length = 0
+    stub = await startStub(port)
+    await awaitStatus(tcp, (status) => status.state === 'running', 10_000)
+
+    // The reconnected session replays the open document — at its latest version.
+    const session = tcp.sessionFor(filePath, 'stub-lang')!
+    const entries = (await session.request('kleron/trace', {})) as TraceEntry[]
+    const opens = entries.filter((entry) => entry.method === 'textDocument/didOpen')
+    expect(opens).toHaveLength(1)
+    expect(opens[0].params.textDocument).toMatchObject({ version: 2, text: 'alpha gamma\n' })
+  }, 20_000)
+
+  it('does not give up like a restart would — reconnect is uncapped', async () => {
+    const port = await freePort()
+    stub = await startStub(port)
+    tcp = tcpManager(port)
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(tcp)
+
+    // Six drops — past MAX_RESTARTS (5), the point a crashing child would be
+    // declared `failed`. A non-owned peer never is: it just keeps waiting.
+    for (let i = 0; i < 6; i++) {
+      statuses.length = 0
+      stub!.kill('SIGKILL')
+      await awaitStatus(tcp, (status) => status.state === 'waiting')
+      stub = await startStub(port)
+      const revived = await awaitStatus(tcp, (status) => status.state === 'running', 10_000)
+      // `restarts` is the crash-restart budget; a reconnect never spends it.
+      expect(revived.restarts).toBe(0)
+    }
+    expect(statuses.some((s) => s.state === 'failed')).toBe(false)
+  }, 30_000)
+
+  it('leaves the peer alive when the session is disposed', async () => {
+    const port = await freePort()
+    stub = await startStub(port)
+    tcp = tcpManager(port)
+
+    tcp.notify({ kind: 'didOpen', document: document('alpha beta\n', 1) })
+    await running(tcp)
+
+    let exited = false
+    stub.on('exit', () => {
+      exited = true
+    })
+
+    // Disposal closes our socket; a server we do not own must outlive it.
+    tcp.shutdownAll()
+    tcp = null
+    await new Promise((r) => setTimeout(r, 250))
+    expect(exited).toBe(false)
+    expect(stub.killed).toBe(false)
+  }, 15_000)
 })

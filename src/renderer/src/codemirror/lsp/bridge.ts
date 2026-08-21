@@ -174,9 +174,12 @@ const STATUS_PRIORITY: Record<LspServerStatus['state'], number> = {
   failed: 0,
   restarting: 1,
   unavailable: 2,
-  starting: 3,
-  stopped: 4,
-  running: 5
+  // A tcp peer we cannot reach is worth surfacing over a server merely starting:
+  // `starting` resolves itself, `waiting` stays until the peer comes up.
+  waiting: 3,
+  starting: 4,
+  stopped: 5,
+  running: 6
 }
 
 export function statusFor(languageId: LspLanguageId): LspServerStatus | null {

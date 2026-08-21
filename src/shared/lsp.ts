@@ -237,6 +237,13 @@ export type LspServerState =
   | 'running'
   /** Died; a restart is scheduled. */
   | 'restarting'
+  /**
+   * A server we do not own (a TCP peer) is not reachable — its port is closed —
+   * and we are reconnecting at a fixed interval. Neutral, not a fault: the peer
+   * being offline is the expected steady state, distinct from a crash we would
+   * `restart` or a binary we would call `failed`.
+   */
+  | 'waiting'
   /** Shut down deliberately (project closed, app quitting). */
   | 'stopped'
   /** Gave up — binary missing, or the restart budget is spent. */

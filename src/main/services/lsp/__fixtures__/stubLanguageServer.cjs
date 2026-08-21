@@ -1,4 +1,4 @@
-/* eslint-disable @typescript-eslint/explicit-function-return-type */
+/* eslint-disable @typescript-eslint/explicit-function-return-type, @typescript-eslint/no-require-imports */
 // A minimal, honest LSP server for testing `LanguageServerManager`.
 //
 // It speaks the real base protocol over real pipes, so the test exercises the
@@ -19,7 +19,12 @@
 // `--garbage` writes an unframed line before answering (a real server logging
 // to stdout by mistake), `--slow-init <ms>` delays the initialize response,
 // `--suffix <text>` appends to every completion label and symbol name so two
-// instances can be told apart when their answers are merged.
+// instances can be told apart when their answers are merged, `--tcp <port>`
+// listens on a socket instead of speaking stdio — the same server body, reached
+// the way a non-owned peer is (pass `0` to let the OS choose; the chosen port is
+// printed as `LISTENING <port>` on stdout so a test can read it back).
+
+const net = require('net')
 
 const args = process.argv.slice(2)
 const hasFlag = (flag) => args.includes(flag)
@@ -41,39 +46,63 @@ let tsserverRequestId = 0
 /** Everything received, in arrival order — the trace a test asserts on. */
 const received = []
 
-let buffer = Buffer.alloc(0)
+/** Where `send` writes — process.stdout in stdio mode, the socket in tcp mode. */
+let out = process.stdout
 
-process.stdin.on('data', (chunk) => {
-  buffer = Buffer.concat([buffer, chunk])
+/** Decode framed messages off `input`, dispatching each to `handle`. */
+function readFrom(input) {
+  let buffer = Buffer.alloc(0)
+  input.on('data', (chunk) => {
+    buffer = Buffer.concat([buffer, chunk])
 
-  for (;;) {
-    const headerEnd = buffer.indexOf('\r\n\r\n')
-    if (headerEnd === -1) return
+    for (;;) {
+      const headerEnd = buffer.indexOf('\r\n\r\n')
+      if (headerEnd === -1) return
 
-    const header = buffer.subarray(0, headerEnd).toString('ascii')
-    const match = /Content-Length: (\d+)/i.exec(header)
-    if (!match) {
-      buffer = buffer.subarray(headerEnd + 4)
-      continue
+      const header = buffer.subarray(0, headerEnd).toString('ascii')
+      const match = /Content-Length: (\d+)/i.exec(header)
+      if (!match) {
+        buffer = buffer.subarray(headerEnd + 4)
+        continue
+      }
+
+      const start = headerEnd + 4
+      const end = start + Number(match[1])
+      if (buffer.length < end) return
+
+      const body = buffer.subarray(start, end).toString('utf-8')
+      buffer = buffer.subarray(end)
+      handle(JSON.parse(body))
     }
+  })
+}
 
-    const start = headerEnd + 4
-    const end = start + Number(match[1])
-    if (buffer.length < end) return
+const tcpPort = flagValue('--tcp', -1)
 
-    const body = buffer.subarray(start, end).toString('utf-8')
-    buffer = buffer.subarray(end)
-    handle(JSON.parse(body))
-  }
-})
-
-// Closing stdin is how the manager asks a server to stop.
-process.stdin.on('end', () => process.exit(0))
+if (tcpPort >= 0) {
+  // A server we do not own: it outlives any one client. A socket closing is not
+  // a reason to exit — the next client (a reconnect) gets a clean conversation.
+  const server = net.createServer((socket) => {
+    out = socket
+    received.length = 0
+    tsserverPending.clear()
+    tsserverRequestId = 0
+    readFrom(socket)
+    socket.on('error', () => {})
+  })
+  server.listen(tcpPort, '127.0.0.1', () => {
+    process.stdout.write(`LISTENING ${server.address().port}\n`)
+  })
+} else {
+  readFrom(process.stdin)
+  // Closing stdin is how the manager asks a stdio server to stop.
+  process.stdin.on('end', () => process.exit(0))
+}
 
 function send(message) {
   const body = Buffer.from(JSON.stringify(message), 'utf-8')
-  process.stdout.write(`Content-Length: ${body.length}\r\n\r\n`)
-  process.stdout.write(body)
+  out.write(`Content-Length: ${body.length}\r\n\r\n`)
+  out.write(body)
 }
 
 function respond(id, result) {

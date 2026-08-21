@@ -57,7 +57,10 @@ function entryStatus(
 
   const mine = statuses.filter((s) => s.serverId === config.id)
   if (mine.some((s) => s.state === 'running')) return 'running'
-  if (mine.some((s) => s.state === 'starting' || s.state === 'restarting')) return 'starting'
+  // `waiting` — a tcp peer we are reconnecting to — reads as "coming up" here,
+  // alongside the spawn states: the row shows a spinner, not a settled idle.
+  if (mine.some((s) => s.state === 'starting' || s.state === 'restarting' || s.state === 'waiting'))
+    return 'starting'
   return 'idle'
 }
 

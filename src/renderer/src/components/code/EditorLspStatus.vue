@@ -80,6 +80,18 @@ const status = computed<Presentation | null>(() => {
         icon: 'i-lucide-loader-circle',
         tone: 'text-muted animate-spin'
       }
+    case 'waiting':
+      // A server we connect to rather than spawn, whose port is not open yet.
+      // Neutral, not a warning: nothing is broken, we are just waiting for it —
+      // so a muted plug, not the amber of a crash.
+      return {
+        label: `${name} waiting`,
+        detail: current.message
+          ? `${current.message}. Intelligence resumes once it is reachable.`
+          : `Waiting for ${name} to become reachable.`,
+        icon: 'i-lucide-plug',
+        tone: 'text-muted'
+      }
     // `unavailable` (nothing serves this language), `stopped` (idle) and
     // `running` are all the editor working as intended.
     default:

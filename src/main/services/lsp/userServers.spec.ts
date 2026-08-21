@@ -157,6 +157,61 @@ describe('loadLspJson', () => {
     expect(result.configs[0].languageIds).toEqual(['go'])
   })
 
+  // ── TCP transport (WS15-16) ───────────────────────────────────────────────
+
+  it('accepts a tcp server with no command and does not mark it unavailable', () => {
+    // A server we connect to has no local binary to find, so the missing
+    // `command` must not become an `unavailableReason` that stops us connecting.
+    const filePath = writeLspJson(root, [
+      { id: 'godot', transport: { kind: 'tcp', port: 6005 }, languageIds: ['gdscript'] }
+    ])
+    const result = loadLspJson(filePath)
+    expect(result.errors).toEqual([])
+    expect(result.configs).toHaveLength(1)
+    expect(result.configs[0].transport).toEqual({ kind: 'tcp', port: 6005 })
+    expect(result.configs[0].unavailableReason).toBeUndefined()
+  })
+
+  it('carries host through when given', () => {
+    const filePath = writeLspJson(root, [
+      {
+        id: 'remote',
+        transport: { kind: 'tcp', host: '10.0.0.2', port: 9999 },
+        languageIds: ['python']
+      }
+    ])
+    const result = loadLspJson(filePath)
+    expect(result.errors).toEqual([])
+    expect(result.configs[0].transport).toEqual({ kind: 'tcp', host: '10.0.0.2', port: 9999 })
+  })
+
+  it('rejects a tcp transport without a valid port', () => {
+    const filePath = writeLspJson(root, [
+      { id: 'godot', transport: { kind: 'tcp' }, languageIds: ['gdscript'] }
+    ])
+    const result = loadLspJson(filePath)
+    expect(result.configs).toEqual([])
+    expect(result.errors[0].message).toContain('transport.port')
+  })
+
+  it('rejects an unknown transport kind', () => {
+    const filePath = writeLspJson(root, [
+      { id: 'x', command: 'x', transport: { kind: 'websocket' }, languageIds: ['go'] }
+    ])
+    const result = loadLspJson(filePath)
+    expect(result.configs).toEqual([])
+    expect(result.errors[0].message).toContain('transport.kind')
+  })
+
+  it('still requires a command for a stdio transport', () => {
+    const filePath = writeLspJson(root, [
+      { id: 'gopls', transport: { kind: 'stdio' }, languageIds: ['go'] }
+    ])
+    const result = loadLspJson(filePath)
+    expect(result.configs).toEqual([])
+    expect(result.errors[0].message).toContain('"command"')
+  })
+
   it('prefers languageIds over extensions when both are present', () => {
     const filePath = writeLspJson(root, [
       { id: 'gopls', command: 'gopls', languageIds: ['golang'], extensions: ['.go'] }
