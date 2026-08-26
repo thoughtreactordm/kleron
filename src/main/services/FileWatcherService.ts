@@ -1,6 +1,7 @@
 import path from 'path'
 import chokidar, { type FSWatcher } from 'chokidar'
 import { broadcast } from './windowBroadcast'
+import { createProjectIgnore } from '../util/projectIgnore'
 
 // `.git/index` is deliberately NOT matched. The renderer's gitStore.refresh runs
 // `git status` on every git:changed, and `git status` rewrites the index stat-
@@ -67,19 +68,17 @@ export class FileWatcherService {
   }
 
   private startFileWatcher(projectPath: string): void {
+    // Route through the shared ignore predicate rather than a private regex list.
+    // The old hardcoded array had `dist`/`build`/`out` but not `release`/`*.asar`,
+    // so the walker descended into `release/` and the readdir that discovered a
+    // vendored `default_app.asar` stat'd it — pinning the archive for the process
+    // lifetime and making the watched project's own electron-builder run fail with
+    // EBUSY. ALWAYS_IGNORED is a strict superset, so this can no longer drift.
+    // chokidar hands the function absolute paths (we watch an absolute path), which
+    // is exactly what `ignores` expects.
+    const projectIgnore = createProjectIgnore(projectPath)
     this.watcher = chokidar.watch(projectPath, {
-      ignored: [
-        /(^|[/\\])\.git([/\\]|$)/,
-        /(^|[/\\])node_modules([/\\]|$)/,
-        /(^|[/\\])\.cache([/\\]|$)/,
-        /(^|[/\\])\.vite([/\\]|$)/,
-        /(^|[/\\])\.next([/\\]|$)/,
-        /(^|[/\\])\.nuxt([/\\]|$)/,
-        /(^|[/\\])__pycache__([/\\]|$)/,
-        /(^|[/\\])dist([/\\]|$)/,
-        /(^|[/\\])build([/\\]|$)/,
-        /(^|[/\\])out([/\\]|$)/
-      ],
+      ignored: (candidate: string) => projectIgnore.ignores(candidate),
       ignoreInitial: true,
       persistent: true,
       awaitWriteFinish: { stabilityThreshold: 100, pollInterval: 50 },
