@@ -40,6 +40,7 @@ export type ShortcutAction =
   | 'preset.writing'
   | 'preset.designer'
   | 'preset.agentic'
+  | 'layout.toggleMode'
   | 'chat.permission.allow'
   | 'chat.permission.allowAlways'
   | 'chat.permission.deny'
@@ -121,6 +122,9 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'preset.writing': 'ctrl_alt_3',
   'preset.designer': 'ctrl_alt_4',
   'preset.agentic': 'ctrl_alt_5',
+  // Adjacent to the preset chords (ctrl_alt_1–5). Shift distinguishes it from
+  // chat.permissionMode.cycle (ctrl_alt_m).
+  'layout.toggleMode': 'ctrl_alt_shift_m',
   'chat.permission.allow': 'ctrl_alt_a',
   'chat.permission.allowAlways': 'ctrl_alt_shift_a',
   'chat.permission.deny': 'ctrl_alt_d',

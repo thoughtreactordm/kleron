@@ -121,7 +121,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Layout
   'layout.activePreset': 'Orchestration',
+  'layout.defaultMode': 'chat' as const,
   'layout.customLayouts': {} as Record<string, object>,
+  'layout.editorCustomLayouts': {} as Record<string, object>,
   'layout.rememberPerProject': true,
   'layout.popoutBounds': {} as Record<
     string,

@@ -63,6 +63,10 @@ function migrateValue(key: string, value: unknown): unknown | undefined {
         ? 'blink'
         : undefined
 
+    // WS17-4: the second workspace mode shipped as Editor Mode, not Agent Mode.
+    case 'layout.defaultMode':
+      return value === 'agent' ? 'editor' : undefined
+
     default:
       return undefined
   }
@@ -112,6 +116,15 @@ export function migrateStoredSettings(raw: Record<string, unknown>): boolean {
       raw['editor.lsp.disabled'] = disabled
       changed = true
     }
+  }
+
+  // WS17-4: custom layouts for the second workspace moved off the draft key.
+  if (raw['layout.agentCustomLayouts'] !== undefined) {
+    if (raw['layout.editorCustomLayouts'] === undefined) {
+      raw['layout.editorCustomLayouts'] = raw['layout.agentCustomLayouts']
+    }
+    delete raw['layout.agentCustomLayouts']
+    changed = true
   }
 
   for (const key of REMOVED_KEYS) {

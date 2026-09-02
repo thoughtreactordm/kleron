@@ -79,10 +79,9 @@ import {
   useLayoutStore,
   dockviewApi,
   isPanelDragging,
+  layoutFlipInProgress,
   resolvePosition,
   cleanupEmptyEdgeGroups,
-  applyAllConstraints,
-  restoreAutoHideEdges,
   autoHideEdges,
   chatZoneGroup,
   panelCapabilitiesFor,
@@ -106,6 +105,7 @@ const kleronTheme: DockviewTheme = {
 let persistTimer: ReturnType<typeof setTimeout> | null = null
 
 function debouncedPersist(): void {
+  if (layoutFlipInProgress.value) return
   if (persistTimer !== null) clearTimeout(persistTimer)
   persistTimer = setTimeout(() => {
     persistTimer = null
@@ -154,6 +154,7 @@ function endDrag(): void {
   // they repaint at the layout's pre-drop bounds.
   setTimeout(() => {
     isPanelDragging.value = false
+    layout.flushPendingModeFlip()
   }, 50)
 }
 
@@ -198,34 +199,7 @@ function beginDrag(panelId: string | null): void {
 
 function onReady(event: DockviewReadyEvent): void {
   dockviewApi.value = event.api
-
-  if (layout.savedState) {
-    try {
-      event.api.fromJSON(layout.savedState)
-      // A snapshot that restores to zero panels is a broken workspace — fall
-      // back to the default preset instead of booting into a blank, soft-locked
-      // dock. (layout.persistLayout refuses to save an empty grid, but a
-      // pre-existing bad snapshot must still recover on restore.)
-      if (event.api.panels.length === 0) throw new Error('restored layout has no panels')
-      lockChatGroup(event.api)
-      applyAllConstraints(event.api)
-      cleanupEmptyEdgeGroups(event.api)
-      restoreAutoHideEdges(event.api)
-      void layout.repairChatPanels(event.api)
-    } catch {
-      layout.buildDefaultLayout(event.api)
-      applyAllConstraints(event.api)
-      cleanupEmptyEdgeGroups(event.api)
-      restoreAutoHideEdges(event.api)
-      void layout.repairChatPanels(event.api)
-    }
-  } else {
-    layout.buildDefaultLayout(event.api)
-    applyAllConstraints(event.api)
-    cleanupEmptyEdgeGroups(event.api)
-    restoreAutoHideEdges(event.api)
-    void layout.repairChatPanels(event.api)
-  }
+  void layout.restoreLiveLayout()
 
   event.api.onWillDragPanel((e) => {
     if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
@@ -286,7 +260,7 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
-  // removed programmatically. Agent Mode has no chat zone, so this does nothing.
+  // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   event.api.onDidRemovePanel((removed) => {
     if (
       panelKind(removed.id) === 'chat' &&

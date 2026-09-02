@@ -1,0 +1,235 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import type { DockviewApi, SerializedDockview } from 'dockview-core'
+import { setupHarness } from './_harness'
+import { useLayoutStore, dockviewApi, isPanelDragging, workspaceMode } from '../layout'
+import { LEGACY_V2_KEY, readSnapshot, snapshotKey, writeSnapshot } from '../layoutStorage'
+import { chatPanelId } from '@shared/panelId'
+
+function installLocalStorage(): Map<string, string> {
+  const store = new Map<string, string>()
+  const ls = {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, String(value))
+    },
+    removeItem: (key: string) => {
+      store.delete(key)
+    },
+    clear: () => store.clear(),
+    key: (i: number) => [...store.keys()][i] ?? null,
+    get length() {
+      return store.size
+    }
+  }
+  Object.defineProperty(globalThis, 'localStorage', { value: ls, configurable: true })
+  return store
+}
+
+interface FakePanel {
+  id: string
+  params?: Record<string, unknown>
+  group: {
+    header: { hidden: boolean }
+    panels: FakePanel[]
+    api: { id: string; location: { type: 'grid' } }
+  }
+  api: { setActive: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }
+}
+
+function snapshotOf(ids: string[]): SerializedDockview {
+  return {
+    grid: { root: {}, width: 800, height: 600, orientation: 0 },
+    panels: Object.fromEntries(ids.map((id) => [id, { id }])),
+    activeGroup: undefined
+  } as unknown as SerializedDockview
+}
+
+function fakeApi(initialIds: string[]): {
+  api: DockviewApi
+  panels: FakePanel[]
+} {
+  const group = {
+    header: { hidden: false },
+    panels: [] as FakePanel[],
+    api: { id: 'g1', location: { type: 'grid' as const }, setConstraints: vi.fn() }
+  }
+  const panels: FakePanel[] = []
+  function add(id: string, params?: Record<string, unknown>): FakePanel {
+    const p: FakePanel = {
+      id,
+      params,
+      group,
+      api: { setActive: vi.fn(), close: vi.fn() }
+    }
+    panels.push(p)
+    group.panels.push(p)
+    return p
+  }
+  for (const id of initialIds) add(id)
+
+  const api = {
+    get panels() {
+      return panels
+    },
+    get groups() {
+      return [group]
+    },
+    get activePanel() {
+      return panels[0]
+    },
+    getPanel(id: string) {
+      return panels.find((p) => p.id === id)
+    },
+    addPanel(opts: { id: string; params?: Record<string, unknown> }) {
+      const existing = panels.find((p) => p.id === opts.id)
+      if (existing) return existing
+      return add(opts.id, opts.params)
+    },
+    removePanel(panel: FakePanel) {
+      const i = panels.findIndex((p) => p.id === panel.id)
+      if (i !== -1) panels.splice(i, 1)
+      const gi = group.panels.indexOf(panel)
+      if (gi !== -1) group.panels.splice(gi, 1)
+    },
+    toJSON() {
+      return snapshotOf(panels.map((p) => p.id))
+    },
+    fromJSON(state: SerializedDockview) {
+      panels.length = 0
+      group.panels.length = 0
+      for (const id of Object.keys(state.panels ?? {})) add(id)
+    },
+    clear() {
+      panels.length = 0
+      group.panels.length = 0
+    },
+    getEdgeGroup() {
+      return undefined
+    },
+    removeEdgeGroup() {
+      return undefined
+    },
+    addEdgeGroup() {
+      return {
+        id: 'edge-left',
+        collapse() {
+          return undefined
+        },
+        isCollapsed: () => false
+      }
+    }
+  } as unknown as DockviewApi
+  return { api, panels }
+}
+
+describe('layout — mode flip + dual persistence', () => {
+  let layout: ReturnType<typeof useLayoutStore>
+
+  beforeEach(() => {
+    installLocalStorage()
+    setupHarness()
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    isPanelDragging.value = false
+    dockviewApi.value = null
+  })
+
+  it('persistLayout writes the current mode snapshot through the storage module', () => {
+    const { api } = fakeApi(['explorer', chatPanelId('c1')])
+    dockviewApi.value = api
+    expect(layout.persistLayout()).toBe(true)
+    expect(Object.keys(readSnapshot('chat')?.panels ?? {}).sort()).toEqual(
+      ['explorer', chatPanelId('c1')].sort()
+    )
+    expect(readSnapshot('editor')).toBeNull()
+  })
+
+  it('a successful flip saves outgoing and restores incoming exactly', async () => {
+    writeSnapshot('editor', snapshotOf(['terminal', 'editor']))
+    const { api, panels } = fakeApi(['explorer', chatPanelId('c1')])
+    dockviewApi.value = api
+
+    const ok = await layout.setWorkspaceMode('editor')
+    expect(ok).toBe(true)
+    expect(workspaceMode.value).toBe('editor')
+    expect(Object.keys(readSnapshot('chat')?.panels ?? {}).sort()).toEqual(
+      ['explorer', chatPanelId('c1')].sort()
+    )
+    expect(panels.map((p) => p.id).sort()).toEqual(['editor', 'terminal'].sort())
+  })
+
+  it('a failed outgoing save cancels the flip and leaves the layout mounted', async () => {
+    const { api, panels } = fakeApi(['explorer'])
+    dockviewApi.value = api
+    const originalSet = localStorage.setItem.bind(localStorage)
+    localStorage.setItem = ((key: string, value: string) => {
+      if (String(key).startsWith('layout-state-v3:')) throw new Error('quota')
+      originalSet(key, value)
+    }) as typeof localStorage.setItem
+
+    const ok = await layout.setWorkspaceMode('editor')
+    expect(ok).toBe(false)
+    expect(workspaceMode.value).toBe('chat')
+    expect(panels.map((p) => p.id)).toEqual(['explorer'])
+  })
+
+  it('defers the flip while a Dockview drag is active, then applies it', async () => {
+    writeSnapshot('editor', snapshotOf(['kanban']))
+    const { api } = fakeApi(['explorer'])
+    dockviewApi.value = api
+    isPanelDragging.value = true
+
+    const ok = await layout.setWorkspaceMode('editor')
+    expect(ok).toBe(true)
+    expect(workspaceMode.value).toBe('chat')
+
+    isPanelDragging.value = false
+    layout.flushPendingModeFlip()
+    await vi.waitFor(() => expect(workspaceMode.value).toBe('editor'))
+    expect(api.panels.map((p) => p.id)).toEqual(['kanban'])
+  })
+
+  it('Editor Mode restore is valid with zero chat panels', async () => {
+    writeSnapshot('editor', snapshotOf(['explorer', 'terminal']))
+    const { api } = fakeApi([chatPanelId('c1')])
+    dockviewApi.value = api
+    await layout.setWorkspaceMode('editor')
+    expect(api.panels.some((p) => p.id.startsWith('chat:'))).toBe(false)
+    expect(api.panels.map((p) => p.id).sort()).toEqual(['explorer', 'terminal'].sort())
+  })
+
+  it('does not inspect legacy keys when a v3 Chat Mode snapshot exists', async () => {
+    writeSnapshot('chat', snapshotOf([chatPanelId('canon')]))
+    localStorage.setItem(LEGACY_V2_KEY, JSON.stringify(snapshotOf(['chat', 'wiki'])))
+    const { api } = fakeApi(['explorer'])
+    dockviewApi.value = api
+    await layout.hydrate()
+    await layout.restoreLiveLayout()
+    expect(api.panels.some((p) => p.id === 'wiki' || p.id === 'chat')).toBe(false)
+    expect(localStorage.getItem(LEGACY_V2_KEY)).not.toBeNull()
+  })
+
+  it('layout.ts never touches layout-state localStorage directly', () => {
+    const src = readFileSync(resolve(__dirname, '../layout.ts'), 'utf8')
+    expect(src).not.toMatch(/localStorage/)
+    expect(src).toContain('writeSnapshot')
+    expect(src).toContain('readSnapshot')
+    expect(snapshotKey('chat')).toBe('layout-state-v3:chat')
+  })
+
+  it('migrates a v2 layout into v3 Chat Mode and removes legacy keys after a successful write', async () => {
+    localStorage.setItem(LEGACY_V2_KEY, JSON.stringify(snapshotOf(['chat', 'explorer'])))
+    const { api } = fakeApi([])
+    dockviewApi.value = api
+    await layout.hydrate()
+    expect(workspaceMode.value).toBe('chat')
+    await layout.restoreLiveLayout()
+    expect(readSnapshot('chat')).not.toBeNull()
+    expect(localStorage.getItem(LEGACY_V2_KEY)).toBeNull()
+    expect(api.panels.some((p) => p.id === 'chat')).toBe(false)
+    expect(api.panels.some((p) => p.id.startsWith('chat:'))).toBe(true)
+    expect(api.panels.some((p) => p.id === 'explorer')).toBe(true)
+  })
+})

@@ -1,17 +1,30 @@
 <template>
   <SettingsSection
     label="Layout"
-    description="Panel layout presets and per-project persistence."
+    description="Panel layout presets, workspace mode, and per-project persistence."
   >
     <div class="space-y-6">
       <UFormField
         v-show="vis('layout.activePreset')"
         label="Default Preset"
-        description="The panel layout applied when opening the app or switching projects."
+        description="The panel layout applied when opening the app or switching projects (Chat Mode seed)."
       >
         <USelect
           v-model="layoutActivePreset"
           :items="LAYOUT_PRESET_ITEMS"
+          value-key="value"
+          class="w-40"
+        />
+      </UFormField>
+
+      <UFormField
+        v-show="vis('layout.defaultMode')"
+        label="Default Mode"
+        description="Workspace mode used on first launch when none has been stored yet. Chat Mode keeps a protected conversation zone; Editor Mode does not."
+      >
+        <USelect
+          v-model="layoutDefaultMode"
+          :items="LAYOUT_MODE_ITEMS"
           value-key="value"
           class="w-40"
         />
@@ -28,7 +41,8 @@
       <div v-show="panelDefaultsVisible">
         <p class="type-section-label text-muted mb-4">Default Panels</p>
         <p class="text-xs text-muted mb-4">
-          Which panels open on launch when no saved layout exists. Chat is always visible.
+          Which panels open on launch when no saved layout exists. In Chat Mode a conversation
+          occupies the center zone; Editor Mode has no privileged chat zone.
         </p>
         <div class="space-y-4">
           <UFormField
@@ -136,9 +150,19 @@ const LAYOUT_PRESET_ITEMS = [
   { label: 'Agentic', value: 'Agentic' }
 ]
 
+const LAYOUT_MODE_ITEMS = [
+  { label: 'Chat Mode', value: 'chat' },
+  { label: 'Editor Mode', value: 'editor' }
+]
+
 const layoutActivePreset = computed({
   get: () => settingsStore.get('layout.activePreset') as string,
   set: (v: string) => settingsStore.set('layout.activePreset', v)
+})
+
+const layoutDefaultMode = computed({
+  get: () => settingsStore.get('layout.defaultMode') as 'chat' | 'editor',
+  set: (v: 'chat' | 'editor') => settingsStore.set('layout.defaultMode', v)
 })
 
 const layoutRememberPerProject = computed({

@@ -280,10 +280,17 @@ export interface SettingsSchema {
   'media.defaultPlaybackSpeed': number
 
   // Layout
-  /** Active layout preset name */
+  /** Active layout preset name (Chat Mode seed / Chat Mode active preset) */
   'layout.activePreset': string
-  /** User-saved custom layout snapshots keyed by name (dockview serialization JSON) */
+  /**
+   * Workspace mode used on first launch when no mode has been stored yet.
+   * After the first session, the stored current mode wins.
+   */
+  'layout.defaultMode': 'chat' | 'editor'
+  /** User-saved custom layout snapshots keyed by name (Chat Mode) */
   'layout.customLayouts': Record<string, object>
+  /** User-saved custom layout snapshots for Editor Mode */
+  'layout.editorCustomLayouts': Record<string, object>
   /** Persist the active layout per project rather than globally */
   'layout.rememberPerProject': boolean
   /** Saved popout window bounds keyed by panel ID */

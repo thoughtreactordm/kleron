@@ -274,6 +274,14 @@ function readRect(): void {
 /** Open/focus the step's panel (if any) so the spotlight has a live target. */
 function ensurePanel(panelId?: string): void {
   if (!panelId) return
+  if (panelId === 'chat') {
+    // Target the chat-zone role via data-tour-id="chat" on ChatPanel. Open a
+    // conversation panel so the spotlight has something to highlight in either
+    // mode — Editor Mode has no protected zone, but a mounted chat panel still
+    // carries the tour attribute.
+    void layoutStore.launchConversation()
+    return
+  }
   const api = dockviewApi.value
   if (!api) return
   if (!api.getPanel(panelId)) layoutStore.togglePanel(panelId)

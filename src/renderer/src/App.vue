@@ -873,6 +873,9 @@ defineShortcuts(
     const presetAgentic = resolve('preset.agentic')
     if (presetAgentic) map[presetAgentic] = () => layoutStore.applyPreset('Agentic')
 
+    const toggleMode = resolve('layout.toggleMode')
+    if (toggleMode) map[toggleMode] = () => void layoutStore.toggleWorkspaceMode()
+
     const toggleColorMode = resolve('appearance.toggleColorMode')
     if (toggleColorMode) {
       map[toggleColorMode] = () => {

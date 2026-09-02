@@ -193,6 +193,17 @@ describe('migrateStoredSettings', () => {
     expect(raw['editor.lsp.disabled']).toEqual(['vue'])
   })
 
+  it('renames the draft Agent Mode settings onto Editor Mode', () => {
+    const raw: Record<string, unknown> = {
+      'layout.defaultMode': 'agent',
+      'layout.agentCustomLayouts': { Mine: { panels: {} } }
+    }
+    expect(migrateStoredSettings(raw)).toBe(true)
+    expect(raw['layout.defaultMode']).toBe('editor')
+    expect(raw['layout.editorCustomLayouts']).toEqual({ Mine: { panels: {} } })
+    expect(raw).not.toHaveProperty('layout.agentCustomLayouts')
+  })
+
   it('leaves every migrated value valid against its metadata', () => {
     const raw = legacyProfile()
     migrateStoredSettings(raw)

@@ -6,8 +6,10 @@ import {
   autoHideEdges,
   resolvePosition,
   chatZoneGroup,
-  toAgentTopology,
+  toEditorTopology,
   PRESET_TOPOLOGIES,
+  presetsForMode,
+  BUILT_IN_PRESETS,
   workspaceMode
 } from './layout'
 
@@ -138,8 +140,8 @@ describe('chatZoneGroup', () => {
     expect(chatZoneGroup(api)).toBe(groups[0])
   })
 
-  it('has no chat zone in Agent Mode', () => {
-    workspaceMode.value = 'agent'
+  it('has no chat zone in Editor Mode', () => {
+    workspaceMode.value = 'editor'
     const { api } = makeGridApi({ groups: [{ panelIds: ['chat'] }] })
     expect(chatZoneGroup(api)).toBeUndefined()
   })
@@ -190,42 +192,49 @@ describe('resolvePosition fallback ladder', () => {
   })
 })
 
-describe('toAgentTopology', () => {
+describe('toEditorTopology', () => {
   const CHAT_SEED = 'currentConversation'
 
   it('drops the chat seed and promotes the first secondary group to root (Designer)', () => {
-    const agent = toAgentTopology(PRESET_TOPOLOGIES.Designer)
+    const editor = toEditorTopology(PRESET_TOPOLOGIES.Designer)
     // Root becomes the promoted split; no group still references the chat seed.
-    expect(agent.groups[0]).toEqual({ ids: ['preview', 'editor', 'terminal'], relativeTo: null })
-    expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+    expect(editor.groups[0]).toEqual({ ids: ['preview', 'editor', 'terminal'], relativeTo: null })
+    expect(editor.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
     // Insights kept its own anchor ('preview'), so it rides along unchanged.
-    expect(agent.groups[1]).toEqual({
+    expect(editor.groups[1]).toEqual({
       ids: ['insights'],
       relativeTo: 'preview',
       direction: 'below'
     })
     // Edge rails are untouched.
-    expect(agent.edges).toEqual(PRESET_TOPOLOGIES.Designer.edges)
+    expect(editor.edges).toEqual(PRESET_TOPOLOGIES.Designer.edges)
   })
 
   it('re-anchors a dependent that referenced the dropped chat group (Orchestration)', () => {
-    const agent = toAgentTopology(PRESET_TOPOLOGIES.Orchestration)
-    expect(agent.groups[0]).toEqual({ ids: ['kanban', 'wiki'], relativeTo: null })
-    expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+    const editor = toEditorTopology(PRESET_TOPOLOGIES.Orchestration)
+    expect(editor.groups[0]).toEqual({ ids: ['kanban', 'wiki'], relativeTo: null })
+    expect(editor.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
   })
 
   it('derives a chat-only preset to edges only (Minimal)', () => {
-    const agent = toAgentTopology(PRESET_TOPOLOGIES.Minimal)
-    expect(agent.groups).toEqual([])
-    expect(agent.edges).toEqual(PRESET_TOPOLOGIES.Minimal.edges)
+    const editor = toEditorTopology(PRESET_TOPOLOGIES.Minimal)
+    expect(editor.groups).toEqual([])
+    expect(editor.edges).toEqual(PRESET_TOPOLOGIES.Minimal.edges)
+  })
+
+  it('omits chat-only presets from the Editor Mode selector (Minimal)', () => {
+    expect(presetsForMode('chat')).toEqual(BUILT_IN_PRESETS)
+    expect(presetsForMode('editor')).not.toContain('Minimal')
+    expect(presetsForMode('editor')).toContain('Agentic')
+    expect(presetsForMode('editor')).toContain('Designer')
   })
 
   it('every built-in preset derives to a chat-free topology', () => {
     for (const topology of Object.values(PRESET_TOPOLOGIES)) {
-      const agent = toAgentTopology(topology)
-      expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+      const editor = toEditorTopology(topology)
+      expect(editor.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
       // A promoted root, if any, has no position (it is the new anchor).
-      if (agent.groups.length) expect(agent.groups[0].relativeTo).toBeNull()
+      if (editor.groups.length) expect(editor.groups[0].relativeTo).toBeNull()
     }
   })
 })

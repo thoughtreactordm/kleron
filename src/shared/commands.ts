@@ -197,6 +197,15 @@ const PRESET_SEEDS: CommandSeed[] = [
   icon: PRESET_ICONS[name]
 }))
 
+const MODE_SEEDS: CommandSeed[] = [
+  {
+    id: 'layout:toggle-mode',
+    label: 'Toggle Editor Mode',
+    category: 'Layout',
+    icon: 'i-lucide-layout-panel-left'
+  }
+]
+
 // ---------------------------------------------------------------------------
 // Context card command seeds — palette-only
 // ---------------------------------------------------------------------------
@@ -808,6 +817,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...buildCommandSeed(),
   ...FOCUS_PANEL_SEEDS,
   ...PRESET_SEEDS,
+  ...MODE_SEEDS,
   ...CONTEXT_SEEDS,
   ...PREVIEW_SEEDS,
   ...AGENT_SEEDS,
@@ -871,6 +881,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'layout:preset-writing': 'preset.writing',
   'layout:preset-designer': 'preset.designer',
   'layout:preset-agentic': 'preset.agentic',
+  'layout:toggle-mode': 'layout.toggleMode',
   // Context cards
   'context:clear-all': 'contextCards.clearAll',
   'context:pin-selection': 'contextCards.pinSelection',

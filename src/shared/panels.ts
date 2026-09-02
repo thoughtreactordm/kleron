@@ -9,12 +9,12 @@ export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
 // are derived from (role, mode): what it can do depends on whether it occupies
 // the protected chat zone and which workspace mode is active — nothing else.
 
-export type WorkspaceMode = 'chat' | 'agent'
+export type WorkspaceMode = 'chat' | 'editor'
 
 /**
  * A group's layout role. `chat-zone` is the single protected role: in Chat Mode
- * exactly one group holds it. Every other group is `standard`. Agent Mode has no
- * `chat-zone` group at all.
+ * exactly one group holds it. Every other group is `standard`. Editor Mode has
+ * no `chat-zone` group at all.
  */
 export type LayoutRole = 'chat-zone' | 'standard'
 

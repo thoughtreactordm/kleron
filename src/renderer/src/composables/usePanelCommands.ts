@@ -45,6 +45,10 @@ export function usePanelCommands(): void {
     registerAction(`layout:preset-${name.toLowerCase()}`, () => layoutStore.applyPreset(name))
   }
 
+  registerAction('layout:toggle-mode', () => {
+    void layoutStore.toggleWorkspaceMode()
+  })
+
   // Insights tab commands
   function showInsightsTab(tab: InsightsTab): void {
     layoutStore.ensurePanel('insights')

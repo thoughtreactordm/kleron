@@ -804,10 +804,26 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'layout'
   },
   {
+    key: 'layout.defaultMode',
+    valueType: 'string',
+    default: 'chat',
+    description:
+      'Workspace mode used on first launch when none is stored yet — Chat Mode (protected conversation zone) or Editor Mode (no privileged chat zone)',
+    group: 'layout',
+    enum: ['chat', 'editor']
+  },
+  {
     key: 'layout.customLayouts',
     valueType: 'record',
     default: {},
-    description: 'User-saved custom layout snapshots keyed by name',
+    description: 'User-saved custom layout snapshots keyed by name (Chat Mode)',
+    group: 'layout'
+  },
+  {
+    key: 'layout.editorCustomLayouts',
+    valueType: 'record',
+    default: {},
+    description: 'User-saved custom layout snapshots keyed by name (Editor Mode)',
     group: 'layout'
   },
   {

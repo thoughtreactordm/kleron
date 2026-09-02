@@ -22,11 +22,11 @@ describe('panelCapabilities', () => {
     })
   })
 
-  it('opens every capability in Agent Mode — there is no protected zone', () => {
-    // The chat-zone role should never survive into Agent Mode, but guard on mode
+  it('opens every capability in Editor Mode — there is no protected zone', () => {
+    // The chat-zone role should never survive into Editor Mode, but guard on mode
     // too so a stale role cannot re-privilege a panel.
-    expect(panelCapabilities('chat-zone', 'agent').closable).toBe(true)
-    expect(panelCapabilities('standard', 'agent').closable).toBe(true)
+    expect(panelCapabilities('chat-zone', 'editor').closable).toBe(true)
+    expect(panelCapabilities('standard', 'editor').closable).toBe(true)
   })
 
   it('returns a fresh object each call so callers cannot mutate the policy', () => {

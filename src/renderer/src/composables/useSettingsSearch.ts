@@ -470,7 +470,14 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'layout',
     label: 'Default Preset',
     description:
-      'The panel layout applied when opening the app or switching projects Orchestration Minimal Writing Designer Agentic'
+      'The panel layout applied when opening the app or switching projects Orchestration Minimal Writing Designer Agentic Chat Mode seed'
+  },
+  {
+    id: 'layout.defaultMode',
+    section: 'layout',
+    label: 'Default Mode',
+    description:
+      'Workspace mode used on first launch when none is stored Chat Mode Editor Mode Agent Mode protected conversation zone'
   },
   {
     id: 'layout.rememberPerProject',

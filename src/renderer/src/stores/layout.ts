@@ -22,6 +22,19 @@ import {
 } from '@shared/panels'
 import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from './chat'
+import {
+  hasV3Snapshot,
+  parseSnapshot,
+  parseWorkspaceMode,
+  readLegacyLayout,
+  readSnapshot,
+  readStoredMode,
+  readStoredPreset,
+  removeLegacyKeys,
+  writeSnapshot,
+  writeStoredMode,
+  writeStoredPreset
+} from './layoutStorage'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
@@ -40,9 +53,12 @@ export const autoHideEdges = ref(new Set<EdgeGroupPosition>())
 // ── Workspace mode ────────────────────────────────────────────────────────
 // The active workspace mode. Kept as a module-level ref alongside the other
 // layout-global refs above so the pure placement/topology helpers (which are
-// not store methods) can read it. WS17-2 only ever holds 'chat'; the mode
-// toggle and dual-layout persistence that make it change land in WS17-4.
+// not store methods) can read it. Dual-layout persistence and the mode toggle
+// live in the layout store (WS17-4).
 export const workspaceMode = ref<WorkspaceMode>('chat')
+
+/** True while a mode-flip transaction is rewriting the dock. Debounced persist no-ops. */
+export const layoutFlipInProgress = ref(false)
 
 // The runtime id of the Chat Mode chat panel. Canonical conversation panels
 // are `chat:<conversationId>` (WS17-3). `CHAT_PANEL_ID` remains only as the
@@ -50,7 +66,7 @@ export const workspaceMode = ref<WorkspaceMode>('chat')
 // — `repairChatPanels` immediately migrates that bare id.
 const CHAT_PANEL_ID = 'chat'
 
-// Topology seed token for "the current conversation". `toAgentTopology` keys off
+// Topology seed token for "the current conversation". `toEditorTopology` keys off
 // it to drop the chat group; the builder resolves it to a real panel id.
 const CHAT_SEED = 'currentConversation'
 
@@ -65,26 +81,21 @@ export const BUILT_IN_PRESETS: LayoutPresetName[] = [
   'Agentic'
 ]
 export const DEFAULT_PRESET: LayoutPresetName = 'Orchestration'
+/** Built-in preset used to seed the first Editor Mode entry (spec §3). */
+export const EDITOR_SEED_PRESET: LayoutPresetName = 'Agentic'
 
-const STORAGE_KEY = 'layout-state-v2'
-const LEGACY_STORAGE_KEY = 'layout-state-v1'
-const PRESET_SETTINGS_KEY = 'layout.activePreset'
+const PRESET_SETTINGS_KEY = 'layout.activePreset' as const
+const CHAT_CUSTOM_LAYOUTS_KEY = 'layout.customLayouts' as const
+const EDITOR_CUSTOM_LAYOUTS_KEY = 'layout.editorCustomLayouts' as const
 
-/**
- * Layout persistence is PROJECT-SCOPED via a per-project storage key.
- *
- * The serialized dockview grid embeds instance panels whose params reference
- * project-scoped ids — chat panels carry a `conversationId`, artifact panels an
- * `artifactId` — and their backing stores are cleared on switch. Persisting under
- * one global key therefore let project B inherit A's arrangement *and* replay
- * A's now-dead conversation/artifact tiles. Keying by project path (the same
- * approach the command palette takes with `recentsKey(projectPath, mode)`) gives
- * each project its own remembered layout, so opening B mid-session reads the very
- * same key a cold start would. A null path (no project open, e.g. welcome) falls
- * back to the bare key.
- */
-function storageKeyFor(projectPath: string | null | undefined): string {
-  return projectPath ? `${STORAGE_KEY}:${projectPath}` : STORAGE_KEY
+function customLayoutsKey(
+  mode: WorkspaceMode
+): 'layout.customLayouts' | 'layout.editorCustomLayouts' {
+  return mode === 'editor' ? EDITOR_CUSTOM_LAYOUTS_KEY : CHAT_CUSTOM_LAYOUTS_KEY
+}
+
+function currentProjectPath(): string | null {
+  return useAppStore().currentProject?.path ?? null
 }
 
 // ── Helpers ───────────────────────────────────────────────────────────────
@@ -93,7 +104,7 @@ function storageKeyFor(projectPath: string | null | undefined): string {
  * The group holding the protected `chat-zone` role, or undefined.
  *
  * Chat privilege belongs to the role, not to the id `'chat'`: in Chat Mode the
- * zone is the group whose occupant is a chat-kind panel. Agent Mode has no chat
+ * zone is the group whose occupant is a chat-kind panel. Editor Mode has no chat
  * zone, so this is always undefined there.
  */
 export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
@@ -241,8 +252,8 @@ export function applyAllConstraints(api: DockviewApi): void {
 // `api.getPanel('chat')`-relative calls. Each grid group is added relative only
 // to an id introduced earlier in the same topology, so no definition depends on
 // a global runtime panel named `'chat'`. The Chat Mode root is the semantic
-// `CHAT_SEED`; Agent Mode topologies are *derived* from these by
-// `toAgentTopology`, never hand-authored per preset.
+// `CHAT_SEED`; Editor Mode topologies are *derived* from these by
+// `toEditorTopology`, never hand-authored per preset.
 
 /** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
 interface GroupPlacement {
@@ -309,13 +320,13 @@ export const PRESET_TOPOLOGIES: Record<LayoutPresetName, PresetTopology> = {
 }
 
 /**
- * Derive the Agent Mode variant of a Chat Mode topology (spec §3): drop the
+ * Derive the Editor Mode variant of a Chat Mode topology (spec §3): drop the
  * `currentConversation` (chat zone) group, promote the first remaining group to
  * root, re-anchor any group that referenced the dropped anchor onto the new
  * root, and leave edge rails untouched. One function, not N hand-maintained
  * topologies. A chat-only preset (nothing to promote) derives to edges only.
  */
-export function toAgentTopology(chat: PresetTopology): PresetTopology {
+export function toEditorTopology(chat: PresetTopology): PresetTopology {
   const chatIndex = chat.groups.findIndex((g) => g.ids.includes(CHAT_SEED))
   if (chatIndex === -1) return { groups: [...chat.groups], edges: [...chat.edges] }
 
@@ -330,6 +341,14 @@ export function toAgentTopology(chat: PresetTopology): PresetTopology {
     g.relativeTo === chatAnchor ? { ...g, relativeTo: newAnchor } : g
   )
   return { groups: [newRoot, ...reanchored], edges: [...chat.edges] }
+}
+
+/** Built-in presets offered in the current mode. Chat-only topologies are omitted in Editor Mode. */
+export function presetsForMode(mode: WorkspaceMode): LayoutPresetName[] {
+  if (mode === 'chat') return [...BUILT_IN_PRESETS]
+  return BUILT_IN_PRESETS.filter(
+    (name) => toEditorTopology(PRESET_TOPOLOGIES[name]).groups.length > 0
+  )
 }
 
 /** Last-focused or most-recent conversation id, or null when none exist yet. */
@@ -414,7 +433,7 @@ function buildTopology(api: DockviewApi, topology: PresetTopology, mode: Workspa
 
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
   const topology = PRESET_TOPOLOGIES[preset]
-  const active = workspaceMode.value === 'agent' ? toAgentTopology(topology) : topology
+  const active = workspaceMode.value === 'editor' ? toEditorTopology(topology) : topology
   buildTopology(api, active, workspaceMode.value)
 }
 
@@ -522,7 +541,11 @@ export async function repairChatPanels(api: DockviewApi): Promise<void> {
 // ── Store ─────────────────────────────────────────────────────────────────
 
 export const useLayoutStore = defineStore('layout', () => {
-  const activePreset = ref<string>(DEFAULT_PRESET)
+  const activePresetByMode = ref<Record<WorkspaceMode, string>>({
+    chat: DEFAULT_PRESET,
+    editor: EDITOR_SEED_PRESET
+  })
+  const activePreset = computed(() => activePresetByMode.value[workspaceMode.value])
   const savedState = ref<SerializedDockview | null>(null)
   /** Conversation id of the Chat Mode chat-zone occupant, or null. */
   const chatZoneConvId = ref<string | null>(null)
@@ -530,6 +553,10 @@ export const useLayoutStore = defineStore('layout', () => {
   // events belong to the initial launch (handled by hydrate + PanelHost's
   // onReady restore), so the lifecycle hook must not also re-apply the layout.
   let hydrated = false
+  /** Legacy v1/v2 keys to delete after a successful v3 Chat Mode persist. */
+  let pendingLegacyCleanup: string[] | null = null
+  /** Mode to apply once the in-flight Dockview drag ends. */
+  let pendingMode: WorkspaceMode | null = null
 
   const isBuiltInPreset = computed<boolean>(() =>
     BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)
@@ -537,7 +564,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
   const customPresetNames = computed<string[]>(() => {
     const settings = useSettingsStore()
-    const customs = settings.get('layout.customLayouts') as Record<string, unknown>
+    const customs = settings.get(customLayoutsKey(workspaceMode.value)) as Record<string, unknown>
     return Object.keys(customs ?? {})
   })
 
@@ -559,69 +586,99 @@ export const useLayoutStore = defineStore('layout', () => {
     return ids.some((id) => !PANEL_METADATA[panelKind(id)])
   }
 
+  function rememberActivePreset(name: string): void {
+    const mode = workspaceMode.value
+    activePresetByMode.value[mode] = name
+    writeStoredPreset(mode, name)
+    if (mode === 'chat') {
+      void useSettingsStore().set(PRESET_SETTINGS_KEY, name)
+    }
+  }
+
+  function toastLayoutWarning(title: string, description: string): void {
+    try {
+      useToast().add({ title, description, color: 'warning', icon: 'i-lucide-layout-template' })
+    } catch {
+      console.warn('[layout]', title, description)
+    }
+  }
+
   async function hydrate(): Promise<void> {
     const settings = useSettingsStore()
-    const preset = settings.get(PRESET_SETTINGS_KEY) as string
-    if (preset) {
-      activePreset.value = preset
-    }
-    loadSavedStateForProject(useAppStore().currentProject?.path ?? null)
+    const chatPreset = (settings.get(PRESET_SETTINGS_KEY) as string) || DEFAULT_PRESET
+    activePresetByMode.value.chat = chatPreset
+    const storedEditorPreset = readStoredPreset('editor')
+    if (storedEditorPreset) activePresetByMode.value.editor = storedEditorPreset
+    const storedChatPreset = readStoredPreset('chat')
+    if (storedChatPreset) activePresetByMode.value.chat = storedChatPreset
+
+    const storedMode = readStoredMode()
+    const defaultMode = parseWorkspaceMode(settings.get('layout.defaultMode') as string) ?? 'chat'
+    // A legacy layout migrates into Chat Mode in place (spec §9) and records
+    // Chat Mode as current. defaultMode only applies when nothing is stored
+    // and there is no v1/v2 payload to migrate.
+    const projectPath = currentProjectPath()
+    const hasChatV3 = hasV3Snapshot('chat', projectPath)
+    const hasLegacy = !hasChatV3 && readLegacyLayout(projectPath) != null
+    workspaceMode.value = hasLegacy ? 'chat' : (storedMode ?? defaultMode)
+    writeStoredMode(workspaceMode.value)
+
+    loadSavedStateForProject(projectPath)
     hydrated = true
   }
 
   /**
-   * Load the persisted layout for `projectPath` into `savedState`.
+   * Load the persisted layout for the current workspace mode into `savedState`.
    *
-   * When a project has no key yet, fall back once to the pre-per-project global
-   * key (and the v1 legacy key), migrating it under the project key so an
-   * upgrading user's existing layout isn't lost. A parsed layout that names a
-   * retired panel type is discarded (see {@link referencesUnknownPanel}).
+   * v3 snapshots win. If Chat Mode has no v3 snapshot, a v1/v2 payload is
+   * loaded for live restore-and-replace (legacy keys stay until that write
+   * succeeds). Editor Mode with no snapshot stays empty so first entry seeds
+   * the Agentic derivation. Retired panel types discard the snapshot rather
+   * than render broken tiles.
    */
   function loadSavedStateForProject(projectPath: string | null): void {
-    const key = storageKeyFor(projectPath)
-    let raw = localStorage.getItem(key)
-    let migratedFromGlobal = false
-    if (!raw && projectPath) {
-      raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem(LEGACY_STORAGE_KEY)
-      migratedFromGlobal = !!raw
+    pendingLegacyCleanup = null
+    const mode = workspaceMode.value
+    const v3 = readSnapshot(mode, projectPath)
+    if (v3) {
+      if (referencesUnknownPanel(v3)) {
+        savedState.value = null
+        return
+      }
+      savedState.value = v3
+      return
     }
 
-    const dropGlobalKeys = (): void => {
-      if (!migratedFromGlobal) return
-      localStorage.removeItem(STORAGE_KEY)
-      localStorage.removeItem(LEGACY_STORAGE_KEY)
-    }
-
-    if (!raw) {
+    if (mode === 'editor') {
       savedState.value = null
       return
     }
-    try {
-      const parsed = JSON.parse(raw) as SerializedDockview
-      if (referencesUnknownPanel(parsed)) {
-        throw new Error('layout references a retired panel type')
-      }
-      savedState.value = parsed
-      if (projectPath) {
-        localStorage.setItem(key, raw)
-        dropGlobalKeys()
-      }
-    } catch {
-      localStorage.removeItem(key)
-      dropGlobalKeys()
+
+    const legacy = readLegacyLayout(projectPath)
+    if (!legacy) {
       savedState.value = null
+      return
     }
+    const parsed = parseSnapshot(legacy.raw)
+    if (!parsed || referencesUnknownPanel(parsed)) {
+      toastLayoutWarning(
+        'Layout could not be restored',
+        'Using the default Chat Mode layout. Your previous layout was left untouched.'
+      )
+      savedState.value = null
+      return
+    }
+    savedState.value = parsed
+    pendingLegacyCleanup = legacy.keys
   }
 
   /**
-   * Re-apply `savedState` (or the default preset when there is none) to the
-   * already-mounted dockview. Used on project switch: PanelHost's onReady restore
-   * only runs on first mount, so mutating `savedState` alone would not move a
-   * single live tile.
+   * Re-apply `savedState` (or seed the mode's first-entry topology) to the
+   * already-mounted dockview. Used on project switch and by PanelHost onReady.
    */
-  function restoreLiveLayout(): void {
+  function restoreLiveLayout(): Promise<void> {
     const api = dockviewApi.value
-    if (!api) return
+    if (!api) return Promise.resolve()
     if (savedState.value) {
       try {
         api.fromJSON(savedState.value)
@@ -630,27 +687,46 @@ export const useLayoutStore = defineStore('layout', () => {
         // blank, un-interactable dock. (See the persistLayout floor below: an
         // empty grid should never have been saved, but restore defends anyway.)
         if (api.panels.length === 0) throw new Error('restored layout has no panels')
-        void repairChatPanels(api).then(() => {
-          lockChatZone(api)
-          syncChatZoneConvId(api)
-        })
-        lockChatZone(api)
-        applyAllConstraints(api)
-        cleanupEmptyEdgeGroups(api)
-        restoreAutoHideEdges(api)
-        return
+        return finishRestore(api, { migratedLegacy: pendingLegacyCleanup != null })
       } catch {
         // Corrupt/incompatible/empty snapshot — fall back to the default preset.
+        if (pendingLegacyCleanup) {
+          toastLayoutWarning(
+            'Layout could not be restored',
+            'Using the default Chat Mode layout. Your previous layout was left untouched.'
+          )
+          pendingLegacyCleanup = null
+        }
       }
     }
+    seedIncomingLayout(api)
+    return finishRestore(api, { migratedLegacy: false })
+  }
+
+  function seedIncomingLayout(api: DockviewApi): void {
+    if (workspaceMode.value === 'editor') {
+      rememberActivePreset(EDITOR_SEED_PRESET)
+      buildPreset(api, EDITOR_SEED_PRESET)
+      return
+    }
     buildDefaultLayout(api)
-    void repairChatPanels(api).then(() => {
-      lockChatZone(api)
-      syncChatZoneConvId(api)
-    })
+  }
+
+  async function finishRestore(api: DockviewApi, opts: { migratedLegacy: boolean }): Promise<void> {
+    await repairChatPanels(api)
+    if (workspaceMode.value === 'chat') lockChatZone(api)
+    syncChatZoneConvId(api)
     applyAllConstraints(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
+    if (opts.migratedLegacy && pendingLegacyCleanup) {
+      const ok = persistLayoutNow()
+      const projectPath = currentProjectPath()
+      if (ok && hasV3Snapshot('chat', projectPath)) {
+        removeLegacyKeys(pendingLegacyCleanup)
+        pendingLegacyCleanup = null
+      }
+    }
   }
 
   function buildDefaultLayout(api: DockviewApi): void {
@@ -662,11 +738,11 @@ export const useLayoutStore = defineStore('layout', () => {
     // a persisted-but-retired built-in name like the pre-rework 'Building') is
     // stale and would otherwise build an empty grid — fall back to the default.
     const settings = useSettingsStore()
-    const customs = settings.get('layout.customLayouts') as Record<string, unknown>
+    const customs = settings.get(customLayoutsKey(workspaceMode.value)) as Record<string, unknown>
     if (customs?.[activePreset.value]) {
-      applyCustomPreset(activePreset.value)
+      void applyCustomPreset(activePreset.value)
     } else {
-      buildPreset(api, DEFAULT_PRESET)
+      buildPreset(api, workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
     }
   }
 
@@ -674,45 +750,53 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api) return
     await closeAllPopouts()
-    activePreset.value = name
+    rememberActivePreset(name)
     buildPreset(api, name)
     // buildPreset's api.clear() leaves prior edge groups behind as empty
     // containers; drop them before they read as orphan rails.
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     await repairChatPanels(api)
-    lockChatZone(api)
+    if (workspaceMode.value === 'chat') lockChatZone(api)
     syncChatZoneConvId(api)
     persistLayout()
-    const settings = useSettingsStore()
-    await settings.set(PRESET_SETTINGS_KEY, name)
   }
 
   async function applyCustomPreset(name: string): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
     const settings = useSettingsStore()
-    const customs = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+    const key = customLayoutsKey(workspaceMode.value)
+    const customs = settings.get(key) as Record<string, SerializedDockview>
     const layout = customs?.[name]
     if (!layout) return
     // A custom preset saved before a panel type was retired restores broken
     // tiles; fall back to the default rather than replay it. See
     // `referencesUnknownPanel`.
     if (referencesUnknownPanel(layout)) {
-      buildPreset(api, DEFAULT_PRESET)
+      buildPreset(api, workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
       cleanupEmptyEdgeGroups(api)
       return
     }
     await closeAllPopouts()
-    activePreset.value = name
+    rememberActivePreset(name)
     api.fromJSON(layout)
     await repairChatPanels(api)
-    lockChatZone(api)
+    if (workspaceMode.value === 'chat') lockChatZone(api)
     syncChatZoneConvId(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
-    await settings.set(PRESET_SETTINGS_KEY, name)
+    // Legacy custom presets that still contained a bare `'chat'` panel were
+    // live-replaced by repairChatPanels. Write the repaired snapshot back into
+    // Chat Mode scope so the next apply is already canonical.
+    if (workspaceMode.value === 'chat') {
+      const repaired = {
+        ...(customs ?? {}),
+        [name]: api.toJSON()
+      }
+      await settings.set(CHAT_CUSTOM_LAYOUTS_KEY, repaired)
+    }
   }
 
   async function saveCustomPreset(name: string): Promise<void> {
@@ -723,28 +807,33 @@ export const useLayoutStore = defineStore('layout', () => {
     // one, so a serialized empty edge group restores as an orphan container.
     cleanupEmptyEdgeGroups(api)
     const settings = useSettingsStore()
-    const existing = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
+    const key = customLayoutsKey(workspaceMode.value)
+    const existing = settings.get(key) as Record<string, SerializedDockview>
     const customs = JSON.parse(
       JSON.stringify({ ...(existing ?? {}), [name]: api.toJSON() })
     ) as Record<string, SerializedDockview>
-    await settings.set('layout.customLayouts', customs)
-    activePreset.value = name
-    await settings.set(PRESET_SETTINGS_KEY, name)
+    await settings.set(key, customs)
+    rememberActivePreset(name)
   }
 
   async function deleteCustomPreset(name: string): Promise<void> {
     const settings = useSettingsStore()
+    const key = customLayoutsKey(workspaceMode.value)
     const customs = {
-      ...((settings.get('layout.customLayouts') as Record<string, SerializedDockview>) ?? {})
+      ...((settings.get(key) as Record<string, SerializedDockview>) ?? {})
     }
     delete customs[name]
-    await settings.set('layout.customLayouts', customs)
+    await settings.set(key, customs)
     if (activePreset.value === name) {
-      await applyPreset(DEFAULT_PRESET)
+      await applyPreset(workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
     }
   }
 
   function togglePanel(panelId: string): void {
+    if (panelId === 'chat') {
+      void launchConversation()
+      return
+    }
     const api = dockviewApi.value
     if (!api) return
     const existing = api.getPanel(panelId)
@@ -1035,6 +1124,10 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   function ensurePanel(panelId: string): void {
+    if (panelId === 'chat') {
+      void launchConversation()
+      return
+    }
     const api = dockviewApi.value
     if (!api) return
     const existing = api.getPanel(panelId)
@@ -1056,7 +1149,10 @@ export const useLayoutStore = defineStore('layout', () => {
   }
 
   function isPanelOpen(panelId: string): boolean {
-    return !!dockviewApi.value?.getPanel(panelId)
+    const api = dockviewApi.value
+    if (!api) return false
+    if (panelId === 'chat') return api.panels.some((p) => panelKind(p.id) === 'chat')
+    return !!api.getPanel(panelId)
   }
 
   function pinToEdge(panelId: string, position: EdgeGroupPosition): void {
@@ -1141,26 +1237,42 @@ export const useLayoutStore = defineStore('layout', () => {
     applyPanelConstraints(api, panelId)
   }
 
-  function persistLayout(): void {
+  /**
+   * Persist the current dock to the active mode's v3 snapshot.
+   *
+   * Never persist a panel-less grid. The debounced auto-save (see PanelHost's
+   * onDidLayoutChange) also fires on the transient empty state in the middle of
+   * a rebuild — `api.clear()` momentarily empties the dock before the new tree
+   * is added. Saving that snapshot creates a sticky blank workspace that every
+   * subsequent restore faithfully reproduces. Chat Mode always has a zone
+   * occupant; Editor Mode may have zero chat panels but still has other panels
+   * after a seed. Zero panels is only ever a mid-flight artefact — skip it.
+   *
+   * During a mode flip, the debounced path no-ops (`layoutFlipInProgress`);
+   * the flip transaction writes via {@link persistLayoutNow}.
+   */
+  function persistLayout(): boolean {
+    if (layoutFlipInProgress.value) return true
+    return persistLayoutNow()
+  }
+
+  function persistLayoutNow(): boolean {
     const api = dockviewApi.value
-    if (!api) return
-    // Never persist a panel-less grid. The debounced auto-save (see PanelHost's
-    // onDidLayoutChange) also fires on the transient empty state in the middle of
-    // a rebuild — `api.clear()` momentarily empties the dock before the new tree
-    // is added. Saving that snapshot creates a sticky blank workspace that every
-    // subsequent restore faithfully reproduces (with no error, since an empty
-    // grid isn't a failure). The workspace always has at least the chat zone in
-    // Chat Mode, so zero panels is only ever a mid-flight artefact — skip it.
-    if (api.panels.length === 0) return
-    // See saveCustomPreset: never persist a panel-less edge group, or it
-    // restores as an orphan container.
+    if (!api) return false
+    if (api.panels.length === 0) return true
     cleanupEmptyEdgeGroups(api)
     const state = api.toJSON()
     savedState.value = state
-    localStorage.setItem(
-      storageKeyFor(useAppStore().currentProject?.path ?? null),
-      JSON.stringify(state)
-    )
+    return writeSnapshot(workspaceMode.value, state, currentProjectPath())
+  }
+
+  async function launchConversation(): Promise<void> {
+    const chat = useChatStore()
+    const convId =
+      chat.currentConversationId ??
+      chat.sortedConversations[0]?.id ??
+      (await chat.createConversation())
+    await openConversationPanel(convId)
   }
 
   // ── Popout windows ─────────────────────────────────────────────────────
@@ -1171,6 +1283,73 @@ export const useLayoutStore = defineStore('layout', () => {
     if (poppedOutPanels.value.size === 0) return
     poppedOutPanels.value.clear()
     await window.api.popoutCloseAll()
+  }
+
+  /**
+   * Dock every popped-out panel back into the live layout so an outgoing
+   * snapshot cannot lose them. External window bounds are not preserved.
+   */
+  async function dockBackAllPopouts(): Promise<void> {
+    const listed = await window.api.popoutList().catch(() => [] as string[])
+    const ids = [...new Set([...poppedOutPanels.value, ...listed])]
+    if (ids.length === 0) return
+    for (const id of ids) {
+      const parsed = parsePanelId(id)
+      const params = parsed.conversationId ? { conversationId: parsed.conversationId } : undefined
+      dockBackPanel(id, params)
+    }
+    poppedOutPanels.value.clear()
+    await window.api.popoutCloseAll().catch(() => {})
+  }
+
+  /**
+   * Flip Chat Mode ↔ Editor Mode. Saves the outgoing snapshot first; a failed
+   * write cancels the flip. Defers while a Dockview drag is in flight.
+   */
+  async function setWorkspaceMode(next: WorkspaceMode): Promise<boolean> {
+    if (next === workspaceMode.value) return true
+    if (isPanelDragging.value) {
+      pendingMode = next
+      return true
+    }
+    pendingMode = null
+    const api = dockviewApi.value
+    if (!api) {
+      workspaceMode.value = next
+      writeStoredMode(next)
+      return true
+    }
+
+    layoutFlipInProgress.value = true
+    try {
+      await dockBackAllPopouts()
+      const saved = persistLayoutNow()
+      if (!saved) {
+        toastLayoutWarning('Could not save layout', 'Mode switch cancelled.')
+        return false
+      }
+      workspaceMode.value = next
+      writeStoredMode(next)
+      loadSavedStateForProject(currentProjectPath())
+      await restoreLiveLayout()
+      const focus = api.activePanel ?? api.panels[0]
+      focus?.api.setActive()
+      persistLayoutNow()
+      return true
+    } finally {
+      layoutFlipInProgress.value = false
+    }
+  }
+
+  function toggleWorkspaceMode(): Promise<boolean> {
+    return setWorkspaceMode(workspaceMode.value === 'chat' ? 'editor' : 'chat')
+  }
+
+  function flushPendingModeFlip(): void {
+    if (!pendingMode || isPanelDragging.value) return
+    const next = pendingMode
+    pendingMode = null
+    void setWorkspaceMode(next)
   }
 
   async function popOutPanel(
@@ -1261,7 +1440,7 @@ export const useLayoutStore = defineStore('layout', () => {
   lifecycle.onProjectOpen((project) => {
     if (!hydrated) return
     loadSavedStateForProject(project.path)
-    restoreLiveLayout()
+    void restoreLiveLayout()
   })
 
   return {
@@ -1272,6 +1451,7 @@ export const useLayoutStore = defineStore('layout', () => {
     customPresetNames,
     poppedOutPanels,
     hydrate,
+    restoreLiveLayout,
     buildDefaultLayout,
     applyPreset,
     applyCustomPreset,
@@ -1287,6 +1467,7 @@ export const useLayoutStore = defineStore('layout', () => {
     focusPanel,
     ensurePanel,
     isPanelOpen,
+    launchConversation,
     pinToEdge,
     toggleEdgeAutoHide,
     unpinFromEdge,
@@ -1298,11 +1479,14 @@ export const useLayoutStore = defineStore('layout', () => {
     isChatZoneGroup,
     capabilitiesFor,
     syncChatZoneConvId,
+    setWorkspaceMode,
+    toggleWorkspaceMode,
+    flushPendingModeFlip,
     repairChatPanels: async (api?: DockviewApi): Promise<void> => {
       const dv = api ?? dockviewApi.value
       if (!dv) return
       await repairChatPanels(dv)
-      lockChatZone(dv)
+      if (workspaceMode.value === 'chat') lockChatZone(dv)
       syncChatZoneConvId(dv)
     }
   }

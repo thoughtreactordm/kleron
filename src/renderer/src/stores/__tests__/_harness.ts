@@ -121,7 +121,10 @@ export function createApiMock(): ApiMock {
     ollamaGenerate: vi.fn(async () => ({ ok: false, error: { message: 'unavailable' } })),
 
     // ── misc ──
-    listSlashCommands: vi.fn(async () => [] as unknown[]),
+    popoutList: vi.fn(async () => [] as string[]),
+    popoutCloseAll: vi.fn(async () => {}),
+    popoutCreate: vi.fn(async () => null),
+    popoutDockBack: vi.fn(async () => {}),
     gitDiffPatch: vi.fn(async () => [] as unknown[]),
     fsReadFile: vi.fn(async () => ''),
     capabilitiesDetect: vi.fn(async () => ({})),
