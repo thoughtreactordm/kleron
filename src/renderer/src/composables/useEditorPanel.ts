@@ -1,6 +1,6 @@
 import { useCodeStore } from '@renderer/stores/code'
 import { useAppStore } from '@renderer/stores/app'
-import { dockviewApi } from '@renderer/stores/layout'
+import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 import { languageFromExt } from '@renderer/utils/languageFromExt'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 
@@ -67,7 +67,7 @@ export function useEditorPanel(): {
           component: 'editorPanel',
           title: 'Editor',
           tabComponent: 'panelTab',
-          position: { direction: 'right', referencePanel: 'chat' }
+          position: resolvePosition(api, 'right')
         })
       }
     }

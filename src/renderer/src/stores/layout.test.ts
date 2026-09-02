@@ -1,6 +1,15 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { DockviewApi, EdgeGroupPosition } from 'dockview-core'
-import { cleanupEmptyEdgeGroups, restoreAutoHideEdges, autoHideEdges } from './layout'
+import {
+  cleanupEmptyEdgeGroups,
+  restoreAutoHideEdges,
+  autoHideEdges,
+  resolvePosition,
+  chatZoneGroup,
+  toAgentTopology,
+  PRESET_TOPOLOGIES,
+  workspaceMode
+} from './layout'
 
 // Minimal fake of the slice of DockviewApi that the edge-group helpers touch.
 // Each edge position maps to a group with a panel count and a collapsed flag,
@@ -62,6 +71,18 @@ describe('cleanupEmptyEdgeGroups', () => {
     cleanupEmptyEdgeGroups(api)
     expect(removed).toEqual([])
   })
+
+  it('preserves a populated edge in an edge-only layout (no main grid)', () => {
+    // An Agent-derived chat-only preset (e.g. Minimal) can leave only edge
+    // rails and no main-grid group; cleanup must keep the populated rail and
+    // still drop an emptied one.
+    const { api, removed } = makeApi({
+      left: { id: 'edge-left', panels: 1, collapsed: true },
+      right: { id: 'edge-right', panels: 0, collapsed: true }
+    })
+    cleanupEmptyEdgeGroups(api)
+    expect(removed).toEqual(['right'])
+  })
 })
 
 describe('restoreAutoHideEdges', () => {
@@ -78,5 +99,133 @@ describe('restoreAutoHideEdges', () => {
     restoreAutoHideEdges(api)
 
     expect([...autoHideEdges.value].sort()).toEqual(['left'])
+  })
+})
+
+// A grid fake for the placement/role helpers, which read `groups`, `panels`,
+// `activeGroup`, and group locations rather than the edge-only surface above.
+function makeGridApi(config: {
+  groups: { location?: 'grid' | 'edge'; panelIds: string[] }[]
+  activeIndex?: number
+}): { api: DockviewApi; groups: unknown[] } {
+  const groups = config.groups.map((g) => {
+    const group = {
+      api: { id: `g-${g.panelIds.join('-') || 'empty'}`, location: { type: g.location ?? 'grid' } },
+      panels: [] as { id: string; group: unknown }[]
+    }
+    group.panels = g.panelIds.map((id) => ({ id, group }))
+    return group
+  })
+  const panels = groups.flatMap((g) => g.panels)
+  const api = {
+    groups,
+    panels,
+    activeGroup: config.activeIndex != null ? groups[config.activeIndex] : undefined,
+    getPanel: (id: string) => panels.find((p) => p.id === id)
+  } as unknown as DockviewApi
+  return { api, groups }
+}
+
+describe('chatZoneGroup', () => {
+  beforeEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  it('finds the group whose occupant is a chat-kind panel in Chat Mode', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['chat'] }, { panelIds: ['wiki'] }]
+    })
+    expect(chatZoneGroup(api)).toBe(groups[0])
+  })
+
+  it('has no chat zone in Agent Mode', () => {
+    workspaceMode.value = 'agent'
+    const { api } = makeGridApi({ groups: [{ panelIds: ['chat'] }] })
+    expect(chatZoneGroup(api)).toBeUndefined()
+  })
+})
+
+describe('resolvePosition fallback ladder', () => {
+  beforeEach(() => {
+    workspaceMode.value = 'chat'
+  })
+
+  it('1. reuses a non-protected group already serving the slot (tab in)', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ panelIds: ['chat'] }, { panelIds: ['kanban', 'wiki'] }]
+    })
+    // kanban + wiki both default to the right slot.
+    expect(resolvePosition(api, 'right')).toEqual({
+      referenceGroup: groups[1],
+      direction: 'within'
+    })
+  })
+
+  it('2. splits adjacent to the active non-edge group when no slot group exists', () => {
+    const { api, groups } = makeGridApi({ groups: [{ panelIds: ['chat'] }], activeIndex: 0 })
+    // Only the protected zone exists; the panel splits beside it, never into it.
+    expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[0], direction: 'right' })
+  })
+
+  it('3. splits from the first non-edge group when the active group is an edge', () => {
+    const { api, groups } = makeGridApi({
+      groups: [{ location: 'edge', panelIds: ['explorer'] }, { panelIds: ['chat'] }],
+      activeIndex: 0
+    })
+    expect(resolvePosition(api, 'right')).toEqual({ referenceGroup: groups[1], direction: 'right' })
+  })
+
+  it('4. adds unpositioned (root) when only edge groups exist', () => {
+    const { api } = makeGridApi({ groups: [{ location: 'edge', panelIds: ['explorer'] }] })
+    expect(resolvePosition(api, 'right')).toBeUndefined()
+  })
+
+  it('maps left/bottom slots to their split directions', () => {
+    const { api, groups } = makeGridApi({ groups: [{ panelIds: ['chat'] }], activeIndex: 0 })
+    expect(resolvePosition(api, 'left')).toEqual({ referenceGroup: groups[0], direction: 'left' })
+    expect(resolvePosition(api, 'bottom')).toEqual({
+      referenceGroup: groups[0],
+      direction: 'below'
+    })
+  })
+})
+
+describe('toAgentTopology', () => {
+  const CHAT_SEED = 'currentConversation'
+
+  it('drops the chat seed and promotes the first secondary group to root (Designer)', () => {
+    const agent = toAgentTopology(PRESET_TOPOLOGIES.Designer)
+    // Root becomes the promoted split; no group still references the chat seed.
+    expect(agent.groups[0]).toEqual({ ids: ['preview', 'editor', 'terminal'], relativeTo: null })
+    expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+    // Insights kept its own anchor ('preview'), so it rides along unchanged.
+    expect(agent.groups[1]).toEqual({
+      ids: ['insights'],
+      relativeTo: 'preview',
+      direction: 'below'
+    })
+    // Edge rails are untouched.
+    expect(agent.edges).toEqual(PRESET_TOPOLOGIES.Designer.edges)
+  })
+
+  it('re-anchors a dependent that referenced the dropped chat group (Orchestration)', () => {
+    const agent = toAgentTopology(PRESET_TOPOLOGIES.Orchestration)
+    expect(agent.groups[0]).toEqual({ ids: ['kanban', 'wiki'], relativeTo: null })
+    expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+  })
+
+  it('derives a chat-only preset to edges only (Minimal)', () => {
+    const agent = toAgentTopology(PRESET_TOPOLOGIES.Minimal)
+    expect(agent.groups).toEqual([])
+    expect(agent.edges).toEqual(PRESET_TOPOLOGIES.Minimal.edges)
+  })
+
+  it('every built-in preset derives to a chat-free topology', () => {
+    for (const topology of Object.values(PRESET_TOPOLOGIES)) {
+      const agent = toAgentTopology(topology)
+      expect(agent.groups.some((g) => g.ids.includes(CHAT_SEED))).toBe(false)
+      // A promoted root, if any, has no position (it is the new anchor).
+      if (agent.groups.length) expect(agent.groups[0].relativeTo).toBeNull()
+    }
   })
 })

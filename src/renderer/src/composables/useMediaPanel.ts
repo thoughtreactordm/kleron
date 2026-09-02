@@ -1,5 +1,5 @@
 import { reactive } from 'vue'
-import { dockviewApi } from '@renderer/stores/layout'
+import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
 
@@ -180,7 +180,7 @@ export function useMediaPanel(): {
       title: mediaTabLabel(basename(resolved)),
       tabComponent: 'panelTab',
       params: { path: resolved },
-      position: { direction: 'right', referencePanel: 'chat' }
+      position: resolvePosition(api, 'right')
     })
     await loadInto(instanceId, resolved)
     api.getPanel(instanceId)?.api.setActive()

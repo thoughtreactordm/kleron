@@ -53,13 +53,11 @@ const props = defineProps<{
 }>()
 
 const settingsStore = useSettingsStore()
+const layout = useLayoutStore()
 
-const isChatGroup = computed(() => {
-  const api = props.params?.containerApi
-  if (!api) return false
-  const chatPanel = api.getPanel?.('chat')
-  return chatPanel && chatPanel.group?.id === props.params.group.id
-})
+// The chat-zone group suppresses its add-panel button — query the layout role,
+// not the bare `'chat'` id.
+const isChatGroup = computed(() => layout.isChatZoneGroup(props.params.group.id))
 
 const isEdgeGroup = computed(() => {
   const api = props.params?.containerApi
@@ -138,7 +136,6 @@ function addPanelSplit(panelId: string): void {
 }
 
 function addInstancePanelHere(baseId: string): void {
-  const layout = useLayoutStore()
   if (baseId === 'terminal') {
     layout.addTerminalGroupPanel({ referenceId: props.params.activePanel?.id })
   } else {

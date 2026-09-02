@@ -12,7 +12,15 @@ import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import { PANEL_METADATA, type PanelSlot } from '@shared/panels'
+import {
+  PANEL_METADATA,
+  panelCapabilities,
+  type PanelSlot,
+  type WorkspaceMode,
+  type LayoutRole,
+  type PanelCapabilities
+} from '@shared/panels'
+import { panelKind } from '@shared/panelId'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
@@ -27,6 +35,22 @@ export const isPanelDragging = ref(false)
 // ── Edge group auto-hide state ──────────────────────────────────────────
 // Tracks which edge positions have auto-hide enabled (hover to reveal).
 export const autoHideEdges = ref(new Set<EdgeGroupPosition>())
+
+// ── Workspace mode ────────────────────────────────────────────────────────
+// The active workspace mode. Kept as a module-level ref alongside the other
+// layout-global refs above so the pure placement/topology helpers (which are
+// not store methods) can read it. WS17-2 only ever holds 'chat'; the mode
+// toggle and dual-layout persistence that make it change land in WS17-4.
+export const workspaceMode = ref<WorkspaceMode>('chat')
+
+// The runtime id of the Chat Mode chat panel. Canonical conversation panels
+// become `chat:<conversationId>` in WS17-3; until then the legacy bare id is
+// the compatibility value the chat-zone seed resolves to.
+const CHAT_PANEL_ID = 'chat'
+
+// Topology seed token for "the current conversation". `toAgentTopology` keys off
+// it to drop the chat group; the builder resolves it to a real panel id.
+const CHAT_SEED = 'currentConversation'
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -63,45 +87,90 @@ function storageKeyFor(projectPath: string | null | undefined): string {
 
 // ── Helpers ───────────────────────────────────────────────────────────────
 
-function lockChatGroup(api: DockviewApi): void {
-  const chat = api.getPanel('chat')
-  if (!chat) return
-  chat.group.header.hidden = true
+/**
+ * The group holding the protected `chat-zone` role, or undefined.
+ *
+ * Chat privilege belongs to the role, not to the id `'chat'`: in Chat Mode the
+ * zone is the group whose occupant is a chat-kind panel. Agent Mode has no chat
+ * zone, so this is always undefined there.
+ */
+export function chatZoneGroup(api: DockviewApi): DockviewGroupPanel | undefined {
+  if (workspaceMode.value !== 'chat') return undefined
+  for (const panel of api.panels) {
+    if (panelKind(panel.id) === 'chat') return panel.group
+  }
+  return undefined
+}
+
+/** Layout role of a panel by id — `chat-zone` only for the zone occupant. */
+export function roleForPanel(api: DockviewApi, panelId: string): LayoutRole {
+  const panel = api.getPanel(panelId)
+  const zone = chatZoneGroup(api)
+  return panel && zone && panel.group === zone ? 'chat-zone' : 'standard'
+}
+
+/** Capability policy for a panel, derived from its role and the current mode. */
+export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCapabilities {
+  return panelCapabilities(roleForPanel(api, panelId), workspaceMode.value)
+}
+
+/** Hide the chat-zone group's header so its occupant reads as a fixed zone. */
+function lockChatZone(api: DockviewApi): void {
+  const group = chatZoneGroup(api)
+  if (group) group.header.hidden = true
+}
+
+function isEdgeGroup(group: DockviewGroupPanel): boolean {
+  return group.api.location.type === 'edge'
+}
+
+function directionForSlot(slot: PanelSlot): Direction {
+  return slot === 'left' ? 'left' : slot === 'bottom' ? 'below' : 'right'
 }
 
 /**
- * Translate a panel's defaultSlot into a concrete Dockview position that
- * never targets the Chat group (whose header is hidden).
+ * Translate a panel's defaultSlot into a concrete Dockview position.
+ *
+ * The fallback ladder (spec §4) — the intended default, not a frozen algorithm;
+ * what matters is that it terminates in a valid placement that never stacks into
+ * the protected zone and never depends on a specific main-grid anchor:
+ *
+ *   1. reuse a non-protected group already serving the slot (tab into it);
+ *   2. otherwise split from the active non-edge group;
+ *   3. otherwise split from the first non-edge group;
+ *   4. with no main-grid group at all, add without a position (becomes root).
+ *
+ * Steps 2–3 split *adjacent to* their reference group, so splitting from the
+ * chat zone yields a neighbour beside it — it never re-enters the zone.
  */
 export function resolvePosition(
   api: DockviewApi,
   slot: PanelSlot
 ): AddPanelPositionOptions | undefined {
-  if (slot === 'center') return undefined
+  const zone = chatZoneGroup(api)
 
-  const chatGroup = api.getPanel('chat')?.group
-
-  function findGroupForSlot(target: PanelSlot): DockviewGroupPanel | undefined {
+  // 1. reuse a non-protected group already serving this slot
+  if (slot !== 'center') {
     for (const group of api.groups) {
-      if (group === chatGroup) continue
-      const match = group.panels.some((p) => {
-        const id = p.id.replace(/-\d+$/, '')
-        return PANEL_METADATA[id]?.defaultSlot === target
-      })
-      if (match) return group
+      if (group === zone) continue
+      const serves = group.panels.some((p) => PANEL_METADATA[panelKind(p.id)]?.defaultSlot === slot)
+      if (serves) return { referenceGroup: group, direction: 'within' }
     }
-    return undefined
   }
 
-  const existing = findGroupForSlot(slot)
-  if (existing) return { referenceGroup: existing, direction: 'within' }
-
-  const chatId = api.getPanel('chat')?.id
-  if (chatId) {
-    const dir = slot === 'left' ? 'left' : slot === 'bottom' ? 'below' : 'right'
-    return { referencePanel: chatId, direction: dir }
+  // 2. split from the active non-edge group
+  const active = api.activeGroup
+  if (active && !isEdgeGroup(active)) {
+    return { referenceGroup: active, direction: directionForSlot(slot) }
   }
 
+  // 3. split from the first non-edge group
+  const first = api.groups.find((g) => !isEdgeGroup(g))
+  if (first) {
+    return { referenceGroup: first, direction: directionForSlot(slot) }
+  }
+
+  // 4. no main-grid group — add unpositioned; Dockview makes it the root
   return undefined
 }
 
@@ -150,7 +219,7 @@ export function restoreAutoHideEdges(api: DockviewApi): void {
 function applyPanelConstraints(api: DockviewApi, panelId: string): void {
   const panel = api.getPanel(panelId)
   if (!panel) return
-  const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[panelId.replace(/-\d+$/, '')]
+  const meta = PANEL_METADATA[panelKind(panelId)]
   if (!meta?.minWidth && !meta?.minHeight) return
   panel.group.api.setConstraints({
     ...(meta.minWidth ? { minimumWidth: meta.minWidth } : {}),
@@ -164,108 +233,210 @@ export function applyAllConstraints(api: DockviewApi): void {
   }
 }
 
-// ── Preset builders ───────────────────────────────────────────────────────
+// ── Preset topology ─────────────────────────────────────────────────────────
+//
+// A preset is a declarative topology, not an imperative sequence of
+// `api.getPanel('chat')`-relative calls. Each grid group is added relative only
+// to an id introduced earlier in the same topology, so no definition depends on
+// a global runtime panel named `'chat'`. The Chat Mode root is the semantic
+// `CHAT_SEED`; Agent Mode topologies are *derived* from these by
+// `toAgentTopology`, never hand-authored per preset.
+
+/** One tabbed grid group. `ids[0]` is the group anchor; the rest tab into it. */
+interface GroupPlacement {
+  ids: string[]
+  /** An id introduced earlier in this topology, or null for the root group. */
+  relativeTo: string | null
+  /** Split direction from `relativeTo`; ignored for the root. */
+  direction?: Direction
+}
+
+/** A floating edge rail. */
+interface EdgePlacement {
+  position: EdgeGroupPosition
+  ids: string[]
+  collapsed: boolean
+}
+
+interface PresetTopology {
+  /** Grid groups in creation order; the first is the root. */
+  groups: GroupPlacement[]
+  edges: EdgePlacement[]
+}
 
 /**
- * Add a stack of tabbed panels. The first panel lands at `position`; the rest
- * stack into its group (only the first is left active). Panel ids follow the
- * `<id>Panel` component convention and pull their title from PANEL_METADATA.
+ * Built-in Chat Mode topologies for the preset set live at implementation time.
+ * The mechanism — not these names — is the contract: WS9-7 reshapes this data,
+ * not the code that consumes it.
  */
-function addStack(
-  api: DockviewApi,
-  ids: string[],
-  position: Parameters<DockviewApi['addPanel']>[0]['position']
-): void {
-  ids.forEach((id, i) => {
+export const PRESET_TOPOLOGIES: Record<LayoutPresetName, PresetTopology> = {
+  Orchestration: {
+    groups: [
+      { ids: [CHAT_SEED], relativeTo: null },
+      { ids: ['kanban', 'wiki'], relativeTo: CHAT_SEED, direction: 'right' }
+    ],
+    edges: [{ position: 'left', ids: ['explorer', 'agents'], collapsed: false }]
+  },
+  Minimal: {
+    groups: [{ ids: [CHAT_SEED], relativeTo: null }],
+    edges: [{ position: 'left', ids: ['explorer'], collapsed: true }]
+  },
+  Writing: {
+    groups: [
+      { ids: [CHAT_SEED], relativeTo: null },
+      { ids: ['wiki'], relativeTo: CHAT_SEED, direction: 'right' }
+    ],
+    edges: [{ position: 'left', ids: ['explorer'], collapsed: true }]
+  },
+  Designer: {
+    groups: [
+      { ids: [CHAT_SEED], relativeTo: null },
+      { ids: ['preview', 'editor', 'terminal'], relativeTo: CHAT_SEED, direction: 'right' },
+      // Insights sits beneath the Preview group as a dev-console-style dock.
+      { ids: ['insights'], relativeTo: 'preview', direction: 'below' }
+    ],
+    edges: [{ position: 'left', ids: ['explorer', 'git', 'agents'], collapsed: false }]
+  },
+  Agentic: {
+    groups: [
+      { ids: [CHAT_SEED], relativeTo: null },
+      { ids: ['terminal', 'editor', 'kanban'], relativeTo: CHAT_SEED, direction: 'right' }
+    ],
+    edges: [{ position: 'left', ids: ['explorer', 'agents', 'git'], collapsed: false }]
+  }
+}
+
+/**
+ * Derive the Agent Mode variant of a Chat Mode topology (spec §3): drop the
+ * `currentConversation` (chat zone) group, promote the first remaining group to
+ * root, re-anchor any group that referenced the dropped anchor onto the new
+ * root, and leave edge rails untouched. One function, not N hand-maintained
+ * topologies. A chat-only preset (nothing to promote) derives to edges only.
+ */
+export function toAgentTopology(chat: PresetTopology): PresetTopology {
+  const chatIndex = chat.groups.findIndex((g) => g.ids.includes(CHAT_SEED))
+  if (chatIndex === -1) return { groups: [...chat.groups], edges: [...chat.edges] }
+
+  const chatAnchor = chat.groups[chatIndex].ids[0]
+  const remaining = chat.groups.filter((_, i) => i !== chatIndex)
+  if (remaining.length === 0) return { groups: [], edges: [...chat.edges] }
+
+  const [promoted, ...rest] = remaining
+  const newRoot: GroupPlacement = { ids: promoted.ids, relativeTo: null }
+  const newAnchor = promoted.ids[0]
+  const reanchored = rest.map((g) =>
+    g.relativeTo === chatAnchor ? { ...g, relativeTo: newAnchor } : g
+  )
+  return { groups: [newRoot, ...reanchored], edges: [...chat.edges] }
+}
+
+/** Resolve a topology seed to a concrete panel id (chat seed → the chat panel). */
+function resolveSeed(seed: string): string {
+  return seed === CHAT_SEED ? CHAT_PANEL_ID : seed
+}
+
+function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
+  const anchorId = resolveSeed(group.ids[0])
+  const rootPosition =
+    group.relativeTo === null
+      ? undefined
+      : { referencePanel: resolveSeed(group.relativeTo), direction: group.direction }
+  group.ids.forEach((seed, i) => {
+    const id = resolveSeed(seed)
+    const kind = panelKind(id)
     api.addPanel({
       id,
-      component: id + 'Panel',
-      title: PANEL_METADATA[id]?.title ?? id,
+      component: kind + 'Panel',
+      title: PANEL_METADATA[kind]?.title ?? id,
       tabComponent: 'panelTab',
-      position: i === 0 ? position : { referencePanel: ids[0] },
+      position: i === 0 ? rootPosition : { referencePanel: anchorId },
       inactive: i > 0
     })
   })
 }
 
-/**
- * Build the left edge rail ("L"): a floating edge group holding `ids` as tabs.
- * When `collapsed`, it starts as an auto-hidden strip (hover to reveal) —
- * `restoreAutoHideEdges` re-derives the auto-hide set from the collapsed state
- * after buildPreset runs, so this is the single source of that intent.
- */
-function addLeftRail(api: DockviewApi, ids: string[], collapsed: boolean): void {
-  const edgeApi = api.addEdgeGroup('left', {
-    id: 'edge-left',
-    initialSize: 280,
+function addEdgePlacement(api: DockviewApi, edge: EdgePlacement): void {
+  const edgeApi = api.addEdgeGroup(edge.position, {
+    id: `edge-${edge.position}`,
+    initialSize: edge.position === 'bottom' ? 240 : 280,
     minimumSize: 120,
     collapsedSize: 38
   })
   const edgeGroup = api.groups.find((g) => g.api.id === edgeApi.id)
   if (!edgeGroup) return
-  ids.forEach((id, i) => {
+  edge.ids.forEach((id, i) => {
+    const kind = panelKind(id)
     api.addPanel({
       id,
-      component: id + 'Panel',
-      title: PANEL_METADATA[id]?.title ?? id,
+      component: kind + 'Panel',
+      title: PANEL_METADATA[kind]?.title ?? id,
       tabComponent: 'panelTab',
       position: { referenceGroup: edgeGroup, direction: 'within' },
       inactive: i > 0
     })
   })
-  if (collapsed) edgeApi.collapse()
+  if (edge.collapsed) edgeApi.collapse()
 }
 
-function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
+/**
+ * Build a topology onto a cleared Dockview. The root grid group is added first,
+ * then the edge rails, then the remaining grid groups — the order the imperative
+ * builders used, so a Chat Mode preset restores identically and the last panel
+ * added (a grid group) stays the active one.
+ */
+function buildTopology(api: DockviewApi, topology: PresetTopology, mode: WorkspaceMode): void {
   api.clear()
   // `api.clear()` treats edge groups as structural and only empties them — the
   // group itself survives. `addEdgeGroup` throws if one already exists at a
-  // position, so a leftover rail from the previous preset would abort the build
-  // right after Chat (leaving a lone Chat panel). Drop the now-empty edge groups
-  // first so `addLeftRail` can recreate its rail cleanly.
+  // position, so a leftover rail from the previous preset would abort the build.
+  // Drop the now-empty edge groups first so the rails can be recreated cleanly.
   cleanupEmptyEdgeGroups(api)
 
-  api.addPanel({
-    id: 'chat',
-    component: 'chatPanel',
-    title: 'Chat',
-    tabComponent: 'panelTab'
-  })
+  const [root, ...rest] = topology.groups
+  if (root) addGroupPlacement(api, root)
+  for (const edge of topology.edges) addEdgePlacement(api, edge)
+  for (const group of rest) addGroupPlacement(api, group)
 
-  const right = (referencePanel: string): AddPanelPositionOptions => ({
-    direction: 'right',
-    referencePanel
-  })
+  if (mode === 'chat') lockChatZone(api)
+}
 
-  switch (preset) {
-    case 'Orchestration':
-      addLeftRail(api, ['explorer', 'agents'], false)
-      addStack(api, ['kanban', 'wiki'], right('chat'))
-      break
+function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
+  const topology = PRESET_TOPOLOGIES[preset]
+  const active = workspaceMode.value === 'agent' ? toAgentTopology(topology) : topology
+  buildTopology(api, active, workspaceMode.value)
+}
 
-    case 'Minimal':
-      addLeftRail(api, ['explorer'], true)
-      break
-
-    case 'Writing':
-      addLeftRail(api, ['explorer'], true)
-      addStack(api, ['wiki'], right('chat'))
-      break
-
-    case 'Designer':
-      addLeftRail(api, ['explorer', 'git', 'agents'], false)
-      addStack(api, ['preview', 'editor', 'terminal'], right('chat'))
-      // Insights sits beneath the Preview group as a dev-console-style dock.
-      addStack(api, ['insights'], { direction: 'below', referencePanel: 'preview' })
-      break
-
-    case 'Agentic':
-      addLeftRail(api, ['explorer', 'agents', 'git'], false)
-      addStack(api, ['terminal', 'editor', 'kanban'], right('chat'))
-      break
+/**
+ * Replace a live legacy panel with a canonical one *in place*: add the canonical
+ * panel within the legacy panel's own group, activate it, then remove the legacy
+ * view. Used by the v1/v2 → v3 migration (WS17-4) to swap a bare `chat` panel for
+ * `chat:<conversationId>` without editing Dockview's serialized tree, so split
+ * sizes and neighbouring groups survive untouched.
+ */
+export function replaceLegacyPanel(
+  api: DockviewApi,
+  legacyId: string,
+  canonicalId: string,
+  params?: Record<string, unknown>
+): void {
+  const legacy = api.getPanel(legacyId)
+  if (!legacy) return
+  if (api.getPanel(canonicalId)) {
+    // Canonical panel already present — just drop the stale legacy view.
+    api.removePanel(legacy)
+    return
   }
-
-  lockChatGroup(api)
+  const kind = panelKind(canonicalId)
+  const added = api.addPanel({
+    id: canonicalId,
+    component: kind + 'Panel',
+    title: PANEL_METADATA[kind]?.title ?? canonicalId,
+    tabComponent: 'panelTab',
+    params,
+    position: { referenceGroup: legacy.group, direction: 'within' }
+  })
+  added.api.setActive()
+  api.removePanel(legacy)
 }
 
 // ── Store ─────────────────────────────────────────────────────────────────
@@ -303,7 +474,7 @@ export const useLayoutStore = defineStore('layout', () => {
    */
   function referencesUnknownPanel(state: SerializedDockview): boolean {
     const ids = Object.keys(state?.panels ?? {})
-    return ids.some((id) => !(PANEL_METADATA[id] ?? PANEL_METADATA[id.replace(/-\d+$/, '')]))
+    return ids.some((id) => !PANEL_METADATA[panelKind(id)])
   }
 
   async function hydrate(): Promise<void> {
@@ -372,13 +543,18 @@ export const useLayoutStore = defineStore('layout', () => {
     if (savedState.value) {
       try {
         api.fromJSON(savedState.value)
-        lockChatGroup(api)
+        // A snapshot that restores to an empty grid is a broken workspace, not a
+        // valid layout — fall through to the default preset rather than present a
+        // blank, un-interactable dock. (See the persistLayout floor below: an
+        // empty grid should never have been saved, but restore defends anyway.)
+        if (api.panels.length === 0) throw new Error('restored layout has no panels')
+        lockChatZone(api)
         applyAllConstraints(api)
         cleanupEmptyEdgeGroups(api)
         restoreAutoHideEdges(api)
         return
       } catch {
-        // Corrupt/incompatible snapshot — fall back to the default preset.
+        // Corrupt/incompatible/empty snapshot — fall back to the default preset.
       }
     }
     buildDefaultLayout(api)
@@ -437,7 +613,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     activePreset.value = name
     api.fromJSON(layout)
-    lockChatGroup(api)
+    lockChatZone(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
@@ -615,9 +791,9 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function pinToEdge(panelId: string, position: EdgeGroupPosition): void {
     const api = dockviewApi.value
-    if (!api || panelId === 'chat') return
+    if (!api || !panelCapabilitiesFor(api, panelId).pinnable) return
 
-    const meta = PANEL_METADATA[panelId]
+    const meta = PANEL_METADATA[panelKind(panelId)]
     if (!meta) return
 
     const edgeId = `edge-${position}`
@@ -640,7 +816,7 @@ export const useLayoutStore = defineStore('layout', () => {
     } else {
       panel = api.addPanel({
         id: panelId,
-        component: panelId + 'Panel',
+        component: panelKind(panelId) + 'Panel',
         title: meta.title,
         tabComponent: 'panelTab'
       })
@@ -673,7 +849,7 @@ export const useLayoutStore = defineStore('layout', () => {
     if (!api) return
 
     const panel = api.getPanel(panelId)
-    const meta = PANEL_METADATA[panelId]
+    const meta = PANEL_METADATA[panelKind(panelId)]
     if (!panel || !meta) return
 
     const edgePosition =
@@ -687,7 +863,7 @@ export const useLayoutStore = defineStore('layout', () => {
 
     api.addPanel({
       id: panelId,
-      component: panelId + 'Panel',
+      component: panelKind(panelId) + 'Panel',
       title: meta.title,
       tabComponent: 'panelTab',
       position: resolvePosition(api, meta.defaultSlot)
@@ -698,6 +874,14 @@ export const useLayoutStore = defineStore('layout', () => {
   function persistLayout(): void {
     const api = dockviewApi.value
     if (!api) return
+    // Never persist a panel-less grid. The debounced auto-save (see PanelHost's
+    // onDidLayoutChange) also fires on the transient empty state in the middle of
+    // a rebuild — `api.clear()` momentarily empties the dock before the new tree
+    // is added. Saving that snapshot creates a sticky blank workspace that every
+    // subsequent restore faithfully reproduces (with no error, since an empty
+    // grid isn't a failure). The workspace always has at least the chat zone in
+    // Chat Mode, so zero panels is only ever a mid-flight artefact — skip it.
+    if (api.panels.length === 0) return
     // See saveCustomPreset: never persist a panel-less edge group, or it
     // restores as an orphan container.
     cleanupEmptyEdgeGroups(api)
@@ -723,10 +907,9 @@ export const useLayoutStore = defineStore('layout', () => {
     panelId: string,
     bounds?: Partial<{ x: number; y: number; width: number; height: number }>
   ): Promise<void> {
-    if (panelId === 'chat') return
-
     const api = dockviewApi.value
     if (!api) return
+    if (!panelCapabilitiesFor(api, panelId).poppable) return
 
     const panel = api.getPanel(panelId)
     let panelParams: Record<string, unknown> | undefined
@@ -749,14 +932,14 @@ export const useLayoutStore = defineStore('layout', () => {
     const api = dockviewApi.value
     if (!api) return
 
-    const baseId = panelId.replace(/-\d+$/, '')
-    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[baseId]
+    const kind = panelKind(panelId)
+    const meta = PANEL_METADATA[kind]
     if (!meta) return
 
     if (!api.getPanel(panelId)) {
       api.addPanel({
         id: panelId,
-        component: baseId + 'Panel',
+        component: kind + 'Panel',
         title: meta.title,
         tabComponent: 'panelTab',
         params,
@@ -773,6 +956,25 @@ export const useLayoutStore = defineStore('layout', () => {
 
   function isPoppedOut(panelId: string): boolean {
     return poppedOutPanels.value.has(panelId)
+  }
+
+  // ── layout-role / capability queries (for header + tab chrome) ────────────
+  // Thin store wrappers over the module helpers so components can ask about the
+  // live dockview without reaching for the api or replicating role detection.
+
+  /** True when `groupId` is the group currently holding the chat-zone role. */
+  function isChatZoneGroup(groupId: string): boolean {
+    const api = dockviewApi.value
+    if (!api) return false
+    const zone = chatZoneGroup(api)
+    return !!zone && zone.api.id === groupId
+  }
+
+  /** Capability policy for a panel in the live dockview (open panels otherwise). */
+  function capabilitiesFor(panelId: string): PanelCapabilities {
+    const api = dockviewApi.value
+    if (!api) return panelCapabilities('standard', workspaceMode.value)
+    return panelCapabilitiesFor(api, panelId)
   }
 
   // ── project lifecycle ───────────────────────────────────────────────────────
@@ -818,6 +1020,8 @@ export const useLayoutStore = defineStore('layout', () => {
     popOutPanel,
     dockBackPanel,
     handlePopoutClosed,
-    isPoppedOut
+    isPoppedOut,
+    isChatZoneGroup,
+    capabilitiesFor
   }
 })

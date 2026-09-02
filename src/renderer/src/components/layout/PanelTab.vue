@@ -37,6 +37,7 @@
 import { computed, ref, onUnmounted } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
+import { panelKind } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
 import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'
@@ -53,8 +54,11 @@ const props = defineProps<{
 const layout = useLayoutStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')
-const metaId = computed(() => panelId.value.replace(/-\d+$/, ''))
+const metaId = computed(() => panelKind(panelId.value))
 const meta = computed(() => PANEL_METADATA[metaId.value])
+// Close/move/pin/pop-out availability is capability policy for this panel's
+// current layout role + mode — not a static `panelId === 'chat'` check.
+const caps = computed(() => layout.capabilitiesFor(panelId.value))
 const icon = computed(() => meta.value?.icon)
 const isSuffixed = computed(() => panelId.value !== metaId.value)
 
@@ -73,7 +77,7 @@ const title = computed(() =>
     ? (liveTitle.value ?? meta.value?.title ?? 'Panel')
     : (meta.value?.title ?? liveTitle.value ?? 'Panel')
 )
-const closeable = computed(() => isSuffixed.value || meta.value?.closeable !== false)
+const closeable = computed(() => caps.value.closable)
 
 const contextKey = ref(0)
 function refreshContextKey(): void {
@@ -86,13 +90,13 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   const panelApi = props.params?.api
   if (!api || !panelApi) return []
 
-  const isChatPanel = panelId.value === 'chat'
+  const c = caps.value
   const isEdge = panelApi.group?.api?.location?.type === 'edge'
 
   const groups: ContextMenuItem[][] = []
 
   const closeGroup: ContextMenuItem[] = []
-  if (!isChatPanel) {
+  if (c.closable) {
     closeGroup.push({ label: 'Close', icon: 'i-lucide-x', onSelect: close })
   }
   closeGroup.push({
@@ -107,20 +111,22 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
   })
   if (closeGroup.length) groups.push(closeGroup)
 
-  groups.push([
-    {
-      label: 'Move Right',
-      icon: 'i-lucide-arrow-right',
-      onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'right' })
-    },
-    {
-      label: 'Move Below',
-      icon: 'i-lucide-arrow-down',
-      onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'bottom' })
-    }
-  ])
+  if (c.movable) {
+    groups.push([
+      {
+        label: 'Move Right',
+        icon: 'i-lucide-arrow-right',
+        onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'right' })
+      },
+      {
+        label: 'Move Below',
+        icon: 'i-lucide-arrow-down',
+        onSelect: () => panelApi.moveTo({ group: panelApi.group, position: 'bottom' })
+      }
+    ])
+  }
 
-  if (!isChatPanel) {
+  if (c.pinnable) {
     if (isEdge) {
       const edgePos = (
         panelApi.group?.api?.location as { type: 'edge'; position: EdgeGroupPosition }
@@ -176,7 +182,7 @@ const contextItems = computed<ContextMenuItem[][]>(() => {
     }
   ])
 
-  if (!isChatPanel) {
+  if (c.poppable) {
     groups.push([
       {
         label: 'Pop Out',

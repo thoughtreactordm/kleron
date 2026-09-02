@@ -204,10 +204,10 @@ export function useArtifactPanel(): {
       return
     }
 
-    // Adjacent group beside chat, never a tab stacked into chat's group.
+    // Placed via the layout fallback API (never stacked into the chat zone) —
+    // no dependence on a runtime panel named `'chat'`.
     const instanceId = layout.addInstancePanel('artifact', {
       extraParams: { artifactId },
-      referenceId: 'chat',
       direction: 'right',
       title: title ? artifactTabLabel(title) : 'Artifact'
     })

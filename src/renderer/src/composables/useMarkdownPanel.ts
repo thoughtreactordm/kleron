@@ -1,5 +1,5 @@
 import { useMarkdownFiles } from './useMarkdownFiles'
-import { dockviewApi } from '@renderer/stores/layout'
+import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 
 export function useMarkdownPanel(): {
   openMarkdown: (filePath: string) => Promise<void>
@@ -19,7 +19,7 @@ export function useMarkdownPanel(): {
         component: 'markdownPanel',
         title: 'Markdown',
         tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
+        position: resolvePosition(api, 'right')
       })
     }
   }

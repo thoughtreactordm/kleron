@@ -1,5 +1,5 @@
 import { useWikiStore } from '@renderer/stores/wiki'
-import { dockviewApi } from '@renderer/stores/layout'
+import { dockviewApi, resolvePosition } from '@renderer/stores/layout'
 import type { WikiMode } from '@renderer/types/wiki'
 
 /**
@@ -25,7 +25,7 @@ export function useWikiPanel(): {
         component: 'wikiPanel',
         title: 'Wiki',
         tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
+        position: resolvePosition(api, 'right')
       })
     }
   }

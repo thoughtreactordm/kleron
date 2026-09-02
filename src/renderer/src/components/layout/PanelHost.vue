@@ -83,9 +83,13 @@ import {
   cleanupEmptyEdgeGroups,
   applyAllConstraints,
   restoreAutoHideEdges,
-  autoHideEdges
+  autoHideEdges,
+  chatZoneGroup,
+  panelCapabilitiesFor,
+  workspaceMode
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
+import { panelKind } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
@@ -110,9 +114,8 @@ function debouncedPersist(): void {
 }
 
 function lockChatGroup(api: DockviewApi): void {
-  const chat = api.getPanel('chat')
-  if (!chat) return
-  chat.group.header.hidden = true
+  const group = chatZoneGroup(api)
+  if (group) group.header.hidden = true
 }
 
 let draggedPanelId: string | null = null
@@ -158,7 +161,9 @@ function onPointerUp(e: PointerEvent): void {
   const panelId = draggedPanelId
   endDrag()
 
-  if (panelId && panelId !== 'chat' && isPointerOutsideWindow(e)) {
+  // popOutPanel is the capability gate (a chat-zone panel is not poppable), so
+  // the gesture only needs to know the pointer left the window.
+  if (panelId && isPointerOutsideWindow(e)) {
     layout.popOutPanel(panelId, {
       x: e.screenX - 400,
       y: e.screenY - 20,
@@ -197,6 +202,11 @@ function onReady(event: DockviewReadyEvent): void {
   if (layout.savedState) {
     try {
       event.api.fromJSON(layout.savedState)
+      // A snapshot that restores to zero panels is a broken workspace — fall
+      // back to the default preset instead of booting into a blank, soft-locked
+      // dock. (layout.persistLayout refuses to save an empty grid, but a
+      // pre-existing bad snapshot must still recover on restore.)
+      if (event.api.panels.length === 0) throw new Error('restored layout has no panels')
       lockChatGroup(event.api)
       applyAllConstraints(event.api)
       cleanupEmptyEdgeGroups(event.api)
@@ -215,7 +225,7 @@ function onReady(event: DockviewReadyEvent): void {
   }
 
   event.api.onWillDragPanel((e) => {
-    if (e.panel.id === 'chat') e.nativeEvent.preventDefault()
+    if (!panelCapabilitiesFor(event.api, e.panel.id).movable) e.nativeEvent.preventDefault()
     beginDrag(e.panel.id)
   })
 
@@ -223,36 +233,35 @@ function onReady(event: DockviewReadyEvent): void {
     beginDrag(null)
   })
 
-  // Allow splits above/below chat but block tab-stacking into its group
+  // Allow splits above/below the chat zone but block tab-stacking into its group
   event.api.onWillShowOverlay((e) => {
-    const chatPanel = event.api.getPanel('chat')
-    if (!chatPanel) return
-    if (e.group === chatPanel.group && e.kind !== 'edge') {
+    const zone = chatZoneGroup(event.api)
+    if (zone && e.group === zone && e.kind !== 'edge') {
       e.preventDefault()
     }
   })
 
-  // Safety net: eject non-chat panels that land in the chat group.
+  // Safety net: eject foreign panels that land in the chat zone.
   // Deferred so Dockview finishes positioning before we re-check.
   let ejecting = false
   event.api.onDidAddPanel((added) => {
-    if (ejecting || added.id === 'chat') return
+    if (ejecting || panelKind(added.id) === 'chat') return
 
     const panelId = added.id
-    const baseId = panelId.replace(/-\d+$/, '')
-    const meta = PANEL_METADATA[panelId] ?? PANEL_METADATA[baseId]
+    const kind = panelKind(panelId)
+    const meta = PANEL_METADATA[kind]
 
     queueMicrotask(() => {
       const panel = event.api.getPanel(panelId)
-      const chatPanel = event.api.getPanel('chat')
-      if (!panel || !chatPanel || panel.group !== chatPanel.group) return
+      const zone = chatZoneGroup(event.api)
+      if (!panel || !zone || panel.group !== zone) return
 
       ejecting = true
       try {
         event.api.removePanel(panel)
         event.api.addPanel({
           id: panelId,
-          component: baseId + 'Panel',
+          component: kind + 'Panel',
           title: meta?.title ?? panelId,
           tabComponent: 'panelTab',
           position: resolvePosition(event.api, meta?.defaultSlot ?? 'right')
@@ -263,9 +272,16 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
 
-  // Safety net: re-add chat if it was somehow removed programmatically
+  // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
+  // removed programmatically. Agent Mode has no chat zone, so this does nothing.
   event.api.onDidRemovePanel((removed) => {
-    if (removed.id === 'chat') {
+    if (
+      panelKind(removed.id) === 'chat' &&
+      workspaceMode.value === 'chat' &&
+      !chatZoneGroup(event.api)
+    ) {
+      // Bare `chat` is the legacy/compat runtime id (WS17-3 makes it
+      // `chat:<conversationId>`); the zone role is what confers protection.
       event.api.addPanel({
         id: 'chat',
         component: 'chatPanel',
@@ -276,7 +292,7 @@ function onReady(event: DockviewReadyEvent): void {
     }
 
     // Clean up spawned (non-primary) multi-instance panels by base type
-    const baseId = removed.id.replace(/-\d+$/, '')
+    const baseId = panelKind(removed.id)
     if (removed.id !== baseId) {
       switch (baseId) {
         case 'terminal':

@@ -64,6 +64,7 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { PANEL_METADATA } from '@shared/panels'
+import { panelKind } from '@shared/panelId'
 import type { Component } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
@@ -118,7 +119,7 @@ const commandPalette = useCommandPaletteStore()
 const { handleKeydown: handlePaletteKeydown } = useCommandPaletteShortcuts()
 
 const metaId = computed(() => {
-  const base = props.panelId.replace(/-\d+$/, '')
+  const base = panelKind(props.panelId)
   return PANEL_METADATA[base] ? base : props.panelId
 })
 const panelMeta = computed(() => PANEL_METADATA[metaId.value])

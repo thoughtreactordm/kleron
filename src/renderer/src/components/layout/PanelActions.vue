@@ -32,6 +32,7 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onBeforeUnmount } from 'vue'
+import { useLayoutStore } from '@renderer/stores/layout'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 
 // Minimal structural view of the Dockview container API surface this
@@ -60,6 +61,8 @@ const props = defineProps<{
   }
 }>()
 
+const layout = useLayoutStore()
+
 const isMaximized = ref(false)
 const isSizeLocked = ref(false)
 let disposable: { dispose(): void } | null = null
@@ -78,12 +81,9 @@ onBeforeUnmount(() => {
   disposable?.dispose()
 })
 
-const isChatGroup = computed(() => {
-  const api = props.params?.containerApi
-  if (!api) return false
-  const chatPanel = api.getPanel?.('chat')
-  return chatPanel && chatPanel.group?.id === props.params.group.id
-})
+// The chat-zone group hides its own header chrome — query the layout role, not
+// the bare `'chat'` id.
+const isChatGroup = computed(() => layout.isChatZoneGroup(props.params.group.id))
 
 const isEdgeGroup = computed(() => {
   const api = props.params?.containerApi

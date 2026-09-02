@@ -2,6 +2,60 @@ import type { Component } from 'vue'
 
 export type PanelSlot = 'left' | 'right' | 'bottom' | 'center'
 
+// ── Workspace mode, layout roles, capability policy (WS17) ────────────────
+//
+// Chat's privilege is expressed through a layout *role*, not through the panel
+// id `'chat'` or a static `closeable`/`singleton` flag. A panel's capabilities
+// are derived from (role, mode): what it can do depends on whether it occupies
+// the protected chat zone and which workspace mode is active — nothing else.
+
+export type WorkspaceMode = 'chat' | 'agent'
+
+/**
+ * A group's layout role. `chat-zone` is the single protected role: in Chat Mode
+ * exactly one group holds it. Every other group is `standard`. Agent Mode has no
+ * `chat-zone` group at all.
+ */
+export type LayoutRole = 'chat-zone' | 'standard'
+
+export interface PanelCapabilities {
+  closable: boolean
+  movable: boolean
+  pinnable: boolean
+  poppable: boolean
+  /** Whether foreign panels may be tab-stacked into this panel's group. */
+  acceptsTabs: boolean
+}
+
+const LOCKED_CAPABILITIES: PanelCapabilities = {
+  closable: false,
+  movable: false,
+  pinnable: false,
+  poppable: false,
+  acceptsTabs: false
+}
+
+const OPEN_CAPABILITIES: PanelCapabilities = {
+  closable: true,
+  movable: true,
+  pinnable: true,
+  poppable: true,
+  acceptsTabs: true
+}
+
+/**
+ * Capability policy for a panel, derived purely from its layout role and the
+ * current workspace mode — never from its id or a static metadata flag.
+ *
+ * The chat zone is the one protected role: in Chat Mode its occupant cannot be
+ * closed, moved, edge-pinned, or popped out, and no foreign panel may stack into
+ * its group. Everything else, in either mode, is a standard, fully-mutable panel.
+ */
+export function panelCapabilities(role: LayoutRole, mode: WorkspaceMode): PanelCapabilities {
+  if (role === 'chat-zone' && mode === 'chat') return { ...LOCKED_CAPABILITIES }
+  return { ...OPEN_CAPABILITIES }
+}
+
 export interface PanelDef {
   id: string
   title: string
