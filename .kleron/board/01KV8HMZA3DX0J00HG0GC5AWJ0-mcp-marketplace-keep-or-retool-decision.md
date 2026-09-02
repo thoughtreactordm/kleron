@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HMZA3DX0J00HG0GC5AWJ0
 title: 'MCP Marketplace: keep or retool decision'
-status: backlog
+status: done
 priority: medium
 labels:
   - decision
@@ -10,9 +10,9 @@ labels:
 workstream: WS11
 workstreamId: WS11-4
 effort: medium
-order: 17
+order: 0
 created: '2026-06-16T15:43:54.690Z'
-updated: '2026-06-16T15:43:54.690Z'
+updated: '2026-09-02T16:29:03.267Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Evaluate MCP Marketplace direction: (a) better registry API, or (b) retool into a cross-agent MCP manager. Recommend.
 
