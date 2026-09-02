@@ -23,7 +23,7 @@ const SECTION_LABELS: Record<string, string> = {
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   ouro: 'Ouro Loop Builder Guards Budget Alarm',
   pi: 'Pi Agent',
-  mcpMarketplace: 'MCP Marketplace Model Context Protocol Tools Servers Registry',
+  mcp: 'MCP Model Context Protocol Tools Servers Claude Codex Project Global',
   wellbeing: 'Wellbeing Health',
   widgets: 'Widgets',
   projectManagement: 'Project Management Kanban Board Tasks Cards',
@@ -993,13 +993,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Pi coding agent models available in Chat model picker provider model-id anthropic claude'
   },
 
-  // MCP Marketplace
+  // MCP
   {
-    id: 'mcpMarketplace.registry',
-    section: 'mcpMarketplace',
-    label: 'MCP Marketplace',
+    id: 'mcp.library',
+    section: 'mcp',
+    label: 'MCP',
     description:
-      'Browse search and install Model Context Protocol tools and servers from the official registry'
+      'View configured Model Context Protocol servers and tools available to agents in this project or globally, from Claude Code and Codex'
   },
 
   // Ouro

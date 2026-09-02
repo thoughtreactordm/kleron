@@ -57,8 +57,8 @@ export function usePanelCommands(): void {
     showInsightsTab('storage')
   })
 
-  registerAction('settings:open-mcp-marketplace', () => {
-    openSettingsSection('mcpMarketplace')
+  registerAction('settings:open-mcp', () => {
+    openSettingsSection('mcp')
   })
 
   const openOllamaSettings = (): void => {

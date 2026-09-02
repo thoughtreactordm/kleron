@@ -23,7 +23,7 @@ export type ShortcutAction =
   | 'project.open'
   | 'project.openAlt'
   | 'settings.toggle'
-  | 'settings.openMcpMarketplace'
+  | 'settings.openMcp'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
@@ -97,7 +97,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'project.open': 'ctrl_o',
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',
-  'settings.openMcpMarketplace': 'ctrl_k ctrl_m',
+  'settings.openMcp': 'ctrl_k ctrl_m',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',

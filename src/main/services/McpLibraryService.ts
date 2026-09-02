@@ -1,20 +1,12 @@
-import { app } from 'electron'
 import { execFile } from 'child_process'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { promisify } from 'util'
 import { resolveLoginShellPATH } from './shells'
-import type {
-  McpInstallClient,
-  McpInstallRequest,
-  McpInstallScope,
-  McpLibraryEntry,
-  McpMarketplaceReceipt
-} from '@shared/mcpRegistry'
+import type { McpLibraryClient, McpLibraryScope, McpLibraryEntry } from '@shared/mcpRegistry'
 
 const execFileAsync = promisify(execFile)
-const HISTORY_FILENAME = 'mcp-marketplace-installs.json'
 
 interface McpConfigValue {
   type?: string
@@ -48,7 +40,6 @@ export class McpLibraryService {
     projectPath: string | null
   ): Promise<{ entries: McpLibraryEntry[]; warnings: string[] }> {
     const warnings: string[] = []
-    const receipts = this.readReceipts()
     const entries = this.listClaude(projectPath, warnings)
 
     try {
@@ -57,35 +48,10 @@ export class McpLibraryService {
       warnings.push(error instanceof Error ? error.message : String(error))
     }
 
-    applyMarketplaceReceipts(entries, receipts)
-
     entries.sort((a, b) =>
       `${a.client}:${a.scope}:${a.name}`.localeCompare(`${b.client}:${b.scope}:${b.name}`)
     )
     return { entries, warnings }
-  }
-
-  recordInstall(request: McpInstallRequest, client: McpInstallClient): void {
-    if (!request.marketplace) return
-    const receipts = this.readReceipts().filter(
-      (receipt) =>
-        !(
-          receipt.client === client &&
-          receipt.name === request.name &&
-          receipt.scope === request.scope
-        )
-    )
-    receipts.push({
-      client,
-      name: request.name,
-      scope: request.scope,
-      serverName: request.marketplace.serverName,
-      title: request.marketplace.title,
-      version: request.marketplace.version,
-      source: request.source,
-      installedAt: new Date().toISOString()
-    })
-    this.writeReceipts(receipts)
   }
 
   private listClaude(projectPath: string | null, warnings: string[]): McpLibraryEntry[] {
@@ -135,26 +101,11 @@ export class McpLibraryService {
 
     return normalizeCodexList(parsed)
   }
-
-  private readReceipts(): McpMarketplaceReceipt[] {
-    const data = readJson<unknown>(this.historyPath())
-    return Array.isArray(data) ? (data as McpMarketplaceReceipt[]) : []
-  }
-
-  private writeReceipts(receipts: McpMarketplaceReceipt[]): void {
-    const filePath = this.historyPath()
-    fs.mkdirSync(path.dirname(filePath), { recursive: true })
-    fs.writeFileSync(filePath, JSON.stringify(receipts, null, 2), 'utf8')
-  }
-
-  private historyPath(): string {
-    return path.join(app.getPath('userData'), HISTORY_FILENAME)
-  }
 }
 
 export function normalizeClaudeServers(
   servers: Record<string, McpConfigValue> | undefined,
-  scope: McpInstallScope | 'local'
+  scope: McpLibraryScope | 'local'
 ): McpLibraryEntry[] {
   return Object.entries(servers ?? {}).map(([name, config]) => ({
     id: libraryId('claude', scope, name),
@@ -194,45 +145,7 @@ export function normalizeCodexList(parsed: unknown[]): McpLibraryEntry[] {
   })
 }
 
-export function applyMarketplaceReceipts(
-  entries: McpLibraryEntry[],
-  receipts: McpMarketplaceReceipt[]
-): void {
-  for (const entry of entries) {
-    entry.marketplace = findReceipt(receipts, entry)
-  }
-}
-
-function findReceipt(
-  receipts: McpMarketplaceReceipt[],
-  entry: McpLibraryEntry
-): McpMarketplaceReceipt | undefined {
-  if (entry.scope === 'local') return undefined
-  return receipts.find(
-    (receipt) =>
-      receipt.client === entry.client &&
-      receipt.name === entry.name &&
-      receipt.scope === entry.scope &&
-      matchesReceiptSource(receipt, entry)
-  )
-}
-
-function matchesReceiptSource(receipt: McpMarketplaceReceipt, entry: McpLibraryEntry): boolean {
-  if (receipt.source.kind === 'remote') return entry.url === receipt.source.url
-  const identifier = versionedPackageIdentifier(receipt.source)
-  return entry.args?.includes(identifier) ?? false
-}
-
-function versionedPackageIdentifier(
-  source: Extract<McpMarketplaceReceipt['source'], { kind: 'package' }>
-): string {
-  if (!source.version) return source.identifier
-  if (source.registryType === 'npm') return `${source.identifier}@${source.version}`
-  if (source.registryType === 'pypi') return `${source.identifier}==${source.version}`
-  return source.identifier
-}
-
-function libraryId(client: McpInstallClient, scope: string, name: string): string {
+function libraryId(client: McpLibraryClient, scope: string, name: string): string {
   return `${client}:${scope}:${name}`
 }
 

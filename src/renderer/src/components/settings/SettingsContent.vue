@@ -70,7 +70,7 @@
         <SettingsOuro v-else-if="activeSection === 'ouro'" />
         <SettingsProjectManagement v-else-if="activeSection === 'projectManagement'" />
         <SettingsPiAgent v-else-if="activeSection === 'pi'" />
-        <SettingsMcpMarketplace v-else-if="activeSection === 'mcpMarketplace'" />
+        <SettingsMcpLibrary v-else-if="activeSection === 'mcp'" />
         <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
         <SettingsWidgets v-else-if="activeSection === 'widgets'" />
         <div
@@ -165,7 +165,7 @@
           :filter="matchedEntries"
         />
         <SettingsPiAgent v-if="matchedSections?.has('pi')" />
-        <SettingsMcpMarketplace v-if="matchedSections?.has('mcpMarketplace')" />
+        <SettingsMcpLibrary v-if="matchedSections?.has('mcp')" />
         <SettingsWellbeing
           v-if="matchedSections?.has('wellbeing')"
           :filter="matchedEntries"
@@ -200,7 +200,7 @@ import SettingsAI from './SettingsAI.vue'
 import SettingsRuntimeAdapter from './SettingsRuntimeAdapter.vue'
 import SettingsOuro from './SettingsOuro.vue'
 import SettingsPiAgent from './SettingsPiAgent.vue'
-import SettingsMcpMarketplace from './SettingsMcpMarketplace.vue'
+import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 import SettingsInsights from './SettingsInsights.vue'
 import SettingsWellbeing from './SettingsWellbeing.vue'
 import SettingsWidgets from './SettingsWidgets.vue'
@@ -241,7 +241,7 @@ const sections = [
   { id: 'ouro', label: 'Ouro', icon: 'i-lucide-infinity' },
   { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },
   { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
-  { id: 'mcpMarketplace', label: 'MCP Marketplace', icon: 'i-lucide-store' },
+  { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },
   { id: 'widgets', label: 'Widgets', icon: 'i-lucide-blocks' },
   { id: 'shortcuts', label: 'Keyboard Shortcuts', icon: 'i-lucide-keyboard' }

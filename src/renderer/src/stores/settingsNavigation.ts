@@ -17,7 +17,7 @@ export type SettingsSectionId =
   | 'adapter'
   | 'ouro'
   | 'pi'
-  | 'mcpMarketplace'
+  | 'mcp'
   | 'wellbeing'
   | 'widgets'
   | 'projectManagement'

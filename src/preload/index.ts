@@ -320,19 +320,9 @@ const api = {
     }
   },
 
-  // MCP Registry discovery
-  mcpRegistrySearch: (options?: import('../shared/mcpRegistry').McpRegistrySearchOptions) =>
-    ipcRenderer.invoke('mcpRegistry:search', options) as Promise<
-      import('../shared/mcpRegistry').McpRegistrySearchResult
-    >,
-  mcpRegistryOpenExternal: (url: string) =>
-    ipcRenderer.invoke('mcpRegistry:openExternal', url) as Promise<void>,
-  mcpInstall: (request: import('../shared/mcpRegistry').McpInstallRequest) =>
-    ipcRenderer.invoke('mcpInstall:install', request) as Promise<
-      import('../shared/mcpRegistry').McpInstallResult
-    >,
+  // MCP library (configured servers available to agents)
   mcpLibraryList: () =>
-    ipcRenderer.invoke('mcpInstall:list') as Promise<
+    ipcRenderer.invoke('mcpLibrary:list') as Promise<
       import('../shared/mcpRegistry').McpLibraryResult
     >,
 

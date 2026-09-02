@@ -662,10 +662,10 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
 
 const SETTINGS_SEEDS: CommandSeed[] = [
   {
-    id: 'settings:open-mcp-marketplace',
-    label: 'Settings: Open MCP Marketplace',
+    id: 'settings:open-mcp',
+    label: 'Settings: Open MCP',
     category: 'Panels',
-    icon: 'i-lucide-store'
+    icon: 'i-lucide-plug'
   },
   {
     id: 'settings:open-ollama',
@@ -764,7 +764,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   // Editor code navigation (Go menu)
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',
-  'settings:open-mcp-marketplace': 'settings.openMcpMarketplace',
+  'settings:open-mcp': 'settings.openMcp',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',

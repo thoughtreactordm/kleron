@@ -56,7 +56,10 @@
         class="mx-auto mb-2 size-6 text-muted"
       />
       <p class="type-item-title">No MCP servers configured</p>
-      <p class="mt-1 text-xs text-muted">Install one from the Marketplace or configure a client.</p>
+      <p class="mt-1 text-xs text-muted">
+        Add one with the Claude Code or Codex CLI (e.g. <code>claude mcp add</code>) and it will
+        appear here.
+      </p>
     </div>
 
     <template v-else>
@@ -91,14 +94,6 @@
                   {{ formatTransport(entry.transport) }}
                 </UBadge>
                 <UBadge
-                  v-if="entry.marketplace"
-                  color="success"
-                  variant="soft"
-                  size="sm"
-                >
-                  Marketplace
-                </UBadge>
-                <UBadge
                   v-if="entry.enabled === false"
                   color="warning"
                   variant="soft"
@@ -107,14 +102,6 @@
                   Disabled
                 </UBadge>
               </div>
-              <p
-                v-if="entry.marketplace"
-                class="mt-1 text-xs text-muted"
-              >
-                {{ entry.marketplace.title || entry.marketplace.serverName }} · v{{
-                  entry.marketplace.version
-                }}
-              </p>
             </div>
           </div>
 
@@ -162,7 +149,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import type { McpInstallClient, McpLibraryEntry } from '@shared/mcpRegistry'
+import type { McpLibraryClient, McpLibraryEntry } from '@shared/mcpRegistry'
 
 const entries = ref<McpLibraryEntry[]>([])
 const warnings = ref<string[]>([])
@@ -189,7 +176,7 @@ async function loadLibrary(): Promise<void> {
   }
 }
 
-function clientLabel(client: McpInstallClient): string {
+function clientLabel(client: McpLibraryClient): string {
   return client === 'claude' ? 'Claude Code' : 'Codex'
 }
 

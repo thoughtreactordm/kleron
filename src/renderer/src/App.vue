@@ -430,8 +430,8 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
     const current = settingsStore.get('preview.captureScreenshots') as boolean
     settingsStore.set('preview.captureScreenshots', !current)
   },
-  'settings.openMcpMarketplace': () => {
-    settingsNavigation.open('mcpMarketplace')
+  'settings.openMcp': () => {
+    settingsNavigation.open('mcp')
   }
 }
 

@@ -173,14 +173,7 @@ declare global {
       settingsWriteFile: (content: string) => Promise<void>
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
-      // MCP Registry discovery
-      mcpRegistrySearch: (
-        options?: import('../shared/mcpRegistry').McpRegistrySearchOptions
-      ) => Promise<import('../shared/mcpRegistry').McpRegistrySearchResult>
-      mcpRegistryOpenExternal: (url: string) => Promise<void>
-      mcpInstall: (
-        request: import('../shared/mcpRegistry').McpInstallRequest
-      ) => Promise<import('../shared/mcpRegistry').McpInstallResult>
+      // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>

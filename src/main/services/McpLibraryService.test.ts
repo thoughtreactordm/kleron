@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  applyMarketplaceReceipts,
-  normalizeClaudeServers,
-  normalizeCodexList
-} from './McpLibraryService'
+import { normalizeClaudeServers, normalizeCodexList } from './McpLibraryService'
 
 describe('McpLibraryService normalization', () => {
   it('normalizes Claude project configuration without exposing environment values', () => {
@@ -58,59 +54,5 @@ describe('McpLibraryService normalization', () => {
       enabled: true
     })
     expect(JSON.stringify(entries)).not.toContain('secret')
-  })
-
-  it('overlays matching marketplace receipts by client, name, and scope', () => {
-    const entries = normalizeClaudeServers(
-      {
-        context7: {
-          type: 'stdio',
-          command: 'npx',
-          args: ['-y', '@upstash/context7-mcp@1.0.31']
-        }
-      },
-      'user'
-    )
-    applyMarketplaceReceipts(entries, [
-      {
-        client: 'claude',
-        name: 'context7',
-        scope: 'user',
-        serverName: 'io.github.upstash/context7',
-        title: 'Context7',
-        version: '1.0.31',
-        source: {
-          kind: 'package',
-          registryType: 'npm',
-          identifier: '@upstash/context7-mcp',
-          version: '1.0.31'
-        },
-        installedAt: '2026-06-08T00:00:00.000Z'
-      }
-    ])
-
-    expect(entries[0].marketplace?.serverName).toBe('io.github.upstash/context7')
-  })
-
-  it('does not attach global receipts to local project entries', () => {
-    const entries = normalizeClaudeServers({ context7: { type: 'stdio' } }, 'local')
-    applyMarketplaceReceipts(entries, [
-      {
-        client: 'claude',
-        name: 'context7',
-        scope: 'user',
-        serverName: 'io.github.upstash/context7',
-        version: '1.0.31',
-        source: {
-          kind: 'package',
-          registryType: 'npm',
-          identifier: '@upstash/context7-mcp',
-          version: '1.0.31'
-        },
-        installedAt: '2026-06-08T00:00:00.000Z'
-      }
-    ])
-
-    expect(entries[0].marketplace).toBeUndefined()
   })
 })
