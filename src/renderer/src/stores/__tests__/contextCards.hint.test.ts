@@ -90,4 +90,15 @@ describe('contextCards — intent hints (WS10-5)', () => {
     store.setHint('k1', '')
     expect(store.customHintPrefix()).toBe('')
   })
+
+  it('pins stay isolated per conversation', () => {
+    store.add(makeCard({ id: 'a1', type: 'file', title: 'a.ts' }), 'conv-a')
+    store.add(makeCard({ id: 'b1', type: 'file', title: 'b.ts' }), 'conv-b')
+
+    expect(store.cardsFor('conv-a').map((c) => c.id)).toEqual(['a1'])
+    expect(store.cardsFor('conv-b').map((c) => c.id)).toEqual(['b1'])
+    expect(store.serialize(undefined, 'conv-a')).toContain('a.ts')
+    expect(store.serialize(undefined, 'conv-a')).not.toContain('b.ts')
+    expect(store.serialize(undefined, 'conv-b')).toContain('b.ts')
+  })
 })

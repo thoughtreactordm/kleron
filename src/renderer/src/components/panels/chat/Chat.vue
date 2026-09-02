@@ -151,7 +151,10 @@
         data-tour-id="chat-bar"
         @paste="onPaste"
       >
-        <ContextCardStrip @action="onContextCardAction" />
+        <ContextCardStrip
+          :conversation-id="effectiveConvId"
+          @action="onContextCardAction"
+        />
         <ChatUsageHUD v-if="!embedded" />
         <!-- Session timed-out indicator -->
         <div
@@ -614,7 +617,7 @@ const { agents } = useAgentConfig()
 const { kickoff, resolveStreamCwd } = useKickoff()
 const { resolve: resolveShortcut } = useShortcuts()
 const toast = useToast()
-const promptHistory = usePromptHistory()
+const promptHistory = usePromptHistory(() => effectiveConvId.value)
 
 /**
  * Whether an agent runs over the persistent stream-session pipeline (vs a
@@ -633,31 +636,38 @@ function usesStreamSession(agent: AgentConfig): boolean {
   )
 }
 
-const input = ref('')
+const input = computed({
+  get: () => chatStore.draftFor(effectiveConvId.value),
+  set: (v: string) => chatStore.setDraftFor(effectiveConvId.value, v)
+})
 const projectFiles = ref<string[]>([])
 const gagGifPickerOpen = ref(false)
-const pendingGagGif = ref<ChatGagGif | null>(null)
+const pendingGagGif = computed({
+  get: () => chatStore.pendingGagGifFor(effectiveConvId.value),
+  set: (v: ChatGagGif | null) => chatStore.setPendingGagGifFor(effectiveConvId.value, v)
+})
 const retryPayload = ref<{ content: string; displayContent: string } | null>(null)
 const sidebarWidth = ref(256)
 
+const convPinnedCards = computed(() => contextCardsStore.pinnedCardsFor(effectiveConvId.value))
+const convCardCount = computed(() => convPinnedCards.value.length)
+
 /** Empty composer is enough when pins (or a staged gag GIF) carry the prompt (WS10-5). */
-const canSubmitWithoutText = computed(
-  () => contextCardsStore.cardCount > 0 || !!pendingGagGif.value
-)
+const canSubmitWithoutText = computed(() => convCardCount.value > 0 || !!pendingGagGif.value)
 const canSubmit = computed(
   () => !chatStore.isReplayingHistory && (!!input.value.trim() || canSubmitWithoutText.value)
 )
 const promptPlaceholder = computed(() => {
   if (chatStore.isReplayingHistory) return 'Reconstructing conversation history...'
   if (convIsStreaming.value) return 'Type to queue a message for the next turn...'
-  if (contextCardsStore.cardCount > 0 && !input.value.trim()) {
+  if (convCardCount.value > 0 && !input.value.trim()) {
     return 'Pinned — press Send, or type to add to the prompt...'
   }
   return 'Type a message, / for commands, @ for files...'
 })
 const submitTooltip = computed(() => {
   if (convIsStreaming.value) return 'Queue for the next turn'
-  if (!input.value.trim() && contextCardsStore.cardCount > 0) return 'Send pinned context'
+  if (!input.value.trim() && convCardCount.value > 0) return 'Send pinned context'
   return 'Send'
 })
 
@@ -708,7 +718,7 @@ const {
   onFileDrop,
   onPaste,
   openFilePicker
-} = useFileDrop()
+} = useFileDrop({ conversationId: () => effectiveConvId.value })
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
@@ -1269,7 +1279,7 @@ function onContextCardAction(action: string, card: ContextCard): void {
  */
 /** User-bubble / title label when sending with pins and no typed text. */
 function pinOnlyLabel(): string {
-  const cards = contextCardsStore.pinnedCards
+  const cards = convPinnedCards.value
   const hints = cards.map((c) => resolveCardHint(c).trim()).filter(Boolean)
   if (hints.length === 1) return hints[0]!
   if (hints.length > 1) return hints.join(' · ')
@@ -1282,14 +1292,14 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   const retry = retryPayload.value
   retryPayload.value = null
   // Capture before auto-dismiss clears the tray (WS10-5 pin-only send).
-  const uiText = typedText || (contextCardsStore.cardCount > 0 ? pinOnlyLabel() : '')
+  const uiText = typedText || (convCardCount.value > 0 ? pinOnlyLabel() : '')
   if (typedText) promptHistory.addEntry(typedText)
 
   // Resolve how pinned images reach the agent (WS10-3). Vision-capable Claude
   // stream sessions take them as inline content blocks; every other transport
   // gets a persisted temp-file path baked into the prompt text and Reads it.
   const agent = composerAgent.value
-  const imageCards = contextCardsStore.pinnedCards.filter((c) => c.type === 'image')
+  const imageCards = convPinnedCards.value.filter((c) => c.type === 'image')
   const useNativeImages =
     !!agent && usesStreamSession(agent) && agent.brand === 'claude' && !!agent.supportsVision
 
@@ -1302,7 +1312,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
     .filter((p): p is Extract<ChatMessagePart, { type: 'image' }> => p !== null)
 
   // Kanban pins get a compact card preview on the user bubble (alongside images).
-  const kanbanParts = contextCardsStore.pinnedCards
+  const kanbanParts = convPinnedCards.value
     .map((c) => kanbanContextCardToPart(c))
     .filter((p): p is Extract<ChatMessagePart, { type: 'kanban-card' }> => p !== null)
 
@@ -1311,8 +1321,8 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   // skip a redundant intent label like "work this card" under the card chrome.
   const onlyKanbanPins =
     !typedText &&
-    contextCardsStore.pinnedCards.length > 0 &&
-    contextCardsStore.pinnedCards.every((c) => c.type === 'kanban-card')
+    convPinnedCards.value.length > 0 &&
+    convPinnedCards.value.every((c) => c.type === 'kanban-card')
 
   let imageBlocks: AgentImageBlock[] | undefined
   let serializeOpts: ImageSerializeOpts | undefined
@@ -1338,8 +1348,9 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   // WS10-5: default intents stay in the formatted context blocks (silent);
   // only user-customized hints are prepended as an explicit instruction line.
   // Pin-only send: typedText is empty — agentPrompt is context (+ custom hints).
-  const contextPrefix = contextCardsStore.serialize(serializeOpts)
-  const customHintPrefix = contextCardsStore.customHintPrefix()
+  const convKey = effectiveConvId.value
+  const contextPrefix = contextCardsStore.serialize(serializeOpts, convKey)
+  const customHintPrefix = contextCardsStore.customHintPrefix(convKey)
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext
     ? typedText
@@ -1352,7 +1363,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   input.value = ''
   pendingGagGif.value = null
   if (settingsStore.get('contextCards.autoDismissOnSend')) {
-    contextCardsStore.clearAll()
+    contextCardsStore.clearAll(convKey)
   }
 
   return {
@@ -1380,7 +1391,7 @@ async function ensureAttachmentPath(card: ContextCard): Promise<string | null> {
   if (typeof card.content !== 'string' || !card.content.startsWith('data:image')) return null
   try {
     const filePath = await window.api.attachmentsWriteImage(card.content)
-    contextCardsStore.patchMetadata(card.id, { filePath })
+    contextCardsStore.patchMetadata(card.id, { filePath }, effectiveConvId.value)
     return filePath
   } catch (err) {
     console.error('[attachments] write failed:', err)

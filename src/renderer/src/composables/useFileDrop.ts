@@ -112,9 +112,13 @@ export interface UseFileDropReturn {
  * chat prompt area. Dropped/pasted files are classified, size-checked, read,
  * and pushed into the context cards store as pinned cards.
  */
-export function useFileDrop(): UseFileDropReturn {
+export function useFileDrop(opts?: { conversationId?: () => string | null }): UseFileDropReturn {
   const contextCardsStore = useContextCardsStore()
   const toast = useToast()
+
+  function pin(card: Parameters<typeof contextCardsStore.add>[0]): void {
+    contextCardsStore.add(card, opts?.conversationId?.())
+  }
 
   const fileDragCount = ref(0)
   const isFileDragOver = ref(false)
@@ -208,7 +212,7 @@ export function useFileDrop(): UseFileDropReturn {
     // re-encoded so the persisted base64 stays small (WS10-3).
     if (category === 'image') {
       const scaled = await downscaleImageDataUrl(content)
-      contextCardsStore.add({
+      pin({
         id: crypto.randomUUID(),
         type: 'image',
         title: file.name,
@@ -245,7 +249,7 @@ export function useFileDrop(): UseFileDropReturn {
       createdAt: Date.now()
     }
 
-    contextCardsStore.add(card)
+    pin(card)
   }
 
   async function onFileDrop(e: DragEvent): Promise<void> {
@@ -334,7 +338,7 @@ export function useFileDrop(): UseFileDropReturn {
           pinned: true,
           createdAt: Date.now()
         }
-        contextCardsStore.add(card)
+        pin(card)
       }
       reader.readAsDataURL(file)
       return
@@ -379,7 +383,7 @@ export function useFileDrop(): UseFileDropReturn {
       pinned: true,
       createdAt: Date.now()
     }
-    contextCardsStore.add(card)
+    pin(card)
   }
 
   onMounted(() => {

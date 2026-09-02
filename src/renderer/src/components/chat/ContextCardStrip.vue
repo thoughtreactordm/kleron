@@ -11,7 +11,7 @@
   >
     <!-- Empty state: subtle drop zone hint (no cards, not dragging) -->
     <div
-      v-if="store.cardCount === 0 && !isDragOver"
+      v-if="convCardCount === 0 && !isDragOver"
       class="mx-1 mb-2 flex h-6 items-center justify-center rounded border border-dashed border-default/30"
     >
       <span class="type-micro text-muted/40 select-none"
@@ -21,7 +21,7 @@
 
     <!-- Active drag feedback (no cards yet, dragging over) -->
     <div
-      v-else-if="store.cardCount === 0 && isDragOver"
+      v-else-if="convCardCount === 0 && isDragOver"
       class="mx-1 mb-2 flex h-8 items-center justify-center gap-1.5 rounded"
     >
       <UIcon
@@ -38,7 +38,7 @@
     >
       <!-- Card count badge -->
       <UBadge
-        :label="String(store.cardCount)"
+        :label="String(convCardCount)"
         size="xs"
         color="primary"
         variant="subtle"
@@ -49,12 +49,12 @@
       <!-- Scrollable chip row -->
       <div class="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto scrollbar-thin">
         <ContextCardChip
-          v-for="card in store.pinnedCards"
+          v-for="card in convCards"
           :key="card.id"
           :card="card"
           :expanded="store.previewExpanded"
-          @remove="store.remove"
-          @update-hint="store.setHint"
+          @remove="(id) => store.remove(id, props.conversationId)"
+          @update-hint="(id, hint) => store.setHint(id, hint, props.conversationId)"
           @action="(action, card) => $emit('action', action, card)"
         />
       </div>
@@ -74,14 +74,14 @@
 
       <!-- Clear all button -->
       <UButton
-        v-if="store.cardCount > 1"
+        v-if="convCardCount > 1"
         icon="i-lucide-x"
         variant="ghost"
         color="neutral"
         size="2xs"
         aria-label="Clear all context cards"
         class="shrink-0"
-        @click="store.clearAll()"
+        @click="store.clearAll(props.conversationId)"
       />
     </div>
   </div>
@@ -99,8 +99,15 @@ defineEmits<{
   action: [action: string, card: ContextCard]
 }>()
 
+const props = defineProps<{
+  conversationId?: string | null
+}>()
+
 const store = useContextCardsStore()
 const settingsStore = useSettingsStore()
+
+const convCards = computed(() => store.pinnedCardsFor(props.conversationId))
+const convCardCount = computed(() => convCards.value.length)
 
 const autoDismiss = computed(() => settingsStore.get('contextCards.autoDismissOnSend') as boolean)
 
@@ -163,7 +170,7 @@ function onDrop(e: DragEvent): void {
   try {
     const parsed = JSON.parse(raw) as ContextCard | ContextCard[]
     const cards = Array.isArray(parsed) ? parsed : [parsed]
-    for (const card of cards) store.add(card)
+    for (const card of cards) store.add(card, props.conversationId)
   } catch {
     // Ignore malformed drop payloads
   }

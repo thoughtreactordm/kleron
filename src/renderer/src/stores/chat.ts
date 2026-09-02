@@ -18,6 +18,7 @@ import type {
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
+import type { ContextCard } from '@shared/contextCards'
 import {
   INTERACTION_BUSY_MESSAGE,
   type PermissionRequest,
@@ -202,6 +203,18 @@ export const useChatStore = defineStore('chat', () => {
      * persisted across reloads on purpose.
      */
     fafoMode: boolean
+    /** Unsent composer text. Survives panel unmount/remount for this conversation. */
+    draft: string
+    /** Staged gag GIF attachment, if any. */
+    pendingGagGif: ChatGagGif | null
+    /** Prior submitted prompts for up/down navigation in this conversation. */
+    promptHistory: string[]
+    /** -1 when not navigating; otherwise an index into `promptHistory`. */
+    promptHistoryIndex: number
+    /** Composer text stashed when prompt-history navigation began. */
+    promptHistoryDraft: string
+    /** Pinned context cards for this conversation's composer. */
+    pinnedCards: ContextCard[]
   }
 
   /** Last-used composer agent + effort. Empty agentId falls back to `chat.defaultModel`. */
@@ -248,7 +261,13 @@ export const useChatStore = defineStore('chat', () => {
       queueDispatching: false,
       agentId: sticky.agentId,
       effort: sticky.effort,
-      fafoMode: false
+      fafoMode: false,
+      draft: '',
+      pendingGagGif: null,
+      promptHistory: [],
+      promptHistoryIndex: -1,
+      promptHistoryDraft: '',
+      pinnedCards: []
     }
   }
 
@@ -292,6 +311,27 @@ export const useChatStore = defineStore('chat', () => {
       convStates.set(key, s)
     }
     return s
+  }
+
+  /** View-state bucket for a panel: a real conv, or the welcome-embed draft. */
+  function ensureViewState(convId: string | null): ConversationState {
+    return convId ? ensureConvState(convId) : ensureConvState(DRAFT_KEY)
+  }
+
+  function draftFor(convId: string | null): string {
+    return ensureViewState(convId).draft
+  }
+  function setDraftFor(convId: string | null, text: string): void {
+    ensureViewState(convId).draft = text
+  }
+  function pendingGagGifFor(convId: string | null): ChatGagGif | null {
+    return ensureViewState(convId).pendingGagGif
+  }
+  function setPendingGagGifFor(convId: string | null, gif: ChatGagGif | null): void {
+    ensureViewState(convId).pendingGagGif = gif
+  }
+  function pinnedCardsFor(convId: string | null): ContextCard[] {
+    return ensureViewState(convId).pinnedCards
   }
 
   /** Resolve focus key (null focus → the draft thread). */
@@ -2118,6 +2158,12 @@ export const useChatStore = defineStore('chat', () => {
     queuePushRequest,
     requestQueuePush,
     ensureConvState,
+    ensureViewState,
+    draftFor,
+    setDraftFor,
+    pendingGagGifFor,
+    setPendingGagGifFor,
+    pinnedCardsFor,
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,

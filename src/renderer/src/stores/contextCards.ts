@@ -1,9 +1,10 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { computed, ref } from 'vue'
 
 import type { ContextCard } from '@shared/contextCards'
 import { defaultHintFor, isCustomCardHint, resolveCardHint } from '@shared/contextCards'
 import { dockviewApi } from './layout'
+import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 
 export type SelectionProvider = () => ContextCard | null
@@ -78,44 +79,68 @@ function formatCard(card: ContextCard, opts?: ImageSerializeOpts): string | null
 }
 
 export const useContextCardsStore = defineStore('contextCards', () => {
-  const cards = ref<ContextCard[]>([])
+  // Preview-expanded is chrome, not conversation state — keep it local.
   const previewExpanded = ref(false)
 
-  const pinnedCards = computed(() => cards.value.filter((c) => c.pinned))
+  function focusedKey(): string | null {
+    return useChatStore().currentConversationId
+  }
 
+  function list(convId?: string | null): ContextCard[] {
+    return useChatStore().pinnedCardsFor(convId === undefined ? focusedKey() : convId)
+  }
+
+  const cards = computed(() => list())
+  const pinnedCards = computed(() => list().filter((c) => c.pinned))
   const cardCount = computed(() => pinnedCards.value.length)
 
-  function add(card: ContextCard): void {
-    if (cards.value.some((c) => c.id === card.id)) return
-    cards.value.push({
+  function cardsFor(convId: string | null | undefined): ContextCard[] {
+    return list(convId)
+  }
+  function pinnedCardsFor(convId: string | null | undefined): ContextCard[] {
+    return list(convId).filter((c) => c.pinned)
+  }
+  function cardCountFor(convId: string | null | undefined): number {
+    return pinnedCardsFor(convId).length
+  }
+
+  function add(card: ContextCard, convId?: string | null): void {
+    const bucket = list(convId)
+    if (bucket.some((c) => c.id === card.id)) return
+    bucket.push({
       ...card,
       pinned: true,
       hint: card.hint !== undefined ? card.hint : defaultHintFor(card.type)
     })
   }
 
-  function remove(id: string): void {
-    const idx = cards.value.findIndex((c) => c.id === id)
-    if (idx !== -1) cards.value.splice(idx, 1)
+  function remove(id: string, convId?: string | null): void {
+    const bucket = list(convId)
+    const idx = bucket.findIndex((c) => c.id === id)
+    if (idx !== -1) bucket.splice(idx, 1)
   }
 
-  function reorder(ids: string[]): void {
-    const map = new Map(cards.value.map((c) => [c.id, c]))
+  function reorder(ids: string[], convId?: string | null): void {
+    const bucket = list(convId)
+    const map = new Map(bucket.map((c) => [c.id, c]))
     const reordered = ids.flatMap((id) => (map.has(id) ? [map.get(id)!] : []))
-    // Append any cards not mentioned in ids at the end (defensive).
     const mentioned = new Set(ids)
-    const rest = cards.value.filter((c) => !mentioned.has(c.id))
-    cards.value = [...reordered, ...rest]
+    const rest = bucket.filter((c) => !mentioned.has(c.id))
+    bucket.splice(0, bucket.length, ...reordered, ...rest)
   }
 
-  function setHint(id: string, hint: string): void {
-    const card = cards.value.find((c) => c.id === id)
+  function setHint(id: string, hint: string, convId?: string | null): void {
+    const card = list(convId).find((c) => c.id === id)
     if (!card) return
     card.hint = hint
   }
 
-  function patchMetadata(id: string, metadata: Record<string, unknown>): void {
-    const card = cards.value.find((c) => c.id === id)
+  function patchMetadata(
+    id: string,
+    metadata: Record<string, unknown>,
+    convId?: string | null
+  ): void {
+    const card = list(convId).find((c) => c.id === id)
     if (!card) return
     card.source = {
       ...card.source,
@@ -124,16 +149,17 @@ export const useContextCardsStore = defineStore('contextCards', () => {
   }
 
   /** Custom (non-default) hints to prepend on send — keeps default intents silent. */
-  function customHintPrefix(): string {
-    const lines = pinnedCards.value
+  function customHintPrefix(convId?: string | null): string {
+    const lines = pinnedCardsFor(convId)
       .filter(isCustomCardHint)
       .map((c) => resolveCardHint(c).trim())
       .filter(Boolean)
     return lines.join('\n')
   }
 
-  function clearAll(): void {
-    cards.value = []
+  function clearAll(convId?: string | null): void {
+    const bucket = list(convId)
+    bucket.splice(0, bucket.length)
   }
 
   function togglePreview(): void {
@@ -161,8 +187,8 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return true
   }
 
-  function serialize(opts?: ImageSerializeOpts): string {
-    const blocks = pinnedCards.value
+  function serialize(opts?: ImageSerializeOpts, convId?: string | null): string {
+    const blocks = pinnedCardsFor(convId)
       .map((c) => formatCard(c, opts))
       .filter((b): b is string => b !== null)
     if (blocks.length === 0) return ''
@@ -170,11 +196,10 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     return `${header}\n\n${blocks.join('\n\n')}`
   }
 
-  // PROJECT-SCOPED: cards pin selections from the current project's files,
-  // terminals, git diffs, etc. Clear them on switch so project B opens with an
-  // empty strip — identical to a cold start. (`previewExpanded` is UI-only and
-  // left alone.) The module-level `selectionProviders` map is panel-registration,
-  // not project data; panels re-register their providers on remount.
+  // Cards live on conversation view-state and are wiped with convStates on
+  // project close. This remaining hook is a belt-and-suspenders clear of the
+  // focused bucket so a mid-session switch never shows the outgoing project's
+  // pins on the incoming draft.
   const lifecycle = useProjectLifecycle()
   lifecycle.onProjectClose(() => {
     clearAll()
@@ -185,6 +210,9 @@ export const useContextCardsStore = defineStore('contextCards', () => {
     pinnedCards,
     cardCount,
     previewExpanded,
+    cardsFor,
+    pinnedCardsFor,
+    cardCountFor,
     add,
     remove,
     reorder,

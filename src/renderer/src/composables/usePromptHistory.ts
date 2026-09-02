@@ -1,4 +1,5 @@
-import { ref, computed, type Ref, type ComputedRef } from 'vue'
+import { computed, type Ref, type ComputedRef } from 'vue'
+import { useChatStore } from '@renderer/stores/chat'
 
 // cap prevents unbounded memory growth in long sessions
 const MAX_HISTORY_SIZE = 100
@@ -11,55 +12,72 @@ interface PromptHistoryReturn {
   isNavigating: Readonly<Ref<boolean>>
 }
 
-export function usePromptHistory(): PromptHistoryReturn {
-  const history = ref<string[]>([])
-  const index = ref(-1)
-  const draft = ref('')
+/**
+ * Prompt-history navigation keyed by conversation. State lives on the chat
+ * store's ConversationState so it survives panel unmount/remount.
+ */
+export function usePromptHistory(convId: () => string | null): PromptHistoryReturn {
+  const chat = useChatStore()
 
-  const isNavigating: ComputedRef<boolean> = computed(() => index.value !== -1)
+  function bucket(): {
+    promptHistory: string[]
+    promptHistoryIndex: number
+    promptHistoryDraft: string
+  } {
+    return chat.ensureViewState(convId())
+  }
+
+  const isNavigating: ComputedRef<boolean> = computed(() => bucket().promptHistoryIndex !== -1)
 
   function addEntry(text: string): void {
     const trimmed = text.trim()
     if (!trimmed) return
-    if (history.value.length > 0 && history.value[history.value.length - 1] === trimmed) return
-    history.value.push(trimmed)
-    if (history.value.length > MAX_HISTORY_SIZE) {
-      history.value.splice(0, history.value.length - MAX_HISTORY_SIZE)
+    const s = bucket()
+    if (s.promptHistory.length > 0 && s.promptHistory[s.promptHistory.length - 1] === trimmed) {
+      reset()
+      return
+    }
+    s.promptHistory.push(trimmed)
+    if (s.promptHistory.length > MAX_HISTORY_SIZE) {
+      s.promptHistory.splice(0, s.promptHistory.length - MAX_HISTORY_SIZE)
     }
     reset()
   }
 
   function navigateUp(currentInput: string): string | null {
-    if (history.value.length === 0) return null
+    const s = bucket()
+    if (s.promptHistory.length === 0) return null
 
-    if (index.value === -1) {
-      draft.value = currentInput
-      index.value = history.value.length - 1
-      return history.value[index.value]
+    if (s.promptHistoryIndex === -1) {
+      s.promptHistoryDraft = currentInput
+      s.promptHistoryIndex = s.promptHistory.length - 1
+      return s.promptHistory[s.promptHistoryIndex]
     }
 
-    if (index.value <= 0) return null
+    if (s.promptHistoryIndex <= 0) return null
 
-    index.value--
-    return history.value[index.value]
+    s.promptHistoryIndex--
+    return s.promptHistory[s.promptHistoryIndex]
   }
 
   function navigateDown(): string | null {
-    if (index.value === -1) return null
+    const s = bucket()
+    if (s.promptHistoryIndex === -1) return null
 
-    if (index.value >= history.value.length - 1) {
-      const stashed = draft.value
+    if (s.promptHistoryIndex >= s.promptHistory.length - 1) {
+      const stashed = s.promptHistoryDraft
       reset()
       return stashed
     }
 
-    index.value++
-    return history.value[index.value]
+    s.promptHistoryIndex++
+    return s.promptHistory[s.promptHistoryIndex]
   }
 
   function reset(): void {
-    index.value = -1
-    draft.value = ''
+    const s = bucket()
+    s.promptHistoryIndex = -1
+    s.promptHistoryDraft = ''
   }
 
   return {
