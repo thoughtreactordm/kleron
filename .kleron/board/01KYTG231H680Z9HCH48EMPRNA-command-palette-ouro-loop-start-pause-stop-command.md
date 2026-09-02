@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG231H680Z9HCH48EMPRNA
 title: 'Command palette: Ouro loop start / pause / stop commands'
-status: todo
+status: in-progress
 priority: low
 labels:
   - renderer
@@ -14,9 +14,9 @@ workstreamDependsOn:
 dependsOn:
   - 01KYTG1MJRH3HDH5Y6FSGMQ4S4
 effort: low
-order: 23
+order: 0
 created: '2026-07-30T21:49:32.592Z'
-updated: '2026-07-30T21:49:32.592Z'
+updated: '2026-09-02T19:24:12.131Z'
 ---
 **Agent:** _tbd_ (effort: low) · loop control without leaving the keyboard.
 

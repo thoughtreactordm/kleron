@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG1MJRH3HDH5Y6FSGMQ4S4
 title: 'Command palette: wiki, kanban and artifact search modes'
-status: in-progress
+status: done
 priority: medium
 labels:
   - renderer
@@ -12,9 +12,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-4
 effort: medium
-order: 0
+order: 1
 created: '2026-07-30T21:49:17.783Z'
-updated: '2026-09-02T18:54:10.669Z'
+updated: '2026-09-02T19:24:09.535Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the PM layer is invisible to the fastest surface in the app.
 
