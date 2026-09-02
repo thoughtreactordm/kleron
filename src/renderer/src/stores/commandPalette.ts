@@ -8,7 +8,14 @@ import { ref } from 'vue'
 // so other surfaces (e.g. the feature tour) can open it programmatically.
 // ---------------------------------------------------------------------------
 
-export type CommandPaletteMode = 'file' | 'command' | 'terminal' | 'chat'
+export type CommandPaletteMode =
+  | 'file'
+  | 'command'
+  | 'terminal'
+  | 'chat'
+  | 'wiki'
+  | 'kanban'
+  | 'artifact'
 
 export const useCommandPaletteStore = defineStore('commandPalette', () => {
   const isOpen = ref(false)

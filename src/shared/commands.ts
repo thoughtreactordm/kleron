@@ -549,6 +549,12 @@ const KANBAN_SEEDS: CommandSeed[] = [
     label: 'Open Kanban Board Folder',
     category: 'Kanban',
     icon: 'i-lucide-folder-open'
+  },
+  {
+    id: 'palette:kanban',
+    label: 'Go to Kanban Card…',
+    category: 'Kanban',
+    icon: 'i-lucide-square-kanban'
   }
 ]
 
@@ -619,6 +625,12 @@ const WIKI_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-search'
   },
   {
+    id: 'palette:wiki',
+    label: 'Go to Wiki Doc…',
+    category: 'Wiki',
+    icon: 'i-lucide-book-open-text'
+  },
+  {
     id: 'wiki:back',
     label: 'Wiki: Back',
     category: 'Wiki',
@@ -654,6 +666,12 @@ const ARTIFACT_SEEDS: CommandSeed[] = [
     label: 'Close All Artifact Panels',
     category: 'Artifacts',
     icon: 'i-lucide-x'
+  },
+  {
+    id: 'palette:artifact',
+    label: 'Go to Artifact…',
+    category: 'Artifacts',
+    icon: 'i-lucide-shapes'
   }
 ]
 

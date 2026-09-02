@@ -59,6 +59,9 @@ import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useDialog } from '@renderer/composables/useDialog'
+import { useWikiPanel } from '@renderer/composables/useWikiPanel'
+import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
+import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useSettingsStore, initSettingsListener } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
@@ -122,6 +125,9 @@ const previewSessionsStore = usePreviewSessionsStore()
 const taskBindingsStore = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const settingsNavigation = useSettingsNavigationStore()
+const { openWiki } = useWikiPanel()
+const { openArtifact } = useArtifactPanel()
+const kanbanSidePanel = useKanbanSidePanel()
 const onboardingStore = useOnboardingStore()
 const speech = useSpeech()
 const dictation = useSpeechToText()
@@ -259,6 +265,21 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
       fafo: chatStore.fafoMode
     })
     layoutStore.ensurePanel('terminal')
+    return
+  }
+  // PM-layer opens (wiki doc / kanban card / artifact) need the main window's
+  // dock — a pop-out has no dockview, so the palette forwards them here.
+  if (payload.kind === 'wiki') {
+    openWiki(payload.path)
+    return
+  }
+  if (payload.kind === 'kanban') {
+    layoutStore.ensurePanel('kanban')
+    kanbanSidePanel.openCard(payload.taskId)
+    return
+  }
+  if (payload.kind === 'artifact') {
+    void openArtifact({ id: payload.id, title: payload.title })
   }
 }
 

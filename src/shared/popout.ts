@@ -29,3 +29,6 @@ export type PopoutDispatch =
   | { kind: 'file'; relPath: string }
   | { kind: 'terminal'; command: string }
   | { kind: 'chat'; agentId: string; prompt: string }
+  | { kind: 'wiki'; path: string }
+  | { kind: 'kanban'; taskId: string }
+  | { kind: 'artifact'; id: string; title?: string }

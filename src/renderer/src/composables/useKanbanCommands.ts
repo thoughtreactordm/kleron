@@ -8,6 +8,7 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useKickoff } from './useKickoff'
 import { useSwarmDispatch } from './useSwarmDispatch'
 import { useKanbanSidePanel } from './useKanbanSidePanel'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 function errorMessage(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
@@ -23,6 +24,7 @@ export function useKanbanCommands(): void {
   const { kickoffCard } = useKickoff()
   const swarm = useSwarmDispatch()
   const sidePanel = useKanbanSidePanel()
+  const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -42,6 +44,10 @@ export function useKanbanCommands(): void {
     } else {
       api.getPanel('kanban')?.focus()
     }
+  })
+
+  registerAction('palette:kanban', () => {
+    palette.open('kanban')
   })
 
   registerAction('kanban:init-board', async () => {

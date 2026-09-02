@@ -3,6 +3,7 @@ import { useWikiPanel } from './useWikiPanel'
 import { useWikiSearch } from './useWikiSearch'
 import { useAppStore } from '@renderer/stores/app'
 import { useWikiStore } from '@renderer/stores/wiki'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 /**
  * Wire the palette-only Wiki commands to WikiPanel actions (B1). Back/forward
@@ -14,6 +15,7 @@ export function useWikiCommands(): void {
   const wikiStore = useWikiStore()
   const { ensureVisible } = useWikiPanel()
   const { openSearch } = useWikiSearch()
+  const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
 
@@ -42,6 +44,10 @@ export function useWikiCommands(): void {
   registerAction('wiki:search', () => {
     ensureVisible()
     openSearch()
+  })
+
+  registerAction('palette:wiki', () => {
+    palette.open('wiki')
   })
 
   registerAction('wiki:back', () => {

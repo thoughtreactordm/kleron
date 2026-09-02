@@ -3,6 +3,7 @@ import { getArtifactEntry, useArtifactPanel } from './useArtifactPanel'
 import { requestArtifactRefine } from './useArtifactRefine'
 import { dockviewApi } from '@renderer/stores/layout'
 import { useAppStore } from '@renderer/stores/app'
+import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 /**
  * Wire the palette-only Artifact commands (WS14-3). Artifact panels are
@@ -12,8 +13,13 @@ import { useAppStore } from '@renderer/stores/app'
 export function useArtifactCommands(): void {
   const appStore = useAppStore()
   const { openLatestArtifact } = useArtifactPanel()
+  const palette = useCommandPaletteStore()
   const toast = useToast()
   const { registerAction } = useCommandRegistry()
+
+  registerAction('palette:artifact', () => {
+    palette.open('artifact')
+  })
 
   registerAction('artifact:open-latest', () => {
     if (!appStore.currentProject) {

@@ -11,7 +11,15 @@
         @keydown="onKeydown"
       >
         <div
-          v-if="isCommandMode || isTerminalMode || isChatMode || isGitMode"
+          v-if="
+            isCommandMode ||
+            isTerminalMode ||
+            isChatMode ||
+            isGitMode ||
+            isWikiMode ||
+            isKanbanMode ||
+            isArtifactMode
+          "
           ref="badgeContainer"
           class="absolute left-9 top-0 z-10 pointer-events-none h-12 flex items-center gap-1"
         >
@@ -81,12 +89,54 @@
             </template>
             {{ chatSelectedAgent.label }}
           </UBadge>
+          <UBadge
+            v-if="isWikiMode"
+            color="success"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                name="i-lucide-book-open-text"
+                class="size-3"
+              />
+            </template>
+            Wiki
+          </UBadge>
+          <UBadge
+            v-if="isKanbanMode"
+            color="warning"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                name="i-lucide-square-kanban"
+                class="size-3"
+              />
+            </template>
+            Kanban
+          </UBadge>
+          <UBadge
+            v-if="isArtifactMode"
+            color="secondary"
+            variant="subtle"
+            size="md"
+          >
+            <template #leading>
+              <UIcon
+                name="i-lucide-shapes"
+                class="size-3"
+              />
+            </template>
+            Artifacts
+          </UBadge>
         </div>
         <UCommandPalette
           v-model:search-term="searchTerm"
           :groups="groups"
           :placeholder="placeholder"
-          :loading="isLoadingFiles"
+          :loading="isLoadingFiles || asyncLoading"
           :ui="paletteUi"
           @update:model-value="onSelect"
         >
@@ -96,11 +146,17 @@
                 :name="
                   isGitMode
                     ? 'i-lucide-git-branch'
-                    : isChatMode
-                      ? 'i-lucide-message-square'
-                      : isTerminalMode
-                        ? 'i-lucide-terminal'
-                        : 'i-lucide-search'
+                    : isWikiMode
+                      ? 'i-lucide-book-open-text'
+                      : isKanbanMode
+                        ? 'i-lucide-square-kanban'
+                        : isArtifactMode
+                          ? 'i-lucide-shapes'
+                          : isChatMode
+                            ? 'i-lucide-message-square'
+                            : isTerminalMode
+                              ? 'i-lucide-terminal'
+                              : 'i-lucide-search'
                 "
                 class="size-6"
               />
@@ -119,6 +175,12 @@
                 v-if="isGitMode && gitPhase === 'text' && searchTerm.trim()"
                 class="text-xs text-dimmed"
                 >Press Enter to {{ gitOp === 'commit' ? 'commit' : 'create' }}</span
+              >
+              <span
+                v-if="currentMode === 'file' || currentMode === 'command'"
+                class="text-xs text-dimmed text-center max-w-xs text-balance"
+                >Prefixes: <b>?</b> wiki · <b>#</b> kanban · <b>~</b> artifact ·
+                <b>&gt;</b> commands · <b>!</b> terminal · <b>@</b> chat</span
               >
             </div>
           </template>
@@ -141,6 +203,11 @@ import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
 import { useGitStore } from '../stores/git'
+import { useKanbanStore } from '../stores/kanban'
+import { useWikiPanel } from '../composables/useWikiPanel'
+import { useWikiIndex } from '../composables/useWikiIndex'
+import { useArtifactPanel } from '../composables/useArtifactPanel'
+import { useKanbanSidePanel } from '../composables/useKanbanSidePanel'
 import {
   runCheckout,
   runMerge,
@@ -153,6 +220,9 @@ import { join } from 'path-browserify'
 import { isPopoutWindow, popoutHostPanelId } from '@renderer/utils/popout'
 import { CATEGORY_ORDER, type CommandCategory, type Command } from '@shared/commands'
 import type { AgentConfig } from '@renderer/types'
+import type { ArtifactMeta } from '@shared/artifacts'
+import type { WikiSearchResult } from '@shared/wiki'
+import type { KanbanCard } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
 // Binding → kbds array for UCommandPalette items.
@@ -205,7 +275,7 @@ function fuzzyScore(query: string, text: string): number {
 
 const MAX_RECENTS = 10
 
-type PaletteMode = 'file' | 'command' | 'terminal' | 'chat'
+type PaletteMode = 'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact'
 
 const BRAND_LABELS: Record<string, string> = {
   claude: 'Claude',
@@ -262,6 +332,11 @@ const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const gitStore = useGitStore()
+const kanbanStore = useKanbanStore()
+const { openWiki } = useWikiPanel()
+const wikiIndex = useWikiIndex()
+const { openArtifact } = useArtifactPanel()
+const kanbanSidePanel = useKanbanSidePanel()
 
 // ── Pop-out routing ─────────────────────────────────────────────────────────
 // In a pop-out window the command registry is unwired and there's no dock, so an
@@ -279,6 +354,34 @@ const isTerminalMode = ref(false)
 const isChatMode = ref(false)
 const chatPhase = ref<'agent' | 'prompt'>('agent')
 const chatSelectedAgent = ref<AgentConfig | null>(null)
+
+// ── PM search modes (wiki / kanban / artifact) ───────────────────────────────
+// Prefix-entered like the others (? wiki, # kanban, ~ artifact). Unlike the
+// existing modes their result sets are resolved asynchronously (a wiki
+// full-text search hits the main process), so they render from `asyncGroups`
+// rather than the synchronous `groups` computed — see the debounced watcher.
+const isWikiMode = ref(false)
+const isKanbanMode = ref(false)
+const isArtifactMode = ref(false)
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const asyncGroups = ref<any[]>([])
+const asyncLoading = ref(false)
+// Bumped on every async search kick-off; a resolved batch commits only when it
+// still matches the latest version, so a slow query can never overwrite newer
+// results (mirrors WikiSearchPopover's token guard).
+let asyncSearchVersion = 0
+let asyncDebounceTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Reset every mode flag — used before entering a PM mode or on (re)open. */
+function clearAllModes(): void {
+  isCommandMode.value = false
+  isTerminalMode.value = false
+  isChatMode.value = false
+  isWikiMode.value = false
+  isKanbanMode.value = false
+  isArtifactMode.value = false
+}
 
 // ── Git sub-phase state ──────────────────────────────────────────────────────
 // Reached only from command mode: selecting an input/confirm git command enters
@@ -362,10 +465,21 @@ watchEffect(
 
 const currentMode = computed<PaletteMode | 'git'>(() => {
   if (isGitMode.value) return 'git'
+  if (isWikiMode.value) return 'wiki'
+  if (isKanbanMode.value) return 'kanban'
+  if (isArtifactMode.value) return 'artifact'
   if (isChatMode.value) return 'chat'
   if (isTerminalMode.value) return 'terminal'
   return isCommandMode.value ? 'command' : 'file'
 })
+
+/** Modes whose result set is resolved asynchronously into `asyncGroups`. */
+const isAsyncMode = computed(
+  () =>
+    currentMode.value === 'wiki' ||
+    currentMode.value === 'kanban' ||
+    currentMode.value === 'artifact'
+)
 
 const effectiveQuery = computed(() => searchTerm.value)
 
@@ -380,6 +494,9 @@ const placeholder = computed(() => {
   if (currentMode.value === 'chat') {
     return chatPhase.value === 'agent' ? 'Select model…' : 'Enter prompt…'
   }
+  if (currentMode.value === 'wiki') return 'Search wiki docs…'
+  if (currentMode.value === 'kanban') return 'Search kanban cards…'
+  if (currentMode.value === 'artifact') return 'Search artifacts…'
   if (currentMode.value === 'terminal') return 'Run in terminal…'
   return currentMode.value === 'command' ? 'Search commands…' : 'Search files…'
 })
@@ -395,6 +512,9 @@ const emptyLabel = computed(() => {
   if (currentMode.value === 'chat') {
     return chatPhase.value === 'agent' ? 'Type to filter models' : 'Type a prompt for the agent'
   }
+  if (currentMode.value === 'wiki') return 'No wiki docs found'
+  if (currentMode.value === 'kanban') return 'No kanban cards found'
+  if (currentMode.value === 'artifact') return 'No artifacts found'
   if (currentMode.value === 'terminal') return 'Type a command to run'
   return currentMode.value === 'command' ? 'No commands match' : 'No files found'
 })
@@ -409,6 +529,9 @@ watch(searchTerm, (val) => {
   // Prefix mode-switches are disabled inside the git sub-phase — a commit
   // message or branch name may legitimately start with > ! or @.
   if (isGitMode.value) return
+  // Already in a PM mode — its query may legitimately contain any prefix char,
+  // so don't re-interpret it. Backspace on an empty box exits the mode instead.
+  if (isWikiMode.value || isKanbanMode.value || isArtifactMode.value) return
   if (!isCommandMode.value && !isTerminalMode.value && !isChatMode.value && val.startsWith('>')) {
     isCommandMode.value = true
     searchTerm.value = val.replace(/^>\s*/, '')
@@ -426,6 +549,21 @@ watch(searchTerm, (val) => {
     chatSelectedAgent.value = null
     searchTerm.value = val.replace(/^@\s*/, '')
   }
+  if (val.startsWith('?')) {
+    clearAllModes()
+    isWikiMode.value = true
+    searchTerm.value = val.replace(/^\?\s*/, '')
+  }
+  if (val.startsWith('#')) {
+    clearAllModes()
+    isKanbanMode.value = true
+    searchTerm.value = val.replace(/^#\s*/, '')
+  }
+  if (val.startsWith('~')) {
+    clearAllModes()
+    isArtifactMode.value = true
+    searchTerm.value = val.replace(/^~\s*/, '')
+  }
 })
 
 function onKeydown(e: KeyboardEvent): void {
@@ -438,6 +576,15 @@ function onKeydown(e: KeyboardEvent): void {
       } else {
         isChatMode.value = false
       }
+    } else if (isWikiMode.value) {
+      isWikiMode.value = false
+      asyncGroups.value = []
+    } else if (isKanbanMode.value) {
+      isKanbanMode.value = false
+      asyncGroups.value = []
+    } else if (isArtifactMode.value) {
+      isArtifactMode.value = false
+      asyncGroups.value = []
     } else if (isTerminalMode.value) {
       isTerminalMode.value = false
     } else if (isCommandMode.value) {
@@ -487,9 +634,13 @@ function onKeydown(e: KeyboardEvent): void {
 watch(
   () => props.mode,
   (newMode) => {
+    clearAllModes()
     isCommandMode.value = newMode === 'command'
     isTerminalMode.value = newMode === 'terminal'
     isChatMode.value = newMode === 'chat'
+    isWikiMode.value = newMode === 'wiki'
+    isKanbanMode.value = newMode === 'kanban'
+    isArtifactMode.value = newMode === 'artifact'
     if (newMode === 'chat') {
       chatPhase.value = 'agent'
       chatSelectedAgent.value = null
@@ -497,6 +648,8 @@ watch(
     gitPhase.value = 'none'
     gitOp.value = null
     searchTerm.value = ''
+    asyncGroups.value = []
+    asyncLoading.value = false
   },
   { immediate: false }
 )
@@ -507,9 +660,13 @@ watch(
   () => props.modelValue,
   async (open) => {
     if (!open) return
+    clearAllModes()
     isCommandMode.value = props.mode === 'command'
     isTerminalMode.value = props.mode === 'terminal'
     isChatMode.value = props.mode === 'chat'
+    isWikiMode.value = props.mode === 'wiki'
+    isKanbanMode.value = props.mode === 'kanban'
+    isArtifactMode.value = props.mode === 'artifact'
     if (props.mode === 'chat') {
       chatPhase.value = 'agent'
       chatSelectedAgent.value = null
@@ -517,6 +674,8 @@ watch(
     gitPhase.value = 'none'
     gitOp.value = null
     searchTerm.value = ''
+    asyncGroups.value = []
+    asyncLoading.value = false
 
     // Load file list when palette opens
     if (store.currentProject?.path) {
@@ -694,6 +853,9 @@ function runCommand(cmd: Command): void {
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const groups = computed((): any[] => {
+  // PM modes resolve asynchronously into `asyncGroups`; every other mode is
+  // built synchronously below.
+  if (isAsyncMode.value) return asyncGroups.value
   if (currentMode.value === 'git') {
     const result: { id: string; label: string; ignoreFilter: boolean; items: unknown[] }[] = []
 
@@ -1036,6 +1198,300 @@ async function openFileResult(relPath: string): Promise<void> {
     console.error('[CommandPalette] failed to open file:', absolutePath, err)
   }
 }
+
+// ── PM result selection (wiki / kanban / artifact) ──────────────────────────
+// Each opens the item in its home panel. In a pop-out (no dock) the open is
+// forwarded to the fully-wired main window, matching the file/terminal/chat
+// pop-out routing above.
+
+function openWikiResult(name: string): void {
+  const projectPath = store.currentProject?.path
+  pushRecent(projectPath, 'wiki', name)
+  focusHandedOff = true
+  emit('update:modelValue', false)
+  // wikiSearch/recents carry the vault-relative name; resolve it to the
+  // absolute on-disk path the wiki panel opens (same as WikiSearchPopover).
+  const entry = wikiIndex.entryFor(name)
+  const path = entry ? wikiIndex.pathForEntry(entry) : null
+  if (!path) return
+  if (isPopout) {
+    void window.api.popoutDispatch({ kind: 'wiki', path })
+    return
+  }
+  openWiki(path)
+}
+
+function openKanbanResult(taskId: string): void {
+  const projectPath = store.currentProject?.path
+  pushRecent(projectPath, 'kanban', taskId)
+  emit('update:modelValue', false)
+  if (isPopout) {
+    void window.api.popoutDispatch({ kind: 'kanban', taskId })
+    return
+  }
+  layoutStore.ensurePanel('kanban')
+  kanbanSidePanel.openCard(taskId)
+}
+
+function openArtifactResult(meta: ArtifactMeta): void {
+  const projectPath = store.currentProject?.path
+  pushRecent(projectPath, 'artifact', meta.id)
+  focusHandedOff = true
+  emit('update:modelValue', false)
+  if (isPopout) {
+    void window.api.popoutDispatch({ kind: 'artifact', id: meta.id, title: meta.title })
+    return
+  }
+  void openArtifact({ id: meta.id, title: meta.title })
+}
+
+// ── Async result resolution ─────────────────────────────────────────────────
+// wiki hits the main-process full-text index; kanban/artifact filter data
+// that's already local. All three return the palette group shape and are
+// driven by the debounced watcher below (never called synchronously).
+
+function kanbanItem(c: KanbanCard): Record<string, unknown> {
+  return {
+    id: c.taskId,
+    label: c.title,
+    suffix: formatKanbanSuffix(c),
+    icon: 'i-lucide-square-kanban',
+    onSelect: () => openKanbanResult(c.taskId)
+  }
+}
+
+function artifactItem(a: ArtifactMeta): Record<string, unknown> {
+  return {
+    id: a.id,
+    label: a.title || a.id,
+    suffix: formatArtifactSuffix(a),
+    icon: artifactIcon(a.type),
+    onSelect: () => openArtifactResult(a)
+  }
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function runAsyncSearch(mode: PaletteMode, query: string): Promise<any[]> {
+  const projectPath = store.currentProject?.path
+
+  if (mode === 'wiki') {
+    if (!query) {
+      const recents = getRecents(projectPath, 'wiki')
+      if (!recents.length) return []
+      return [
+        {
+          id: 'recent-wiki',
+          label: 'Recent',
+          ignoreFilter: true,
+          items: recents.map((name) => ({
+            id: `recent-wiki-${name}`,
+            label: name.split('/').pop()?.replace(/\.md$/, '') ?? name,
+            suffix: name.split('/').slice(-2, -1)[0] ?? '',
+            icon: 'i-lucide-file-text',
+            onSelect: () => openWikiResult(name)
+          }))
+        }
+      ]
+    }
+    const results: WikiSearchResult[] = await window.api.wikiSearch(query)
+    if (!results.length) return []
+    return [
+      {
+        id: 'wiki-results',
+        label: 'Wiki',
+        ignoreFilter: true,
+        items: results.map((r) => ({
+          id: `wiki-${r.name}`,
+          label: r.title || r.name,
+          suffix: r.excerpt || r.name,
+          icon: 'i-lucide-file-text',
+          onSelect: () => openWikiResult(r.name)
+        }))
+      }
+    ]
+  }
+
+  if (mode === 'kanban') {
+    // The board store only populates when the Kanban panel mounts; load it once
+    // here so card search works even if the board was never opened this session.
+    if (!kanbanStore.snapshot) {
+      try {
+        await kanbanStore.load()
+      } catch {
+        // board unreadable — fall through with whatever is loaded
+      }
+    }
+    const cards = kanbanStore.allCards
+    if (!query) {
+      const recents = getRecents(projectPath, 'kanban')
+      const cardMap = new Map(cards.map((c) => [c.taskId, c]))
+      const validRecents = recents
+        .map((id) => cardMap.get(id))
+        .filter((c): c is KanbanCard => c != null)
+      if (validRecents.length) {
+        return [
+          {
+            id: 'recent-kanban',
+            label: 'Recent',
+            ignoreFilter: true,
+            items: validRecents.map(kanbanItem)
+          }
+        ]
+      }
+      const topCards = cards.slice(0, 20)
+      if (!topCards.length) return []
+      return [
+        { id: 'kanban-all', label: 'Cards', ignoreFilter: true, items: topCards.map(kanbanItem) }
+      ]
+    }
+    const scored = cards
+      .map((c) => ({
+        card: c,
+        score: fuzzyScore(query, [c.title, c.workstreamId ?? '', c.body ?? ''].join(' '))
+      }))
+      .filter(({ score }) => score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 30)
+    if (!scored.length) return []
+    return [
+      {
+        id: 'kanban-results',
+        label: 'Cards',
+        ignoreFilter: true,
+        items: scored.map(({ card }) => kanbanItem(card))
+      }
+    ]
+  }
+
+  // artifact
+  let artifacts: ArtifactMeta[]
+  try {
+    artifacts = await window.api.artifactsList()
+  } catch {
+    return []
+  }
+  if (!query) {
+    const recents = getRecents(projectPath, 'artifact')
+    const artMap = new Map(artifacts.map((a) => [a.id, a]))
+    const validRecents = recents
+      .map((id) => artMap.get(id))
+      .filter((a): a is ArtifactMeta => a != null)
+    if (validRecents.length) {
+      return [
+        {
+          id: 'recent-artifact',
+          label: 'Recent',
+          ignoreFilter: true,
+          items: validRecents.map(artifactItem)
+        }
+      ]
+    }
+    const topArtifacts = artifacts.slice(0, 20)
+    if (!topArtifacts.length) return []
+    return [
+      {
+        id: 'artifact-all',
+        label: 'Artifacts',
+        ignoreFilter: true,
+        items: topArtifacts.map(artifactItem)
+      }
+    ]
+  }
+  const scored = artifacts
+    .map((a) => ({
+      artifact: a,
+      score: Math.max(fuzzyScore(query, a.title), fuzzyScore(query, a.id.toLowerCase()))
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+  if (!scored.length) return []
+  return [
+    {
+      id: 'artifact-results',
+      label: 'Artifacts',
+      ignoreFilter: true,
+      items: scored.map(({ artifact }) => artifactItem(artifact))
+    }
+  ]
+}
+
+function titleCase(s: string): string {
+  return s
+    .split('-')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
+/** e.g. `WS16-3 · In Progress` — workstream id + the card's column title. */
+function formatKanbanSuffix(c: KanbanCard): string {
+  const parts: string[] = []
+  if (c.workstreamId) parts.push(c.workstreamId)
+  const column = kanbanStore.columns.find((col) => col.id === c.status)
+  parts.push(column?.title ?? titleCase(c.status))
+  return parts.join(' · ')
+}
+
+function formatArtifactSuffix(a: ArtifactMeta): string {
+  const dateStr = new Date(a.updated).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric'
+  })
+  return `${a.type} · ${dateStr}`
+}
+
+function artifactIcon(type: string): string {
+  switch (type) {
+    case 'html':
+      return 'i-lucide-globe'
+    case 'svg':
+      return 'i-lucide-image'
+    case 'mermaid':
+      return 'i-lucide-git-graph'
+    case 'markdown':
+      return 'i-lucide-file-text'
+    default:
+      return 'i-lucide-file'
+  }
+}
+
+// Debounced async search for the PM modes. The sync `groups` computed stays
+// authoritative for every existing mode; only wiki/kanban/artifact resolve
+// through here into `asyncGroups`. A version token drops any batch that a newer
+// query has already superseded, so fast typing never flashes stale results.
+watch(
+  [effectiveQuery, currentMode],
+  ([query, mode]) => {
+    if (!isAsyncMode.value) {
+      asyncGroups.value = []
+      asyncLoading.value = false
+      if (asyncDebounceTimer) {
+        clearTimeout(asyncDebounceTimer)
+        asyncDebounceTimer = null
+      }
+      return
+    }
+    const version = ++asyncSearchVersion
+    asyncLoading.value = true
+    if (asyncDebounceTimer) clearTimeout(asyncDebounceTimer)
+    asyncDebounceTimer = setTimeout(
+      () => {
+        void runAsyncSearch(mode as PaletteMode, query.trim())
+          .then((results) => {
+            if (asyncSearchVersion !== version) return
+            asyncGroups.value = results
+            asyncLoading.value = false
+          })
+          .catch(() => {
+            if (asyncSearchVersion !== version) return
+            asyncGroups.value = []
+            asyncLoading.value = false
+          })
+      },
+      query.trim() ? 120 : 0
+    )
+  },
+  { immediate: true }
+)
 
 function onSelect(): void {
   // Items handle their own onSelect; this is a fallback
