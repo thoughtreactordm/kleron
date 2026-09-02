@@ -73,7 +73,7 @@
 import { computed, nextTick, ref, watch, onUnmounted, type CSSProperties } from 'vue'
 import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
+import { useLayoutStore, dockviewApi, workspaceMode } from '@renderer/stores/layout'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 
 interface TourStep {
@@ -87,7 +87,11 @@ interface TourStep {
   description: string
 }
 
-const steps: TourStep[] = [
+// The chat step is spotlighted by the `data-tour-id="chat"` layout attribute on
+// any mounted ChatPanel, so it resolves in both modes. Its framing is adapted,
+// though: Chat Mode has a privileged center zone; Editor/Agent Mode does not, so
+// the "center of Kleron" language would be wrong there (WS17-5).
+const steps = computed<TourStep[]>(() => [
   {
     id: 'chat',
     tourId: 'chat',
@@ -95,7 +99,9 @@ const steps: TourStep[] = [
     icon: 'i-lucide-messages-square',
     title: 'Chat',
     description:
-      'The center of Kleron. Drive agents in natural language — they orchestrate terminals, edits, and tasks from here.'
+      workspaceMode.value === 'editor'
+        ? 'Conversations live in panels you can place, split, and pop out anywhere — there is no fixed center. Drive agents in natural language and run several side by side.'
+        : 'The center of Kleron. Drive agents in natural language — they orchestrate terminals, edits, and tasks from here.'
   },
   {
     id: 'chat-bar',
@@ -140,7 +146,7 @@ const steps: TourStep[] = [
     description:
       'This is the command palette — press Ctrl+P anytime to jump to files, run commands, switch layouts, and trigger almost anything in Kleron.'
   }
-]
+])
 
 const onboarding = useOnboardingStore()
 const settingsStore = useSettingsStore()
@@ -148,8 +154,8 @@ const layoutStore = useLayoutStore()
 const commandPalette = useCommandPaletteStore()
 
 const index = ref(0)
-const current = computed(() => steps[index.value])
-const isLast = computed(() => index.value === steps.length - 1)
+const current = computed(() => steps.value[index.value])
+const isLast = computed(() => index.value === steps.value.length - 1)
 
 // The Kanban step should showcase the board. If the user runs the Streams view,
 // switch to the board for the tour and restore their choice on exit.
