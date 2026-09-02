@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG4SBHBSRVYZZW0X1HB3X4
 title: Add-file button in the chat prompt bar
-status: todo
+status: done
 priority: medium
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS16
 workstreamId: WS16-9
 effort: low
-order: 27
+order: 4
 created: '2026-07-30T21:51:00.976Z'
-updated: '2026-07-30T21:51:00.976Z'
+updated: '2026-09-02T18:46:53.694Z'
 ---
 **Agent:** _tbd_ (effort: low) · files can only get into chat by dragging them; there is no button.
 

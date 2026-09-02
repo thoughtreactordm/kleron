@@ -67,6 +67,12 @@ const PASTE_COMPRESS_LINES = 10
 
 type FileCategory = 'text' | 'image' | 'document'
 
+// `accept` filter for the OS file picker — mirrors the extension sets below so
+// the dialog surfaces exactly the file types ingestFile() will accept.
+const PICKER_ACCEPT = [...TEXT_EXTENSIONS, ...IMAGE_EXTENSIONS, ...DOCUMENT_EXTENSIONS]
+  .map((ext) => `.${ext}`)
+  .join(',')
+
 function classifyFile(name: string): FileCategory | null {
   const ext = name.split('.').pop()?.toLowerCase() ?? ''
   if (TEXT_EXTENSIONS.has(ext)) return 'text'
@@ -97,6 +103,8 @@ export interface UseFileDropReturn {
   onFileDragLeave: () => void
   onFileDrop: (e: DragEvent) => Promise<void>
   onPaste: (e: ClipboardEvent) => void
+  /** Opens the OS file picker; chosen files are pinned exactly like a drop. */
+  openFilePicker: () => void
 }
 
 /**
@@ -141,6 +149,105 @@ export function useFileDrop(): UseFileDropReturn {
     isFileDragOver.value = false
   }
 
+  // Classify, size-check, read, and pin a single File as a context card. Shared
+  // by drag-drop (onFileDrop) and the OS file picker (openFilePicker) so both
+  // produce identical cards.
+  async function ingestFile(file: File): Promise<void> {
+    const category = classifyFile(file.name)
+    if (!category) {
+      toast.add({
+        title: `Unsupported file type: ${file.name}`,
+        description: 'Supported: text, code, images, PDF, CSV',
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return
+    }
+
+    const limit = category === 'text' ? MAX_TEXT_BYTES : MAX_BINARY_BYTES
+    if (file.size > limit) {
+      toast.add({
+        title: `File too large: ${file.name}`,
+        description: `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`,
+        color: 'warning',
+        icon: 'i-lucide-alert-triangle'
+      })
+      return
+    }
+
+    let content: string
+    let preview: string | undefined
+
+    if (category === 'text') {
+      try {
+        content = await file.text()
+        preview = content.slice(0, 300)
+      } catch {
+        toast.add({
+          title: `Failed to read: ${file.name}`,
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+        return
+      }
+    } else {
+      try {
+        content = await readAsDataURL(file)
+        preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
+      } catch {
+        toast.add({
+          title: `Failed to read: ${file.name}`,
+          color: 'error',
+          icon: 'i-lucide-alert-circle'
+        })
+        return
+      }
+    }
+
+    // Images pin as first-class `image` cards (like paste) — downscaled and
+    // re-encoded so the persisted base64 stays small (WS10-3).
+    if (category === 'image') {
+      const scaled = await downscaleImageDataUrl(content)
+      contextCardsStore.add({
+        id: crypto.randomUUID(),
+        type: 'image',
+        title: file.name,
+        summary: `image · ${humanSize(file.size)}`,
+        content: scaled,
+        preview: `Image · ${humanSize(file.size)}`,
+        source: {
+          panelId: 'file-drop',
+          metadata: { category: 'image', mimeType: file.type, fileSize: file.size }
+        },
+        pinned: true,
+        createdAt: Date.now()
+      })
+      return
+    }
+
+    const filePath = (file as unknown as { path?: string }).path
+    const card: ContextCard = {
+      id: crypto.randomUUID(),
+      type: 'file',
+      title: file.name,
+      summary: `${category} · ${humanSize(file.size)}`,
+      content,
+      preview,
+      source: {
+        panelId: 'file-drop',
+        metadata: {
+          ...(filePath ? { filePath } : {}),
+          fileSize: file.size,
+          category
+        }
+      },
+      pinned: true,
+      createdAt: Date.now()
+    }
+
+    contextCardsStore.add(card)
+  }
+
   async function onFileDrop(e: DragEvent): Promise<void> {
     e.preventDefault()
     resetFileDragState()
@@ -149,100 +256,39 @@ export function useFileDrop(): UseFileDropReturn {
     if (!dt || dt.files.length === 0) return
 
     for (const file of Array.from(dt.files)) {
-      const category = classifyFile(file.name)
-      if (!category) {
-        toast.add({
-          title: `Unsupported file type: ${file.name}`,
-          description: 'Supported: text, code, images, PDF, CSV',
-          color: 'warning',
-          icon: 'i-lucide-alert-triangle'
-        })
-        continue
-      }
-
-      const limit = category === 'text' ? MAX_TEXT_BYTES : MAX_BINARY_BYTES
-      if (file.size > limit) {
-        toast.add({
-          title: `File too large: ${file.name}`,
-          description: `${humanSize(file.size)} exceeds ${humanSize(limit)} limit`,
-          color: 'warning',
-          icon: 'i-lucide-alert-triangle'
-        })
-        continue
-      }
-
-      let content: string
-      let preview: string | undefined
-
-      if (category === 'text') {
-        try {
-          content = await file.text()
-          preview = content.slice(0, 300)
-        } catch {
-          toast.add({
-            title: `Failed to read: ${file.name}`,
-            color: 'error',
-            icon: 'i-lucide-alert-circle'
-          })
-          continue
-        }
-      } else {
-        try {
-          content = await readAsDataURL(file)
-          preview = `${category === 'image' ? 'Image' : 'PDF'} · ${humanSize(file.size)}`
-        } catch {
-          toast.add({
-            title: `Failed to read: ${file.name}`,
-            color: 'error',
-            icon: 'i-lucide-alert-circle'
-          })
-          continue
-        }
-      }
-
-      // Images pin as first-class `image` cards (like paste) — downscaled and
-      // re-encoded so the persisted base64 stays small (WS10-3).
-      if (category === 'image') {
-        const scaled = await downscaleImageDataUrl(content)
-        contextCardsStore.add({
-          id: crypto.randomUUID(),
-          type: 'image',
-          title: file.name,
-          summary: `image · ${humanSize(file.size)}`,
-          content: scaled,
-          preview: `Image · ${humanSize(file.size)}`,
-          source: {
-            panelId: 'file-drop',
-            metadata: { category: 'image', mimeType: file.type, fileSize: file.size }
-          },
-          pinned: true,
-          createdAt: Date.now()
-        })
-        continue
-      }
-
-      const filePath = (file as unknown as { path?: string }).path
-      const card: ContextCard = {
-        id: crypto.randomUUID(),
-        type: 'file',
-        title: file.name,
-        summary: `${category} · ${humanSize(file.size)}`,
-        content,
-        preview,
-        source: {
-          panelId: 'file-drop',
-          metadata: {
-            ...(filePath ? { filePath } : {}),
-            fileSize: file.size,
-            category
-          }
-        },
-        pinned: true,
-        createdAt: Date.now()
-      }
-
-      contextCardsStore.add(card)
+      await ingestFile(file)
     }
+  }
+
+  // Opens the native OS file dialog via a transient <input type="file">. In the
+  // Electron renderer the resulting File objects carry the same shape as dropped
+  // files (including `.path`), so ingestFile() pins them identically to a drop.
+  function openFilePicker(): void {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.multiple = true
+    input.accept = PICKER_ACCEPT
+    input.style.display = 'none'
+    input.addEventListener('change', async () => {
+      const files = input.files ? Array.from(input.files) : []
+      for (const file of files) {
+        await ingestFile(file)
+      }
+      input.remove()
+    })
+    // If the dialog is dismissed no `change` fires; drop the detached node on the
+    // next focus so we don't leak one input element per cancelled pick.
+    window.addEventListener(
+      'focus',
+      () => {
+        setTimeout(() => {
+          if (!input.files || input.files.length === 0) input.remove()
+        }, 300)
+      },
+      { once: true }
+    )
+    document.body.appendChild(input)
+    input.click()
   }
 
   function onPaste(e: ClipboardEvent): void {
@@ -350,6 +396,7 @@ export function useFileDrop(): UseFileDropReturn {
     onFileDragOver,
     onFileDragLeave,
     onFileDrop,
-    onPaste
+    onPaste,
+    openFilePicker
   }
 }

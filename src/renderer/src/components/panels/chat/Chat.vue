@@ -340,13 +340,24 @@
           :placeholder="promptPlaceholder"
           variant="subtle"
           class="w-full"
-          :ui="{ base: dictation.isEnabled() ? 'pe-16' : 'pe-9' }"
+          :ui="{ base: dictation.isEnabled() ? 'pe-24' : 'pe-16' }"
           :disabled="chatStore.isReplayingHistory"
           @submit="onSubmit"
           @keydown="onPromptKeydown"
         >
           <template #trailing>
             <div class="flex items-center gap-1">
+              <UTooltip text="Attach files">
+                <UButton
+                  icon="i-lucide-paperclip"
+                  color="neutral"
+                  variant="ghost"
+                  size="xs"
+                  :disabled="chatStore.isReplayingHistory"
+                  aria-label="Attach files"
+                  @click="openFilePicker"
+                />
+              </UTooltip>
               <UTooltip
                 v-if="dictation.isEnabled()"
                 :text="micTitle"
@@ -717,8 +728,15 @@ function onSidebarResize(width: number): void {
 
 // ── OS file drop + paste handling ────────────────────────────────────────
 
-const { isFileDragOver, onFileDragEnter, onFileDragOver, onFileDragLeave, onFileDrop, onPaste } =
-  useFileDrop()
+const {
+  isFileDragOver,
+  onFileDragEnter,
+  onFileDragOver,
+  onFileDragLeave,
+  onFileDrop,
+  onPaste,
+  openFilePicker
+} = useFileDrop()
 
 // ── Typeahead menus (/ commands, @ file mentions) ────────────────────────
 
