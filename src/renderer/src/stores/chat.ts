@@ -205,6 +205,12 @@ export const useChatStore = defineStore('chat', () => {
      * persisted across reloads on purpose.
      */
     fafoMode: boolean
+    /**
+     * Fresh Mode — the next send starts a new conversation rather than
+     * continuing this thread. Per-chat and reload-ephemeral, like FAFO.
+     * New conversations seed from the `chat.freshMode` settings default.
+     */
+    freshMode: boolean
     /** Unsent composer text. Survives panel unmount/remount for this conversation. */
     draft: string
     /** Staged gag GIF attachment, if any. */
@@ -264,6 +270,7 @@ export const useChatStore = defineStore('chat', () => {
       agentId: sticky.agentId,
       effort: sticky.effort,
       fafoMode: false,
+      freshMode: settingsStore.get('chat.freshMode') as boolean,
       draft: '',
       pendingGagGif: null,
       promptHistory: [],
@@ -477,9 +484,8 @@ export const useChatStore = defineStore('chat', () => {
     }
   })
   /**
-   * Focused conversation's FAFO toggle. `chat.freshMode` stays a global app
-   * setting — every send starts a new thread regardless of which chat is
-   * focused, and that is intentional.
+   * Focused conversation's FAFO / Fresh toggles. Both are per-chat; the
+   * `chat.freshMode` setting is only the default for newly created conversations.
    */
   const fafoMode = computed<boolean>({
     get: () => readState(_currentConvId.value).fafoMode,
@@ -487,17 +493,26 @@ export const useChatStore = defineStore('chat', () => {
       readState(_currentConvId.value).fafoMode = v
     }
   })
+  const freshMode = computed<boolean>({
+    get: () => readState(_currentConvId.value).freshMode,
+    set: (v) => {
+      readState(_currentConvId.value).freshMode = v
+    }
+  })
 
   // ── Conversation-scoped composer accessors ──────────────────────────────
-  // The `selectedAgent`/`selectedEffort`/`fafoMode` computeds above always
-  // track the FOCUSED conversation. Spawned chat panels (Chat.vue) drive their
-  // own conversation independently of focus, so they must address the composer
-  // selection by explicit convId — exactly like `getMessagesFor` et al. do.
+  // The `selectedAgent`/`selectedEffort`/`fafoMode`/`freshMode` computeds above
+  // always track the FOCUSED conversation. Spawned chat panels (Chat.vue) drive
+  // their own conversation independently of focus, so they must address the
+  // composer selection by explicit convId — exactly like `getMessagesFor` et al.
   function effortFor(convId: string | null): EffortLevel | null {
     return readState(convId).effort
   }
   function fafoFor(convId: string | null): boolean {
     return readState(convId).fafoMode
+  }
+  function freshFor(convId: string | null): boolean {
+    return readState(convId).freshMode
   }
   function setComposerAgent(convId: string | null, agent: AgentConfig | null): void {
     writeComposerAgent(convId, agent)
@@ -506,7 +521,10 @@ export const useChatStore = defineStore('chat', () => {
     writeComposerEffort(convId, effort)
   }
   function setFafoFor(convId: string | null, v: boolean): void {
-    readState(convId).fafoMode = v
+    ensureViewState(convId).fafoMode = v
+  }
+  function setFreshFor(convId: string | null, v: boolean): void {
+    ensureViewState(convId).freshMode = v
   }
 
   /**
@@ -944,6 +962,13 @@ export const useChatStore = defineStore('chat', () => {
   function toggleFafo(): boolean {
     const next = !fafoMode.value
     fafoMode.value = next
+    return next
+  }
+
+  /** Flip the focused conversation's Fresh toggle. Returns the new value. */
+  function toggleFresh(): boolean {
+    const next = !freshMode.value
+    freshMode.value = next
     return next
   }
 
@@ -1986,11 +2011,13 @@ export const useChatStore = defineStore('chat', () => {
         ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
         : {}
     }
-    // Restore composer agent/effort. FAFO stays false (reload-ephemeral).
+    // Restore composer agent/effort. FAFO and Fresh stay off (reload-ephemeral).
     if (conv?.composerSelection) {
       state.agentId = conv.composerSelection.agentId
       state.effort = parseEffort(conv.composerSelection.effort)
     }
+    state.fafoMode = false
+    state.freshMode = false
   }
 
   async function switchConversation(conversationId: string): Promise<void> {
@@ -2097,12 +2124,15 @@ export const useChatStore = defineStore('chat', () => {
     selectedAgent,
     selectedEffort,
     fafoMode,
+    freshMode,
     agentConfigFor,
     effortFor,
     fafoFor,
+    freshFor,
     setComposerAgent,
     setComposerEffort,
     setFafoFor,
+    setFreshFor,
     hydrateConversation,
     activeTerminalId,
     streamingTurnTerminalId,
@@ -2200,6 +2230,7 @@ export const useChatStore = defineStore('chat', () => {
     canCycleEffort,
     cycleEffort,
     toggleFafo,
+    toggleFresh,
     agentPickerRequest,
     requestAgentPicker,
     allowFocusedPermission,

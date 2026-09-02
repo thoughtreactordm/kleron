@@ -9,9 +9,9 @@ import type { AgentConfig } from '../../types'
 import type { CapabilityMap } from '@shared/capabilities'
 
 // ---------------------------------------------------------------------------
-// Per-conversation composer selection (WS16-6). Agent / effort / FAFO used to
-// be module-level refs shared by every chat; they now live on ConversationState
-// and the exported store fields are focused computed views.
+// Per-conversation composer selection (WS16-6). Agent / effort / FAFO / Fresh
+// used to be module-level refs shared by every chat; they now live on
+// ConversationState and the exported store fields are focused computed views.
 // ---------------------------------------------------------------------------
 
 function catalogAgent(id: string): AgentConfig {
@@ -110,6 +110,24 @@ describe('per-conversation composer selection', () => {
     expect(chat.fafoMode).toBe(false)
   })
 
+  it('Fresh is per-chat and a new chat seeds from the settings default', async () => {
+    chat.currentConversationId = 'conv-A'
+    chat.freshMode = true
+
+    await chat.switchConversation('conv-B')
+    expect(chat.freshMode).toBe(false)
+
+    chat.currentConversationId = 'conv-A'
+    expect(chat.freshMode).toBe(true)
+
+    chat.startNewChat()
+    expect(chat.freshMode).toBe(false)
+
+    settings.set('chat.freshMode', true)
+    chat.startNewChat()
+    expect(chat.freshMode).toBe(true)
+  })
+
   it('new chat inherits the sticky last composer selection, not the app default', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     chat.selectedAgent = codex
@@ -125,7 +143,8 @@ describe('per-conversation composer selection', () => {
     expect(chat.selectedEffort).toBe('high')
   })
 
-  it('restores composer selection from SQLite and leaves FAFO off', async () => {
+  it('restores composer selection from SQLite and leaves FAFO and Fresh off', async () => {
+    settings.set('chat.freshMode', true)
     ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
       id: 'cold',
       composerSelection: { agentId: 'codex-gpt-5.4', effort: 'high' }
@@ -135,13 +154,14 @@ describe('per-conversation composer selection', () => {
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')
     expect(chat.fafoMode).toBe(false)
+    expect(chat.freshMode).toBe(false)
   })
 
   // ── Simultaneous panels (the WS16-6 gap) ────────────────────────────────
   // The focused computeds above only isolate when focus MOVES between chats.
   // A spawned panel is visible alongside the primary and must drive its own
   // conversation without changing focus — so it addresses agent/effort/FAFO/
-  // permission mode by explicit convId through these accessors.
+  // Fresh/permission mode by explicit convId through these accessors.
   it('per-conv accessors scope selection to a conversation without touching focus', () => {
     const codex = catalogAgent('codex-gpt-5.4')
     const claude = catalogAgent('claude-sonnet')
@@ -151,23 +171,27 @@ describe('per-conversation composer selection', () => {
     chat.setComposerAgent('conv-A', codex)
     chat.setComposerEffort('conv-A', 'high')
     chat.setFafoFor('conv-A', true)
+    chat.setFreshFor('conv-A', true)
 
     // Spawned panel drives conv-B while conv-A stays focused.
     chat.setComposerAgent('conv-B', claude)
     chat.setComposerEffort('conv-B', 'medium')
     chat.setFafoFor('conv-B', false)
+    chat.setFreshFor('conv-B', false)
 
     // Focus never moved — the spawned panel's writes did not leak into A.
     expect(chat.currentConversationId).toBe('conv-A')
     expect(chat.agentConfigFor('conv-A')?.id).toBe('codex-gpt-5.4')
     expect(chat.effortFor('conv-A')).toBe('high')
     expect(chat.fafoFor('conv-A')).toBe(true)
+    expect(chat.freshFor('conv-A')).toBe(true)
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
 
     // And conv-B holds its own independent selection.
     expect(chat.agentConfigFor('conv-B')?.id).toBe('claude-sonnet')
     expect(chat.effortFor('conv-B')).toBe('medium')
     expect(chat.fafoFor('conv-B')).toBe(false)
+    expect(chat.freshFor('conv-B')).toBe(false)
   })
 
   it('permission mode is scoped per conversation for simultaneous panels', () => {
@@ -200,6 +224,7 @@ describe('per-conversation composer selection', () => {
 
     chat.setComposerAgent(convA, codex)
     chat.setFafoFor(convA, true)
+    chat.setFreshFor(convA, true)
 
     chat.setComposerAgent(convB, claude)
     chat.setComposerEffort(convB, 'medium')
@@ -207,8 +232,10 @@ describe('per-conversation composer selection', () => {
     // Conversation A's selection is untouched by writes to B…
     expect(chat.agentConfigFor(convA)?.id).toBe('codex-gpt-5.4')
     expect(chat.fafoFor(convA)).toBe(true)
+    expect(chat.freshFor(convA)).toBe(true)
     expect(chat.agentConfigFor(convB)?.id).toBe('claude-sonnet')
     expect(chat.effortFor(convB)).toBe('medium')
+    expect(chat.freshFor(convB)).toBe(false)
     // …and neither leaks into the welcome draft's explicit selection.
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')

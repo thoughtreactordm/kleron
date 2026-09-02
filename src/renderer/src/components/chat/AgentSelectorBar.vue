@@ -106,7 +106,7 @@
         <div
           class="flex items-center gap-1.5 px-2 py-0.5 rounded-md ring-1 transition-all"
           :class="
-            freshMode
+            composerFresh
               ? 'bg-primary/15 ring-primary/50 shadow-sm shadow-primary/30 brightness-125'
               : 'ring-transparent'
           "
@@ -114,15 +114,15 @@
           <UIcon
             name="i-lucide-sparkles"
             class="size-3.5 transition-colors"
-            :class="freshMode ? 'text-primary' : 'text-muted'"
+            :class="composerFresh ? 'text-primary' : 'text-muted'"
           />
           <span
             class="text-xs leading-none select-none transition-colors"
-            :class="freshMode ? 'text-primary font-semibold' : 'text-muted'"
+            :class="composerFresh ? 'text-primary font-semibold' : 'text-muted'"
             >Fresh</span
           >
           <USwitch
-            v-model="freshMode"
+            v-model="composerFresh"
             size="xs"
             :disabled="props.streaming"
             aria-label="Toggle Fresh Mode"
@@ -178,9 +178,9 @@ const props = defineProps<{
   /** Whether THIS panel's conversation is currently streaming. */
   streaming?: boolean
   /**
-   * The conversation this bar drives. Spawned chat panels pass their own
-   * `effectiveConvId` so the composer selection (agent/effort/FAFO/permission
-   * mode) is scoped to that panel's thread instead of the globally-focused one.
+   * The conversation this bar drives. Each chat panel passes its own
+   * conversation id so the composer selection (agent/effort/FAFO/Fresh/
+   * permission mode) is scoped to that panel's thread.
    */
   conversationId?: string | null
 }>()
@@ -205,6 +205,10 @@ const composerFafo = computed<boolean>({
   get: () => chatStore.fafoFor(convId.value),
   set: (v) => chatStore.setFafoFor(convId.value, v)
 })
+const composerFresh = computed<boolean>({
+  get: () => chatStore.freshFor(convId.value),
+  set: (v) => chatStore.setFreshFor(convId.value, v)
+})
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
 
@@ -220,11 +224,6 @@ watch(
   }
 )
 
-const freshMode = computed({
-  get: () => settingsStore.get('chat.freshMode') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.freshMode', v)
-})
-
 const fafoTooltip = computed(() =>
   composerFafo.value
     ? 'FAFO ON — agent will run on your current branch with no worktree.'
@@ -232,7 +231,7 @@ const fafoTooltip = computed(() =>
 )
 
 const freshModeTooltip = computed(() =>
-  freshMode.value
+  composerFresh.value
     ? 'Fresh Mode ON — every send starts a new conversation.'
     : 'Fresh Mode — start a new conversation with every send.'
 )

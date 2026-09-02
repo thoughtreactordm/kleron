@@ -296,7 +296,7 @@ export interface SettingsSchema {
   'chat.showThinkingBlocks': boolean
   /** Optional GIPHY API key for transcript-only gag GIF search */
   'chat.giphyApiKey': string
-  /** Fresh Mode — every send creates a new conversation */
+  /** Default Fresh Mode for new conversations. Each chat's toggle is independent. */
   'chat.freshMode': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number

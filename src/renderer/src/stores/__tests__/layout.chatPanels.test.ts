@@ -170,6 +170,19 @@ describe('layout — canonical chat panels', () => {
     expect(api.getPanel(id)?.api.setActive).toHaveBeenCalled()
   })
 
+  it('swapConversationPanel replaces the from panel with to in the same group', async () => {
+    const fromId = chatPanelId('conv-a')
+    const { api, added, removed } = fakeApi([fakePanel(fromId, { conversationId: 'conv-a' })])
+    dockviewApi.value = api
+
+    await layout.swapConversationPanel('conv-a', 'conv-b')
+
+    expect(added).toEqual([chatPanelId('conv-b')])
+    expect(removed).toEqual([fromId])
+    expect(api.getPanel(fromId)).toBeUndefined()
+    expect(api.getPanel(chatPanelId('conv-b'))).toBeTruthy()
+  })
+
   it('deleteConversation closes the docked panel for that conversation', async () => {
     const convId = 'conv-gone'
     const id = chatPanelId(convId)

@@ -47,8 +47,8 @@
       </UFormField>
       <UFormField
         v-show="vis('chat.freshMode')"
-        label="Fresh Mode"
-        description="Every send creates a new conversation. Useful for one-off questions where you don't want to keep the thread."
+        label="Default Fresh Mode"
+        description="New conversations start with Fresh Mode on — every send creates a new thread. Each chat's composer toggle is independent and is not persisted across reloads."
       >
         <USwitch v-model="chatFreshMode" />
       </UFormField>

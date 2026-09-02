@@ -851,7 +851,8 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     key: 'chat.freshMode',
     valueType: 'boolean',
     default: false,
-    description: 'Every send creates a new conversation (Fresh Mode)',
+    description:
+      'Default Fresh Mode for new conversations — every send creates a new thread. The composer toggle is per-chat and not persisted.',
     group: 'chat'
   },
   {
@@ -902,7 +903,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     valueType: 'record',
     default: { agentId: '', effort: '' },
     description:
-      'Last agent and effort picked in the composer. New chats inherit this pair. Empty agentId falls back to chat.defaultModel; FAFO is never stored.',
+      'Last agent and effort picked in the composer. New chats inherit this pair. Empty agentId falls back to chat.defaultModel; FAFO and Fresh are never stored.',
     group: 'chat'
   },
   {

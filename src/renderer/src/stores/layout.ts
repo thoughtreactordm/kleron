@@ -952,6 +952,44 @@ export const useLayoutStore = defineStore('layout', () => {
     syncChatZoneConvId(api)
   }
 
+  /**
+   * Replace a mounted conversation's panel with another conversation in the
+   * same group. Fresh Mode uses this so a send forks a new thread without
+   * leaving a second panel behind. Chat-zone occupancy is preserved when
+   * `from` is the zone occupant. If `to` is already mounted, focus it.
+   */
+  async function swapConversationPanel(fromConvId: string, toConvId: string): Promise<void> {
+    if (fromConvId === toConvId) return
+    const api = dockviewApi.value
+    useChatStore().ensureConvState(toConvId)
+
+    if (!api) {
+      await openConversationPanel(toConvId)
+      return
+    }
+
+    const fromId = chatPanelId(fromConvId)
+    const from = api.getPanel(fromId)
+    const zone = chatZoneGroup(api)
+    if (from && zone && from.group === zone) {
+      await replaceChatZoneConversation(toConvId)
+      return
+    }
+
+    const toId = chatPanelId(toConvId)
+    if (api.getPanel(toId) || poppedOutPanels.value.has(toId)) {
+      await openConversationPanel(toConvId)
+      return
+    }
+
+    await openConversationPanel(
+      toConvId,
+      from?.group ? { referenceGroup: from.group, direction: 'within' } : undefined
+    )
+    if (from) api.removePanel(from)
+    syncChatZoneConvId(api)
+  }
+
   /** Close a spawned instance panel by id. */
   function closeInstancePanel(id: string): void {
     const api = dockviewApi.value
@@ -1243,6 +1281,7 @@ export const useLayoutStore = defineStore('layout', () => {
     addInstancePanel,
     openConversationPanel,
     replaceChatZoneConversation,
+    swapConversationPanel,
     closeInstancePanel,
     addTerminalGroupPanel,
     focusPanel,

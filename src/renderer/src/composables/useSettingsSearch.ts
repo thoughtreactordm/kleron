@@ -614,8 +614,8 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
   {
     id: 'chat.freshMode',
     section: 'chat',
-    label: 'Fresh Mode',
-    description: 'Create a new conversation for every message one-off questions'
+    label: 'Default Fresh Mode',
+    description: 'New conversations start with Fresh Mode on for one-off questions'
   },
   {
     id: 'chat.maxConversations',

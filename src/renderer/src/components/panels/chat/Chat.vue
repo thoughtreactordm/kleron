@@ -552,11 +552,12 @@ const effectiveConvId = computed(() => props.conversationId ?? chatStore.current
 const composerKey = computed<string | null>(() => effectiveConvId.value)
 
 // Composer selection scoped to THIS panel. Each panel sends with (and
-// mutates) its own agent/effort/FAFO, never the globally-focused conversation's
-// — the store's `selectedAgent`/`selectedEffort`/`fafoMode` computeds track focus.
+// mutates) its own agent/effort/FAFO/Fresh, never the globally-focused
+// conversation's — the store's focused computeds track focus only.
 const composerAgent = computed(() => chatStore.agentConfigFor(composerKey.value))
 const composerEffort = computed(() => chatStore.effortFor(composerKey.value))
 const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
+const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
@@ -607,10 +608,6 @@ function applySuggestion(prompt: string): void {
   input.value = prompt
 }
 
-const freshMode = computed({
-  get: () => settingsStore.get('chat.freshMode') as boolean,
-  set: (v: boolean) => settingsStore.set('chat.freshMode', v)
-})
 const scrollContainerRef = ref<HTMLDivElement | null>(null)
 const scrollContentRef = ref<HTMLDivElement | null>(null)
 const { agents } = useAgentConfig()
@@ -1404,8 +1401,9 @@ async function ensureAttachmentPath(card: ContextCard): Promise<string | null> {
  * persist, and kick the agent off.
  *
  * `allowNewChat` is only true for an immediate send. A message coming off the
- * queue belongs to the thread it was typed in, so it must not trip fresh-mode's
- * start-a-new-chat branch or create a conversation out from under itself.
+ * queue belongs to the thread it was typed in, so it must not trip Fresh Mode
+ * (welcome `startNewChat` or a bound-panel fork) or create a conversation out
+ * from under itself.
  */
 async function dispatchQueued(
   queued: QueuedChatMessage,
@@ -1435,19 +1433,42 @@ async function dispatchQueued(
   }
   if (
     opts.allowNewChat &&
+    composerFresh.value &&
     !props.conversationId &&
-    freshMode.value &&
     chatStore.currentConversationId
   ) {
     chatStore.startNewChat()
   }
 
-  chatStore.addMessageTo(effectiveConvId.value, userMsg)
+  let sendConvId: string | null = effectiveConvId.value
+  let forkFrom: string | null = null
+  if (
+    opts.allowNewChat &&
+    composerFresh.value &&
+    props.conversationId &&
+    chatStore.getMessagesFor(props.conversationId).length > 0
+  ) {
+    const newId = await chatStore.createConversation()
+    const agent = composerAgent.value
+    if (agent) chatStore.setComposerAgent(newId, agent)
+    chatStore.setComposerEffort(newId, composerEffort.value)
+    chatStore.setFafoFor(newId, composerFafo.value)
+    chatStore.setFreshFor(newId, true)
+    forkFrom = props.conversationId
+    sendConvId = newId
+  }
 
-  const convId = props.conversationId ?? (await chatStore.ensureConversation(queued.text))
+  chatStore.addMessageTo(sendConvId, userMsg)
+
+  const convId = sendConvId ?? (await chatStore.ensureConversation(queued.text))
   chatStore
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))
+
+  if (forkFrom) {
+    chatStore.setCurrentConversation(convId)
+    await layoutStore.swapConversationPanel(forkFrom, convId)
+  }
 
   const agent = composerAgent.value
   if (agent) {
@@ -1456,7 +1477,7 @@ async function dispatchQueued(
         ? normalizeReasoningEffort(agent.capability, composerEffort.value)
         : composerEffort.value
     if (usesStreamSession(agent)) {
-      await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks)
+      await streamSessionKickoff(agent, queued.agentPrompt, queued.imageBlocks, convId)
     } else {
       await kickoff({
         agent,
@@ -1614,9 +1635,10 @@ function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage
 async function streamSessionKickoff(
   agent: AgentConfig,
   prompt: string,
-  imageBlocks?: AgentImageBlock[]
+  imageBlocks?: AgentImageBlock[],
+  targetConvId?: string | null
 ): Promise<void> {
-  const convId = effectiveConvId.value
+  const convId = targetConvId ?? effectiveConvId.value
   if (!convId) return
 
   const terminalId = `stream:${convId}`
@@ -1632,8 +1654,9 @@ async function streamSessionKickoff(
     const isAlive = await window.api.claudeStreamIsAlive(convId)
 
     if (!isAlive) {
-      const effort = composerEffort.value
-      const session = convChatSession.value
+      const effort = chatStore.effortFor(convId)
+      const session = chatStore.getChatSessionFor(convId)
+      const messages = chatStore.getMessagesFor(convId)
 
       // Capture resume eligibility BEFORE resolving the worktree — creating a
       // fresh worktree binds the agent id into chatSession, and we don't want
@@ -1649,10 +1672,10 @@ async function streamSessionKickoff(
         agent,
         conversationId: convId,
         terminalId,
-        fafo: composerFafo.value
+        fafo: chatStore.fafoFor(convId)
       })
 
-      const hasHistory = convMessages.value.some(
+      const hasHistory = messages.some(
         (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
       )
 
@@ -1699,7 +1722,7 @@ async function streamSessionKickoff(
       }
 
       if (needsContextInjection) {
-        effectivePrompt = buildContextEnrichedPrompt(prompt, convMessages.value)
+        effectivePrompt = buildContextEnrichedPrompt(prompt, messages)
       }
     }
 
@@ -1714,7 +1737,7 @@ async function streamSessionKickoff(
       !isHttpAgenticBrand(agent.brand) &&
       adapter?.capabilities.planFlow === 'emulated' &&
       settingsStore.get('agents.planFlow.enabled') &&
-      chatStore.focusedPermissionMode === 'plan'
+      chatStore.permissionModeFor(convId) === 'plan'
     ) {
       effectivePrompt = `${buildEmulatedPlanPrompt()}\n\n${effectivePrompt}`
     }

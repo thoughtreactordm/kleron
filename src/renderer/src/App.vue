@@ -638,8 +638,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (freshKey && matchesNuxtShortcut(e, freshKey)) {
     e.preventDefault()
     e.stopPropagation()
-    const on = !(settingsStore.get('chat.freshMode') as boolean)
-    void settingsStore.set('chat.freshMode', on)
+    const on = chatStore.toggleFresh()
     toast.add({
       title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
       icon: 'i-lucide-sparkles',
