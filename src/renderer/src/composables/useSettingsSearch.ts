@@ -464,7 +464,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'layout',
     label: 'Default Preset',
     description:
-      'The panel layout applied when opening the app or switching projects Planning Building Debugging Review'
+      'The panel layout applied when opening the app or switching projects Orchestration Minimal Writing Designer Agentic'
   },
   {
     id: 'layout.rememberPerProject',

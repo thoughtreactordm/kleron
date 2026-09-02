@@ -780,17 +780,21 @@ defineShortcuts(
     const projOpenAlt = resolve('project.openAlt')
     if (projOpenAlt) map[projOpenAlt] = () => handleOpenFolder()
 
-    const presetPlanning = resolve('preset.planning')
-    if (presetPlanning) map[presetPlanning] = () => layoutStore.applyPreset('Planning')
+    const presetOrchestration = resolve('preset.orchestration')
+    if (presetOrchestration)
+      map[presetOrchestration] = () => layoutStore.applyPreset('Orchestration')
 
-    const presetBuilding = resolve('preset.building')
-    if (presetBuilding) map[presetBuilding] = () => layoutStore.applyPreset('Building')
+    const presetMinimal = resolve('preset.minimal')
+    if (presetMinimal) map[presetMinimal] = () => layoutStore.applyPreset('Minimal')
 
-    const presetDebugging = resolve('preset.debugging')
-    if (presetDebugging) map[presetDebugging] = () => layoutStore.applyPreset('Debugging')
+    const presetWriting = resolve('preset.writing')
+    if (presetWriting) map[presetWriting] = () => layoutStore.applyPreset('Writing')
 
-    const presetReview = resolve('preset.review')
-    if (presetReview) map[presetReview] = () => layoutStore.applyPreset('Review')
+    const presetDesigner = resolve('preset.designer')
+    if (presetDesigner) map[presetDesigner] = () => layoutStore.applyPreset('Designer')
+
+    const presetAgentic = resolve('preset.agentic')
+    if (presetAgentic) map[presetAgentic] = () => layoutStore.applyPreset('Agentic')
 
     return map
   })

@@ -119,7 +119,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   shortcuts: {},
 
   // Layout
-  'layout.activePreset': 'Building',
+  'layout.activePreset': 'Orchestration',
   'layout.customLayouts': {} as Record<string, object>,
   'layout.rememberPerProject': true,
   'layout.popoutBounds': {} as Record<

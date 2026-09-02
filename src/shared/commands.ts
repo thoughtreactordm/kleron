@@ -177,13 +177,20 @@ const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA).map((meta
 // ---------------------------------------------------------------------------
 
 const PRESET_ICONS: Record<string, string> = {
-  Planning: 'i-lucide-clipboard-list',
-  Building: 'i-lucide-hammer',
-  Debugging: 'i-lucide-bug',
-  Review: 'i-lucide-eye'
+  Orchestration: 'i-lucide-network',
+  Minimal: 'i-lucide-minimize-2',
+  Writing: 'i-lucide-pen-line',
+  Designer: 'i-lucide-palette',
+  Agentic: 'i-lucide-bot'
 }
 
-const PRESET_SEEDS: CommandSeed[] = ['Planning', 'Building', 'Debugging', 'Review'].map((name) => ({
+const PRESET_SEEDS: CommandSeed[] = [
+  'Orchestration',
+  'Minimal',
+  'Writing',
+  'Designer',
+  'Agentic'
+].map((name) => ({
   id: `layout:preset-${name.toLowerCase()}`,
   label: `Switch to ${name} Layout`,
   category: 'Layout' as CommandCategory,
@@ -776,10 +783,11 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'panel:nextGroup': 'panel.nextGroup',
   'panel:previousGroup': 'panel.previousGroup',
   // Layout presets
-  'layout:preset-planning': 'preset.planning',
-  'layout:preset-building': 'preset.building',
-  'layout:preset-debugging': 'preset.debugging',
-  'layout:preset-review': 'preset.review',
+  'layout:preset-orchestration': 'preset.orchestration',
+  'layout:preset-minimal': 'preset.minimal',
+  'layout:preset-writing': 'preset.writing',
+  'layout:preset-designer': 'preset.designer',
+  'layout:preset-agentic': 'preset.agentic',
   // Context cards
   'context:clear-all': 'contextCards.clearAll',
   'context:pin-selection': 'contextCards.pinSelection',

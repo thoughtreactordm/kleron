@@ -514,10 +514,11 @@ const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
 const hasProject = computed(() => !!appStore.currentProject)
 
 const presetIcons: Record<LayoutPresetName, string> = {
-  Planning: 'i-lucide-clipboard-list',
-  Building: 'i-lucide-hammer',
-  Debugging: 'i-lucide-bug',
-  Review: 'i-lucide-eye'
+  Orchestration: 'i-lucide-network',
+  Minimal: 'i-lucide-minimize-2',
+  Writing: 'i-lucide-pen-line',
+  Designer: 'i-lucide-palette',
+  Agentic: 'i-lucide-bot'
 }
 
 const savePresetName = ref('')

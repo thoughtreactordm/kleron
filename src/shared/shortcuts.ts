@@ -34,10 +34,11 @@ export type ShortcutAction =
   | 'preview.reload'
   | 'preview.togglePicker'
   | 'preview.toggleCapture'
-  | 'preset.planning'
-  | 'preset.building'
-  | 'preset.debugging'
-  | 'preset.review'
+  | 'preset.orchestration'
+  | 'preset.minimal'
+  | 'preset.writing'
+  | 'preset.designer'
+  | 'preset.agentic'
   | 'chat.permission.allow'
   | 'chat.permission.allowAlways'
   | 'chat.permission.deny'
@@ -108,10 +109,11 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'preview.reload': 'ctrl_alt_r',
   'preview.togglePicker': 'ctrl_k ctrl_p',
   'preview.toggleCapture': 'ctrl_k ctrl_o',
-  'preset.planning': 'ctrl_alt_1',
-  'preset.building': 'ctrl_alt_2',
-  'preset.debugging': 'ctrl_alt_3',
-  'preset.review': 'ctrl_alt_4',
+  'preset.orchestration': 'ctrl_alt_1',
+  'preset.minimal': 'ctrl_alt_2',
+  'preset.writing': 'ctrl_alt_3',
+  'preset.designer': 'ctrl_alt_4',
+  'preset.agentic': 'ctrl_alt_5',
   'chat.permission.allow': 'ctrl_alt_a',
   'chat.permission.allowAlways': 'ctrl_alt_shift_a',
   'chat.permission.deny': 'ctrl_alt_d',

@@ -791,7 +791,7 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
   {
     key: 'layout.activePreset',
     valueType: 'string',
-    default: 'Building',
+    default: 'Orchestration',
     description: 'Active layout preset name (built-in or custom)',
     group: 'layout'
   },

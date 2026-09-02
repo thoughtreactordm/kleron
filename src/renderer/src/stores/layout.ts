@@ -30,8 +30,15 @@ export const autoHideEdges = ref(new Set<EdgeGroupPosition>())
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
-export type LayoutPresetName = 'Planning' | 'Building' | 'Debugging' | 'Review'
-export const BUILT_IN_PRESETS: LayoutPresetName[] = ['Planning', 'Building', 'Debugging', 'Review']
+export type LayoutPresetName = 'Orchestration' | 'Minimal' | 'Writing' | 'Designer' | 'Agentic'
+export const BUILT_IN_PRESETS: LayoutPresetName[] = [
+  'Orchestration',
+  'Minimal',
+  'Writing',
+  'Designer',
+  'Agentic'
+]
+export const DEFAULT_PRESET: LayoutPresetName = 'Orchestration'
 
 const STORAGE_KEY = 'layout-state-v2'
 const LEGACY_STORAGE_KEY = 'layout-state-v1'
@@ -159,155 +166,102 @@ export function applyAllConstraints(api: DockviewApi): void {
 
 // ── Preset builders ───────────────────────────────────────────────────────
 
+/**
+ * Add a stack of tabbed panels. The first panel lands at `position`; the rest
+ * stack into its group (only the first is left active). Panel ids follow the
+ * `<id>Panel` component convention and pull their title from PANEL_METADATA.
+ */
+function addStack(
+  api: DockviewApi,
+  ids: string[],
+  position: Parameters<DockviewApi['addPanel']>[0]['position']
+): void {
+  ids.forEach((id, i) => {
+    api.addPanel({
+      id,
+      component: id + 'Panel',
+      title: PANEL_METADATA[id]?.title ?? id,
+      tabComponent: 'panelTab',
+      position: i === 0 ? position : { referencePanel: ids[0] },
+      inactive: i > 0
+    })
+  })
+}
+
+/**
+ * Build the left edge rail ("L"): a floating edge group holding `ids` as tabs.
+ * When `collapsed`, it starts as an auto-hidden strip (hover to reveal) —
+ * `restoreAutoHideEdges` re-derives the auto-hide set from the collapsed state
+ * after buildPreset runs, so this is the single source of that intent.
+ */
+function addLeftRail(api: DockviewApi, ids: string[], collapsed: boolean): void {
+  const edgeApi = api.addEdgeGroup('left', {
+    id: 'edge-left',
+    initialSize: 280,
+    minimumSize: 120,
+    collapsedSize: 38
+  })
+  const edgeGroup = api.groups.find((g) => g.api.id === edgeApi.id)
+  if (!edgeGroup) return
+  ids.forEach((id, i) => {
+    api.addPanel({
+      id,
+      component: id + 'Panel',
+      title: PANEL_METADATA[id]?.title ?? id,
+      tabComponent: 'panelTab',
+      position: { referenceGroup: edgeGroup, direction: 'within' },
+      inactive: i > 0
+    })
+  })
+  if (collapsed) edgeApi.collapse()
+}
+
 function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
   api.clear()
+  // `api.clear()` treats edge groups as structural and only empties them — the
+  // group itself survives. `addEdgeGroup` throws if one already exists at a
+  // position, so a leftover rail from the previous preset would abort the build
+  // right after Chat (leaving a lone Chat panel). Drop the now-empty edge groups
+  // first so `addLeftRail` can recreate its rail cleanly.
+  cleanupEmptyEdgeGroups(api)
 
-  api.addPanel({
-    id: 'explorer',
-    component: 'explorerPanel',
-    title: 'Explorer',
-    tabComponent: 'panelTab'
-  })
   api.addPanel({
     id: 'chat',
     component: 'chatPanel',
     title: 'Chat',
-    tabComponent: 'panelTab',
-    position: { direction: 'right', referencePanel: 'explorer' }
+    tabComponent: 'panelTab'
+  })
+
+  const right = (referencePanel: string): AddPanelPositionOptions => ({
+    direction: 'right',
+    referencePanel
   })
 
   switch (preset) {
-    case 'Planning':
-      api.addPanel({
-        id: 'markdown',
-        component: 'markdownPanel',
-        title: 'Markdown',
-        tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
-      })
-      api.addPanel({
-        id: 'ouro',
-        component: 'ouroPanel',
-        title: 'Ouro',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'markdown' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'agents',
-        component: 'agentsPanel',
-        title: 'Agents',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'markdown' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'wellbeing',
-        component: 'wellbeingPanel',
-        title: 'Wellbeing',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'markdown' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'terminal',
-        component: 'terminalPanel',
-        title: 'Terminal',
-        tabComponent: 'panelTab',
-        position: { direction: 'below', referencePanel: 'chat' }
-      })
+    case 'Orchestration':
+      addLeftRail(api, ['explorer', 'agents'], false)
+      addStack(api, ['kanban', 'wiki'], right('chat'))
       break
 
-    case 'Building':
-      api.addPanel({
-        id: 'terminal',
-        component: 'terminalPanel',
-        title: 'Terminal',
-        tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
-      })
-      api.addPanel({
-        id: 'agents',
-        component: 'agentsPanel',
-        title: 'Agents',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'terminal' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'preview',
-        component: 'previewPanel',
-        title: 'Preview',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'terminal' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'insights',
-        component: 'insightsPanel',
-        title: 'Insights',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'terminal' },
-        inactive: true
-      })
+    case 'Minimal':
+      addLeftRail(api, ['explorer'], true)
       break
 
-    case 'Debugging':
-      api.addPanel({
-        id: 'terminal',
-        component: 'terminalPanel',
-        title: 'Terminal',
-        tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
-      })
-      api.addPanel({
-        id: 'agents',
-        component: 'agentsPanel',
-        title: 'Agents',
-        tabComponent: 'panelTab',
-        position: { direction: 'below', referencePanel: 'chat' }
-      })
-      api.addPanel({
-        id: 'insights',
-        component: 'insightsPanel',
-        title: 'Insights',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'agents' },
-        inactive: true
-      })
+    case 'Writing':
+      addLeftRail(api, ['explorer'], true)
+      addStack(api, ['wiki'], right('chat'))
       break
 
-    case 'Review':
-      api.addPanel({
-        id: 'git',
-        component: 'gitPanel',
-        title: 'Git',
-        tabComponent: 'panelTab',
-        position: { direction: 'right', referencePanel: 'chat' }
-      })
-      api.addPanel({
-        id: 'agents',
-        component: 'agentsPanel',
-        title: 'Agents',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'git' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'editor',
-        component: 'editorPanel',
-        title: 'Editor',
-        tabComponent: 'panelTab',
-        position: { referencePanel: 'git' },
-        inactive: true
-      })
-      api.addPanel({
-        id: 'terminal',
-        component: 'terminalPanel',
-        title: 'Terminal',
-        tabComponent: 'panelTab',
-        position: { direction: 'below', referencePanel: 'chat' }
-      })
+    case 'Designer':
+      addLeftRail(api, ['explorer', 'git', 'agents'], false)
+      addStack(api, ['preview', 'editor', 'terminal'], right('chat'))
+      // Insights sits beneath the Preview group as a dev-console-style dock.
+      addStack(api, ['insights'], { direction: 'below', referencePanel: 'preview' })
+      break
+
+    case 'Agentic':
+      addLeftRail(api, ['explorer', 'agents', 'git'], false)
+      addStack(api, ['terminal', 'editor', 'kanban'], right('chat'))
       break
   }
 
@@ -317,7 +271,7 @@ function buildPreset(api: DockviewApi, preset: LayoutPresetName): void {
 // ── Store ─────────────────────────────────────────────────────────────────
 
 export const useLayoutStore = defineStore('layout', () => {
-  const activePreset = ref<string>('Building')
+  const activePreset = ref<string>(DEFAULT_PRESET)
   const savedState = ref<SerializedDockview | null>(null)
   // Flips true once the startup `hydrate()` has run. Until then, project-open
   // events belong to the initial launch (handled by hydrate + PanelHost's
@@ -436,8 +390,17 @@ export const useLayoutStore = defineStore('layout', () => {
   function buildDefaultLayout(api: DockviewApi): void {
     if (BUILT_IN_PRESETS.includes(activePreset.value as LayoutPresetName)) {
       buildPreset(api, activePreset.value as LayoutPresetName)
-    } else {
+      return
+    }
+    // A named custom preset restores from its snapshot; anything else (including
+    // a persisted-but-retired built-in name like the pre-rework 'Building') is
+    // stale and would otherwise build an empty grid — fall back to the default.
+    const settings = useSettingsStore()
+    const customs = settings.get('layout.customLayouts') as Record<string, unknown>
+    if (customs?.[activePreset.value]) {
       applyCustomPreset(activePreset.value)
+    } else {
+      buildPreset(api, DEFAULT_PRESET)
     }
   }
 
@@ -467,7 +430,7 @@ export const useLayoutStore = defineStore('layout', () => {
     // tiles; fall back to the default rather than replay it. See
     // `referencesUnknownPanel`.
     if (referencesUnknownPanel(layout)) {
-      buildPreset(api, 'Building')
+      buildPreset(api, DEFAULT_PRESET)
       cleanupEmptyEdgeGroups(api)
       return
     }
@@ -506,7 +469,7 @@ export const useLayoutStore = defineStore('layout', () => {
     delete customs[name]
     await settings.set('layout.customLayouts', customs)
     if (activePreset.value === name) {
-      await applyPreset('Building')
+      await applyPreset(DEFAULT_PRESET)
     }
   }
 

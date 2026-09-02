@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HS1BZ6TQP67QGHWT80HBH
 title: Rework default layout presets (5 new replace the 4)
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS9-7
 dependsOn:
   - 01KV8HJ6WXFV2J0GDFCARVQ84M
 effort: high
-order: 31
+order: 0
 created: '2026-06-16T15:46:07.871Z'
-updated: '2026-06-16T15:46:07.871Z'
+updated: '2026-09-02T16:50:36.665Z'
 ---
 **Agent:** _tbd_ (effort: high) · Replace the 4 presets (Planning/Building/Debugging/Review) with 5 new ones using edge groups.
 

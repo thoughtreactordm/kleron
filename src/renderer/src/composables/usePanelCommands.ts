@@ -38,7 +38,7 @@ export function usePanelCommands(): void {
   registerAction('terminal:new-panel', () => layoutStore.addTerminalGroupPanel())
 
   // Preset switching commands
-  const presets: LayoutPresetName[] = ['Planning', 'Building', 'Debugging', 'Review']
+  const presets: LayoutPresetName[] = ['Orchestration', 'Minimal', 'Writing', 'Designer', 'Agentic']
   for (const name of presets) {
     registerAction(`layout:preset-${name.toLowerCase()}`, () => layoutStore.applyPreset(name))
   }

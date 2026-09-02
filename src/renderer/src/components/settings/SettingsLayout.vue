@@ -129,10 +129,11 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 const settingsStore = useSettingsStore()
 
 const LAYOUT_PRESET_ITEMS = [
-  { label: 'Planning', value: 'Planning' },
-  { label: 'Building', value: 'Building' },
-  { label: 'Debugging', value: 'Debugging' },
-  { label: 'Review', value: 'Review' }
+  { label: 'Orchestration', value: 'Orchestration' },
+  { label: 'Minimal', value: 'Minimal' },
+  { label: 'Writing', value: 'Writing' },
+  { label: 'Designer', value: 'Designer' },
+  { label: 'Agentic', value: 'Agentic' }
 ]
 
 const layoutActivePreset = computed({

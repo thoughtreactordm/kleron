@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HJ6WXFV2J0GDFCARVQ84M
 title: Preset save drops Dockview edge groups (bug)
-status: in-progress
+status: done
 priority: high
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-1
 effort: high
-order: 0
+order: 1
 created: '2026-06-16T15:42:24.157Z'
-updated: '2026-09-02T16:29:51.877Z'
+updated: '2026-09-02T16:49:44.587Z'
 ---
 **Agent:** _tbd_ (effort: high) · User-saved presets lose outer/edge-docked panels on restore; edge groups vanish, leaving an orphan empty container.
 
