@@ -24,6 +24,7 @@ import matter from 'gray-matter'
 import { ulid } from 'ulid'
 import { getCurrentProjectPath } from './projectState'
 import { workstreamService, type WorkstreamAllocator } from './WorkstreamService'
+import { archiveFile } from './archiveFile'
 import {
   DEFAULT_KANBAN_COLUMNS,
   KANBAN_BOARD_FILE,
@@ -364,12 +365,17 @@ export class KanbanService {
     return this.updateCard(taskId, { status, order: resolvedOrder })
   }
 
-  /** Delete a card file. Returns false if no such card exists. */
-  deleteCard(taskId: string): boolean {
+  /**
+   * Delete a card file. Returns false if no such card exists. When `opts.archive`
+   * is set, the card is soft-deleted into `.kleron/board/.arch/` instead of being
+   * unlinked.
+   */
+  deleteCard(taskId: string, opts?: { archive?: boolean }): boolean {
     const file = this.findCardFile(taskId)
     if (!file) return false
     try {
-      fs.unlinkSync(file)
+      if (opts?.archive) archiveFile(file)
+      else fs.unlinkSync(file)
       return true
     } catch {
       return false

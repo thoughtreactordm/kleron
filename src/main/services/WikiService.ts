@@ -30,6 +30,7 @@ import matter from 'gray-matter'
 import { ulid } from 'ulid'
 import { getCurrentProjectPath } from './projectState'
 import { KanbanService } from './KanbanService'
+import { archiveFile } from './archiveFile'
 import { KLERON_DIR, KANBAN_CARDS_DIR } from '../../shared/kanban'
 import {
   WIKI_DIR,
@@ -202,12 +203,17 @@ export class WikiService {
     return doc
   }
 
-  /** Delete a doc file. Returns false if no such doc exists. */
-  delete(name: string): boolean {
+  /**
+   * Delete a doc file. Returns false if no such doc exists. When `opts.archive`
+   * is set, the file is soft-deleted into `.kleron/wiki/.arch/` instead of being
+   * unlinked; the doc is dropped from the link index either way.
+   */
+  delete(name: string, opts?: { archive?: boolean }): boolean {
     const abs = this.vaultPathFor(name)
     if (!fs.existsSync(abs)) return false
     try {
-      fs.unlinkSync(abs)
+      if (opts?.archive) archiveFile(abs)
+      else fs.unlinkSync(abs)
       this.removeFile(abs)
       return true
     } catch {
@@ -407,9 +413,13 @@ export class WikiService {
   private idForPath(absPath: string): string | null {
     const abs = path.resolve(absPath)
     const vault = path.resolve(this.vaultDir())
-    if (abs.startsWith(vault + path.sep)) return `wiki:${this.nameForPath(abs)}`
+    if (abs.startsWith(vault + path.sep)) {
+      if (hasDotSegment(vault, abs)) return null
+      return `wiki:${this.nameForPath(abs)}`
+    }
     const board = path.resolve(this.boardDir())
     if (abs.startsWith(board + path.sep) && abs.endsWith('.md')) {
+      if (hasDotSegment(board, abs)) return null
       return `card:${this.taskIdForCardPath(abs)}`
     }
     return null
@@ -568,6 +578,18 @@ function serializeDoc(doc: WikiDoc): string {
  */
 function docContentSignature(doc: WikiDoc): string {
   return serializeDoc({ ...doc, updated: '' })
+}
+
+/**
+ * True when `abs` lives under a dot-prefixed subfolder of `base` (e.g. an
+ * archived file in `.arch/`). Mirrors `walkMarkdown`'s dot-entry skip so an
+ * archived doc/card is never (re-)indexed when the watcher observes its move.
+ */
+function hasDotSegment(base: string, abs: string): boolean {
+  const rel = path.relative(base, abs)
+  const segments = rel.split(path.sep)
+  // The final segment is the filename itself; only intermediate dirs matter.
+  return segments.slice(0, -1).some((seg) => seg.startsWith('.'))
 }
 
 /** Recursively collect absolute paths of every `.md` file under `dir`. */

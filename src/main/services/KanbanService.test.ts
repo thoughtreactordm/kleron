@@ -287,6 +287,36 @@ describe('KanbanService', () => {
       svc.init()
       expect(svc.deleteCard('missing')).toBe(false)
     })
+
+    it('soft-deletes into .arch/ when archive is enabled', () => {
+      const card = svc.createCard({ title: 'Keeper' })
+      const archDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, '.arch')
+
+      expect(svc.deleteCard(card.taskId, { archive: true })).toBe(true)
+      // Gone from the board listing…
+      expect(cardFiles()).toHaveLength(0)
+      expect(svc.getCard(card.taskId)).toBeNull()
+      // …but preserved under .arch/.
+      expect(fs.readdirSync(archDir)).toEqual([`${card.taskId}-keeper.md`])
+    })
+
+    it('appends a timestamp suffix on an archive filename collision', () => {
+      const first = svc.createCard({ title: 'Dup' })
+      const archDir = path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR, '.arch')
+      expect(svc.deleteCard(first.taskId, { archive: true })).toBe(true)
+
+      // Re-create a card that archives to the same base filename, then archive it.
+      fs.writeFileSync(
+        cardPath(first.taskId, 'dup'),
+        matter.stringify('', { taskId: first.taskId })
+      )
+      expect(svc.deleteCard(first.taskId, { archive: true })).toBe(true)
+
+      const archived = fs.readdirSync(archDir)
+      expect(archived).toHaveLength(2)
+      expect(archived).toContain(`${first.taskId}-dup.md`)
+      expect(archived.some((f) => f !== `${first.taskId}-dup.md`)).toBe(true)
+    })
   })
 
   describe('foreign frontmatter preservation', () => {

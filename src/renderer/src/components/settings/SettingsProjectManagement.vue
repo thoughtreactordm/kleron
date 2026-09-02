@@ -44,6 +44,16 @@
           />
         </UFormField>
         <UFormField
+          v-show="vis('archive.kanban')"
+          label="Archive Deleted Cards"
+          description="Soft-delete cards into a .kleron/board/.arch/ folder instead of removing them permanently — a passive filesystem safety net with no restore UI. Off → deletes are permanent."
+        >
+          <USwitch
+            v-model="archiveKanban"
+            :disabled="!kanbanEnabled"
+          />
+        </UFormField>
+        <UFormField
           v-show="vis('kanban.moveToInProgressOnKickoff')"
           label="Move to In-Progress on Kickoff"
           description="When you kick off a card's agent, move the card to the 'in-progress' column automatically."
@@ -172,6 +182,16 @@
             :disabled="!wikiEnabled"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('archive.wiki')"
+          label="Archive Deleted Docs"
+          description="Soft-delete wiki docs into a .kleron/wiki/.arch/ folder instead of removing them permanently — a passive filesystem safety net with no restore UI. Off → deletes are permanent."
+        >
+          <USwitch
+            v-model="archiveWiki"
+            :disabled="!wikiEnabled"
+          />
+        </UFormField>
       </div>
     </UCard>
 
@@ -292,6 +312,14 @@ const kanbanShowTriageSection = computed({
   set: (v: boolean) => settingsStore.set('kanban.showTriageSection', v)
 })
 
+const archiveKanban = computed({
+  get: () => settingsStore.get('archive.kanban') as boolean,
+  set: (v: boolean) => settingsStore.set('archive.kanban', v)
+})
+const archiveWiki = computed({
+  get: () => settingsStore.get('archive.wiki') as boolean,
+  set: (v: boolean) => settingsStore.set('archive.wiki', v)
+})
 const kanbanConfirmCardDelete = computed({
   get: () => settingsStore.get('kanban.confirmCardDelete') as boolean,
   set: (v: boolean) => settingsStore.set('kanban.confirmCardDelete', v)

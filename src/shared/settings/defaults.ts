@@ -213,6 +213,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'workstreams.streamsPinning': {},
   'workstreams.streamsCollapsed': [],
 
+  // Project Management — Archive (.arch/ soft-delete)
+  'archive.wiki': true,
+  'archive.kanban': true,
+
   // Dependencies / feature gating
   'dependencies.gatingEnabled': true,
 

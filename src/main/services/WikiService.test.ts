@@ -125,6 +125,19 @@ describe('WikiService', () => {
       svc.create({ title: 'Exists' })
       expect(svc.delete('missing')).toBe(false)
     })
+
+    it('soft-deletes into .arch/ when archive is enabled', () => {
+      svc.create({ title: 'Keeper' })
+      const archDir = path.join(vaultDir(), '.arch')
+
+      expect(svc.delete('keeper', { archive: true })).toBe(true)
+      // Gone from the vault + index…
+      expect(docFiles()).toHaveLength(0)
+      expect(svc.read('keeper')).toBeNull()
+      expect(svc.list()).toHaveLength(0)
+      // …but preserved under .arch/.
+      expect(fs.readdirSync(archDir)).toEqual(['keeper.md'])
+    })
   })
 
   describe('foreign frontmatter preservation', () => {

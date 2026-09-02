@@ -451,6 +451,12 @@ export interface SettingsSchema {
   /** Collapsed workstream group keys in the Streams view (header/toolbar-managed, not edited here) */
   'workstreams.streamsCollapsed': string[]
 
+  // Project Management — Archive (.arch/ soft-delete)
+  /** Soft-delete wiki docs into `.kleron/wiki/.arch/` instead of unlinking */
+  'archive.wiki': boolean
+  /** Soft-delete kanban cards into `.kleron/board/.arch/` instead of unlinking */
+  'archive.kanban': boolean
+
   // Dependencies / feature gating
   /**
    * When true (default), agent brands and speech engines whose CLI/binary is

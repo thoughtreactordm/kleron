@@ -1,6 +1,7 @@
 import { ipcMain } from 'electron'
 import type { WikiDocCreate, WikiDocUpdate } from '../../shared/wiki'
 import { wikiService } from '../services/WikiService'
+import { settingsService } from '../services/SettingsService'
 
 /** Register the renderer-facing CRUD, search, and link-index wiki channels. */
 export function registerWikiHandlers(): void {
@@ -12,6 +13,10 @@ export function registerWikiHandlers(): void {
 
   ipcMain.handle('wiki:update', (_event, name: string, patch: WikiDocUpdate) =>
     wikiService.update(name, patch)
+  )
+
+  ipcMain.handle('wiki:delete', (_event, name: string) =>
+    wikiService.delete(name, { archive: settingsService.get('archive.wiki') })
   )
 
   ipcMain.handle('wiki:search', (_event, query: string) => wikiService.search(query))

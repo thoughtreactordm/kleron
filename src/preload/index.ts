@@ -953,6 +953,7 @@ const api = {
     ipcRenderer.invoke('wiki:create', input) as Promise<import('../shared/wiki').WikiDoc>,
   wikiUpdate: (name: string, patch: import('../shared/wiki').WikiDocUpdate) =>
     ipcRenderer.invoke('wiki:update', name, patch) as Promise<import('../shared/wiki').WikiDoc>,
+  wikiDelete: (name: string) => ipcRenderer.invoke('wiki:delete', name) as Promise<boolean>,
   wikiSearch: (query: string) =>
     ipcRenderer.invoke('wiki:search', query) as Promise<
       import('../shared/wiki').WikiSearchResult[]

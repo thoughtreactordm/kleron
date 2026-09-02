@@ -49,7 +49,9 @@ export function registerKanbanHandlers(): void {
     kanbanService.moveCard(taskId, status, order)
   )
 
-  ipcMain.handle('kanban:deleteCard', (_event, taskId: string) => kanbanService.deleteCard(taskId))
+  ipcMain.handle('kanban:deleteCard', (_event, taskId: string) =>
+    kanbanService.deleteCard(taskId, { archive: settingsService.get('archive.kanban') })
+  )
 
   // Reveal the `.kleron/board` folder in the OS file manager (palette action).
   ipcMain.handle('kanban:openBoardFolder', async () => {

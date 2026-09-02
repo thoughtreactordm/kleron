@@ -561,6 +561,7 @@ declare global {
         name: string,
         patch: import('../shared/wiki').WikiDocUpdate
       ) => Promise<import('../shared/wiki').WikiDoc>
+      wikiDelete: (name: string) => Promise<boolean>
       wikiSearch: (query: string) => Promise<import('../shared/wiki').WikiSearchResult[]>
       wikiResolveLink: (target: string) => Promise<import('../shared/wiki').WikiResolveResult>
       wikiGetBacklinks: (target: string) => Promise<import('../shared/wiki').WikiBacklink[]>

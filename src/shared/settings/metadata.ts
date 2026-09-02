@@ -1409,6 +1409,24 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'projectManagement'
   },
 
+  // ── Project Management — Archive (.arch/ soft-delete) ─────────────────────
+  {
+    key: 'archive.wiki',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Soft-delete wiki docs into a `.kleron/wiki/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
+    group: 'projectManagement'
+  },
+  {
+    key: 'archive.kanban',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Soft-delete kanban cards into a `.kleron/board/.arch/` folder instead of removing them permanently (a passive filesystem safety net; no restore UI)',
+    group: 'projectManagement'
+  },
+
   // ── AI / Local Models ─────────────────────────────────────────────────────
   {
     key: 'ollama.baseUrl',

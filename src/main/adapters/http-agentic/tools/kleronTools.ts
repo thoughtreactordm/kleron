@@ -818,7 +818,8 @@ const kanbanDeleteCard = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('delete the card', gate.message)
     try {
-      return textResult(JSON.stringify({ deleted: kanbanService.deleteCard(taskId) }))
+      const archive = settingsService.get('archive.kanban')
+      return textResult(JSON.stringify({ deleted: kanbanService.deleteCard(taskId, { archive }) }))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
