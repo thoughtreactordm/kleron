@@ -367,8 +367,13 @@ const chatDefaultModel = computed({
   set: (v: string) => settingsStore.set('chat.defaultModel', v)
 })
 
+// Reka's <SelectItem> rejects an empty-string value (it's reserved for clearing
+// the selection), so the "Default" (inherit / no explicit effort) choice uses a
+// sentinel that the computed getter/setter maps to/from the stored '' value.
+const EFFORT_DEFAULT = '__default__'
+
 const lastComposerEffortItems = [
-  { label: 'Default', value: '' },
+  { label: 'Default', value: EFFORT_DEFAULT },
   { label: 'Ultracode', value: 'ultracode' },
   { label: 'Max', value: 'max' },
   { label: 'XHigh', value: 'xhigh' },
@@ -392,8 +397,8 @@ const lastComposerAgentId = computed({
 })
 
 const lastComposerEffort = computed({
-  get: () => settingsStore.get('chat.lastComposerSelection').effort,
-  set: (v: string) => patchLastComposer({ effort: v })
+  get: () => settingsStore.get('chat.lastComposerSelection').effort || EFFORT_DEFAULT,
+  set: (v: string) => patchLastComposer({ effort: v === EFFORT_DEFAULT ? '' : v })
 })
 
 const chatShowThinkingBlocks = computed({
