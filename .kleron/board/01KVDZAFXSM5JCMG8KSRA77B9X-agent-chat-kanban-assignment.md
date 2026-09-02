@@ -1,15 +1,15 @@
 ---
 taskId: 01KVDZAFXSM5JCMG8KSRA77B9X
 title: Agent/Chat Kanban Assignment
-status: backlog
+status: todo
 priority: medium
 labels: []
 workstream: WS1
 workstreamId: WS1-15
 effort: high
-order: 60
+order: 0
 created: '2026-06-18T18:19:03.480Z'
-updated: '2026-06-18T18:24:34.999Z'
+updated: '2026-09-02T19:50:50.313Z'
 ---
 It might be a good idea to add a new field to kanban cards that can allow agents within chats to assign a kanban card to their chat session via conversation ID.
 

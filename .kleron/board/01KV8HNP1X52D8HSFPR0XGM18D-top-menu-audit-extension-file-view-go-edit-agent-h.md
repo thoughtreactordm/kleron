@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HNP1X52D8HSFPR0XGM18D
 title: Top menu audit + extension (File/View/Go/Edit/Agent/Help)
-status: backlog
+status: todo
 priority: high
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS12
 workstreamId: WS12-2
 effort: medium
-order: 20
+order: 0
 created: '2026-06-16T15:44:17.980Z'
-updated: '2026-06-16T15:44:17.980Z'
+updated: '2026-09-02T19:50:43.897Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Audit every File/View/Go entry, fix/remove broken placeholders, add meaningful actions, add new top-level menus (Edit/Agent/Help as warranted).
 

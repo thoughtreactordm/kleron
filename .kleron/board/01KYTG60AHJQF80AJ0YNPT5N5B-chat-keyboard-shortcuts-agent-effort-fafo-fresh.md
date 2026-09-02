@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG60AHJQF80AJ0YNPT5N5B
 title: 'Chat keyboard shortcuts: agent, effort, FAFO, fresh'
-status: todo
+status: done
 priority: medium
 labels:
   - renderer
@@ -14,9 +14,9 @@ workstreamDependsOn:
 dependsOn:
   - 01KYTG2WS0P0D73D0F626SAMMA
 effort: low
-order: 29
+order: 0
 created: '2026-07-30T21:51:40.880Z'
-updated: '2026-07-30T21:51:40.880Z'
+updated: '2026-09-02T19:45:57.145Z'
 ---
 **Agent:** _tbd_ (effort: low) · every other chat control is keyboard-reachable except the ones you change most.
 

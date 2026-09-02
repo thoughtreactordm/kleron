@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTG9FVBSPKEGJE3TTNB9VHG
 title: De-privilege the 'chat' panel id in the layout system
-status: todo
+status: in-review
 priority: high
 labels:
   - renderer
@@ -12,9 +12,9 @@ workstreamId: WS17-2
 dependsOn:
   - 01KYTG8Z0K9VTPBRGF0RFMAD0K
 effort: high
-order: 34
+order: 0
 created: '2026-07-30T21:53:35.082Z'
-updated: '2026-08-04T16:55:38.205Z'
+updated: '2026-09-02T20:49:22.086Z'
 ---
 **Agent:** _tbd_ (effort: high) · foundation card: remove layout identity checks before exposing a second mode.
 
