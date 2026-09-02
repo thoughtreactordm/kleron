@@ -2,7 +2,9 @@
   <DockviewProviders>
     <div
       class="panel-body"
+      :class="showActiveFocus ? 'ring-2 ring-inset ring-primary/50' : ''"
       data-tour-id="chat"
+      data-layout-role="chat"
     >
       <Chat
         :conversation-id="conversationId"
@@ -43,6 +45,14 @@ const isChatZone = computed(
     !!conversationId.value &&
     layout.chatZoneConvId === conversationId.value &&
     workspaceMode.value === 'chat'
+)
+
+// In Editor Mode several conversation panels coexist, so the visibly active one
+// gets an explicit focus ring. Chat Mode has a single always-active chat zone,
+// where a persistent ring would be noise — hence the mode gate. The ring is
+// driven by the reactive active-panel id, so a mode switch can't leave it stale.
+const showActiveFocus = computed(
+  () => workspaceMode.value === 'editor' && layout.activePanelId === panelId.value
 )
 
 const convTitle = computed(() => {

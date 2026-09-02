@@ -12,6 +12,22 @@
               :name="icon"
               class="panel-tab-icon size-3.5 shrink-0 transition-colors duration-120"
             />
+            <span
+              v-if="tabStatusMeta"
+              class="relative flex size-1.5 shrink-0"
+              :title="tabStatusMeta.label"
+              :aria-label="tabStatusMeta.label"
+              role="status"
+            >
+              <span
+                v-if="tabStatus === 'permission'"
+                class="absolute inline-flex size-full rounded-full bg-warning opacity-75 animate-ping"
+              />
+              <span
+                class="relative inline-flex size-1.5 rounded-full"
+                :class="tabStatusMeta.dot"
+              />
+            </span>
             <span class="truncate text-inherit">{{ title }}</span>
           </div>
           <UButton
@@ -37,9 +53,10 @@
 import { computed, ref, onUnmounted } from 'vue'
 import type { DockviewApi, DockviewPanelApi } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
-import { panelKind } from '@shared/panelId'
+import { panelKind, parsePanelId } from '@shared/panelId'
 import type { EdgeGroupPosition } from 'dockview-core'
 import { useLayoutStore, autoHideEdges } from '@renderer/stores/layout'
+import { useChatStore } from '@renderer/stores/chat'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import type { ContextMenuItem } from '@nuxt/ui'
 
@@ -52,9 +69,29 @@ const props = defineProps<{
 }>()
 
 const layout = useLayoutStore()
+const chatStore = useChatStore()
 
 const panelId = computed(() => props.params?.api?.id ?? '')
 const metaId = computed(() => panelKind(panelId.value))
+
+// ── Conversation status chrome (WS17-5) ────────────────────────────────
+// A chat panel's tab surfaces its own thread's state (streaming / waiting on
+// permission / parked) keyed by conversation id, so every tab in a grid reads
+// true independently rather than mirroring the focused conversation.
+const chatConvId = computed(() =>
+  metaId.value === 'chat' ? (parsePanelId(panelId.value).conversationId ?? null) : null
+)
+const tabStatus = computed(() =>
+  chatConvId.value ? chatStore.tabStatusFor(chatConvId.value) : 'idle'
+)
+const TAB_STATUS_META = {
+  permission: { label: 'Waiting for your response', dot: 'bg-warning' },
+  streaming: { label: 'Streaming', dot: 'bg-primary animate-pulse' },
+  waiting: { label: 'Waiting on background tasks', dot: 'bg-info' }
+} as const
+const tabStatusMeta = computed(() =>
+  tabStatus.value === 'idle' ? null : TAB_STATUS_META[tabStatus.value]
+)
 const meta = computed(() => PANEL_METADATA[metaId.value])
 // Close/move/pin/pop-out availability is capability policy for this panel's
 // current layout role + mode — not a static `panelId === 'chat'` check.

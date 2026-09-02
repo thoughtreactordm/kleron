@@ -549,6 +549,28 @@ export const useLayoutStore = defineStore('layout', () => {
   const savedState = ref<SerializedDockview | null>(null)
   /** Conversation id of the Chat Mode chat-zone occupant, or null. */
   const chatZoneConvId = ref<string | null>(null)
+
+  // ── Active panel (Dockview authoritative) ─────────────────────────────
+  // Dockview's active panel is the authority for "which conversation do global
+  // chat shortcuts target" and which panel gets the visible focus treatment.
+  // PanelHost feeds `onDidActivePanelChange` here; nothing else writes it.
+  const activePanelId = ref<string | null>(null)
+  function setActivePanel(id: string | null): void {
+    activePanelId.value = id
+  }
+  /** True when the visibly active Dockview panel is a chat conversation panel. */
+  const activePanelIsChat = computed(() => panelKind(activePanelId.value ?? '') === 'chat')
+  /**
+   * Conversation id of the active panel when it is a chat panel, else null.
+   * Global chat shortcuts target this; a null value means no chat panel is
+   * active and target-required actions must open the conversation launcher
+   * instead of silently acting on the last-focused conversation.
+   */
+  const activeChatConversationId = computed(() =>
+    activePanelIsChat.value
+      ? (parsePanelId(activePanelId.value ?? '').conversationId ?? null)
+      : null
+  )
   // Flips true once the startup `hydrate()` has run. Until then, project-open
   // events belong to the initial launch (handled by hydrate + PanelHost's
   // onReady restore), so the lifecycle hook must not also re-apply the layout.
@@ -1447,6 +1469,10 @@ export const useLayoutStore = defineStore('layout', () => {
     activePreset,
     savedState,
     chatZoneConvId,
+    activePanelId,
+    activePanelIsChat,
+    activeChatConversationId,
+    setActivePanel,
     isBuiltInPreset,
     customPresetNames,
     poppedOutPanels,

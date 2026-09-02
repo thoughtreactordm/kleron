@@ -671,6 +671,37 @@ export const useChatStore = defineStore('chat', () => {
     return readState(convId).backgroundWaitTasks
   }
 
+  // ── Panel-tab chrome status (WS17-5) ────────────────────────────────────
+  //
+  // A coarse per-conversation status for the panel tab and global attention
+  // chrome. Keyed by conversation id — never the focused projection — so every
+  // mounted panel tab reflects its own thread while N conversations run at once.
+  // Priority order: a pending permission/question (needs the user *now*) outranks
+  // active streaming, which outranks a turn parked on background work, which
+  // outranks idle. These map to the four tab states: idle · streaming · waiting
+  // on permission/question · waiting on the user.
+  type ConversationChrome = 'permission' | 'streaming' | 'waiting' | 'idle'
+  function tabStatusFor(convId: string | null): ConversationChrome {
+    if (getPermissionsFor(convId).length > 0) return 'permission'
+    if (isStreamingFor(convId)) return 'streaming'
+    if (getWaitingTasksFor(convId).length > 0) return 'waiting'
+    return 'idle'
+  }
+
+  /**
+   * Conversation ids with a pending permission/question — threads that need the
+   * user's input. Drives the global attention surface (AgentsPanel run cards /
+   * header) so a background request can be found and focused even when its panel
+   * isn't mounted. Excludes the ephemeral draft thread.
+   */
+  const conversationsNeedingInput = computed<string[]>(() => {
+    const ids: string[] = []
+    for (const [key, list] of pendingPermissions) {
+      if (key !== DRAFT_KEY && list.length > 0) ids.push(key)
+    }
+    return ids
+  })
+
   function addMessageTo(convId: string | null, msg: ChatMessage): void {
     if (convId) ensureConvState(convId)
     readState(convId).messages.push(msg)
@@ -2151,6 +2182,8 @@ export const useChatStore = defineStore('chat', () => {
     ensureResumeMessage,
     setBackgroundWaiting,
     getWaitingTasksFor,
+    tabStatusFor,
+    conversationsNeedingInput,
     appendPart,
     completeAgentMessage,
     recordPermissionDecision,

@@ -1,5 +1,6 @@
 import { useCommandRegistry } from './useCommandRegistry'
 import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from './useSpeech'
@@ -16,10 +17,26 @@ const DENSITY_TOAST: Record<ChatDensityMode, { label: string; icon: string }> = 
 export function useAgentCommands(): void {
   const { registerAction } = useCommandRegistry()
   const chatStore = useChatStore()
+  const layout = useLayoutStore()
   const settingsStore = useSettingsStore()
   const { speak, stop } = useSpeech()
   const dictation = useSpeechToText()
   const toast = useToast()
+
+  // Global chat shortcuts target the *visibly active* chat panel. When no chat
+  // panel is active we do not silently act on the last-focused conversation —
+  // that would be an invisible target. Instead we open/focus the conversation
+  // launcher and bail, so the next keypress has a visible target. (WS17-5)
+  function requireActiveChat(): boolean {
+    if (layout.activePanelIsChat) return true
+    void layout.launchConversation()
+    toast.add({
+      title: 'No chat panel focused',
+      description: 'Opened a conversation — try again.',
+      icon: 'i-lucide-message-square'
+    })
+    return false
+  }
 
   // ── Chat tool-permission decisions ───────────────────────────────────────
   const MODE_TOAST: Record<'default' | 'auto' | 'plan', { label: string; icon: string }> = {
@@ -29,23 +46,27 @@ export function useAgentCommands(): void {
   }
 
   registerAction('chat:permission-allow', () => {
+    if (!requireActiveChat()) return
     const tool = chatStore.allowFocusedPermission()
     if (tool) toast.add({ title: `Allowed ${tool}`, icon: 'i-lucide-check', color: 'success' })
     else toast.add({ title: 'No tool awaiting approval', icon: 'i-lucide-info' })
   })
 
   registerAction('chat:permission-deny', () => {
+    if (!requireActiveChat()) return
     const tool = chatStore.denyFocusedPermission()
     if (tool) toast.add({ title: `Denied ${tool}`, icon: 'i-lucide-x', color: 'warning' })
     else toast.add({ title: 'No tool awaiting approval', icon: 'i-lucide-info' })
   })
 
   registerAction('chat:permission-allow-always', () => {
+    if (!requireActiveChat()) return
     chatStore.allowFocusedAlways()
     toast.add({ title: MODE_TOAST.auto.label, icon: MODE_TOAST.auto.icon })
   })
 
   registerAction('chat:permission-cycle-mode', () => {
+    if (!requireActiveChat()) return
     const mode = chatStore.cyclePermissionMode()
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
   })
@@ -53,10 +74,12 @@ export function useAgentCommands(): void {
   // ── Chat composer selection (agent / effort / FAFO / fresh) ──────────────
 
   registerAction('chat:select-agent', () => {
+    if (!requireActiveChat()) return
     chatStore.requestAgentPicker(chatStore.currentConversationId)
   })
 
   function cycleEffort(step: 1 | -1): void {
+    if (!requireActiveChat()) return
     const result = chatStore.cycleEffort(step)
     if (!result) {
       toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
@@ -69,6 +92,7 @@ export function useAgentCommands(): void {
   registerAction('chat:effort-decrease', () => cycleEffort(-1))
 
   registerAction('chat:toggle-fafo', () => {
+    if (!requireActiveChat()) return
     const on = chatStore.toggleFafo()
     toast.add({
       title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
@@ -78,6 +102,7 @@ export function useAgentCommands(): void {
   })
 
   registerAction('chat:toggle-fresh', () => {
+    if (!requireActiveChat()) return
     const on = chatStore.toggleFresh()
     toast.add({
       title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
@@ -97,6 +122,7 @@ export function useAgentCommands(): void {
   // ── Chat turn control ────────────────────────────────────────────────────
 
   registerAction('chat:stop-turn', () => {
+    if (!requireActiveChat()) return
     // stopCurrentTurn returns the prompt to reinstate, which is '' for a turn
     // that had none — so ask the store whether anything is running instead.
     if (!chatStore.isStreamingFor(chatStore.currentConversationId)) {
@@ -110,11 +136,13 @@ export function useAgentCommands(): void {
   // ── Chat message queue ───────────────────────────────────────────────────
 
   registerAction('chat:push-queued', () => {
+    if (!requireActiveChat()) return
     if (chatStore.requestQueuePush()) return
     toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })
   })
 
   registerAction('chat:clear-queue', () => {
+    if (!requireActiveChat()) return
     const cleared = chatStore.getQueueFor(chatStore.currentConversationId).length
     if (!cleared) {
       toast.add({ title: 'No queued messages', icon: 'i-lucide-info' })

@@ -254,10 +254,14 @@ function onReady(event: DockviewReadyEvent): void {
   })
 
   event.api.onDidActivePanelChange((panel) => {
+    layout.setActivePanel(panel?.id ?? null)
     const convId = panel ? parsePanelId(panel.id).conversationId : undefined
     if (convId) useChatStore().setCurrentConversation(convId)
     layout.syncChatZoneConvId(event.api)
   })
+  // Seed the initial active panel — onDidActivePanelChange only fires on change,
+  // so without this the very first active panel isn't recorded until a switch.
+  layout.setActivePanel(event.api.activePanel?.id ?? null)
 
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
