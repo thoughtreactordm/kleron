@@ -112,6 +112,34 @@ export function cleanupEmptyEdgeGroups(api: DockviewApi): void {
   }
 }
 
+/**
+ * Rebuild `autoHideEdges` from a freshly-restored dockview.
+ *
+ * `api.fromJSON()` reconstructs each edge group and its collapsed state, but the
+ * app-side auto-hide set that drives hover-to-reveal (see PanelHost) lives
+ * outside the serialized grid and would otherwise stay empty after a restore —
+ * leaving a collapsed edge rail that no hover can expand, which reads as a
+ * vanished panel / orphan empty container. An edge group only ever exists
+ * because `pinToEdge` created it in auto-hide mode, and `toggleEdgeAutoHide`
+ * keeps "auto-hide ⇔ collapsed"; so a restored *collapsed* edge group is an
+ * auto-hidden one, while an *expanded* one was toggled to stay pinned open.
+ *
+ * The set is reassigned (not mutated) so any reactive readers re-evaluate.
+ */
+export function restoreAutoHideEdges(api: DockviewApi): void {
+  const next = new Set<EdgeGroupPosition>()
+  for (const pos of EDGE_POSITIONS) {
+    const edgeGroup = api.getEdgeGroup(pos)
+    if (!edgeGroup?.isCollapsed()) continue
+    // An empty edge group (e.g. left over after api.clear() in buildPreset)
+    // also reports collapsed via the auto-collapse-on-empty listener; only a
+    // non-empty one is a genuinely auto-hidden pinned panel.
+    const group = api.groups.find((g) => g.api.id === edgeGroup.id)
+    if (group && group.panels.length > 0) next.add(pos)
+  }
+  autoHideEdges.value = next
+}
+
 function applyPanelConstraints(api: DockviewApi, panelId: string): void {
   const panel = api.getPanel(panelId)
   if (!panel) return
@@ -392,6 +420,7 @@ export const useLayoutStore = defineStore('layout', () => {
         api.fromJSON(savedState.value)
         lockChatGroup(api)
         applyAllConstraints(api)
+        restoreAutoHideEdges(api)
         return
       } catch {
         // Corrupt/incompatible snapshot — fall back to the default preset.
@@ -399,6 +428,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     buildDefaultLayout(api)
     applyAllConstraints(api)
+    restoreAutoHideEdges(api)
   }
 
   function buildDefaultLayout(api: DockviewApi): void {
@@ -415,6 +445,7 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     activePreset.value = name
     buildPreset(api, name)
+    restoreAutoHideEdges(api)
     persistLayout()
     const settings = useSettingsStore()
     await settings.set(PRESET_SETTINGS_KEY, name)
@@ -438,6 +469,7 @@ export const useLayoutStore = defineStore('layout', () => {
     activePreset.value = name
     api.fromJSON(layout)
     lockChatGroup(api)
+    restoreAutoHideEdges(api)
     persistLayout()
     await settings.set(PRESET_SETTINGS_KEY, name)
   }

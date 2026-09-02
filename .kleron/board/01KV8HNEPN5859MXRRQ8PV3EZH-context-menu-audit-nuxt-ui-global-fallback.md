@@ -10,9 +10,9 @@ labels:
 workstream: WS12
 workstreamId: WS12-1
 effort: medium
-order: 19
+order: 9
 created: '2026-06-16T15:44:10.453Z'
-updated: '2026-06-16T15:44:10.453Z'
+updated: '2026-09-02T14:22:51.438Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Audit plain-DOM surfaces for missing context menus; ship a renderer-side Nuxt UI global fallback (copy/cut/paste/select-all).
 

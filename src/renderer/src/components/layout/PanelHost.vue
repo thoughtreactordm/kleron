@@ -82,6 +82,7 @@ import {
   resolvePosition,
   cleanupEmptyEdgeGroups,
   applyAllConstraints,
+  restoreAutoHideEdges,
   autoHideEdges
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
@@ -198,13 +199,16 @@ function onReady(event: DockviewReadyEvent): void {
       event.api.fromJSON(layout.savedState)
       lockChatGroup(event.api)
       applyAllConstraints(event.api)
+      restoreAutoHideEdges(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
       applyAllConstraints(event.api)
+      restoreAutoHideEdges(event.api)
     }
   } else {
     layout.buildDefaultLayout(event.api)
     applyAllConstraints(event.api)
+    restoreAutoHideEdges(event.api)
   }
 
   event.api.onWillDragPanel((e) => {
