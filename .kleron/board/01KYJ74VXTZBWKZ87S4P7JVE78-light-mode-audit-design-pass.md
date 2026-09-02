@@ -1,7 +1,7 @@
 ---
 taskId: 01KYJ74VXTZBWKZ87S4P7JVE78
 title: Light Mode audit + design pass
-status: todo
+status: in-progress
 priority: medium
 labels:
   - theme
@@ -10,9 +10,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-9
 effort: high
-order: 11
+order: 0
 created: '2026-07-27T16:39:50.969Z'
-updated: '2026-07-27T16:39:50.969Z'
+updated: '2026-09-02T17:19:23.628Z'
 ---
 Light mode is **largely supported but never exposed** — the renderer is built on Nuxt UI semantic utilities throughout, so most chrome would already render light, but nothing lets a user get there and several surfaces hardcode dark.
 

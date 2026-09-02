@@ -55,23 +55,19 @@ function categoryButtonClass(id: InsightCategory): string {
   const colorMap: Record<InsightCategory, { active: string; inactive: string }> = {
     error: {
       active: 'bg-red-500/15 text-red-400 border-red-500/40 hover:bg-red-500/25',
-      inactive:
-        'bg-transparent text-neutral-500 border-neutral-700 hover:border-neutral-600 hover:text-neutral-400'
+      inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     network: {
       active: 'bg-blue-500/15 text-blue-400 border-blue-500/40 hover:bg-blue-500/25',
-      inactive:
-        'bg-transparent text-neutral-500 border-neutral-700 hover:border-neutral-600 hover:text-neutral-400'
+      inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     console: {
       active: 'bg-amber-500/15 text-amber-400 border-amber-500/40 hover:bg-amber-500/25',
-      inactive:
-        'bg-transparent text-neutral-500 border-neutral-700 hover:border-neutral-600 hover:text-neutral-400'
+      inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     },
     a11y: {
       active: 'bg-purple-500/15 text-purple-400 border-purple-500/40 hover:bg-purple-500/25',
-      inactive:
-        'bg-transparent text-neutral-500 border-neutral-700 hover:border-neutral-600 hover:text-neutral-400'
+      inactive: 'bg-transparent text-muted border-default hover:border-accented hover:text-toned'
     }
   }
   return active ? colorMap[id].active : colorMap[id].inactive
@@ -82,19 +78,19 @@ function categoryCountClass(id: InsightCategory): string {
   const colorMap: Record<InsightCategory, { active: string; inactive: string }> = {
     error: {
       active: 'bg-red-500/20 text-red-300',
-      inactive: 'bg-neutral-700 text-neutral-400'
+      inactive: 'bg-accented text-muted'
     },
     network: {
       active: 'bg-blue-500/20 text-blue-300',
-      inactive: 'bg-neutral-700 text-neutral-400'
+      inactive: 'bg-accented text-muted'
     },
     console: {
       active: 'bg-amber-500/20 text-amber-300',
-      inactive: 'bg-neutral-700 text-neutral-400'
+      inactive: 'bg-accented text-muted'
     },
     a11y: {
       active: 'bg-purple-500/20 text-purple-300',
-      inactive: 'bg-neutral-700 text-neutral-400'
+      inactive: 'bg-accented text-muted'
     }
   }
   return active ? colorMap[id].active : colorMap[id].inactive

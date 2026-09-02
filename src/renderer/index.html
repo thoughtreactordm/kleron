@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html class="dark">
   <head>
     <meta charset="UTF-8" />
     <title>Kleron</title>
@@ -8,6 +8,21 @@
       http-equiv="Content-Security-Policy"
       content="default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://raw.githubusercontent.com https://giphy.com https://*.giphy.com; media-src 'self' blob:; font-src 'self' data:; worker-src blob: 'self'; connect-src 'self' blob: https://pokeapi.co https://api.open-meteo.com https://api.giphy.com"
     />
+    <script>
+      ;(function () {
+        try {
+          var mode = localStorage.getItem('kleron-color-mode')
+          var dark = true
+          if (mode === 'light') dark = false
+          else if (mode === 'system')
+            dark = window.matchMedia('(prefers-color-scheme: dark)').matches
+          document.documentElement.classList.toggle('dark', dark)
+          document.documentElement.classList.toggle('light', !dark)
+        } catch (e) {
+          /* storage blocked — keep the class="dark" default */
+        }
+      })()
+    </script>
   </head>
 
   <body>

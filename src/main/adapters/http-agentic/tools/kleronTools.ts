@@ -1497,6 +1497,7 @@ const reportProgress = defineTool({
 /** The curated, safe subset of settings keys an agent may change via chat. */
 const SAFE_SETTINGS_KEYS = [
   'chat.defaultModel',
+  'appearance.colorMode',
   'appearance.primaryColor',
   'appearance.secondaryColor',
   'editor.fontSize',
@@ -1510,6 +1511,10 @@ const safeSettingsShape = {
     .string()
     .optional()
     .describe('Default chat model id (e.g. "claude-sonnet")'),
+  'appearance.colorMode': z
+    .enum(['system', 'light', 'dark'])
+    .optional()
+    .describe('Light, dark, or follow the operating system'),
   'appearance.primaryColor': z
     .string()
     .optional()

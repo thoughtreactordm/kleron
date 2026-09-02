@@ -82,7 +82,20 @@
         class="flex items-center gap-2 justify-end w-full"
         :class="{ 'pr-[138px]': !isMac && !isLinux, 'pr-[100px]': isLinux }"
       >
-        <UColorModeSwitch />
+        <UDropdownMenu
+          :items="colorModeItems"
+          size="sm"
+          :modal="false"
+          :content="{ align: 'end' }"
+        >
+          <UButton
+            :icon="colorModeIcon"
+            variant="ghost"
+            color="neutral"
+            size="sm"
+            aria-label="Color mode"
+          />
+        </UDropdownMenu>
         <UDropdownMenu
           v-if="hasProject"
           :items="presetItems"
@@ -256,6 +269,7 @@ import { useLayoutStore, BUILT_IN_PRESETS } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
+import type { ColorModePreference } from '@shared/settings/schema'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
@@ -270,6 +284,30 @@ const layoutStore = useLayoutStore()
 const settingsNavigation = useSettingsNavigationStore()
 const settingsStore = useSettingsStore()
 const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
+
+const COLOR_MODE_OPTIONS: { value: ColorModePreference; label: string; icon: string }[] = [
+  { value: 'system', label: 'System', icon: 'i-lucide-monitor' },
+  { value: 'light', label: 'Light', icon: 'i-lucide-sun' },
+  { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' }
+]
+
+const colorModeIcon = computed(() => {
+  const current = COLOR_MODE_OPTIONS.find(
+    (o) => o.value === settingsStore.get('appearance.colorMode')
+  )
+  return current?.icon ?? 'i-lucide-moon'
+})
+
+const colorModeItems = computed<DropdownMenuItem[][]>(() => {
+  const current = settingsStore.get('appearance.colorMode')
+  return [
+    COLOR_MODE_OPTIONS.map((option) => ({
+      label: option.label,
+      icon: current === option.value ? 'i-lucide-check' : option.icon,
+      onSelect: () => void settingsStore.set('appearance.colorMode', option.value)
+    }))
+  ]
+})
 const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()

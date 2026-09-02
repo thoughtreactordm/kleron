@@ -98,6 +98,8 @@ import { computeLanes } from '@renderer/utils/computeLanes'
 import { laneColor } from '@renderer/utils/laneColor'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useGitStore } from '@renderer/stores/git'
+import { isLightColorMode } from '@renderer/codemirror/theme'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import GitGraph from './GitGraph.vue'
 import HistoryRow from './HistoryRow.vue'
 
@@ -148,17 +150,13 @@ const graphWidth = computed(() => {
   return Math.min(Math.max(max, 1), MAX_LANES) * LANE_WIDTH + 8
 })
 
-function isDarkMode(): boolean {
-  return true
-}
-
 function applyScopeFilter(commits: RawGraphCommit[], s: Scope): RawGraphCommit[] {
   if (s !== 'local') return commits
   return commits.filter((c) => c.refs.length === 0 || c.refs.some((r) => r.type !== 'remote'))
 }
 
 function recomputeLayout(): void {
-  const dark = isDarkMode()
+  const dark = !isLightColorMode()
   const filtered = applyScopeFilter(rawCommits.value, scope.value)
   laidOut.value = computeLanes(filtered, (refs, tip) => laneColor(refs, tip, dark))
 }
@@ -297,6 +295,9 @@ watch(scope, () => {
 })
 watch(maxCommits, () => {
   load({ force: true })
+})
+watch(resolvedColorMode, () => {
+  recomputeLayout()
 })
 
 let unsubGitChanged: (() => void) | null = null

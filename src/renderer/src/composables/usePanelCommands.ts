@@ -3,10 +3,12 @@ import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
 import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useInsightsFeedStore, type InsightsTab } from '@renderer/stores/insightsFeed'
+import { useSettingsStore } from '@renderer/stores/settings'
 import {
   useSettingsNavigationStore,
   type SettingsSectionId
 } from '@renderer/stores/settingsNavigation'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useCommandRegistry } from './useCommandRegistry'
 
 export function usePanelCommands(): void {
@@ -77,5 +79,21 @@ export function usePanelCommands(): void {
 
   registerAction('settings:open-language-servers', () => {
     openSettingsSection('editor')
+  })
+
+  registerAction('settings:open-appearance', () => {
+    openSettingsSection('appearance')
+  })
+
+  const settingsStore = useSettingsStore()
+  registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
+  registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))
+  registerAction(
+    'appearance:system',
+    () => void settingsStore.set('appearance.colorMode', 'system')
+  )
+  registerAction('appearance:toggle', () => {
+    const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
+    void settingsStore.set('appearance.colorMode', next)
   })
 }

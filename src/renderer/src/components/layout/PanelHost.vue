@@ -502,6 +502,10 @@ onBeforeUnmount(() => {
   --dv-active-sash-transition-delay: 0.2s;
   --dv-transition-duration: 150ms;
 
+  /* Active-tab outline. Dark uses 800 on a ~900 surface — a one-step-lighter
+     edge, not a semantic border. Light mirrors that with 200 on a ~50 surface. */
+  --kleron-tab-chrome: var(--color-neutral-800);
+
   /* Surfaces */
   --dv-group-view-background-color: var(--ui-bg);
   --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 91.5%, black);
@@ -532,6 +536,13 @@ onBeforeUnmount(() => {
   --dv-tabs-container-scrollbar-color: var(--ui-border-accented);
   --dv-scrollbar-background-color: color-mix(in oklab, var(--ui-text) 20%, transparent);
   --dv-floating-box-shadow: 0 8px 24px color-mix(in oklab, black 50%, transparent);
+}
+
+html:not(.dark) .dockview-theme-kleron {
+  --kleron-tab-chrome: var(--color-neutral-200);
+  /* Same mix-toward-black as dark, but 8.5% black on a ~50 surface reads as
+     stone-200 and swallows the tab outline. A 3% mix keeps the recess. */
+  --dv-tabs-and-actions-container-background-color: color-mix(in oklab, var(--ui-bg) 97%, black);
 }
 
 /* Content + void containers */
@@ -565,7 +576,7 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border: 1px solid var(--color-neutral-800) !important;
+  border: 1px solid var(--kleron-tab-chrome) !important;
   border-bottom: none !important;
 }
 .dockview-theme-kleron
@@ -598,7 +609,7 @@ onBeforeUnmount(() => {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border: 1px solid var(--color-neutral-800) !important;
+  border: 1px solid var(--kleron-tab-chrome) !important;
   border-bottom: none !important;
 }
 .dockview-theme-kleron
@@ -714,7 +725,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-left: none !important;
-  border-bottom: 1px solid var(--color-neutral-800) !important;
+  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
 }
 
 /* Right edge — drop right border, restore bottom */
@@ -729,7 +740,7 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-right: none !important;
-  border-bottom: 1px solid var(--color-neutral-800) !important;
+  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
 }
 
 /* Bottom edge — drop bottom border (same as default top-tab behavior) */
@@ -753,12 +764,27 @@ onBeforeUnmount(() => {
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
   border-top: none !important;
-  border-bottom: 1px solid var(--color-neutral-800) !important;
+  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
 }
 
 /* Edge tabs sit flush — no left margin on first tab */
 .dockview-theme-kleron .dv-groupview.dv-edge-group .dv-tab:first-child {
   margin-left: 0 !important;
+}
+
+/* Vertical edge tabs use writing-mode: vertical-rl. Physical margin-right on
+   the icon becomes a cross-axis shift, so the glyph sits left of the text
+   column. Keep icons as horizontal-tb squares and center them on the label. */
+.dockview-theme-kleron .dv-tabs-container-vertical .panel-tab-icon {
+  writing-mode: horizontal-tb;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+}
+
+.dockview-theme-kleron .dv-tabs-container-vertical .dv-tab svg {
+  writing-mode: horizontal-tb;
 }
 </style>
 

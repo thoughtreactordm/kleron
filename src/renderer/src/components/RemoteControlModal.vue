@@ -54,6 +54,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import QRCode from 'qrcode'
+import { isLightColorMode } from '@renderer/codemirror/theme'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 
 const props = defineProps<{
   open: boolean
@@ -68,16 +70,17 @@ const qrCanvas = ref<HTMLCanvasElement | null>(null)
 const toast = useToast()
 
 watch(
-  () => [props.open, props.url] as const,
+  () => [props.open, props.url, resolvedColorMode.value] as const,
   async ([isOpen, urlValue]) => {
     if (!isOpen || !urlValue) return
     // Wait a tick for the canvas to be mounted
     await new Promise((r) => setTimeout(r, 50))
     if (qrCanvas.value) {
+      const ink = isLightColorMode() ? '#000000FF' : '#ffffffFF'
       await QRCode.toCanvas(qrCanvas.value, urlValue, {
         width: 240,
         margin: 2,
-        color: { dark: '#ffffffFF', light: '#00000000' }
+        color: { dark: ink, light: '#00000000' }
       })
     }
   }

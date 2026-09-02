@@ -41,6 +41,9 @@ export type TailwindColor =
 /** Tailwind 4.2 color names available for the neutral base. */
 export type TailwindNeutral = TailwindColor
 
+/** Light, dark, or follow the operating system. Dim and OLED refine dark only. */
+export type ColorModePreference = 'system' | 'light' | 'dark'
+
 /**
  * How hard the Delegator steers a Claude orchestrator toward the delegate tools.
  * `suggest` exposes the tools but injects no system prompt (description-only);
@@ -203,6 +206,8 @@ export interface SettingsSchema {
   'terminal.padding': number
 
   // Appearance
+  /** Light, dark, or follow the operating system */
+  'appearance.colorMode': ColorModePreference
   /** Primary accent color (buttons, active states, links) */
   'appearance.primaryColor': TailwindColor
   /** Secondary accent color (alternative actions, badges) */

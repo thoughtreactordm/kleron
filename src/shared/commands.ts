@@ -693,10 +693,43 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-file-cog'
   },
   {
+    id: 'settings:open-appearance',
+    label: 'Settings: Open Appearance',
+    category: 'Panels',
+    icon: 'i-lucide-palette'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
     icon: 'i-lucide-download'
+  }
+]
+
+const APPEARANCE_SEEDS: CommandSeed[] = [
+  {
+    id: 'appearance:light',
+    label: 'Appearance: Light Mode',
+    category: 'General',
+    icon: 'i-lucide-sun'
+  },
+  {
+    id: 'appearance:dark',
+    label: 'Appearance: Dark Mode',
+    category: 'General',
+    icon: 'i-lucide-moon'
+  },
+  {
+    id: 'appearance:system',
+    label: 'Appearance: System Mode',
+    category: 'General',
+    icon: 'i-lucide-monitor'
+  },
+  {
+    id: 'appearance:toggle',
+    label: 'Appearance: Toggle Light/Dark',
+    category: 'General',
+    icon: 'i-lucide-sun-moon'
   }
 ]
 
@@ -739,6 +772,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...WIKI_SEEDS,
   ...ARTIFACT_SEEDS,
   ...SETTINGS_SEEDS,
+  ...APPEARANCE_SEEDS,
   ...ONBOARDING_SEEDS
 ]
 
@@ -766,6 +800,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',
   'settings:open-mcp': 'settings.openMcp',
+  'appearance:toggle': 'appearance.toggleColorMode',
   // Kanban
   'kanban:new-card': 'kanban.newCard',
   'kanban:fire-todo': 'kanban.fireTodo',

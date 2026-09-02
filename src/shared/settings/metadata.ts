@@ -466,6 +466,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
 
   // ── Appearance ───────────────────────────────────────────────────────────
   {
+    key: 'appearance.colorMode',
+    valueType: 'string',
+    default: 'dark',
+    description: 'Light, dark, or follow the operating system. Dim and OLED apply in dark only.',
+    group: 'appearance',
+    enum: ['system', 'light', 'dark']
+  },
+  {
     key: 'appearance.primaryColor',
     valueType: 'string',
     default: 'amber',

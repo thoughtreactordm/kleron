@@ -177,6 +177,7 @@ declare global {
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)
       setTitleBarOverlay: (color: string, symbolColor?: string) => Promise<void>
+      setNativeColorMode: (mode: 'system' | 'light' | 'dark') => Promise<void>
       // File listing for command palette (CMND-02)
       fsListAllFiles: (rootDir: string) => Promise<string[]>
       // Recently-modified project files, newest first (WS15 — editor empty state)

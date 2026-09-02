@@ -1,9 +1,15 @@
-import { watch, nextTick, onScopeDispose } from 'vue'
+import { watch, nextTick, onScopeDispose, ref } from 'vue'
+import { useColorMode } from '@vueuse/core'
 
 import type { Terminal } from '@xterm/xterm'
 import type { ITheme } from '@xterm/xterm'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { ANSI_PALETTES } from '@shared/settings/ansiPalettes'
+import { resolveAnsiPalette } from '@shared/settings/ansiPalettes'
+import {
+  COLOR_MODE_CACHE_KEY,
+  preferenceToVueUseStore,
+  type ResolvedColorMode
+} from '@shared/settings/colorMode'
 import { syncShikiTheme } from '@renderer/utils/shiki'
 import { syncMarkdownTheme } from '@renderer/utils/markdown'
 import { twHex, twRgba } from '@renderer/utils/cssColor'
@@ -13,6 +19,13 @@ import {
   resolveVariant,
   setEditorTheme
 } from '@renderer/codemirror/theme'
+
+/**
+ * Last resolved light/dark after settings + OS. Components that need to branch
+ * (dim/OLED disabled in the settings tab, git graph lane contrast) read this
+ * rather than probing the DOM, so they stay reactive.
+ */
+export const resolvedColorMode = ref<ResolvedColorMode>('dark')
 
 // ── xterm Terminal registry ────────────────────────────────────────────────
 
@@ -46,9 +59,22 @@ export function buildXtermTheme(
   neutral: string,
   primary: string,
   oled = false,
-  dim = false
+  dim = false,
+  isLight = false
 ): ITheme {
-  const palette = ANSI_PALETTES[paletteId] ?? ANSI_PALETTES['default']
+  const palette = resolveAnsiPalette(paletteId, isLight)
+
+  if (isLight) {
+    const background = twHex(neutral, 50)
+    return {
+      background,
+      foreground: twHex(neutral, 800),
+      cursor: twHex(primary, 600),
+      cursorAccent: background,
+      selectionBackground: twRgba(primary, 400, 0.35),
+      ...palette
+    }
+  }
 
   // Dim takes precedence over OLED — when dim is on, OLED is suppressed.
   const background = dim ? twHex(neutral, 950) : oled ? '#000000' : twHex(neutral, 900)
@@ -87,14 +113,24 @@ let lastEditorThemeKey = ''
  * editor already always matched the UI; WS15-9 dropped the switch rather than
  * keep advertising a choice that was not one.
  */
+function darkModifiers(settings: ReturnType<typeof useSettingsStore>): {
+  dim: boolean
+  oled: boolean
+  light: boolean
+} {
+  const light = resolvedColorMode.value === 'light' || isLightColorMode()
+  const dim = !light && settings.get('appearance.dimMode')
+  const oled = !light && settings.get('appearance.oledMode') && !dim
+  return { dim, oled, light }
+}
+
 async function syncEditorTheme(): Promise<void> {
   const settings = useSettingsStore()
-  const dim = settings.get('appearance.dimMode')
-  const oled = settings.get('appearance.oledMode') && !dim
+  const { dim, oled, light } = darkModifiers(settings)
   const neutral = settings.get('appearance.neutralColor')
   const primary = settings.get('appearance.primaryColor')
   const paletteId = settings.get('editor.syntaxPalette')
-  const variant = resolveVariant(oled, dim, isLightColorMode())
+  const variant = resolveVariant(oled, dim, light)
 
   const key = `${paletteId}|${variant}|${neutral}|${primary}`
   if (key === lastEditorThemeKey) return
@@ -108,17 +144,21 @@ async function syncEditorTheme(): Promise<void> {
 
 // ── xterm sync ────────────────────────────────────────────────────────────
 
-export function syncXtermTheme(): void {
+export function currentXtermTheme(): ITheme {
   const settings = useSettingsStore()
-  const dim = settings.get('appearance.dimMode')
-  const oled = settings.get('appearance.oledMode') && !dim
-  const theme = buildXtermTheme(
+  const { dim, oled, light } = darkModifiers(settings)
+  return buildXtermTheme(
     settings.get('appearance.terminalAnsiPalette'),
     settings.get('appearance.neutralColor'),
     settings.get('appearance.primaryColor'),
     oled,
-    dim
+    dim,
+    light
   )
+}
+
+export function syncXtermTheme(): void {
+  const theme = currentXtermTheme()
   for (const entry of _terminalRegistry.values()) {
     entry.term.options.theme = theme
     // Theme changes can shift font metrics indirectly (e.g. via cell-bg
@@ -144,11 +184,25 @@ function titlebarBgHex(neutral: string, oled: boolean, dim: boolean): string {
  * has to come before them rather than alongside.
  */
 function applyTitleBarOverlay(neutral: string, oled: boolean, dim: boolean): void {
-  if (isLightColorMode()) {
+  if (resolvedColorMode.value === 'light' || isLightColorMode()) {
     window.api.setTitleBarOverlay(twHex(neutral, 50), twHex(neutral, 600))
     return
   }
   window.api.setTitleBarOverlay(titlebarBgHex(neutral, oled, dim), twHex(neutral, 400))
+}
+
+function applyDimOledClasses(settings: ReturnType<typeof useSettingsStore>): void {
+  const { dim, oled } = darkModifiers(settings)
+  document.documentElement.classList.toggle('dim', dim)
+  document.documentElement.classList.toggle('oled', oled)
+}
+
+function cacheColorModePreference(preference: string): void {
+  try {
+    localStorage.setItem(COLOR_MODE_CACHE_KEY, preference)
+  } catch {
+    // Private mode / storage blocked — the next launch flashes the default dark class.
+  }
 }
 
 // ── Composable ────────────────────────────────────────────────────────────
@@ -159,13 +213,30 @@ function applyTitleBarOverlay(neutral: string, oled: boolean, dim: boolean): voi
  * Watches appearance settings from the Pinia store and pushes changes to:
  *   1. Nuxt UI (runtime `appConfig.ui.colors`)
  *   2. CSS custom properties (`--ui-radius`, zoom)
- *   3. Electron titlebar overlay (neutral-900)
- *   4. CodeMirror (plus Shiki/markdown previews) and xterm
+ *   3. Electron titlebar overlay
+ *   4. `dark`/`light` class via VueUse (driven by `appearance.colorMode`)
+ *   5. CodeMirror (plus Shiki/markdown previews) and xterm
  */
 export function useThemeSync(): void {
   const settings = useSettingsStore()
   // `useAppConfig` is auto-imported by the Nuxt UI vite plugin (see auto-imports.d.ts)
   const appConfig = useAppConfig()
+
+  // VueUse owns the `dark`/`light` class. Persistence is ours (`appearance.colorMode`
+  // + the kleron-color-mode cache) — passing `storageKey: null` stops VueUse
+  // writing a second source of truth into localStorage.
+  const vueUseColorMode = useColorMode({
+    initialValue: 'dark',
+    storageKey: null
+  })
+
+  function applyResolvedAppearance(): void {
+    const { dim, oled } = darkModifiers(settings)
+    applyDimOledClasses(settings)
+    applyTitleBarOverlay(settings.get('appearance.neutralColor'), oled, dim)
+    void syncEditorTheme()
+    syncXtermTheme()
+  }
 
   // ── Primary color ───────────────────────────────────────────────────────
   watch(
@@ -195,8 +266,7 @@ export function useThemeSync(): void {
       appConfig.ui.colors.neutral = neutral
 
       // Titlebar reads directly from Tailwind palette — no CSS var timing issues
-      const dim = settings.get('appearance.dimMode')
-      const oled = settings.get('appearance.oledMode') && !dim
+      const { dim, oled } = darkModifiers(settings)
       applyTitleBarOverlay(neutral, oled, dim)
 
       await nextTick()
@@ -206,22 +276,33 @@ export function useThemeSync(): void {
     { immediate: true }
   )
 
+  // ── Color mode (system / light / dark) ──────────────────────────────────
+  watch(
+    () => settings.get('appearance.colorMode'),
+    (preference) => {
+      vueUseColorMode.store.value = preferenceToVueUseStore(preference)
+      cacheColorModePreference(preference)
+      resolvedColorMode.value = vueUseColorMode.state.value
+      void window.api.setNativeColorMode(preference)
+      applyResolvedAppearance()
+    },
+    { immediate: true }
+  )
+
+  watch(
+    () => vueUseColorMode.state.value,
+    (resolved) => {
+      resolvedColorMode.value = resolved
+      applyResolvedAppearance()
+    }
+  )
+
   // ── OLED mode ──────────────────────────────────────────────────────────
   watch(
     () => settings.get('appearance.oledMode'),
-    async (oled) => {
-      // Dim takes precedence — only apply .oled class when dim is off
-      const dim = settings.get('appearance.dimMode')
-      const effectiveOled = oled && !dim
-      document.documentElement.classList.toggle('oled', effectiveOled)
-
-      // Re-sync titlebar
-      const neutral = settings.get('appearance.neutralColor')
-      applyTitleBarOverlay(neutral, effectiveOled, dim)
-
+    async () => {
+      applyResolvedAppearance()
       await nextTick()
-      await syncEditorTheme()
-      syncXtermTheme()
     },
     { immediate: true }
   )
@@ -229,19 +310,9 @@ export function useThemeSync(): void {
   // ── Dim mode ───────────────────────────────────────────────────────────
   watch(
     () => settings.get('appearance.dimMode'),
-    async (dim) => {
-      document.documentElement.classList.toggle('dim', dim)
-      // Dim suppresses OLED — sync the .oled class to match effective state
-      const oledSetting = settings.get('appearance.oledMode')
-      const effectiveOled = oledSetting && !dim
-      document.documentElement.classList.toggle('oled', effectiveOled)
-
-      const neutral = settings.get('appearance.neutralColor')
-      applyTitleBarOverlay(neutral, effectiveOled, dim)
-
+    async () => {
+      applyResolvedAppearance()
       await nextTick()
-      await syncEditorTheme()
-      syncXtermTheme()
     },
     { immediate: true }
   )
@@ -255,27 +326,19 @@ export function useThemeSync(): void {
     { immediate: true }
   )
 
-  // ── Color mode ──────────────────────────────────────────────────────────
+  // ── Color mode class observer ──────────────────────────────────────────
   //
-  // Every watcher above is a *settings* watcher, but the light/dark switch is
-  // not a setting: `UColorModeSwitch` (and VueUse's `useColorMode` beneath it)
-  // writes a class on `<html>` and touches Pinia not at all. Nothing was
-  // listening, so the editor kept whichever variant it last computed.
-  //
-  // Observing the attribute rather than reaching for Nuxt UI's own composable
-  // keeps this working for any source of the class — the switch today, a
-  // persisted setting or an OS-level `system` mode later — and needs no import
-  // from a package we only depend on transitively.
-  //
-  // The `oled` and `dim` watchers above write to this same attribute, so this
-  // fires for them too; `syncEditorTheme`'s dedupe key absorbs the duplicate.
+  // VueUse writes `dark`/`light` on `<html>` (including when the OS flips
+  // under `system`). Observing the class keeps editor / titlebar / xterm in
+  // lockstep without importing Nuxt UI's color-mode wrapper. Dim and OLED
+  // write this same attribute, so the editor dedupe key absorbs duplicates.
   const colorModeObserver = new MutationObserver(() => {
+    resolvedColorMode.value = isLightColorMode() ? 'light' : 'dark'
+    const { dim, oled } = darkModifiers(settings)
+    applyDimOledClasses(settings)
     void syncEditorTheme()
-    applyTitleBarOverlay(
-      settings.get('appearance.neutralColor'),
-      settings.get('appearance.oledMode') && !settings.get('appearance.dimMode'),
-      settings.get('appearance.dimMode')
-    )
+    applyTitleBarOverlay(settings.get('appearance.neutralColor'), oled, dim)
+    syncXtermTheme()
   })
   colorModeObserver.observe(document.documentElement, {
     attributes: true,

@@ -4,6 +4,19 @@
       A few quick comfort settings — all optional, and changeable anytime in Settings.
     </p>
 
+    <!-- Color mode -->
+    <UFormField
+      label="Color mode"
+      description="Light, dark, or follow the operating system. Changeable anytime in Settings."
+    >
+      <USelect
+        v-model="colorMode"
+        :items="COLOR_MODE_ITEMS"
+        value-key="value"
+        class="w-48"
+      />
+    </UFormField>
+
     <!-- Theme colors -->
     <div class="space-y-4">
       <div
@@ -84,9 +97,20 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { TailwindColor } from '@shared/settings/schema'
+import type { ColorModePreference, TailwindColor } from '@shared/settings/schema'
 
 const settingsStore = useSettingsStore()
+
+const COLOR_MODE_ITEMS = [
+  { label: 'System', value: 'system', icon: 'i-lucide-monitor' },
+  { label: 'Light', value: 'light', icon: 'i-lucide-sun' },
+  { label: 'Dark', value: 'dark', icon: 'i-lucide-moon' }
+]
+
+const colorMode = computed({
+  get: () => settingsStore.get('appearance.colorMode'),
+  set: (v: ColorModePreference) => void settingsStore.set('appearance.colorMode', v)
+})
 
 // ── Theme colors ─────────────────────────────────────────────────────────
 // Mirrors SettingsAppearance.vue's swatch lookup; one map drives all three rows.

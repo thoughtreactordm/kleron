@@ -2,6 +2,7 @@ export {
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
   type ChatDensityMode,
+  type ColorModePreference,
   type SettingMetadata,
   type SettingValueType,
   type SettingsGroup,
@@ -10,7 +11,14 @@ export {
   type TailwindNeutral
 } from './schema'
 
-export { ANSI_PALETTES, type AnsiPalette } from './ansiPalettes'
+export {
+  COLOR_MODE_CACHE_KEY,
+  preferenceToVueUseStore,
+  resolveColorMode,
+  type ResolvedColorMode
+} from './colorMode'
+
+export { ANSI_PALETTES, resolveAnsiPalette, type AnsiPalette } from './ansiPalettes'
 
 export { buildSettingsJsonSchema, type SettingsJsonSchema } from './jsonSchema'
 

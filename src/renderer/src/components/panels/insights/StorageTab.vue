@@ -14,11 +14,7 @@
         v-for="tab in storageTabs"
         :key="tab"
         class="px-2 py-0.5 rounded-full type-micro transition-colors"
-        :class="
-          storageType === tab
-            ? 'bg-neutral-700 text-neutral-200'
-            : 'text-neutral-500 hover:text-neutral-400'
-        "
+        :class="storageType === tab ? 'bg-accented text-default' : 'text-muted hover:text-toned'"
         @click="storageType = tab"
       >
         {{ tab }}
@@ -72,7 +68,7 @@
     <!-- Add entry form -->
     <div
       v-if="showAddForm"
-      class="border-b border-neutral-800 px-2 py-2 space-y-1.5 shrink-0"
+      class="border-b border-muted px-2 py-2 space-y-1.5 shrink-0"
     >
       <UInput
         v-model="newKey"
@@ -111,21 +107,21 @@
     >
       <UIcon
         name="i-lucide-loader-2"
-        class="size-5 text-neutral-500 animate-spin"
+        class="size-5 text-muted animate-spin"
       />
     </div>
 
     <!-- Empty state -->
     <div
       v-else-if="entries.length === 0 && !loading"
-      class="flex-1 flex flex-col items-center justify-center gap-2 text-neutral-500"
+      class="flex-1 flex flex-col items-center justify-center gap-2 text-muted"
     >
       <UIcon
         name="i-lucide-database"
         class="size-6"
       />
       <p class="text-xs">No entries in {{ storageType }}</p>
-      <p class="type-micro text-neutral-600">Click + to add one</p>
+      <p class="type-micro text-dimmed">Click + to add one</p>
     </div>
 
     <!-- Table -->
@@ -133,11 +129,11 @@
       <div class="flex-1 overflow-y-auto min-h-0">
         <!-- Header -->
         <div
-          class="sticky top-0 z-10 grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1 bg-neutral-800/50 border-b border-neutral-700"
+          class="sticky top-0 z-10 grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1 bg-elevated border-b border-default"
         >
-          <span class="type-section-label text-neutral-500">Key</span>
-          <span class="type-section-label text-neutral-500">Value</span>
-          <span class="type-section-label text-neutral-500 w-14 text-right">Size</span>
+          <span class="type-section-label text-muted">Key</span>
+          <span class="type-section-label text-muted">Value</span>
+          <span class="type-section-label text-muted w-14 text-right">Size</span>
         </div>
 
         <!-- Rows -->
@@ -147,19 +143,15 @@
           class="grid grid-cols-[1fr_2fr_auto] gap-2 px-3 py-1.5 items-center group cursor-pointer transition-colors"
           :class="
             selectedKey === entry.key
-              ? 'bg-neutral-700/60 border-l-2 border-l-primary-500'
-              : 'border-b border-neutral-800/50 hover:bg-neutral-800/60'
+              ? 'bg-accented border-l-2 border-l-primary-500'
+              : 'border-b border-muted hover:bg-elevated'
           "
           @click="selectEntry(entry)"
         >
-          <span class="font-mono text-xs text-neutral-200 truncate">{{ entry.key }}</span>
-          <span class="font-mono text-xs text-neutral-400 truncate">{{
-            truncate(entry.value, 80)
-          }}</span>
+          <span class="font-mono text-xs text-default truncate">{{ entry.key }}</span>
+          <span class="font-mono text-xs text-muted truncate">{{ truncate(entry.value, 80) }}</span>
           <div class="flex items-center gap-1 w-14 justify-end">
-            <span class="type-micro text-neutral-500 tabular-nums">{{
-              formatBytes(entry.size)
-            }}</span>
+            <span class="type-micro text-muted tabular-nums">{{ formatBytes(entry.size) }}</span>
             <UButton
               icon="i-lucide-x"
               size="2xs"
@@ -176,10 +168,10 @@
     <!-- Inline editor -->
     <div
       v-if="selectedKey !== null && selectedEntry"
-      class="border-t border-neutral-700 shrink-0 flex flex-col"
+      class="border-t border-default shrink-0 flex flex-col"
     >
-      <div class="flex items-center justify-between px-3 py-1.5 bg-neutral-800/80">
-        <span class="font-mono type-micro text-neutral-400 truncate">{{ selectedKey }}</span>
+      <div class="flex items-center justify-between px-3 py-1.5 bg-elevated">
+        <span class="font-mono type-micro text-muted truncate">{{ selectedKey }}</span>
         <div class="flex items-center gap-1">
           <UButton
             size="xs"
@@ -199,7 +191,7 @@
       <UTextarea
         v-model="editValue"
         :rows="6"
-        class="font-mono text-xs bg-neutral-900"
+        class="font-mono text-xs bg-muted"
       />
     </div>
   </div>

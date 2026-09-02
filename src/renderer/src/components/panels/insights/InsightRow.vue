@@ -40,7 +40,7 @@
         :color="severityBadgeColor"
         variant="subtle"
       />
-      <span class="type-micro text-neutral-500 tabular-nums whitespace-nowrap">
+      <span class="type-micro text-muted tabular-nums whitespace-nowrap">
         {{ relativeTime }}
       </span>
     </div>
@@ -63,9 +63,9 @@ const isSelected = computed(() => feedStore.selectedEventId === props.event.id)
 
 const rowClass = computed(() => {
   if (isSelected.value) {
-    return 'bg-neutral-700/60 border-l-2 border-l-primary-500'
+    return 'bg-accented border-l-2 border-l-primary-500'
   }
-  return 'border-l-2 border-l-transparent hover:bg-neutral-800/60'
+  return 'border-l-2 border-l-transparent hover:bg-elevated'
 })
 
 const categoryIcon: Record<InsightCategory, string> = {
@@ -76,18 +76,18 @@ const categoryIcon: Record<InsightCategory, string> = {
 }
 
 const categoryIconMap: Record<InsightCategory, string> = {
-  error: 'text-red-400',
-  network: 'text-blue-400',
-  console: 'text-amber-400',
-  a11y: 'text-purple-400'
+  error: 'text-error',
+  network: 'text-info',
+  console: 'text-warning',
+  a11y: 'text-secondary'
 }
 
 const iconClass = computed(() => categoryIconMap[props.event.category])
 
 const summaryColorMap: Record<InsightSeverity, string> = {
-  info: 'text-neutral-300',
-  warn: 'text-amber-300',
-  error: 'text-red-300'
+  info: 'text-toned',
+  warn: 'text-warning',
+  error: 'text-error'
 }
 
 const summaryClass = computed(() => summaryColorMap[props.event.severity])

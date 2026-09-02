@@ -47,8 +47,8 @@ export function resolveVariant(
  * declares `@variant dark (&:where(.dark, .dark *))` and defines its light
  * token set on `.light, :host, :root`, so an element with no class is light by
  * Nuxt UI's own reckoning — hence the negation rather than a check for
- * `.light`. Everything that can change the mode (`UColorModeSwitch`, VueUse's
- * `useColorMode`, a future in-app setting) expresses itself through it.
+ * `.light`. Everything that can change the mode (`appearance.colorMode`,
+ * VueUse's `useColorMode`, the header dropdown) expresses itself through it.
  *
  * This used to sample the computed background of `#app`, which never once
  * reported light: nothing sets a background on that element, so the probe read

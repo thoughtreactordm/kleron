@@ -9,7 +9,7 @@
         class="text-3xl"
         :class="colorClass"
       />
-      <span class="type-panel-title text-white truncate max-w-full">{{ timer.name }}</span>
+      <span class="type-panel-title text-highlighted truncate max-w-full">{{ timer.name }}</span>
       <span
         class="type-display text-4xl font-mono tabular-nums"
         :class="colorClass"
@@ -61,11 +61,11 @@ const countdown = computed(() => {
 })
 
 const COLOR_MAP: Record<AlertColor, string> = {
-  info: 'text-blue-400',
-  success: 'text-green-400',
-  warning: 'text-yellow-400',
-  error: 'text-red-400',
-  neutral: 'text-neutral-400'
+  info: 'text-info',
+  success: 'text-success',
+  warning: 'text-warning',
+  error: 'text-error',
+  neutral: 'text-muted'
 }
 
 const BORDER_MAP: Record<AlertColor, string> = {

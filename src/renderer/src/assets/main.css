@@ -30,6 +30,14 @@ body,
   height: 100%;
 }
 
+html.dark {
+  color-scheme: dark;
+}
+
+html:not(.dark) {
+  color-scheme: light;
+}
+
 /* Electron frameless window: drag region on the header bar */
 .titlebar-drag {
   -webkit-app-region: drag;

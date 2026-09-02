@@ -75,6 +75,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.padding': 4,
 
   // Appearance
+  'appearance.colorMode': 'dark',
   'appearance.primaryColor': 'amber',
   'appearance.secondaryColor': 'sky',
   'appearance.neutralColor': 'stone',

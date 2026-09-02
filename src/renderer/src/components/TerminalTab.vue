@@ -40,7 +40,7 @@ import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import {
-  buildXtermTheme,
+  currentXtermTheme,
   registerTerminal,
   unregisterTerminal
 } from '@renderer/composables/useThemeSync'
@@ -152,13 +152,7 @@ onMounted(() => {
         buildNumber: window.api.windowsBuild
       }
     }),
-    theme: buildXtermTheme(
-      settingsStore.get('appearance.terminalAnsiPalette'),
-      settingsStore.get('appearance.neutralColor'),
-      settingsStore.get('appearance.primaryColor'),
-      settingsStore.get('appearance.oledMode') && !settingsStore.get('appearance.dimMode'),
-      settingsStore.get('appearance.dimMode')
-    )
+    theme: currentXtermTheme()
   })
 
   fitAddon = new FitAddon()

@@ -329,6 +329,8 @@ const api = {
   // Appearance IPC (WS-B-1)
   setTitleBarOverlay: (color: string, symbolColor?: string) =>
     ipcRenderer.invoke('window:setTitleBarOverlay', color, symbolColor) as Promise<void>,
+  setNativeColorMode: (mode: 'system' | 'light' | 'dark') =>
+    ipcRenderer.invoke('window:setNativeColorMode', mode) as Promise<void>,
 
   // File listing for command palette (CMND-02)
   fsListAllFiles: (rootDir: string) =>

@@ -24,6 +24,7 @@ export type ShortcutAction =
   | 'project.openAlt'
   | 'settings.toggle'
   | 'settings.openMcp'
+  | 'appearance.toggleColorMode'
   | 'commandPalette.toggle'
   | 'commandPalette.fileSearch'
   | 'commandPalette.terminalRun'
@@ -99,6 +100,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'project.openAlt': 'ctrl_shift_n',
   'settings.toggle': 'ctrl_,',
   'settings.openMcp': 'ctrl_k ctrl_m',
+  'appearance.toggleColorMode': '',
   'commandPalette.toggle': 'ctrl_shift_p',
   'commandPalette.fileSearch': 'ctrl_p',
   'commandPalette.terminalRun': 'ctrl_alt_p',

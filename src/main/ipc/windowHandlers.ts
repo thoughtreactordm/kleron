@@ -7,7 +7,7 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { BrowserWindow, ipcMain, shell } from 'electron'
+import { BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
 import os from 'os'
 import { getMainWindow } from '../window/WindowManager'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
@@ -38,6 +38,10 @@ export function registerWindowHandlers(): void {
     for (const win of targets) {
       win.setTitleBarOverlay(overlay)
     }
+  })
+
+  ipcMain.handle('window:setNativeColorMode', (_event, mode: 'system' | 'light' | 'dark') => {
+    nativeTheme.themeSource = mode
   })
 
   ipcMain.handle('shell:openExternal', async (_event, url: string) => {

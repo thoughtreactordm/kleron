@@ -1,13 +1,13 @@
 <template>
-  <div class="flex flex-col h-full overflow-hidden border-t border-neutral-800">
+  <div class="flex flex-col h-full overflow-hidden border-t border-muted">
     <!-- Detail header -->
-    <div class="flex items-center gap-2 px-3 py-2 border-b border-neutral-800 shrink-0">
+    <div class="flex items-center gap-2 px-3 py-2 border-b border-muted shrink-0">
       <UIcon
         :name="categoryIcon"
         class="size-3.5 shrink-0"
         :class="iconClass"
       />
-      <span class="text-xs font-medium text-neutral-300 flex-1 min-w-0 truncate capitalize">
+      <span class="text-xs font-medium text-toned flex-1 min-w-0 truncate capitalize">
         {{ event.category }} event
       </span>
       <UBadge
@@ -45,14 +45,14 @@
           />
           <span
             v-if="event.detail.sourceUrl"
-            class="text-neutral-500 truncate"
+            class="text-muted truncate"
           >
             {{ shortUrl(event.detail.sourceUrl) }}
             <span v-if="event.detail.lineNumber !== undefined">:{{ event.detail.lineNumber }}</span>
           </span>
         </div>
         <div
-          class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all type-micro leading-relaxed"
+          class="bg-muted rounded p-2 font-mono text-default whitespace-pre-wrap break-all type-micro leading-relaxed"
         >
           {{ event.detail.args.join(' ') }}
         </div>
@@ -74,7 +74,7 @@
           />
           <span
             v-if="event.detail.sourceUrl"
-            class="text-neutral-500 truncate"
+            class="text-muted truncate"
           >
             {{ shortUrl(event.detail.sourceUrl) }}
             <span v-if="event.detail.lineNumber !== undefined">:{{ event.detail.lineNumber }}</span>
@@ -84,7 +84,7 @@
           </span>
         </div>
         <div
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all type-micro leading-relaxed"
+          class="bg-muted rounded p-2 font-mono text-error whitespace-pre-wrap break-all type-micro leading-relaxed"
         >
           {{ event.detail.message }}
         </div>
@@ -123,21 +123,21 @@
         </p>
         <div
           v-if="event.detail.failureText"
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 type-micro"
+          class="bg-muted rounded p-2 font-mono text-error type-micro"
         >
           {{ event.detail.failureText }}
         </div>
-        <div class="flex gap-4 text-neutral-400">
+        <div class="flex gap-4 text-muted">
           <span v-if="event.detail.durationMs !== undefined">
-            <span class="text-neutral-500">Duration:</span>
+            <span class="text-muted">Duration:</span>
             {{ event.detail.durationMs.toFixed(0) }}ms
           </span>
           <span v-if="event.detail.sizeBytes !== undefined">
-            <span class="text-neutral-500">Size:</span>
+            <span class="text-muted">Size:</span>
             {{ formatBytes(event.detail.sizeBytes) }}
           </span>
           <span v-if="event.detail.mimeType">
-            <span class="text-neutral-500">Type:</span>
+            <span class="text-muted">Type:</span>
             {{ event.detail.mimeType }}
           </span>
         </div>
@@ -159,28 +159,26 @@
             variant="soft"
           />
         </div>
-        <p class="text-neutral-200 leading-relaxed">{{ event.detail.help }}</p>
+        <p class="text-default leading-relaxed">{{ event.detail.help }}</p>
         <div
           v-if="event.detail.helpUrl"
           class="flex items-center gap-1"
         >
           <UIcon
             name="i-lucide-external-link"
-            class="size-3 text-blue-400 shrink-0"
+            class="size-3 text-info shrink-0"
           />
           <a
             :href="event.detail.helpUrl"
-            class="text-blue-400 hover:text-blue-300 underline underline-offset-2 truncate"
+            class="text-info hover:text-info underline underline-offset-2 truncate"
             target="_blank"
             rel="noopener noreferrer"
             >{{ event.detail.helpUrl }}</a
           >
         </div>
         <div>
-          <p class="text-neutral-500 mb-1">Target selector</p>
-          <p
-            class="font-mono text-neutral-300 bg-neutral-900 rounded px-2 py-1 break-all type-micro"
-          >
+          <p class="text-muted mb-1">Target selector</p>
+          <p class="font-mono text-toned bg-muted rounded px-2 py-1 break-all type-micro">
             {{ event.detail.targetSelector }}
           </p>
         </div>
@@ -210,10 +208,10 @@ const categoryIconMap: Record<InsightCategory, string> = {
 }
 
 const categoryIconColorMap: Record<InsightCategory, string> = {
-  error: 'text-red-400',
-  network: 'text-blue-400',
-  console: 'text-amber-400',
-  a11y: 'text-purple-400'
+  error: 'text-error',
+  network: 'text-info',
+  console: 'text-warning',
+  a11y: 'text-secondary'
 }
 
 const severityColorMap: Record<InsightSeverity, 'warning' | 'error' | 'neutral'> = {

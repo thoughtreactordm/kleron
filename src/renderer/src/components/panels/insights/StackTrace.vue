@@ -1,24 +1,24 @@
 <template>
   <div class="space-y-0.5">
-    <p class="type-section-label text-neutral-500 mb-1">Stack trace</p>
+    <p class="type-section-label text-muted mb-1">Stack trace</p>
     <div
-      class="bg-neutral-900 rounded p-2 font-mono type-micro leading-relaxed space-y-0.5 overflow-x-auto"
+      class="bg-muted rounded p-2 font-mono type-micro leading-relaxed space-y-0.5 overflow-x-auto"
     >
       <div
         v-for="(frame, idx) in trace.callFrames"
         :key="idx"
-        class="flex gap-2 text-neutral-400"
+        class="flex gap-2 text-muted"
       >
-        <span class="text-neutral-600 select-none shrink-0">{{ idx }}</span>
-        <span class="text-neutral-300 shrink-0">{{ frame.functionName || '(anonymous)' }}</span>
-        <span class="text-neutral-500 truncate">
+        <span class="text-dimmed select-none shrink-0">{{ idx }}</span>
+        <span class="text-toned shrink-0">{{ frame.functionName || '(anonymous)' }}</span>
+        <span class="text-muted truncate">
           {{ shortUrl(frame.url) }}
-          <span class="text-neutral-600">:{{ frame.lineNumber }}:{{ frame.columnNumber }}</span>
+          <span class="text-dimmed">:{{ frame.lineNumber }}:{{ frame.columnNumber }}</span>
         </span>
       </div>
       <p
         v-if="trace.callFrames.length === 0"
-        class="text-neutral-600 italic"
+        class="text-dimmed italic"
       >
         No frames available
       </p>

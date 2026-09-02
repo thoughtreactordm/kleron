@@ -6,11 +6,11 @@
         class="select-none group/tab"
       >
         <div class="flex items-center justify-between w-full">
-          <div class="flex items-center gap-0 min-w-0">
+          <div class="flex items-center gap-2 min-w-0">
             <UIcon
               v-if="icon"
               :name="icon"
-              class="panel-tab-icon size-3.5 shrink-0 mr-2 transition-colors duration-120"
+              class="panel-tab-icon size-3.5 shrink-0 transition-colors duration-120"
             />
             <span class="truncate text-inherit">{{ title }}</span>
           </div>

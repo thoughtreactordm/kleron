@@ -38,6 +38,7 @@ import { ref, watch } from 'vue'
 import PanelEmpty from '../_shared/PanelEmpty.vue'
 import ArtifactSvgView from './ArtifactSvgView.vue'
 import { currentTheme } from '@renderer/utils/shiki'
+import { isLightColorMode } from '@renderer/codemirror/theme'
 
 /**
  * `mermaid` artifacts: source → SVG in the renderer, then through the same
@@ -61,21 +62,9 @@ let seq = 0
 
 /**
  * Mermaid picks one of its own palettes rather than reading app tokens, so the
- * choice is dark-vs-light — resolved from the surface's actual background so it
- * tracks every appearance setting (dim, OLED, theme) without enumerating them.
+ * choice is dark-vs-light — the html `dark` class is the same contract the rest
+ * of the theme engine uses.
  */
-function onDarkSurface(): boolean {
-  for (const el of [rootEl.value, document.getElementById('app'), document.body]) {
-    if (!el) continue
-    const channels = getComputedStyle(el).backgroundColor.match(/[\d.]+/g)
-    if (!channels || channels.length < 3) continue
-    const [r, g, b, a] = channels.map(Number)
-    if (a === 0) continue // transparent — keep looking up the tree
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b < 128
-  }
-  return true // the app ships dark
-}
-
 async function render(): Promise<void> {
   const mine = ++seq
   const source = props.source.trim()
@@ -96,7 +85,7 @@ async function render(): Promise<void> {
       // Mermaid draws its own error graphic into the DOM otherwise; the panel
       // reports failures itself.
       suppressErrorRendering: true,
-      theme: onDarkSurface() ? 'dark' : 'default',
+      theme: isLightColorMode() ? 'default' : 'dark',
       fontFamily: getComputedStyle(document.documentElement).fontFamily,
       // Labels default to HTML in a `<foreignObject>`, which the sanitizer
       // strips — leaving a diagram of unlabelled boxes. SVG `<text>` instead.

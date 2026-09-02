@@ -1,9 +1,7 @@
 <template>
   <div class="h-full flex flex-col overflow-hidden">
     <!-- Status filter pills -->
-    <div
-      class="flex items-center gap-1 px-3 py-1.5 border-b border-neutral-700 shrink-0 bg-neutral-800/50"
-    >
+    <div class="flex items-center gap-1 px-3 py-1.5 border-b border-default shrink-0 bg-elevated">
       <button
         v-for="f in STATUS_FILTERS"
         :key="f.key"
@@ -11,7 +9,7 @@
         :class="
           statusFilter === f.key
             ? 'bg-primary-500/20 text-primary-400 ring-1 ring-primary-500/40'
-            : 'text-neutral-400 hover:text-neutral-200 hover:bg-neutral-700/60'
+            : 'text-muted hover:text-default hover:bg-accented'
         "
         @click="statusFilter = f.key"
       >
@@ -26,13 +24,13 @@
     >
       <!-- Table header -->
       <div
-        class="grid shrink-0 bg-neutral-800/50 border-b border-neutral-700 px-3"
+        class="grid shrink-0 bg-elevated border-b border-default px-3"
         :style="gridCols"
       >
         <span
           v-for="col in COLUMNS"
           :key="col.key"
-          class="py-1.5 type-section-label text-neutral-500 truncate"
+          class="py-1.5 type-section-label text-muted truncate"
         >
           {{ col.label }}
         </span>
@@ -43,7 +41,7 @@
         <!-- Empty state -->
         <div
           v-if="visibleEvents.length === 0"
-          class="flex flex-col items-center justify-center gap-2 h-full text-neutral-500"
+          class="flex flex-col items-center justify-center gap-2 h-full text-muted"
         >
           <UIcon
             name="i-lucide-globe"
@@ -56,7 +54,7 @@
           v-for="event in visibleEvents"
           v-else
           :key="event.id"
-          class="grid items-center px-3 border-b border-neutral-800/50 hover:bg-neutral-800/60 cursor-pointer transition-colors"
+          class="grid items-center px-3 border-b border-muted hover:bg-elevated cursor-pointer transition-colors"
           :class="rowClass(event)"
           :style="gridCols"
           @click="feedStore.select(event.id)"
@@ -82,14 +80,14 @@
             <template v-else>
               <UIcon
                 name="i-lucide-loader"
-                class="size-3 text-neutral-500 animate-spin"
+                class="size-3 text-muted animate-spin"
               />
             </template>
           </div>
 
           <!-- Method -->
           <div class="py-1.5">
-            <span class="text-xs text-neutral-300 font-mono">
+            <span class="text-xs text-toned font-mono">
               {{ (event.detail as NetworkDetail).method }}
             </span>
           </div>
@@ -97,7 +95,7 @@
           <!-- Name -->
           <div class="py-1.5 min-w-0">
             <UTooltip :text="(event.detail as NetworkDetail).url">
-              <span class="text-xs text-neutral-200 truncate block">
+              <span class="text-xs text-default truncate block">
                 {{ shortUrl((event.detail as NetworkDetail).url) }}
               </span>
             </UTooltip>
@@ -105,21 +103,21 @@
 
           <!-- Type -->
           <div class="py-1.5">
-            <span class="text-xs text-neutral-400 truncate block">
+            <span class="text-xs text-muted truncate block">
               {{ shortMime((event.detail as NetworkDetail).mimeType) }}
             </span>
           </div>
 
           <!-- Size -->
           <div class="py-1.5">
-            <span class="text-xs text-neutral-400 tabular-nums">
+            <span class="text-xs text-muted tabular-nums">
               {{ formatBytes((event.detail as NetworkDetail).sizeBytes) }}
             </span>
           </div>
 
           <!-- Time -->
           <div class="py-1.5">
-            <span class="text-xs text-neutral-400 tabular-nums">
+            <span class="text-xs text-muted tabular-nums">
               {{
                 (event.detail as NetworkDetail).durationMs !== undefined
                   ? `${(event.detail as NetworkDetail).durationMs!.toFixed(0)}ms`
@@ -134,13 +132,11 @@
     <!-- Detail pane -->
     <div
       v-if="selectedEvent"
-      class="flex flex-col border-t border-neutral-700 overflow-hidden"
+      class="flex flex-col border-t border-default overflow-hidden"
       style="max-height: 50%"
     >
       <!-- Detail header -->
-      <div
-        class="flex items-center gap-2 px-3 py-2 border-b border-neutral-800 shrink-0 bg-neutral-800/50"
-      >
+      <div class="flex items-center gap-2 px-3 py-2 border-b border-muted shrink-0 bg-elevated">
         <UBadge
           :label="(selectedEvent.detail as NetworkDetail).method"
           size="xs"
@@ -188,23 +184,23 @@
         <!-- Failure text -->
         <div
           v-if="(selectedEvent.detail as NetworkDetail).failureText"
-          class="bg-neutral-900 rounded p-2 font-mono text-red-300 type-micro break-all"
+          class="bg-muted rounded p-2 font-mono text-error type-micro break-all"
         >
           {{ (selectedEvent.detail as NetworkDetail).failureText }}
         </div>
 
         <!-- Stats row -->
-        <div class="flex gap-4 text-xs text-neutral-400">
+        <div class="flex gap-4 text-xs text-muted">
           <span v-if="(selectedEvent.detail as NetworkDetail).durationMs !== undefined">
-            <span class="text-neutral-500">Duration:</span>
+            <span class="text-muted">Duration:</span>
             {{ (selectedEvent.detail as NetworkDetail).durationMs!.toFixed(0) }}ms
           </span>
           <span v-if="(selectedEvent.detail as NetworkDetail).sizeBytes !== undefined">
-            <span class="text-neutral-500">Size:</span>
+            <span class="text-muted">Size:</span>
             {{ formatBytes((selectedEvent.detail as NetworkDetail).sizeBytes) }}
           </span>
           <span v-if="(selectedEvent.detail as NetworkDetail).mimeType">
-            <span class="text-neutral-500">Type:</span>
+            <span class="text-muted">Type:</span>
             {{ (selectedEvent.detail as NetworkDetail).mimeType }}
           </span>
         </div>
@@ -269,7 +265,7 @@ function rowClass(event: InsightEvent): string {
   const d = event.detail as NetworkDetail
   const isSelected = feedStore.selectedEventId === event.id
   const isFailed = !!d.failed
-  if (isSelected) return 'bg-neutral-700/60 border-l-2 border-l-primary-500'
+  if (isSelected) return 'bg-accented border-l-2 border-l-primary-500'
   if (isFailed) return 'bg-red-500/10 border-l-2 border-l-transparent hover:bg-red-500/20'
   return 'border-l-2 border-l-transparent'
 }

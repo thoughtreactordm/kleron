@@ -73,7 +73,7 @@ import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { initPreviewConfigListener } from '@renderer/stores/previewConfig'
 import { useWellbeingStore } from '@renderer/stores/wellbeing'
-import { useThemeSync } from '@renderer/composables/useThemeSync'
+import { useThemeSync, resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { usePanelCommands } from '@renderer/composables/usePanelCommands'
 import { useContextCommands } from '@renderer/composables/useContextCommands'
@@ -795,6 +795,14 @@ defineShortcuts(
 
     const presetAgentic = resolve('preset.agentic')
     if (presetAgentic) map[presetAgentic] = () => layoutStore.applyPreset('Agentic')
+
+    const toggleColorMode = resolve('appearance.toggleColorMode')
+    if (toggleColorMode) {
+      map[toggleColorMode] = () => {
+        const next = resolvedColorMode.value === 'dark' ? 'light' : 'dark'
+        void settingsStore.set('appearance.colorMode', next)
+      }
+    }
 
     return map
   })

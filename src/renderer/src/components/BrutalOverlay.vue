@@ -9,20 +9,20 @@
   >
     <div
       v-if="wellbeingStore.brutalActive"
-      class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70 backdrop-blur-sm"
+      class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/50 dark:bg-black/70 backdrop-blur-sm"
     >
       <div
-        class="max-w-md w-full mx-4 p-8 rounded-xl bg-neutral-900 border border-neutral-700 text-center"
+        class="max-w-md w-full mx-4 p-8 rounded-xl bg-elevated border border-default text-center"
       >
         <UIcon
           name="i-lucide-shield-alert"
           class="size-16 mx-auto mb-4 text-warning"
         />
-        <h2 class="text-xl font-bold text-white mb-2">Take a Break</h2>
-        <p class="text-sm text-neutral-400 mb-4">
+        <h2 class="text-xl font-bold text-highlighted mb-2">Take a Break</h2>
+        <p class="text-sm text-muted mb-4">
           {{ wellbeingStore.brutalSource }}
         </p>
-        <p class="text-neutral-300 mb-8">
+        <p class="text-toned mb-8">
           {{ wellbeingStore.brutalMessage }}
         </p>
         <UButton

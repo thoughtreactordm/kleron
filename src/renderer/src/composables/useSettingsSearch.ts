@@ -396,6 +396,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
 
   // Appearance
   {
+    id: 'appearance.colorMode',
+    section: 'appearance',
+    label: 'Color Mode',
+    description: 'Light dark or follow the operating system appearance theme'
+  },
+  {
     id: 'appearance.uiFont',
     section: 'appearance',
     label: 'UI Font',

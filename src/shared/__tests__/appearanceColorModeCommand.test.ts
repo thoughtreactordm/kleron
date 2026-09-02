@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { COMMAND_SEED, COMMAND_SHORTCUT_MAP } from '../commands'
+import { SHORTCUT_DEFAULTS } from '../shortcuts'
+
+describe('appearance color mode commands', () => {
+  it('exposes light, dark, system, and toggle in the command palette', () => {
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'appearance:light',
+      label: 'Appearance: Light Mode',
+      category: 'General',
+      icon: 'i-lucide-sun'
+    })
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'appearance:dark',
+      label: 'Appearance: Dark Mode',
+      category: 'General',
+      icon: 'i-lucide-moon'
+    })
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'appearance:system',
+      label: 'Appearance: System Mode',
+      category: 'General',
+      icon: 'i-lucide-monitor'
+    })
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'appearance:toggle',
+      label: 'Appearance: Toggle Light/Dark',
+      category: 'General',
+      icon: 'i-lucide-sun-moon'
+    })
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'settings:open-appearance',
+      label: 'Settings: Open Appearance',
+      category: 'Panels',
+      icon: 'i-lucide-palette'
+    })
+  })
+
+  it('binds the toggle command to a rebindable shortcut action', () => {
+    expect(COMMAND_SHORTCUT_MAP['appearance:toggle']).toBe('appearance.toggleColorMode')
+    expect(SHORTCUT_DEFAULTS['appearance.toggleColorMode']).toBe('')
+  })
+})

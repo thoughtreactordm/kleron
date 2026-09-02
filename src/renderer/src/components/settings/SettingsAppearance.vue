@@ -5,6 +5,19 @@
   >
     <div class="space-y-6">
       <UFormField
+        v-show="vis('appearance.colorMode')"
+        label="Color Mode"
+        description="Light, dark, or follow the operating system. Dim and OLED apply in dark only."
+      >
+        <USelect
+          v-model="colorMode"
+          :items="COLOR_MODE_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('appearance.uiFont')"
         label="UI Font"
         description="Override the default UI font (Nunito Sans) with a system font. Leave blank for the default."
@@ -121,24 +134,23 @@
       <UFormField
         v-show="vis('appearance.oledMode')"
         label="OLED Mode"
-        :description="
-          dimMode
-            ? 'OLED Mode is disabled while Dim Mode is active.'
-            : 'Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors.'
-        "
+        :description="oledDescription"
       >
         <USwitch
           v-model="oledMode"
-          :disabled="dimMode"
+          :disabled="isLightAppearance || dimMode"
         />
       </UFormField>
 
       <UFormField
         v-show="vis('appearance.dimMode')"
         label="Dim Mode"
-        description="Deepen all neutral backgrounds one shade. Preserves theme colors but renders them at darker values. Overrides OLED Mode while active."
+        :description="dimDescription"
       >
-        <USwitch v-model="dimMode" />
+        <USwitch
+          v-model="dimMode"
+          :disabled="isLightAppearance"
+        />
       </UFormField>
 
       <UFormField
@@ -200,7 +212,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
-import type { TailwindColor, TailwindNeutral } from '@shared/settings/schema'
+import type { ColorModePreference, TailwindColor, TailwindNeutral } from '@shared/settings/schema'
+import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -210,6 +223,24 @@ const props = defineProps<{
 const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
+const isLightAppearance = computed(() => resolvedColorMode.value === 'light')
+
+const oledDescription = computed(() => {
+  if (isLightAppearance.value) return 'OLED Mode is a dark-mode refinement and is off while light.'
+  if (dimMode.value) return 'OLED Mode is disabled while Dim Mode is active.'
+  return 'Use true-black backgrounds for OLED displays. Deepens backgrounds while preserving your selected theme colors.'
+})
+
+const dimDescription = computed(() =>
+  isLightAppearance.value
+    ? 'Dim Mode is a dark-mode refinement and is off while light.'
+    : 'Deepen all neutral backgrounds one shade. Preserves theme colors but renders them at darker values. Overrides OLED Mode while active.'
+)
+
+const colorMode = computed({
+  get: () => settingsStore.get('appearance.colorMode'),
+  set: (v: ColorModePreference) => settingsStore.set('appearance.colorMode', v)
+})
 
 const PRIMARY_SWATCH_CLASSES: Record<TailwindColor, string> = {
   red: 'bg-red-500',
@@ -277,6 +308,12 @@ const ANSI_PALETTE_ITEMS = [
   { label: 'Solarized', value: 'solarized' },
   { label: 'One Dark', value: 'oneDark' },
   { label: 'Dracula', value: 'dracula' }
+]
+
+const COLOR_MODE_ITEMS = [
+  { label: 'System', value: 'system', icon: 'i-lucide-monitor' },
+  { label: 'Light', value: 'light', icon: 'i-lucide-sun' },
+  { label: 'Dark', value: 'dark', icon: 'i-lucide-moon' }
 ]
 
 const UI_SCALE_ITEMS = [

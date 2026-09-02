@@ -1,7 +1,7 @@
 <template>
   <div class="h-full flex flex-col overflow-hidden">
     <!-- Level filter chips -->
-    <div class="shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-neutral-800 flex-wrap">
+    <div class="shrink-0 flex items-center gap-1 px-3 py-1.5 border-b border-muted flex-wrap">
       <button
         v-for="lvl in LEVELS"
         :key="lvl.id"
@@ -35,7 +35,7 @@
         v-if="coalescedEvents.length === 0"
         class="flex items-center justify-center h-16"
       >
-        <span class="text-xs text-neutral-600">No console output</span>
+        <span class="text-xs text-dimmed">No console output</span>
       </div>
       <template v-else>
         <button
@@ -57,7 +57,7 @@
           <!-- Count badge -->
           <span
             v-if="entry.count > 1"
-            class="shrink-0 inline-flex items-center justify-center min-w-[20px] h-4 px-1 rounded-full type-micro tabular-nums bg-neutral-600/80 text-neutral-200 mt-px"
+            class="shrink-0 inline-flex items-center justify-center min-w-[20px] h-4 px-1 rounded-full type-micro tabular-nums bg-accented text-default mt-px"
           >
             {{ entry.count }}
           </span>
@@ -83,10 +83,10 @@
             />
             <span
               v-if="sourceLabel(entry.event)"
-              class="type-micro text-neutral-600 font-mono tabular-nums whitespace-nowrap"
+              class="type-micro text-dimmed font-mono tabular-nums whitespace-nowrap"
               >{{ sourceLabel(entry.event) }}</span
             >
-            <span class="type-micro text-neutral-600 tabular-nums whitespace-nowrap">
+            <span class="type-micro text-dimmed tabular-nums whitespace-nowrap">
               {{ relativeTime(entry.event.timestamp) }}
             </span>
           </div>
@@ -102,9 +102,9 @@
           feedStore.selectedEvent.category === 'error')
       "
     >
-      <div class="shrink-0 max-h-60 flex flex-col overflow-hidden border-t border-neutral-800">
+      <div class="shrink-0 max-h-60 flex flex-col overflow-hidden border-t border-muted">
         <!-- Detail header -->
-        <div class="flex items-center gap-2 px-3 py-1.5 border-b border-neutral-800 shrink-0">
+        <div class="flex items-center gap-2 px-3 py-1.5 border-b border-muted shrink-0">
           <UIcon
             :name="
               feedStore.selectedEvent.category === 'error'
@@ -116,7 +116,7 @@
               feedStore.selectedEvent.category === 'error' ? 'text-red-400' : 'text-amber-400'
             "
           />
-          <span class="text-xs font-medium text-neutral-300 flex-1 min-w-0 truncate">
+          <span class="text-xs font-medium text-toned flex-1 min-w-0 truncate">
             {{ detailTitle(feedStore.selectedEvent) }}
           </span>
           <UButton
@@ -148,7 +148,7 @@
               />
               <span
                 v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-neutral-500 font-mono type-micro truncate"
+                class="text-muted font-mono type-micro truncate"
               >
                 {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
                 <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
@@ -157,7 +157,7 @@
               </span>
             </div>
             <div
-              class="bg-neutral-900 rounded p-2 font-mono text-neutral-200 whitespace-pre-wrap break-all type-micro leading-relaxed"
+              class="bg-muted rounded p-2 font-mono text-default whitespace-pre-wrap break-all type-micro leading-relaxed"
             >
               {{ feedStore.selectedEvent.detail.args.join(' ') }}
             </div>
@@ -179,7 +179,7 @@
               />
               <span
                 v-if="feedStore.selectedEvent.detail.sourceUrl"
-                class="text-neutral-500 font-mono type-micro truncate"
+                class="text-muted font-mono type-micro truncate"
               >
                 {{ shortUrl(feedStore.selectedEvent.detail.sourceUrl) }}
                 <span v-if="feedStore.selectedEvent.detail.lineNumber !== undefined">
@@ -191,7 +191,7 @@
               </span>
             </div>
             <div
-              class="bg-neutral-900 rounded p-2 font-mono text-red-300 whitespace-pre-wrap break-all type-micro leading-relaxed"
+              class="bg-muted rounded p-2 font-mono text-error whitespace-pre-wrap break-all type-micro leading-relaxed"
             >
               {{ feedStore.selectedEvent.detail.message }}
             </div>
@@ -205,17 +205,15 @@
     </template>
 
     <!-- Console input -->
-    <div
-      class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-neutral-800 bg-neutral-900/50"
-    >
+    <div class="shrink-0 flex items-center gap-2 px-3 py-2 border-t border-muted bg-muted/50">
       <UIcon
         name="i-lucide-chevron-right"
-        class="size-3.5 text-neutral-500 shrink-0"
+        class="size-3.5 text-muted shrink-0"
       />
       <input
         v-model="inputValue"
         :disabled="!props.activeSessionId"
-        class="flex-1 bg-transparent text-xs font-mono text-neutral-200 placeholder:text-neutral-600 outline-none disabled:opacity-40 disabled:cursor-not-allowed"
+        class="flex-1 bg-transparent text-xs font-mono text-default placeholder:text-dimmed outline-none disabled:opacity-40 disabled:cursor-not-allowed"
         placeholder="Evaluate JavaScript…"
         spellcheck="false"
         autocomplete="off"
@@ -276,24 +274,24 @@ function levelChipClass(level: ConsoleLevel): string {
   const hidden = hiddenLevels.value.has(level)
   const colorMap: Record<ConsoleLevel, { active: string; inactive: string }> = {
     log: {
-      active: 'bg-neutral-700/60 text-neutral-300 border-neutral-600',
-      inactive: 'bg-transparent text-neutral-600 border-neutral-700 hover:border-neutral-600'
+      active: 'bg-accented text-toned border-default',
+      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     info: {
       active: 'bg-blue-500/15 text-blue-400 border-blue-500/40',
-      inactive: 'bg-transparent text-neutral-600 border-neutral-700 hover:border-neutral-600'
+      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     warn: {
       active: 'bg-amber-500/15 text-amber-400 border-amber-500/40',
-      inactive: 'bg-transparent text-neutral-600 border-neutral-700 hover:border-neutral-600'
+      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     error: {
       active: 'bg-red-500/15 text-red-400 border-red-500/40',
-      inactive: 'bg-transparent text-neutral-600 border-neutral-700 hover:border-neutral-600'
+      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     },
     debug: {
-      active: 'bg-neutral-700/40 text-neutral-500 border-neutral-700',
-      inactive: 'bg-transparent text-neutral-600 border-neutral-700 hover:border-neutral-600'
+      active: 'bg-accented text-muted border-default',
+      inactive: 'bg-transparent text-dimmed border-default hover:border-accented'
     }
   }
   return hidden ? colorMap[level].inactive : colorMap[level].active
@@ -376,11 +374,11 @@ function levelIcon(event: InsightEvent): string {
 
 function levelTextClass(event: InsightEvent): string {
   const classMap: Record<ConsoleLevel, string> = {
-    log: 'text-neutral-300',
-    info: 'text-blue-400',
-    warn: 'text-amber-400',
-    error: 'text-red-400',
-    debug: 'text-neutral-500'
+    log: 'text-toned',
+    info: 'text-info',
+    warn: 'text-warning',
+    error: 'text-error',
+    debug: 'text-muted'
   }
   return classMap[effectiveLevel(event)]
 }
@@ -390,9 +388,9 @@ function rowClass(event: InsightEvent): string {
   const isError = event.category === 'error'
   const base = isError ? 'bg-red-500/10 ' : ''
   if (isSelected) {
-    return base + 'border-l-2 border-l-primary-500 bg-neutral-700/40'
+    return base + 'border-l-2 border-l-primary-500 bg-accented'
   }
-  return base + 'border-l-2 border-l-transparent hover:bg-neutral-800/50'
+  return base + 'border-l-2 border-l-transparent hover:bg-elevated'
 }
 
 function rowMessage(event: InsightEvent): string {

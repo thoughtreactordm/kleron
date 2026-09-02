@@ -21,7 +21,9 @@
             height="120"
             class="text-primary"
           />
-          <h1 class="mt-2.5 font-mono text-2xl font-semibold tracking-tight text-white">Kleron</h1>
+          <h1 class="mt-2.5 font-mono text-2xl font-semibold tracking-tight text-highlighted">
+            Kleron
+          </h1>
           <p class="mt-1 text-xs text-muted">Hybrid human + AI agentic IDE</p>
         </div>
 
