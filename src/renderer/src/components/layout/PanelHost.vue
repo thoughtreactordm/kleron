@@ -199,15 +199,18 @@ function onReady(event: DockviewReadyEvent): void {
       event.api.fromJSON(layout.savedState)
       lockChatGroup(event.api)
       applyAllConstraints(event.api)
+      cleanupEmptyEdgeGroups(event.api)
       restoreAutoHideEdges(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
       applyAllConstraints(event.api)
+      cleanupEmptyEdgeGroups(event.api)
       restoreAutoHideEdges(event.api)
     }
   } else {
     layout.buildDefaultLayout(event.api)
     applyAllConstraints(event.api)
+    cleanupEmptyEdgeGroups(event.api)
     restoreAutoHideEdges(event.api)
   }
 

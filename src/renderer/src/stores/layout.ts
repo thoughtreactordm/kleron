@@ -420,6 +420,7 @@ export const useLayoutStore = defineStore('layout', () => {
         api.fromJSON(savedState.value)
         lockChatGroup(api)
         applyAllConstraints(api)
+        cleanupEmptyEdgeGroups(api)
         restoreAutoHideEdges(api)
         return
       } catch {
@@ -428,6 +429,7 @@ export const useLayoutStore = defineStore('layout', () => {
     }
     buildDefaultLayout(api)
     applyAllConstraints(api)
+    cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
   }
 
@@ -445,6 +447,9 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     activePreset.value = name
     buildPreset(api, name)
+    // buildPreset's api.clear() leaves prior edge groups behind as empty
+    // containers; drop them before they read as orphan rails.
+    cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
     const settings = useSettingsStore()
@@ -463,12 +468,14 @@ export const useLayoutStore = defineStore('layout', () => {
     // `referencesUnknownPanel`.
     if (referencesUnknownPanel(layout)) {
       buildPreset(api, 'Building')
+      cleanupEmptyEdgeGroups(api)
       return
     }
     await closeAllPopouts()
     activePreset.value = name
     api.fromJSON(layout)
     lockChatGroup(api)
+    cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
     await settings.set(PRESET_SETTINGS_KEY, name)
@@ -477,6 +484,10 @@ export const useLayoutStore = defineStore('layout', () => {
   async function saveCustomPreset(name: string): Promise<void> {
     const api = dockviewApi.value
     if (!api) return
+    // Drop empty edge groups before snapshotting: dockview's fromJSON re-creates
+    // an edge group for every position present in `edgeGroups`, even a panel-less
+    // one, so a serialized empty edge group restores as an orphan container.
+    cleanupEmptyEdgeGroups(api)
     const settings = useSettingsStore()
     const existing = settings.get('layout.customLayouts') as Record<string, SerializedDockview>
     const customs = JSON.parse(
@@ -724,6 +735,9 @@ export const useLayoutStore = defineStore('layout', () => {
   function persistLayout(): void {
     const api = dockviewApi.value
     if (!api) return
+    // See saveCustomPreset: never persist a panel-less edge group, or it
+    // restores as an orphan container.
+    cleanupEmptyEdgeGroups(api)
     const state = api.toJSON()
     savedState.value = state
     localStorage.setItem(
