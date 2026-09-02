@@ -221,7 +221,7 @@ import { isPopoutWindow, popoutHostPanelId } from '@renderer/utils/popout'
 import { CATEGORY_ORDER, type CommandCategory, type Command } from '@shared/commands'
 import type { AgentConfig } from '@renderer/types'
 import type { ArtifactMeta } from '@shared/artifacts'
-import type { WikiSearchResult } from '@shared/wiki'
+import type { WikiSearchResult, WikiDoc } from '@shared/wiki'
 import type { KanbanCard } from '@shared/kanban'
 
 // ---------------------------------------------------------------------------
@@ -1277,18 +1277,43 @@ async function runAsyncSearch(mode: PaletteMode, query: string): Promise<any[]> 
   if (mode === 'wiki') {
     if (!query) {
       const recents = getRecents(projectPath, 'wiki')
-      if (!recents.length) return []
+      if (recents.length) {
+        return [
+          {
+            id: 'recent-wiki',
+            label: 'Recent',
+            ignoreFilter: true,
+            items: recents.map((name) => ({
+              id: `recent-wiki-${name}`,
+              label: name.split('/').pop()?.replace(/\.md$/, '') ?? name,
+              suffix: name.split('/').slice(-2, -1)[0] ?? '',
+              icon: 'i-lucide-file-text',
+              onSelect: () => openWikiResult(name)
+            }))
+          }
+        ]
+      }
+      // No recents yet — fall back to the most-recently-updated docs so the
+      // mode isn't blank on entry (mirrors kanban/artifact).
+      let docs: WikiDoc[]
+      try {
+        docs = await window.api.wikiList()
+      } catch {
+        return []
+      }
+      if (!docs.length) return []
+      const top = [...docs].sort((a, b) => (a.updated < b.updated ? 1 : -1)).slice(0, 20)
       return [
         {
-          id: 'recent-wiki',
-          label: 'Recent',
+          id: 'wiki-all',
+          label: 'Wiki',
           ignoreFilter: true,
-          items: recents.map((name) => ({
-            id: `recent-wiki-${name}`,
-            label: name.split('/').pop()?.replace(/\.md$/, '') ?? name,
-            suffix: name.split('/').slice(-2, -1)[0] ?? '',
+          items: top.map((d) => ({
+            id: `wiki-${d.name}`,
+            label: d.title || d.name,
+            suffix: d.name.split('/').slice(-2, -1)[0] ?? '',
             icon: 'i-lucide-file-text',
-            onSelect: () => openWikiResult(name)
+            onSelect: () => openWikiResult(d.name)
           }))
         }
       ]
