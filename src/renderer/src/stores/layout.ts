@@ -456,7 +456,7 @@ export function replaceLegacyPanel(
  * numbered `chat-N`) panel to `chat:<conversationId>`, repair disagreeing
  * params from the id, and prune views whose conversation was deleted.
  */
-async function repairChatPanels(api: DockviewApi): Promise<void> {
+export async function repairChatPanels(api: DockviewApi): Promise<void> {
   const chat = useChatStore()
   if (chat.conversations.length === 0) await chat.loadConversations()
 

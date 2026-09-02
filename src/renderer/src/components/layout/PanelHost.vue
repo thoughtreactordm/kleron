@@ -294,10 +294,11 @@ function onReady(event: DockviewReadyEvent): void {
       !chatZoneGroup(event.api)
     ) {
       const chat = useChatStore()
-      const convId =
-        parsePanelId(removed.id).conversationId ??
-        chat.currentConversationId ??
-        chat.sortedConversations[0]?.id
+      const removedConv = parsePanelId(removed.id).conversationId
+      const stillExists = !!removedConv && chat.conversations.some((c) => c.id === removedConv)
+      const convId = stillExists
+        ? removedConv
+        : (chat.currentConversationId ?? chat.sortedConversations[0]?.id)
       if (convId) {
         event.api.addPanel({
           id: chatPanelId(convId),

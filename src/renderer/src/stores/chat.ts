@@ -27,6 +27,8 @@ import {
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
+import { chatPanelId } from '@shared/panelId'
+import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { reportCritical } from '@shared/errorStrategy'
 
@@ -1918,6 +1920,23 @@ export const useChatStore = defineStore('chat', () => {
 
     await window.api.chatDeleteConversation(conversationId)
     await loadConversations()
+    closeConversationView(conversationId)
+  }
+
+  /**
+   * Close the mounted view for a conversation without stopping its stream —
+   * used after delete. A popped-out window is closed too. Repair-on-restore
+   * already prunes snapshots whose conversation no longer exists.
+   */
+  function closeConversationView(conversationId: string): void {
+    const id = chatPanelId(conversationId)
+    const layout = useLayoutStore()
+    if (layout.isPoppedOut(id)) {
+      void window.api.popoutClose(id)
+      layout.handlePopoutClosed(id)
+    }
+    const panel = dockviewApi.value?.getPanel(id)
+    panel?.api.close()
   }
 
   /** Set of conversation IDs that currently have active streams or persistent sessions. */
@@ -1936,7 +1955,7 @@ export const useChatStore = defineStore('chat', () => {
   /**
    * Load a conversation's messages + composer selection into `convStates`
    * WITHOUT changing focus. Cold-loads from SQLite once; a no-op if the
-   * conversation already has live state. Spawned panels bound to a background
+   * conversation already has live state. Panels bound to a background
    * conversation call this so their state resolves to their own bucket instead
    * of falling back to the shared draft.
    */
