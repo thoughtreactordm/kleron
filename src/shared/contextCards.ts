@@ -8,7 +8,6 @@ export type ContextCardType =
   | 'insight'
   | 'git-diff'
   | 'kanban-card'
-  | 'professor-tip'
   | 'widget-output'
   | 'image'
   | 'pasted-text'
@@ -27,7 +26,6 @@ export const CARD_INTENT_DEFAULTS: Record<ContextCardType, string> = {
   'element-selection': 'fix this',
   'pasted-text': 'reference this',
   insight: 'reference this',
-  'professor-tip': 'reference this',
   'widget-output': 'reference this'
 }
 

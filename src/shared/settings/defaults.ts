@@ -184,7 +184,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.mcp.interactionAckSeconds': 45,
   'agents.mcp.strictClaudeConfig': false,
   'agents.mcp.alwaysAllow': [],
-  'agents.guidanceRules': {},
   'agents.planFlow.enabled': true,
   'agents.showBackgroundTasks': true,
   'agents.httpAgentic.temperature': 0.3,
@@ -217,18 +216,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'wiki.showToc': true,
   'wiki.showMeta': false,
   'wiki.showBacklinks': true,
-
-  // Project Management — Professor
-  'professor.enabled': true,
-  'professor.reinforcement.enabled': true,
-  'professor.reviews.enabled': true,
-  'professor.reviews.frequencyHours': 24,
-  'professor.reviews.sessionSize': 5,
-  'professor.extraction.enabled': false,
-  'professor.extraction.backend': 'local',
-  'professor.extraction.idleDebounceMinutes': 10,
-  'professor.extraction.minMessages': 2,
-  'professor.extraction.maxLessonsPerRun': 8,
 
   // Project Management — Workstreams
   'workstreams.enabled': false,

@@ -15,8 +15,6 @@
 // unchanged and StreamParserService.attach()'s parser dispatch is bypassed.
 
 import { settingsService } from '../../services/SettingsService'
-import { professorService } from '../../services/ProfessorService'
-import { professorExtractionTriggers } from '../../services/professor/ProfessorExtractionTriggers'
 import { resolveAgentCwd } from '../../util/resolveCwd'
 import { broadcast } from '../../services/windowBroadcast'
 import { kleronMcpInteractionBroker } from '../../services/KleronMcpInteractionBroker'
@@ -237,24 +235,6 @@ export class HttpAgenticSession {
         'If you track work with tasks, set a task to in_progress when you start it and to completed' +
           ' only after you have actually finished it — never say a task is done without updating its status.'
       )
-    }
-    try {
-      if (settingsService.get('professor.enabled')) {
-        const professorGuidance = professorService.getGuidancePrompt()
-        if (professorGuidance) lines.push(professorGuidance)
-        // Drive recording from turn one. The record tool only exists when Kleron
-        // MCP tools are exposed, so gate on kleronGate to avoid naming an absent tool.
-        if (kleronGate && settingsService.get('professor.reinforcement.enabled')) {
-          lines.push(
-            'When the user corrects you or you learn something durable about this project, record it' +
-              ' immediately with kleron_professor_record_lesson — capture it as it happens, not at the' +
-              " end. Recordings are saved pending the user's approval before they become active guidance."
-          )
-        }
-      }
-    } catch {
-      // Professor guidance is opportunistic; startup should continue if settings
-      // or the Professor store are temporarily unavailable.
     }
     if (capabilities.usesMarkerFallback) {
       // Tool-less model: teach the marker grammar (the only way it can act).
@@ -688,9 +668,6 @@ export class HttpAgenticSession {
     // the chat message, plus a terminal:exit for any terminal-view listeners.
     this.emit(entry, { type: 'agent:complete', message: 'Session ended' })
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
-
-    // Professor auto-extraction: session ended → extract its transcript now.
-    professorExtractionTriggers.noteClosed(conversationId)
   }
 
   isAlive(conversationId: string): boolean {
@@ -727,9 +704,6 @@ export class HttpAgenticSession {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
     this.clearIdleTimer(entry)
-    // Reset the Professor idle-extraction debounce on the same activity signal
-    // (independent of this reaper timer, which ends the session on timeout).
-    professorExtractionTriggers.noteActivity(conversationId)
 
     const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
     const timeoutMs = timeoutMinutes * 60 * 1000

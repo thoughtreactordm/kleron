@@ -1262,7 +1262,7 @@ function onContextCardAction(action: string, card: ContextCard): void {
 /**
  * Resolve the composer's current state into a sendable message.
  *
- * Everything context-dependent — pinned cards, professor guidance, the staged
+ * Everything context-dependent — pinned cards, the staged
  * GIF, a retry payload — is baked in HERE, at the moment the user hit Enter.
  * That matters for queued messages: what the agent eventually receives is what
  * was on screen when it was typed, not whatever the context tray holds by the
@@ -1341,10 +1341,6 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
   // Pin-only send: typedText is empty — agentPrompt is context (+ custom hints).
   const contextPrefix = contextCardsStore.serialize(serializeOpts)
   const customHintPrefix = contextCardsStore.customHintPrefix()
-  const guidancePrefix =
-    composerAgent.value && !isHttpAgenticBrand(composerAgent.value.brand)
-      ? await loadProfessorGuidancePrompt()
-      : ''
   const gifContext = selectedGagGif ? buildGifContextBlock(selectedGagGif) : ''
   const promptBody = gifContext
     ? typedText
@@ -1352,9 +1348,7 @@ async function composeQueued(typedText: string): Promise<QueuedChatMessage> {
       : gifContext
     : typedText
   const basePrompt = retry ? retry.content : promptBody
-  const agentPrompt = [guidancePrefix, contextPrefix, customHintPrefix, basePrompt]
-    .filter(Boolean)
-    .join('\n\n')
+  const agentPrompt = [contextPrefix, customHintPrefix, basePrompt].filter(Boolean).join('\n\n')
 
   input.value = ''
   pendingGagGif.value = null
@@ -1484,8 +1478,7 @@ async function dispatchQueued(
         prompt: queued.agentPrompt,
         effort: normalizedEffort,
         fafo: composerFafo.value,
-        userMsgId: userMsg.id,
-        skipProfessorGuidance: true
+        userMsgId: userMsg.id
       })
     }
   }
@@ -1621,15 +1614,6 @@ function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage
     `Continue the conversation naturally, taking the full history into account.\n\n` +
     currentPrompt
   )
-}
-
-async function loadProfessorGuidancePrompt(): Promise<string> {
-  if (!settingsStore.get('professor.enabled')) return ''
-  try {
-    return await window.api.professorGetGuidancePrompt()
-  } catch {
-    return ''
-  }
 }
 
 /**

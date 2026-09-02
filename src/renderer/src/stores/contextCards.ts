@@ -18,7 +18,6 @@ const LABEL_MAP: Record<string, string> = {
   insight: 'insight',
   'git-diff': 'git diff',
   'kanban-card': 'card',
-  'professor-tip': 'professor tip',
   'widget-output': 'widget',
   image: 'image',
   'pasted-text': 'pasted text'

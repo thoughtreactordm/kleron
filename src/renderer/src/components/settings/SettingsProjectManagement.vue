@@ -175,11 +175,6 @@
       </div>
     </UCard>
 
-    <SettingsProfessor
-      class="mt-4"
-      :filter="props.filter"
-    />
-
     <UCard class="mt-4">
       <div class="space-y-4">
         <p class="type-section-label text-muted">Workstreams</p>
@@ -256,7 +251,6 @@ import type { KanbanCardDensity, WorkstreamNumberingModel } from '@shared/kanban
 import type { WikiMode } from '@renderer/types/wiki'
 import { useSettingsStore } from '@renderer/stores/settings'
 import SettingsSection from './SettingsSection.vue'
-import SettingsProfessor from './SettingsProfessor.vue'
 
 const CARD_DENSITY_ITEMS = [
   { label: 'Compact', value: 'compact' },

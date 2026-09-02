@@ -8,8 +8,7 @@
 //     iteration cap. This is the awaitable run API that `HttpAgenticSession`
 //     (persistent/broadcast-only) never exposed.
 //   • Claude one-shot runner — a `claude -p --output-format json` subprocess
-//     (lifted from the Professor extraction backend), yielding `.result`,
-//     `.usage`, and `.total_cost_usd`.
+//     yielding `.result`, `.usage`, and `.total_cost_usd`.
 //
 // This module is deliberately electron-import-free so it is unit-testable (vitest
 // has no electron stub — see [[vitest-no-electron-stub]]). The electron-bound

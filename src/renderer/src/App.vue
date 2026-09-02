@@ -90,7 +90,6 @@ import { useArtifactCommands } from '@renderer/composables/useArtifactCommands'
 import { useArtifactOpenHandlers } from '@renderer/composables/useArtifactOpenHandlers'
 import { useProjectOpenHandler } from '@renderer/composables/useProjectOpenHandler'
 import { useEditorCommands, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
-import { useProfessorContext } from '@renderer/composables/useProfessorContext'
 import { initWikiKickoffResolver } from '@renderer/composables/useKickoff'
 import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -220,7 +219,6 @@ let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
-let teardownProfessorContext: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -340,7 +338,6 @@ onMounted(async () => {
   useArtifactOpenHandlers()
   useProjectOpenHandler()
   useEditorCommands()
-  teardownProfessorContext = useProfessorContext()
   initWikiKickoffResolver()
   previewSessionsStore.subscribeEvents()
 
@@ -373,7 +370,6 @@ onUnmounted(() => {
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
   unsubscribePopoutDispatch?.()
-  teardownProfessorContext?.()
   taskBindingsStore.teardown()
 })
 

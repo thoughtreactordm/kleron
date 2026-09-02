@@ -35,7 +35,6 @@ import {
   registerArtifactScheme,
   registerArtifactProtocolHandler
 } from './services/artifacts/artifactProtocol'
-import { registerProfessorHandlers } from './ipc/professorHandlers'
 import { registerWorkstreamHandlers } from './ipc/workstreamHandlers'
 import { kanbanWatcher } from './services/KanbanWatcher'
 import { workstreamWatcher } from './services/WorkstreamWatcher'
@@ -52,7 +51,6 @@ import { initInsightsBridge } from './preview/InsightsBridge'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
-import { closeProfessorDatabase } from './services/ProfessorService'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
 import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
@@ -99,6 +97,11 @@ app.whenReady().then(() => {
   // Clean up screenshot temp files from previous sessions
   const screenshotDir = path.join(os.tmpdir(), 'kleron-screenshots')
   fs.rm(screenshotDir, { recursive: true, force: true }, () => {})
+
+  // One-time cleanup of the removed Professor feature's orphaned global store
+  // (userData/professor/professor.db). Best-effort; safe to run every launch.
+  const professorDir = path.join(app.getPath('userData'), 'professor')
+  fs.rm(professorDir, { recursive: true, force: true }, () => {})
 
   // Clean up leftover speech (TTS/STT) temp audio from previous sessions
   SpeechService.sweepTempFiles()
@@ -150,7 +153,6 @@ app.whenReady().then(() => {
   registerWikiHandlers()
   registerArtifactHandlers(() => getMainWindow())
   registerArtifactProtocolHandler()
-  registerProfessorHandlers()
   registerWorkstreamHandlers()
   // Resolve the effective workstream config from the live `workstreams.*`
   // settings (WorkstreamService stays settings-free; main owns the wiring).
@@ -260,7 +262,6 @@ app.on('before-quit', () => {
     .catch(() => {})
 
   closeAllChatDatabases()
-  closeProfessorDatabase()
   fileWatcherService.stop()
   kanbanWatcher.stop()
   workstreamWatcher.stop()

@@ -42,7 +42,7 @@ export interface SlashCommand {
  *
  * The composer never disables, so anything typed mid-turn lands here instead of
  * being dropped. Queueing captures the *fully composed* agent prompt — context
- * cards and professor guidance are resolved at compose time — so a queued
+ * cards are resolved at compose time — so a queued
  * message sends what the user had pinned when they hit Enter, not whatever the
  * context tray happens to hold when the queue eventually drains.
  *

@@ -12,7 +12,6 @@ import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
-import { isHttpAgenticBrand } from '@shared/adapters'
 
 type KickoffSource = 'spec' | 'chat'
 
@@ -205,8 +204,6 @@ interface KickoffOptions {
   fafo?: boolean
   /** ID of the chat user message that triggered this kickoff — stored on the tab for diff card scoping. */
   userMsgId?: string
-  /** The caller already prepended Professor guidance to the prompt. */
-  skipProfessorGuidance?: boolean
 }
 
 const DEFAULT_HEADLESS_FLAGS =
@@ -225,19 +222,6 @@ function escapeForShell(text: string, shell: ResolvedTerminalShellId): string {
 
 function escapePathForShell(path: string, shell: ResolvedTerminalShellId): string {
   return escapeForShell(path.replace(/\\/g, '/'), shell)
-}
-
-function prefixPipeCommand(
-  pipe: string,
-  prefix: string | undefined,
-  shell: ResolvedTerminalShellId
-): string {
-  if (!prefix) return pipe
-  const escapedPrefix = escapeForShell(prefix, shell)
-  if (isPowerShellShell(shell)) {
-    return `& { Write-Output ${escapedPrefix}; ${pipe} }`
-  }
-  return `{ printf '%s\\n\\n' ${escapedPrefix}; ${pipe}; }`
 }
 
 interface CommandParts {
@@ -265,8 +249,7 @@ function buildCommandParts(
   remoteControl?: boolean,
   resumeSessionId?: string,
   effort?: EffortLevel | null,
-  mcpFlags?: string,
-  promptPrefix?: string
+  mcpFlags?: string
 ): CommandParts | undefined {
   const baseFlags = agent.headlessFlags ?? DEFAULT_HEADLESS_FLAGS
   const modelFlag = agent.model ? ` --model '${agent.model}'` : ''
@@ -288,8 +271,6 @@ function buildCommandParts(
     : ''
   const flags =
     mode === 'auto' ? `${baseFlags}${modelFlag}${effortFlag}${mcpPart}${resumePart} ` : ''
-  const withPromptPrefix = (text: string): string =>
-    promptPrefix ? `${promptPrefix}\n\n${text}` : text
 
   // Remote control: build --remote-control command (confirm mode only)
   if (remoteControl && mode === 'confirm' && agent.supportsRemoteControl) {
@@ -331,7 +312,7 @@ function buildCommandParts(
       if (agent.promptFromStdin === false && agent.specFilePromptTemplate) {
         // Cursor agent etc.: pass file path in prompt — agent reads file via tool calls
         const rawPath = specDoc.filepath.replace(/\\/g, '/')
-        const promptText = withPromptPrefix(agent.specFilePromptTemplate.replace('{path}', rawPath))
+        const promptText = agent.specFilePromptTemplate.replace('{path}', rawPath)
         const escapedPrompt = escapeForShell(promptText, agent.shell)
         return {
           agent: `${agent.cliCommand} ${flags.trim()} ${escapedPrompt}`
@@ -340,12 +321,12 @@ function buildCommandParts(
       // Pipe file content to stdin — Claude and others that support it.
       if (isPowerShellShell(agent.shell)) {
         return {
-          pipe: prefixPipeCommand(`Get-Content ${escapedPath} -Raw`, promptPrefix, agent.shell),
+          pipe: `Get-Content ${escapedPath} -Raw`,
           agent: `${agent.cliCommand} ${flags.trim()}`
         }
       }
       return {
-        pipe: prefixPipeCommand(`cat ${escapedPath}`, promptPrefix, agent.shell),
+        pipe: `cat ${escapedPath}`,
         agent: `${agent.cliCommand} ${flags.trim()}`
       }
     }
@@ -398,16 +379,6 @@ export function useKickoff() {
   const taskBindingsStore = useTaskBindingsStore()
   const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
-
-  async function loadProfessorGuidancePrompt(skip: boolean, agent: AgentConfig): Promise<string> {
-    if (skip || isHttpAgenticBrand(agent.brand) || !settingsStore.get('professor.enabled'))
-      return ''
-    try {
-      return await window.api.professorGetGuidancePrompt()
-    } catch {
-      return ''
-    }
-  }
 
   /**
    * Resolve the working directory for a stream-session turn, creating and
@@ -502,8 +473,7 @@ export function useKickoff() {
       remoteControl,
       effort,
       fafo = false,
-      userMsgId,
-      skipProfessorGuidance = false
+      userMsgId
     } = opts
 
     const project = appStore.currentProject
@@ -558,7 +528,6 @@ export function useKickoff() {
 
     // Empty when project-less (welcome chat); main resolves '' to the home dir.
     const cwd = project?.path ?? ''
-    const professorGuidance = await loadProfessorGuidancePrompt(skipProfessorGuidance, agent)
 
     // ── Stream-session branch (C1, builds on B6) ────────────────────
     // When the agent supports stream-input and the feature flag is on,
@@ -641,8 +610,7 @@ export function useKickoff() {
         chatStore.clearSessionEndState(convId)
       }
 
-      const rawText = source === 'spec' && specDoc ? specDoc.content : prompt
-      const text = rawText && professorGuidance ? `${professorGuidance}\n\n${rawText}` : rawText
+      const text = source === 'spec' && specDoc ? specDoc.content : prompt
       if (text) {
         if (source === 'spec' && specDoc) {
           const specLabel = specDoc.title ?? specDoc.filepath?.split('/').pop() ?? 'Untitled'
@@ -687,13 +655,10 @@ export function useKickoff() {
 
     // When resuming, the CLI carries its own conversation state, so don't
     // re-inject the XML history blob — just send the bare new user turn.
-    let effectivePrompt =
+    const effectivePrompt =
       source === 'chat' && prompt && !canResumeChat
         ? buildMultiTurnPrompt(prompt, chatStore.messages)
         : prompt
-    if (effectivePrompt && professorGuidance) {
-      effectivePrompt = `${professorGuidance}\n\n${effectivePrompt}`
-    }
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode chat runs
     // only: spec runs have no conversation to route interaction cards to).
@@ -742,8 +707,7 @@ export function useKickoff() {
       remoteControl,
       canResumeChat ? session.claudeSessionId : undefined,
       effort,
-      mcpFlags,
-      professorGuidance
+      mcpFlags
     )
 
     // Assemble the final shell command. For auto mode with piped input:
@@ -937,9 +901,7 @@ export function useKickoff() {
       return { status: 'orphan-confirm-needed', existing }
     }
 
-    const payloadBase = await assembleCardPayload(card)
-    const professorGuidance = await loadProfessorGuidancePrompt(false, agent)
-    const payload = professorGuidance ? `${professorGuidance}\n\n${payloadBase}` : payloadBase
+    const payload = await assembleCardPayload(card)
 
     // A card kickoff always starts a brand-new conversation (never reuses the
     // focused one) so its thread, worktree, and binding stay one-to-one.
@@ -987,8 +949,7 @@ export function useKickoff() {
           source: 'chat',
           prompt: payload,
           mode,
-          effort,
-          skipProfessorGuidance: true
+          effort
         })
         if (!tid) return { status: 'error', message: 'Agent failed to start' }
         spawnedTerminalId = tid

@@ -18,7 +18,7 @@ function getSortedMigrations(modules: MigrationModules): Array<{ name: string; s
 /**
  * Apply a set of `.sql` migration modules to a database, once each, tracked in a
  * `_migrations` table. Migrations are ordered by filename and run in a transaction.
- * Shared by every SQLite store (chat DB, professor DB) — each passes its own glob.
+ * Shared by every SQLite store — each passes its own glob.
  */
 export function applyMigrations(db: Database.Database, modules: MigrationModules): void {
   db.exec(`

@@ -620,41 +620,6 @@ declare global {
       onArtifactBlockedRequest: (
         callback: (blocked: import('../shared/artifacts').ArtifactBlockedRequest) => void
       ) => () => void
-      // Professor learning store (WS5 — global professor.db lesson store)
-      professorListLessons: (
-        filter?: import('../shared/professor').ProfessorLessonFilter
-      ) => Promise<import('../shared/professor').ProfessorLesson[]>
-      professorFindContextualLessons: (
-        input?: import('../shared/professor').ProfessorContextualLessonQuery
-      ) => Promise<import('../shared/professor').ProfessorContextualLessonMatch[]>
-      professorGetLesson: (
-        id: string
-      ) => Promise<import('../shared/professor').ProfessorLesson | null>
-      professorCreateLesson: (
-        input: import('../shared/professor').ProfessorLessonCreate
-      ) => Promise<import('../shared/professor').ProfessorLesson>
-      professorUpdateLesson: (
-        id: string,
-        patch: import('../shared/professor').ProfessorLessonUpdate
-      ) => Promise<import('../shared/professor').ProfessorLesson>
-      professorApproveLesson: (id: string) => Promise<import('../shared/professor').ProfessorLesson>
-      professorApproveCorrectionGuidance: (
-        id: string,
-        target?: import('../shared/professor').ProfessorGuidanceTarget
-      ) => Promise<import('../shared/professor').ProfessorGuidanceInjectionResult>
-      professorWithdrawCorrectionGuidance: (
-        id: string
-      ) => Promise<import('../shared/professor').ProfessorLesson | null>
-      professorGetGuidancePrompt: () => Promise<string>
-      professorDeleteLesson: (id: string) => Promise<boolean>
-      professorReviewStatus: () => Promise<import('../shared/professor').ProfessorReviewStatus>
-      professorScheduleReviewSession: (
-        options?: import('../shared/professor').ProfessorReviewSessionOptions
-      ) => Promise<import('../shared/professor').ProfessorReviewSession>
-      professorRecordReviewResult: (
-        input: import('../shared/professor').ProfessorReviewResultInput
-      ) => Promise<import('../shared/professor').ProfessorReviewResult>
-      onProfessorChanged: (callback: () => void) => () => void
       // Agent-driven navigation (0.9 — B3)
       onKleronOpenDoc: (callback: (payload: { path: string }) => void) => () => void
       onKleronOpenCard: (callback: (payload: { taskId: string }) => void) => () => void

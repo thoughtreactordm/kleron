@@ -1169,14 +1169,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
-    key: 'agents.guidanceRules',
-    valueType: 'record',
-    default: {},
-    description:
-      'Approved Professor correction rules injected into future agent runs. Managed from the Professor panel.',
-    group: 'ai'
-  },
-  {
     key: 'chat.codexMultiTurn',
     valueType: 'boolean',
     default: true,
@@ -1334,101 +1326,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: true,
     description: 'Show the backlinks footer (docs/cards that link here) in the wiki read view',
     group: 'projectManagement'
-  },
-
-  // ── Project Management — Professor ────────────────────────────────────────
-  {
-    key: 'professor.enabled',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Enable the Professor learning store, contextual tips, and its kleron_professor_* agent tools (record, list, read, contextual tips, approve, delete lessons). Lessons agents record stay pending until you approve them in the Professor panel.',
-    group: 'projectManagement'
-  },
-  {
-    key: 'professor.reinforcement.enabled',
-    valueType: 'boolean',
-    default: true,
-    description:
-      'Append a reminder to agent tool results nudging the agent to record durable corrections/learnings via kleron_professor_record_lesson as it works. Off → the Professor stays available but agents are not prompted to record lessons.',
-    group: 'projectManagement'
-  },
-  {
-    key: 'professor.reviews.enabled',
-    valueType: 'boolean',
-    default: true,
-    description: 'Enable Professor spaced-repetition review sessions for approved lessons',
-    group: 'projectManagement'
-  },
-  {
-    key: 'professor.reviews.frequencyHours',
-    valueType: 'number',
-    default: 24,
-    description: 'Minimum hours between periodic Professor review-session prompts',
-    group: 'projectManagement',
-    min: 1,
-    max: 720,
-    step: 1
-  },
-  {
-    key: 'professor.reviews.sessionSize',
-    valueType: 'number',
-    default: 5,
-    description: 'Maximum approved lessons included in one Professor review session',
-    group: 'projectManagement',
-    min: 1,
-    max: 20,
-    step: 1
-  },
-  {
-    key: 'professor.extraction.enabled',
-    valueType: 'boolean',
-    default: false,
-    description:
-      'Automatically extract candidate lessons from your chat transcripts. A model reads each session and proposes lessons that land pending your approval in the Professor panel — nothing is stored as approved automatically. Requires Professor to be on.',
-    group: 'projectManagement'
-  },
-  {
-    key: 'professor.extraction.backend',
-    valueType: 'string',
-    default: 'local',
-    description:
-      'Which engine runs the one-shot extraction call: a local Ollama model (uses the professor model override under AI settings) or a one-shot sub-CLI invocation (reuses your CLI agent auth).',
-    group: 'projectManagement',
-    enum: ['local', 'cli']
-  },
-  {
-    key: 'professor.extraction.idleDebounceMinutes',
-    valueType: 'number',
-    default: 10,
-    description:
-      'Minutes of conversation inactivity before an idle extraction pass runs, so long-lived sessions get processed without waiting for them to close.',
-    group: 'projectManagement',
-    min: 1,
-    max: 120,
-    step: 1
-  },
-  {
-    key: 'professor.extraction.minMessages',
-    valueType: 'number',
-    default: 2,
-    description:
-      'Skip extraction for trivial sessions with fewer than this many new user turns since the last pass.',
-    group: 'projectManagement',
-    min: 1,
-    max: 50,
-    step: 1
-  },
-  {
-    key: 'professor.extraction.maxLessonsPerRun',
-    valueType: 'number',
-    default: 8,
-    description:
-      'Maximum lessons recorded from a single extraction run — a flood guard so one noisy session cannot swamp the pending-approval queue.',
-    group: 'projectManagement',
-    min: 1,
-    max: 20,
-    step: 1
   },
 
   // ── Project Management — Workstreams ──────────────────────────────────────

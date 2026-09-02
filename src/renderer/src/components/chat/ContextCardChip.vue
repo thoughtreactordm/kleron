@@ -149,7 +149,6 @@ const ICON_MAP: Record<ContextCardType, string> = {
   insight: 'i-lucide-lightbulb',
   'git-diff': 'i-lucide-git-branch',
   'kanban-card': 'i-lucide-kanban',
-  'professor-tip': 'i-lucide-graduation-cap',
   'widget-output': 'i-lucide-layout-grid',
   image: 'i-lucide-image',
   'pasted-text': 'i-lucide-clipboard-paste'

@@ -140,14 +140,6 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     singleton: true,
     minWidth: 480
   },
-  professor: {
-    id: 'professor',
-    title: 'Professor',
-    icon: 'i-lucide-graduation-cap',
-    defaultSlot: 'right',
-    singleton: true,
-    minWidth: 360
-  },
   ouro: {
     id: 'ouro',
     title: 'Ouro',

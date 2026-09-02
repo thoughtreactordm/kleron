@@ -28,7 +28,6 @@ import { createGit } from '../../../git/gitService'
 import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
 import { workstreamService } from '../../../services/WorkstreamService'
-import { professorService } from '../../../services/ProfessorService'
 import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import { getBindingForConversation } from '../../../services/TaskWorktreeService'
@@ -299,35 +298,6 @@ export function lifecycleNudge(conversationId: string): string | null {
 }
 
 /**
- * A reminder to capture durable corrections/learnings via
- * kleron_professor_record_lesson. Mirrors lifecycleNudge: rides along on tool
- * results the agent already reads (Professor reads, progress notes) so the
- * "record as you go" directive stays salient as the transcript grows. Null when
- * the Professor or its reinforcement is disabled. Surfaces the pending-approval
- * count when the store read succeeds (the Professor store is global, not
- * conversation-scoped, so no conversationId is needed).
- */
-export function professorNudge(): string | null {
-  if (!safeBool('professor.enabled', true) || !safeBool('professor.reinforcement.enabled', true)) {
-    return null
-  }
-  let pendingSuffix = ''
-  try {
-    const pending = professorService.listLessons({ approvalStatus: 'pending', scope: 'all' })
-    if (pending.length) {
-      pendingSuffix = ` (${pending.length} lesson${pending.length === 1 ? '' : 's'} awaiting the user's approval)`
-    }
-  } catch {
-    // Pending count is opportunistic; fall back to the bare reminder.
-  }
-  return (
-    'As you work, record durable corrections and learnings with kleron_professor_record_lesson — ' +
-    "capture them when they happen, not later. Recordings are saved pending the user's approval " +
-    `(non-blocking).${pendingSuffix}`
-  )
-}
-
-/**
  * Build the formatted nudge blocks a successful tool result should carry, in a
  * stable order. Shared by both dispatch paths (the http loop and the MCP server)
  * so the prefixes and ordering live in exactly one place.
@@ -337,10 +307,6 @@ export function nudgeBlocks(tool: KleronTool, conversationId: string): string[] 
   if (tool.appendNudge) {
     const n = lifecycleNudge(conversationId)
     if (n) blocks.push(`[Kleron lifecycle] ${n}`)
-  }
-  if (tool.appendProfessorNudge) {
-    const n = professorNudge()
-    if (n) blocks.push(`[Professor] ${n}`)
   }
   return blocks
 }
@@ -369,7 +335,6 @@ export interface KleronToolGateInput {
   kanbanEnabled: boolean
   workstreamsEnabled: boolean
   wikiEnabled: boolean
-  professorEnabled: boolean
   delegatorEnabled: boolean
   artifactsEnabled: boolean
 }
@@ -399,7 +364,6 @@ export function kleronToolGateInput(opts: {
     kanbanEnabled: safeBool('kanban.enabled', true),
     workstreamsEnabled: safeBool('workstreams.enabled', false),
     wikiEnabled: safeBool('wiki.enabled', true),
-    professorEnabled: safeBool('professor.enabled', true),
     delegatorEnabled: safeBool('agents.delegator.enabled', false),
     artifactsEnabled: safeBool('artifacts.enabled', true)
   }
@@ -414,8 +378,6 @@ export interface KleronTool {
   inputSchema: z.ZodRawShape
   /** Append the bound-card lifecycle nudge to a successful result (reads/progress). */
   appendNudge?: boolean
-  /** Append the Professor "record durable lessons" nudge to a successful result. */
-  appendProfessorNudge?: boolean
   /** Whether to expose this tool given the effective capabilities + settings. */
   gate(g: KleronToolGateInput): boolean
   handler(args: Record<string, unknown>, ctx: KleronToolContext): Promise<ToolResult>
@@ -427,7 +389,6 @@ function defineTool<S extends z.ZodRawShape>(spec: {
   description: string
   inputSchema: S
   appendNudge?: boolean
-  appendProfessorNudge?: boolean
   gate(g: KleronToolGateInput): boolean
   handler(args: z.infer<z.ZodObject<S>>, ctx: KleronToolContext): Promise<ToolResult>
 }): KleronTool {
@@ -438,15 +399,11 @@ function defineTool<S extends z.ZodRawShape>(spec: {
 const priorityEnum = z.enum(['none', 'low', 'medium', 'high', 'urgent'])
 const triageKindEnum = z.enum(['bug', 'suggestion', 'human-verify'])
 const effortEnum = z.enum(['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'])
-const professorTypeEnum = z.enum(['concept', 'skill', 'correction', 'goal'])
-const professorPriorityEnum = z.enum(['low', 'medium', 'high'])
-const professorApprovalEnum = z.enum(['pending', 'approved'])
 
 // Gate predicates (named for readability at the registration sites).
 const gateKanban = (g: KleronToolGateInput): boolean => g.kanbanEnabled
 const gateWorkstreams = (g: KleronToolGateInput): boolean => g.kanbanEnabled && g.workstreamsEnabled
 const gateWiki = (g: KleronToolGateInput): boolean => g.wikiEnabled
-const gateProfessor = (g: KleronToolGateInput): boolean => g.professorEnabled
 const gateAlways = (): boolean => true
 const gateAskUser = (g: KleronToolGateInput): boolean =>
   !(g.nativeInteractionTools && g.transport === 'stream-session')
@@ -1525,217 +1482,10 @@ const reportProgress = defineTool({
     message: z.string().describe('One-line progress note')
   },
   appendNudge: true,
-  appendProfessorNudge: true,
   gate: gateAlways,
   async handler({ message }, ctx) {
     ctx.emit({ type: 'agent:reasoning', message, content: message })
     return textResult(JSON.stringify({ ok: true }))
-  }
-})
-
-// ── Professor tools ──────────────────────────────────────────────────────────
-
-const professorRecordLesson = defineTool({
-  name: 'kleron_professor_record_lesson',
-  description:
-    'Capture a lesson the Professor should remember — a concept or skill the user is learning, a ' +
-    'correction the user gave you, project knowledge worth retaining, or a learning goal. The lesson ' +
-    "is saved as PENDING and awaits the user's approval before it becomes active guidance (no approval " +
-    'prompt is raised — recording is non-blocking). Use scope:"global" for cross-project lessons ' +
-    '(corrections, goals); scope:"project" (default) scopes it to the current project.',
-  inputSchema: {
-    type: professorTypeEnum.describe(
-      'concept | skill | correction | goal — what kind of thing this lesson captures'
-    ),
-    title: z.string().describe('Short, specific title for the lesson'),
-    content: z.string().optional().describe('The lesson body — the detail worth remembering'),
-    source: z
-      .string()
-      .optional()
-      .describe('Where it came from, e.g. "user" or the originating context'),
-    priority: professorPriorityEnum.optional().describe('low | medium | high (default medium)'),
-    tags: z.array(z.string()).optional().describe('Freeform tags for grouping/recall'),
-    scope: z
-      .enum(['project', 'global'])
-      .optional()
-      .describe(
-        '"project" (default) scopes to the current project; "global" applies across projects'
-      )
-  },
-  gate: gateProfessor,
-  async handler({ type, title, content, source, priority, tags, scope }) {
-    try {
-      const lesson = professorService.recordLesson({
-        type,
-        title,
-        content,
-        source,
-        priority,
-        tags,
-        scope
-      })
-      return textResult(JSON.stringify(lesson))
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorListLessons = defineTool({
-  name: 'kleron_professor_list_lessons',
-  description:
-    'List Professor lessons, newest first. Filter by type, approvalStatus, scope, and tags. Scope ' +
-    '"all" (default) returns the current project\'s lessons plus global ones; "project" or "global" ' +
-    'narrow to one. Read this before acting so you apply approved guidance and avoid re-recording duplicates.',
-  inputSchema: {
-    type: professorTypeEnum.optional().describe('Filter to a single lesson type'),
-    approvalStatus: professorApprovalEnum
-      .optional()
-      .describe('Filter to "pending" or "approved" lessons'),
-    scope: z
-      .enum(['project', 'global', 'all'])
-      .optional()
-      .describe('"all" (default) | "project" | "global"'),
-    tags: z.array(z.string()).optional().describe('Return lessons carrying any of these tags')
-  },
-  appendProfessorNudge: true,
-  gate: gateProfessor,
-  async handler({ type, approvalStatus, scope, tags }) {
-    try {
-      return textResult(
-        JSON.stringify(professorService.listLessons({ type, approvalStatus, scope, tags }))
-      )
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorContextualTips = defineTool({
-  name: 'kleron_professor_contextual_tips',
-  description:
-    'Return approved Professor lessons relevant to the current file, terminal command, or topic. ' +
-    'Pass any available context; the tool returns the top matches with confidence and reasons, ' +
-    'suppressing low-confidence tips by default.',
-  inputSchema: {
-    fileExt: z
-      .string()
-      .optional()
-      .describe('Focused file extension, with or without leading dot (e.g. "vue" or ".ts")'),
-    command: z.string().optional().describe('Shell command being run or discussed'),
-    topic: z.string().optional().describe('Freeform API, concept, component, or topic'),
-    limit: z
-      .number()
-      .optional()
-      .describe('Maximum matches to return. Defaults to 3 for agent calls.'),
-    minConfidence: z
-      .number()
-      .optional()
-      .describe('Minimum confidence from 0 to 1. Defaults to the Professor threshold.')
-  },
-  appendProfessorNudge: true,
-  gate: gateProfessor,
-  async handler({ fileExt, command, topic, limit, minConfidence }) {
-    try {
-      return textResult(
-        JSON.stringify(
-          professorService.findContextualLessons({
-            fileExt,
-            command,
-            topic,
-            limit: limit ?? 3,
-            minConfidence
-          })
-        )
-      )
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorReadLesson = defineTool({
-  name: 'kleron_professor_read_lesson',
-  description: 'Read a single Professor lesson by its id. Returns null when not found.',
-  inputSchema: {
-    lessonId: z.string().describe('The ULID id of the lesson')
-  },
-  gate: gateProfessor,
-  async handler({ lessonId }) {
-    try {
-      return textResult(JSON.stringify(professorService.getLesson(lessonId)))
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorReviewStatus = defineTool({
-  name: 'kleron_professor_review_status',
-  description:
-    'Read Professor spaced-repetition review status for the active project/global scope: ' +
-    'reviews enabled, due count, next-review range, periodic-ready time, frequency, and session size.',
-  inputSchema: {},
-  appendProfessorNudge: true,
-  gate: gateProfessor,
-  async handler() {
-    try {
-      return textResult(JSON.stringify(professorService.getReviewStatus()))
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorApproveLesson = defineTool({
-  name: 'kleron_professor_approve_lesson',
-  description:
-    "Approve a pending lesson. Requires user approval (approval is the user's decision). " +
-    'Correction lessons are not injected into durable agent guidance from this tool; the user ' +
-    'chooses that target from the Professor panel. Returns the updated lesson.',
-  inputSchema: {
-    lessonId: z.string().describe('The ULID id of the lesson to approve')
-  },
-  gate: gateProfessor,
-  async handler({ lessonId }, ctx) {
-    const gate = await gateOr(
-      ctx,
-      'kleron_professor_approve_lesson',
-      { lessonId },
-      'Agent wants to approve a Professor lesson'
-    )
-    if ('error' in gate) return gate.error
-    if (!gate.allowed) return declined('approve the lesson', gate.message)
-    try {
-      return textResult(JSON.stringify(professorService.approveLesson(lessonId)))
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
-  }
-})
-
-const professorDeleteLesson = defineTool({
-  name: 'kleron_professor_delete_lesson',
-  description:
-    'Delete a Professor lesson by its id. Requires user approval. Returns whether a lesson was removed.',
-  inputSchema: {
-    lessonId: z.string().describe('The ULID id of the lesson to delete')
-  },
-  gate: gateProfessor,
-  async handler({ lessonId }, ctx) {
-    const gate = await gateOr(
-      ctx,
-      'kleron_professor_delete_lesson',
-      { lessonId },
-      'Agent wants to delete a Professor lesson'
-    )
-    if ('error' in gate) return gate.error
-    if (!gate.allowed) return declined('delete the lesson', gate.message)
-    try {
-      return textResult(JSON.stringify({ deleted: professorService.deleteLesson(lessonId) }))
-    } catch (err) {
-      return textResult(errMessage(err), true)
-    }
   }
 })
 
@@ -2060,13 +1810,6 @@ export const KLERON_TOOLS: KleronTool[] = [
   openDoc,
   createArtifact,
   screenshotArtifact,
-  professorRecordLesson,
-  professorListLessons,
-  professorContextualTips,
-  professorReadLesson,
-  professorReviewStatus,
-  professorApproveLesson,
-  professorDeleteLesson,
   // Delegator (gated by agents.delegator.enabled).
   delegate,
   delegateAwait,

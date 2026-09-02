@@ -6,7 +6,6 @@ import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
-import type { ProfessorGuidanceRules } from '../professor'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -370,8 +369,6 @@ export interface SettingsSchema {
   'agents.mcp.strictClaudeConfig': boolean
   /** Tool names auto-approved without a permission card (gated kleron_* domain tools) */
   'agents.mcp.alwaysAllow': string[]
-  /** Approved Professor corrections injected into future agent runs, keyed by lesson id */
-  'agents.guidanceRules': ProfessorGuidanceRules
   /** Generalize plan mode to non-Claude brands via prompt discipline + kleron_propose_plan */
   'agents.planFlow.enabled': boolean
   /** Show a live list of the agent's in-flight background tasks on Agents-panel run cards */
@@ -430,28 +427,6 @@ export interface SettingsSchema {
   'wiki.showMeta': boolean
   /** Show the backlinks footer in the wiki read view */
   'wiki.showBacklinks': boolean
-
-  // Project Management — Professor (global learning store)
-  /** Enable the Professor learning store, contextual tips, and `kleron_professor_*` agent tools */
-  'professor.enabled': boolean
-  /** Inject the Professor recording directive + nudge that prompt agents to record lessons as they work */
-  'professor.reinforcement.enabled': boolean
-  /** Enable scheduled Professor review sessions */
-  'professor.reviews.enabled': boolean
-  /** Minimum hours between periodic review-session prompts */
-  'professor.reviews.frequencyHours': number
-  /** Maximum lessons in one review session */
-  'professor.reviews.sessionSize': number
-  /** Automatically extract candidate lessons from chat transcripts (they land pending approval) */
-  'professor.extraction.enabled': boolean
-  /** Which engine runs the extraction call — a local Ollama model or a one-shot sub-CLI */
-  'professor.extraction.backend': 'local' | 'cli'
-  /** Minutes of conversation inactivity before an idle extraction pass runs */
-  'professor.extraction.idleDebounceMinutes': number
-  /** Skip extraction for sessions with fewer than this many new user turns */
-  'professor.extraction.minMessages': number
-  /** Maximum lessons recorded from a single extraction run (flood guard) */
-  'professor.extraction.maxLessonsPerRun': number
 
   // Project Management — Workstreams (.kleron/workstreams.json registry)
   /** Enable workstreams — higher-order grouping buckets that give cards a stable tag (e.g. WA-12) */
