@@ -11,6 +11,7 @@
         @click="chatStore.toggleSidebar()"
       />
       <AgentSelector
+        v-model:open="agentPickerOpen"
         :selected-id="composerAgent?.id"
         :disabled="props.streaming"
         @select="emit('agentChange', $event)"
@@ -159,7 +160,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -206,6 +207,18 @@ const composerFafo = computed<boolean>({
 })
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
+
+// Keyboard-driven agent picker. A shortcut can't reach this popover directly,
+// so the store bumps a nonce carrying the target composer key; open only when
+// it's this bar's thread and we're not mid-turn.
+const agentPickerOpen = ref(false)
+watch(
+  () => chatStore.agentPickerRequest,
+  (req) => {
+    if (props.streaming) return
+    if (req.key === convId.value) agentPickerOpen.value = true
+  }
+)
 
 const freshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,

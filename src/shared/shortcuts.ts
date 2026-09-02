@@ -44,6 +44,11 @@ export type ShortcutAction =
   | 'chat.permission.allowAlways'
   | 'chat.permission.deny'
   | 'chat.permissionMode.cycle'
+  | 'chat.agent.select'
+  | 'chat.effort.increase'
+  | 'chat.effort.decrease'
+  | 'chat.fafo.toggle'
+  | 'chat.freshMode.toggle'
   | 'chat.speech.speakMessage'
   | 'chat.speech.stop'
   | 'chat.speech.dictate'
@@ -120,6 +125,11 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'chat.permission.allowAlways': 'ctrl_alt_shift_a',
   'chat.permission.deny': 'ctrl_alt_d',
   'chat.permissionMode.cycle': 'ctrl_alt_m',
+  'chat.agent.select': 'ctrl_alt_e',
+  'chat.effort.increase': 'ctrl_alt_arrowup',
+  'chat.effort.decrease': 'ctrl_alt_arrowdown',
+  'chat.fafo.toggle': 'ctrl_alt_f',
+  'chat.freshMode.toggle': 'ctrl_alt_shift_f',
   'chat.speech.speakMessage': 'ctrl_alt_s',
   'chat.speech.stop': 'ctrl_alt_shift_s',
   'chat.speech.dictate': 'ctrl_alt_d',

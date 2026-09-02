@@ -591,6 +591,63 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // Composer selection — agent picker, effort cycle, FAFO/Fresh toggles. All
+  // use ctrl+alt combos, so they never collide with typing into an input.
+  const agentSelectKey = resolve('chat.agent.select')
+  if (agentSelectKey && matchesNuxtShortcut(e, agentSelectKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    chatStore.requestAgentPicker(chatStore.currentConversationId)
+    return
+  }
+
+  const effortUpKey = resolve('chat.effort.increase')
+  if (effortUpKey && matchesNuxtShortcut(e, effortUpKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const result = chatStore.cycleEffort(1)
+    if (result) toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
+    else toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
+    return
+  }
+
+  const effortDownKey = resolve('chat.effort.decrease')
+  if (effortDownKey && matchesNuxtShortcut(e, effortDownKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const result = chatStore.cycleEffort(-1)
+    if (result) toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
+    else toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
+    return
+  }
+
+  const fafoKey = resolve('chat.fafo.toggle')
+  if (fafoKey && matchesNuxtShortcut(e, fafoKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const on = chatStore.toggleFafo()
+    toast.add({
+      title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
+      icon: 'i-lucide-bomb',
+      color: on ? 'warning' : 'neutral'
+    })
+    return
+  }
+
+  const freshKey = resolve('chat.freshMode.toggle')
+  if (freshKey && matchesNuxtShortcut(e, freshKey)) {
+    e.preventDefault()
+    e.stopPropagation()
+    const on = !(settingsStore.get('chat.freshMode') as boolean)
+    void settingsStore.set('chat.freshMode', on)
+    toast.add({
+      title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
+      icon: 'i-lucide-sparkles',
+      color: on ? 'primary' : 'neutral'
+    })
+    return
+  }
+
   // Push the next queued chat message past the running turn. Only swallows the
   // key when something is actually queued, so the binding stays free otherwise.
   const queuePushKey = resolve('chat.queue.pushNext')

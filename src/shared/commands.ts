@@ -338,6 +338,36 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-shield-check'
   },
   {
+    id: 'chat:select-agent',
+    label: 'Chat: Select Agent',
+    category: 'Chat',
+    icon: 'i-lucide-bot'
+  },
+  {
+    id: 'chat:effort-increase',
+    label: 'Chat: Increase Effort',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-up'
+  },
+  {
+    id: 'chat:effort-decrease',
+    label: 'Chat: Decrease Effort',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-down'
+  },
+  {
+    id: 'chat:toggle-fafo',
+    label: 'Chat: Toggle FAFO Mode',
+    category: 'Chat',
+    icon: 'i-lucide-bomb'
+  },
+  {
+    id: 'chat:toggle-fresh',
+    label: 'Chat: Toggle Fresh Mode',
+    category: 'Chat',
+    icon: 'i-lucide-sparkles'
+  },
+  {
     id: 'chat:speak-last',
     label: 'Chat: Speak Last Assistant Message',
     category: 'Chat',
@@ -853,6 +883,11 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'chat:permission-allow-always': 'chat.permission.allowAlways',
   'chat:permission-deny': 'chat.permission.deny',
   'chat:permission-cycle-mode': 'chat.permissionMode.cycle',
+  'chat:select-agent': 'chat.agent.select',
+  'chat:effort-increase': 'chat.effort.increase',
+  'chat:effort-decrease': 'chat.effort.decrease',
+  'chat:toggle-fafo': 'chat.fafo.toggle',
+  'chat:toggle-fresh': 'chat.freshMode.toggle',
   'chat:speak-last': 'chat.speech.speakMessage',
   'chat:stop-speech': 'chat.speech.stop',
   'chat:toggle-dictation': 'chat.speech.dictate',

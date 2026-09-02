@@ -50,6 +50,43 @@ export function useAgentCommands(): void {
     toast.add({ title: MODE_TOAST[mode].label, icon: MODE_TOAST[mode].icon })
   })
 
+  // ── Chat composer selection (agent / effort / FAFO / fresh) ──────────────
+
+  registerAction('chat:select-agent', () => {
+    chatStore.requestAgentPicker(chatStore.currentConversationId)
+  })
+
+  function cycleEffort(step: 1 | -1): void {
+    const result = chatStore.cycleEffort(step)
+    if (!result) {
+      toast.add({ title: 'Selected agent has no adjustable effort', icon: 'i-lucide-brain' })
+      return
+    }
+    toast.add({ title: `Effort: ${result.label}`, icon: 'i-lucide-brain' })
+  }
+
+  registerAction('chat:effort-increase', () => cycleEffort(1))
+  registerAction('chat:effort-decrease', () => cycleEffort(-1))
+
+  registerAction('chat:toggle-fafo', () => {
+    const on = chatStore.toggleFafo()
+    toast.add({
+      title: on ? 'FAFO ON — next kickoff runs on the current branch, no worktree' : 'FAFO off',
+      icon: 'i-lucide-bomb',
+      color: on ? 'warning' : 'neutral'
+    })
+  })
+
+  registerAction('chat:toggle-fresh', () => {
+    const on = !(settingsStore.get('chat.freshMode') as boolean)
+    void settingsStore.set('chat.freshMode', on)
+    toast.add({
+      title: on ? 'Fresh Mode ON — every send starts a new conversation' : 'Fresh Mode off',
+      icon: 'i-lucide-sparkles',
+      color: on ? 'primary' : 'neutral'
+    })
+  })
+
   registerAction('chat:cycle-density', () => {
     const current = settingsStore.get('chat.densityMode') as ChatDensityMode
     const idx = DENSITY_CYCLE.indexOf(current)

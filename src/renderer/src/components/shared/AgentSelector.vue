@@ -137,7 +137,10 @@ const emit = defineEmits<{
 
 const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
 
-const open = ref(false)
+// Open state is a model so a parent (e.g. a keyboard shortcut in
+// AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
+// many callers that drive it purely via its trigger button.
+const open = defineModel<boolean>('open', { default: false })
 const searchTerm = ref('')
 const paletteValue = ref<string | undefined>(undefined)
 

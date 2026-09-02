@@ -894,6 +894,74 @@ export const useChatStore = defineStore('chat', () => {
     return next
   }
 
+  // ── Effort cycle (keyboard / palette) ────────────────────────────────────
+  // Richest → leanest ring, filtered per the selected agent exactly like the
+  // effort picker (AgentSelectorBar): max/ultracode stay Claude-only and 'none'
+  // only appears when an agent lists it in `validEfforts`.
+  const EFFORT_CYCLE: (EffortLevel | null)[] = [
+    null,
+    'low',
+    'medium',
+    'high',
+    'xhigh',
+    'max',
+    'ultracode',
+    'none'
+  ]
+  const EFFORT_LABELS: Record<string, string> = {
+    '': 'Default',
+    none: 'None',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'XHigh',
+    max: 'Max',
+    ultracode: 'Ultracode'
+  }
+
+  function effortCycleFor(agent: AgentConfig | null): (EffortLevel | null)[] {
+    if (!agent?.supportsEffort) return []
+    const valid = agent.validEfforts
+    if (valid) return EFFORT_CYCLE.filter((e) => e === null || valid.includes(e))
+    return agent.brand === 'claude'
+      ? EFFORT_CYCLE.filter((e) => e !== 'none')
+      : EFFORT_CYCLE.filter((e) => e !== 'max' && e !== 'ultracode' && e !== 'none')
+  }
+
+  /** Whether the focused conversation's agent exposes adjustable reasoning effort. */
+  const canCycleEffort = computed(() => effortCycleFor(selectedAgent.value).length > 0)
+
+  /**
+   * Step the focused conversation's effort (+1 richer, -1 leaner), brand-filtered.
+   * Returns the new effort + display label, or null when the selected agent has
+   * no adjustable effort (the caller surfaces that).
+   */
+  function cycleEffort(step: 1 | -1): { effort: EffortLevel | null; label: string } | null {
+    const cycle = effortCycleFor(selectedAgent.value)
+    if (cycle.length === 0) return null
+    const i = cycle.indexOf(selectedEffort.value)
+    const base = i === -1 ? 0 : i
+    const next = cycle[(base + step + cycle.length) % cycle.length]
+    selectedEffort.value = next
+    return { effort: next, label: EFFORT_LABELS[next ?? ''] ?? 'Default' }
+  }
+
+  /** Flip the focused conversation's FAFO toggle. Returns the new value. */
+  function toggleFafo(): boolean {
+    const next = !fafoMode.value
+    fafoMode.value = next
+    return next
+  }
+
+  // ── Agent picker (keyboard) ──────────────────────────────────────────────
+  // A shortcut can't reach into a specific AgentSelectorBar's popover, so it
+  // bumps this nonce carrying the target composer key; the bar whose thread
+  // matches opens its own keyboard-navigable picker. Targets the focused chat.
+  const agentPickerRequest = ref<{ key: string | null; nonce: number }>({ key: null, nonce: 0 })
+  function requestAgentPicker(convId: string | null): void {
+    agentPickerRequest.value = { key: convId, nonce: agentPickerRequest.value.nonce + 1 }
+  }
+
   /**
    * First pending generic gated-tool request for the focused conversation.
    * AskUserQuestion / ExitPlanMode are excluded — they need the richer card
@@ -2095,6 +2163,11 @@ export const useChatStore = defineStore('chat', () => {
     setPermissionModeFor,
     syncPermissionMode,
     cyclePermissionMode,
+    canCycleEffort,
+    cycleEffort,
+    toggleFafo,
+    agentPickerRequest,
+    requestAgentPicker,
     allowFocusedPermission,
     denyFocusedPermission,
     allowFocusedAlways,
