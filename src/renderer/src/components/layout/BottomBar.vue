@@ -49,6 +49,28 @@
     </template>
 
     <div class="ml-auto" />
+    <!-- Global attention: background conversations awaiting a permission or
+         question. Reuses the run-card focus path — a single indicator, not a
+         second notification center (WS17-5). -->
+    <UTooltip
+      v-if="needsInputCount > 0"
+      :text="`${needsInputCount} conversation${needsInputCount === 1 ? '' : 's'} waiting for your response`"
+    >
+      <button
+        type="button"
+        class="flex items-center gap-1.5 rounded px-1.5 text-warning hover:bg-warning/10 transition-colors cursor-pointer"
+        aria-label="Conversations waiting for your response"
+        @click="focusNeedsInput"
+      >
+        <span class="relative flex size-2 shrink-0">
+          <span
+            class="absolute inline-flex size-full rounded-full bg-warning opacity-75 animate-ping"
+          />
+          <span class="relative inline-flex size-2 rounded-full bg-warning" />
+        </span>
+        <span class="tabular-nums font-medium">{{ needsInputCount }} waiting</span>
+      </button>
+    </UTooltip>
     <WidgetHost />
   </div>
 
@@ -168,13 +190,23 @@
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
-import { dockviewApi } from '@renderer/stores/layout'
+import { useChatStore } from '@renderer/stores/chat'
+import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
 import WidgetHost from './WidgetHost.vue'
 
 const gitStore = useGitStore()
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
+
+// Global attention indicator for background conversations needing input.
+const chatStore = useChatStore()
+const layoutStore = useLayoutStore()
+const needsInputCount = computed(() => chatStore.conversationsNeedingInput.length)
+function focusNeedsInput(): void {
+  const id = chatStore.conversationsNeedingInput[0]
+  if (id) layoutStore.openConversationPanel(id)
+}
 
 function goToVersionControl(): void {
   const api = dockviewApi.value

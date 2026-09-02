@@ -31,6 +31,16 @@
 
       <div class="shrink-0 flex items-center gap-1.5">
         <span
+          v-if="needsInput"
+          class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-warning/15 text-warning ring-1 ring-warning/40"
+        >
+          <UIcon
+            name="i-lucide-hand"
+            class="size-3"
+          />
+          Needs input
+        </span>
+        <span
           class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium"
           :class="statusChipClass"
         >
@@ -191,6 +201,7 @@ import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from '
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -206,6 +217,14 @@ const layoutStore = useLayoutStore()
 function focusConversation(): void {
   layoutStore.openConversationPanel(props.run.conversationId)
 }
+
+// Background-attention: this run's conversation has a pending permission or
+// question. Surfaced here (an existing global surface) so a background request
+// can be found and focused without a second notification center (WS17-5).
+const chatStore = useChatStore()
+const needsInput = computed(() =>
+  chatStore.conversationsNeedingInput.includes(props.run.conversationId)
+)
 
 // A run is deletable from history only once it's terminal — never while live.
 const isActiveRun = computed(() => isActiveRunStatus(props.run.status))
