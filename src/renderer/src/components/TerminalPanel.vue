@@ -19,7 +19,7 @@
       variant="link"
       size="xs"
       class="shrink-0"
-      :ui="{ list: 'px-2' }"
+      :ui="PANEL_TABS_UI"
       @update:model-value="onTabSelect"
       @dragover="onTabBarDragOver"
       @drop="onTabBarDrop"
@@ -153,6 +153,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
+import { PANEL_TABS_UI } from './panels/_shared/panelTabs'
 
 const props = defineProps<{
   groupId: string

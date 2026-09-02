@@ -19,11 +19,7 @@
           variant="link"
           size="xs"
           class="h-full min-h-0"
-          :ui="{
-            root: 'items-stretch',
-            list: 'shrink-0 px-2',
-            content: 'flex-1 min-h-0 relative'
-          }"
+          :ui="PANEL_TABS_UI"
           @update:model-value="onTabSelect"
         >
           <template #trailing="{ item }">
@@ -101,6 +97,7 @@ import CodeTab from '@renderer/components/code/CodeTab.vue'
 import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
 import DockviewProviders from './DockviewProviders.vue'
+import { PANEL_TABS_UI } from './_shared/panelTabs'
 
 const props = defineProps<{
   params?: {

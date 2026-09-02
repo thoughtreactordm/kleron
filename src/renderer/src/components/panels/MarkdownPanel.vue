@@ -17,11 +17,7 @@
           variant="link"
           size="xs"
           class="h-full min-h-0"
-          :ui="{
-            root: 'items-stretch',
-            list: 'shrink-0 px-2',
-            content: 'flex-1 min-h-0 relative'
-          }"
+          :ui="PANEL_TABS_UI"
           @update:model-value="onTabSelect"
         >
           <template #trailing="{ item }">
@@ -146,6 +142,7 @@ import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useEditorMenuItems } from '@renderer/composables/useEditorMenuItems'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
+import { PANEL_TABS_UI } from './_shared/panelTabs'
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'

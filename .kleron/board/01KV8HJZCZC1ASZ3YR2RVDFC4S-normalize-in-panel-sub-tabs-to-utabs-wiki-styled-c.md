@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HJZCZC1ASZ3YR2RVDFC4S
 title: 'Normalize in-panel sub-tabs to UTabs (Wiki-styled, close always visible)'
-status: backlog
+status: done
 priority: low
 labels:
   - renderer
@@ -10,9 +10,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-5
 effort: medium
-order: 7
+order: 4
 created: '2026-06-16T15:42:49.247Z'
-updated: '2026-06-16T15:42:49.247Z'
+updated: '2026-09-02T18:12:21.586Z'
 ---
 **Agent:** _tbd_ (effort: medium) · Migrate all in-panel sub-tabs (mix of Nuxt UI `UTabs` + custom) to `UTabs`, styled like the Wiki tabs but with the **close icon always visible** (fix Wiki's hide-on-unfocused flaw).
 
