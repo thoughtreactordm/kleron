@@ -22,7 +22,6 @@ const SECTION_LABELS: Record<string, string> = {
   ai: 'Ollama Local Models AI',
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   ouro: 'Ouro Loop Builder Guards Budget Alarm',
-  pi: 'Pi Agent',
   mcp: 'MCP Model Context Protocol Tools Servers Claude Codex Project Global',
   wellbeing: 'Wellbeing Health',
   widgets: 'Widgets',
@@ -982,15 +981,6 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'Ollama Context Window (num_ctx)',
     description: 'Ollama context window num_ctx tokens history multi-turn truncation memory'
-  },
-
-  // Pi Agent
-  {
-    id: 'pi.models',
-    section: 'pi',
-    label: 'Pi Agent Models',
-    description:
-      'Pi coding agent models available in Chat model picker provider model-id anthropic claude'
   },
 
   // MCP

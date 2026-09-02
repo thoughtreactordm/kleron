@@ -12,15 +12,7 @@ const ENDPOINT: KleronMcpEndpoint = {
 
 describe('adapter registry', () => {
   it('covers every brand and round-trips through getAdapter', () => {
-    const brands: AgentBrand[] = [
-      'claude',
-      'openai',
-      'cursor',
-      'ollama',
-      'pi',
-      'openrouter',
-      'kimi'
-    ]
+    const brands: AgentBrand[] = ['claude', 'openai', 'cursor', 'ollama', 'openrouter', 'kimi']
     for (const brand of brands) {
       expect(getAdapter(brand)).toBe(ADAPTERS[brand])
       expect(ADAPTERS[brand].brand).toBe(brand)
@@ -90,7 +82,7 @@ describe('codex injection recipe', () => {
 
 describe('brands without MCP attachment', () => {
   it('return empty injection args', () => {
-    for (const brand of ['cursor', 'ollama', 'pi', 'openrouter', 'kimi'] as const) {
+    for (const brand of ['cursor', 'ollama', 'openrouter', 'kimi'] as const) {
       expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
       expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
     }

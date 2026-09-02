@@ -69,7 +69,6 @@
         <SettingsRuntimeAdapter v-else-if="activeSection === 'adapter'" />
         <SettingsOuro v-else-if="activeSection === 'ouro'" />
         <SettingsProjectManagement v-else-if="activeSection === 'projectManagement'" />
-        <SettingsPiAgent v-else-if="activeSection === 'pi'" />
         <SettingsMcpLibrary v-else-if="activeSection === 'mcp'" />
         <SettingsWellbeing v-else-if="activeSection === 'wellbeing'" />
         <SettingsWidgets v-else-if="activeSection === 'widgets'" />
@@ -164,7 +163,6 @@
           v-if="matchedSections?.has('projectManagement')"
           :filter="matchedEntries"
         />
-        <SettingsPiAgent v-if="matchedSections?.has('pi')" />
         <SettingsMcpLibrary v-if="matchedSections?.has('mcp')" />
         <SettingsWellbeing
           v-if="matchedSections?.has('wellbeing')"
@@ -199,7 +197,6 @@ import SettingsChat from './SettingsChat.vue'
 import SettingsAI from './SettingsAI.vue'
 import SettingsRuntimeAdapter from './SettingsRuntimeAdapter.vue'
 import SettingsOuro from './SettingsOuro.vue'
-import SettingsPiAgent from './SettingsPiAgent.vue'
 import SettingsMcpLibrary from './SettingsMcpLibrary.vue'
 import SettingsInsights from './SettingsInsights.vue'
 import SettingsWellbeing from './SettingsWellbeing.vue'
@@ -240,7 +237,6 @@ const sections = [
   { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
   { id: 'ouro', label: 'Ouro', icon: 'i-lucide-infinity' },
   { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },
-  { id: 'pi', label: 'Pi Agent', icon: 'i-lucide-pi' },
   { id: 'mcp', label: 'MCP', icon: 'i-lucide-plug' },
   { id: 'wellbeing', label: 'Wellbeing', icon: 'i-lucide-heart-pulse' },
   { id: 'widgets', label: 'Widgets', icon: 'i-lucide-blocks' },

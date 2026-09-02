@@ -16,7 +16,6 @@ export type SettingsSectionId =
   | 'ai'
   | 'adapter'
   | 'ouro'
-  | 'pi'
   | 'mcp'
   | 'wellbeing'
   | 'widgets'

@@ -129,7 +129,6 @@ const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
   cursor: 'Cursor',
   ollama: 'Ollama',
   openai: 'OpenAI',
-  pi: 'Pi',
   openrouter: 'OpenRouter',
   kimi: 'Kimi'
 }

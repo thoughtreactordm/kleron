@@ -463,7 +463,6 @@ const BRAND_LABELS: Record<string, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
   openai: 'OpenAI',
-  pi: 'Pi',
   ollama: 'Ollama'
 }
 

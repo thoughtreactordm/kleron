@@ -3,7 +3,6 @@ import { CLAUDE_ADAPTER } from './claude'
 import { CODEX_ADAPTER } from './codex'
 import { CURSOR_ADAPTER } from './cursor'
 import { OLLAMA_ADAPTER } from './ollama'
-import { PI_ADAPTER } from './pi'
 import { OPENROUTER_ADAPTER } from './openrouter'
 import { KIMI_ADAPTER } from './kimi'
 
@@ -15,7 +14,6 @@ export {
   CODEX_ADAPTER,
   CURSOR_ADAPTER,
   OLLAMA_ADAPTER,
-  PI_ADAPTER,
   OPENROUTER_ADAPTER,
   KIMI_ADAPTER
 }
@@ -25,7 +23,6 @@ export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
   openai: CODEX_ADAPTER,
   cursor: CURSOR_ADAPTER,
   ollama: OLLAMA_ADAPTER,
-  pi: PI_ADAPTER,
   openrouter: OPENROUTER_ADAPTER,
   kimi: KIMI_ADAPTER
 }

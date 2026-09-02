@@ -12,7 +12,6 @@
 
 export type CapabilityId =
   | 'cli.claude'
-  | 'cli.pi'
   | 'cli.cursor'
   | 'cli.codex'
   | 'speech.piper'
@@ -33,17 +32,15 @@ export type CapabilityMap = Record<CapabilityId, CapabilityResult>
  * `AgentConfig.brand` → the capability that gates it. `ollama` is intentionally
  * absent: it is already gated by `chatStore.ollamaModels.length`.
  */
-export const BRAND_CAPABILITY: Record<'claude' | 'cursor' | 'openai' | 'pi', CapabilityId> = {
+export const BRAND_CAPABILITY: Record<'claude' | 'cursor' | 'openai', CapabilityId> = {
   claude: 'cli.claude',
   cursor: 'cli.cursor',
-  openai: 'cli.codex',
-  pi: 'cli.pi'
+  openai: 'cli.codex'
 }
 
 /** Human-facing label + install hint shown in the disabled-state tooltip. */
 export const CAPABILITY_META: Record<CapabilityId, { label: string; hint: string }> = {
   'cli.claude': { label: 'Claude Code', hint: 'Requires the `claude` CLI on your PATH.' },
-  'cli.pi': { label: 'Pi', hint: 'Requires the `pi` CLI on your PATH.' },
   'cli.cursor': { label: 'Cursor', hint: 'Requires the Cursor `agent` CLI on your PATH.' },
   'cli.codex': { label: 'Codex', hint: 'Requires the `codex` CLI on your PATH.' },
   'speech.piper': { label: 'Piper TTS', hint: 'Bundled Piper binary not found.' },

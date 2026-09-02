@@ -211,15 +211,13 @@ const BRAND_LABELS: Record<string, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
   ollama: 'Ollama',
-  openai: 'OpenAI',
-  pi: 'Pi'
+  openai: 'OpenAI'
 }
 
 const BRAND_BADGE_COLORS: Record<string, string> = {
   claude: 'primary',
   openai: 'success',
   cursor: 'secondary',
-  pi: 'warning',
   ollama: 'neutral'
 }
 

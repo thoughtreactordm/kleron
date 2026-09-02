@@ -354,10 +354,6 @@ export interface SettingsSchema {
   /** Escape hatch: path to a user-provided GGML model file (empty = managed download) */
   'chat.speech.stt.modelPath': string
 
-  // Pi Agent
-  /** User-managed list of Pi model entries in provider/model format */
-  'pi.models': Array<{ id: string; label: string; enabled: boolean }>
-
   // Agents — Kleron MCP bridge (runtime adapter)
   /** Attach Kleron's internal MCP server to agent CLI sessions (parity + app tools) */
   'agents.mcp.enabled': boolean

@@ -249,10 +249,6 @@ declare global {
       ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
-      piListModels: () => Promise<
-        | { ok: true; result: Array<{ provider: string; model: string }> }
-        | { ok: false; error: string }
-      >
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
@@ -445,7 +441,7 @@ declare global {
       // Kleron MCP bridge (0.9 — runtime adapter)
       kleronMcpIssueSession: (opts: {
         conversationId: string
-        brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
+        brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
         agentLabel?: string
         transport?: 'one-shot' | 'stream-session'
         terminalId?: string

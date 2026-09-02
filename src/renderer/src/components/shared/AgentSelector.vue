@@ -94,7 +94,6 @@ const BRAND_LABELS: Record<string, string> = {
   cursor: 'Cursor',
   ollama: 'Ollama',
   openai: 'OpenAI',
-  pi: 'Pi',
   openrouter: 'OpenRouter',
   kimi: 'Kimi'
 }
@@ -104,7 +103,6 @@ const BRAND_ORDER: string[] = [
   'claude',
   'openai',
   'cursor',
-  'pi',
   'ollama',
   'openrouter',
   'kimi',

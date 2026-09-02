@@ -33,7 +33,6 @@ export type UsageSource =
   | 'claude'
   | 'codex'
   | 'cursor'
-  | 'pi'
   | 'ollama'
   | 'openai'
   | 'openrouter'

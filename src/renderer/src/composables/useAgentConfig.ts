@@ -2,7 +2,6 @@ import { computed } from 'vue'
 
 import type { AgentConfig } from '@renderer/types'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
-import { useSettingsStore } from '@renderer/stores/settings'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
@@ -61,21 +60,6 @@ const CLAUDE_BASE = {
     'stream-json',
     '--dangerously-skip-permissions'
   ]
-}
-
-/** Pi headless flags — JSON stream mode with non-interactive print */
-const PI_HEADLESS = '--mode json -p'
-
-const PI_BASE = {
-  icon: 'i-lucide-pi',
-  brand: 'pi' as const,
-  cliCommand: 'pi',
-  promptMode: 'inline-prompt' as const,
-  shell: AGENT_SHELL,
-  headlessFlags: PI_HEADLESS,
-  supportsRemoteControl: false,
-  supportsResume: false,
-  supportsEffort: false
 }
 
 const PHASE1_AGENTS: AgentConfig[] = [
@@ -276,30 +260,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
   }
 ]
 
-interface PiModelEntry {
-  id: string
-  label: string
-  enabled: boolean
-}
-
-function buildPiAgents(models: PiModelEntry[]): AgentConfig[] {
-  return models
-    .filter((m) => m.enabled)
-    .map((m) => ({
-      ...PI_BASE,
-      id: `pi-${m.id.replace(/\//g, '-')}`,
-      label: m.label,
-      model: m.id,
-      capability: getOpenAIModelCapability(m.id),
-      supportsEffort:
-        getOpenAIModelCapability(m.id)?.supportsReasoningEffort ?? PI_BASE.supportsEffort,
-      validEfforts: getOpenAIModelCapability(m.id)?.reasoningEfforts,
-      // Pi's provider/model syntax does not guarantee that the transport can
-      // send binary image parts, even when the underlying OpenAI model can see.
-      supportsVision: false
-    }))
-}
-
 /**
  * Synthesize an AgentConfig for each installed Ollama model so Ollama uses the
  * same `selectedAgent` path as every other brand. These have no CLI (the
@@ -340,19 +300,13 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
 
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
-  const settingsStore = useSettingsStore()
   const capStore = useCapabilitiesStore()
   const ollama = useOllamaModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
-    const piModels = (settingsStore.get('pi.models') as PiModelEntry[]) ?? []
-    return [
-      ...PHASE1_AGENTS,
-      ...buildPiAgents(piModels),
-      ...buildOllamaAgents(ollama.installed.value)
-    ]
+    return [...PHASE1_AGENTS, ...buildOllamaAgents(ollama.installed.value)]
   })
 
   /** Whether an agent's gating CLI is detected (fails open before detection). */

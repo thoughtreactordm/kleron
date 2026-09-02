@@ -1247,7 +1247,6 @@ export class AgentParser {
 // ---------------------------------------------------------------------------
 
 import { CodexParser } from './CodexParserService'
-import { PiParser } from './PiParserService'
 
 interface StreamParserAdapter {
   feed(data: string): void
@@ -1306,11 +1305,6 @@ export class StreamParserService {
         tabId,
         new CodexParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn, transportMode)
       )
-      return
-    }
-
-    if (agentBrand === 'pi') {
-      this.parsers.set(tabId, new PiParser(tabId, agentLabel, emitFn, emitCostFn, emitHandoffFn))
       return
     }
 

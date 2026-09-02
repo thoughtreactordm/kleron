@@ -14,7 +14,7 @@
 import type { CapabilityId } from '../capabilities'
 import type { MarkerGrammarSpec } from './markerGrammar'
 
-export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
+export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
 
 /**
  * Parser dispatch key consumed by StreamParserService.attach().
@@ -24,7 +24,7 @@ export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'ope
  * `kra-runtime-design` Q6). They reuse the vestigial `'ollama'` kind for
  * descriptor parity only; `attach()` is never called for them.
  */
-export type ParserKind = 'claude' | 'codex' | 'cursor' | 'ollama' | 'pi'
+export type ParserKind = 'claude' | 'codex' | 'cursor' | 'ollama'
 
 /**
  * Chat permission modes. Mirrors the union used by the chat store

@@ -67,9 +67,8 @@ export async function detectCapabilities(force = false): Promise<CapabilityMap> 
   // CLI probes each spawn a process — run them in parallel so total latency is
   // ~the slowest probe, not the sum. resolveLoginShellPATH is internally cached,
   // so the costly login-shell spawn happens at most once across all of them.
-  const [claude, pi, cursor, codex] = await Promise.all([
+  const [claude, cursor, codex] = await Promise.all([
     probeCli('claude'),
-    probeCli('pi'),
     probeCli('agent'),
     probeCli(CODEX_CMD)
   ])
@@ -79,7 +78,6 @@ export async function detectCapabilities(force = false): Promise<CapabilityMap> 
 
   _cache = {
     'cli.claude': result('cli.claude', claude),
-    'cli.pi': result('cli.pi', pi),
     'cli.cursor': result('cli.cursor', cursor),
     'cli.codex': result('cli.codex', codex),
     'speech.piper': result('speech.piper', piper.available, piper.detail),

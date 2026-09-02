@@ -161,23 +161,6 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.speech.stt.binaryPath': '',
   'chat.speech.stt.modelPath': '',
 
-  // Pi Agent
-  'pi.models': [
-    { id: 'anthropic/claude-fable-5', label: 'Claude Fable 5', enabled: true },
-    { id: 'anthropic/claude-opus-5', label: 'Claude Opus 5', enabled: true },
-    { id: 'anthropic/claude-opus-4-8', label: 'Claude Opus 4.8', enabled: true },
-    { id: 'anthropic/claude-opus-4-7', label: 'Claude Opus 4.7', enabled: true },
-    { id: 'anthropic/claude-sonnet-4-6', label: 'Claude Sonnet 4.6', enabled: true },
-    { id: 'anthropic/claude-haiku-4-5', label: 'Claude Haiku 4.5', enabled: true },
-    { id: 'openai-codex/gpt-5.6-sol', label: 'GPT 5.6 Sol', enabled: true },
-    { id: 'openai-codex/gpt-5.6-terra', label: 'GPT 5.6 Terra', enabled: true },
-    { id: 'openai-codex/gpt-5.6-luna', label: 'GPT 5.6 Luna', enabled: true },
-    { id: 'openai-codex/gpt-5.5', label: 'GPT 5.5', enabled: true },
-    { id: 'openai-codex/gpt-5.4', label: 'GPT 5.4', enabled: true },
-    { id: 'openai-codex/gpt-5.4-mini', label: 'GPT 5.4 Mini', enabled: true },
-    { id: 'openai-codex/gpt-5.3-codex-spark', label: 'GPT 5.3 Codex Spark', enabled: false }
-  ],
-
   // Agents — Kleron MCP bridge
   'agents.mcp.enabled': true,
   'agents.mcp.interactionTimeoutMinutes': 30,

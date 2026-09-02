@@ -463,11 +463,6 @@ const api = {
     >,
   ollamaOpenExternal: (url: string) =>
     ipcRenderer.invoke('ollama:openExternal', url) as Promise<void>,
-  piListModels: () =>
-    ipcRenderer.invoke('pi:listModels') as Promise<
-      | { ok: true; result: Array<{ provider: string; model: string }> }
-      | { ok: false; error: string }
-    >,
 
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>
@@ -746,7 +741,7 @@ const api = {
   // Kleron MCP bridge (0.9 — runtime adapter)
   kleronMcpIssueSession: (opts: {
     conversationId: string
-    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'pi' | 'openrouter' | 'kimi'
+    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
     agentLabel?: string
     transport?: 'one-shot' | 'stream-session'
     terminalId?: string

@@ -1054,16 +1054,6 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'general'
   },
 
-  // ── Pi Agent ─────────────────────────────────────────────────────────────
-  {
-    key: 'pi.models',
-    valueType: 'record',
-    default: [],
-    description:
-      'Pi agent model registry — models available as Pi agent entries in the chat model picker',
-    group: 'ai'
-  },
-
   // ── Agents — Kleron MCP bridge ───────────────────────────────────────────
   {
     key: 'agents.mcp.enabled',

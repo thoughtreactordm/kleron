@@ -373,8 +373,7 @@ const selectedAgent = computed<AgentConfig | undefined>(
 const BRAND_LABELS: Record<string, string> = {
   claude: 'Claude',
   cursor: 'Cursor',
-  openai: 'OpenAI',
-  pi: 'Pi'
+  openai: 'OpenAI'
 }
 
 const agentMenuItems = computed<DropdownMenuItem[][]>(() => {

@@ -276,12 +276,6 @@ const PREVIEW_SEEDS: CommandSeed[] = [
 
 const AGENT_SEEDS: CommandSeed[] = [
   {
-    id: 'pi:cycle-model',
-    label: 'Cycle Pi Model',
-    category: 'Agent',
-    icon: 'i-lucide-repeat'
-  },
-  {
     id: 'agents:bridge-status',
     label: 'Show Kleron Bridge Status',
     category: 'Agent',
