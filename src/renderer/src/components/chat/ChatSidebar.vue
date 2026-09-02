@@ -302,11 +302,7 @@ function contextMenuItems(conv: ConversationSummary): ContextMenuItem[][] {
       {
         label: 'Open in new panel',
         icon: 'i-lucide-panel-right-open',
-        onSelect: () =>
-          layoutStore.addInstancePanel('chat', {
-            extraParams: { conversationId: conv.id },
-            title: conv.title
-          })
+        onSelect: () => layoutStore.openConversationPanel(conv.id)
       },
       {
         label: 'Rename',

@@ -6,6 +6,7 @@ import { useTerminalStore } from '../stores/terminal'
 import { useWorktreesStore } from '../stores/worktrees'
 import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
+import { useLayoutStore } from '../stores/layout'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import { adapterOf } from './useAgentConfig'
 import type { ExecutionMode } from '@renderer/types/terminal'
@@ -377,6 +378,7 @@ export function useKickoff() {
   const worktreesStore = useWorktreesStore()
   const kanbanStore = useKanbanStore()
   const taskBindingsStore = useTaskBindingsStore()
+  const layoutStore = useLayoutStore()
   const { saveDoc } = useMarkdownFiles()
   const toast = useToast()
 
@@ -544,6 +546,7 @@ export function useKickoff() {
           ? specDoc.title
           : (prompt?.slice(0, 80) ?? 'Agent session')
       const convId = await chatStore.ensureConversation(convTitle)
+      void layoutStore.openConversationPanel(convId)
 
       const isAlive = await window.api.claudeStreamIsAlive(convId)
       const terminalId = `stream:${convId}`
@@ -907,6 +910,7 @@ export function useKickoff() {
     // focused one) so its thread, worktree, and binding stay one-to-one.
     chatStore.startNewChat()
     const conversationId = await chatStore.ensureConversation(card.title)
+    void layoutStore.openConversationPanel(conversationId)
     const terminalId = `stream:${conversationId}`
 
     const wt = await createCardWorktree(agent, conversationId, terminalId)

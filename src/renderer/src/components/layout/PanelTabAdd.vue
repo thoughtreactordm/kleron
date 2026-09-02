@@ -33,6 +33,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import { useLayoutStore } from '@renderer/stores/layout'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import DockviewProviders from '../panels/DockviewProviders.vue'
+import { useChatStore } from '@renderer/stores/chat'
 
 interface ContainerGroupApi {
   location?: { type: string }
@@ -138,6 +139,10 @@ function addPanelSplit(panelId: string): void {
 function addInstancePanelHere(baseId: string): void {
   if (baseId === 'terminal') {
     layout.addTerminalGroupPanel({ referenceId: props.params.activePanel?.id })
+  } else if (baseId === 'chat') {
+    void useChatStore()
+      .createConversation()
+      .then((id) => layout.openConversationPanel(id))
   } else {
     layout.addInstancePanel(baseId, { referenceId: props.params.activePanel?.id })
   }

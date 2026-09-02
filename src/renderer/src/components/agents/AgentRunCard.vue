@@ -190,7 +190,6 @@ import { formatCost, formatDuration } from './runFormat'
 import { statusDotClass as dotClassFor, statusChipClass as chipClassFor } from './runStatusStyle'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
-import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -203,22 +202,9 @@ const props = defineProps<{ run: AgentRun }>()
 // Clicking the card body focuses its conversation in chat — focus only; never
 // starts or stops a stream (D-PANEL). Action buttons stop propagation so they
 // don't also trigger this.
-const chatStore = useChatStore()
 const layoutStore = useLayoutStore()
 function focusConversation(): void {
-  const convId = props.run.conversationId
-
-  // If a spawned chat panel is bound to this conversation, focus it instead
-  // of switching the primary chat panel's conversation.
-  const spawnedPanelId = chatStore.findSpawnedPanelForConversation(convId)
-  if (spawnedPanelId) {
-    layoutStore.focusPanel(spawnedPanelId)
-    return
-  }
-
-  // No spawned panel — switch the primary chat and focus it.
-  void chatStore.switchConversation(convId)
-  layoutStore.focusPanel('chat')
+  layoutStore.openConversationPanel(props.run.conversationId)
 }
 
 // A run is deletable from history only once it's terminal — never while live.

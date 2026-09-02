@@ -17,7 +17,7 @@
       leave-to-class="!w-0 opacity-0"
     >
       <div
-        v-if="chatStore.sidebarOpen && !embedded && !isSpawnedPanel"
+        v-if="chatStore.sidebarOpen && !embedded && showSidebar"
         class="shrink-0 overflow-hidden"
         :style="{ width: `${sidebarWidth}px`, minWidth: '180px', maxWidth: '360px' }"
       >
@@ -473,6 +473,7 @@ import { useAppStore } from '@renderer/stores/app'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
+import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
 import ChatMessageList from '@renderer/components/chat/ChatMessageList.vue'
 import ChatUsageHUD from '@renderer/components/chat/ChatUsageHUD.vue'
 import ContextCardStrip from '@renderer/components/chat/ContextCardStrip.vue'
@@ -494,17 +495,12 @@ import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
 const props = defineProps<{
-  boundConversationId?: string | null
-  isSpawned?: boolean
-  /** Dockview panel id — used to give a spawned panel its own pre-send draft. */
-  instanceId?: string
-}>()
-
-const emit = defineEmits<{
-  'conversation-bound': [conversationId: string]
+  conversationId?: string | null
+  showSidebar?: boolean
 }>()
 
 const chatStore = useChatStore()
+const layoutStore = useLayoutStore()
 const contextCardsStore = useContextCardsStore()
 const appStore = useAppStore()
 const settingsStore = useSettingsStore()
@@ -540,51 +536,27 @@ const densityMessagesRootClass = computed(() => {
   }
 })
 
-// Spawned panels track their own conversation independently of the primary's
-// focus pointer. When bound to an existing conversation (sidebar → "Open in new
-// panel"), the ID is set immediately. When spawned fresh (PanelActions → "New
-// Chat Panel"), it starts null and is assigned on first message send.
-const spawnedConvId = ref<string | null>(props.boundConversationId ?? null)
-const isSpawnedPanel = computed(() => !!props.isSpawned)
+const showSidebar = computed(() => !!props.showSidebar)
 
-const effectiveConvId = computed(() =>
-  isSpawnedPanel.value ? spawnedConvId.value : chatStore.currentConversationId
-)
-
-// A spawned panel with no conversation yet gets its OWN draft bucket keyed by
-// panel id; the primary panel keeps the shared `DRAFT_KEY` (null). Without this,
-// every unsent panel collapses onto the single draft and the command bar mirrors.
-const draftKey = computed<string | null>(() =>
-  isSpawnedPanel.value && props.instanceId ? chatStore.draftKeyFor(props.instanceId) : null
-)
+// A panel-hosted Chat binds to its own conversation. The welcome embed
+// (conversationId null) still uses the draft / currentConversationId path.
+const effectiveConvId = computed(() => props.conversationId ?? chatStore.currentConversationId)
 
 /**
  * The key this panel's composer reads/writes. A real conversation once one
- * exists; otherwise this panel's own draft bucket (or the primary draft).
+ * exists; otherwise the welcome-embed draft (`DRAFT_KEY` via a null read).
  */
-const composerKey = computed<string | null>(() => effectiveConvId.value ?? draftKey.value)
+const composerKey = computed<string | null>(() => effectiveConvId.value)
 
-// Materialise this spawned panel's draft bucket up front (only when it has no
-// conversation yet). `readState` falls back to the shared DRAFT_KEY for any key
-// it doesn't find, so the bucket must exist before the first composer read/write
-// or the isolation silently collapses.
-if (draftKey.value && !spawnedConvId.value) chatStore.ensureComposerDraft(draftKey.value)
-
-// Composer selection scoped to THIS panel. Spawned panels must send with (and
-// mutate) their own agent/effort/FAFO, never the globally-focused conversation's
+// Composer selection scoped to THIS panel. Each panel sends with (and
+// mutates) its own agent/effort/FAFO, never the globally-focused conversation's
 // — the store's `selectedAgent`/`selectedEffort`/`fafoMode` computeds track focus.
 const composerAgent = computed(() => chatStore.agentConfigFor(composerKey.value))
 const composerEffort = computed(() => chatStore.effortFor(composerKey.value))
 const composerFafo = computed(() => chatStore.fafoFor(composerKey.value))
 
-const convMessages = computed<ChatMessage[]>(() => {
-  if (isSpawnedPanel.value && !spawnedConvId.value) return []
-  return chatStore.getMessagesFor(effectiveConvId.value)
-})
-const convIsStreaming = computed(() => {
-  if (isSpawnedPanel.value && !spawnedConvId.value) return false
-  return chatStore.isStreamingFor(effectiveConvId.value)
-})
+const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
+const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
 const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConvId.value))
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
@@ -870,10 +842,8 @@ onMounted(() => {
   }
   loadProjectFiles()
   unregisterDictation = dictation.registerSink(insertTranscript)
-  // A spawned panel bound to a background conversation must load that thread's
-  // state into the store, or its composer/messages fall back to the shared draft.
-  if (isSpawnedPanel.value && spawnedConvId.value) {
-    void chatStore.hydrateConversation(spawnedConvId.value)
+  if (props.conversationId) {
+    void chatStore.hydrateConversation(props.conversationId)
   }
 })
 
@@ -883,8 +853,6 @@ onUnmounted(() => {
   contentObserver = null
   if (pinFrame !== null) cancelAnimationFrame(pinFrame)
   unregisterDictation?.()
-  // A spawned panel closed before its first send leaves an orphan draft bucket.
-  if (draftKey.value && !spawnedConvId.value) chatStore.discardComposerDraft(draftKey.value)
 })
 
 watch(
@@ -1195,11 +1163,24 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
 }
 
 function onConversationSelect(conversationId: string): void {
-  chatStore.switchConversation(conversationId)
+  if (props.conversationId && workspaceMode.value === 'chat') {
+    void layoutStore.replaceChatZoneConversation(conversationId)
+    return
+  }
+  void chatStore.switchConversation(conversationId)
 }
 
-function onNewChat(): void {
-  chatStore.startNewChat()
+async function onNewChat(): Promise<void> {
+  if (!props.conversationId) {
+    chatStore.startNewChat()
+    return
+  }
+  const id = await chatStore.createConversation()
+  if (workspaceMode.value === 'chat' && showSidebar.value) {
+    await layoutStore.replaceChatZoneConversation(id)
+  } else {
+    await layoutStore.openConversationPanel(id)
+  }
 }
 
 function onStopTurn(): void {
@@ -1443,40 +1424,16 @@ async function dispatchQueued(
   }
   if (
     opts.allowNewChat &&
-    !isSpawnedPanel.value &&
+    !props.conversationId &&
     freshMode.value &&
     chatStore.currentConversationId
   ) {
     chatStore.startNewChat()
   }
 
-  // Spawned panels with no conversation yet: create one before adding messages.
-  // Promote this panel's own draft bucket so its composer selection carries into
-  // the real thread instead of resetting to the sticky default.
-  if (opts.allowNewChat && isSpawnedPanel.value && !spawnedConvId.value) {
-    const id = crypto.randomUUID()
-    const title = queued.text.slice(0, 80) || 'New conversation'
-    const promoted = draftKey.value
-      ? chatStore.promoteComposerDraft(draftKey.value, id)
-      : chatStore.ensureConvState(id)
-    await window.api.chatCreateConversation({
-      id,
-      title,
-      agentIcon: chatStore.agentConfigFor(id)?.icon ?? '',
-      composerSelection: { agentId: promoted.agentId, effort: promoted.effort }
-    })
-    spawnedConvId.value = id
-    await chatStore.loadConversations()
-    emit('conversation-bound', id)
-  }
-
   chatStore.addMessageTo(effectiveConvId.value, userMsg)
 
-  // For spawned panels the conversation already exists; for the primary panel
-  // ensureConversation converts the draft to a real conversation if needed.
-  const convId = isSpawnedPanel.value
-    ? effectiveConvId.value!
-    : await chatStore.ensureConversation(queued.text)
+  const convId = props.conversationId ?? (await chatStore.ensureConversation(queued.text))
   chatStore
     .persistMessage(convId, userMsg)
     .catch((err) => console.error('[chat-persist] user message:', err))

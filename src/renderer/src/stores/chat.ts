@@ -77,26 +77,16 @@ export interface QueuedChatMessage {
 const STREAM_PREFIX = 'stream:'
 
 /**
- * Sentinel key for the "draft" conversation — the in-memory thread that exists
- * before a conversation row is created in SQLite (a user can type and send
- * before `ensureConversation` assigns a real id). On id assignment the draft
- * state is re-keyed to the new conversation id, preserving the messages already
- * added, and a fresh draft is created for the next new chat.
+ * Sentinel key for the "draft" conversation — the in-memory thread used by the
+ * project-less welcome embed before `ensureConversation` assigns a real id.
+ * Every Dockview ChatPanel is created with a durable conversation id, so this
+ * bucket is no longer used for panels.
  */
 const DRAFT_KEY = '__draft__'
 
-/**
- * Per-panel draft key prefix. The primary chat panel owns the single `DRAFT_KEY`
- * bucket, but spawned chat panels each need their OWN pre-send draft so their
- * composer selection (agent/effort/FAFO/permission mode) is isolated before the
- * first message assigns a real conversation id. Keying every unsent panel to the
- * one `DRAFT_KEY` is exactly what made the composer bar appear "shared".
- */
-const DRAFT_PREFIX = '__draft__:'
-
 /** A draft bucket has no SQLite row — never persist composer selection to it. */
 function isDraftKey(key: string): boolean {
-  return key === DRAFT_KEY || key.startsWith(DRAFT_PREFIX)
+  return key === DRAFT_KEY
 }
 
 const EFFORT_LEVELS = new Set<EffortLevel>([
@@ -338,6 +328,19 @@ export const useChatStore = defineStore('chat', () => {
     }
   })
 
+  /**
+   * Focus-authority setter used by the active-panel watcher. Persists
+   * `chat.lastConversationId` so a subsequent restore seeds the chat zone
+   * from the last-focused conversation. Does not hydrate — the bound panel
+   * already owns that conversation's view.
+   */
+  function setCurrentConversation(convId: string): void {
+    if (convId === _currentConvId.value) return
+    ensureConvState(convId)
+    _currentConvId.value = convId
+    window.api.storeSet('chat.lastConversationId', convId).catch(() => {})
+  }
+
   // ── Foreground projections of the focused conversation's state ──────────
   // These preserve the historic public API (`chatStore.messages`,
   // `chatStore.chatSession`, …) so views/components need no changes; each is a
@@ -464,37 +467,6 @@ export const useChatStore = defineStore('chat', () => {
     readState(convId).fafoMode = v
   }
 
-  // ── Per-panel draft buckets ─────────────────────────────────────────────
-  // Spawned chat panels have no conversation id until their first send, so each
-  // gets an instance-scoped draft key. Without this every unsent panel would
-  // read/write the single shared `DRAFT_KEY` bucket — the actual cause of the
-  // "every command bar mirrors every other" bug.
-  function draftKeyFor(instanceId: string): string {
-    return `${DRAFT_PREFIX}${instanceId}`
-  }
-
-  /** Materialise a spawned panel's own draft bucket (seeded from the sticky default). */
-  function ensureComposerDraft(key: string): void {
-    ensureConvState(key)
-  }
-
-  /**
-   * Adopt a spawned panel's draft bucket as its freshly-created conversation,
-   * carrying the panel's pre-send composer selection into the real thread.
-   * Returns the promoted state so the caller can persist its selection.
-   */
-  function promoteComposerDraft(draftKey: string, convId: string): ConversationState {
-    const bucket = convStates.get(draftKey) ?? newConversationState()
-    convStates.set(convId, bucket)
-    convStates.delete(draftKey)
-    return bucket
-  }
-
-  /** Drop a spawned panel's draft bucket when the panel closes unsent. */
-  function discardComposerDraft(key: string): void {
-    if (key.startsWith(DRAFT_PREFIX)) convStates.delete(key)
-  }
-
   /**
    * Monotonic counter bumped whenever message content changes in a way that
    * affects scroll height. The Chat view watches this instead of deep-watching
@@ -610,30 +582,9 @@ export const useChatStore = defineStore('chat', () => {
     () => conversationTasks.get(keyFor(_currentConvId.value)) ?? []
   )
 
-  // ── Spawned chat panel registry (multi-instance) ─────────────────────────
-  // Maps Dockview panel IDs (e.g. 'chat-2') to the conversation they display.
-  // Updated by ChatPanel when a conversation is bound (from params or on first
-  // message). Used by AgentRunCard to focus the right panel.
-  const spawnedPanelConvs = reactive(new Map<string, string>())
-
-  function registerSpawnedPanel(panelId: string, conversationId: string): void {
-    spawnedPanelConvs.set(panelId, conversationId)
-  }
-
-  function unregisterSpawnedPanel(panelId: string): void {
-    spawnedPanelConvs.delete(panelId)
-  }
-
-  function findSpawnedPanelForConversation(conversationId: string): string | null {
-    for (const [panelId, convId] of spawnedPanelConvs) {
-      if (convId === conversationId) return panelId
-    }
-    return null
-  }
-
   // ── Per-conversation accessors (multi-instance panels) ──────────────────
-  // These bypass the foreground focus pointer so spawned Chat panels can read
-  // and mutate state for their bound conversation independently.
+  // These bypass the foreground focus pointer so each Chat panel can read
+  // and mutate state for its bound conversation independently.
 
   function getMessagesFor(convId: string | null): ChatMessage[] {
     return readState(convId).messages
@@ -661,6 +612,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function addMessageTo(convId: string | null, msg: ChatMessage): void {
+    if (convId) ensureConvState(convId)
     readState(convId).messages.push(msg)
     notifyScroll()
   }
@@ -1731,6 +1683,28 @@ export const useChatStore = defineStore('chat', () => {
     return id
   }
 
+  /**
+   * Mint a durable conversation without touching focus. Launchers ("+ New Chat
+   * Panel", sidebar open-in-new, preset seed) use this so every panel is born
+   * with a real id — there are no anonymous `chat-2` drafts.
+   */
+  async function createConversation(title?: string): Promise<string> {
+    const id = crypto.randomUUID()
+    const sticky = stickyComposerSelection()
+    const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
+    const agentIcon = resolveAgent(sticky.agentId)?.icon ?? ''
+
+    await window.api.chatCreateConversation({
+      id,
+      title: resolvedTitle,
+      agentIcon,
+      composerSelection: { agentId: sticky.agentId, effort: sticky.effort }
+    })
+    ensureConvState(id)
+    await loadConversations()
+    return id
+  }
+
   function resolveMessageIndex(conversationId: string, msg: ChatMessage): number {
     const state = convStates.get(conversationId)
     if (state) {
@@ -2070,10 +2044,6 @@ export const useChatStore = defineStore('chat', () => {
     setComposerAgent,
     setComposerEffort,
     setFafoFor,
-    draftKeyFor,
-    ensureComposerDraft,
-    promoteComposerDraft,
-    discardComposerDraft,
     hydrateConversation,
     activeTerminalId,
     streamingTurnTerminalId,
@@ -2103,7 +2073,9 @@ export const useChatStore = defineStore('chat', () => {
     stopCurrentTurn,
     loadSlashCommands,
     currentConversationId,
+    setCurrentConversation,
     ensureConversation,
+    createConversation,
     persistMessage,
     sidebarOpen,
     conversations,
@@ -2146,9 +2118,6 @@ export const useChatStore = defineStore('chat', () => {
     queuePushRequest,
     requestQueuePush,
     ensureConvState,
-    registerSpawnedPanel,
-    unregisterSpawnedPanel,
-    findSpawnedPanelForConversation,
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,

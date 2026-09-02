@@ -182,54 +182,43 @@ describe('per-conversation composer selection', () => {
   })
 
   // ── Unsent panels (the real "shared command bar" bug) ───────────────────
-  // Spawned panels have no conversation id until the first send. Each must get
-  // its own draft bucket, otherwise every unsent panel reads/writes the single
-  // shared DRAFT_KEY and the command bars mirror each other.
-  it('each spawned panel draft keeps an independent composer selection', () => {
+  // Every panel is born with a durable conversation id. Each must keep its
+  // own composer selection, otherwise every unsent panel reads/writes the
+  // single shared DRAFT_KEY and the command bars mirror each other.
+  it('each conversation keeps an independent composer selection', async () => {
     const codex = catalogAgent('codex-gpt-5.4')
     const claude = catalogAgent('claude-sonnet')
 
-    // Primary panel's draft holds an explicit selection.
+    // Welcome-embed draft holds an explicit selection.
     chat.currentConversationId = null
     chat.selectedAgent = codex
     chat.selectedEffort = 'high'
 
-    const draftA = chat.draftKeyFor('chat-2')
-    const draftB = chat.draftKeyFor('chat-3')
-    expect(draftA).not.toBe(draftB)
-    chat.ensureComposerDraft(draftA)
-    chat.ensureComposerDraft(draftB)
+    const convA = await chat.createConversation()
+    const convB = await chat.createConversation()
+    expect(convA).not.toBe(convB)
 
-    chat.setComposerAgent(draftA, codex)
-    chat.setFafoFor(draftA, true)
+    chat.setComposerAgent(convA, codex)
+    chat.setFafoFor(convA, true)
 
-    chat.setComposerAgent(draftB, claude)
-    chat.setComposerEffort(draftB, 'medium')
+    chat.setComposerAgent(convB, claude)
+    chat.setComposerEffort(convB, 'medium')
 
-    // Panel A's selection is untouched by writes to panel B's draft…
-    expect(chat.agentConfigFor(draftA)?.id).toBe('codex-gpt-5.4')
-    expect(chat.fafoFor(draftA)).toBe(true)
-    expect(chat.agentConfigFor(draftB)?.id).toBe('claude-sonnet')
-    expect(chat.effortFor(draftB)).toBe('medium')
-    // …and neither leaks into the primary draft's explicit selection.
+    // Conversation A's selection is untouched by writes to B…
+    expect(chat.agentConfigFor(convA)?.id).toBe('codex-gpt-5.4')
+    expect(chat.fafoFor(convA)).toBe(true)
+    expect(chat.agentConfigFor(convB)?.id).toBe('claude-sonnet')
+    expect(chat.effortFor(convB)).toBe('medium')
+    // …and neither leaks into the welcome draft's explicit selection.
     expect(chat.selectedAgent?.id).toBe('codex-gpt-5.4')
     expect(chat.selectedEffort).toBe('high')
   })
 
-  it('promoting a spawned draft carries its selection into the real conversation', () => {
-    const codex = catalogAgent('codex-gpt-5.4')
-    const draft = chat.draftKeyFor('chat-2')
-    chat.ensureComposerDraft(draft)
-    chat.setComposerAgent(draft, codex)
-    chat.setComposerEffort(draft, 'high')
-
-    const promoted = chat.promoteComposerDraft(draft, 'conv-real')
-    expect(promoted.agentId).toBe('codex-gpt-5.4')
-    expect(chat.agentConfigFor('conv-real')?.id).toBe('codex-gpt-5.4')
-    expect(chat.effortFor('conv-real')).toBe('high')
-    // The draft bucket is consumed, not left dangling.
-    chat.setComposerAgent(chat.draftKeyFor('chat-2'), catalogAgent('claude-sonnet'))
-    expect(chat.agentConfigFor('conv-real')?.id).toBe('codex-gpt-5.4')
+  it('createConversation does not steal focus from the current conversation', async () => {
+    chat.currentConversationId = 'conv-focused'
+    const created = await chat.createConversation('Side thread')
+    expect(created).not.toBe('conv-focused')
+    expect(chat.currentConversationId).toBe('conv-focused')
   })
 
   it('uninstalling an agent CLI bumps every conversation off that selection', async () => {

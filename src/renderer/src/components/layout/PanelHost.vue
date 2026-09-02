@@ -89,7 +89,7 @@ import {
   workspaceMode
 } from '@renderer/stores/layout'
 import { PANEL_METADATA } from '@shared/panels'
-import { panelKind } from '@shared/panelId'
+import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
 import { useChatStore } from '@renderer/stores/chat'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import { disposeMediaInstance } from '@renderer/composables/useMediaPanel'
@@ -211,17 +211,20 @@ function onReady(event: DockviewReadyEvent): void {
       applyAllConstraints(event.api)
       cleanupEmptyEdgeGroups(event.api)
       restoreAutoHideEdges(event.api)
+      void layout.repairChatPanels(event.api)
     } catch {
       layout.buildDefaultLayout(event.api)
       applyAllConstraints(event.api)
       cleanupEmptyEdgeGroups(event.api)
       restoreAutoHideEdges(event.api)
+      void layout.repairChatPanels(event.api)
     }
   } else {
     layout.buildDefaultLayout(event.api)
     applyAllConstraints(event.api)
     cleanupEmptyEdgeGroups(event.api)
     restoreAutoHideEdges(event.api)
+    void layout.repairChatPanels(event.api)
   }
 
   event.api.onWillDragPanel((e) => {
@@ -245,7 +248,11 @@ function onReady(event: DockviewReadyEvent): void {
   // Deferred so Dockview finishes positioning before we re-check.
   let ejecting = false
   event.api.onDidAddPanel((added) => {
-    if (ejecting || panelKind(added.id) === 'chat') return
+    if (ejecting) return
+    if (panelKind(added.id) === 'chat') {
+      layout.syncChatZoneConvId(event.api)
+      return
+    }
 
     const panelId = added.id
     const kind = panelKind(panelId)
@@ -272,6 +279,12 @@ function onReady(event: DockviewReadyEvent): void {
     })
   })
 
+  event.api.onDidActivePanelChange((panel) => {
+    const convId = panel ? parsePanelId(panel.id).conversationId : undefined
+    if (convId) useChatStore().setCurrentConversation(convId)
+    layout.syncChatZoneConvId(event.api)
+  })
+
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Agent Mode has no chat zone, so this does nothing.
   event.api.onDidRemovePanel((removed) => {
@@ -280,15 +293,33 @@ function onReady(event: DockviewReadyEvent): void {
       workspaceMode.value === 'chat' &&
       !chatZoneGroup(event.api)
     ) {
-      // Bare `chat` is the legacy/compat runtime id (WS17-3 makes it
-      // `chat:<conversationId>`); the zone role is what confers protection.
-      event.api.addPanel({
-        id: 'chat',
-        component: 'chatPanel',
-        title: 'Chat',
-        tabComponent: 'panelTab'
-      })
-      lockChatGroup(event.api)
+      const chat = useChatStore()
+      const convId =
+        parsePanelId(removed.id).conversationId ??
+        chat.currentConversationId ??
+        chat.sortedConversations[0]?.id
+      if (convId) {
+        event.api.addPanel({
+          id: chatPanelId(convId),
+          component: 'chatPanel',
+          title: 'Chat',
+          tabComponent: 'panelTab',
+          params: { conversationId: convId }
+        })
+        lockChatGroup(event.api)
+      } else {
+        void chat.createConversation().then((id) => {
+          if (chatZoneGroup(event.api)) return
+          event.api.addPanel({
+            id: chatPanelId(id),
+            component: 'chatPanel',
+            title: 'Chat',
+            tabComponent: 'panelTab',
+            params: { conversationId: id }
+          })
+          lockChatGroup(event.api)
+        })
+      }
     }
 
     // Clean up spawned (non-primary) multi-instance panels by base type
@@ -298,9 +329,6 @@ function onReady(event: DockviewReadyEvent): void {
         case 'terminal':
           useTerminalStore().removeGroup(removed.id)
           break
-        case 'chat':
-          useChatStore().unregisterSpawnedPanel(removed.id)
-          break
         case 'media':
           disposeMediaInstance(removed.id)
           break
@@ -309,6 +337,8 @@ function onReady(event: DockviewReadyEvent): void {
           break
       }
     }
+
+    layout.syncChatZoneConvId(event.api)
 
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
   })
@@ -360,6 +390,7 @@ function onReady(event: DockviewReadyEvent): void {
   event.api.onDidLayoutChange(() => {
     debouncedPersist()
     queueMicrotask(() => cleanupEmptyEdgeGroups(event.api))
+    layout.syncChatZoneConvId(event.api)
   })
 
   // ── Edge group hover expand/collapse ──────────────────────────────────

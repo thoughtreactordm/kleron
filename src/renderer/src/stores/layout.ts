@@ -20,7 +20,8 @@ import {
   type LayoutRole,
   type PanelCapabilities
 } from '@shared/panels'
-import { panelKind } from '@shared/panelId'
+import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
+import { useChatStore } from './chat'
 
 // ── Dockview API ref ──────────────────────────────────────────────────────
 // Stored outside Pinia state (class instance, not serializable).
@@ -44,8 +45,9 @@ export const autoHideEdges = ref(new Set<EdgeGroupPosition>())
 export const workspaceMode = ref<WorkspaceMode>('chat')
 
 // The runtime id of the Chat Mode chat panel. Canonical conversation panels
-// become `chat:<conversationId>` in WS17-3; until then the legacy bare id is
-// the compatibility value the chat-zone seed resolves to.
+// are `chat:<conversationId>` (WS17-3). `CHAT_PANEL_ID` remains only as the
+// legacy/compat fallback `resolveSeed` emits when no conversation exists yet
+// — `repairChatPanels` immediately migrates that bare id.
 const CHAT_PANEL_ID = 'chat'
 
 // Topology seed token for "the current conversation". `toAgentTopology` keys off
@@ -330,9 +332,17 @@ export function toAgentTopology(chat: PresetTopology): PresetTopology {
   return { groups: [newRoot, ...reanchored], edges: [...chat.edges] }
 }
 
-/** Resolve a topology seed to a concrete panel id (chat seed → the chat panel). */
+/** Last-focused or most-recent conversation id, or null when none exist yet. */
+function peekChatZoneConvId(): string | null {
+  const chat = useChatStore()
+  return chat.currentConversationId ?? chat.sortedConversations[0]?.id ?? null
+}
+
+/** Resolve a topology seed to a concrete panel id (chat seed → chat:<convId>). */
 function resolveSeed(seed: string): string {
-  return seed === CHAT_SEED ? CHAT_PANEL_ID : seed
+  if (seed !== CHAT_SEED) return seed
+  const convId = peekChatZoneConvId()
+  return convId ? chatPanelId(convId) : CHAT_PANEL_ID
 }
 
 function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
@@ -344,11 +354,13 @@ function addGroupPlacement(api: DockviewApi, group: GroupPlacement): void {
   group.ids.forEach((seed, i) => {
     const id = resolveSeed(seed)
     const kind = panelKind(id)
+    const conversationId = parsePanelId(id).conversationId
     api.addPanel({
       id,
       component: kind + 'Panel',
       title: PANEL_METADATA[kind]?.title ?? id,
       tabComponent: 'panelTab',
+      params: conversationId ? { conversationId } : undefined,
       position: i === 0 ? rootPosition : { referencePanel: anchorId },
       inactive: i > 0
     })
@@ -439,11 +451,81 @@ export function replaceLegacyPanel(
   api.removePanel(legacy)
 }
 
+/**
+ * After restore or a fresh preset build: migrate a bare `'chat'` (or leftover
+ * numbered `chat-N`) panel to `chat:<conversationId>`, repair disagreeing
+ * params from the id, and prune views whose conversation was deleted.
+ */
+async function repairChatPanels(api: DockviewApi): Promise<void> {
+  const chat = useChatStore()
+  if (chat.conversations.length === 0) await chat.loadConversations()
+
+  let seedConvId = peekChatZoneConvId()
+  if (!seedConvId) seedConvId = await chat.createConversation()
+  const known = new Set(chat.conversations.map((c) => c.id))
+  known.add(seedConvId)
+
+  // Snapshot — we mutate the panel set as we walk.
+  for (const panel of [...api.panels]) {
+    if (panelKind(panel.id) !== 'chat') continue
+    const parsed = parsePanelId(panel.id)
+    const rawParams = panel.params as { conversationId?: string } | undefined
+    const paramConv = rawParams?.conversationId
+
+    if (!parsed.conversationId) {
+      // Bare `'chat'` or leftover numbered `chat-N`. Bind to the param conv
+      // when it still exists, otherwise the seed conversation.
+      const convId = paramConv && known.has(paramConv) ? paramConv : seedConvId
+      const canonical = chatPanelId(convId)
+      if (api.getPanel(canonical) && panel.id !== canonical) {
+        api.removePanel(panel)
+      } else {
+        replaceLegacyPanel(api, panel.id, canonical, { conversationId: convId })
+      }
+      continue
+    }
+
+    if (!known.has(parsed.conversationId)) {
+      console.warn('[layout] pruning chat panel for deleted conversation', panel.id)
+      api.removePanel(panel)
+      continue
+    }
+
+    if (paramConv !== parsed.conversationId) {
+      console.warn(
+        '[layout] repairing chat panel conversationId',
+        panel.id,
+        'was',
+        paramConv,
+        'now',
+        parsed.conversationId
+      )
+      panel.api.updateParameters({ conversationId: parsed.conversationId })
+    }
+  }
+
+  // Chat Mode must keep a zone occupant. If prune emptied it, re-seed.
+  if (workspaceMode.value === 'chat' && !chatZoneGroup(api)) {
+    const id = chatPanelId(seedConvId)
+    if (!api.getPanel(id)) {
+      api.addPanel({
+        id,
+        component: 'chatPanel',
+        title: 'Chat',
+        tabComponent: 'panelTab',
+        params: { conversationId: seedConvId }
+      })
+    }
+  }
+}
+
 // ── Store ─────────────────────────────────────────────────────────────────
 
 export const useLayoutStore = defineStore('layout', () => {
   const activePreset = ref<string>(DEFAULT_PRESET)
   const savedState = ref<SerializedDockview | null>(null)
+  /** Conversation id of the Chat Mode chat-zone occupant, or null. */
+  const chatZoneConvId = ref<string | null>(null)
   // Flips true once the startup `hydrate()` has run. Until then, project-open
   // events belong to the initial launch (handled by hydrate + PanelHost's
   // onReady restore), so the lifecycle hook must not also re-apply the layout.
@@ -548,6 +630,10 @@ export const useLayoutStore = defineStore('layout', () => {
         // blank, un-interactable dock. (See the persistLayout floor below: an
         // empty grid should never have been saved, but restore defends anyway.)
         if (api.panels.length === 0) throw new Error('restored layout has no panels')
+        void repairChatPanels(api).then(() => {
+          lockChatZone(api)
+          syncChatZoneConvId(api)
+        })
         lockChatZone(api)
         applyAllConstraints(api)
         cleanupEmptyEdgeGroups(api)
@@ -558,6 +644,10 @@ export const useLayoutStore = defineStore('layout', () => {
       }
     }
     buildDefaultLayout(api)
+    void repairChatPanels(api).then(() => {
+      lockChatZone(api)
+      syncChatZoneConvId(api)
+    })
     applyAllConstraints(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
@@ -590,6 +680,9 @@ export const useLayoutStore = defineStore('layout', () => {
     // containers; drop them before they read as orphan rails.
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
+    await repairChatPanels(api)
+    lockChatZone(api)
+    syncChatZoneConvId(api)
     persistLayout()
     const settings = useSettingsStore()
     await settings.set(PRESET_SETTINGS_KEY, name)
@@ -613,7 +706,9 @@ export const useLayoutStore = defineStore('layout', () => {
     await closeAllPopouts()
     activePreset.value = name
     api.fromJSON(layout)
+    await repairChatPanels(api)
     lockChatZone(api)
+    syncChatZoneConvId(api)
     cleanupEmptyEdgeGroups(api)
     restoreAutoHideEdges(api)
     persistLayout()
@@ -718,6 +813,143 @@ export const useLayoutStore = defineStore('layout', () => {
 
     applyPanelConstraints(api, id)
     return id
+  }
+
+  function syncChatZoneConvId(api?: DockviewApi | null): void {
+    const dv = api ?? dockviewApi.value
+    if (!dv) {
+      chatZoneConvId.value = null
+      return
+    }
+    const zone = chatZoneGroup(dv)
+    const occupant = zone?.activePanel ?? zone?.panels[0]
+    chatZoneConvId.value = occupant ? (parsePanelId(occupant.id).conversationId ?? null) : null
+  }
+
+  /**
+   * Open or focus the canonical chat panel for a conversation.
+   *
+   * If the panel is already docked, focus it. If it is popped out, raise that
+   * window. Otherwise add `chat:<conversationId>` — into the empty chat zone
+   * in Chat Mode, or as a standard neighbour when the zone is already occupied
+   * (so "+ New Chat Panel" / "Open in new panel" never stack into the zone).
+   */
+  async function openConversationPanel(
+    conversationId: string,
+    opts?: {
+      referenceId?: string
+      referenceGroup?: DockviewGroupPanel
+      direction?: Direction
+      title?: string
+    }
+  ): Promise<string> {
+    const api = dockviewApi.value
+    const id = chatPanelId(conversationId)
+    useChatStore().ensureConvState(conversationId)
+
+    if (api?.getPanel(id)) {
+      focusPanel(id)
+      syncChatZoneConvId(api)
+      return id
+    }
+
+    if (poppedOutPanels.value.has(id)) {
+      const listed = await window.api.popoutList().catch(() => [] as string[])
+      if (listed.includes(id)) {
+        await window.api.popoutCreate(id)
+        return id
+      }
+      poppedOutPanels.value.delete(id)
+    }
+
+    if (!api) return ''
+
+    const meta = PANEL_METADATA.chat
+    let position: Parameters<typeof api.addPanel>[0]['position']
+    if (opts?.referenceGroup) {
+      position = { referenceGroup: opts.referenceGroup, direction: opts.direction ?? 'right' }
+    } else if (opts?.referenceId && api.getPanel(opts.referenceId)) {
+      position = { referencePanel: opts.referenceId, direction: opts.direction ?? 'right' }
+    } else if (workspaceMode.value === 'chat') {
+      const zone = chatZoneGroup(api)
+      if (zone && zone.panels.length > 0) {
+        // Zone already occupied by a different conversation — place outside.
+        position = resolvePosition(api, 'center')
+      } else if (zone) {
+        position = { referenceGroup: zone, direction: 'within' }
+      } else {
+        position = resolvePosition(api, meta.defaultSlot)
+      }
+    } else {
+      position = resolvePosition(api, meta.defaultSlot)
+    }
+
+    const title =
+      opts?.title ??
+      useChatStore().conversations.find((c) => c.id === conversationId)?.title ??
+      meta.title
+
+    api.addPanel({
+      id,
+      component: 'chatPanel',
+      tabComponent: 'panelTab',
+      title,
+      params: { conversationId },
+      position
+    })
+    applyPanelConstraints(api, id)
+    syncChatZoneConvId(api)
+    return id
+  }
+
+  /**
+   * Chat Mode sidebar select: open `chat:<convId>` as the chat-zone occupant
+   * and close the previous occupant. If the conversation is already mounted
+   * (docked or popped out), focus/raise it instead of duplicating.
+   */
+  async function replaceChatZoneConversation(conversationId: string): Promise<void> {
+    const api = dockviewApi.value
+    if (!api) return
+    const id = chatPanelId(conversationId)
+    useChatStore().ensureConvState(conversationId)
+
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      syncChatZoneConvId(api)
+      return
+    }
+
+    if (poppedOutPanels.value.has(id)) {
+      const listed = await window.api.popoutList().catch(() => [] as string[])
+      if (listed.includes(id)) {
+        await window.api.popoutCreate(id)
+        return
+      }
+      poppedOutPanels.value.delete(id)
+    }
+
+    const zone = chatZoneGroup(api)
+    const previous = zone?.activePanel ?? zone?.panels[0]
+    const title = useChatStore().conversations.find((c) => c.id === conversationId)?.title ?? 'Chat'
+
+    api.addPanel({
+      id,
+      component: 'chatPanel',
+      tabComponent: 'panelTab',
+      title,
+      params: { conversationId },
+      position: zone
+        ? { referenceGroup: zone, direction: 'within' }
+        : resolvePosition(api, 'center')
+    })
+    applyPanelConstraints(api, id)
+
+    if (previous && previous.id !== id) {
+      api.removePanel(previous)
+    }
+    lockChatZone(api)
+    syncChatZoneConvId(api)
   }
 
   /** Close a spawned instance panel by id. */
@@ -997,6 +1229,7 @@ export const useLayoutStore = defineStore('layout', () => {
   return {
     activePreset,
     savedState,
+    chatZoneConvId,
     isBuiltInPreset,
     customPresetNames,
     poppedOutPanels,
@@ -1008,6 +1241,8 @@ export const useLayoutStore = defineStore('layout', () => {
     deleteCustomPreset,
     togglePanel,
     addInstancePanel,
+    openConversationPanel,
+    replaceChatZoneConversation,
     closeInstancePanel,
     addTerminalGroupPanel,
     focusPanel,
@@ -1022,6 +1257,14 @@ export const useLayoutStore = defineStore('layout', () => {
     handlePopoutClosed,
     isPoppedOut,
     isChatZoneGroup,
-    capabilitiesFor
+    capabilitiesFor,
+    syncChatZoneConvId,
+    repairChatPanels: async (api?: DockviewApi): Promise<void> => {
+      const dv = api ?? dockviewApi.value
+      if (!dv) return
+      await repairChatPanels(dv)
+      lockChatZone(dv)
+      syncChatZoneConvId(dv)
+    }
   }
 })
