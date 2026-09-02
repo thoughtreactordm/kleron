@@ -1,7 +1,7 @@
 ---
 taskId: 01KVC33XSVR4Z3K3JA4S7NEQKA
 title: Archive (soft-delete) for Wiki articles & Kanban cards
-status: in-progress
+status: done
 priority: medium
 labels:
   - archive
@@ -10,9 +10,9 @@ labels:
   - kanban
 workstream: WS1
 workstreamId: WS1-13
-order: 0
+order: 5
 created: '2026-06-18T00:46:53.754Z'
-updated: '2026-09-02T18:13:29.461Z'
+updated: '2026-09-02T18:41:09.395Z'
 ---
 ## Summary
 
