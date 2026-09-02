@@ -339,6 +339,28 @@ describe('chat store — session status & streaming ids', () => {
   })
 })
 
+describe('chat store — delete conversation', () => {
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+  })
+
+  it('deleteConversation drops live state and does not throw without a docked panel', async () => {
+    chat.currentConversationId = 'conv-gone'
+    chat.ensureConvState('conv-gone')
+    chat.addMessageTo('conv-gone', userMsg('m1', 'bye'))
+
+    await chat.deleteConversation('conv-gone')
+
+    expect(h.api.chatDeleteConversation).toHaveBeenCalledWith('conv-gone')
+    expect(chat.getMessagesFor('conv-gone')).toEqual([])
+    expect(chat.currentConversationId).toBeNull()
+  })
+})
+
 describe('chat store — session id persistence (resume binding)', () => {
   let h: ApiMock
   let chat: ReturnType<typeof useChatStore>
