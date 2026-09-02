@@ -208,6 +208,7 @@ import { useWikiPanel } from '../composables/useWikiPanel'
 import { useWikiIndex } from '../composables/useWikiIndex'
 import { useArtifactPanel } from '../composables/useArtifactPanel'
 import { useKanbanSidePanel } from '../composables/useKanbanSidePanel'
+import { useOuroPaletteCommands } from '../composables/useOuroPaletteCommands'
 import {
   runCheckout,
   runMerge,
@@ -337,6 +338,7 @@ const { openWiki } = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const { openArtifact } = useArtifactPanel()
 const kanbanSidePanel = useKanbanSidePanel()
+const ouro = useOuroPaletteCommands()
 
 // ── Pop-out routing ─────────────────────────────────────────────────────────
 // In a pop-out window the command registry is unwired and there's no dock, so an
@@ -677,6 +679,9 @@ watch(
     asyncGroups.value = []
     asyncLoading.value = false
 
+    // Refresh Ouro loops/runs so the command-mode entries are current.
+    void ouro.refresh()
+
     // Load file list when palette opens
     if (store.currentProject?.path) {
       isLoadingFiles.value = true
@@ -847,6 +852,99 @@ function runCommand(cmd: Command): void {
   }
   cmd.action()
   emit('update:modelValue', false)
+}
+
+// ── Ouro loop commands (WS16-5) ──────────────────────────────────────────────
+// Dynamic command-mode entries: one Run per loop graph, plus pause/resume/stop/
+// kill per active run. Fire the action and close, mirroring runCommand.
+
+function runOuroAction(action: () => Promise<void>): void {
+  void action()
+  emit('update:modelValue', false)
+}
+
+type OuroItem = {
+  id: string
+  label: string
+  icon: string
+  suffix?: string
+  disabled?: boolean
+  onSelect: () => void
+}
+
+/**
+ * Build the "Ouro Loops" group for command mode. Entries are always present
+ * (never hidden) — an action invalid for a run's current state renders disabled
+ * with a reason, since a missing entry reads as a bug mid-flight.
+ */
+function buildOuroGroup(query: string): {
+  id: string
+  label: string
+  ignoreFilter: boolean
+  items: OuroItem[]
+} | null {
+  const items: OuroItem[] = []
+
+  // Run — one per loop graph. Disabled while a run for that graph is live.
+  for (const graph of ouro.graphs.value) {
+    const live = ouro.liveRunForGraph(graph.id)
+    items.push({
+      id: `ouro-run-${graph.id}`,
+      label: `Ouro: Run "${graph.name}"`,
+      icon: 'i-lucide-play',
+      suffix: live ? 'already running' : undefined,
+      disabled: !!live,
+      onSelect: () => runOuroAction(() => ouro.runLoop(graph))
+    })
+  }
+
+  // Pause / resume / stop / kill — one set per active run.
+  for (const run of ouro.activeRuns.value) {
+    const name = ouro.graphs.value.find((g) => g.id === run.graphId)?.name ?? run.graphId
+    const tag = `#${run.id.slice(-4)} · iter ${run.state.iteration}`
+    const status = run.state.status
+
+    if (status === 'paused') {
+      items.push({
+        id: `ouro-resume-${run.id}`,
+        label: `Ouro: Resume "${name}"`,
+        icon: 'i-lucide-play',
+        suffix: tag,
+        onSelect: () => runOuroAction(() => ouro.resumeRun(run))
+      })
+    } else {
+      items.push({
+        id: `ouro-pause-${run.id}`,
+        label: `Ouro: Pause "${name}"`,
+        icon: 'i-lucide-pause',
+        suffix: status === 'running' ? tag : `${tag} · awaiting remote`,
+        disabled: status !== 'running',
+        onSelect: () => runOuroAction(() => ouro.pauseRun(run))
+      })
+    }
+
+    items.push({
+      id: `ouro-stop-${run.id}`,
+      label: `Ouro: Stop "${name}"`,
+      icon: 'i-lucide-square',
+      suffix: tag,
+      onSelect: () => runOuroAction(() => ouro.stopRun(run))
+    })
+    items.push({
+      id: `ouro-kill-${run.id}`,
+      label: `Ouro: Kill "${name}"`,
+      icon: 'i-lucide-octagon-x',
+      suffix: `${tag} · force`,
+      onSelect: () => runOuroAction(() => ouro.killRun(run))
+    })
+  }
+
+  if (!items.length) return null
+
+  const filtered = query ? items.filter((it) => fuzzyScore(query, it.label) > 0) : items
+  if (!filtered.length) return null
+
+  return { id: 'ouro-loops', label: 'Ouro Loops', ignoreFilter: true, items: filtered }
 }
 
 // ── Groups ─────────────────────────────────────────────────────────────────
@@ -1065,6 +1163,10 @@ const groups = computed((): any[] => {
         }
       }
     }
+
+    // Dynamic Ouro loop/run controls (WS16-5) surface above the static categories.
+    const ouroGroup = buildOuroGroup(query)
+    if (ouroGroup) result.push(ouroGroup)
 
     for (const cat of CATEGORY_ORDER) {
       const bucket = byCategory.get(cat)
