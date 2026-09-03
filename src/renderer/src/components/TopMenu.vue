@@ -5,7 +5,10 @@
     :toggle="false"
   >
     <template #left>
-      <div v-if="!isMac" class="flex items-center gap-2">
+      <div
+        v-if="!isMac"
+        class="flex items-center gap-2"
+      >
         <!-- Narrow widths (or forced via the Minimal Top Menu setting): collapse
              the menu bar into a single multi-level dropdown -->
         <UDropdownMenu
@@ -25,10 +28,19 @@
           />
         </UDropdownMenu>
         <span class="font-mono text-lg font-medium text-primary">
-          <Logo width="24" height="24" />
+          <Logo
+            width="24"
+            height="24"
+          />
         </span>
-        <div class="items-center" :class="minimalTopMenu ? 'hidden' : 'hidden lg:flex'">
-          <template v-for="menu in menuBar" :key="menu.label">
+        <div
+          class="items-center"
+          :class="minimalTopMenu ? 'hidden' : 'hidden lg:flex'"
+        >
+          <template
+            v-for="menu in menuBar"
+            :key="menu.label"
+          >
             <UDropdownMenu
               v-if="menu.items"
               :items="menu.items"
@@ -58,7 +70,10 @@
       </div>
     </template>
 
-    <template v-if="hasProject" #default>
+    <template
+      v-if="hasProject"
+      #default
+    >
       <UBadge variant="subtle">{{ appStore.currentProject?.name }}</UBadge>
     </template>
 
@@ -102,7 +117,12 @@
             trailing-icon="i-lucide-chevron-down"
           />
         </UDropdownMenu>
-        <UDropdownMenu :items="colorModeItems" size="sm" :modal="false" :content="{ align: 'end' }">
+        <UDropdownMenu
+          :items="colorModeItems"
+          size="sm"
+          :modal="false"
+          :content="{ align: 'end' }"
+        >
           <UButton
             :icon="colorModeIcon"
             variant="ghost"
@@ -166,12 +186,23 @@
             <p class="type-item-title">{{ pkg.name }}</p>
             <p class="text-xs text-muted mt-0.5">{{ pkg.description }}</p>
           </div>
-          <UBadge :label="pkg.license" color="neutral" variant="soft" size="sm" class="shrink-0" />
+          <UBadge
+            :label="pkg.license"
+            color="neutral"
+            variant="soft"
+            size="sm"
+            class="shrink-0"
+          />
         </li>
       </ul>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showOpenSource = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showOpenSource = false"
+      />
     </template>
   </UModal>
 
@@ -207,178 +238,195 @@
     </template>
   </UModal>
 
-  <UModal v-model:open="showAbout" title="About Kleron" :ui="{ footer: 'justify-center' }">
+  <UModal
+    v-model:open="showAbout"
+    title="About Kleron"
+    :ui="{ footer: 'justify-center' }"
+  >
     <template #body>
       <div class="flex flex-col items-center gap-3 py-2 text-center">
         <span class="font-mono text-lg font-medium text-primary">
-          <Logo width="172" height="172" />
+          <Logo
+            width="172"
+            height="172"
+          />
         </span>
         <span class="font-mono text-3xl font-bold">Kleron</span>
         <p class="text-sm text-muted">Human-centric Agentic IDE</p>
-        <UBadge :label="`v${appVersion}`" color="primary" variant="soft" size="md" />
+        <UBadge
+          :label="`v${appVersion}`"
+          color="primary"
+          variant="soft"
+          size="md"
+        />
         <p class="text-xs text-muted mt-2">Built with love by Michael DeLally</p>
       </div>
     </template>
     <template #footer>
-      <UButton label="Close" color="neutral" variant="soft" @click="showAbout = false" />
+      <UButton
+        label="Close"
+        color="neutral"
+        variant="soft"
+        @click="showAbout = false"
+      />
     </template>
   </UModal>
 </template>
 
 <script setup lang="ts">
-import Logo from "./layout/Logo.vue";
+import Logo from './layout/Logo.vue'
 
-import type { DropdownMenuItem } from "@nuxt/ui";
-import { computed, ref, onMounted, onUnmounted, watch } from "vue";
-import { useRouter } from "vue-router";
-import { useAppStore } from "@renderer/stores/app";
-import { useCodeStore } from "@renderer/stores/code";
-import { useLayoutStore, workspaceMode, presetsForMode } from "@renderer/stores/layout";
-import type { LayoutPresetName } from "@renderer/stores/layout";
-import { useSettingsNavigationStore } from "@renderer/stores/settingsNavigation";
-import { useSettingsStore } from "@renderer/stores/settings";
-import type { ColorModePreference } from "@shared/settings/schema";
-import { useDialog } from "@renderer/composables/useDialog";
-import { useMarkdownFiles } from "@renderer/composables/useMarkdownFiles";
-import { basename } from "path-browserify";
-import type { RecentProject } from "@renderer/types";
-import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from "@shared/menuSchema";
-import { useShortcuts } from "@renderer/composables/useShortcuts";
-import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from "@renderer/composables/useEditorCommands";
+import type { DropdownMenuItem } from '@nuxt/ui'
+import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useAppStore } from '@renderer/stores/app'
+import { useCodeStore } from '@renderer/stores/code'
+import { useLayoutStore, workspaceMode, presetsForMode } from '@renderer/stores/layout'
+import type { LayoutPresetName } from '@renderer/stores/layout'
+import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
+import { useSettingsStore } from '@renderer/stores/settings'
+import type { ColorModePreference } from '@shared/settings/schema'
+import { useDialog } from '@renderer/composables/useDialog'
+import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
+import { basename } from 'path-browserify'
+import type { RecentProject } from '@renderer/types'
+import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
 
-const appStore = useAppStore();
-const codeStore = useCodeStore();
-const layoutStore = useLayoutStore();
-const settingsNavigation = useSettingsNavigationStore();
-const settingsStore = useSettingsStore();
-const minimalTopMenu = computed(() => settingsStore.get("general.minimalTopMenu"));
+const appStore = useAppStore()
+const codeStore = useCodeStore()
+const layoutStore = useLayoutStore()
+const settingsNavigation = useSettingsNavigationStore()
+const settingsStore = useSettingsStore()
+const minimalTopMenu = computed(() => settingsStore.get('general.minimalTopMenu'))
 
 const COLOR_MODE_OPTIONS: { value: ColorModePreference; label: string; icon: string }[] = [
-  { value: "system", label: "System", icon: "i-lucide-monitor" },
-  { value: "light", label: "Light", icon: "i-lucide-sun" },
-  { value: "dark", label: "Dark", icon: "i-lucide-moon" },
-];
+  { value: 'system', label: 'System', icon: 'i-lucide-monitor' },
+  { value: 'light', label: 'Light', icon: 'i-lucide-sun' },
+  { value: 'dark', label: 'Dark', icon: 'i-lucide-moon' }
+]
 
 const colorModeIcon = computed(() => {
   const current = COLOR_MODE_OPTIONS.find(
-    (o) => o.value === settingsStore.get("appearance.colorMode"),
-  );
-  return current?.icon ?? "i-lucide-moon";
-});
+    (o) => o.value === settingsStore.get('appearance.colorMode')
+  )
+  return current?.icon ?? 'i-lucide-moon'
+})
 
 const colorModeItems = computed<DropdownMenuItem[][]>(() => {
-  const current = settingsStore.get("appearance.colorMode");
+  const current = settingsStore.get('appearance.colorMode')
   return [
     COLOR_MODE_OPTIONS.map((option) => ({
       label: option.label,
-      icon: current === option.value ? "i-lucide-check" : option.icon,
-      onSelect: () => void settingsStore.set("appearance.colorMode", option.value),
-    })),
-  ];
-});
-const router = useRouter();
-const { openFolder } = useDialog();
-const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles();
-const recentProjects = ref<RecentProject[]>([]);
-const showAbout = ref(false);
-const showOpenSource = ref(false);
-const appVersion = __APP_VERSION__;
-const isMac = computed(() => window.api.platform === "darwin");
-const isLinux = computed(() => window.api.platform !== "win32" && !isMac.value);
+      icon: current === option.value ? 'i-lucide-check' : option.icon,
+      onSelect: () => void settingsStore.set('appearance.colorMode', option.value)
+    }))
+  ]
+})
+const router = useRouter()
+const { openFolder } = useDialog()
+const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
+const recentProjects = ref<RecentProject[]>([])
+const showAbout = ref(false)
+const showOpenSource = ref(false)
+const appVersion = __APP_VERSION__
+const isMac = computed(() => window.api.platform === 'darwin')
+const isLinux = computed(() => window.api.platform !== 'win32' && !isMac.value)
 
 const openSourcePackages = [
   {
-    name: "Electron",
-    description: "Cross-platform desktop app framework using Chromium and Node.js",
-    license: "MIT",
+    name: 'Electron',
+    description: 'Cross-platform desktop app framework using Chromium and Node.js',
+    license: 'MIT'
   },
   {
-    name: "Vite / electron-vite",
-    description: "Next-generation frontend tooling and Electron build integration",
-    license: "MIT",
+    name: 'Vite / electron-vite',
+    description: 'Next-generation frontend tooling and Electron build integration',
+    license: 'MIT'
   },
   {
-    name: "Vue 3",
-    description: "Progressive JavaScript framework for building user interfaces",
-    license: "MIT",
+    name: 'Vue 3',
+    description: 'Progressive JavaScript framework for building user interfaces',
+    license: 'MIT'
   },
   {
-    name: "@nuxt/ui",
-    description: "UI component library powered by Tailwind CSS",
-    license: "MIT",
+    name: '@nuxt/ui',
+    description: 'UI component library powered by Tailwind CSS',
+    license: 'MIT'
   },
   {
-    name: "Tailwind CSS",
-    description: "Utility-first CSS framework for rapid UI development",
-    license: "MIT",
+    name: 'Tailwind CSS',
+    description: 'Utility-first CSS framework for rapid UI development',
+    license: 'MIT'
   },
   {
-    name: "CodeMirror",
-    description: "Extensible code editor component for the web",
-    license: "MIT",
+    name: 'CodeMirror',
+    description: 'Extensible code editor component for the web',
+    license: 'MIT'
   },
-  { name: "xterm.js", description: "A terminal emulator component for the web", license: "MIT" },
-];
+  { name: 'xterm.js', description: 'A terminal emulator component for the web', license: 'MIT' }
+]
 
 async function refreshRecentProjects(): Promise<void> {
-  const raw = await window.api.storeGet("recentProjects");
-  const list = Array.isArray(raw) ? raw : [];
+  const raw = await window.api.storeGet('recentProjects')
+  const list = Array.isArray(raw) ? raw : []
   recentProjects.value = list
     .filter(
-      (r): r is RecentProject => r && typeof r.path === "string" && typeof r.name === "string",
+      (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
     )
-    .slice(0, 10);
+    .slice(0, 10)
 }
 
-let unsubscribeMenuAction: (() => void) | null = null;
+let unsubscribeMenuAction: (() => void) | null = null
 
 onMounted(() => {
-  refreshRecentProjects();
+  refreshRecentProjects()
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
-    actionHandlers[action as MenuActionId]?.();
-  });
-});
+    actionHandlers[action as MenuActionId]?.()
+  })
+})
 
 onUnmounted(() => {
-  unsubscribeMenuAction?.();
-});
+  unsubscribeMenuAction?.()
+})
 
-watch(() => appStore.currentProject, refreshRecentProjects);
+watch(() => appStore.currentProject, refreshRecentProjects)
 
 function notifyAlreadyOpen(): void {
   useToast().add({
-    title: "Already open",
-    description: "That project is open in another Kleron window.",
-    color: "warning",
-    icon: "i-lucide-lock",
-  });
+    title: 'Already open',
+    description: 'That project is open in another Kleron window.',
+    color: 'warning',
+    icon: 'i-lucide-lock'
+  })
 }
 
 async function handleOpenFolder(): Promise<void> {
-  const project = await openFolder();
-  if (!project) return;
+  const project = await openFolder()
+  if (!project) return
   if (!(await appStore.openProject(project))) {
-    notifyAlreadyOpen();
-    return;
+    notifyAlreadyOpen()
+    return
   }
-  router.push("/welcome");
+  router.push('/welcome')
 }
 
 async function handleOpenRecent(path: string): Promise<void> {
-  const name = basename(path);
+  const name = basename(path)
   if (!(await appStore.openProject({ path, name }))) {
-    notifyAlreadyOpen();
-    return;
+    notifyAlreadyOpen()
+    return
   }
-  router.push("/welcome");
+  router.push('/welcome')
 }
 
 function toggleDockviewPanel(panelId: string): void {
-  layoutStore.togglePanel(panelId);
+  layoutStore.togglePanel(panelId)
 }
 
 function isPanelOpen(panelId: string): boolean {
-  return layoutStore.isPanelOpen(panelId);
+  return layoutStore.isPanelOpen(panelId)
 }
 
 // Settings opens differently per app state: with a project, it's a Dockview panel
@@ -386,204 +434,204 @@ function isPanelOpen(panelId: string): boolean {
 // fall back to the right-side slideover.
 function toggleSettings(): void {
   if (hasProject.value) {
-    toggleDockviewPanel("settings");
+    toggleDockviewPanel('settings')
   } else {
-    settingsNavigation.toggle();
+    settingsNavigation.toggle()
   }
 }
 
 function isSettingsOpen(): boolean {
-  return hasProject.value ? isPanelOpen("settings") : settingsNavigation.isOpen;
+  return hasProject.value ? isPanelOpen('settings') : settingsNavigation.isOpen
 }
 
 // Single map of all action handlers — used by both in-app clicks and native menu IPC
 const actionHandlers: Record<MenuActionId, () => void> = {
-  "file:new": () => handleOpenFolder(),
-  "file:open": () => handleOpenFolder(),
-  "file:openRecent": () => {}, // handled inline via dynamic submenu rendering
-  "file:save": async () => {
-    await codeStore.saveActiveTab();
-    await saveMarkdownDoc();
+  'file:new': () => handleOpenFolder(),
+  'file:open': () => handleOpenFolder(),
+  'file:openRecent': () => {}, // handled inline via dynamic submenu rendering
+  'file:save': async () => {
+    await codeStore.saveActiveTab()
+    await saveMarkdownDoc()
   },
-  "file:saveAll": async () => {
-    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()]);
+  'file:saveAll': async () => {
+    await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()])
   },
-  "file:saveAs": () => {},
-  "file:close": async () => {
-    await appStore.closeProject();
-    router.push("/welcome");
+  'file:saveAs': () => {},
+  'file:close': async () => {
+    await appStore.closeProject()
+    router.push('/welcome')
   },
-  "edit:undo": () => {},
-  "edit:redo": () => {},
-  "edit:cut": () => {},
-  "edit:copy": () => {},
-  "edit:paste": () => {},
-  "edit:find": () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS["edit:find"]),
-  "edit:replace": () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS["edit:replace"]),
-  "view:explorer": () => toggleDockviewPanel("explorer"),
-  "view:agents": () => toggleDockviewPanel("agents"),
-  "view:terminal": () => toggleDockviewPanel("terminal"),
-  "view:chat": () => void layoutStore.launchConversation(),
-  "view:markdown": () => toggleDockviewPanel("markdown"),
-  "view:git": () => toggleDockviewPanel("git"),
-  "view:editor": () => toggleDockviewPanel("editor"),
-  "view:preview": () => toggleDockviewPanel("preview"),
-  "view:insights": () => toggleDockviewPanel("insights"),
-  "view:wellbeing": () => toggleDockviewPanel("wellbeing"),
-  "view:ouro": () => toggleDockviewPanel("ouro"),
-  "view:settings": () => toggleSettings(),
-  "go:file": () => {},
-  "go:definition": () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS["go:definition"]),
-  "go:references": () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS["go:references"]),
-  "go:symbol": () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS["go:symbol"]),
-  "go:line": () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS["go:line"]),
-  "panel:nextTab": () => {},
-  "panel:previousTab": () => {},
-  "panel:nextGroup": () => {},
-  "panel:previousGroup": () => {},
-  "help:about": () => {
-    showAbout.value = true;
+  'edit:undo': () => {},
+  'edit:redo': () => {},
+  'edit:cut': () => {},
+  'edit:copy': () => {},
+  'edit:paste': () => {},
+  'edit:find': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:find']),
+  'edit:replace': () => codeStore.runEditorCommand(EDITOR_EDIT_COMMANDS['edit:replace']),
+  'view:explorer': () => toggleDockviewPanel('explorer'),
+  'view:agents': () => toggleDockviewPanel('agents'),
+  'view:terminal': () => toggleDockviewPanel('terminal'),
+  'view:chat': () => void layoutStore.launchConversation(),
+  'view:markdown': () => toggleDockviewPanel('markdown'),
+  'view:git': () => toggleDockviewPanel('git'),
+  'view:editor': () => toggleDockviewPanel('editor'),
+  'view:preview': () => toggleDockviewPanel('preview'),
+  'view:insights': () => toggleDockviewPanel('insights'),
+  'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
+  'view:ouro': () => toggleDockviewPanel('ouro'),
+  'view:settings': () => toggleSettings(),
+  'go:file': () => {},
+  'go:definition': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition']),
+  'go:references': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references']),
+  'go:symbol': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:symbol']),
+  'go:line': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:line']),
+  'panel:nextTab': () => {},
+  'panel:previousTab': () => {},
+  'panel:nextGroup': () => {},
+  'panel:previousGroup': () => {},
+  'help:about': () => {
+    showAbout.value = true
   },
-  "help:openSource": () => {
-    showOpenSource.value = true;
-  },
-};
+  'help:openSource': () => {
+    showOpenSource.value = true
+  }
+}
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
   // Dynamic item: expand into a submenu of recent projects
-  if (item.dynamic === "recentProjects") {
+  if (item.dynamic === 'recentProjects') {
     return recentProjects.value.length > 0
       ? {
           label: item.label,
-          icon: "i-lucide-history",
+          icon: 'i-lucide-history',
           children: [
             recentProjects.value.map((r) => ({
               label: r.name,
-              icon: "i-lucide-folder",
-              onSelect: () => handleOpenRecent(r.path),
-            })),
-          ],
+              icon: 'i-lucide-folder',
+              onSelect: () => handleOpenRecent(r.path)
+            }))
+          ]
         }
-      : { label: item.label, icon: "i-lucide-history", disabled: true };
+      : { label: item.label, icon: 'i-lucide-history', disabled: true }
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
   const panelToggleActions: Record<string, string> = {
-    "view:explorer": "explorer",
-    "view:agents": "agents",
-    "view:terminal": "terminal",
-    "view:chat": "chat",
-    "view:markdown": "markdown",
-    "view:git": "git",
-    "view:editor": "editor",
-    "view:preview": "preview",
-    "view:insights": "insights",
-    "view:wellbeing": "wellbeing",
-    "view:ouro": "ouro",
-    "view:settings": "settings",
-  };
-  let icon: string | undefined;
-  const panelId = panelToggleActions[item.action];
-  if (panelId) icon = isPanelOpen(panelId) ? "i-lucide-check" : undefined;
+    'view:explorer': 'explorer',
+    'view:agents': 'agents',
+    'view:terminal': 'terminal',
+    'view:chat': 'chat',
+    'view:markdown': 'markdown',
+    'view:git': 'git',
+    'view:editor': 'editor',
+    'view:preview': 'preview',
+    'view:insights': 'insights',
+    'view:wellbeing': 'wellbeing',
+    'view:ouro': 'ouro',
+    'view:settings': 'settings'
+  }
+  let icon: string | undefined
+  const panelId = panelToggleActions[item.action]
+  if (panelId) icon = isPanelOpen(panelId) ? 'i-lucide-check' : undefined
 
   return {
     label: item.label,
     kbds: item.kbds,
     icon,
     disabled:
-      item.disabled || (item.disabledWhen === "noProject" ? !appStore.currentProject : false),
-    onSelect: () => actionHandlers[item.action](),
-  };
+      item.disabled || (item.disabledWhen === 'noProject' ? !appStore.currentProject : false),
+    onSelect: () => actionHandlers[item.action]()
+  }
 }
 
 interface MenuBarItem {
-  label: string;
-  items?: DropdownMenuItem[][];
+  label: string
+  items?: DropdownMenuItem[][]
 }
 
 const menuBar = computed<MenuBarItem[]>(() =>
   menuSchema.map((group) => ({
     label: group.label,
-    items: group.sections.map((section) => section.map(schemaLeafToDropdownItem)),
-  })),
-);
+    items: group.sections.map((section) => section.map(schemaLeafToDropdownItem))
+  }))
+)
 
 // Narrow widths collapse the menu bar into one dropdown: each top-level group
 // (File, Edit, View…) becomes a parent item whose children are that group's items.
 const mobileMenuItems = computed<DropdownMenuItem[][]>(() => [
   menuBar.value.map((menu) => ({
     label: menu.label,
-    children: menu.items,
-  })),
-]);
+    children: menu.items
+  }))
+])
 
-const hasProject = computed(() => !!appStore.currentProject);
+const hasProject = computed(() => !!appStore.currentProject)
 
 const presetIcons: Record<LayoutPresetName, string> = {
-  Orchestration: "i-lucide-network",
-  Minimal: "i-lucide-minimize-2",
-  Writing: "i-lucide-pen-line",
-  Designer: "i-lucide-palette",
-  Agentic: "i-lucide-bot",
-};
+  Orchestration: 'i-lucide-network',
+  Minimal: 'i-lucide-minimize-2',
+  Writing: 'i-lucide-pen-line',
+  Designer: 'i-lucide-palette',
+  Agentic: 'i-lucide-bot'
+}
 
-const savePresetName = ref("");
-const showSavePresetModal = ref(false);
+const savePresetName = ref('')
+const showSavePresetModal = ref(false)
 
 function promptSavePreset(): void {
-  savePresetName.value = "";
-  showSavePresetModal.value = true;
+  savePresetName.value = ''
+  showSavePresetModal.value = true
 }
 
 async function confirmSavePreset(): Promise<void> {
-  const name = savePresetName.value.trim();
-  if (!name) return;
-  await layoutStore.saveCustomPreset(name);
-  showSavePresetModal.value = false;
+  const name = savePresetName.value.trim()
+  if (!name) return
+  await layoutStore.saveCustomPreset(name)
+  showSavePresetModal.value = false
 }
 
 const presetItems = computed<DropdownMenuItem[][]>(() => {
   const builtIn: DropdownMenuItem[] = presetsForMode(workspaceMode.value).map((name) => ({
     label: name,
-    icon: layoutStore.activePreset === name ? "i-lucide-check" : presetIcons[name],
-    onSelect: () => layoutStore.applyPreset(name),
-  }));
+    icon: layoutStore.activePreset === name ? 'i-lucide-check' : presetIcons[name],
+    onSelect: () => layoutStore.applyPreset(name)
+  }))
 
-  const customNames = layoutStore.customPresetNames;
+  const customNames = layoutStore.customPresetNames
   const custom: DropdownMenuItem[] = customNames.map((name) => ({
     label: name,
-    icon: layoutStore.activePreset === name ? "i-lucide-check" : "i-lucide-layout-grid",
-    onSelect: () => layoutStore.applyCustomPreset(name),
-  }));
+    icon: layoutStore.activePreset === name ? 'i-lucide-check' : 'i-lucide-layout-grid',
+    onSelect: () => layoutStore.applyCustomPreset(name)
+  }))
 
   const actions: DropdownMenuItem[] = [
     {
-      label: "Save current layout…",
-      icon: "i-lucide-plus",
-      onSelect: promptSavePreset,
+      label: 'Save current layout…',
+      icon: 'i-lucide-plus',
+      onSelect: promptSavePreset
     },
     ...customNames.map((name) => ({
       label: `Delete "${name}"`,
-      icon: "i-lucide-trash-2",
-      color: "error" as const,
-      onSelect: () => layoutStore.deleteCustomPreset(name),
-    })),
-  ];
+      icon: 'i-lucide-trash-2',
+      color: 'error' as const,
+      onSelect: () => layoutStore.deleteCustomPreset(name)
+    }))
+  ]
 
   if (custom.length > 0) {
-    return [builtIn, custom, actions];
+    return [builtIn, custom, actions]
   }
-  return [builtIn, actions];
-});
+  return [builtIn, actions]
+})
 
-const { resolve } = useShortcuts();
+const { resolve } = useShortcuts()
 
 defineShortcuts(
   computed(() => {
-    const shortcuts: Record<string, () => void> = {};
-    const key = resolve("settings.toggle");
-    if (key) shortcuts[key] = () => toggleSettings();
-    return shortcuts;
-  }),
-);
+    const shortcuts: Record<string, () => void> = {}
+    const key = resolve('settings.toggle')
+    if (key) shortcuts[key] = () => toggleSettings()
+    return shortcuts
+  })
+)
 </script>
