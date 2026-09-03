@@ -1,9 +1,11 @@
 // =============================================================================
-// previewInput — agent-driven click / type / scroll for the live preview (WS18-4).
+// previewInput — agent-driven click / type for the live preview (WS18-4).
 // =============================================================================
 // The readback tools (WS18-3) let an agent *look*; these let it *reach* a state
-// that only exists after interaction — open a modal, fill a form, trigger an
-// infinite-scroll load — and then verify the result via the readback tools.
+// that only exists after interaction — open a modal, fill a form — and then
+// verify the result via the readback tools. (A standalone scroll tool was cut:
+// click already scrolls its target into view, and agents routed around an
+// explicit scroll via full-page screenshots / text-fragment navigation anyway.)
 //
 // Everything here dispatches REAL input through the browser's pipeline
 // (Input.dispatchMouseEvent / Input.dispatchKeyEvent, in cdp-wrappers), never a
@@ -31,12 +33,8 @@ import { dispatchMouseEvent, dispatchKeyEvent, highlight, type CdpSession } from
 const CDP_TIMEOUT_MS = 8000
 /** Settle budget for an action that may navigate (click / submit): resolves early on load. */
 const SETTLE_NAV_MS = 1500
-/** Settle budget for an action that won't navigate (scroll / plain type): let the DOM/paint catch up. */
+/** Settle budget for an action that won't navigate (plain type): let the DOM/paint catch up. */
 const SETTLE_QUIET_MS = 500
-/** Max wheel steps for a `to: top/bottom` scroll — bounds the loop on long / infinite pages. */
-const MAX_WHEEL_STEPS = 25
-/** Pause after each wheel step so the (possibly animated) scroll lands before re-measuring. */
-const WHEEL_STEP_SETTLE_MS = 80
 
 interface Point {
   x: number
@@ -54,17 +52,6 @@ export interface PreviewTypeResult {
   selector: string
   chars: number
   submitted: boolean
-}
-
-export interface PreviewScrollResult {
-  scrolled: true
-  target: string
-  /** Ground-truth page scroll after the action, so the agent can verify honestly. */
-  scrollY: number
-  atTop: boolean
-  atBottom: boolean
-  /** True when `to` was requested but the page never moved (nothing scrolled). */
-  noMovement?: boolean
 }
 
 /** Build a CdpSession the typed cdp-wrappers accept, with every call timeout-raced. */
@@ -141,77 +128,6 @@ export async function typePreview(
     selector: opts.selector,
     chars: [...opts.text].length,
     submitted: !!opts.submit
-  }
-}
-
-/**
- * Scroll the preview: either bring the element matched by `selector` into view,
- * or scroll the page `to` its top/bottom. The `to` path dispatches real mouse
- * wheels in a bounded loop (so scroll/wheel listeners fire and infinite-scroll
- * loaders trigger) until the page reaches the end or stops moving — a single
- * giant wheel delta does NOT work: Chromium clamps/animates it, so the page can
- * "stay as is". The result reports the true post-scroll position so the agent
- * verifies against ground truth instead of a full-page screenshot that shows the
- * footer whether or not the page actually moved.
- */
-export async function scrollPreview(
-  sessionId: string,
-  opts: { selector?: string; to?: 'top' | 'bottom' }
-): Promise<PreviewScrollResult> {
-  if (!!opts.selector === !!opts.to) {
-    throw new Error(
-      'Pass exactly one of "selector" (scroll an element into view) or "to" ("top" | "bottom").'
-    )
-  }
-  const cdp = cdpFor(sessionId)
-
-  if (opts.selector) {
-    const nodeId = await resolveUnique(cdp, opts.selector)
-    await cdp.sendCommand('DOM.scrollIntoViewIfNeeded', { nodeId })
-    await getPreviewSessionManager().settle(sessionId, SETTLE_QUIET_MS)
-    const pos = await readScroll(cdp)
-    return {
-      scrolled: true,
-      target: opts.selector,
-      scrollY: pos.y,
-      atTop: pos.atTop,
-      atBottom: pos.atBottom
-    }
-  }
-
-  const to = opts.to!
-  const { width, height } = await viewportSize(cdp)
-  const x = Math.round(width / 2)
-  const y = Math.round(height / 2)
-  // Roughly a page per step; direction by sign. Real wheels, one per step.
-  const deltaY = Math.max(200, Math.round(height * 0.9)) * (to === 'bottom' ? 1 : -1)
-
-  const start = await readScroll(cdp)
-  let pos = start
-  for (let i = 0; i < MAX_WHEEL_STEPS; i++) {
-    if (to === 'bottom' ? pos.atBottom : pos.atTop) break
-    await dispatchMouseEvent(cdp, { type: 'mouseWheel', x, y, deltaX: 0, deltaY })
-    // Wheel scrolling is applied asynchronously (and may be animated) — let it
-    // land, and give scroll-driven lazy loads a beat, before re-measuring.
-    await delay(WHEEL_STEP_SETTLE_MS)
-    const next = await readScroll(cdp)
-    // Stop if the page didn't move — a hard scroll limit, or the scroller under
-    // the cursor isn't the document (nested containers move but the doc doesn't).
-    if (next.y === pos.y) {
-      pos = next
-      break
-    }
-    pos = next
-  }
-  await getPreviewSessionManager().settle(sessionId, SETTLE_QUIET_MS)
-  pos = await readScroll(cdp)
-  return {
-    scrolled: true,
-    target: to,
-    scrollY: pos.y,
-    atTop: pos.atTop,
-    atBottom: pos.atBottom,
-    ...(pos.y === start.y ? { noMovement: true } : {})
   }
 }
 
@@ -365,28 +281,4 @@ function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<
 
 function errText(e: unknown): string {
   return e instanceof Error ? e.message : String(e)
-}
-
-interface ScrollState {
-  y: number
-  atTop: boolean
-  atBottom: boolean
-}
-
-/** Read the document's scroll position + whether it's pinned at top/bottom. */
-async function readScroll(cdp: CdpSession): Promise<ScrollState> {
-  const res = await cdp.sendCommand<{ result: { value?: ScrollState } }>('Runtime.evaluate', {
-    expression: `(() => {
-      const e = document.scrollingElement || document.documentElement;
-      const y = e.scrollTop;
-      const max = e.scrollHeight - e.clientHeight;
-      return { y, atTop: y <= 0, atBottom: y >= max - 1 };
-    })()`,
-    returnByValue: true
-  })
-  return res.result.value ?? { y: 0, atTop: true, atBottom: true }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }

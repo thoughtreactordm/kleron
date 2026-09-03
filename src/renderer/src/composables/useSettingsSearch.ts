@@ -814,7 +814,7 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'adapter',
     label: 'Allow Preview Input',
     description:
-      'Preview input click type scroll dispatch kleron_preview_click type scroll modal form fill triple-gated grant runtime adapter'
+      'Preview input click type dispatch kleron_preview_click type modal form fill triple-gated grant runtime adapter'
   },
 
   // Project Management — Kanban

@@ -29,7 +29,7 @@ import { capturePreviewScreenshot } from '../../../preview/previewScreenshot'
 import { capturePreviewSnapshot } from '../../../preview/previewSnapshot'
 import { getPreviewReadback } from '../../../preview/previewReadback'
 import { evaluate as cdpEvaluate, type CdpSession } from '../../../preview/cdp-wrappers'
-import { clickPreview, typePreview, scrollPreview } from '../../../preview/previewInput'
+import { clickPreview, typePreview } from '../../../preview/previewInput'
 import {
   hasPreviewGrant,
   recordPreviewGrant,
@@ -1014,7 +1014,7 @@ const previewEvaluate = defineTool({
 })
 
 const PREVIEW_INPUT_PROMPT =
-  'Agent wants to click, type and scroll in the live preview — this drives your running app (same origin ' +
+  'Agent wants to click and type in the live preview — this drives your running app (same origin ' +
   'only) and can hit real APIs and change real data, just as a user interacting with it would'
 
 const previewClick = defineTool({
@@ -1098,49 +1098,6 @@ const previewType = defineTool({
       return textResult(JSON.stringify({ url: session.url, ...result }))
     } catch (err) {
       return textResult(`Failed to type in the preview: ${errMessage(err)}`, true)
-    }
-  }
-})
-
-const previewScroll = defineTool({
-  name: 'kleron_preview_scroll',
-  description:
-    'Scroll the live preview — pass a CSS "selector" to bring one element into view, or "to" ("top" | "bottom") ' +
-    'to scroll the page with real wheel events so scroll/wheel listeners (e.g. infinite-scroll loaders) fire. ' +
-    'Exactly one of selector or to. Returns the true post-scroll position (scrollY, atTop, atBottom) — trust that ' +
-    'to confirm it moved, not a fullPage screenshot (which shows the whole document regardless of scroll). ' +
-    'noMovement:true means nothing scrolled. Input tier — the first input action of a session asks its own approval.',
-  inputSchema: {
-    selector: z.string().optional().describe('CSS selector of an element to scroll into view'),
-    to: z
-      .enum(['top', 'bottom'])
-      .optional()
-      .describe('Scroll the page to its top or bottom (omit when using selector)')
-  },
-  gate: gatePreviewInput,
-  async handler({ selector, to }, ctx) {
-    const session = readyPreviewSession()
-    if (!session) {
-      return textResult(
-        'No live preview is running — start it with kleron_preview_start first.',
-        true
-      )
-    }
-    const grant = await gatePreview(
-      ctx,
-      'input',
-      'kleron_preview_scroll',
-      { selector, to },
-      PREVIEW_INPUT_PROMPT
-    )
-    if ('error' in grant) return grant.error
-    if (!grant.allowed) return declined('drive input in the preview', grant.message)
-
-    try {
-      const result = await scrollPreview(session.id, { selector, to })
-      return textResult(JSON.stringify({ url: session.url, ...result }))
-    } catch (err) {
-      return textResult(`Failed to scroll the preview: ${errMessage(err)}`, true)
     }
   }
 })
@@ -2529,7 +2486,6 @@ export const KLERON_TOOLS: KleronTool[] = [
   previewEvaluate,
   previewClick,
   previewType,
-  previewScroll,
   kanbanGetBoard,
   kanbanListCards,
   kanbanGetCard,
