@@ -98,6 +98,7 @@ import DiffTabComponent from '@renderer/components/code/DiffTab.vue'
 import EditorEmptyState from '@renderer/components/code/EditorEmptyState.vue'
 import DockviewProviders from './DockviewProviders.vue'
 import { PANEL_TABS_UI } from './_shared/panelTabs'
+import { fileIcon } from '@renderer/utils/fileIcon'
 
 const props = defineProps<{
   params?: {
@@ -160,12 +161,15 @@ const tabItems = computed<TabsItem[]>(() => {
     ...inst.tabs.map((tab) => ({
       value: tab.id,
       label: tab.title + (tab.isDirty ? ' ●' : ''),
+      // Same file-type glyph the explorer tree uses, as the tab's leading icon.
+      icon: fileIcon(tab.filepath),
       slot: tab.id,
       ui: tab.preview ? ({ label: 'italic opacity-60' } as TabsItem['ui']) : undefined
     })),
     ...inst.diffTabs.map((tab) => ({
       value: tab.id,
       label: `⟷ ${tab.title}`,
+      icon: fileIcon(tab.filepath),
       slot: tab.id
     }))
   ]
