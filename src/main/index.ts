@@ -46,6 +46,7 @@ import { registerTerminalHandlers } from './ipc/terminalHandlers'
 import { registerFormatterHandlers } from './formatter/formatterHandlers'
 import { registerLspHandlers, syncUserServerProjectRoot } from './ipc/lspHandlers'
 import { initInsightsBridge } from './preview/InsightsBridge'
+import { initPreviewReadback } from './preview/previewReadback'
 import { getPreviewSessionManager } from './preview/PreviewSessionManager'
 import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
@@ -133,6 +134,7 @@ app.whenReady().then(() => {
   registerPreviewSessionHandlers(() => getMainWindow())
   registerPreviewInspectorHandlers(() => getMainWindow())
   initInsightsBridge(() => getMainWindow())
+  initPreviewReadback()
   registerPreviewInsightsHandlers()
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()

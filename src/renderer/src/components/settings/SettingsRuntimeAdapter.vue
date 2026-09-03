@@ -86,6 +86,16 @@
             :disabled="!agentsMcpEnabled"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('agents.preview.allowEvaluate')"
+          label="Allow Preview Evaluate"
+          description="Let agents run arbitrary JavaScript in the preview page (kleron_preview_evaluate). Triple-gated: this and preview control must both be on, and each session still asks a separate approval before the first evaluate. The most powerful preview capability — leave off unless you need it."
+        >
+          <USwitch
+            v-model="agentsPreviewAllowEvaluate"
+            :disabled="!agentsMcpEnabled || !agentsPreviewControl"
+          />
+        </UFormField>
 
         <p
           v-show="
@@ -199,6 +209,11 @@ const chatCodexMultiTurn = computed({
 const agentsPreviewControl = computed({
   get: () => settingsStore.get('agents.preview.control') as boolean,
   set: (v: boolean) => settingsStore.set('agents.preview.control', v)
+})
+
+const agentsPreviewAllowEvaluate = computed({
+  get: () => settingsStore.get('agents.preview.allowEvaluate') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.preview.allowEvaluate', v)
 })
 
 const delegatorEnabled = computed({

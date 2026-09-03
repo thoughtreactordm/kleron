@@ -1184,6 +1184,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.preview.allowEvaluate',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Let agents run arbitrary JavaScript in the live preview page via kleron_preview_evaluate. Triple-gated: this must be on, "Let Agents Drive the Preview" must be on, and each session still asks a separate approval before the first evaluate. Off → the evaluate tool is not advertised at all. Leave off unless you need it — it is the most powerful preview capability.',
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.alwaysAllow',
     valueType: 'record',
     default: [],

@@ -393,6 +393,8 @@ export interface SettingsSchema {
   'agents.delegator.allowBash': boolean
   /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
   'agents.preview.control': boolean
+  /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */
+  'agents.preview.allowEvaluate': boolean
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

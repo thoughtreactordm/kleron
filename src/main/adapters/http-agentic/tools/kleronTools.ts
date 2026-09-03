@@ -25,6 +25,10 @@ import { settingsService } from '../../../services/SettingsService'
 import { getCurrentProjectPath } from '../../../services/projectState'
 import { getPreviewSessionManager } from '../../../preview/PreviewSessionManager'
 import { resolvePreviewNavigation } from '../../../preview/previewOrigin'
+import { capturePreviewScreenshot } from '../../../preview/previewScreenshot'
+import { capturePreviewSnapshot } from '../../../preview/previewSnapshot'
+import { getPreviewReadback } from '../../../preview/previewReadback'
+import { evaluate as cdpEvaluate, type CdpSession } from '../../../preview/cdp-wrappers'
 import {
   hasPreviewGrant,
   recordPreviewGrant,
@@ -444,6 +448,8 @@ export interface KleronToolGateInput {
   artifactsEnabled: boolean
   /** Let agents observe/drive the live preview (navigate/screenshot/console). */
   previewControlEnabled: boolean
+  /** Let agents run arbitrary JS in the preview (kleron_preview_evaluate). */
+  previewAllowEvaluate: boolean
 }
 
 function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
@@ -473,7 +479,8 @@ export function kleronToolGateInput(opts: {
     wikiEnabled: safeBool('wiki.enabled', true),
     delegatorEnabled: safeBool('agents.delegator.enabled', false),
     artifactsEnabled: safeBool('artifacts.enabled', true),
-    previewControlEnabled: safeBool('agents.preview.control', true)
+    previewControlEnabled: safeBool('agents.preview.control', true),
+    previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false)
   }
 }
 
@@ -520,6 +527,8 @@ const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
 const gatePreviewControl = (g: KleronToolGateInput): boolean => g.previewControlEnabled
+const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
+  g.previewControlEnabled && g.previewAllowEvaluate
 const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
 
 const noCardError =
@@ -732,6 +741,247 @@ const previewReload = defineTool({
       return textResult(JSON.stringify(result))
     } catch (err) {
       return textResult(`Failed to reload the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+// ── Preview readback (WS18-3) ────────────────────────────────────────────────
+
+/** Build a CdpSession the typed cdp-wrappers accept from a live PreviewSession. */
+function toCdpSession(session: PreviewSession): CdpSession {
+  const manager = getPreviewSessionManager()
+  return {
+    ...session,
+    sendCommand: <T = unknown>(method: string, params?: object): Promise<T> =>
+      manager.sendCommand<T>(session.id, method, params)
+  }
+}
+
+const previewScreenshot = defineTool({
+  name: 'kleron_preview_screenshot',
+  description:
+    'Screenshot the live preview and hand it back as an image, plus a temp-file path fallback for ' +
+    'models that cannot see images. Pass a CSS `selector` to clip to one element, or `fullPage:true` ' +
+    'to capture the whole scrollable document (default: the current viewport). The image is downscaled ' +
+    'to fit a model turn. Observe tier — the first preview action of a session asks for approval.',
+  inputSchema: {
+    selector: z
+      .string()
+      .optional()
+      .describe('CSS selector to clip the shot to one element; omit for the whole viewport'),
+    fullPage: z
+      .boolean()
+      .optional()
+      .describe('Capture the entire scrollable page instead of just the visible viewport')
+  },
+  gate: gatePreviewControl,
+  async handler({ selector, fullPage }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_screenshot',
+      { selector, fullPage },
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    try {
+      const shot = await capturePreviewScreenshot(session.id, { selector, fullPage })
+      return {
+        content: JSON.stringify({
+          url: session.url,
+          scope: shot.scope,
+          ...(shot.selector ? { selector: shot.selector } : {}),
+          width: shot.width,
+          height: shot.height,
+          // Fallback for vision-less models and the handle a user needs to open it.
+          screenshotPath: shot.path,
+          downscaled: shot.downscaled
+        }),
+        isError: false,
+        images: [{ base64: shot.base64, mimeType: shot.mimeType }]
+      }
+    } catch (err) {
+      return textResult(`Failed to screenshot the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewSnapshot = defineTool({
+  name: 'kleron_preview_snapshot',
+  description:
+    'Read the live preview as a pruned accessibility tree — roles, names, values and states as an ' +
+    'indented text outline. The text-legible alternative to a screenshot for models without vision. ' +
+    'Pass a CSS `selector` to scope to one element subtree; omit for the whole page. Observe tier.',
+  inputSchema: {
+    selector: z
+      .string()
+      .optional()
+      .describe(
+        'CSS selector to scope the snapshot to one element subtree; omit for the whole page'
+      )
+  },
+  gate: gatePreviewControl,
+  async handler({ selector }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_snapshot',
+      { selector },
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    try {
+      const snap = await capturePreviewSnapshot(session.id, { selector })
+      return textResult(JSON.stringify({ url: session.url, ...snap }))
+    } catch (err) {
+      return textResult(`Failed to snapshot the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewConsole = defineTool({
+  name: 'kleron_preview_console',
+  description:
+    "Read the live preview's buffered console output — console.* calls and uncaught exceptions " +
+    'captured since the page went live. Most useful right after a change, to see what broke. Filter ' +
+    'by minimum `level` (error → errors only; warn → warnings and errors; …) and by `since` (pass the ' +
+    'largest `at` you saw to poll only new lines). Observe tier.',
+  inputSchema: {
+    since: z
+      .number()
+      .optional()
+      .describe(
+        'Only return entries with `at` greater than this ms-epoch value (from a prior read)'
+      ),
+    level: z
+      .enum(['debug', 'info', 'log', 'warn', 'error'])
+      .optional()
+      .describe('Minimum level to include')
+  },
+  gate: gatePreviewControl,
+  async handler({ since, level }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) return textResult(JSON.stringify({ running: false }))
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_console',
+      {},
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    return textResult(
+      JSON.stringify(getPreviewReadback().readConsole(session.id, { since, level }))
+    )
+  }
+})
+
+const previewNetwork = defineTool({
+  name: 'kleron_preview_network',
+  description:
+    "Read the live preview's buffered network requests — failed requests only by default (4xx/5xx " +
+    'and connection failures), with method, URL, status and failure text. Set `failedOnly:false` for ' +
+    'the full request log (noisier). Authorization-class headers and token-ish query params are ' +
+    'redacted. Observe tier.',
+  inputSchema: {
+    failedOnly: z
+      .boolean()
+      .optional()
+      .describe('Default true — only failed requests. false → every request in the buffer')
+  },
+  gate: gatePreviewControl,
+  async handler({ failedOnly }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) return textResult(JSON.stringify({ running: false }))
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_network',
+      {},
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    return textResult(JSON.stringify(getPreviewReadback().readNetwork(session.id, { failedOnly })))
+  }
+})
+
+const PREVIEW_EVALUATE_PROMPT =
+  'Agent wants to run JavaScript inside the live preview page — this executes arbitrary code in your ' +
+  'running app (same origin only) and can read or change its state'
+
+/** Cap the serialized evaluate result so a huge return can't blow the tool result. */
+const MAX_EVALUATE_RESULT_CHARS = 20_000
+
+const previewEvaluate = defineTool({
+  name: 'kleron_preview_evaluate',
+  description:
+    'Run a JavaScript expression in the live preview page and return its value (promises are awaited). ' +
+    'Runs in the page origin, so it can read and mutate app state — the most powerful preview tool. ' +
+    'Disabled unless turned on in settings; the first evaluate of a session asks a separate approval.',
+  inputSchema: {
+    expression: z.string().describe('JavaScript expression to evaluate in the page context')
+  },
+  gate: gatePreviewEvaluate,
+  async handler({ expression }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'evaluate',
+      'kleron_preview_evaluate',
+      { expression },
+      PREVIEW_EVALUATE_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('evaluate in the preview', grant.message)
+
+    try {
+      const { result } = await cdpEvaluate(toCdpSession(session), { expression })
+      let serialized: string
+      try {
+        serialized = JSON.stringify(result ?? null) ?? 'null'
+      } catch {
+        serialized = String(result)
+      }
+      const truncated = serialized.length > MAX_EVALUATE_RESULT_CHARS
+      return textResult(
+        JSON.stringify({
+          url: session.url,
+          truncated,
+          result: truncated
+            ? `${serialized.slice(0, MAX_EVALUATE_RESULT_CHARS)}…`
+            : (result ?? null)
+        })
+      )
+    } catch (err) {
+      return textResult(`Failed to evaluate in the preview: ${errMessage(err)}`, true)
     }
   }
 })
@@ -2113,6 +2363,11 @@ export const KLERON_TOOLS: KleronTool[] = [
   previewNavigate,
   previewCurrent,
   previewReload,
+  previewScreenshot,
+  previewSnapshot,
+  previewConsole,
+  previewNetwork,
+  previewEvaluate,
   kanbanGetBoard,
   kanbanListCards,
   kanbanGetCard,

@@ -178,6 +178,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.assertiveness': 'insist',
   'agents.delegator.allowBash': false,
   'agents.preview.control': true,
+  'agents.preview.allowEvaluate': false,
 
   // Agents — Codex
   'chat.codexMultiTurn': true,

@@ -19,6 +19,7 @@
 
 import type { BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from './PreviewSessionManager'
+import { getPreviewReadback } from './previewReadback'
 import {
   INSIGHTS_CHANNELS,
   type InsightEvent,
@@ -210,17 +211,23 @@ export class InsightsBridge {
       state.unsubscribeCdp = null
     }
 
-    // Disable CDP domains — best-effort, session may already be gone
+    // Disable CDP domains — best-effort, session may already be gone. But defer
+    // to the preview-readback collector when it's live: it owns Runtime/Network
+    // for the agent's console/network buffer, and turning them off here (on
+    // panel collapse) would blind a capture that's still running. Its own
+    // detach handles the domains when the session ends.
     const manager = getPreviewSessionManager()
-    try {
-      await manager.sendCommand(sessionId, 'Runtime.disable')
-    } catch {
-      // Session may have been destroyed — safe to swallow
-    }
-    try {
-      await manager.sendCommand(sessionId, 'Network.disable')
-    } catch {
-      // Session may have been destroyed — safe to swallow
+    if (!getPreviewReadback().isCollecting(sessionId)) {
+      try {
+        await manager.sendCommand(sessionId, 'Runtime.disable')
+      } catch {
+        // Session may have been destroyed — safe to swallow
+      }
+      try {
+        await manager.sendCommand(sessionId, 'Network.disable')
+      } catch {
+        // Session may have been destroyed — safe to swallow
+      }
     }
 
     state.enabled = false

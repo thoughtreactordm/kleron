@@ -20,23 +20,17 @@
 //      agent's turn indefinitely.
 // =============================================================================
 
-import { app, nativeImage } from 'electron'
-import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import type { ArtifactVersionRef } from '../../../shared/artifacts'
 import { getPreviewSessionManager } from '../../preview/PreviewSessionManager'
 import { artifactStoreService } from './ArtifactStoreService'
 import { artifactViewService } from './ArtifactViewService'
+import { encodeScreenshotWithinBudget, writeScreenshotTempCopy } from './screenshotEncoding'
 
 /** Synthetic viewport applied for the capture, then cleared. */
 const CAPTURE_WIDTH = 1280
 const CAPTURE_HEIGHT = 900
 /** Ceiling on a full-page capture — a runaway page must not produce a 40k-tall PNG. */
 const MAX_CAPTURE_HEIGHT = 4000
-/** Widest image handed back; anything larger is downscaled. */
-const MAX_IMAGE_WIDTH = 1280
-/** Byte ceiling for the encoded image. Base64 of this still fits a model turn. */
-const MAX_IMAGE_BYTES = 1_000_000
 
 const READY_TIMEOUT_MS = 15_000
 const CDP_TIMEOUT_MS = 10_000
@@ -137,8 +131,12 @@ export async function captureArtifactScreenshot(
     }
   }
 
-  const encoded = encodeWithinBudget(data)
-  const path = await writeTempCopy(artifactId, resolved.version, encoded)
+  const encoded = encodeScreenshotWithinBudget(data)
+  const path = await writeScreenshotTempCopy(
+    'kleron-artifact-screenshots',
+    `${artifactId}-v${resolved.version}`,
+    encoded
+  )
 
   return { version: resolved.version, ...encoded, path }
 }
@@ -160,73 +158,6 @@ async function measureContentHeight(sessionId: string): Promise<number> {
   } catch {
     return CAPTURE_HEIGHT
   }
-}
-
-/**
- * Bring the capture under `MAX_IMAGE_BYTES` in escalating steps: downscale to
- * the width cap, then trade PNG for JPEG, then downscale harder. A screenshot
- * that blows a model's turn budget is worse than a slightly soft one.
- */
-function encodeWithinBudget(pngBase64: string): {
-  base64: string
-  mimeType: 'image/png' | 'image/jpeg'
-  width: number
-  height: number
-  bytes: number
-  downscaled: boolean
-} {
-  let image = nativeImage.createFromBuffer(Buffer.from(pngBase64, 'base64'))
-  let downscaled = false
-
-  if (image.isEmpty()) {
-    throw new Error('Chromium returned an image Electron could not decode.')
-  }
-
-  if (image.getSize().width > MAX_IMAGE_WIDTH) {
-    image = image.resize({ width: MAX_IMAGE_WIDTH, quality: 'good' })
-    downscaled = true
-  }
-
-  let buffer = image.toPNG()
-  let mimeType: 'image/png' | 'image/jpeg' = 'image/png'
-
-  if (buffer.length > MAX_IMAGE_BYTES) {
-    buffer = image.toJPEG(80)
-    mimeType = 'image/jpeg'
-    downscaled = true
-  }
-  if (buffer.length > MAX_IMAGE_BYTES) {
-    image = image.resize({ width: Math.round(MAX_IMAGE_WIDTH / 2), quality: 'good' })
-    buffer = image.toJPEG(70)
-    mimeType = 'image/jpeg'
-  }
-
-  const { width, height } = image.getSize()
-  return {
-    base64: buffer.toString('base64'),
-    mimeType,
-    width,
-    height,
-    bytes: buffer.length,
-    downscaled
-  }
-}
-
-/**
- * Park a copy in the OS temp dir — deliberately not in `.kleron/artifacts/`,
- * which is git-tracked and would collect a PNG per self-review round.
- */
-async function writeTempCopy(
-  artifactId: string,
-  version: number,
-  encoded: { base64: string; mimeType: string }
-): Promise<string> {
-  const dir = join(app.getPath('temp'), 'kleron-artifact-screenshots')
-  await mkdir(dir, { recursive: true })
-  const ext = encoded.mimeType === 'image/jpeg' ? 'jpg' : 'png'
-  const path = join(dir, `${artifactId}-v${version}-${Date.now()}.${ext}`)
-  await writeFile(path, Buffer.from(encoded.base64, 'base64'))
-  return path
 }
 
 /**

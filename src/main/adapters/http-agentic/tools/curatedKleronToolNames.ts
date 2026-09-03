@@ -27,10 +27,13 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_wiki_update',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
-  // Preview observe loop (WS18) — text-legible only; screenshot is excluded
-  // because curated targets small local models that usually lack vision.
+  // Preview observe loop (WS18) — text-legible only; screenshot, network and
+  // evaluate are excluded because curated targets small local models that
+  // usually lack vision and drown in a full request log.
   'kleron_preview_navigate',
   'kleron_preview_current',
+  'kleron_preview_snapshot',
+  'kleron_preview_console',
   'kleron_delegate',
   'kleron_delegate_await',
   'kleron_delegate_status',
