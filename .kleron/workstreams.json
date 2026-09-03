@@ -20,10 +20,10 @@
     {
       "tag": "WS3",
       "name": "Panel Widgets API",
-      "description": "Extend the embedded AllUrBase-style widget system (manifest.json + index.js) into a first-class Panel Widgets API: rebrand off 'AllUrBase' to a Kleron name, and let user/third-party-authored widgets register and dock in Dockview natively, exactly like built-in panels. Covers manifest extensions for panel registration, widget lifecycle, capability/sandbox model, and back-compat for existing widgets. Epic chunked from the Pre-1.0 backlog.",
+      "description": "Extend the embedded widget system (manifest.json + entry) into a first-class Panel Widgets API: rebrand to Kleron Widgets, and let user/third-party widgets register and dock in Dockview natively like built-in panels. Covers manifest panel registration, widget lifecycle, capability/sandbox model, and local-install loader. Clean break — apiVersion 1 required, no AllUrBase back-compat. Design: [[panel-widgets-api-design]].",
       "color": "amber",
       "order": 2,
-      "cardCounter": 1
+      "cardCounter": 7
     },
     {
       "tag": "WS9",

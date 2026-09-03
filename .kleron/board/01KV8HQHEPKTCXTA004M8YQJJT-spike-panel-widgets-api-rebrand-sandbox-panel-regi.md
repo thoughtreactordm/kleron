@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HQHEPKTCXTA004M8YQJJT
 title: 'Spike: Panel Widgets API — rebrand, sandbox, panel registration'
-status: backlog
+status: in-progress
 priority: high
 labels:
   - spike
@@ -10,13 +10,27 @@ labels:
 workstream: WS3
 workstreamId: WS3-1
 effort: high
-order: 27
+order: 0
 created: '2026-06-16T15:45:18.805Z'
-updated: '2026-06-16T15:45:18.805Z'
+updated: '2026-09-03T14:58:35.007Z'
 ---
 **Agent:** _tbd_ (effort: high) · investigation/design spike — emits the implementation card breakdown. No production behavior change.
 
 **Goal:** Design extending the embedded AllUrBase-style widget system (manifest.json + index.js) into a Panel Widgets API where user/third-party widgets register + dock natively in Dockview like built-in panels. Rebrand AllUrBase → **Kleron** (Kleron Widgets). Sandboxed iframe/webview + capability-gated bridge. Local install for now. **Clean break** on old widgets.
+
+**Design note:** [[panel-widgets-api-design]] (all 8 questions answered).
+
+### Follow-on cards
+| # | Card | dependsOn |
+|---|---|---|
+| WS3-2 | Rebrand + builtin contract | this spike |
+| WS3-3 | Sandbox + capability bridge | WS3-2 |
+| WS3-4 | Manifest `panel` + `widget:` ids | WS3-3 |
+| WS3-5 | `WidgetPanel` + Dockview wiring | WS3-4 |
+| WS3-6 | Local-install loader | WS3-3 |
+| WS3-7 | Tests | WS3-5, WS3-6 |
+
+Critical path: 2 → 3 → 4 → 5. Card 6 parallelizes off 3.
 
 ### Background (current state)
 - `src/shared/widgets.ts:1-106` — manifest schema (id, name, type thin|rich, trigger, action, menu, permissions, flyout) + bridge messages.

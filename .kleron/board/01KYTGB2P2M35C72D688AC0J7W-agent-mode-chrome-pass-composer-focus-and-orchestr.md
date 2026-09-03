@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGB2P2M35C72D688AC0J7W
 title: 'Agent Mode chrome pass: composer, focus, and orchestration affordances'
-status: in-progress
+status: done
 priority: medium
 labels:
   - renderer
@@ -18,7 +18,7 @@ dependsOn:
 effort: medium
 order: 0
 created: '2026-07-30T21:54:27.137Z'
-updated: '2026-09-02T22:57:00.792Z'
+updated: '2026-09-03T14:33:41.421Z'
 ---
 **Agent:** _tbd_ (effort: medium) · make multi-agent work legible after the functional mode ships.
 

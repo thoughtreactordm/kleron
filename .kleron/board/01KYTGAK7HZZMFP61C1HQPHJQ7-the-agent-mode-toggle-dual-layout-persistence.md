@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGAK7HZZMFP61C1HQPHJQ7
 title: The Agent Mode toggle + dual layout persistence
-status: in-review
+status: done
 priority: medium
 labels:
   - renderer
@@ -13,9 +13,9 @@ workstreamId: WS17-4
 dependsOn:
   - 01KYTGA2TY79AWJDFBZ9C9K34J
 effort: medium
-order: 2
+order: 0
 created: '2026-07-30T21:54:11.313Z'
-updated: '2026-09-02T22:56:59.723Z'
+updated: '2026-09-03T14:33:42.951Z'
 ---
 **Agent:** _tbd_ (effort: high) · expose Editor Mode and make layout switching transactional and lossless.
 

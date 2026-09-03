@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGA2TY79AWJDFBZ9C9K34J
 title: Conversations as first-class panels (multi-instance ChatPanel)
-status: in-review
+status: done
 priority: high
 labels:
   - renderer
@@ -14,9 +14,9 @@ dependsOn:
   - 01KYTG9FVBSPKEGJE3TTNB9VHG
   - 01KYTG2WS0P0D73D0F626SAMMA
 effort: high
-order: 1
+order: 0
 created: '2026-07-30T21:53:54.525Z'
-updated: '2026-09-02T22:02:19.205Z'
+updated: '2026-09-03T14:33:42.151Z'
 ---
 **Agent:** _tbd_ (effort: high) · make a conversation—not a numbered view—the unit of chat UI.
 
