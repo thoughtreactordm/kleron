@@ -1106,8 +1106,10 @@ const previewScroll = defineTool({
   name: 'kleron_preview_scroll',
   description:
     'Scroll the live preview — pass a CSS "selector" to bring one element into view, or "to" ("top" | "bottom") ' +
-    'to scroll the page, dispatching a real wheel event so scroll/wheel listeners (e.g. infinite-scroll loaders) ' +
-    'fire. Exactly one of selector or to. Input tier — the first input action of a session asks its own approval.',
+    'to scroll the page with real wheel events so scroll/wheel listeners (e.g. infinite-scroll loaders) fire. ' +
+    'Exactly one of selector or to. Returns the true post-scroll position (scrollY, atTop, atBottom) — trust that ' +
+    'to confirm it moved, not a fullPage screenshot (which shows the whole document regardless of scroll). ' +
+    'noMovement:true means nothing scrolled. Input tier — the first input action of a session asks its own approval.',
   inputSchema: {
     selector: z.string().optional().describe('CSS selector of an element to scroll into view'),
     to: z
