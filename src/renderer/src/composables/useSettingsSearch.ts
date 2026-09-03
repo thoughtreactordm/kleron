@@ -809,6 +809,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Preview evaluate arbitrary JavaScript run page context kleron_preview_evaluate triple-gated grant powerful runtime adapter'
   },
+  {
+    id: 'agents.preview.allowInput',
+    section: 'adapter',
+    label: 'Allow Preview Input',
+    description:
+      'Preview input click type scroll dispatch kleron_preview_click type scroll modal form fill triple-gated grant runtime adapter'
+  },
 
   // Project Management — Kanban
   {

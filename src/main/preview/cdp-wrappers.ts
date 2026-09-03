@@ -609,8 +609,88 @@ export async function highlight(session: CdpSession, backendNodeId: number | nul
   }
 }
 
+/** Params for a single `Input.dispatchMouseEvent` (WS18-4 — agent input). */
+export interface DispatchMouseEventOpts {
+  type: 'mousePressed' | 'mouseReleased' | 'mouseMoved' | 'mouseWheel'
+  x: number
+  y: number
+  button?: 'none' | 'left' | 'middle' | 'right'
+  /** Bitmask of held buttons (left=1) — a press must carry it, a release clears it. */
+  buttons?: number
+  clickCount?: number
+  deltaX?: number
+  deltaY?: number
+  modifiers?: number
+}
+
+/** Params for a single `Input.dispatchKeyEvent` (WS18-4 — agent input). */
+export interface DispatchKeyEventOpts {
+  type: 'keyDown' | 'keyUp' | 'rawKeyDown' | 'char'
+  key?: string
+  code?: string
+  /** Printable text the key commits — set on a `keyDown` to actually insert a character. */
+  text?: string
+  unmodifiedText?: string
+  windowsVirtualKeyCode?: number
+  nativeVirtualKeyCode?: number
+  modifiers?: number
+}
+
 /**
- * Honest CDP escape hatch. Any domain/method not exposed by the four typed
+ * Dispatch a real mouse event through the browser's input pipeline
+ * (`Input.dispatchMouseEvent`) — pointer, focus and hover behaviour included.
+ * This is deliberately NOT `element.click()` via evaluate: synthetic DOM clicks
+ * skip the pointer/focus path and produce false passes on exactly the
+ * interactions worth testing. Coordinates are CSS pixels relative to the viewport.
+ */
+export async function dispatchMouseEvent(
+  session: CdpSession,
+  opts: DispatchMouseEventOpts
+): Promise<void> {
+  assertLive(session)
+  try {
+    await send<void>(session, 'Input.dispatchMouseEvent', opts)
+  } catch (e) {
+    throw toPreviewError(e, 'cdp_error')
+  }
+}
+
+/**
+ * Dispatch a real key event through the browser's input pipeline
+ * (`Input.dispatchKeyEvent`). A per-character `keyDown` carrying `text` commits
+ * the character *and* fires keydown/keypress/input, so a framework controlled
+ * input (React/Vue) updates its component state — where `element.value = …`
+ * would not. This is the faithful path; see `insertText` for the fast one.
+ */
+export async function dispatchKeyEvent(
+  session: CdpSession,
+  opts: DispatchKeyEventOpts
+): Promise<void> {
+  assertLive(session)
+  try {
+    await send<void>(session, 'Input.dispatchKeyEvent', opts)
+  } catch (e) {
+    throw toPreviewError(e, 'cdp_error')
+  }
+}
+
+/**
+ * Insert a whole string at the caret in one round-trip (`Input.insertText`).
+ * Faster than per-key dispatch and still fires `input`, but emits no
+ * keydown/keyup — so anything listening on those won't see it. The input tools
+ * default to per-key `dispatchKeyEvent` for fidelity; this is the fast fallback.
+ */
+export async function insertText(session: CdpSession, text: string): Promise<void> {
+  assertLive(session)
+  try {
+    await send<void>(session, 'Input.insertText', { text })
+  } catch (e) {
+    throw toPreviewError(e, 'cdp_error')
+  }
+}
+
+/**
+ * Honest CDP escape hatch. Any domain/method not exposed by the typed
  * wrappers above must go through this — it's deliberately untyped so
  * adding a new CDP call doesn't require re-opening this file.
  *

@@ -29,6 +29,7 @@ import { capturePreviewScreenshot } from '../../../preview/previewScreenshot'
 import { capturePreviewSnapshot } from '../../../preview/previewSnapshot'
 import { getPreviewReadback } from '../../../preview/previewReadback'
 import { evaluate as cdpEvaluate, type CdpSession } from '../../../preview/cdp-wrappers'
+import { clickPreview, typePreview, scrollPreview } from '../../../preview/previewInput'
 import {
   hasPreviewGrant,
   recordPreviewGrant,
@@ -450,6 +451,8 @@ export interface KleronToolGateInput {
   previewControlEnabled: boolean
   /** Let agents run arbitrary JS in the preview (kleron_preview_evaluate). */
   previewAllowEvaluate: boolean
+  /** Let agents click/type/scroll in the preview (kleron_preview_click/type/scroll). */
+  previewAllowInput: boolean
 }
 
 function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
@@ -480,7 +483,8 @@ export function kleronToolGateInput(opts: {
     delegatorEnabled: safeBool('agents.delegator.enabled', false),
     artifactsEnabled: safeBool('artifacts.enabled', true),
     previewControlEnabled: safeBool('agents.preview.control', true),
-    previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false)
+    previewAllowEvaluate: safeBool('agents.preview.allowEvaluate', false),
+    previewAllowInput: safeBool('agents.preview.allowInput', false)
   }
 }
 
@@ -529,6 +533,8 @@ const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
 const gatePreviewControl = (g: KleronToolGateInput): boolean => g.previewControlEnabled
 const gatePreviewEvaluate = (g: KleronToolGateInput): boolean =>
   g.previewControlEnabled && g.previewAllowEvaluate
+const gatePreviewInput = (g: KleronToolGateInput): boolean =>
+  g.previewControlEnabled && g.previewAllowInput
 const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
 
 const noCardError =
@@ -1003,6 +1009,136 @@ const previewEvaluate = defineTool({
       )
     } catch (err) {
       return textResult(`Failed to evaluate in the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const PREVIEW_INPUT_PROMPT =
+  'Agent wants to click, type and scroll in the live preview — this drives your running app (same origin ' +
+  'only) and can hit real APIs and change real data, just as a user interacting with it would'
+
+const previewClick = defineTool({
+  name: 'kleron_preview_click',
+  description:
+    'Click an element in the live preview by CSS selector, dispatching a real mouse event (pointer + focus ' +
+    'behaviour included, not a synthetic DOM click). The element is scrolled into view first. Fails without ' +
+    'clicking if the selector matches nothing, matches many, or stays off-screen. Verify the result with a ' +
+    'screenshot. Input tier — the first input action of a session asks its own approval, separate from observe.',
+  inputSchema: {
+    selector: z
+      .string()
+      .describe(
+        'CSS selector of the single element to click, e.g. "#save" or "button[type=submit]"'
+      )
+  },
+  gate: gatePreviewInput,
+  async handler({ selector }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'input',
+      'kleron_preview_click',
+      { selector },
+      PREVIEW_INPUT_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('drive input in the preview', grant.message)
+
+    try {
+      const result = await clickPreview(session.id, { selector })
+      return textResult(JSON.stringify({ url: session.url, ...result }))
+    } catch (err) {
+      return textResult(`Failed to click in the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewType = defineTool({
+  name: 'kleron_preview_type',
+  description:
+    'Type text into an element in the live preview by CSS selector. The element is focused with a real click, ' +
+    'then each character is dispatched as a real key event, so a framework controlled input (React/Vue) updates ' +
+    'its component state — not just the DOM. Pass submit:true to dispatch a trailing Enter (form-then-submit). ' +
+    'Verify with a screenshot. Input tier — the first input action of a session asks its own approval.',
+  inputSchema: {
+    selector: z.string().describe('CSS selector of the single field to type into'),
+    text: z.string().describe('Text to type, one key event per character'),
+    submit: z
+      .boolean()
+      .optional()
+      .describe('Dispatch Enter after typing to submit the form (default false)')
+  },
+  gate: gatePreviewInput,
+  async handler({ selector, text, submit }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'input',
+      'kleron_preview_type',
+      { selector, text, submit },
+      PREVIEW_INPUT_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('drive input in the preview', grant.message)
+
+    try {
+      const result = await typePreview(session.id, { selector, text, submit })
+      return textResult(JSON.stringify({ url: session.url, ...result }))
+    } catch (err) {
+      return textResult(`Failed to type in the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewScroll = defineTool({
+  name: 'kleron_preview_scroll',
+  description:
+    'Scroll the live preview — pass a CSS "selector" to bring one element into view, or "to" ("top" | "bottom") ' +
+    'to scroll the page, dispatching a real wheel event so scroll/wheel listeners (e.g. infinite-scroll loaders) ' +
+    'fire. Exactly one of selector or to. Input tier — the first input action of a session asks its own approval.',
+  inputSchema: {
+    selector: z.string().optional().describe('CSS selector of an element to scroll into view'),
+    to: z
+      .enum(['top', 'bottom'])
+      .optional()
+      .describe('Scroll the page to its top or bottom (omit when using selector)')
+  },
+  gate: gatePreviewInput,
+  async handler({ selector, to }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'input',
+      'kleron_preview_scroll',
+      { selector, to },
+      PREVIEW_INPUT_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('drive input in the preview', grant.message)
+
+    try {
+      const result = await scrollPreview(session.id, { selector, to })
+      return textResult(JSON.stringify({ url: session.url, ...result }))
+    } catch (err) {
+      return textResult(`Failed to scroll the preview: ${errMessage(err)}`, true)
     }
   }
 })
@@ -2389,6 +2525,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   previewConsole,
   previewNetwork,
   previewEvaluate,
+  previewClick,
+  previewType,
+  previewScroll,
   kanbanGetBoard,
   kanbanListCards,
   kanbanGetCard,

@@ -395,6 +395,8 @@ export interface SettingsSchema {
   'agents.preview.control': boolean
   /** Let agents run arbitrary JS in the preview page (kleron_preview_evaluate). Triple-gated: needs preview.control on, this on, and a per-session grant. Default off (WS18-3) */
   'agents.preview.allowEvaluate': boolean
+  /** Let agents click/type/scroll in the preview (kleron_preview_click/type/scroll). Triple-gated: needs preview.control on, this on, and its own per-session input grant. Default off (WS18-4) */
+  'agents.preview.allowInput': boolean
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

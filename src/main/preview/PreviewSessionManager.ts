@@ -846,6 +846,23 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
+  /**
+   * Bounded post-action settle for agent input (WS18-4). Reuses `performLoad`'s
+   * did-finish-load wiring with a no-op trigger: if the input the caller just
+   * dispatched navigated the page, this resolves when the load completes;
+   * otherwise it resolves after `timeoutMs`. One mechanism, shared with
+   * navigate/reload — not a second wait primitive. The caller dispatches first,
+   * then awaits this, so an immediate follow-up screenshot sees the result.
+   */
+  async settle(
+    sessionId: string,
+    timeoutMs: number
+  ): Promise<{ ready: boolean; errored: boolean }> {
+    const record = this.liveViewOrThrow(sessionId, 'settle')
+    const wc = record.view!.webContents
+    return this.performLoad(wc, () => {}, timeoutMs)
+  }
+
   /** Read the live URL / title / status without touching the page. */
   current(sessionId: string): {
     url: string | null

@@ -96,6 +96,16 @@
             :disabled="!agentsMcpEnabled || !agentsPreviewControl"
           />
         </UFormField>
+        <UFormField
+          v-show="vis('agents.preview.allowInput')"
+          label="Allow Preview Input"
+          description="Let agents click, type, and scroll in the preview (kleron_preview_click / _type / _scroll) — enough to open a modal, fill a form, or reach a state only interaction produces. Triple-gated: this and preview control must both be on, and each session asks its own separate approval before the first input. Input mutates your running app and can hit real APIs — leave off unless you need it."
+        >
+          <USwitch
+            v-model="agentsPreviewAllowInput"
+            :disabled="!agentsMcpEnabled || !agentsPreviewControl"
+          />
+        </UFormField>
 
         <p
           v-show="
@@ -214,6 +224,11 @@ const agentsPreviewControl = computed({
 const agentsPreviewAllowEvaluate = computed({
   get: () => settingsStore.get('agents.preview.allowEvaluate') as boolean,
   set: (v: boolean) => settingsStore.set('agents.preview.allowEvaluate', v)
+})
+
+const agentsPreviewAllowInput = computed({
+  get: () => settingsStore.get('agents.preview.allowInput') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.preview.allowInput', v)
 })
 
 const delegatorEnabled = computed({

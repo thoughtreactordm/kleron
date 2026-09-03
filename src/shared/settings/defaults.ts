@@ -179,6 +179,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'agents.delegator.allowBash': false,
   'agents.preview.control': true,
   'agents.preview.allowEvaluate': false,
+  'agents.preview.allowInput': false,
 
   // Agents — Codex
   'chat.codexMultiTurn': true,
