@@ -85,6 +85,40 @@ export const useUsageStore = defineStore('usage', () => {
     return byTerminalId.value[terminalId] ?? null
   }
 
+  /**
+   * Drop the usage snapshot(s) for a conversation. Called when a conversation is
+   * deleted or its live state is cleared — otherwise `sessionStartedAt` (and the
+   * rest of the snapshot) lives forever under `stream:{convId}`, so the HUD
+   * "session lifetime" timer keeps counting from a dead session even after the
+   * chat is gone. Clears both the stream key and any one-shot terminal key.
+   */
+  function clearForConversation(convId: string | null): void {
+    if (!convId) return
+    delete byTerminalId.value[`stream:${convId}`]
+    delete byTerminalId.value[convId]
+    delete replayCosts.value[convId]
+  }
+
+  /** Drop the usage snapshot for a single terminal id. */
+  function clear(terminalId: string | null): void {
+    if (!terminalId) return
+    delete byTerminalId.value[terminalId]
+  }
+
+  /**
+   * Stop the HUD "session lifetime" timer for a terminal whose session has ended
+   * (error, idle timeout, process exit) without discarding the final token/cost
+   * summary. `sessionLifetime` is `now - sessionStartedAt` with a live clock, so
+   * a dead session keeps ticking up forever unless we drop its start time here.
+   * The next session on this terminal re-stamps `sessionStartedAt` from turn 1.
+   */
+  function endSessionTimer(terminalId: string | null): void {
+    if (!terminalId) return
+    const snap = byTerminalId.value[terminalId]
+    if (snap?.sessionStartedAt == null) return
+    byTerminalId.value[terminalId] = { ...snap, sessionStartedAt: undefined }
+  }
+
   // ── Replay cost tracking (E2) ────────────────────────────────────────────
   const replayCosts = ref<Record<string, ReplayCostSummary>>({})
 
@@ -139,6 +173,9 @@ export const useUsageStore = defineStore('usage', () => {
     byTerminalId,
     ingest,
     get,
+    clear,
+    clearForConversation,
+    endSessionTimer,
     ingestReplayCost,
     incrementReplayTurnCount,
     resetReplayCost,

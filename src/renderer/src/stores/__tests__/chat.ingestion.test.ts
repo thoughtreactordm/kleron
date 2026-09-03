@@ -231,6 +231,61 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(msg.parts ?? []).toHaveLength(0)
   })
 
+  it('clearing a conversation drops its usage snapshot so the HUD timer cannot resume', () => {
+    const usage = useUsageStore()
+    const convId = 'conv-TIMER'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(
+      streamEvent('agent:usage', term, {
+        inputTokens: 100,
+        sessionStartedAt: 1_000
+      })
+    )
+    expect(usage.get(term)?.sessionStartedAt).toBe(1_000)
+
+    // Clearing the focused conversation must evict the snapshot; otherwise its
+    // stale sessionStartedAt keeps the session-lifetime timer counting under the
+    // next chat.
+    chat.clearChat()
+    expect(usage.get(term)).toBeNull()
+  })
+
+  it('agent:error reaps the CLI process and freezes the session timer, keeping cost', () => {
+    const usage = useUsageStore()
+    const convId = 'conv-CRASH'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Claude')
+
+    h.emitParserEvent(
+      streamEvent('agent:usage', term, {
+        inputTokens: 500,
+        costUsd: 0.05,
+        sessionStartedAt: 2_000
+      })
+    )
+    expect(usage.get(term)?.sessionStartedAt).toBe(2_000)
+
+    // A network outage ends the turn with an error but leaves the CLI process
+    // alive. The renderer must tell main to tear it down (no orphan) and stop
+    // the live session-lifetime clock.
+    h.emitParserEvent(streamEvent('agent:error', term, { message: 'network error' }))
+
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    // Timer stopped, but the final cost/token summary survives for review.
+    expect(usage.get(term)?.sessionStartedAt).toBeUndefined()
+    expect(usage.get(term)?.costUsd).toBe(0.05)
+    expect(chat.getSessionStatus(convId)).toBe('error')
+
+    // Reaping the process makes it exit cleanly → a follow-up agent:complete.
+    // That must NOT downgrade the recorded 'error' to a clean finish.
+    h.emitParserEvent(streamEvent('agent:complete', term, { message: 'Agent session ended' }))
+    expect(chat.getSessionStatus(convId)).toBe('error')
+  })
+
   it('agent:artifact lands an inline artifact part carrying the published version', () => {
     const convId = 'conv-ART'
     const term = streamTerminal(convId)

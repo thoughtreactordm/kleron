@@ -5,6 +5,7 @@ import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
+import { useUsageStore } from '@renderer/stores/usage'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type {
@@ -569,6 +570,11 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function recordSessionEnd(convId: string, reason: SessionEndReason): void {
+    // Reaping the CLI process after an error (see completeAgentMessage) triggers
+    // a clean process exit → a follow-up 'completed' session-end. Don't let that
+    // downgrade the recorded 'error', or the failure is masked as a clean finish.
+    // A fresh turn clears this state (clearSessionEndState), so it never sticks.
+    if (sessionEndStates.get(convId) === 'error' && reason !== 'error') return
     sessionEndStates.set(convId, reason)
   }
 
@@ -1476,6 +1482,16 @@ export const useChatStore = defineStore('chat', () => {
         const convId = terminalId.slice(STREAM_PREFIX.length)
         persistentStreamConvIds.delete(convId)
         recordSessionEnd(convId, endReason ?? 'completed')
+        // Reap the main-side CLI process. A network-outage error ends the turn
+        // (parser emits agent:error → session-end here) but leaves the `claude`
+        // process alive — it never exits, so main would otherwise keep the
+        // orphan (and its parser) until the idle timeout. claudeStreamEnd no-ops
+        // when the process already exited (agent:complete / idle paths).
+        window.api.claudeStreamEnd(convId)
+        // Freeze the session-lifetime timer: the session is over, so stop the
+        // live `now - sessionStartedAt` clock while keeping the final cost/token
+        // summary visible until the next session re-stamps its start.
+        useUsageStore().endSessionTimer(terminalId)
       }
     }
   }
@@ -1600,6 +1616,9 @@ export const useChatStore = defineStore('chat', () => {
       for (const [term, key] of terminalOwner) {
         if (key === id) terminalOwner.delete(term)
       }
+      // Drop the usage snapshot too, or its stale `sessionStartedAt` keeps the
+      // HUD "session lifetime" timer counting from this now-dead session.
+      useUsageStore().clearForConversation(id)
     }
     convStates.set(DRAFT_KEY, newConversationState())
     _currentConvId.value = null
@@ -1967,6 +1986,9 @@ export const useChatStore = defineStore('chat', () => {
     sessionEndStates.delete(conversationId)
     agentActivity.delete(conversationId)
     conversationTasks.delete(conversationId)
+    // Otherwise the deleted session's `sessionStartedAt` lingers in the usage
+    // store and the HUD timer keeps ticking from it under a fresh chat.
+    useUsageStore().clearForConversation(conversationId)
 
     if (conversationId === _currentConvId.value) {
       convStates.set(DRAFT_KEY, newConversationState())
@@ -2097,6 +2119,9 @@ export const useChatStore = defineStore('chat', () => {
       } else {
         persistentStreamConvIds.delete(conversationId)
         recordSessionEnd(conversationId, 'idle-timeout')
+        // Backgrounded idle session (no active turn to finalize) — still stop
+        // its lifetime timer so a refocus doesn't show a dead session ticking.
+        useUsageStore().endSessionTimer(terminalId)
       }
     })
 
