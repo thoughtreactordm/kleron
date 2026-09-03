@@ -142,6 +142,16 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useUsageStore } from '@renderer/stores/usage'
 import { useChatStore } from '@renderer/stores/chat'
 
+const props = defineProps<{
+  /**
+   * The conversation this HUD reports on. Each chat panel passes its own bound
+   * conversation so N mounted panels each show their OWN session lifetime,
+   * tokens, cost and context bar — reading the store's focused projections
+   * instead made every HUD mirror whichever thread happened to have focus.
+   */
+  conversationId?: string | null
+}>()
+
 const usageStore = useUsageStore()
 const chatStore = useChatStore()
 
@@ -155,17 +165,13 @@ onUnmounted(() => {
   if (tickHandle) clearInterval(tickHandle)
 })
 
-const effectiveTerminalId = computed(() => {
-  if (chatStore.activeTerminalId) return chatStore.activeTerminalId
-  if (chatStore.streamingTurnTerminalId) return chatStore.streamingTurnTerminalId
-  const convId = chatStore.currentConversationId
-  if (convId) return `stream:${convId}`
-  return null
-})
+const conversationId = computed(() => props.conversationId ?? null)
+
+const effectiveTerminalId = computed(() => chatStore.usageTerminalIdFor(conversationId.value))
 
 const snapshot = computed(() => usageStore.get(effectiveTerminalId.value))
 
-const replayCost = computed(() => usageStore.getReplayCost(chatStore.currentConversationId))
+const replayCost = computed(() => usageStore.getReplayCost(conversationId.value))
 
 const contextPct = computed<number | null>(() => {
   const s = snapshot.value

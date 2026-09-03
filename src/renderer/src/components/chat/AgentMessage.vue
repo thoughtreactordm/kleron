@@ -93,7 +93,7 @@
               size="xs"
               variant="ghost"
               color="neutral"
-              :disabled="chatStore.isStreaming"
+              :disabled="convIsStreaming"
               @click="emit('retry')"
             />
           </UTooltip>
@@ -106,6 +106,7 @@
 <script setup lang="ts">
 import { computed, ref, toRef } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
@@ -138,6 +139,11 @@ const emit = defineEmits<{
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
 const entranceClass = useMountEntrance()
+
+// Retry belongs to the thread this message is rendered in — the panel that owns
+// it, not whichever conversation currently has focus.
+const { conversationId } = useChatConversation()
+const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
 /** Flex gap (not space-y) so MessageParts can add a larger reply top margin. */
 const contentSpacingClass = computed(() => {
@@ -173,7 +179,7 @@ function copyMessage(): void {
 
 const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
-  const agentMsgs = chatStore.messages.filter((m) => m.role === 'agent')
+  const agentMsgs = chatStore.getMessagesFor(conversationId.value).filter((m) => m.role === 'agent')
   return agentMsgs[agentMsgs.length - 1]?.id === props.msg.id
 })
 

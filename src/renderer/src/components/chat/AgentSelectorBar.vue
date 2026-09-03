@@ -71,7 +71,7 @@
         />
       </GagGifPickerModal>
       <UButton
-        v-if="chatStore.messages.length > 0"
+        v-if="convHasMessages"
         variant="ghost"
         color="neutral"
         size="xs"
@@ -121,6 +121,9 @@ const { embedded } = useChatEmbed()
 // panel's own thread.
 const convId = computed(() => props.conversationId ?? null)
 const composerAgent = computed(() => chatStore.agentConfigFor(convId.value))
+// Clear acts on this bar's thread, so its visibility must follow that thread —
+// not the focused conversation's message count.
+const convHasMessages = computed(() => chatStore.getMessagesFor(convId.value).length > 0)
 
 const gagGifPickerOpen = defineModel<boolean>('gagGifPickerOpen', { default: false })
 

@@ -677,6 +677,25 @@ export const useChatStore = defineStore('chat', () => {
     return readState(convId).backgroundWaitTasks
   }
 
+  function setLastSubmittedPromptFor(convId: string | null, text: string): void {
+    readState(convId).lastSubmittedPrompt = text
+  }
+
+  /**
+   * Terminal id whose usage snapshot represents this conversation — the key the
+   * HUD reads from the usage store. Prefers the conversation's live terminal so
+   * a one-shot (non-stream) run is covered, and otherwise falls back to the
+   * conversation's own stream terminal, which is where a persistent session's
+   * snapshot lives between turns. Never consults the focus pointer: N chat
+   * panels are mounted at once and each must report its OWN thread's usage.
+   */
+  function usageTerminalIdFor(convId: string | null): string | null {
+    const s = readState(convId)
+    if (s.activeTerminalId) return s.activeTerminalId
+    if (s.streamingTurnTerminalId) return s.streamingTurnTerminalId
+    return convId ? `${STREAM_PREFIX}${convId}` : null
+  }
+
   // ── Panel-tab chrome status (WS17-5) ────────────────────────────────────
   //
   // A coarse per-conversation status for the panel tab and global attention
@@ -709,6 +728,10 @@ export const useChatStore = defineStore('chat', () => {
   })
 
   function addMessageTo(convId: string | null, msg: ChatMessage): void {
+    // A new user turn retires the previous reply's suggestions — for THIS
+    // thread only. (`addMessage` routes here, so both send paths are covered.)
+    if (msg.role === 'user' && !_preserveSkillSuggestions) clearSkillSuggestions(convId)
+    _preserveSkillSuggestions = false
     if (convId) ensureConvState(convId)
     readState(convId).messages.push(msg)
     notifyScroll()
@@ -1263,10 +1286,7 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   function addMessage(message: ChatMessage): void {
-    if (message.role === 'user' && !_preserveSkillSuggestions) clearSkillSuggestions()
-    _preserveSkillSuggestions = false
-    readState(_currentConvId.value).messages.push(message)
-    notifyScroll()
+    addMessageTo(_currentConvId.value, message)
   }
 
   /**
@@ -1432,7 +1452,9 @@ export const useChatStore = defineStore('chat', () => {
         }
       }
       const isForeground = convKey === keyFor(_currentConvId.value)
-      if (isForeground) updateSkillSuggestions(msg)
+      // Mined per owning conversation — the reply belongs to that thread's
+      // composer whether or not it happens to be the focused one right now.
+      updateSkillSuggestions(convKey, msg)
 
       // Persist only to a real conversation row — the draft has no SQLite id yet.
       const realConvId = convKey !== DRAFT_KEY ? convKey : null
@@ -1453,10 +1475,12 @@ export const useChatStore = defineStore('chat', () => {
         console.warn('[chat-persist] skipping agent message — no conversationId')
       }
 
-      if (isForeground) {
-        state.lastSubmittedPrompt = ''
-        notifyScroll()
-      }
+      // The prompt was consumed by the turn that just finished, so retire it on
+      // the OWNING conversation — gating on focus left a background thread
+      // holding a stale prompt that a later Stop would restore into its
+      // composer. Only the scroll nudge is genuinely focus-scoped.
+      state.lastSubmittedPrompt = ''
+      if (isForeground) notifyScroll()
     }
 
     // Terminal/turn cleanup — always on the OWNING conversation's state.
@@ -1743,21 +1767,29 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   // ── Skill suggestions (persists until next user message) ────────────────
-  const activeSkillSuggestions = ref<SkillSuggestion[]>([])
+  //
+  // Keyed by conversation, not held as one global list: N chat panels are
+  // mounted at once, so a suggestion mined from Claude's reply in one thread
+  // must not appear under the composer of the GPT thread next to it.
+  const skillSuggestionsByConv = reactive(new Map<string, SkillSuggestion[]>())
   let _preserveSkillSuggestions = false
 
-  function updateSkillSuggestions(msg: ChatMessage): void {
+  function getSkillSuggestionsFor(convId: string | null): SkillSuggestion[] {
+    return skillSuggestionsByConv.get(keyFor(convId)) ?? []
+  }
+
+  function updateSkillSuggestions(convId: string | null, msg: ChatMessage): void {
     const text =
       msg.parts
         ?.filter((p) => p.type === 'text')
         .map((p) => (p as { text: string }).text)
         .join('\n') ?? msg.content
     const skills = slashCommands.value.map((c) => c.name)
-    activeSkillSuggestions.value = extractSkillSuggestions(text, skills)
+    skillSuggestionsByConv.set(keyFor(convId), extractSkillSuggestions(text, skills))
   }
 
-  function clearSkillSuggestions(): void {
-    activeSkillSuggestions.value = []
+  function clearSkillSuggestions(convId: string | null): void {
+    skillSuggestionsByConv.delete(keyFor(convId))
   }
 
   function setPreserveSkillSuggestions(value: boolean): void {
@@ -2199,7 +2231,7 @@ export const useChatStore = defineStore('chat', () => {
     lastSubmittedPrompt,
     chatSession,
     slashCommands,
-    activeSkillSuggestions,
+    getSkillSuggestionsFor,
     clearSkillSuggestions,
     setPreserveSkillSuggestions,
     addMessage,
@@ -2207,6 +2239,8 @@ export const useChatStore = defineStore('chat', () => {
     ensureResumeMessage,
     setBackgroundWaiting,
     getWaitingTasksFor,
+    setLastSubmittedPromptFor,
+    usageTerminalIdFor,
     tabStatusFor,
     conversationsNeedingInput,
     appendPart,

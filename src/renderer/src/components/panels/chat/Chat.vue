@@ -155,7 +155,10 @@
           :conversation-id="effectiveConvId"
           @action="onContextCardAction"
         />
-        <ChatUsageHUD v-if="!embedded" />
+        <ChatUsageHUD
+          v-if="!embedded"
+          :conversation-id="effectiveConvId"
+        />
         <!-- Session timed-out indicator -->
         <div
           v-if="currentSessionStatus === 'timed-out'"
@@ -323,7 +326,7 @@
         />
 
         <SkillSuggestionBar
-          :suggestions="chatStore.activeSkillSuggestions"
+          :suggestions="convSkillSuggestions"
           @run="onSkillSuggestionRun"
         />
 
@@ -474,6 +477,7 @@ import { useFileDrop } from '@renderer/composables/useFileDrop'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatEmbed } from '@renderer/composables/useChatEmbed'
+import { provideChatConversation } from '@renderer/composables/useChatConversation'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownPanel } from '@renderer/composables/useMarkdownPanel'
 import { useLayoutStore, workspaceMode } from '@renderer/stores/layout'
@@ -566,6 +570,7 @@ const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConv
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
 const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
+const convSkillSuggestions = computed(() => chatStore.getSkillSuggestionsFor(effectiveConvId.value))
 const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
   if (chatStore.isQueuePaused(effectiveConvId.value)) return 'stopped'
   return settingsStore.get('chat.queue.autoSend') ? 'none' : 'manual'
@@ -573,6 +578,12 @@ const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
+
+// The message subtree (ChatMessageList → AgentMessage → MessageParts) is too
+// deep to thread a prop through, but its retry and choice/plan affordances still
+// have to answer "is THIS panel's thread streaming?" rather than the focused
+// one's. Provided once here; injected where it's needed.
+provideChatConversation(effectiveConvId)
 
 // At the start of an embedded chat (no messages yet), crunch the composer to
 // the vertical center; once the conversation begins it expands to fill.
@@ -963,7 +974,7 @@ async function approvePlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pr
   // it to proceed. Routing through the store toggle keeps the composer's
   // permission-mode indicator in sync; the control request is written to stdin
   // before the user message that onSubmit sends, so ordering is preserved.
-  chatStore.focusedPermissionMode = 'auto'
+  chatStore.setPermissionModeFor(effectiveConvId.value, 'auto')
   input.value = 'Approved — proceed with the plan.'
   await onSubmit()
 }
@@ -973,7 +984,7 @@ async function rejectPlan(part: Extract<ChatMessagePart, { type: 'plan' }>): Pro
   part.status = 'rejected'
   // Keep the session in plan mode so the agent revises and re-presents a plan
   // rather than executing.
-  chatStore.focusedPermissionMode = 'plan'
+  chatStore.setPermissionModeFor(effectiveConvId.value, 'plan')
   input.value = 'Rejected — please revise the plan. Do not execute yet.'
   await onSubmit()
 }
@@ -1409,7 +1420,7 @@ async function dispatchQueued(
   queued: QueuedChatMessage,
   opts: { allowNewChat: boolean }
 ): Promise<void> {
-  chatStore.lastSubmittedPrompt = queued.text
+  chatStore.setLastSubmittedPromptFor(effectiveConvId.value, queued.text)
   // A dispatch is the user taking the thread forward — any pause set by a
   // manual Stop is spent.
   chatStore.setQueuePaused(effectiveConvId.value, false)

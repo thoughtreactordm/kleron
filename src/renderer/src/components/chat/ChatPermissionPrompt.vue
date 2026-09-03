@@ -271,7 +271,7 @@ async function approvePlan(req: PermissionRequest): Promise<void> {
   // (acceptEdits) keeps the toggle in sync and stops the execution that follows
   // from prompting on every edit.
   const needsResume = await store.allowPermission(convKey.value, req.requestId)
-  store.focusedPermissionMode = 'auto'
+  store.setPermissionModeFor(props.conversationId, 'auto')
   if (needsResume && detached) emit('resume', APPROVE_PLAN_TEXT)
 }
 async function rejectPlan(req: PermissionRequest): Promise<void> {
@@ -283,7 +283,7 @@ async function rejectPlan(req: PermissionRequest): Promise<void> {
     req.requestId,
     'The user rejected this plan. Revise it and present an updated plan — do not execute yet.'
   )
-  store.focusedPermissionMode = 'plan'
+  store.setPermissionModeFor(props.conversationId, 'plan')
   if (needsResume && detached) emit('resume', REJECT_PLAN_TEXT)
 }
 function openPlanMarkdown(req: PermissionRequest): void {
@@ -493,7 +493,7 @@ async function allowAlways(req: PermissionRequest): Promise<void> {
   if (req.toolName.startsWith('kleron_') || store.isHttpAgenticConv(convKey.value)) {
     store.addAlwaysAllowTool(req.toolName)
   } else {
-    store.focusedPermissionMode = 'auto'
+    store.setPermissionModeFor(props.conversationId, 'auto')
   }
 }
 </script>

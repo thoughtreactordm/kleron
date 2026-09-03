@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { setupHarness } from './_harness'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
+import { useUsageStore } from '../usage'
+import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
 import { PANEL_METADATA } from '@shared/panels'
 import { chatPanelId, parsePanelId, panelKind } from '@shared/panelId'
 import type { ChatMessage } from '../../types'
@@ -121,5 +123,108 @@ describe('chat-lock — per-conversation message isolation', () => {
   it('isStreamingFor returns false for a conversation with no active terminal', () => {
     chat.ensureConvState('other-conv')
     expect(chat.isStreamingFor('other-conv')).toBe(false)
+  })
+})
+
+// ── 4. Per-conversation HUD / usage isolation ────────────────────────────────
+//
+// Two chat panels are mounted at once — say Claude in one tab and GPT in the
+// next. Everything the panel chrome renders below the thread (usage HUD +
+// session-lifetime timer, skill suggestions, the consumed prompt) must be
+// addressed by conversation. Reading the store's focused projections instead
+// made every mounted panel mirror whichever thread had focus.
+
+describe('chat-lock — per-conversation HUD and composer chrome', () => {
+  let chat: ReturnType<typeof useChatStore>
+  let usage: ReturnType<typeof useUsageStore>
+  let h: ApiMock
+
+  const CLAUDE = 'conv-claude'
+  const GPT = 'conv-gpt'
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+    usage = useUsageStore()
+    // stdoutParser binds to the active pinia stores at init time.
+    initStdoutParser()
+  })
+
+  afterEach(() => {
+    destroyStdoutParser()
+  })
+
+  it('resolves each conversation to its own usage terminal, never the focused one', () => {
+    chat.currentConversationId = CLAUDE
+    chat.startAgentMessage(streamTerminal(CLAUDE), 'Claude')
+    chat.ensureConvState(GPT)
+
+    // Focus is on the Claude thread and it is mid-turn — the GPT panel must
+    // still address its own stream terminal.
+    expect(chat.usageTerminalIdFor(CLAUDE)).toBe(streamTerminal(CLAUDE))
+    expect(chat.usageTerminalIdFor(GPT)).toBe(streamTerminal(GPT))
+  })
+
+  it("a running Claude session's timer and token totals do not leak into the GPT panel", () => {
+    chat.currentConversationId = CLAUDE
+    chat.startAgentMessage(streamTerminal(CLAUDE), 'Claude')
+    h.emitParserEvent(
+      streamEvent('agent:usage', streamTerminal(CLAUDE), {
+        inputTokens: 4_000,
+        costUsd: 0.12,
+        sessionStartedAt: 1_000
+      })
+    )
+
+    // The GPT thread has reported nothing, so its HUD has nothing to render —
+    // it must not inherit Claude's live clock or cost.
+    expect(usage.get(chat.usageTerminalIdFor(CLAUDE))?.sessionStartedAt).toBe(1_000)
+    expect(usage.get(chat.usageTerminalIdFor(GPT))).toBeNull()
+
+    // Focusing the GPT thread does not move Claude's snapshot either.
+    chat.currentConversationId = GPT
+    expect(usage.get(chat.usageTerminalIdFor(GPT))).toBeNull()
+    expect(usage.get(chat.usageTerminalIdFor(CLAUDE))?.costUsd).toBe(0.12)
+  })
+
+  it('skill suggestions stay under the thread that produced them', async () => {
+    h.api.listSlashCommands = vi.fn().mockResolvedValue([{ name: 'doc-refine' }])
+    await chat.loadSlashCommands()
+    chat.ensureConvState(CLAUDE)
+    chat.ensureConvState(GPT)
+    chat.currentConversationId = GPT
+
+    // Claude replies while the GPT panel holds focus.
+    const term = streamTerminal(CLAUDE)
+    chat.startAgentMessage(term, 'Claude')
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'try /doc-refine next' }))
+    h.emitParserEvent(streamEvent('agent:complete', term))
+
+    // Mined for the owning thread even though it was in the background, and
+    // absent from the thread that merely had focus.
+    expect(chat.getSkillSuggestionsFor(CLAUDE).map((s) => s.name)).toEqual(['doc-refine'])
+    expect(chat.getSkillSuggestionsFor(GPT)).toEqual([])
+
+    // A new user turn retires only that thread's suggestions.
+    chat.addMessageTo(GPT, userMsg('g1', 'unrelated'))
+    expect(chat.getSkillSuggestionsFor(CLAUDE).map((s) => s.name)).toEqual(['doc-refine'])
+    chat.addMessageTo(CLAUDE, userMsg('u1', 'ok'))
+    expect(chat.getSkillSuggestionsFor(CLAUDE)).toEqual([])
+  })
+
+  it('a finished background turn retires its own consumed prompt', () => {
+    chat.currentConversationId = CLAUDE
+    const term = streamTerminal(CLAUDE)
+    chat.startAgentMessage(term, 'Claude')
+    chat.setLastSubmittedPromptFor(CLAUDE, 'claude prompt')
+
+    // Refocus elsewhere, then let the background turn finish. Gating the reset
+    // on focus left 'claude prompt' behind for a later Stop to reinstate.
+    chat.currentConversationId = GPT
+    chat.setLastSubmittedPromptFor(GPT, 'gpt prompt')
+    h.emitParserEvent(streamEvent('agent:complete', term))
+
+    expect(chat.stopCurrentTurn(CLAUDE)).toBe('')
+    expect(chat.lastSubmittedPrompt).toBe('gpt prompt')
   })
 })

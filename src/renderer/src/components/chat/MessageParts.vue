@@ -29,7 +29,7 @@
               ? 'border-default bg-default opacity-40'
               : 'border-default bg-default hover:bg-elevated'
         ]"
-        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        :disabled="convIsStreaming || !!seg.part.selectedKey"
         @click="emit('selectChoice', seg.part, choice.key)"
       >
         <UBadge
@@ -62,7 +62,7 @@
               ? 'border-default bg-default text-muted opacity-40'
               : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
         ]"
-        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        :disabled="convIsStreaming || !!seg.part.selectedKey"
         @click="emit('selectBinaryChoice', seg.part, 'yes')"
       >
         Yes
@@ -76,7 +76,7 @@
               ? 'border-default bg-default text-muted opacity-40'
               : 'border-default bg-default text-default hover:bg-elevated hover:border-primary'
         ]"
-        :disabled="chatStore.isStreaming || !!seg.part.selectedKey"
+        :disabled="convIsStreaming || !!seg.part.selectedKey"
         @click="emit('selectBinaryChoice', seg.part, 'no')"
       >
         No
@@ -90,7 +90,7 @@
       :content="seg.part.content"
       :status="seg.part.status"
       :file-path="seg.part.filePath"
-      :disabled="chatStore.isStreaming || seg.part.status !== 'pending'"
+      :disabled="convIsStreaming || seg.part.status !== 'pending'"
       @approve="emit('approvePlan', seg.part)"
       @reject="emit('rejectPlan', seg.part)"
       @open-markdown="emit('openPlanMarkdown', seg.part)"
@@ -211,6 +211,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
@@ -249,6 +250,12 @@ const emit = defineEmits<{
 
 const chatStore = useChatStore()
 const settingsStore = useSettingsStore()
+
+// Choice / plan buttons gate on THIS panel's thread. Reading the store's
+// focused `isStreaming` disabled a quiet thread's cards whenever any other
+// conversation happened to be mid-turn.
+const { conversationId } = useChatConversation()
+const convIsStreaming = computed(() => chatStore.isStreamingFor(conversationId.value))
 
 const densityMode = computed(() => settingsStore.get('chat.densityMode') as ChatDensityMode)
 
