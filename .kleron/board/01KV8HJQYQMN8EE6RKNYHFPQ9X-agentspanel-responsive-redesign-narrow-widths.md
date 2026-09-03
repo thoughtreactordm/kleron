@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HJQYQMN8EE6RKNYHFPQ9X
 title: AgentsPanel responsive redesign (narrow widths)
-status: in-progress
+status: done
 priority: medium
 labels:
   - renderer
@@ -11,9 +11,9 @@ labels:
 workstream: WS9
 workstreamId: WS9-4
 effort: medium
-order: 0
+order: 1
 created: '2026-06-16T15:42:41.623Z'
-updated: '2026-09-03T20:03:18.741Z'
+updated: '2026-09-03T20:17:34.914Z'
 ---
 **Agent:** _tbd_ (effort: medium) · AgentsPanel cramped/overflow at narrow widths; structural reflow allowed.
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGE904F0Z42DXWEYCQ3QA6
 title: Agent self-review loop over the preview
-status: todo
+status: in-review
 priority: medium
 labels:
   - main
@@ -16,9 +16,9 @@ workstreamDependsOn:
 dependsOn:
   - 01KYTGDNWVXF6PNC71YF23M38J
 effort: medium
-order: 42
+order: 4
 created: '2026-07-30T21:56:11.907Z'
-updated: '2026-07-30T21:59:30.912Z'
+updated: '2026-09-03T23:35:39.393Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the payoff card — tools existing is not the same as agents using them.
 
