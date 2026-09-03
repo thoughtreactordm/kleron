@@ -84,6 +84,20 @@ Arbitrary JS in the page context. Genuinely useful (assert computed state, read 
 
 One mechanism, shared by `navigate`, `reload`, and all input tools (do not build two): after the action, wait on `Page.loadEventFired` + a short network-idle / DOM-mutation-quiet heuristic, with a **bounded timeout** that returns a truthful `ready: false` rather than blocking forever. This is what makes the self-review loop (WS18-5) work — a screenshot taken before HMR/SPA render "verifies" the wrong frame. There is **no** separate `kleron_preview_wait_stable` tool; folding the wait into the actions is one fewer thing for the model to get wrong.
 
+### 3.5 The self-review loop (WS18-5)
+
+The payoff the whole surface exists for: the agent changes the app, then **checks its own work** without the user prompting each step. The loop, per brand:
+
+1. **Edit** — the agent changes a component (its own file tools, outside this surface).
+2. **Settle** — HMR/SPA re-render takes a beat; the wait is folded into the next observe call (§3.4) and into `screenshot` itself, so the agent never races the frame. No `wait_stable` tool to forget.
+3. **Look** — vision-capable brands `screenshot`; vision-less/local brands `snapshot` + `console` (the curated look loop, §9). `current` confirms where the preview is first.
+4. **Judge** — compare what rendered against intent; read `console`/`network` for the errors a screenshot can't show.
+5. **Iterate or stop** — wrong → back to step 1; right → report. **Can't tell** (no session, dev server down, HMR stalled) → say so: the observe tools fail loud or return `running:false` with a note (§7) rather than letting a confident wrong "looks good" through.
+
+**Discoverability is the whole problem** — tools that exist but are never invoked deliver nothing. Two levers, no third path (§10): a live preview injects a **nudge** on the tool results the agent already reads, and Claude — which ignores tool descriptions — additionally carries a **standing system-prompt steer** naming the loop. Both are gated on `agents.preview.control`: off → the tools are unadvertised and both nudge and steer go silent, so there is no half-state that steers toward tools that aren't there.
+
+Which brands run the loop unprompted and which need the steer turned up is a WS18-5 deliverable and what tunes the steer (§10). Wiring the loop as a first-class Ouro guard is a noted follow-up (§13.3).
+
 ---
 
 ## 4. Permission model — tiered, session-scoped, idle-window
@@ -203,7 +217,7 @@ An agent clicking the user's app while the user watches, with no indication of w
 - **Persistent indicator.** While any preview grant is live for a conversation, the Preview panel shows a banner/chrome — e.g. *"Claude is controlling this preview"* — with the conversation identified and a **Stop** button that revokes the grant (§4). The indicator **is** the revoke control; no second surface.
 - **Per-action signal for input.** Input-tier actions pulse/flash the target (reuse `highlight()` on the resolved node before dispatch) so a click is visibly attributable.
 - **Emission path.** Tools signal grant state and per-action events through the existing `ctx.emit(StreamEvent)` channel (or a dedicated `preview:agent-activity` push), consumed by the Preview panel — no new IPC spine.
-- **Discoverability nudge (WS18-5).** A live preview should inject a card-family nudge — *"a preview is running at `<url>`; screenshot or snapshot it to verify your change"* — via the existing `nudgeBlocks()`/`lifecycleNudge()` machinery and the Runtime Adapter's **Claude Steer Strength** setting (Opus ignores tool descriptions; the system-prompt steer is the real lever — [[claude-ignores-mcp-tool-descriptions]]). Do not build a parallel prompt-injection path.
+- **Discoverability nudge + steer (WS18-5, realized).** Two levers on the paths that already exist, no third. (1) A live preview injects a card-family nudge — *"a preview is running at `<url>`; screenshot or snapshot it to verify"* — from `previewNudge()` folded into `nudgeBlocks()`, appended to the same `appendNudge` results as the lifecycle nudge and only while a session is live under `agents.preview.control`. (2) Claude additionally carries a standing `--append-system-prompt` steer naming the loop (Opus ignores tool descriptions; the system-prompt is the real lever — [[claude-ignores-mcp-tool-descriptions]]), reusing the delegator's injection point (one combined append, since a repeated flag keeps only its last value) and gated on the same `agents.preview.control` toggle. It is **not** a parallel prompt path, and it is **not** wired to the delegator's *strength* setting — that steers delegation; preview steer is on whenever preview control is. Off → both silent.
 
 ---
 
@@ -226,7 +240,7 @@ An agent clicking the user's app while the user watches, with no indication of w
 | **WS18-2** navigation | `navigate`, `current`, `reload`; new `manager.navigate()`; origin guard; wait-for-ready; the `gatePreview` grant helper + observe grant; `agents.preview.control` | observe | navigate, current |
 | **WS18-3** readback | `screenshot` (WS14 transport), `snapshot`, `console`, `network`; ring buffer + redaction; `evaluate` behind `agents.preview.allowEvaluate` + evaluate grant | observe (+ evaluate) | snapshot, console |
 | **WS18-4** input | `click`, `type`, `scroll`; new `Input.*` wrappers; input grant + `agents.preview.allowInput`; per-action highlight; shared settle | input | none |
-| **WS18-5** self-review loop | the preview nudge + steer extension; Ouro guard integration (if cheap); the per-brand "who uses it unprompted" experiment | — | — |
+| **WS18-5** self-review loop | the preview nudge (`previewNudge` in `nudgeBlocks`) + standing Claude steer (`PREVIEW_GUIDANCE`); settle folded into `screenshot`; console/network `running:false` honesty note; Ouro guard integration (if cheap); the per-brand "who uses it unprompted" experiment | — | — |
 
 Sibling cards are reshaped to reference this spec's tier names, grant helper (`gatePreview`), setting keys, and curated decisions rather than restating them.
 

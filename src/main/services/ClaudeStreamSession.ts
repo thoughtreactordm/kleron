@@ -148,6 +148,24 @@ const DELEGATOR_GUIDANCE: Record<'encourage' | 'insist' | 'force', string> = {
     'for work that genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
 }
 
+// Tools existing is not the same as Claude using them: it ignores MCP tool
+// descriptions and, left to its priors, edits UI and calls it done without ever
+// looking at the result. The system-prompt steer is the real lever (same reason
+// as DELEGATOR_GUIDANCE), so we make the self-review loop a standing instruction
+// (WS18-5). Injected only when the MCP bridge attached AND agents may drive the
+// preview — off → the tools aren't advertised, so we don't steer toward a
+// half-state. Failure honesty is part of the steer: a confident wrong "looks
+// good" is worse than an admitted "couldn't verify".
+const PREVIEW_GUIDANCE =
+  "This session can drive a live preview of the user's running app through the Kleron preview " +
+  'tools (kleron_preview_start, kleron_preview_screenshot, kleron_preview_snapshot, ' +
+  'kleron_preview_console, kleron_preview_navigate). When you make a user-visible UI change, do ' +
+  'not just assert it works — verify it: make sure a preview is running (kleron_preview_start ' +
+  'returns its URL), give HMR a moment, then screenshot it (kleron_preview_screenshot) to see what ' +
+  'actually rendered and read kleron_preview_console for errors, and iterate until it looks right. ' +
+  'If you cannot verify — no dev server, the preview will not start, or the page is broken — say so ' +
+  'plainly rather than claiming success.'
+
 function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
 }
@@ -240,19 +258,24 @@ export class ClaudeStreamSessionService {
       }
     }
 
-    // With the delegate tools attached, steer Claude to actually use them (its
-    // priors otherwise win — see DELEGATOR_GUIDANCE). Gated on mcpToken so we
-    // never reference tools that aren't exposed. Strength is user-tunable via
-    // agents.delegator.assertiveness: `suggest` injects nothing (descriptions
-    // only), `force` also disables the native Task subagent tool.
-    if (mcpToken && this.delegatorEnabled()) {
-      const level = this.delegatorAssertiveness()
-      if (level !== 'suggest') {
-        args.push('--append-system-prompt', DELEGATOR_GUIDANCE[level])
+    // System-prompt steers — the real lever for redirecting Claude's priors (it
+    // weights these far above tool descriptions). Gated on mcpToken so we never
+    // reference tools that aren't exposed. Collected into ONE
+    // --append-system-prompt because a repeated flag keeps only its last value,
+    // which would drop whichever steer was pushed first.
+    if (mcpToken) {
+      const steers: string[] = []
+      // Delegator: strength user-tunable via agents.delegator.assertiveness —
+      // `suggest` injects nothing, `force` also disables the native Task tool.
+      if (this.delegatorEnabled()) {
+        const level = this.delegatorAssertiveness()
+        if (level !== 'suggest') steers.push(DELEGATOR_GUIDANCE[level])
+        if (level === 'force') args.push('--disallowedTools', 'Task')
       }
-      if (level === 'force') {
-        args.push('--disallowedTools', 'Task')
-      }
+      // Preview self-review loop (WS18-5): standing instruction to verify
+      // user-visible changes, only when agents may actually drive the preview.
+      if (this.previewControlEnabled()) steers.push(PREVIEW_GUIDANCE)
+      if (steers.length) args.push('--append-system-prompt', steers.join('\n\n'))
     }
 
     if (resumeSessionId) {
@@ -586,6 +609,15 @@ export class ClaudeStreamSessionService {
       return 'insist'
     } catch {
       return 'insist'
+    }
+  }
+
+  /** Whether agents may drive the preview (guards the self-review steer). */
+  private previewControlEnabled(): boolean {
+    try {
+      return settingsService.get('agents.preview.control') as boolean
+    } catch {
+      return true
     }
   }
 

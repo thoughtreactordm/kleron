@@ -417,8 +417,31 @@ export function nudgeBlocks(tool: KleronTool, conversationId: string): string[] 
   if (tool.appendNudge) {
     const n = lifecycleNudge(conversationId)
     if (n) blocks.push(`[Kleron lifecycle] ${n}`)
+    const p = previewNudge()
+    if (p) blocks.push(`[Kleron preview] ${p}`)
   }
   return blocks
+}
+
+/**
+ * Self-review reminder (WS18-5): when a live preview is running and agents are
+ * allowed to drive it, nudge toward verifying user-visible changes rather than
+ * asserting them. Rides the same `appendNudge` results the lifecycle nudge does
+ * — the progress notes and board reads the agent already makes — so the loop
+ * stays discoverable without a second prompt-injection path. Null when preview
+ * control is off (the tools aren't advertised → no broken half-state) or nothing
+ * is live.
+ */
+export function previewNudge(): string | null {
+  if (!safeBool('agents.preview.control', true)) return null
+  const session = readyPreviewSession()
+  if (!session?.url) return null
+  return (
+    `A live preview is running at ${session.url}. After a user-visible change, verify it before ` +
+    `reporting success: screenshot it with kleron_preview_screenshot — or, without vision, read it ` +
+    `with kleron_preview_snapshot and check kleron_preview_console for errors — then iterate. If you ` +
+    `can't verify (no session, dev server down, HMR stalled), say so rather than claiming it looks right.`
+  )
 }
 
 /** Live preview sessions scoped to the open project (or all if none open). */
@@ -542,6 +565,15 @@ const noCardError =
   'kleron_kanban_move_card with an explicit taskId instead.'
 
 // ── Preview tools ──────────────────────────────────────────────────────────
+
+/**
+ * Short settle before an agent screenshot (WS18-5 / spec §3.4): give an
+ * in-flight load or a just-applied HMR patch a beat to paint so the capture is
+ * the current frame, not the pre-edit one. `settle` resolves early if a load
+ * completes and caps at this quiet window otherwise — a plain HMR patch fires no
+ * load event, so this is just the beat.
+ */
+const SCREENSHOT_SETTLE_MS = 600
 
 const previewStatus = defineTool({
   name: 'kleron_preview_status',
@@ -800,6 +832,12 @@ const previewScreenshot = defineTool({
     if (!grant.allowed) return declined('control the preview', grant.message)
 
     try {
+      // Fold the shared wait-for-ready into the shot so an edit → screenshot
+      // sequence can't verify a stale frame (WS18-5 / spec §3.4). Best-effort:
+      // settle throws only if the live view vanished, which capture handles.
+      await getPreviewSessionManager()
+        .settle(session.id, SCREENSHOT_SETTLE_MS)
+        .catch(() => undefined)
       const shot = await capturePreviewScreenshot(session.id, { selector, fullPage })
 
       // Land the shot inline in the transcript as visible proof the agent
@@ -906,7 +944,13 @@ const previewConsole = defineTool({
   gate: gatePreviewControl,
   async handler({ since, level }, ctx) {
     const session = readyPreviewSession()
-    if (!session) return textResult(JSON.stringify({ running: false }))
+    if (!session)
+      return textResult(
+        JSON.stringify({
+          running: false,
+          note: 'No live preview is running — the console cannot be read. Start it with kleron_preview_start; do not treat an empty result as "no errors".'
+        })
+      )
     const grant = await gatePreview(
       ctx,
       'observe',
@@ -939,7 +983,13 @@ const previewNetwork = defineTool({
   gate: gatePreviewControl,
   async handler({ failedOnly }, ctx) {
     const session = readyPreviewSession()
-    if (!session) return textResult(JSON.stringify({ running: false }))
+    if (!session)
+      return textResult(
+        JSON.stringify({
+          running: false,
+          note: 'No live preview is running — network activity cannot be read. Start it with kleron_preview_start; do not treat an empty result as "no failed requests".'
+        })
+      )
     const grant = await gatePreview(
       ctx,
       'observe',
