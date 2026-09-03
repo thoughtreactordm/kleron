@@ -64,6 +64,23 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
   }
 
   /**
+   * Check out a card to a chat conversation with no worktree (WS1-15). A binding
+   * with a null worktreeId; the board shows it in-progress and it survives project
+   * open. Reuses the bind IPC — main reconciles via the change broadcast.
+   */
+  async function assignToChat(
+    taskId: string,
+    conversationId: string
+  ): Promise<TaskWorktreeBinding> {
+    return window.api.taskBindWorktree({ taskId, worktreeId: null, conversationId })
+  }
+
+  /** Release a chat-only checkout (the inverse of {@link assignToChat}). */
+  async function unassign(taskId: string): Promise<void> {
+    await window.api.taskUnbindWorktree(taskId)
+  }
+
+  /**
    * Load the current bindings, subscribe to main's change broadcast, and reload on
    * project open / clear on close. Idempotent — safe to call once at app start.
    */
@@ -106,6 +123,8 @@ export const useTaskBindingsStore = defineStore('taskBindings', () => {
     load,
     bind,
     unbind,
+    assignToChat,
+    unassign,
     init,
     teardown
   }

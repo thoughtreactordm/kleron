@@ -1,7 +1,22 @@
 import { ipcMain, shell } from 'electron'
 import { kanbanService } from '../services/KanbanService'
 import { settingsService } from '../services/SettingsService'
-import type { KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+import { getCurrentProjectPath } from '../services/projectState'
+import { releaseChatAssignmentOnReview } from '../services/TaskWorktreeService'
+import type { KanbanCard, KanbanCardCreate, KanbanCardUpdate } from '../../shared/kanban'
+
+/**
+ * When a card lands in `in-review`, release any chat-only checkout so the agent
+ * hands the card back to the user (WS1-15). Covers the UI drag/drop + IPC write
+ * paths; the MCP tools call the same release directly. Best-effort.
+ */
+function afterCardWrite(card: KanbanCard): KanbanCard {
+  if (card.status === 'in-review') {
+    const projectPath = getCurrentProjectPath()
+    if (projectPath) releaseChatAssignmentOnReview(projectPath, card.taskId)
+  }
+  return card
+}
 
 /**
  * Initialize the board when a project opens IF the user opted into it
@@ -42,11 +57,11 @@ export function registerKanbanHandlers(): void {
   )
 
   ipcMain.handle('kanban:updateCard', (_event, taskId: string, patch: KanbanCardUpdate) =>
-    kanbanService.updateCard(taskId, patch)
+    afterCardWrite(kanbanService.updateCard(taskId, patch))
   )
 
   ipcMain.handle('kanban:moveCard', (_event, taskId: string, status: string, order?: number) =>
-    kanbanService.moveCard(taskId, status, order)
+    afterCardWrite(kanbanService.moveCard(taskId, status, order))
   )
 
   ipcMain.handle('kanban:deleteCard', (_event, taskId: string) =>

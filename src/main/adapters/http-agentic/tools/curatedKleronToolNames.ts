@@ -15,6 +15,8 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_kanban_create_card',
   'kleron_kanban_update_card',
   'kleron_kanban_move_card',
+  'kleron_kanban_assign_to_me',
+  'kleron_kanban_unassign',
   'kleron_task_status',
   'kleron_task_in_review',
   'kleron_task_blocked',

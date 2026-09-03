@@ -19,9 +19,9 @@
         class="w-72 p-2 flex flex-col gap-2"
         @click.stop
       >
-        <!-- Bound worktree status line -->
+        <!-- Bound status line (worktree or chat-only checkout) -->
         <div
-          v-if="cw.state.value !== 'unbound'"
+          v-if="badge"
           class="flex flex-col gap-1.5 rounded-lg bg-elevated/50 px-2 py-1.5"
         >
           <div class="flex items-center justify-between gap-2">
@@ -55,9 +55,21 @@
           </div>
         </div>
 
-        <!-- Bound-card actions -->
+        <!-- Chat-only checkout action (WS1-15) -->
+        <UButton
+          v-if="cw.isChatOnly.value"
+          block
+          size="xs"
+          variant="soft"
+          color="neutral"
+          icon="i-lucide-user-round-x"
+          label="Unassign from chat"
+          @click="onUnassign"
+        />
+
+        <!-- Bound-card worktree actions (worktree binds only) -->
         <div
-          v-if="cw.state.value !== 'unbound'"
+          v-if="cw.binding.value && !cw.isChatOnly.value"
           class="flex flex-col gap-1.5"
         >
           <div class="grid grid-cols-3 gap-1.5">
@@ -135,6 +147,17 @@
             label="Pin to Chat"
             class="justify-start"
             @click="emit('pin-to-chat', card)"
+          />
+          <UButton
+            v-if="cw.state.value === 'unbound' && chatStore.currentConversationId"
+            block
+            size="sm"
+            variant="ghost"
+            color="neutral"
+            icon="i-lucide-user-round-check"
+            label="Assign to this chat"
+            class="justify-start"
+            @click="onAssignToChat"
           />
 
           <!-- Quick-set submenus -->
@@ -307,12 +330,13 @@ import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
-import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
+import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useKanbanStore } from '@renderer/stores/kanban'
+import { useTaskBindingsStore } from '@renderer/stores/taskBindings'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
@@ -329,6 +353,7 @@ const chatStore = useChatStore()
 const capStore = useCapabilitiesStore()
 const previewSessions = usePreviewSessionsStore()
 const kanban = useKanbanStore()
+const bindings = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()
 const { kickoffCard } = useKickoff()
@@ -337,9 +362,7 @@ const toast = useToast()
 
 const popoverOpen = ref(false)
 const cw = useCardWorktree(toRef(() => props.card.taskId))
-const badge = computed(
-  () => CARD_WORKTREE_BADGE[cw.state.value as Exclude<typeof cw.state.value, 'unbound'>]
-)
+const badge = computed(() => cw.badge.value)
 
 const {
   discardDialogOpen,
@@ -588,6 +611,44 @@ function onDeleteWorktree(): void {
 function focusChat(): void {
   const convId = cw.binding.value?.conversationId
   if (convId) void chatStore.switchConversation(convId)
+}
+
+/** Check out this card to the current chat (WS1-15) — a chat-only binding. */
+async function onAssignToChat(): Promise<void> {
+  const convId = chatStore.currentConversationId
+  if (!convId) return
+  try {
+    await bindings.assignToChat(props.card.taskId, convId)
+    popoverOpen.value = false
+    toast.add({
+      title: 'Assigned to chat',
+      description: props.card.title,
+      color: 'success',
+      icon: 'i-lucide-user-round-check'
+    })
+  } catch (err) {
+    toast.add({
+      title: 'Could not assign card',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
+}
+
+/** Release this card's chat-only checkout. */
+async function onUnassign(): Promise<void> {
+  try {
+    await bindings.unassign(props.card.taskId)
+    popoverOpen.value = false
+  } catch (err) {
+    toast.add({
+      title: 'Could not unassign card',
+      description: err instanceof Error ? err.message : String(err),
+      color: 'error',
+      icon: 'i-lucide-x-circle'
+    })
+  }
 }
 
 /** Open this card's `.md` in the WikiPanel (browser-style tab + wikilinks). */

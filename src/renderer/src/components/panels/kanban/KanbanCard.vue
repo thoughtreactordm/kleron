@@ -60,7 +60,7 @@
         {{ card.title }}
       </span>
       <LazyTooltip
-        v-if="cw.state.value !== 'unbound'"
+        v-if="worktreeBadge"
         :active="armed"
         :text="worktreeBadge.label"
       >
@@ -212,7 +212,7 @@
 import { ref, computed, toRef } from 'vue'
 import type { KanbanCard, KanbanCardDensity } from '@shared/kanban'
 import { useKanbanDnd } from '@renderer/composables/useKanbanDnd'
-import { useCardWorktree, CARD_WORKTREE_BADGE } from '@renderer/composables/useCardWorktree'
+import { useCardWorktree } from '@renderer/composables/useCardWorktree'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { workstreamBadgeColor } from '@renderer/utils/workstreamColor'
@@ -289,8 +289,8 @@ const BADGE_COLOR_CLASS = {
   success: 'text-success'
 } as const
 const worktreeBadge = computed(() => {
-  const meta = CARD_WORKTREE_BADGE[cw.state.value as Exclude<typeof cw.state.value, 'unbound'>]
-  return { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] }
+  const meta = cw.badge.value
+  return meta ? { ...meta, colorClass: BADGE_COLOR_CLASS[meta.color] } : null
 })
 
 // The card is a Nuxt UI `UCard` in its `soft` variant — a translucent

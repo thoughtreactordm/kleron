@@ -144,4 +144,33 @@ describe('task↔worktree binding CRUD', () => {
     expect(removed).toHaveLength(2)
     expect(listBindings(store)).toHaveLength(0)
   })
+
+  it('creates a chat-only checkout with a null worktree id (WS1-15)', () => {
+    const binding = bindWorktree(store, {
+      taskId: 't1',
+      conversationId: 'chat-1',
+      createdAt: '2026-06-01T00:00:00.000Z'
+    })
+
+    expect(binding.worktreeId).toBeNull()
+    expect(binding.conversationId).toBe('chat-1')
+    expect(findByConversationId(store, 'chat-1')?.taskId).toBe('t1')
+    // A chat-only checkout is not a worktree, so it is never found by worktree id.
+    expect(findByWorktreeId(store, 'wt-1')).toBeNull()
+  })
+
+  it('never prunes chat-only checkouts, even when no worktrees are live (WS1-15)', () => {
+    bindWorktree(store, { taskId: 't1', worktreeId: 'wt-1', createdAt: '2026-06-01T00:00:00.000Z' })
+    bindWorktree(store, {
+      taskId: 't2',
+      conversationId: 'chat-2',
+      createdAt: '2026-06-02T00:00:00.000Z'
+    })
+
+    // No worktrees on disk: the worktree bind is pruned, the chat checkout survives.
+    const removed = pruneBindings(store, [])
+
+    expect(removed.map((b) => b.taskId)).toEqual(['t1'])
+    expect(listBindings(store).map((b) => b.taskId)).toEqual(['t2'])
+  })
 })

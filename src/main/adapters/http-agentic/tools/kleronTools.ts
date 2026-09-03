@@ -30,7 +30,13 @@ import { wikiService } from '../../../services/WikiService'
 import { workstreamService } from '../../../services/WorkstreamService'
 import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
-import { getBindingForConversation } from '../../../services/TaskWorktreeService'
+import {
+  getBindingForConversation,
+  assignTaskToConversation,
+  releaseChatAssignment,
+  releaseChatAssignmentOnReview,
+  listTaskBindings
+} from '../../../services/TaskWorktreeService'
 import { artifactStoreService } from '../../../services/artifacts/ArtifactStoreService'
 import {
   captureArtifactScreenshot,
@@ -47,7 +53,12 @@ import {
   screenshotArtifactShape
 } from './artifactToolSchemas'
 import { ARTIFACT_OPEN_CHANNEL } from '../../../../shared/artifacts'
-import { TRIAGE_STATUS, type KanbanCard, type KanbanTriageKind } from '../../../../shared/kanban'
+import {
+  TRIAGE_STATUS,
+  type KanbanCard,
+  type KanbanTriageKind,
+  type TaskWorktreeBinding
+} from '../../../../shared/kanban'
 import type { SettingsSchema } from '../../../../shared/settings'
 import type { PreviewSession } from '../../../../shared/preview/preview'
 import type { StreamEvent } from '../../../../shared/streamEvents'
@@ -131,6 +142,47 @@ function kanbanCardSummary(card: KanbanCard): Record<string, unknown> {
     labels: card.labels,
     order: card.order
   }
+}
+
+/**
+ * Cross-session assignment annotation for a card read (WS1-15). Lets an agent see
+ * that another chat has already checked out a card before it starts working it,
+ * without any enforcement. Undefined when the card is unassigned.
+ */
+function assignmentFor(
+  taskId: string,
+  bindingsByTask: Map<string, TaskWorktreeBinding>,
+  selfConversationId: string
+): Record<string, unknown> | undefined {
+  const binding = bindingsByTask.get(taskId)
+  if (!binding || !binding.conversationId) return undefined
+  return {
+    assignedConversationId: binding.conversationId,
+    assignedToYou: binding.conversationId === selfConversationId,
+    assignmentKind: binding.worktreeId ? 'worktree' : 'chat'
+  }
+}
+
+/** Map of every current card binding, keyed by taskId, for the open project. */
+function bindingsByTask(): Map<string, TaskWorktreeBinding> {
+  const projectPath = getCurrentProjectPath()
+  if (!projectPath) return new Map()
+  try {
+    return new Map(listTaskBindings(projectPath).map((b) => [b.taskId, b]))
+  } catch {
+    return new Map()
+  }
+}
+
+/**
+ * Release a card's chat-only checkout once it has landed in In Review (WS1-15) —
+ * the agent is handing it back to the user. Mirrors the IPC path so MCP-driven
+ * moves release the checkout too. Best-effort.
+ */
+function maybeReleaseOnReview(card: KanbanCard): void {
+  if (card.status !== 'in-review') return
+  const projectPath = getCurrentProjectPath()
+  if (projectPath) releaseChatAssignmentOnReview(projectPath, card.taskId)
 }
 
 function validateTriageCardCreate(
@@ -564,10 +616,15 @@ const kanbanListCards = defineTool({
   },
   appendNudge: true,
   gate: gateKanban,
-  async handler({ status, workstream }) {
+  async handler({ status, workstream }, ctx) {
     try {
       const filter = status || workstream ? { status, workstream } : undefined
-      return textResult(JSON.stringify(kanbanService.listCards(filter)))
+      const byTask = bindingsByTask()
+      const cards = kanbanService.listCards(filter).map((card) => {
+        const assignment = assignmentFor(card.taskId, byTask, ctx.conversationId)
+        return assignment ? { ...card, assignment } : card
+      })
+      return textResult(JSON.stringify(cards))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -582,9 +639,12 @@ const kanbanGetCard = defineTool({
   },
   appendNudge: true,
   gate: gateKanban,
-  async handler({ taskId }) {
+  async handler({ taskId }, ctx) {
     try {
-      return textResult(JSON.stringify(kanbanService.getCard(taskId)))
+      const card = kanbanService.getCard(taskId)
+      if (!card) return textResult(JSON.stringify(card))
+      const assignment = assignmentFor(taskId, bindingsByTask(), ctx.conversationId)
+      return textResult(JSON.stringify(assignment ? { ...card, assignment } : card))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -754,6 +814,7 @@ const kanbanUpdateCard = defineTool({
         body,
         order
       })
+      maybeReleaseOnReview(card)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -793,6 +854,7 @@ const kanbanMoveCard = defineTool({
     if (!gate.allowed) return declined('move the card', gate.message)
     try {
       const card = kanbanService.moveCard(taskId, status, order)
+      maybeReleaseOnReview(card)
       return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       return textResult(errMessage(err), true)
@@ -911,9 +973,11 @@ const taskInReview = defineTool({
     if ('error' in gate) return gate.error
     if (!gate.allowed) return declined('move the card to In Review', gate.message)
     try {
-      return textResult(
-        JSON.stringify(kanbanCardSummary(kanbanService.moveCard(taskId, 'in-review')))
-      )
+      const card = kanbanService.moveCard(taskId, 'in-review')
+      // Handing the card back to the user — release this chat's checkout (WS1-15).
+      maybeReleaseOnReview(card)
+      boundTaskIdCache.delete(ctx.conversationId)
+      return textResult(JSON.stringify(kanbanCardSummary(card)))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -950,6 +1014,95 @@ const taskBlocked = defineTool({
         content: `Blocked: ${reason}`
       })
       return textResult(JSON.stringify(kanbanCardSummary(card)))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanAssignToMe = defineTool({
+  name: 'kleron_kanban_assign_to_me',
+  description:
+    'Check out a kanban card to THIS chat session (WS1-15): links the card to your conversation ' +
+    'so the board shows it in-progress and other agents can see you are working it — a soft lock ' +
+    'that stops disparate agents from crossing streams. Pass the card taskId. If the card is ' +
+    'already checked out by a different session, this is refused unless you pass reassign:true. ' +
+    'The checkout is released automatically when the card reaches In Review. Requires user approval.',
+  inputSchema: {
+    taskId: z.string().describe('The ULID taskId of the card to check out to this chat'),
+    reassign: z
+      .boolean()
+      .optional()
+      .describe('Take over a card currently checked out by a different chat session')
+  },
+  gate: gateKanban,
+  async handler({ taskId, reassign }, ctx) {
+    const projectPath = getCurrentProjectPath()
+    if (!projectPath) return textResult('No project is open — cannot check out a card.', true)
+    let card: KanbanCard | null
+    try {
+      card = kanbanService.getCard(taskId)
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+    if (!card) return textResult(`No card found with taskId "${taskId}".`, true)
+    const gate = await gateOr(
+      ctx,
+      'kleron_kanban_assign_to_me',
+      { taskId, reassign },
+      `Agent wants to check out the card "${card.title}" to this chat`
+    )
+    if ('error' in gate) return gate.error
+    if (!gate.allowed) return declined('check out the card', gate.message)
+    try {
+      const result = assignTaskToConversation(projectPath, {
+        taskId,
+        conversationId: ctx.conversationId,
+        reassign
+      })
+      if (!result.ok) {
+        return textResult(
+          `Card "${card.title}" is already checked out by another chat session ` +
+            `(conversation ${result.heldBy}). Coordinate before crossing streams, or pass ` +
+            `reassign:true to take it over.`,
+          true
+        )
+      }
+      // Point this conversation's cached binding at the card so the card-bound
+      // tools (task_status / task_in_review / task_blocked) resolve it.
+      boundTaskIdCache.set(ctx.conversationId, taskId)
+      if (result.reassignedFrom) boundTaskIdCache.delete(result.reassignedFrom)
+      return textResult(
+        JSON.stringify({
+          assigned: true,
+          reassignedFrom: result.reassignedFrom,
+          ...kanbanCardSummary(card)
+        })
+      )
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
+const kanbanUnassign = defineTool({
+  name: 'kleron_kanban_unassign',
+  description:
+    "Release THIS chat's checkout of its kanban card (WS1-15) — the inverse of " +
+    'kleron_kanban_assign_to_me. No taskId needed (resolved from your conversation). Only releases ' +
+    'a chat checkout, never a worktree binding. Prefer kleron_task_in_review when handing work ' +
+    'back to the user — it releases the checkout for you.',
+  inputSchema: {},
+  gate: gateKanban,
+  async handler(_args, ctx) {
+    const projectPath = getCurrentProjectPath()
+    if (!projectPath) return textResult('No project is open.', true)
+    const taskId = resolveBoundTaskId(ctx.conversationId)
+    if (!taskId) return textResult('This chat is not checked out to any card.', true)
+    try {
+      const released = releaseChatAssignment(projectPath, taskId, ctx.conversationId)
+      boundTaskIdCache.delete(ctx.conversationId)
+      return textResult(JSON.stringify({ released, taskId }))
     } catch (err) {
       return textResult(errMessage(err), true)
     }
@@ -1801,6 +1954,8 @@ export const KLERON_TOOLS: KleronTool[] = [
   kanbanUpdateCard,
   kanbanMoveCard,
   kanbanDeleteCard,
+  kanbanAssignToMe,
+  kanbanUnassign,
   openCard,
   taskStatus,
   taskInReview,

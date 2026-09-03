@@ -364,12 +364,24 @@ export const WORKSTREAMS_CHANGED_CHANNEL = 'workstreams:changed'
 // card status is left untouched.
 // ---------------------------------------------------------------------------
 
-/** A persisted card↔worktree binding. `taskId` is the kanban card ULID. */
+/**
+ * A persisted card↔session binding. `taskId` is the kanban card ULID.
+ *
+ * Two flavours share this record (one binding per card, keyed by `taskId`):
+ *  - **worktree binding** — `worktreeId` is a real worktree id; drives the
+ *    merge→done automation and is pruned when its git worktree disappears.
+ *  - **chat-only checkout** — `worktreeId` is `null`; a chat "checks out" a card
+ *    without an isolated worktree (WS1-15). Survives project open (never pruned)
+ *    and is released when the card reaches In Review.
+ */
 export interface TaskWorktreeBinding {
   taskId: string
-  /** Worktree id (e.g. `wt-1711234567890-a1b2c3`), matching `WorktreeInfo.id`. */
-  worktreeId: string
-  /** Optional chat that kicked the worktree off; null when unknown. */
+  /**
+   * Worktree id (e.g. `wt-1711234567890-a1b2c3`), matching `WorktreeInfo.id`, or
+   * `null` for a chat-only checkout with no isolated worktree.
+   */
+  worktreeId: string | null
+  /** The chat this card is bound to; null only for legacy worktree binds. */
   conversationId: string | null
   /** ISO-8601 creation timestamp. */
   createdAt: string
@@ -378,8 +390,14 @@ export interface TaskWorktreeBinding {
 /** Fields accepted when creating a binding. `conversationId` is optional. */
 export interface TaskWorktreeBindInput {
   taskId: string
-  worktreeId: string
+  /** `null`/omitted creates a chat-only checkout (no worktree). */
+  worktreeId?: string | null
   conversationId?: string | null
+}
+
+/** True when a binding is a chat-only checkout (WS1-15) rather than a worktree. */
+export function isChatOnlyBinding(binding: TaskWorktreeBinding): boolean {
+  return binding.worktreeId == null
 }
 
 /** Renderer ⇆ main broadcast channel fired when bindings change. */

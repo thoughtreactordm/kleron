@@ -32,6 +32,7 @@ import {
 } from './taskWorktreeBindings'
 import {
   TASK_BINDINGS_CHANGED_CHANNEL,
+  isChatOnlyBinding,
   type TaskBindingsChangedPayload,
   type TaskWorktreeBinding,
   type TaskWorktreeBindInput
@@ -95,6 +96,86 @@ export function getBindingForConversation(
     return findByConversationId(storeFor(projectPath), conversationId)
   } catch {
     return null
+  }
+}
+
+// --- Chat-only checkouts (WS1-15) -------------------------------------------
+
+/** Outcome of an attempt to check out a card for a chat conversation. */
+export type AssignResult =
+  | { ok: true; binding: TaskWorktreeBinding; reassignedFrom?: string }
+  | { ok: false; reason: 'held-by-other'; heldBy: string }
+
+/**
+ * Check out a kanban card for a chat conversation with no isolated worktree.
+ * Soft "checkout" semantics (WS1-15): if the card is already held by a
+ * *different* conversation, refuse unless `reassign` is set — this stops
+ * disparate agents from silently crossing streams. Re-checking out the card for
+ * the same conversation is idempotent.
+ */
+export function assignTaskToConversation(
+  projectPath: string,
+  input: { taskId: string; conversationId: string; reassign?: boolean }
+): AssignResult {
+  const store = storeFor(projectPath)
+  const existing = findByConversationOwner(store, input.taskId)
+  const heldByOther =
+    existing && existing.conversationId && existing.conversationId !== input.conversationId
+  if (heldByOther && !input.reassign) {
+    return { ok: false, reason: 'held-by-other', heldBy: existing!.conversationId! }
+  }
+
+  // Never downgrade an existing worktree binding for the *same* chat to a
+  // chat-only one: the card is already (more strongly) checked out. Idempotent.
+  if (existing && !heldByOther && !isChatOnlyBinding(existing)) {
+    return { ok: true, binding: existing }
+  }
+
+  const binding = bindWorktree(store, {
+    taskId: input.taskId,
+    worktreeId: null,
+    conversationId: input.conversationId,
+    createdAt: new Date().toISOString()
+  })
+  emitChanged(projectPath)
+  return { ok: true, binding, reassignedFrom: heldByOther ? existing!.conversationId! : undefined }
+}
+
+/** The current binding for a card, or null. */
+function findByConversationOwner(store: BindingStore, taskId: string): TaskWorktreeBinding | null {
+  return listBindings(store).find((b) => b.taskId === taskId) ?? null
+}
+
+/**
+ * Release a chat-only checkout. A no-op unless the card is currently checked out
+ * by `conversationId` via a chat-only binding — worktree bindings (which drive
+ * merge automation) are never touched here. Returns whether it released.
+ */
+export function releaseChatAssignment(
+  projectPath: string,
+  taskId: string,
+  conversationId?: string
+): boolean {
+  const store = storeFor(projectPath)
+  const binding = findByConversationOwner(store, taskId)
+  if (!binding || !isChatOnlyBinding(binding)) return false
+  if (conversationId && binding.conversationId !== conversationId) return false
+  unbindWorktree(store, taskId)
+  emitChanged(projectPath)
+  return true
+}
+
+/**
+ * Release a card's chat-only checkout when it reaches In Review — the agent is
+ * handing the card back to the user (WS1-15). Best-effort; only fires for the
+ * `in-review` status and only on chat-only bindings. Safe to call from any card
+ * write path (MCP tools, IPC drag/drop).
+ */
+export function releaseChatAssignmentOnReview(projectPath: string, taskId: string): void {
+  try {
+    releaseChatAssignment(projectPath, taskId)
+  } catch (err) {
+    console.error('[TaskWorktreeService] in-review release failed:', err)
   }
 }
 

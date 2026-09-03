@@ -43,11 +43,16 @@ export function listBindings(store: BindingStore): TaskWorktreeBinding[] {
  */
 export function bindWorktree(
   store: BindingStore,
-  input: { taskId: string; worktreeId: string; conversationId?: string | null; createdAt: string }
+  input: {
+    taskId: string
+    worktreeId?: string | null
+    conversationId?: string | null
+    createdAt: string
+  }
 ): TaskWorktreeBinding {
   const binding: TaskWorktreeBinding = {
     taskId: input.taskId,
-    worktreeId: input.worktreeId,
+    worktreeId: input.worktreeId ?? null,
     conversationId: input.conversationId ?? null,
     createdAt: input.createdAt
   }
@@ -77,16 +82,17 @@ export function findByConversationId(
 }
 
 /**
- * Remove every binding whose worktree id is not in the live set, returning the
- * pruned bindings. Used on project open to discard bindings whose worktree was
- * deleted while the app was closed.
+ * Remove every worktree binding whose worktree id is not in the live set,
+ * returning the pruned bindings. Used on project open to discard bindings whose
+ * worktree was deleted while the app was closed. Chat-only checkouts
+ * (`worktreeId === null`, WS1-15) have no worktree to go stale and are skipped.
  */
 export function pruneBindings(
   store: BindingStore,
   liveWorktreeIds: Iterable<string>
 ): TaskWorktreeBinding[] {
   const live = new Set(liveWorktreeIds)
-  const stale = store.all().filter((b) => !live.has(b.worktreeId))
+  const stale = store.all().filter((b) => b.worktreeId != null && !live.has(b.worktreeId))
   for (const binding of stale) store.remove(binding.taskId)
   return stale
 }
@@ -95,7 +101,7 @@ export function pruneBindings(
 
 interface TaskWorktreeRow {
   task_id: string
-  worktree_id: string
+  worktree_id: string | null
   conversation_id: string | null
   created_at: string
 }
