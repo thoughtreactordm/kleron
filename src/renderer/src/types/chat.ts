@@ -68,6 +68,8 @@ export type ChatMessagePart =
       filename?: string
       /** e.g. "image/webp", "image/png". */
       mediaType: string
+      /** Optional label shown under the image — set for agent preview screenshots (WS18-3). */
+      caption?: string
     }
   | {
       /**

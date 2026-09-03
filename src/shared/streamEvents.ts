@@ -23,6 +23,7 @@ export type StreamEventType =
   | 'agent:task-updated'
   | 'agent:task-done'
   | 'agent:artifact'
+  | 'agent:screenshot'
   | 'turn:start'
   | 'turn:end'
   | 'turn:waiting'
@@ -191,6 +192,19 @@ export interface StreamEvent {
   backgroundTask?: BackgroundTask
   /** The artifact just published — present on `agent:artifact` (WS14-7). */
   artifact?: ArtifactOpenPayload
+  /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);
+   *  lands an inline image card in the transcript as visible proof of the shot. */
+  screenshot?: AgentScreenshotPayload
+}
+
+/** Payload carried by an `agent:screenshot` StreamEvent (WS18-3). */
+export interface AgentScreenshotPayload {
+  /** `data:<mime>;base64,…` of the (already downscaled) capture. */
+  dataUri: string
+  /** e.g. "image/png", "image/jpeg". */
+  mediaType: string
+  /** Short label shown with the image (e.g. the preview URL + scope). */
+  caption?: string
 }
 
 export interface AgentCostData {

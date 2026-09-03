@@ -795,6 +795,23 @@ const previewScreenshot = defineTool({
 
     try {
       const shot = await capturePreviewScreenshot(session.id, { selector, fullPage })
+
+      // Land the shot inline in the transcript as visible proof the agent
+      // actually captured the running app — independent of whether the brand's
+      // model can consume the image block below (WS18-3).
+      const caption = [
+        session.url,
+        shot.scope === 'selector' ? `selector ${shot.selector}` : shot.scope,
+        shot.fallback ? '(retained frame)' : null
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      ctx.emit({
+        type: 'agent:screenshot',
+        message: `Preview screenshot (${shot.scope})`,
+        screenshot: { dataUri: shot.dataUri, mediaType: shot.mimeType, caption }
+      })
+
       return {
         content: JSON.stringify({
           url: session.url,
@@ -804,7 +821,11 @@ const previewScreenshot = defineTool({
           height: shot.height,
           // Fallback for vision-less models and the handle a user needs to open it.
           screenshotPath: shot.path,
-          downscaled: shot.downscaled
+          downscaled: shot.downscaled,
+          // True when the live capture stalled and a recent retained frame was used.
+          usedRetainedFrame: shot.fallback,
+          // The shot was also posted to the chat as a visible image.
+          postedToChat: true
         }),
         isError: false,
         images: [{ base64: shot.base64, mimeType: shot.mimeType }]

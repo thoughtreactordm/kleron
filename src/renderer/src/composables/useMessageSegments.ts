@@ -11,6 +11,7 @@ export type BinaryChoicePart = Extract<ChatMessagePart, { type: 'binary-choice' 
 export type PlanPart = Extract<ChatMessagePart, { type: 'plan' }>
 export type DiffPart = Extract<ChatMessagePart, { type: 'diff-card' }>
 export type ArtifactPart = Extract<ChatMessagePart, { type: 'artifact' }>
+export type ImagePart = Extract<ChatMessagePart, { type: 'image' }>
 export type RoundInnerPart = Extract<
   ChatMessagePart,
   { type: 'thinking' | 'tool-use' | 'tool-result' }
@@ -31,6 +32,7 @@ export type Segment =
   | { kind: 'plan'; part: PlanPart }
   | { kind: 'diff'; part: DiffPart }
   | { kind: 'artifact'; part: ArtifactPart }
+  | { kind: 'image'; part: ImagePart }
   | DiffSliceSegment
   | { kind: 'round'; parts: RoundInnerPart[] }
 
@@ -111,9 +113,16 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
         out.push({ kind: 'artifact', part })
         continue
       }
-      // User-only transcript parts (images, kanban previews) — rendered by
-      // UserMessage.vue; never appear in agent-message rounds.
-      if (part.type === 'image' || part.type === 'kanban-card') continue
+      // Agent preview screenshots (WS18-3) render inline as their own segment.
+      // User-pasted images take a different path (UserMessage.vue renders those
+      // directly, not via segments), so this only lights up for agent messages.
+      if (part.type === 'image') {
+        flushRound()
+        out.push({ kind: 'image', part })
+        continue
+      }
+      // Kanban previews are a user-only transcript part rendered by UserMessage.vue.
+      if (part.type === 'kanban-card') continue
       // Promote file-edit tool-uses with enough input into inline diff slices
       // (WS10-7) so each edit lands as a compact card mid-stream — not a chip.
       if (part.type === 'tool-use') {

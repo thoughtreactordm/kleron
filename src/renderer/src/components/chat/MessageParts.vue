@@ -140,6 +140,25 @@
       :version="seg.part.version"
     />
 
+    <!-- Inline preview screenshot (WS18-3) — visible proof of the agent's capture -->
+    <figure
+      v-else-if="seg.kind === 'image'"
+      class="chat-entrance my-1 inline-block overflow-hidden rounded-lg border border-default bg-elevated"
+    >
+      <img
+        :src="seg.part.dataUri"
+        :alt="seg.part.caption || seg.part.filename || 'Agent screenshot'"
+        class="block max-h-96 max-w-full object-contain"
+        loading="lazy"
+      />
+      <figcaption
+        v-if="seg.part.caption"
+        class="border-t border-default px-3 py-1.5 font-mono text-xs text-muted"
+      >
+        {{ seg.part.caption }}
+      </figcaption>
+    </figure>
+
     <!-- Round: reasoning + tool activity between text chunks.
          Quiet suppresses rounds. Compact auto-collapses finished rounds.
          default/spacious stay expanded with tool cards (spacious wraps the

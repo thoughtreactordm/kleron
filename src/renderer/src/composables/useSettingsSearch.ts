@@ -795,6 +795,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description:
       'Delegator delegate bash shell commands allow write edit files project root builds tests git runtime adapter'
   },
+  {
+    id: 'agents.preview.control',
+    section: 'adapter',
+    label: 'Let Agents Drive the Preview',
+    description:
+      'Preview control agents observe drive navigate screenshot console network dev server origin grant approval runtime adapter'
+  },
+  {
+    id: 'agents.preview.allowEvaluate',
+    section: 'adapter',
+    label: 'Allow Preview Evaluate',
+    description:
+      'Preview evaluate arbitrary JavaScript run page context kleron_preview_evaluate triple-gated grant powerful runtime adapter'
+  },
 
   // Project Management — Kanban
   {
@@ -803,6 +817,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Kanban Board',
     description:
       'Git-tracked kanban store project management cards columns agent tools kleron_kanban .kleron board'
+  },
+  {
+    id: 'archive.kanban',
+    section: 'projectManagement',
+    label: 'Archive Deleted Cards',
+    description:
+      'Archive soft-delete kanban cards .kleron board .arch folder recycle trash safety net permanent project management'
+  },
+  {
+    id: 'archive.wiki',
+    section: 'projectManagement',
+    label: 'Archive Deleted Docs',
+    description:
+      'Archive soft-delete wiki docs .kleron wiki .arch folder recycle trash safety net permanent project management'
   },
   {
     id: 'kanban.autoInitBoard',

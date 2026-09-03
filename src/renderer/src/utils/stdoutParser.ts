@@ -120,6 +120,19 @@ function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: Str
         })
       }
       break
+    case 'agent:screenshot':
+      // Inline preview screenshot (WS18-3) — the visible proof the agent really
+      // captured the running app. Reuses the `image` transcript part (base64
+      // data URI, persists via message_parts) so it renders and survives reload.
+      if (event.screenshot) {
+        chatStore.appendPart(terminalId, {
+          type: 'image',
+          dataUri: event.screenshot.dataUri,
+          mediaType: event.screenshot.mediaType,
+          ...(event.screenshot.caption ? { caption: event.screenshot.caption } : {})
+        })
+      }
+      break
     case 'agent:complete':
       chatStore.completeAgentMessage(terminalId, true, 'completed')
       break

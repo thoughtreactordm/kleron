@@ -10,9 +10,13 @@
 //   • fullPage  — the whole scrollable document (via Page.getLayoutMetrics)
 //   • viewport  — what is currently on screen (default)
 //
-// selector and fullPage set `captureBeyondViewport` so content below the fold
-// is painted rather than coming back blank — the exact failure a naive viewport
-// capture hits for an element the user has scrolled past.
+// Hang-proofing (WS18-3 follow-up): a raw `Page.captureScreenshot` against a
+// WebContentsView Chromium has no reason to paint (the preview panel is hidden
+// or occluded) does not fail — it never resolves. So every CDP call is raced
+// against a timeout, and the common viewport path goes through the manager's
+// *proven* capture (the same call its 5s retention loop makes) with a fall back
+// to the last retained frame. The tool therefore always returns a real image
+// within a few seconds instead of wedging the agent's turn.
 // =============================================================================
 
 import { getPreviewSessionManager } from './PreviewSessionManager'
@@ -23,7 +27,7 @@ import {
 } from '../services/artifacts/screenshotEncoding'
 
 /** Every CDP round-trip is raced against this — a view Chromium won't paint never resolves. */
-const CDP_TIMEOUT_MS = 10_000
+const CDP_TIMEOUT_MS = 8000
 /** Ceiling on a full-page capture — a runaway page must not produce a 40k-tall PNG. */
 const MAX_CAPTURE_HEIGHT = 4000
 
@@ -34,6 +38,10 @@ export interface PreviewScreenshotResult extends EncodedScreenshot {
   path: string
   scope: PreviewScreenshotScope
   selector?: string
+  /** True when the live capture failed and a recent retained frame was used instead. */
+  fallback: boolean
+  /** Data URI (base64) of the encoded image — for surfacing the shot inline in chat. */
+  dataUri: string
 }
 
 interface Rect {
@@ -52,67 +60,146 @@ export async function capturePreviewScreenshot(
   sessionId: string,
   opts: { selector?: string; fullPage?: boolean }
 ): Promise<PreviewScreenshotResult> {
-  const manager = getPreviewSessionManager()
-  const send = <T = unknown>(method: string, params?: object): Promise<T> =>
-    withTimeout(manager.sendCommand<T>(sessionId, method, params), CDP_TIMEOUT_MS, method)
+  const { base64: rawBase64, scope, fallback } = await rawCapture(sessionId, opts)
 
-  let clip: (Rect & { scale: number }) | undefined
-  let beyondViewport = false
-  let scope: PreviewScreenshotScope = 'viewport'
-
-  if (opts.selector) {
-    scope = 'selector'
-    beyondViewport = true
-    // DOM must be enabled before querySelector; idempotent, so a redundant
-    // enable from the picker or insights bridge is harmless.
-    await send('DOM.enable').catch(() => undefined)
-    const { root } = await send<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
-    const { nodeId } = await send<{ nodeId: number }>('DOM.querySelector', {
-      nodeId: root.nodeId,
-      selector: opts.selector
-    })
-    if (!nodeId) {
-      throw new Error(
-        `No element matches selector ${JSON.stringify(opts.selector)} on the current page. ` +
-          'Check the selector, or screenshot without one to capture the whole viewport.'
-      )
-    }
-    const box = await send<{ model?: { content: number[] } }>('DOM.getBoxModel', { nodeId })
-    const rect = quadToRect(box.model?.content ?? [])
-    if (rect.width <= 0 || rect.height <= 0) {
-      throw new Error(
-        `Element ${JSON.stringify(opts.selector)} has zero size (it may be hidden or ` +
-          'display:none) — there is nothing to screenshot.'
-      )
-    }
-    clip = { ...rect, scale: 1 }
-  } else if (opts.fullPage) {
-    scope = 'fullPage'
-    beyondViewport = true
-    const metrics = await send<{ cssContentSize?: { width: number; height: number } }>(
-      'Page.getLayoutMetrics'
-    )
-    const width = Math.round(metrics.cssContentSize?.width ?? 0)
-    const height = Math.min(Math.round(metrics.cssContentSize?.height ?? 0), MAX_CAPTURE_HEIGHT)
-    if (width > 0 && height > 0) clip = { x: 0, y: 0, width, height, scale: 1 }
-  }
-
-  const shot = await send<{ data?: string }>('Page.captureScreenshot', {
-    format: 'png',
-    ...(clip ? { clip } : {}),
-    captureBeyondViewport: beyondViewport,
-    fromSurface: true
-  })
-  if (!shot?.data) throw new Error('Chromium returned an empty screenshot.')
-
-  const encoded = encodeScreenshotWithinBudget(shot.data)
+  const encoded = encodeScreenshotWithinBudget(rawBase64)
   const path = await writeScreenshotTempCopy(
     'kleron-preview-screenshots',
     `preview-${sessionId.slice(0, 8)}`,
     encoded
   )
 
-  return { ...encoded, path, scope, ...(opts.selector ? { selector: opts.selector } : {}) }
+  return {
+    ...encoded,
+    path,
+    scope,
+    fallback,
+    dataUri: `data:${encoded.mimeType};base64,${encoded.base64}`,
+    ...(opts.selector ? { selector: opts.selector } : {})
+  }
+}
+
+/** Produce a raw (png/jpeg) base64 frame + the scope it actually represents. */
+async function rawCapture(
+  sessionId: string,
+  opts: { selector?: string; fullPage?: boolean }
+): Promise<{ base64: string; scope: PreviewScreenshotScope; fallback: boolean }> {
+  const manager = getPreviewSessionManager()
+  const send = <T = unknown>(method: string, params?: object): Promise<T> =>
+    withTimeout(manager.sendCommand<T>(sessionId, method, params), CDP_TIMEOUT_MS, method)
+
+  // Selector: clip to the element's box. No retained-frame fallback — a viewport
+  // frame is the wrong answer to "screenshot this element", so fail loudly.
+  if (opts.selector) {
+    const clip = await selectorClip(send, opts.selector)
+    const png = await captureScreenshot(send, clip, true)
+    return { base64: png, scope: 'selector', fallback: false }
+  }
+
+  // Full page: capture beyond the viewport, clipped to the content size. Degrade
+  // to the retained viewport frame rather than wedging if the live capture stalls.
+  if (opts.fullPage) {
+    try {
+      const clip = await fullPageClip(send)
+      const png = await captureScreenshot(send, clip, true)
+      return { base64: png, scope: 'fullPage', fallback: false }
+    } catch {
+      const frame = retainedFrame(manager, sessionId)
+      if (frame) return { base64: frame, scope: 'viewport', fallback: true }
+      throw new Error(
+        'Could not capture the full page (the preview may be hidden or still painting). ' +
+          'Bring the Preview panel to the foreground and retry.'
+      )
+    }
+  }
+
+  // Viewport (default): the manager's proven capture — the same call its 5s
+  // retention loop makes — then the last retained frame if that stalls.
+  const fresh = await withTimeout(
+    manager.capturePage(sessionId),
+    CDP_TIMEOUT_MS,
+    'capturePage'
+  ).catch(() => null)
+  const dataUri = fresh ?? retainedDataUri(manager, sessionId)
+  if (!dataUri) {
+    throw new Error(
+      'No preview frame is available yet — the preview may still be starting or the panel is closed. ' +
+        'Open the Preview panel and retry.'
+    )
+  }
+  return { base64: stripDataUri(dataUri), scope: 'viewport', fallback: fresh == null }
+}
+
+async function selectorClip(
+  send: <T>(m: string, p?: object) => Promise<T>,
+  selector: string
+): Promise<Rect> {
+  await send('DOM.enable').catch(() => undefined)
+  const { root } = await send<{ root: { nodeId: number } }>('DOM.getDocument', { depth: 0 })
+  const { nodeId } = await send<{ nodeId: number }>('DOM.querySelector', {
+    nodeId: root.nodeId,
+    selector
+  })
+  if (!nodeId) {
+    throw new Error(
+      `No element matches selector ${JSON.stringify(selector)} on the current page. ` +
+        'Check the selector, or screenshot without one to capture the whole viewport.'
+    )
+  }
+  const box = await send<{ model?: { content: number[] } }>('DOM.getBoxModel', { nodeId })
+  const rect = quadToRect(box.model?.content ?? [])
+  if (rect.width <= 0 || rect.height <= 0) {
+    throw new Error(
+      `Element ${JSON.stringify(selector)} has zero size (it may be hidden or display:none) — ` +
+        'there is nothing to screenshot.'
+    )
+  }
+  return rect
+}
+
+async function fullPageClip(send: <T>(m: string, p?: object) => Promise<T>): Promise<Rect> {
+  const metrics = await send<{ cssContentSize?: { width: number; height: number } }>(
+    'Page.getLayoutMetrics'
+  )
+  const width = Math.round(metrics.cssContentSize?.width ?? 0)
+  const height = Math.min(Math.round(metrics.cssContentSize?.height ?? 0), MAX_CAPTURE_HEIGHT)
+  if (width <= 0 || height <= 0) throw new Error('Could not measure the page size.')
+  return { x: 0, y: 0, width, height }
+}
+
+async function captureScreenshot(
+  send: <T>(m: string, p?: object) => Promise<T>,
+  clip: Rect | undefined,
+  beyondViewport: boolean
+): Promise<string> {
+  const shot = await send<{ data?: string }>('Page.captureScreenshot', {
+    format: 'png',
+    ...(clip ? { clip: { ...clip, scale: 1 } } : {}),
+    captureBeyondViewport: beyondViewport
+  })
+  if (!shot?.data) throw new Error('Chromium returned an empty screenshot.')
+  return shot.data
+}
+
+function retainedDataUri(
+  manager: ReturnType<typeof getPreviewSessionManager>,
+  sessionId: string
+): string | null {
+  return manager.get(sessionId)?.lastScreenshotDataUri ?? null
+}
+
+function retainedFrame(
+  manager: ReturnType<typeof getPreviewSessionManager>,
+  sessionId: string
+): string | null {
+  const dataUri = retainedDataUri(manager, sessionId)
+  return dataUri ? stripDataUri(dataUri) : null
+}
+
+/** Strip the `data:<mime>;base64,` prefix, leaving raw base64 (png or jpeg). */
+function stripDataUri(dataUri: string): string {
+  const comma = dataUri.indexOf(',')
+  return comma >= 0 ? dataUri.slice(comma + 1) : dataUri
 }
 
 /**
