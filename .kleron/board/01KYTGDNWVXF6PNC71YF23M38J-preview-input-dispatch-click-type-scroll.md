@@ -41,5 +41,12 @@ updated: '2026-07-30T21:55:52.346Z'
 - The "agent is driving" indicator is visible for the duration.
 - `npm run lint && npm run typecheck`.
 
+### Spec alignment ([[spec-agent-driven-preview]] §3.2, §3.4, §4, §8, §9, §10)
+- **Tier:** input (default OFF via `agents.preview.allowInput`). Requires its **own** `gatePreview('input', …)` grant — an observe grant never authorizes input. Tool not advertised when the setting is off.
+- **New CDP surface:** add `Input.dispatchMouseEvent` / `Input.dispatchKeyEvent` wrappers to `cdp-wrappers.ts` (the `Input` domain is unwrapped today — verified). Real events, not `element.click()` via evaluate.
+- **Shared settle (§3.4):** reuse the navigation card's wait-for-ready as the post-action settle — do not build a second mechanism; there is no `kleron_preview_wait_stable` tool.
+- **Feedback (§10):** the "agent is driving" indicator must be live for the duration, and each action pulses the target (reuse `highlight()` on the resolved node before dispatch).
+- **Curated:** none — input is never handed to the smallest/least-steerable models by default.
+
 ### Lifecycle / sign-off
 Depends on the readback card — input without readback is an agent acting blind. Branch `ws18/preview-input`. Push → in-review.

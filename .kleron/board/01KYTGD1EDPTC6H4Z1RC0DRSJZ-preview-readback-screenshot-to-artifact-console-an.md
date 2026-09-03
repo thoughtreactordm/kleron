@@ -42,5 +42,14 @@ updated: '2026-07-30T21:55:31.404Z'
 - A request with an auth header → redacted in the tool result.
 - `npm run lint && npm run typecheck`.
 
+### Spec alignment ([[spec-agent-driven-preview]] §3.1, §3.3, §6, §7, §9)
+- **Tier:** observe (default ON, `agents.preview.control`); reuse the `gatePreview('observe', …)` grant from the navigation card — do not re-prompt per call.
+- **Two additional tools land here, per spec:**
+  - `kleron_preview_snapshot({ selector? })` — pruned accessibility tree via `Accessibility.getFullAXTree` (subtree via `getPartialAXTree`). This is the **text-legible perception path** for vision-less local models and the reason screenshot can stay uncurated.
+  - `kleron_preview_evaluate({ expression })` — arbitrary page-context JS via the existing `evaluate()` wrapper, **triple-gated**: setting `agents.preview.allowEvaluate` (default OFF) + its own `gatePreview('evaluate', …)` grant + origin-bound by construction. **Never expose `raw()`/`preview:raw`** (arbitrary CDP) as a tool.
+- **Screenshot transport (§6):** reuse `kleron_screenshot_artifact`'s exact return shape — `images:[{base64,mimeType}]` + `screenshotPath` fallback + text summary. Reuse its capture/downscale/write helper; do **not** persist preview shots as artifact records. The `content` JSON must always carry text signal so a vision-less model never gets an image-only dead end.
+- **Curated:** add `kleron_preview_snapshot` + `kleron_preview_console`. **Not** screenshot (vision-less local models), not network, not evaluate.
+- **Console/network (§7):** subscribe on session-live (check `InsightsBridge.ts` first); bounded ring buffer; `network` defaults `failedOnly`; mandatory redaction (strip `Authorization`-class headers, truncate, cap size).
+
 ### Lifecycle / sign-off
 Depends on the navigation card; depends on WS14 for the artifact transport. Branch `ws18/preview-readback`. Push → in-review.

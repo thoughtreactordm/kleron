@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGBVR0EGKJHB9585NS4MEW
 title: 'Spec: agent-facing preview tool surface + permission model'
-status: todo
+status: in-review
 priority: high
 labels:
   - spec
@@ -12,13 +12,15 @@ labels:
 workstream: WS18
 workstreamId: WS18-1
 effort: high
-order: 38
+order: 0
 created: '2026-07-30T21:54:52.799Z'
-updated: '2026-07-30T21:58:55.453Z'
+updated: '2026-09-03T20:20:00.000Z'
 ---
 **Agent:** _tbd_ (effort: high) · decide the tool surface and the safety model before handing an agent a live browser.
 
 **Goal:** A `[[spec-agent-driven-preview]]` wiki doc defining the agent-facing preview tools, their permission gates, and the boundaries — written before any tool is added.
+
+> **Resolved (2026-09-03):** [[spec-agent-driven-preview]] written — 11 tools across 3 permission tiers (observe / input / evaluate), a turn-bounded per-conversation `gatePreview` grant model, origin-pinned navigation, WS14 screenshot-transport reuse, three `agents.preview.*` settings, and the curated-set decision (navigate + current + snapshot + console). Sibling cards WS18-2..5 reshaped with a "Spec alignment" section each. Branch `ws18/spec`; awaiting review/merge to unblock WS18-2.
 
 ### What already exists (verified — this is an extension, not a green field)
 - **CDP wrappers** (`src/main/preview/cdp-wrappers.ts`, 637 lines): `inspect()` (`:247` — `DOM.describeNode`, `DOM.getBoxModel`, `CSS.getComputedStyleForNode`, `Accessibility.getPartialAXTree`, `DOM.getOuterHTML`), `screenshot()` (`:306` — `Page.captureScreenshot` with box-model clipping), `evaluate()` (`:431` — `Runtime.evaluate`), `highlight()` (`:548`), and `raw()` (`:725` — arbitrary `<Domain>.<method>` passthrough).

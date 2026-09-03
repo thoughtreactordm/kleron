@@ -43,5 +43,11 @@ updated: '2026-07-30T21:59:30.912Z'
 - Turn the Runtime Adapter off (`agents.mcp.enabled`) → no preview tools advertised, no nudge injected, no broken half-state.
 - `npm run lint && npm run typecheck`.
 
+### Spec alignment ([[spec-agent-driven-preview]] §3.4, §10, §13)
+- **Settle, not a new tool:** the stale-frame fix is the shared wait-for-ready folded into `navigate`/`reload`/input + `screenshot` (§3.4) — no `kleron_preview_wait_stable`.
+- **Nudge + steer (§10):** the preview discoverability nudge rides the existing `nudgeBlocks()`/`lifecycleNudge()` family and the Runtime Adapter's **Claude Steer Strength** setting — inject only when a session is live; do not add a parallel prompt-injection path.
+- **Curated caveat:** the http-agentic look loop is `navigate + current + snapshot + console` (§9) — a vision-less local model verifies via `snapshot`, not screenshot. Frame the per-brand experiment accordingly.
+- **Ouro guard (§13):** wire a "screenshot/snapshot → judge → continue/escalate" preview step as a first-class guard only if it falls out cheaply; otherwise a noted follow-up.
+
 ### Lifecycle / sign-off
 Depends on the input card. Related to WS13 (Ouro). Verify in the GUI from the main checkout ([[runs-app-from-main-checkout]]). Branch `ws18/preview-self-review`. Push → in-review.

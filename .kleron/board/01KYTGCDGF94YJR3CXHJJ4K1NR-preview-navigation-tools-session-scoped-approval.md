@@ -40,5 +40,13 @@ updated: '2026-07-30T21:59:12.952Z'
 - No preview running → clear error.
 - `npm run lint && npm run typecheck` plus tool tests (keep them electron-free — [[vitest-no-electron-stub]]).
 
+### Spec alignment ([[spec-agent-driven-preview]] §3.1, §4, §5, §8, §9)
+- **Tier:** observe (default ON via `agents.preview.control`). `navigate`/`reload` stay in the observe tier because they cannot leave origin and submit no data.
+- **Grant helper:** implement `gatePreview(ctx, 'observe', args, message)` here — this is the shared session-scoped, turn-bounded grant the readback/input cards reuse. Not raw `gateOr` per call.
+- **New plumbing:** no navigate API exists today (URL is `PreviewSessionManager`-owned; only a `url-detected` event is surfaced). Add `manager.navigate(sessionId, url)` = `Page.navigate` + the shared wait-for-ready.
+- **Gate wiring:** extend `kleronToolGateInput()`/`KleronToolGateInput` with the preview setting flags so these tools are *not advertised* when `agents.preview.control` is off (honest degrade, not an erroring stub).
+- **Curated:** add `kleron_preview_navigate` + `kleron_preview_current` to `CURATED_KLERON_TOOL_NAMES` (text-legible; small-model look loop). Not `reload`.
+- **Feedback:** wire the persistent "agent is driving" indicator + revoke here (§10) — it is the revoke control for the grant.
+
 ### Lifecycle / sign-off
 Depends on the spec card. Blocks the input and readback cards. Serialize against other cards touching `kleronTools.ts`. Branch `ws18/preview-navigation`. Push → in-review.
