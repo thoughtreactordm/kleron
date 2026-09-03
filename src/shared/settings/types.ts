@@ -391,6 +391,8 @@ export interface SettingsSchema {
   'agents.delegator.assertiveness': DelegatorAssertiveness
   /** Let delegates run shell commands (`bash`); off → refused. Writes/edits are always allowed, confined to the project root */
   'agents.delegator.allowBash': boolean
+  /** Let agents observe/drive the live preview — navigate it within the dev-server origin, screenshot it, read its console/network (WS18) */
+  'agents.preview.control': boolean
 
   // Agents — Codex
   /** Multi-turn Codex chat via `codex exec resume` (off → one-shot per message) */

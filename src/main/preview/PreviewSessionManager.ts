@@ -51,6 +51,8 @@ import type {
 
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
 const URL_DETECTION_TIMEOUT_MS = 30_000
+/** Bounded wait for an agent-driven navigate/reload to finish loading (WS18-2). */
+const PREVIEW_NAV_TIMEOUT_MS = 15_000
 
 /**
  * Maximum time (ms) to wait for `debugger.detach()` + `removeChildView()` +
@@ -729,6 +731,136 @@ export class PreviewSessionManager extends EventEmitter {
       if (record.session.worktreeId === worktreeId) return record.session
     }
     return null
+  }
+
+  // ---------------------------------------------------------------------------
+  // Agent-driven navigation (WS18-2)
+  // ---------------------------------------------------------------------------
+  //
+  // Navigation uses Electron's native `webContents.loadURL` / `reload` (the same
+  // primitive `mountSessionView` uses), not CDP `Page.navigate`, and waits on the
+  // native `did-finish-load` / `did-fail-load` events with a bounded timeout so a
+  // wedged SPA returns a truthful `ready: false` rather than blocking forever.
+  //
+  // The ORIGIN boundary is NOT enforced here — callers pass an already-resolved,
+  // origin-checked absolute URL (see previewOrigin.resolvePreviewNavigation). The
+  // manager only performs a load on a live, ready session.
+
+  private performLoad(
+    wc: WebContentsView['webContents'],
+    trigger: () => void,
+    timeoutMs: number
+  ): Promise<{ ready: boolean; errored: boolean }> {
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (result: { ready: boolean; errored: boolean }): void => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        wc.off('did-finish-load', onFinish)
+        wc.off('did-fail-load', onFail)
+        resolve(result)
+      }
+      const onFinish = (): void => finish({ ready: true, errored: false })
+      const onFail = (
+        _event: unknown,
+        _errorCode: number,
+        _errorDescription: string,
+        _validatedURL: string,
+        isMainFrame: boolean
+      ): void => {
+        // Sub-frame failures (an ad iframe, a lazy chunk) don't mean the page
+        // failed — only fail on the main frame.
+        if (isMainFrame) finish({ ready: false, errored: true })
+      }
+      const timer = setTimeout(() => finish({ ready: false, errored: false }), timeoutMs)
+      wc.on('did-finish-load', onFinish)
+      wc.on('did-fail-load', onFail)
+      trigger()
+    })
+  }
+
+  private liveViewOrThrow(sessionId: string, op: string): InternalPreviewSessionRecord {
+    const record = this.records.get(sessionId)
+    if (!record) throw new Error(`[PreviewSessionManager.${op}] no session id="${sessionId}"`)
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) {
+      throw new Error(`[PreviewSessionManager.${op}] session id="${sessionId}" has no live view`)
+    }
+    if (record.session.status !== 'ready') {
+      throw new Error(
+        `[PreviewSessionManager.${op}] session id="${sessionId}" is not ready (status="${record.session.status}")`
+      )
+    }
+    return record
+  }
+
+  /** Navigate the session's view to an already-resolved, same-origin absolute URL. */
+  async navigate(
+    sessionId: string,
+    url: string,
+    opts?: { timeoutMs?: number }
+  ): Promise<{ url: string; ready: boolean; errored: boolean; title: string }> {
+    const record = this.liveViewOrThrow(sessionId, 'navigate')
+    const wc = record.view!.webContents
+    const outcome = await this.performLoad(
+      wc,
+      () => {
+        // loadURL rejects on client-side redirects / aborts; the load-event
+        // listeners decide the real outcome, so the rejection is swallowed.
+        void wc.loadURL(url).catch(() => {})
+      },
+      opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS
+    )
+    record.session.url = wc.getURL() || url
+    record.session.lastActiveAt = Date.now()
+    this.emitChanged(record.session)
+    return {
+      url: record.session.url ?? url,
+      ready: outcome.ready,
+      errored: outcome.errored,
+      title: wc.getTitle()
+    }
+  }
+
+  /** Reload the session's current page. */
+  async reload(
+    sessionId: string,
+    opts?: { timeoutMs?: number }
+  ): Promise<{ url: string; ready: boolean; errored: boolean; title: string }> {
+    const record = this.liveViewOrThrow(sessionId, 'reload')
+    const wc = record.view!.webContents
+    const outcome = await this.performLoad(
+      wc,
+      () => wc.reload(),
+      opts?.timeoutMs ?? PREVIEW_NAV_TIMEOUT_MS
+    )
+    record.session.url = wc.getURL() || record.session.url
+    record.session.lastActiveAt = Date.now()
+    this.emitChanged(record.session)
+    return {
+      url: record.session.url ?? '',
+      ready: outcome.ready,
+      errored: outcome.errored,
+      title: wc.getTitle()
+    }
+  }
+
+  /** Read the live URL / title / status without touching the page. */
+  current(sessionId: string): {
+    url: string | null
+    title: string
+    status: PreviewSession['status']
+  } {
+    const record = this.records.get(sessionId)
+    if (!record) throw new Error(`[PreviewSessionManager.current] no session id="${sessionId}"`)
+    const wc = record.view?.webContents
+    const live = !!wc && !wc.isDestroyed()
+    return {
+      url: (live ? wc.getURL() : record.session.url) || record.session.url,
+      title: live ? wc.getTitle() : '',
+      status: record.session.status
+    }
   }
 
   // ---------------------------------------------------------------------------

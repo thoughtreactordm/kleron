@@ -1176,6 +1176,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'agents.preview.control',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Let agents observe and drive the live preview — navigate it (within your dev-server origin only), screenshot it, and read its console and network. First use each session asks approval; the grant is shown while active and revocable. Off → the preview tools are not advertised to agents at all.',
+    group: 'ai'
+  },
+  {
     key: 'agents.mcp.alwaysAllow',
     valueType: 'record',
     default: [],

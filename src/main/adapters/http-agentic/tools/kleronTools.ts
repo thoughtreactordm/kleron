@@ -24,6 +24,17 @@ import { broadcast } from '../../../services/windowBroadcast'
 import { settingsService } from '../../../services/SettingsService'
 import { getCurrentProjectPath } from '../../../services/projectState'
 import { getPreviewSessionManager } from '../../../preview/PreviewSessionManager'
+import { resolvePreviewNavigation } from '../../../preview/previewOrigin'
+import {
+  hasPreviewGrant,
+  recordPreviewGrant,
+  touchPreviewGrant,
+  hasAnyPreviewGrant,
+  grantedTiers,
+  revokePreviewGrant,
+  clearPreviewGrants,
+  type PreviewTier
+} from './previewGrants'
 import { createGit } from '../../../git/gitService'
 import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
@@ -266,6 +277,47 @@ function isDetached(err: unknown): boolean {
   return (err as { code?: string } | null)?.code === 'INTERACTION_DETACHED'
 }
 
+/**
+ * Session-scoped approval for preview control (WS18-2). The first action of a
+ * tier prompts via gateOr; once granted, subsequent actions of that tier reuse
+ * the grant silently within its sliding idle window (see previewGrants). Tiers
+ * are not hierarchical — an observe grant never authorizes input or evaluate.
+ */
+async function gatePreview(
+  ctx: KleronToolContext,
+  tier: PreviewTier,
+  toolName: string,
+  toolInput: Record<string, unknown>,
+  message: string
+): Promise<{ allowed: boolean; message?: string } | { error: ToolResult }> {
+  if (hasPreviewGrant(ctx.conversationId, tier)) {
+    touchPreviewGrant(ctx.conversationId)
+    return { allowed: true }
+  }
+  const gate = await gateOr(ctx, toolName, toolInput, message)
+  if ('error' in gate) return gate
+  if (gate.allowed) {
+    recordPreviewGrant(ctx.conversationId, tier)
+    broadcastPreviewControl(ctx.conversationId)
+  }
+  return gate
+}
+
+/** Notify the renderer that a conversation's preview-control grant changed (drives the "agent is driving" indicator). */
+function broadcastPreviewControl(conversationId: string): void {
+  broadcast('preview:agent-control', {
+    conversationId,
+    active: hasAnyPreviewGrant(conversationId),
+    tiers: grantedTiers(conversationId)
+  })
+}
+
+/** User-initiated revoke from the preview indicator — drops all tiers and re-shows the honest state. */
+export function revokeAgentPreviewControl(conversationId: string): void {
+  revokePreviewGrant(conversationId)
+  broadcast('preview:agent-control', { conversationId, active: false, tiers: [] })
+}
+
 // ── Card-binding + nudge + task counters (conversation-scoped module state) ──
 
 /** taskId of the card a conversation is working, once resolved (stable for the session). */
@@ -278,6 +330,7 @@ export function clearKleronToolConversation(conversationId: string): void {
   boundTaskIdCache.delete(conversationId)
   taskCounters.delete(conversationId)
   delegateJobService.clearConversation(conversationId)
+  clearPreviewGrants(conversationId)
 }
 
 function nextTaskId(conversationId: string): number {
@@ -389,6 +442,8 @@ export interface KleronToolGateInput {
   wikiEnabled: boolean
   delegatorEnabled: boolean
   artifactsEnabled: boolean
+  /** Let agents observe/drive the live preview (navigate/screenshot/console). */
+  previewControlEnabled: boolean
 }
 
 function safeBool(key: Parameters<typeof settingsService.get>[0], fallback: boolean): boolean {
@@ -417,7 +472,8 @@ export function kleronToolGateInput(opts: {
     workstreamsEnabled: safeBool('workstreams.enabled', false),
     wikiEnabled: safeBool('wiki.enabled', true),
     delegatorEnabled: safeBool('agents.delegator.enabled', false),
-    artifactsEnabled: safeBool('artifacts.enabled', true)
+    artifactsEnabled: safeBool('artifacts.enabled', true),
+    previewControlEnabled: safeBool('agents.preview.control', true)
   }
 }
 
@@ -463,6 +519,7 @@ const gateTaskTools = (g: KleronToolGateInput): boolean => !g.nativeInteractionT
 const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
+const gatePreviewControl = (g: KleronToolGateInput): boolean => g.previewControlEnabled
 const gateArtifacts = (g: KleronToolGateInput): boolean => g.artifactsEnabled
 
 const noCardError =
@@ -570,6 +627,112 @@ const previewStop = defineTool({
       }
     }
     return textResult(JSON.stringify({ stopped }))
+  }
+})
+
+// ── Preview navigation (WS18-2, observe tier) ────────────────────────────────
+
+/** The single live, ready preview session for the current project, or null. */
+function readyPreviewSession(): PreviewSession | null {
+  return previewSessionsForProject().find((s) => s.status === 'ready') ?? null
+}
+
+const PREVIEW_CONTROL_PROMPT =
+  'Agent wants to control the live preview — navigate it (within your dev-server origin), reload it, and read what it renders'
+
+const previewNavigate = defineTool({
+  name: 'kleron_preview_navigate',
+  description:
+    'Navigate the live preview to a path within the running app (e.g. "/" or "/settings"). ' +
+    'The path resolves against the dev-server origin; external URLs are refused. Returns the ' +
+    'resolved URL and whether the page finished loading. The first preview action of a session ' +
+    'asks the user to allow preview control.',
+  inputSchema: {
+    path: z.string().describe('Path or same-origin URL within the running app, e.g. "/settings"')
+  },
+  gate: gatePreviewControl,
+  async handler({ path }, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    // Origin enforcement happens here, in main, before any approval: an
+    // off-origin target is refused outright rather than prompting for it.
+    const resolved = resolvePreviewNavigation(session.url, path)
+    if (!resolved.ok) return textResult(resolved.error, true)
+
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_navigate',
+      { path },
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    try {
+      const result = await getPreviewSessionManager().navigate(session.id, resolved.url)
+      return textResult(JSON.stringify(result))
+    } catch (err) {
+      return textResult(`Failed to navigate the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewCurrent = defineTool({
+  name: 'kleron_preview_current',
+  description:
+    "Report the live preview's current URL, page title, load status, and whether it errored — " +
+    'so an agent knows where the preview is before acting on it. Read-only; no approval prompt.',
+  inputSchema: {},
+  gate: gatePreviewControl,
+  async handler() {
+    const session = readyPreviewSession()
+    if (!session) return textResult(JSON.stringify({ running: false }))
+    try {
+      const info = getPreviewSessionManager().current(session.id)
+      return textResult(JSON.stringify({ running: true, ...info }))
+    } catch (err) {
+      return textResult(`Failed to read the preview: ${errMessage(err)}`, true)
+    }
+  }
+})
+
+const previewReload = defineTool({
+  name: 'kleron_preview_reload',
+  description:
+    'Reload the live preview page (e.g. after an edit HMR did not pick up). Returns whether the ' +
+    'page finished loading.',
+  inputSchema: {},
+  gate: gatePreviewControl,
+  async handler(_args, ctx) {
+    const session = readyPreviewSession()
+    if (!session) {
+      return textResult(
+        'No live preview is running — start it with kleron_preview_start first.',
+        true
+      )
+    }
+    const grant = await gatePreview(
+      ctx,
+      'observe',
+      'kleron_preview_reload',
+      {},
+      PREVIEW_CONTROL_PROMPT
+    )
+    if ('error' in grant) return grant.error
+    if (!grant.allowed) return declined('control the preview', grant.message)
+
+    try {
+      const result = await getPreviewSessionManager().reload(session.id)
+      return textResult(JSON.stringify(result))
+    } catch (err) {
+      return textResult(`Failed to reload the preview: ${errMessage(err)}`, true)
+    }
   }
 })
 
@@ -1947,6 +2110,9 @@ export const KLERON_TOOLS: KleronTool[] = [
   previewStatus,
   previewStart,
   previewStop,
+  previewNavigate,
+  previewCurrent,
+  previewReload,
   kanbanGetBoard,
   kanbanListCards,
   kanbanGetCard,
