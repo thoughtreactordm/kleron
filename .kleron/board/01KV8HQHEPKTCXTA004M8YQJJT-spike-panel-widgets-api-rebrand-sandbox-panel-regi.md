@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HQHEPKTCXTA004M8YQJJT
 title: 'Spike: Panel Widgets API — rebrand, sandbox, panel registration'
-status: in-progress
+status: done
 priority: high
 labels:
   - spike
@@ -12,7 +12,7 @@ workstreamId: WS3-1
 effort: high
 order: 0
 created: '2026-06-16T15:45:18.805Z'
-updated: '2026-09-03T14:58:35.007Z'
+updated: '2026-09-03T19:50:30.872Z'
 ---
 **Agent:** _tbd_ (effort: high) · investigation/design spike — emits the implementation card breakdown. No production behavior change.
 

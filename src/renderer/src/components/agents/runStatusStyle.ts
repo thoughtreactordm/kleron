@@ -27,20 +27,27 @@ export function statusDotClass(status: AgentRunStatus): string {
   }
 }
 
-/** Tailwind classes for the status chip background/text — matches AgentRunCard's chip. */
+/**
+ * Tailwind classes for the status chip background/text — matches AgentRunCard's
+ * chip. The background is gated behind the `@2xs` container query: below that
+ * width AgentRunCard hides the chip label and the chip collapses to just the
+ * colored dot, so dropping the pill background makes it read as a ghost (the dot
+ * alone carries the status). The text color is left ungated — it's harmless
+ * while the label is hidden and applies once the label reappears at `@2xs`.
+ */
 export function statusChipClass(status: AgentRunStatus): string {
   switch (status) {
     case 'running':
-      return 'bg-primary/10 text-primary'
+      return '@2xs:bg-primary/10 text-primary'
     case 'idle':
-      return 'bg-info/10 text-info'
+      return '@2xs:bg-info/10 text-info'
     case 'done':
-      return 'bg-success/10 text-success'
+      return '@2xs:bg-success/10 text-success'
     case 'error':
-      return 'bg-error/10 text-error'
+      return '@2xs:bg-error/10 text-error'
     case 'timed-out':
-      return 'bg-warning/10 text-warning'
+      return '@2xs:bg-warning/10 text-warning'
     default:
-      return 'bg-elevated text-muted'
+      return '@2xs:bg-elevated text-muted'
   }
 }

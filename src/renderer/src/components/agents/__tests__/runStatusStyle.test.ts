@@ -22,11 +22,11 @@ describe('statusDotClass', () => {
 
 describe('statusChipClass', () => {
   const cases: Array<[AgentRunStatus, string]> = [
-    ['running', 'bg-primary/10 text-primary'],
-    ['idle', 'bg-info/10 text-info'],
-    ['done', 'bg-success/10 text-success'],
-    ['error', 'bg-error/10 text-error'],
-    ['timed-out', 'bg-warning/10 text-warning']
+    ['running', '@2xs:bg-primary/10 text-primary'],
+    ['idle', '@2xs:bg-info/10 text-info'],
+    ['done', '@2xs:bg-success/10 text-success'],
+    ['error', '@2xs:bg-error/10 text-error'],
+    ['timed-out', '@2xs:bg-warning/10 text-warning']
   ]
 
   it.each(cases)('maps %s → %s', (status, expected) => {

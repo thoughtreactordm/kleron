@@ -1,6 +1,6 @@
 <template>
   <div
-    class="group rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors cursor-pointer hover:border-primary/50 hover:bg-elevated/70"
+    class="group @container rounded-md border border-default bg-elevated/40 px-3 py-2 flex flex-col gap-2 transition-colors cursor-pointer hover:border-primary/50 hover:bg-elevated/70"
     role="button"
     tabindex="0"
     @click="focusConversation"
@@ -36,19 +36,19 @@
         >
           <UIcon
             name="i-lucide-hand"
-            class="size-3"
+            class="size-3 shrink-0"
           />
-          Needs input
+          <span class="hidden @xs:inline">Needs input</span>
         </span>
         <span
-          class="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium"
+          class="inline-flex items-center gap-1.5 rounded-full @2xs:px-2 @2xs:py-0.5 text-xs font-medium"
           :class="statusChipClass"
         >
           <span
-            class="size-1.5 rounded-full"
+            class="size-1.5 rounded-full shrink-0"
             :class="statusDotClass"
           />
-          {{ statusLabel }}
+          <span class="hidden @2xs:inline">{{ statusLabel }}</span>
         </span>
         <UTooltip text="Delete this run from history">
           <button
@@ -150,7 +150,7 @@
          these clicks from bubbling to the card's focus handler. -->
     <div
       v-if="worktree"
-      class="flex items-center gap-1.5 pt-0.5"
+      class="flex flex-wrap items-center gap-1.5 pt-0.5"
     >
       <UButton
         size="xs"
@@ -294,5 +294,8 @@ const STATUS_LABELS: Record<AgentRunStatus, string> = {
 const statusLabel = computed(() => STATUS_LABELS[props.run.status])
 
 const statusDotClass = computed(() => dotClassFor(props.run.status))
+// chipClassFor gates the pill background behind @2xs, so when the chip collapses
+// to just the dot (label hidden below @2xs) it reads as a ghost — the colored
+// dot alone carries the status, with no pill background hugging it.
 const statusChipClass = computed(() => chipClassFor(props.run.status))
 </script>

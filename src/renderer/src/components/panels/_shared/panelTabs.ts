@@ -11,14 +11,14 @@
  * visible by design (fixes the Wiki strip's old hide-on-unfocused behaviour).
  */
 export const PANEL_TABS_UI = {
-  root: "items-stretch",
+  root: 'items-stretch',
   // `border-default` only colours the bottom border the link variant already draws.
-  list: "p-0 shrink-0 gap-0.5 px-1 pt-1 border-default",
+  list: 'p-0 shrink-0 gap-0.5 px-1 pt-1 border-default',
   // Hide the sliding underline; the active trigger's background is the indicator.
-  indicator: "hidden",
+  indicator: 'hidden',
   trigger: [
-    "max-w-48 rounded-t-md rounded-b-none border border-transparent",
-    "data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:border-b-transparent",
-  ].join(" "),
-  content: "flex-1 min-h-0 relative",
-};
+    'max-w-48 rounded-t-md rounded-b-none border border-transparent',
+    'data-[state=active]:bg-default data-[state=active]:border-default data-[state=active]:border-b-transparent'
+  ].join(' '),
+  content: 'flex-1 min-h-0 relative'
+}

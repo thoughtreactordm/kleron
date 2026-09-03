@@ -36,7 +36,7 @@
             @blur="commitRename"
             @click.stop
             @dblclick.stop
-          >
+          />
           <span
             v-else
             class="cursor-text select-none truncate min-w-0"
@@ -99,7 +99,10 @@
          DOM, never subject to how UTabs lazily mounts per-item content slots
          (which left every tab after the first with no container). Only the
          pane's active tab is shown; the rest stay mounted but display:none. -->
-    <div v-if="pane && pane.tabs.length > 0" class="flex-1 min-h-0 relative">
+    <div
+      v-if="pane && pane.tabs.length > 0"
+      class="flex-1 min-h-0 relative"
+    >
       <div
         v-for="tab in pane.tabs"
         v-show="tab.id === pane.activeTabId"
@@ -107,11 +110,17 @@
         class="absolute inset-0 w-full h-full"
         :class="{ 'opacity-60': tab.status === 'exited' }"
       >
-        <TerminalTab :ref="(el) => setTabRef(tab.id, el)" :tab-id="tab.id" />
+        <TerminalTab
+          :ref="(el) => setTabRef(tab.id, el)"
+          :tab-id="tab.id"
+        />
       </div>
     </div>
 
-    <div v-else class="flex flex-col h-full">
+    <div
+      v-else
+      class="flex flex-col h-full"
+    >
       <div class="flex items-center justify-end border-b border-default px-2 py-1 shrink-0">
         <div class="flex items-center gap-1">
           <UButton
@@ -125,7 +134,10 @@
       </div>
       <div class="flex-1 flex items-center justify-center text-muted">
         <div class="text-center">
-          <UIcon name="i-lucide-terminal" class="size-8 mx-auto mb-2 text-muted" />
+          <UIcon
+            name="i-lucide-terminal"
+            class="size-8 mx-auto mb-2 text-muted"
+          />
           <p class="text-xs">Click + to open a new terminal</p>
         </div>
       </div>
@@ -134,139 +146,139 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, nextTick } from "vue";
-import type { TabsItem } from "@nuxt/ui";
-import type { TerminalTab as TerminalTabType } from "@renderer/types/terminal";
-import { useAppStore } from "@renderer/stores/app";
-import { useTerminalStore } from "@renderer/stores/terminal";
-import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from "@shared/terminalDnd";
-import TerminalTab from "./TerminalTab.vue";
-import { PANEL_TABS_UI } from "./panels/_shared/panelTabs";
+import { ref, computed, nextTick } from 'vue'
+import type { TabsItem } from '@nuxt/ui'
+import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
+import { useAppStore } from '@renderer/stores/app'
+import { useTerminalStore } from '@renderer/stores/terminal'
+import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
+import TerminalTab from './TerminalTab.vue'
+import { PANEL_TABS_UI } from './panels/_shared/panelTabs'
 
 const props = defineProps<{
-  groupId: string;
-  paneId: string;
-}>();
+  groupId: string
+  paneId: string
+}>()
 
 const emit = defineEmits<{
-  (e: "close-pane"): void;
-}>();
+  (e: 'close-pane'): void
+}>()
 
-const appStore = useAppStore();
-const terminalStore = useTerminalStore();
+const appStore = useAppStore()
+const terminalStore = useTerminalStore()
 
 const pane = computed(() =>
-  terminalStore.getGroup(props.groupId)?.panes.find((p) => p.id === props.paneId),
-);
+  terminalStore.getGroup(props.groupId)?.panes.find((p) => p.id === props.paneId)
+)
 
-const tabRefs = ref<Map<string, { focus: () => void }>>(new Map());
-const renamingTabId = ref<string | null>(null);
-const renameValue = ref("");
-const renameInputRef = ref<HTMLInputElement | null>(null);
+const tabRefs = ref<Map<string, { focus: () => void }>>(new Map())
+const renamingTabId = ref<string | null>(null)
+const renameValue = ref('')
+const renameInputRef = ref<HTMLInputElement | null>(null)
 
 function setTabRef(id: string, el: unknown): void {
   if (el) {
-    tabRefs.value.set(id, el as { focus: () => void });
+    tabRefs.value.set(id, el as { focus: () => void })
   } else {
-    tabRefs.value.delete(id);
+    tabRefs.value.delete(id)
   }
 }
 
 function getTab(id: string | number | undefined): TerminalTabType | undefined {
-  if (id == null) return undefined;
-  return pane.value?.tabs.find((t) => t.id === String(id));
+  if (id == null) return undefined
+  return pane.value?.tabs.find((t) => t.id === String(id))
 }
 
 const tabItems = computed<TabsItem[]>(() => [
   ...(pane.value?.tabs ?? []).map((tab) => ({
     value: tab.id,
-    label: "",
-    slot: tab.id,
+    label: '',
+    slot: tab.id
   })),
-  { value: "add_tab", icon: "i-lucide-plus", label: "" },
-]);
+  { value: 'add_tab', icon: 'i-lucide-plus', label: '' }
+])
 
 function handleNewTerminal(): void {
-  const cwd = appStore.currentProject?.path ?? "";
+  const cwd = appStore.currentProject?.path ?? ''
   // Ensure the new tab opens in this pane by activating it first
-  terminalStore.setActivePane(props.groupId, props.paneId);
-  const id = terminalStore.openTab({ cwd, groupId: props.groupId });
-  setTimeout(() => tabRefs.value.get(id)?.focus(), 0);
+  terminalStore.setActivePane(props.groupId, props.paneId)
+  const id = terminalStore.openTab({ cwd, groupId: props.groupId })
+  setTimeout(() => tabRefs.value.get(id)?.focus(), 0)
 }
 
 function handleCloseTab(id: string): void {
-  terminalStore.closeTab(id);
+  terminalStore.closeTab(id)
   if (!pane.value || pane.value.tabs.length === 0) {
-    emit("close-pane");
+    emit('close-pane')
   }
 }
 
 function startRename(tabId: string): void {
-  const tab = getTab(tabId);
-  if (!tab) return;
-  renamingTabId.value = tabId;
-  renameValue.value = tab.manualTitle ?? tab.title;
+  const tab = getTab(tabId)
+  if (!tab) return
+  renamingTabId.value = tabId
+  renameValue.value = tab.manualTitle ?? tab.title
   nextTick(() => {
-    renameInputRef.value?.focus();
-    renameInputRef.value?.select();
-  });
+    renameInputRef.value?.focus()
+    renameInputRef.value?.select()
+  })
 }
 
 function commitRename(): void {
   if (renamingTabId.value && renameValue.value.trim()) {
-    terminalStore.setManualTitle(renamingTabId.value, renameValue.value.trim());
+    terminalStore.setManualTitle(renamingTabId.value, renameValue.value.trim())
   }
-  renamingTabId.value = null;
+  renamingTabId.value = null
 }
 
 function showRemoteControl(tabId: string): void {
-  const tab = getTab(tabId);
+  const tab = getTab(tabId)
   if (tab?.remoteControlUrl) {
-    terminalStore.requestShowRemoteControl(tab.remoteControlUrl);
+    terminalStore.requestShowRemoteControl(tab.remoteControlUrl)
   }
 }
 
 function onTabSelect(value: string | number): void {
-  if (value === "add_tab") {
-    handleNewTerminal();
-    return;
+  if (value === 'add_tab') {
+    handleNewTerminal()
+    return
   }
-  terminalStore.setActive(String(value));
+  terminalStore.setActive(String(value))
 }
 
 // ── Tab drag-and-drop (move a tab between panes/panels, PTY kept alive) ──────
 
 function onTabDragStart(e: DragEvent, tabId: string): void {
-  if (!e.dataTransfer) return;
+  if (!e.dataTransfer) return
   const payload: TerminalTabDragPayload = {
     tabId,
     fromGroupId: props.groupId,
-    fromPaneId: props.paneId,
-  };
-  e.dataTransfer.setData(TERMINAL_TAB_MIME, JSON.stringify(payload));
-  e.dataTransfer.effectAllowed = "move";
+    fromPaneId: props.paneId
+  }
+  e.dataTransfer.setData(TERMINAL_TAB_MIME, JSON.stringify(payload))
+  e.dataTransfer.effectAllowed = 'move'
 }
 
 function onTabBarDragOver(e: DragEvent): void {
   if (e.dataTransfer?.types.includes(TERMINAL_TAB_MIME)) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "move";
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
   }
 }
 
 function onTabBarDrop(e: DragEvent): void {
-  const raw = e.dataTransfer?.getData(TERMINAL_TAB_MIME);
-  if (!raw) return;
-  e.preventDefault();
+  const raw = e.dataTransfer?.getData(TERMINAL_TAB_MIME)
+  if (!raw) return
+  e.preventDefault()
   // Stop Dockview's own drop handler from also firing for this tab-bar drop
-  e.stopPropagation();
-  let payload: TerminalTabDragPayload;
+  e.stopPropagation()
+  let payload: TerminalTabDragPayload
   try {
-    payload = JSON.parse(raw) as TerminalTabDragPayload;
+    payload = JSON.parse(raw) as TerminalTabDragPayload
   } catch {
-    return;
+    return
   }
-  if (payload.fromGroupId === props.groupId && payload.fromPaneId === props.paneId) return;
-  terminalStore.moveTab(payload.tabId, props.groupId, props.paneId);
+  if (payload.fromGroupId === props.groupId && payload.fromPaneId === props.paneId) return
+  terminalStore.moveTab(payload.tabId, props.groupId, props.paneId)
 }
 </script>
