@@ -34,8 +34,13 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   const eventsSubscribed = ref(false)
   /** Most-recent failure message, surfaced to the BUILD UI as a toast / banner. */
   const lastFailure = ref<string | null>(null)
+  /** Conversations currently holding a preview-control grant (WS18-2 indicator). */
+  const agentControllingConversationIds = ref<Set<string>>(new Set())
 
   const hasAnySession = computed<boolean>(() => sessions.value.length > 0)
+
+  /** True while any agent is driving the preview — powers the "agent is driving" banner. */
+  const isAgentControlling = computed<boolean>(() => agentControllingConversationIds.value.size > 0)
 
   const sessionForProject = computed(() => {
     return (projectRoot: string): PreviewSession | null =>
@@ -52,6 +57,13 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     eventsSubscribed.value = true
     window.api.onPreviewEvent((event) => {
       applyEvent(event.type, event.payload)
+    })
+    window.api.onPreviewAgentControl((payload) => {
+      // Replace the Set so the computed re-evaluates (Set mutation isn't reactive).
+      const next = new Set(agentControllingConversationIds.value)
+      if (payload.active) next.add(payload.conversationId)
+      else next.delete(payload.conversationId)
+      agentControllingConversationIds.value = next
     })
     // Snapshot whatever sessions already exist in main (e.g. after a renderer
     // reload while main kept running) so the UI starts in a consistent state.
@@ -198,6 +210,15 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     sessions.value = []
     currentProjectSupport.value = null
     lastFailure.value = null
+    agentControllingConversationIds.value = new Set()
+  }
+
+  /** Revoke every live agent preview-control grant (from the "Stop" indicator). */
+  async function revokeAgentControl(): Promise<void> {
+    const ids = [...agentControllingConversationIds.value]
+    // Clear locally for immediate feedback; main also broadcasts active:false.
+    agentControllingConversationIds.value = new Set()
+    await Promise.all(ids.map((id) => window.api.previewRevokeAgentControl(id).catch(() => {})))
   }
 
   return {
@@ -206,7 +227,10 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     isDetecting,
     eventsSubscribed,
     lastFailure,
+    agentControllingConversationIds,
     hasAnySession,
+    isAgentControlling,
+    revokeAgentControl,
     sessionForProject,
     subscribeEvents,
     applyEvent,

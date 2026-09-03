@@ -360,6 +360,10 @@ declare global {
       ) => Promise<T>
       previewCapturePage: (sessionId: string) => Promise<string | null>
       onPreviewEvent: (callback: (event: { type: string; payload: unknown }) => void) => () => void
+      onPreviewAgentControl: (
+        callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
+      ) => () => void
+      previewRevokeAgentControl: (conversationId: string) => Promise<void>
       // Preview build config IPC (per-project)
       previewConfigGet: () => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
       previewConfigSetConfigs: (

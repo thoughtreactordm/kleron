@@ -71,6 +71,23 @@
         </UFormField>
 
         <p
+          v-show="vis('agents.preview.control')"
+          class="type-section-label text-muted pt-2"
+        >
+          Preview
+        </p>
+        <UFormField
+          v-show="vis('agents.preview.control')"
+          label="Let Agents Drive the Preview"
+          description="Allow agents to observe and drive the live preview — navigate it (within your dev-server origin only), reload it, and read what it renders. The first preview action each session asks your approval, and while a grant is active the Preview panel shows it and lets you stop it. Off → the preview tools are not offered to agents at all."
+        >
+          <USwitch
+            v-model="agentsPreviewControl"
+            :disabled="!agentsMcpEnabled"
+          />
+        </UFormField>
+
+        <p
           v-show="
             vis('agents.delegator.enabled') ||
             vis('agents.delegator.defaultDelegate') ||
@@ -177,6 +194,11 @@ const agentsShowBackgroundTasks = computed({
 const chatCodexMultiTurn = computed({
   get: () => settingsStore.get('chat.codexMultiTurn') as boolean,
   set: (v: boolean) => settingsStore.set('chat.codexMultiTurn', v)
+})
+
+const agentsPreviewControl = computed({
+  get: () => settingsStore.get('agents.preview.control') as boolean,
+  set: (v: boolean) => settingsStore.set('agents.preview.control', v)
 })
 
 const delegatorEnabled = computed({

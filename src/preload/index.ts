@@ -625,6 +625,22 @@ const api = {
       ipcRenderer.removeListener('preview:event', handler)
     }
   },
+  /** Subscribe to agent preview-control grant changes (WS18-2 "agent is driving" indicator). */
+  onPreviewAgentControl: (
+    callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload: { conversationId: string; active: boolean; tiers: string[] }
+    ): void => callback(payload)
+    ipcRenderer.on('preview:agent-control', handler)
+    return () => {
+      ipcRenderer.removeListener('preview:agent-control', handler)
+    }
+  },
+  /** User-initiated revoke of a conversation's preview-control grant. */
+  previewRevokeAgentControl: (conversationId: string): Promise<void> =>
+    ipcRenderer.invoke('preview:revokeAgentControl', conversationId) as Promise<void>,
 
   // Preview build config IPC (per-project)
   previewConfigGet: () =>

@@ -9,6 +9,7 @@
 
 import { ipcMain, BrowserWindow } from 'electron'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
+import { revokeAgentPreviewControl } from '../adapters/http-agentic/tools/kleronTools'
 import type {
   CreatePreviewSessionOptions,
   PreviewFailure,
@@ -57,6 +58,11 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
   })
 
   ipcMain.handle('preview:list', () => manager.list())
+
+  // WS18-2: user-initiated revoke of a conversation's preview-control grant.
+  ipcMain.handle('preview:revokeAgentControl', (_event, conversationId: string): void => {
+    revokeAgentPreviewControl(conversationId)
+  })
 
   ipcMain.on(
     'preview:setBounds',

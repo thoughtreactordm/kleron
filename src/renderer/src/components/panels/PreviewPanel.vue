@@ -83,6 +83,30 @@
         />
       </div>
 
+      <!-- Agent-control indicator (WS18-2): an agent is driving this preview.
+           Always visible while a grant is live; the Stop button revokes it. -->
+      <div
+        v-if="previewSessionsStore.isAgentControlling"
+        class="shrink-0 flex items-center justify-between gap-2 px-3 py-1.5 border-b border-default bg-warning/10 text-warning"
+      >
+        <div class="flex items-center gap-2 min-w-0">
+          <UIcon
+            name="i-lucide-bot"
+            class="size-4 shrink-0"
+          />
+          <span class="text-xs font-medium truncate">An agent is controlling this preview</span>
+        </div>
+        <UButton
+          label="Stop"
+          icon="i-lucide-hand"
+          size="xs"
+          color="warning"
+          variant="soft"
+          class="shrink-0"
+          @click="previewSessionsStore.revokeAgentControl()"
+        />
+      </div>
+
       <!-- Preview area -->
       <div
         ref="previewAreaRef"
