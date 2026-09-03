@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGCDGF94YJR3CXHJJ4K1NR
 title: Preview navigation tools + session-scoped approval
-status: todo
+status: in-review
 priority: high
 labels:
   - main
@@ -20,6 +20,8 @@ updated: '2026-07-30T21:59:12.952Z'
 **Agent:** _tbd_ (effort: medium) · the smallest useful step: let an agent get to the page it needs to look at.
 
 **Goal:** An agent can navigate the preview within the dev-server origin, know where it is, and wait for the page to be ready — under an approval model that survives a multi-step interaction.
+
+> **In review (2026-09-03):** landed on `ws18/preview-navigation` (stacked on `ws18/spec`). Tools `kleron_preview_navigate` / `_current` / `_reload` (observe tier, gated by `agents.preview.control`, curated navigate+current); `PreviewSessionManager.navigate/reload/current` with bounded wait-for-ready; origin enforcement in `previewOrigin.ts` (pure, tested); the reusable `gatePreview` grant model in `previewGrants.ts` (per-tier, sliding idle-window + revoke, tested); settings toggle + "agent is driving" indicator/revoke. `lint`/`typecheck` clean; 17 new unit tests pass. **Deviation:** true turn-scoping isn't available (Kleron doesn't see MCP-brand turn boundaries) → grants use a sliding idle window + explicit revoke; spec §4 reconciled.
 
 ### Scope
 - **Tools** (`kleronTools.ts`, `defineTool` + `gateOr`, following `kleron_preview_start` at `:476` as the template):

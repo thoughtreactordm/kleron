@@ -86,32 +86,30 @@ One mechanism, shared by `navigate`, `reload`, and all input tools (do not build
 
 ---
 
-## 4. Permission model — tiered, session-scoped, turn-bounded
+## 4. Permission model — tiered, session-scoped, idle-window
 
 `gateOr` prompts **per call**. An agent running a 20-step edit→look→fix loop cannot answer 20 prompts. But a blanket "yes" to a live browser is exactly the property we must not hand out. The resolution is a **grant**, not a mode.
 
-**Shape:** a per-`conversationId`, per-tier grant record held in main:
+**Shape:** a per-`conversationId`, per-tier grant record held in main (implemented in `previewGrants.ts`):
 
 ```ts
 interface PreviewGrant {
-  conversationId: string
-  tier: 'observe' | 'input' | 'evaluate'
-  grantedTurn: number       // the agent turn the grant was issued in
-  revoked: boolean
+  tiers: Set<'observe' | 'input' | 'evaluate'>
+  lastUsedAt: number        // sliding idle-window anchor
 }
 ```
 
-A new gate helper — `gatePreview(ctx, tier, args, message)` — replaces the raw `gateOr` for preview tools:
+A new gate helper — `gatePreview(ctx, tier, toolName, args, message)` — replaces the raw `gateOr` for preview tools:
 
-1. If a live, non-revoked grant of **≥ the required tier** exists for this conversation **and this turn**, allow **without prompting**.
-2. Otherwise call `ctx.requestDecision(...)` with a message naming the tier and offering **"Allow for this turn"**. On allow, record the grant; on deny, return `declined(...)`; on detach/timeout, return the `gateOr` detach error verbatim.
+1. If a live grant holding **exactly this tier** exists for this conversation, slide its window (`touch`) and allow **without prompting**.
+2. Otherwise call `ctx.requestDecision(...)` with a message naming the tier. On allow, record the grant + broadcast the indicator; on deny, return `declined(...)`; on detach/timeout, return the `gateOr` detach error verbatim.
 
 **Rules:**
 
 - **Tiers do not imply each other.** An observe grant never authorizes input or evaluate. Input and evaluate each require their own explicit grant even if observe is already granted — clicking the user's running app is categorically different from screenshotting it.
-- **Turn-scoped auto-expiry.** A grant is valid only within the turn it was issued in; it does not survive to the next agent turn. (The existing per-conversation cleanup — `clearKleronToolConversation` — is the hook to also clear grants.)
-- **Visible and revocable.** While any grant is live, the Preview panel shows the "agent is driving" indicator (§10), which **is** the revoke control. Revoking flips `revoked` and the next tool call re-prompts.
-- **Settings are the outer gate.** `agents.preview.control=false` → observe tools not advertised at all. `allowInput`/`allowEvaluate=false` → those tools not advertised. A tool the user disabled can never reach the grant path.
+- **Idle-window scope, not strict turn-scope (implementation reality).** The ideal is a grant that expires at the end of the agent turn it was issued in. But Kleron does **not** observe the turn boundaries of the MCP-brand CLIs — Claude/Codex/Cursor drive their own turns opaquely, and the only signal reaching the tool layer is the individual tool call (`clearKleronToolConversation` fires on *session* end, not per turn). So a grant is scoped by a **sliding idle window** (`PREVIEW_GRANT_IDLE_MS`, 2 min): it stays live while the agent is actively driving the preview and lapses once it stops, so it never silently persists across an idle gap into an unrelated later turn. Combined with the always-visible revoke and the session-end clear, this approximates turn-scoping without a turn signal. A true turn boundary is a future enhancement if turn-detection is ever plumbed to this layer.
+- **Visible and revocable.** While any grant is live, the Preview panel shows the "agent is driving" indicator (§10), which **is** the revoke control. Revoking drops all tiers immediately (`preview:revokeAgentControl` IPC → `revokeAgentPreviewControl`) and the next tool call re-prompts.
+- **Settings are the outer gate.** `agents.preview.control=false` → observe tools not advertised at all (enforced by `gatePreviewControl` in **both** the MCP registration and the http-agentic catalog). `allowInput`/`allowEvaluate=false` → those tools not advertised. A tool the user disabled can never reach the grant path.
 
 This is the granularity answer to WS18-2/-3/-4's shared "same approval model as the navigation card."
 
