@@ -723,23 +723,29 @@ html:not(.dark) .dockview-theme-kleron {
 }
 
 /* ── Edge group tab overrides ────────────────────────────────────────── */
-/* data-testid and .dv-groupview are on the SAME element — no space.   */
+/* data-testid and .dv-groupview are on the SAME element — no space.     */
+/* Tabs jut off the panel the way top tabs do: rounded corners + air on */
+/* the outer side, open border + flush against the panel-facing side.   */
 
-/* Radius — position-aware corners */
+/* Radius + gap — rounded/air away from the panel, flush toward it */
 .dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-left'] .dv-tab {
-  border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
+  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
+  margin: 1px 0 1px 3px;
 }
 .dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-right'] .dv-tab {
-  border-radius: var(--ui-radius) 0 0 var(--ui-radius) !important;
+  border-radius: 0 var(--ui-radius) var(--ui-radius) 0 !important;
+  margin: 1px 3px 1px 0;
 }
 .dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-bottom'] .dv-tab {
-  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
+  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
+  margin: 0 1px 3px;
 }
 .dockview-theme-kleron .dv-groupview[data-testid='dv-edge-group-edge-top'] .dv-tab {
-  border-radius: 0 0 var(--ui-radius) var(--ui-radius) !important;
+  border-radius: var(--ui-radius) var(--ui-radius) 0 0 !important;
+  margin: 3px 1px 0;
 }
 
-/* Left edge — drop left border, restore bottom */
+/* Left — open on the right (panel), chrome on the left (outer) */
 .dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-left']
   > .dv-tabs-and-actions-container
@@ -750,11 +756,19 @@ html:not(.dark) .dockview-theme-kleron {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border-left: none !important;
+  border-right: none !important;
   border-bottom: 1px solid var(--kleron-tab-chrome) !important;
 }
+.dockview-theme-kleron
+  .dv-groupview[data-testid='dv-edge-group-edge-left']
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab {
+  border-right: none !important;
+  border-bottom: 1px solid transparent !important;
+}
 
-/* Right edge — drop right border, restore bottom */
+/* Right — open on the left (panel), chrome on the right (outer) */
 .dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-right']
   > .dv-tabs-and-actions-container
@@ -765,20 +779,42 @@ html:not(.dark) .dockview-theme-kleron {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border-right: none !important;
+  border-left: none !important;
   border-bottom: 1px solid var(--kleron-tab-chrome) !important;
 }
+.dockview-theme-kleron
+  .dv-groupview[data-testid='dv-edge-group-edge-right']
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab {
+  border-left: none !important;
+  border-bottom: 1px solid transparent !important;
+}
 
-/* Bottom edge — drop bottom border (same as default top-tab behavior) */
+/* Bottom — open on the top (panel), chrome on the bottom (outer) */
 .dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-bottom']
   > .dv-tabs-and-actions-container
   .dv-tabs-container
+  > .dv-tab.dv-active-tab,
+.dockview-theme-kleron
+  .dv-groupview.dv-inactive-group[data-testid='dv-edge-group-edge-bottom']
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border-bottom: none !important;
+  border-top: none !important;
+  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
+}
+.dockview-theme-kleron
+  .dv-groupview[data-testid='dv-edge-group-edge-bottom']
+  > .dv-tabs-and-actions-container
+  .dv-tabs-container
+  > .dv-tab.dv-inactive-tab {
+  border-top: none !important;
+  border-bottom: 1px solid transparent !important;
 }
 
-/* Top edge — drop top border, restore bottom */
+/* Top — same as default top tabs (open on the bottom / panel) */
 .dockview-theme-kleron
   .dv-groupview.dv-active-group[data-testid='dv-edge-group-edge-top']
   > .dv-tabs-and-actions-container
@@ -789,13 +825,7 @@ html:not(.dark) .dockview-theme-kleron {
   > .dv-tabs-and-actions-container
   .dv-tabs-container
   > .dv-tab.dv-active-tab {
-  border-top: none !important;
-  border-bottom: 1px solid var(--kleron-tab-chrome) !important;
-}
-
-/* Edge tabs sit flush — no left margin on first tab */
-.dockview-theme-kleron .dv-groupview.dv-edge-group .dv-tab:first-child {
-  margin-left: 0 !important;
+  border-bottom: none !important;
 }
 
 /* Vertical edge tabs use writing-mode: vertical-rl. Physical margin-right on
