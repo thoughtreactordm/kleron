@@ -53,8 +53,9 @@
       </UTooltip>
     </div>
 
-    <!-- An unavailable root (claimed by another window) shows only its header. -->
-    <template v-if="folder.available && !collapsed">
+    <!-- An unavailable root (claimed by another window) shows only its header.
+         Collapse only hides the tree when there's a header to re-expand it. -->
+    <template v-if="folder.available && !(showHeader && collapsed)">
       <UContextMenu
         :items="rootContextItems"
         :class="showHeader ? '' : 'min-h-full'"
@@ -111,7 +112,17 @@ const workspaceStore = useWorkspaceStore()
 const gitStore = useGitStore()
 const toast = useToast()
 
+// Collapse only exists as a header affordance (multi-root). If a root loses its
+// header — the workspace drops back to a single folder — a stale `collapsed:true`
+// would hide the tree with no chevron left to expand it, blanking the Explorer.
+// Reset it so single-folder always renders its tree flat.
 const collapsed = ref(false)
+watch(
+  () => props.showHeader,
+  (hasHeader) => {
+    if (!hasHeader) collapsed.value = false
+  }
+)
 
 // Per-root tree state — the whole point of this component (WS19-11). expandedPaths
 // and refreshDir are provided fresh here so one root's expansion or invalidation
