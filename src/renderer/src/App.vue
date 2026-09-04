@@ -227,6 +227,7 @@ let unsubscribeRemoteControlUrl: (() => void) | null = null
 let unsubscribePopoutClosed: (() => void) | null = null
 let unsubscribePopoutDockBack: (() => void) | null = null
 let unsubscribePopoutDispatch: (() => void) | null = null
+let unsubscribeCloseTab: (() => void) | null = null
 let fsGitRefreshTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleBeforeUnload(): void {
@@ -316,6 +317,11 @@ onMounted(async () => {
   unsubscribePopoutDispatch = window.api.onPopoutDispatch((payload) => {
     void handlePopoutDispatch(payload)
   })
+  // Main intercepts Ctrl+W (before-input-event) so Chromium can't hard-close the
+  // window, forwarding it here instead. The raw key never reaches the DOM, so a
+  // `ctrl_k`-family chord whose second key is `ctrl_w` (e.g. Open Project Picker)
+  // has to be resolved from this IPC rather than the keydown path.
+  unsubscribeCloseTab = window.api.onCloseTab(handleCloseTabShortcut)
   // Card↔worktree bindings (D1/D3). The store keeps a reactive mirror for the
   // kanban card badges/popovers, reloads per-project, and surfaces the optional
   // toast main attaches (e.g. a discard that left a card's status as-is). The
@@ -394,6 +400,7 @@ onUnmounted(() => {
   unsubscribePopoutClosed?.()
   unsubscribePopoutDockBack?.()
   unsubscribePopoutDispatch?.()
+  unsubscribeCloseTab?.()
   taskBindingsStore.teardown()
 })
 
@@ -439,6 +446,21 @@ function getChordMap(): Map<string, Map<string, ShortcutAction>> {
     map.get(first)!.set(second, action)
   }
   return map
+}
+
+// Ctrl+W arrives as an IPC (main swallows the keydown to stop the window close),
+// so the DOM chord path never sees it. If a chord leader is pending and its
+// second key resolves to `ctrl_w`, fire that action; otherwise it's a bare
+// Ctrl+W with no bound close-tab behavior today — a no-op.
+function handleCloseTabShortcut(): void {
+  if (!chordPending) return
+  clearTimeout(chordPending.timeout)
+  const secondMap = getChordMap().get(chordPending.firstKey)
+  chordPending = null
+  const action = secondMap?.get('ctrl_w')
+  if (action && chordActionHandlers[action]) {
+    chordActionHandlers[action]!()
+  }
 }
 
 const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
