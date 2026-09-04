@@ -1,7 +1,7 @@
 ---
 taskId: 01M1KWD177PXY08BSKDQQYWGE9
 title: 'Sandbox + capability bridge — kleron-widget://, origin lock, main dispatcher'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - widgets
@@ -15,7 +15,7 @@ agent: claude-opus-4.8
 effort: high
 order: 1
 created: '2026-09-03T14:57:38.534Z'
-updated: '2026-09-04T00:25:16.484Z'
+updated: '2026-09-04T01:44:42.341Z'
 ---
 **Agent:** _tbd_ (effort: high) · [[panel-widgets-api-design]] Q4 + Q5. Replaces `srcdoc` iframes with a privileged origin and a main-process capability dispatcher.
 
