@@ -51,9 +51,8 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
-import { basename } from 'path-browserify'
-import { useAppStore } from '@renderer/stores/app'
 import { useWorktreesStore } from '@renderer/stores/worktrees'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useKanbanStore } from '@renderer/stores/kanban'
 import PickerSectionLabel from '../PickerSectionLabel.vue'
 import type { WorktreeInfo } from '@renderer/types/worktree'
@@ -61,9 +60,11 @@ import type { TaskWorktreeBinding } from '@shared/kanban'
 
 /**
  * Worktree switcher shared by the top-bar Project Picker and the Git panel's
- * mini-picker. Selecting a worktree opens its path as the active project — the
- * same global active-repo state both controls read. Emits `close` so the host
- * can dismiss its popover.
+ * mini-picker. Selecting a worktree makes it the active repo *in place* (WS19-13)
+ * — the Git panel, Explorer and branch display re-point to it, but it is never
+ * added to `folders` and the workspace file is untouched, so it reverts in one
+ * click. Both controls read the same global active-repo state. Emits `close` so
+ * the host can dismiss its popover.
  */
 const props = defineProps<{
   /** Host popover open state; a fresh open refreshes card bindings. */
@@ -74,13 +75,13 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-const appStore = useAppStore()
 const worktreesStore = useWorktreesStore()
+const workspaceStore = useWorkspaceStore()
 const kanbanStore = useKanbanStore()
 const toast = useToast()
 
 const worktrees = computed<WorktreeInfo[]>(() => worktreesStore.activeWorktrees)
-const activePath = computed(() => appStore.currentProject?.path)
+const activePath = computed(() => workspaceStore.activeRepoPath)
 
 const busy = ref(false)
 
@@ -109,18 +110,24 @@ async function onSelectWorktree(wt: WorktreeInfo): Promise<void> {
     emit('close')
     return
   }
+  const owner = workspaceStore.folderForPath(wt.path)
+  if (!owner) {
+    toast.add({
+      title: 'Cannot switch',
+      description: 'That worktree does not belong to any folder in this workspace.',
+      color: 'warning',
+      icon: 'i-lucide-folder-x'
+    })
+    return
+  }
   busy.value = true
   try {
-    const ok = await appStore.openProject({ path: wt.path, name: basename(wt.path) })
-    if (!ok) {
-      toast.add({
-        title: 'Already open',
-        description: 'That worktree is open in another Kleron window.',
-        color: 'warning',
-        icon: 'i-lucide-lock'
-      })
-      return
-    }
+    await workspaceStore.setActiveRepo({
+      kind: 'worktree',
+      folderId: owner.id,
+      path: wt.path,
+      branch: wt.branch
+    })
     emit('close')
   } finally {
     busy.value = false

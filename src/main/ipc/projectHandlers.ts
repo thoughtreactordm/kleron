@@ -17,7 +17,6 @@ import {
   getWorkspace,
   getWorkspaceRoots,
   getPmRoot,
-  getActiveRepoPath,
   isPmRootAvailable,
   addFolder,
   removeFolder,
@@ -36,7 +35,6 @@ import { getMainWindow } from '../window/WindowManager'
 import type { ActiveRepo } from '../../shared/workspace'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
-import { initGit, clearGit } from '../git/gitService'
 import { kanbanWatcher } from '../services/KanbanWatcher'
 import { loopWatcher } from '../services/loop/LoopWatcher'
 import { workstreamWatcher } from '../services/WorkstreamWatcher'
@@ -109,11 +107,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     // Re-scope user-defined language servers (.kleron/lsp.json) to the new
     // project — handles both open (re-arm + reload) and close (null → drop).
     syncUserServerProjectRoot(pathOrNull)
-    if (pathOrNull) {
-      initGit(pathOrNull)
-    } else {
-      clearGit()
-    }
+    // getGit() re-points itself through the active repo (WS19-13); setting the
+    // workspace above is the whole re-point. No explicit init/clear needed.
     if (pathOrNull) {
       // Watch every workspace root (a single-folder open is one root); the four
       // PM watchers stay pinned to the PM root — the primary-root bet (WS19-10).
@@ -176,8 +171,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   ipcMain.handle('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
     if (!setActiveRepo(activeRepo)) return
-    const repoPath = getActiveRepoPath()
-    if (repoPath) initGit(repoPath)
+    // getGit() re-points through getActiveRepoPath() on its next call; the
+    // broadcast tells the renderer git store to clear and re-refresh (WS19-13).
     broadcastWorkspaceChanged()
   })
 
@@ -218,9 +213,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       // Only stand up git + the PM watchers when this window actually owns the
       // PM root; a claimed PM root opens purely as disabled roots for the toast.
       if (isPmRootAvailable()) {
-        const repoPath = getActiveRepoPath()
         const pmRoot = getPmRoot()
-        if (repoPath) initGit(repoPath)
+        // getGit() re-points through the active repo lazily (WS19-13).
         if (pmRoot) {
           // Every available root gets a file watcher; the PM watchers stay on
           // the PM root alone (WS19-10).

@@ -2,12 +2,15 @@ import { defineStore } from 'pinia'
 import type { WorktreeInfo, WorktreeStatus } from '../types/worktree'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { useAppStore } from './app'
+import { useWorkspaceStore } from './workspace'
 
 /**
- * electron-store key holding worktree metadata keyed by project path. git's
- * `worktree list` can reconstruct a worktree's existence (path/branch/id) but
- * NOT the renderer-owned metadata (conversationId, agentLabel, status), so we
- * persist that here and reconcile against git on `hydrate`.
+ * electron-store key holding worktree metadata keyed by their OWNING workspace
+ * folder path (WS19-13) — a worktree belongs to one folder, so a multi-folder
+ * workspace keeps each folder's records separate. git's `worktree list` can
+ * reconstruct a worktree's existence (path/branch/id) but NOT the renderer-owned
+ * metadata (conversationId, agentLabel, status), so we persist that here and
+ * reconcile against git on `hydrate`.
  */
 const WT_STORE_KEY = 'worktrees.records'
 
@@ -62,8 +65,19 @@ export const useWorktreesStore = defineStore('worktrees', {
 
     /** Remove a worktree from the store (after merge or discard cleanup). */
     remove(id: string): void {
+      const removed = this.worktrees.find((w) => w.id === id)
       this.worktrees = this.worktrees.filter((w) => w.id !== id)
       this.persist()
+      // If the removed worktree was the active repo, its directory is now gone —
+      // fall the active repo back to the owning folder so getGit(), the Git panel
+      // and the Explorer never dangle on a deleted path (WS19-13).
+      if (removed) {
+        const workspaceStore = useWorkspaceStore()
+        if (workspaceStore.activeRepoPath === removed.path) {
+          const owner = workspaceStore.folderForPath(removed.path)
+          if (owner) void workspaceStore.setActiveRepo({ kind: 'folder', folderId: owner.id })
+        }
+      }
     },
 
     /** Clear all worktrees (e.g. on project close). Does not touch persistence. */
@@ -83,40 +97,45 @@ export const useWorktreesStore = defineStore('worktrees', {
      * - Persisted records git no longer tracks (merged / discarded) are dropped.
      */
     async hydrate(): Promise<void> {
-      const appStore = useAppStore()
-      const projectPath = appStore.currentProject?.path
-      if (!projectPath) return
+      const folderPaths = folderPathList()
+      if (folderPaths.length === 0) return
 
-      let live: Array<{ id: string; branch: string; path: string }> = []
-      try {
-        live = await window.api.worktreeList()
-      } catch (err) {
-        console.error('[worktrees] hydrate: worktreeList failed:', err)
-        return
-      }
-
-      const livePaths = new Set(live.map((w) => w.path))
       const all = await this.readPersisted()
-      const persisted = all[projectPath] ?? []
+      const reconciled: WorktreeInfo[] = []
 
-      const reconciled = persisted.filter((w) => livePaths.has(w.path))
-      const knownPaths = new Set(reconciled.map((w) => w.path))
-      for (const w of live) {
-        if (knownPaths.has(w.path)) continue
-        reconciled.push({
-          id: w.id,
-          branch: w.branch,
-          path: w.path,
-          status: 'running',
-          agentLabel: '',
-          terminalId: '',
-          createdAt: new Date().toISOString()
-        })
+      // Reconcile each owning folder's records against that folder's live git
+      // worktrees, so a multi-folder workspace keeps every folder's set current.
+      for (const folderPath of folderPaths) {
+        let live: Array<{ id: string; branch: string; path: string }> = []
+        try {
+          live = await window.api.worktreeList(folderPath)
+        } catch (err) {
+          console.error('[worktrees] hydrate: worktreeList failed:', err)
+          continue
+        }
+
+        const livePaths = new Set(live.map((w) => w.path))
+        const persisted = all[folderPath] ?? []
+        const kept = persisted.filter((w) => livePaths.has(w.path))
+        const knownPaths = new Set(kept.map((w) => w.path))
+        for (const w of live) {
+          if (knownPaths.has(w.path)) continue
+          kept.push({
+            id: w.id,
+            branch: w.branch,
+            path: w.path,
+            status: 'running',
+            agentLabel: '',
+            terminalId: '',
+            createdAt: new Date().toISOString()
+          })
+        }
+        // Re-persist so merged/discarded entries don't linger for this folder.
+        all[folderPath] = kept.map((w) => ({ ...w }))
+        reconciled.push(...kept)
       }
 
       this.worktrees = reconciled
-      // Re-persist the reconciled set so merged/discarded entries don't linger.
-      all[projectPath] = reconciled.map((w) => ({ ...w }))
       await window.api.storeSet(WT_STORE_KEY, all).catch(() => {})
     },
 
@@ -129,21 +148,64 @@ export const useWorktreesStore = defineStore('worktrees', {
       }
     },
 
-    /** Persist the current project's worktrees (fire-and-forget). */
+    /** Persist worktrees grouped by owning folder (fire-and-forget). */
     persist(): void {
-      const appStore = useAppStore()
-      const projectPath = appStore.currentProject?.path
-      if (!projectPath) return
-      const snapshot = this.worktrees.map((w) => ({ ...w }))
+      const folderPaths = folderPathList()
+      if (folderPaths.length === 0) return
+
+      // Bucket the in-memory worktrees by the folder that owns each. A worktree
+      // lives under its folder (`<folder>/.claude/worktrees/...`), so the longest
+      // matching folder path prefix is its owner.
+      const byFolder = new Map<string, WorktreeInfo[]>()
+      for (const w of this.worktrees) {
+        const owner = ownerFolder(w.path, folderPaths)
+        if (!owner) continue
+        const list = byFolder.get(owner) ?? []
+        list.push({ ...w })
+        byFolder.set(owner, list)
+      }
+
       this.readPersisted()
         .then((all) => {
-          all[projectPath] = snapshot
+          // Rewrite every current folder's bucket (emptying folders that now own
+          // none); leave folders outside this workspace untouched.
+          for (const folderPath of folderPaths) {
+            all[folderPath] = byFolder.get(folderPath) ?? []
+          }
           return window.api.storeSet(WT_STORE_KEY, all)
         })
         .catch((err) => console.error('[worktrees] persist failed:', err))
     }
   }
 })
+
+/**
+ * The workspace folder paths worktrees are keyed by. Prefers the workspace
+ * registry; falls back to the single open project when the registry has not yet
+ * hydrated (project-open timing), keeping single-folder behaviour intact.
+ */
+function folderPathList(): string[] {
+  const workspaceStore = useWorkspaceStore()
+  if (workspaceStore.folders.length) return workspaceStore.folders.map((f) => f.path)
+  const projectPath = useAppStore().currentProject?.path
+  return projectPath ? [projectPath] : []
+}
+
+/** The longest folder-path prefix that owns `wtPath`. */
+function ownerFolder(wtPath: string, folderPaths: string[]): string | undefined {
+  const target = wtPath.replace(/\\/g, '/')
+  let best: string | undefined
+  let bestLen = -1
+  for (const folderPath of folderPaths) {
+    const p = folderPath.replace(/\\/g, '/')
+    const prefix = p.endsWith('/') ? p : p + '/'
+    if ((target === p || target.startsWith(prefix)) && p.length > bestLen) {
+      best = folderPath
+      bestLen = p.length
+    }
+  }
+  return best
+}
 
 // Register project lifecycle hooks: rehydrate on open, clear in-memory on close.
 const lifecycle = useProjectLifecycle()

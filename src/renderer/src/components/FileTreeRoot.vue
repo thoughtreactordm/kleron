@@ -39,7 +39,7 @@
         Unavailable
       </UBadge>
       <UTooltip
-        v-if="!isPmRoot"
+        v-if="!isPmRoot && !isWorktreeRoot"
         text="Remove folder from workspace"
       >
         <UButton
@@ -137,15 +137,23 @@ provide('expandedPaths', expandedPaths)
 const refreshDir = ref<string | null>(null)
 provide('refreshDir', refreshDir)
 
-// The active repo's branch, shown in this root's header. Git is pinned to the one
-// active repo (the primary-root bet), so only that folder shows a branch.
-const branch = computed(() =>
-  workspaceStore.activeRepo?.folderId === props.folder.id ? gitStore.branch : null
-)
+// The active repo's branch, shown in its root header. Git is pinned to one active
+// repo (the primary-root bet), so only that root shows a branch — the matching
+// folder, or the synthetic worktree root when a worktree is active (WS19-13).
+const branch = computed(() => {
+  const ar = workspaceStore.activeRepo
+  if (!ar) return null
+  if (ar.kind === 'folder') return ar.folderId === props.folder.id ? gitStore.branch : null
+  return ar.path === props.folder.path ? gitStore.branch : null
+})
 
 // The PM root owns .kleron/ + chat.db and can't be removed (main refuses it), so
 // it shows no remove affordance.
 const isPmRoot = computed(() => workspaceStore.pmRootId === props.folder.id)
+
+// The active worktree renders as a synthetic root (WS19-13) — it isn't a folder,
+// so it offers no "remove from workspace"; deselect it from the Picker instead.
+const isWorktreeRoot = computed(() => props.folder.id.startsWith('worktree:'))
 
 async function removeFolder(): Promise<void> {
   const result = await workspaceStore.removeFolder(props.folder.id)

@@ -10,6 +10,7 @@ import type {
 } from 'dockview-core'
 import { useSettingsStore } from './settings'
 import { useAppStore } from './app'
+import { useWorkspaceStore } from './workspace'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from './terminal'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import {
@@ -1131,7 +1132,8 @@ export const useLayoutStore = defineStore('layout', () => {
 
     if (opts?.openInitialTab !== false) {
       useTerminalStore().openTab({
-        cwd: useAppStore().currentProject?.path ?? '',
+        // New terminals open in the active repo (WS19-13), then pin their cwd.
+        cwd: useWorkspaceStore().activeRepoPath ?? useAppStore().currentProject?.path ?? '',
         groupId: id
       })
     }

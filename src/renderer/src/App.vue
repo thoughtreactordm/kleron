@@ -54,6 +54,7 @@ import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useGitStore } from '@renderer/stores/git'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useLayoutStore, dockviewApi } from '@renderer/stores/layout'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
@@ -121,6 +122,7 @@ const appReady = ref(false)
 const store = useAppStore()
 const chatStore = useChatStore()
 const gitStore = useGitStore()
+const workspaceStore = useWorkspaceStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
 const previewSessionsStore = usePreviewSessionsStore()
@@ -253,7 +255,11 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
     return
   }
   if (payload.kind === 'terminal') {
-    terminalStore.openTab({ cwd: projectPath ?? '', command: payload.command })
+    // New terminals default to the active repo (WS19-13).
+    terminalStore.openTab({
+      cwd: workspaceStore.activeRepoPath ?? projectPath ?? '',
+      command: payload.command
+    })
     layoutStore.ensurePanel('terminal')
     return
   }
@@ -832,7 +838,9 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       layoutStore.togglePanel('terminal')
       if (opening) {
         if (terminalStore.allTabs.length === 0) {
-          terminalStore.openTab({ cwd: store.currentProject?.path ?? '' })
+          terminalStore.openTab({
+            cwd: workspaceStore.activeRepoPath ?? store.currentProject?.path ?? ''
+          })
         } else {
           terminalStore.pendingFocusTabId = terminalStore.activeTabId
         }

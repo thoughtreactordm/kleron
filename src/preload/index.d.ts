@@ -142,7 +142,7 @@ declare global {
         terminalId: string
         createdAt: string
       }>
-      worktreeList: () => Promise<
+      worktreeList: (folderPath?: string) => Promise<
         Array<{
           id: string
           branch: string

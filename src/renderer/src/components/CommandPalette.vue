@@ -199,6 +199,7 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
+import { useWorkspaceStore } from '../stores/workspace'
 import { useChatStore } from '../stores/chat'
 import { useTerminalStore } from '../stores/terminal'
 import { useLayoutStore } from '../stores/layout'
@@ -329,6 +330,7 @@ const { agents } = useAgentConfig()
 const capStore = useCapabilitiesStore()
 const { kickoff } = useKickoff()
 const store = useAppStore()
+const workspaceStore = useWorkspaceStore()
 const chatStore = useChatStore()
 const terminalStore = useTerminalStore()
 const layoutStore = useLayoutStore()
@@ -711,7 +713,8 @@ function runTerminalCommand(command: string): void {
     return
   }
 
-  terminalStore.openTab({ cwd: projectPath, command })
+  // New terminals default to the active repo (WS19-13).
+  terminalStore.openTab({ cwd: workspaceStore.activeRepoPath ?? projectPath, command })
   layoutStore.ensurePanel('terminal')
 
   emit('update:modelValue', false)

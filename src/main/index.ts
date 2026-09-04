@@ -70,7 +70,6 @@ import {
   releaseAllForThisProcess
 } from './services/ProjectClaimRegistry'
 import { languageServerManager } from './services/LanguageServerService'
-import { initGit } from './git/gitService'
 import {
   createWindow,
   getMainWindow,
@@ -215,7 +214,8 @@ app.whenReady().then(() => {
         // project wasn't set yet). Re-seed now so this project's lsp.json servers
         // load on launch, not only after an unrelated config edit.
         syncUserServerProjectRoot(activeProject)
-        initGit(activeProject)
+        // getGit() resolves lazily through the active repo now (WS19-13) — the
+        // workspace built above by setCurrentProjectPath is all it needs.
         // Single-folder startup is a one-root workspace; start() still takes the
         // full root list so multi-root reopen works unchanged (WS19-10).
         fileWatcherService.start(getWorkspaceRoots())

@@ -10,7 +10,9 @@ export function registerWorktreeHandlers(): void {
       WorktreeService.createWorktree(opts)
   )
 
-  ipcMain.handle('worktree:list', async () => WorktreeService.listWorktrees())
+  ipcMain.handle('worktree:list', async (_e, folderPath?: string) =>
+    WorktreeService.listWorktrees(folderPath)
+  )
 
   ipcMain.handle(
     'worktree:merge',

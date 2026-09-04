@@ -32,8 +32,65 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const pmRootId = computed<string | null>(() => workspace.value?.pmRootId ?? null)
   const activeRepo = computed<ActiveRepo | null>(() => workspace.value?.activeRepo ?? null)
 
+  /** Absolute path git operations target — a folder or the active worktree. */
+  const activeRepoPath = computed<string | null>(() => {
+    const ws = workspace.value
+    if (!ws) return null
+    if (ws.activeRepo.kind === 'worktree') return ws.activeRepo.path
+    return ws.folders.find((f) => f.id === ws.activeRepo.folderId)?.path ?? null
+  })
+
+  /**
+   * Every root this window shows: the workspace folders plus the active worktree
+   * when one is selected. Mirrors main's `getWorkspaceRoots()` — the file watcher
+   * and the git decoration feed both cover this set (WS19-13).
+   */
+  const roots = computed<string[]>(() => {
+    const list = folders.value.map((f) => f.path)
+    const ar = workspace.value?.activeRepo
+    if (ar?.kind === 'worktree' && !list.includes(ar.path)) list.push(ar.path)
+    return list
+  })
+
+  /**
+   * Roots the Explorer renders. An active worktree appears as an *additional*
+   * synthetic root below the folders (never mutating `folders`); switching away
+   * drops it. Its id is namespaced on the path so it stays stable and never
+   * collides with a folder id.
+   */
+  const displayRoots = computed<WorkspaceFolder[]>(() => {
+    const ar = workspace.value?.activeRepo
+    if (ar?.kind !== 'worktree') return folders.value
+    return [
+      ...folders.value,
+      { id: `worktree:${ar.path}`, path: ar.path, name: ar.branch, available: true }
+    ]
+  })
+
+  /** The workspace folder that owns `absPath` — the longest matching path prefix. */
+  function folderForPath(absPath: string): WorkspaceFolder | undefined {
+    const target = absPath.replace(/\\/g, '/')
+    let best: WorkspaceFolder | undefined
+    let bestLen = -1
+    for (const f of folders.value) {
+      const p = f.path.replace(/\\/g, '/')
+      const prefix = p.endsWith('/') ? p : p + '/'
+      if ((target === p || target.startsWith(prefix)) && p.length > bestLen) {
+        best = f
+        bestLen = p.length
+      }
+    }
+    return best
+  }
+
   async function refresh(): Promise<void> {
     workspace.value = await window.api.workspaceGet()
+  }
+
+  /** Re-point the active repo (a folder or one of its worktrees) and re-sync. */
+  async function setActiveRepo(ar: ActiveRepo): Promise<void> {
+    await window.api.workspaceSetActiveRepo(ar)
+    await refresh()
   }
 
   let unsubscribe: (() => void) | null = null
@@ -66,8 +123,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     name,
     pmRootId,
     activeRepo,
+    activeRepoPath,
+    roots,
+    displayRoots,
+    folderForPath,
     init,
     refresh,
+    setActiveRepo,
     addFolder,
     removeFolder
   }

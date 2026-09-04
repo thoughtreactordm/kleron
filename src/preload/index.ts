@@ -228,8 +228,8 @@ const api = {
       terminalId: string
       createdAt: string
     }>,
-  worktreeList: () =>
-    ipcRenderer.invoke('worktree:list') as Promise<
+  worktreeList: (folderPath?: string) =>
+    ipcRenderer.invoke('worktree:list', folderPath) as Promise<
       Array<{
         id: string
         branch: string

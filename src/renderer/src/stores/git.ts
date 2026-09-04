@@ -76,10 +76,14 @@ export const useGitStore = defineStore('git', () => {
     branches.value = branchList
   }
 
-  /** The roots to decorate: every workspace folder, or the sole project when unset. */
+  /**
+   * The roots to decorate: every workspace root (folders plus the active
+   * worktree — WS19-13), or the sole project when the registry is not yet
+   * populated.
+   */
   function currentRoots(): string[] {
-    const folders = workspaceStore.folders
-    if (folders.length) return folders.map((f) => f.path)
+    const roots = workspaceStore.roots
+    if (roots.length) return roots
     return appStore.currentProject ? [appStore.currentProject.path] : []
   }
 
@@ -232,11 +236,27 @@ export const useGitStore = defineStore('git', () => {
   )
 
   // A root added/removed after open won't fire `currentProject`, so decorate the
-  // new set as soon as the workspace registry reports it (WS19-11/12).
+  // new set as soon as the workspace registry reports it (WS19-11/12). `roots`
+  // also folds in the active worktree, so selecting one decorates it too.
   watch(
-    () => workspaceStore.folders.map((f) => f.path).join('\n'),
+    () => workspaceStore.roots.join('\n'),
     () => {
       if (appStore.currentProject) void refreshRootStatuses()
+    }
+  )
+
+  // Re-point on an active-repo switch (WS19-13). Open (null→path) and close
+  // (path→null) stay owned by the currentProject watch below; here we handle a
+  // switch *between* repos — the Picker / mini-picker selecting a different
+  // folder or a worktree. Clear the repo-scoped branch/log/diff immediately so
+  // nothing from the old repo flashes, then reload against the new one. Driven by
+  // the `workspace:changed` broadcast → workspace store refresh → this path.
+  watch(
+    () => workspaceStore.activeRepoPath,
+    (newPath, oldPath) => {
+      if (!oldPath || !newPath || newPath === oldPath) return
+      clearRepoState()
+      void refresh()
     }
   )
 

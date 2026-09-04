@@ -38,15 +38,24 @@
     <template #content>
       <div class="w-80 flex flex-col max-h-[70vh]">
         <div class="flex-1 min-h-0 overflow-y-auto py-1.5">
-          <!-- Folders -->
+          <!-- Folders — clicking one makes it the active repo, the way back from
+               a selected worktree (WS19-13). -->
           <PickerSectionLabel>Folders</PickerSectionLabel>
-          <div class="flex items-center gap-2 px-3 py-1.5 text-sm">
+          <button
+            v-for="folder in folders"
+            :key="folder.id"
+            type="button"
+            class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer"
+            :disabled="busy"
+            @click="onSelectFolder(folder.id)"
+          >
             <UIcon
-              name="i-lucide-folder"
-              class="size-4 shrink-0 text-primary"
+              :name="isActiveFolder(folder.id) ? 'i-lucide-check' : 'i-lucide-folder'"
+              class="size-4 shrink-0"
+              :class="isActiveFolder(folder.id) ? 'text-primary' : 'text-muted'"
             />
-            <span class="truncate font-medium">{{ workspaceName }}</span>
-            <template v-if="branchLabel">
+            <span class="truncate font-medium">{{ folder.name }}</span>
+            <template v-if="isActiveFolder(folder.id) && branchLabel">
               <span class="text-dimmed">·</span>
               <span class="truncate text-xs text-muted">{{ branchLabel }}</span>
               <span
@@ -55,7 +64,7 @@
                 >●</span
               >
             </template>
-          </div>
+          </button>
 
           <!-- Branches + Worktrees — shared with the Git panel mini-picker -->
           <template v-if="branchLabel !== null">
@@ -124,6 +133,7 @@
 import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import PickerSectionLabel from './PickerSectionLabel.vue'
 import PickerBranchesSection from './picker/PickerBranchesSection.vue'
@@ -132,13 +142,35 @@ import type { RecentProject } from '@renderer/types'
 
 const appStore = useAppStore()
 const gitStore = useGitStore()
+const workspaceStore = useWorkspaceStore()
 const toast = useToast()
 const { isProjectPickerOpen } = useProjectPicker()
 
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
 
+const folders = computed(() => workspaceStore.folders)
 const workspaceName = computed(() => appStore.currentProject?.name ?? 'No Folder')
+
+/** True when this folder is the active repo (i.e. no worktree is selected). */
+function isActiveFolder(folderId: string): boolean {
+  const ar = workspaceStore.activeRepo
+  return ar?.kind === 'folder' && ar.folderId === folderId
+}
+
+async function onSelectFolder(folderId: string): Promise<void> {
+  if (isActiveFolder(folderId)) {
+    isProjectPickerOpen.value = false
+    return
+  }
+  busy.value = true
+  try {
+    await workspaceStore.setActiveRepo({ kind: 'folder', folderId })
+    isProjectPickerOpen.value = false
+  } finally {
+    busy.value = false
+  }
+}
 
 // Detached HEAD reads as `HEAD` off git; show the short SHA instead. A non-git
 // folder has no branch at all — the trigger then renders the name with no divider.

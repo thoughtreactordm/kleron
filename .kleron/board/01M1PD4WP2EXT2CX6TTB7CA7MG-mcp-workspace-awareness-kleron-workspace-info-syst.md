@@ -11,9 +11,9 @@ workstream: WS19
 workstreamId: WS19-15
 dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
-order: 9
+order: 3
 created: '2026-09-04T14:28:46.401Z'
-updated: '2026-09-04T17:09:14.571Z'
+updated: '2026-09-04T21:49:24.458Z'
 ---
 Agent PTYs still run in one directory — that is fine and expected. Breadth comes from the MCP layer instead.
 

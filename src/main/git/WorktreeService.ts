@@ -1,6 +1,6 @@
 import path from 'path'
 import { readFile, appendFile } from 'fs/promises'
-import { getGit } from './gitService'
+import { getGit, createGit } from './gitService'
 
 export interface WorktreeInfo {
   id: string // e.g. 'wt-1711234567890-a1b2c3'
@@ -81,9 +81,14 @@ export async function createWorktree(opts: {
  * List all git-managed worktrees whose branch starts with `wt/`.
  * Returns only git-level info; status/agentLabel/terminalId are managed
  * by the renderer worktrees store.
+ *
+ * `folderPath` scopes the listing to one workspace folder's repo (WS19-13) —
+ * worktrees are keyed by their owning folder, so a multi-folder workspace lists
+ * each folder's worktrees against that folder. Omitting it falls back to the
+ * active repo, which preserves the single-folder behaviour.
  */
-export async function listWorktrees(): Promise<WorktreeInfo[]> {
-  const git = getGit()
+export async function listWorktrees(folderPath?: string): Promise<WorktreeInfo[]> {
+  const git = folderPath ? createGit(folderPath) : getGit()
   const raw = await git.raw(['worktree', 'list', '--porcelain'])
 
   const results: WorktreeInfo[] = []

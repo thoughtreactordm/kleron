@@ -102,6 +102,7 @@
 <script setup lang="ts">
 import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useTerminalStore, PRIMARY_TERMINAL_GROUP_ID } from '@renderer/stores/terminal'
 import TerminalPanel from './TerminalPanel.vue'
@@ -112,6 +113,12 @@ const props = defineProps<{
 }>()
 
 const appStore = useAppStore()
+const workspaceStore = useWorkspaceStore()
+
+// New terminals open in the active repo (WS19-13) — a selected worktree, else the
+// active folder — then pin their cwd once the shell is running (spec §7).
+const newTerminalCwd = (): string =>
+  workspaceStore.activeRepoPath ?? appStore.currentProject?.path ?? ''
 const layoutStore = useLayoutStore()
 const terminalStore = useTerminalStore()
 
@@ -135,7 +142,7 @@ function handleSplit(): void {
   if (panes.value.length >= 3) return
   terminalStore.addPane(props.groupId)
   // Open a new terminal tab in the newly-added (now active) pane
-  terminalStore.openTab({ cwd: appStore.currentProject?.path ?? '', groupId: props.groupId })
+  terminalStore.openTab({ cwd: newTerminalCwd(), groupId: props.groupId })
 }
 
 function handleNewPanel(): void {

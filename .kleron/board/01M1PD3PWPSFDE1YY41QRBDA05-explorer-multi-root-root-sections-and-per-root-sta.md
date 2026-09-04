@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD3PWPSFDE1YY41QRBDA05
 title: 'Explorer multi-root: root sections and per-root state'
-status: todo
+status: in-review
 priority: medium
 labels:
   - explorer
@@ -12,9 +12,9 @@ dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
   - 01M1PD3FCE482302MTNX2R5GNM
 effort: high
-order: 12
+order: 1
 created: '2026-09-04T14:28:07.701Z'
-updated: '2026-09-04T17:08:53.572Z'
+updated: '2026-09-04T21:49:20.295Z'
 ---
 `FileExplorer.vue` reads one root, derives its header from `getProjectFolderName()`, and `provide()`s a single global `expandedPaths` Set to the whole tree.
 

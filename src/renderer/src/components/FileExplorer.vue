@@ -47,13 +47,14 @@
           </div>
         </div>
 
-        <!-- One section per workspace root. With a single folder FileTreeRoot
+        <!-- One section per workspace root — folders plus the active worktree
+             when one is selected (WS19-13). With a single root FileTreeRoot
              renders no section header — the tree is flat, as it has always been. -->
         <FileTreeRoot
-          v-for="folder in folders"
+          v-for="folder in displayRoots"
           :key="folder.id"
           :folder="folder"
-          :show-header="isMultiRoot"
+          :show-header="displayRoots.length > 1"
         />
       </div>
     </div>
@@ -85,7 +86,7 @@ const { openFile } = useFileOpen()
 const toast = useToast()
 const isInsightsOpen = ref(false)
 
-const { folders, isMultiRoot, name: workspaceName } = storeToRefs(workspaceStore)
+const { displayRoots, name: workspaceName } = storeToRefs(workspaceStore)
 
 const hideIgnoredFiles = computed({
   get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,

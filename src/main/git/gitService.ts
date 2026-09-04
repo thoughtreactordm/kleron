@@ -1,4 +1,5 @@
 import simpleGit, { type SimpleGit } from 'simple-git'
+import { getActiveRepoPath } from '../services/projectState'
 
 // Run every git command with line-ending normalization disabled and unicode-safe
 // path output. A user's machine-level `core.autocrlf=true` otherwise makes the
@@ -13,17 +14,21 @@ export function createGit(projectPath: string): SimpleGit {
   return simpleGit(projectPath, { config: GIT_CONFIG })
 }
 
-let git: SimpleGit | null = null
-
-export function initGit(projectPath: string): void {
-  git = createGit(projectPath)
-}
-
-export function clearGit(): void {
-  git = null
-}
+// getGit() resolves through the workspace's active repo (WS19-13) — a folder or a
+// transient worktree of one — so all 29 git IPC channels keep their ambient-root
+// signature while the Picker re-points what "the repo" is. The SimpleGit instance
+// is cached by resolved path so the panel's frequent status/diff traffic reuses
+// one task queue; it's rebuilt only when the active repo changes. There is no
+// separate init/clear step — projectState is the single source of truth, and
+// `workspace:setActiveRepo` / `project:setPath` mutating it is all the re-point
+// requires.
+let cached: { path: string; git: SimpleGit } | null = null
 
 export function getGit(): SimpleGit {
-  if (!git) throw new Error('Git not initialized — no project open')
-  return git
+  const repoPath = getActiveRepoPath()
+  if (!repoPath) throw new Error('Git not initialized — no project open')
+  if (!cached || cached.path !== repoPath) {
+    cached = { path: repoPath, git: createGit(repoPath) }
+  }
+  return cached.git
 }
