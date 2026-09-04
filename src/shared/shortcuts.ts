@@ -8,6 +8,7 @@ export type ShortcutAction =
   | 'terminal.newPanel'
   | 'fileExplorer.toggle'
   | 'fileExplorer.toggleAlt'
+  | 'explorer.toggleIgnoredFiles'
   | 'agents.toggle'
   | 'git.toggle'
   | 'markdown.toggle'
@@ -88,6 +89,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'terminal.newPanel': 'ctrl_k ctrl_t',
   'fileExplorer.toggle': 'ctrl_b',
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
+  'explorer.toggleIgnoredFiles': 'ctrl_k ctrl_i',
   'agents.toggle': 'ctrl_shift_t',
   'git.toggle': 'ctrl_shift_g',
   'markdown.toggle': 'ctrl_shift_m',

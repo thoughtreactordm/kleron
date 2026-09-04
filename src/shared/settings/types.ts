@@ -236,6 +236,10 @@ export interface SettingsSchema {
   /** Show origin/* branch decorations in the Git history graph */
   'git.history.showRemoteRefs': boolean
 
+  // Explorer
+  /** Hide git-ignored files and folders from the File Explorer tree outright, rather than dimming them */
+  'explorer.hideIgnoredFiles': boolean
+
   /** User shortcut overrides keyed by ShortcutAction ID (see src/shared/shortcuts.ts) */
   shortcuts: Record<string, string>
 
@@ -590,6 +594,7 @@ export type SettingsGroup =
   | 'terminal'
   | 'appearance'
   | 'git'
+  | 'explorer'
   | 'layout'
   | 'preview'
   | 'contextCards'

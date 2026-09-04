@@ -455,6 +455,10 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   },
   'settings.openMcp': () => {
     settingsNavigation.open('mcp')
+  },
+  'explorer.toggleIgnoredFiles': () => {
+    const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
+    settingsStore.set('explorer.hideIgnoredFiles', !current)
   }
 }
 

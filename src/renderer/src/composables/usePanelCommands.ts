@@ -98,6 +98,10 @@ export function usePanelCommands(): void {
   })
 
   const settingsStore = useSettingsStore()
+  registerAction('explorer:toggle-ignored-files', () => {
+    const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
+    void settingsStore.set('explorer.hideIgnoredFiles', !current)
+  })
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))
   registerAction(

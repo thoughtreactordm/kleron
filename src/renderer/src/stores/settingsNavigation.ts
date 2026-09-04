@@ -9,6 +9,7 @@ export type SettingsSectionId =
   | 'appearance'
   | 'layout'
   | 'git'
+  | 'explorer'
   | 'preview'
   | 'contextCards'
   | 'chat'

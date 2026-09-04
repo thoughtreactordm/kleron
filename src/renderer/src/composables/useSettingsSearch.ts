@@ -15,6 +15,7 @@ const SECTION_LABELS: Record<string, string> = {
   appearance: 'Appearance Theme',
   layout: 'Layout Panels Panel Defaults',
   git: 'Git Version Control History',
+  explorer: 'Explorer Files Ignored Tree',
   preview: 'Preview',
   contextCards: 'Context Cards',
   chat: 'Chat',
@@ -505,6 +506,15 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'git',
     label: 'Show remote-tracking refs',
     description: 'Show origin remote branch pills decorations in the Git history graph'
+  },
+
+  // Explorer
+  {
+    id: 'explorer.hideIgnoredFiles',
+    section: 'explorer',
+    label: 'Hide ignored files',
+    description:
+      'Hide git-ignored files and folders from the File Explorer tree instead of dimming them'
   },
 
   // Preview

@@ -39,16 +39,28 @@
                 </div> -->
               </div>
 
-              <InsightsPopover v-model="isInsightsOpen">
-                <UTooltip text="Search with language using Insights">
+              <div class="flex items-center gap-0.5">
+                <UTooltip :text="hideIgnoredFiles ? 'Show ignored files' : 'Hide ignored files'">
                   <UButton
-                    icon="i-lucide-search-code"
+                    :icon="hideIgnoredFiles ? 'i-lucide-eye-off' : 'i-lucide-eye'"
                     size="xs"
                     variant="ghost"
-                    :color="insightsStore.activeView ? 'primary' : 'neutral'"
+                    :color="hideIgnoredFiles ? 'primary' : 'neutral'"
+                    @click="hideIgnoredFiles = !hideIgnoredFiles"
                   />
                 </UTooltip>
-              </InsightsPopover>
+
+                <InsightsPopover v-model="isInsightsOpen">
+                  <UTooltip text="Search with language using Insights">
+                    <UButton
+                      icon="i-lucide-search-code"
+                      size="xs"
+                      variant="ghost"
+                      :color="insightsStore.activeView ? 'primary' : 'neutral'"
+                    />
+                  </UTooltip>
+                </InsightsPopover>
+              </div>
             </div>
             <div class="pt-2">
               <!-- Root-level inline create input -->
@@ -71,7 +83,7 @@
                 />
               </div>
               <FileTreeNode
-                v-for="node in rootNodes"
+                v-for="node in visibleRootNodes"
                 :key="node.path"
                 :node="node"
                 :depth="0"
@@ -91,7 +103,9 @@ import { useAppStore } from '@renderer/stores/app'
 import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useCodeStore } from '@renderer/stores/code'
 import { useInsightsStore } from '@renderer/stores/insights'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
+import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import type { FileNode } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -102,11 +116,18 @@ const store = useAppStore()
 const markdownStore = useMarkdownStore()
 const codeStore = useCodeStore()
 const insightsStore = useInsightsStore()
+const settingsStore = useSettingsStore()
 const { readDirectory, loading, error } = useFileSystem()
 const { openFile } = useFileOpen()
 const toast = useToast()
 const rootNodes = ref<FileNode[]>([])
+const visibleRootNodes = useVisibleNodes(rootNodes)
 const isInsightsOpen = ref(false)
+
+const hideIgnoredFiles = computed({
+  get: () => settingsStore.get('explorer.hideIgnoredFiles') as boolean,
+  set: (v: boolean) => settingsStore.set('explorer.hideIgnoredFiles', v)
+})
 
 // Provided to all FileTreeNode descendants so they can refresh when a dir changes
 const refreshDir = ref<string | null>(null)

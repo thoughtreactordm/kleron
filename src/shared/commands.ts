@@ -289,6 +289,19 @@ const PREVIEW_SEEDS: CommandSeed[] = [
 ]
 
 // ---------------------------------------------------------------------------
+// Explorer command seeds — palette-only
+// ---------------------------------------------------------------------------
+
+const EXPLORER_SEEDS: CommandSeed[] = [
+  {
+    id: 'explorer:toggle-ignored-files',
+    label: 'Toggle Ignored Files',
+    category: 'Panels',
+    icon: 'i-lucide-eye-off'
+  }
+]
+
+// ---------------------------------------------------------------------------
 // Agent command seeds — palette-only
 // ---------------------------------------------------------------------------
 
@@ -834,6 +847,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...MODE_SEEDS,
   ...CONTEXT_SEEDS,
   ...PREVIEW_SEEDS,
+  ...EXPLORER_SEEDS,
   ...AGENT_SEEDS,
   ...CHAT_SEEDS,
   ...INSIGHTS_SEEDS,
@@ -903,6 +917,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:reload': 'preview.reload',
   'preview:toggle-picker': 'preview.togglePicker',
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
+  // Explorer
+  'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   // Chat permissions
   'chat:permission-allow': 'chat.permission.allow',
   'chat:permission-allow-always': 'chat.permission.allowAlways',

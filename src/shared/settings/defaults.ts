@@ -92,6 +92,9 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'git.history.scope': 'all',
   'git.history.showRemoteRefs': true,
 
+  // Explorer
+  'explorer.hideIgnoredFiles': false,
+
   // Preview
   'preview.configs': [{ name: 'Dev Server', command: 'npm run dev' }],
   'preview.activeConfig': 'Dev Server',

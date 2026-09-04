@@ -657,6 +657,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'git'
   },
 
+  // ── Explorer ────────────────────────────────────────────────────────────
+  {
+    key: 'explorer.hideIgnoredFiles',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Hide git-ignored files and folders from the File Explorer tree instead of dimming them',
+    group: 'explorer'
+  },
+
   // ── Preview ─────────────────────────────────────────────────────────────
   {
     key: 'preview.configs',

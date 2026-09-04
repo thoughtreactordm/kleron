@@ -134,7 +134,7 @@
         />
       </div>
       <FileTreeNode
-        v-for="child in localChildren ?? []"
+        v-for="child in visibleChildren"
         :key="child.path"
         :node="child"
         :depth="depth + 1"
@@ -183,6 +183,7 @@ import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import type { Ref, ComputedRef } from 'vue'
 import type { InsightView } from '../stores/insights'
 import { useFileSystem } from '@renderer/composables/useFileSystem'
+import { useVisibleNodes } from '@renderer/composables/useVisibleNodes'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
@@ -210,6 +211,7 @@ const skipDeleteConfirm = computed(() => settingsStore.get('general.skipDeleteCo
 const expandedPaths = inject<Ref<Set<string>>>('expandedPaths', ref(new Set()))
 const isOpen = ref(expandedPaths.value.has(props.node.path))
 const localChildren = ref<FileNode[] | undefined>(props.node.children)
+const visibleChildren = useVisibleNodes(localChildren)
 const deleteModalOpen = ref(false)
 
 if (isOpen.value && props.node.type === 'directory' && localChildren.value === undefined) {
