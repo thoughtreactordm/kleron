@@ -268,6 +268,46 @@ describe('per-conversation composer selection', () => {
     expect(chat.pendingGagGifFor(convB)).toBeNull()
   })
 
+  // ── Hydration vs. the panel-open placeholder ────────────────────────────
+  // Opening a conversation panel (e.g. clicking an agent card) calls
+  // `ensureConvState` before the panel mounts, seeding an empty placeholder.
+  // `hydrateConversation` must still load persisted messages — a stale guard
+  // that skipped on mere presence left the chat blank.
+  it('hydrate loads persisted messages even when a placeholder state exists', async () => {
+    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
+      {
+        id: 'm1',
+        role: 'user',
+        content: 'hello',
+        timestamp: 1,
+        parts: []
+      }
+    ])
+
+    // Simulate the panel-open path seeding an empty placeholder first.
+    chat.ensureConvState('conv-open')
+    expect(chat.getMessagesFor('conv-open')).toHaveLength(0)
+
+    await chat.hydrateConversation('conv-open')
+
+    expect(chat.getMessagesFor('conv-open')).toHaveLength(1)
+    expect(chat.getMessagesFor('conv-open')[0]?.content).toBe('hello')
+  })
+
+  it('hydrate is a no-op once a conversation is already hydrated', async () => {
+    const getMessages = h.api.chatGetMessages as ReturnType<typeof vi.fn>
+    getMessages.mockResolvedValue([
+      { id: 'm1', role: 'user', content: 'hi', timestamp: 1, parts: [] }
+    ])
+
+    await chat.hydrateConversation('conv-twice')
+    expect(getMessages).toHaveBeenCalledTimes(1)
+
+    await chat.hydrateConversation('conv-twice')
+    // Second call short-circuits on the `hydrated` flag — no re-fetch.
+    expect(getMessages).toHaveBeenCalledTimes(1)
+  })
+
   it('uninstalling an agent CLI bumps every conversation off that selection', async () => {
     const caps = useCapabilitiesStore()
     const cursor = catalogAgent('cursor-sonnet')

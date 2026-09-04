@@ -161,6 +161,15 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   interface ConversationState {
+    /**
+     * True once this state's messages/session have been loaded from persistence
+     * (or the conversation was minted in-session, making memory authoritative).
+     * Distinguishes a real hydrated state from the empty placeholder that
+     * `ensureConvState` inserts when a panel is opened — without this flag,
+     * `hydrateConversation` would see the placeholder and skip the DB load,
+     * leaving the chat blank.
+     */
+    hydrated: boolean
     messages: ChatMessage[]
     chatSession: ChatSession
     /** Terminal tab ID of a streaming one-shot agent response in this conversation. */
@@ -258,6 +267,7 @@ export const useChatStore = defineStore('chat', () => {
   function newConversationState(): ConversationState {
     const sticky = stickyComposerSelection()
     return {
+      hydrated: false,
       messages: [],
       chatSession: {},
       activeTerminalId: null,
@@ -733,7 +743,12 @@ export const useChatStore = defineStore('chat', () => {
     if (msg.role === 'user' && !_preserveSkillSuggestions) clearSkillSuggestions(convId)
     _preserveSkillSuggestions = false
     if (convId) ensureConvState(convId)
-    readState(convId).messages.push(msg)
+    const state = readState(convId)
+    // Live content just landed — this in-memory state is now authoritative and
+    // must not be replaced by a DB re-fetch when the conversation is
+    // backgrounded and reopened.
+    state.hydrated = true
+    state.messages.push(msg)
     notifyScroll()
   }
 
@@ -1315,6 +1330,9 @@ export const useChatStore = defineStore('chat', () => {
       agentActivity.set(convKey, { agentLabel, agentIcon, model })
     }
     const state = ensureConvState(convKey)
+    // A streamed turn is authoritative in memory; keep a later hydrate from
+    // clobbering it with the DB copy (which may lag the in-flight stream).
+    state.hydrated = true
     // A new turn is starting — any prior "waiting on background tasks" state is
     // now stale (the CLI resumed, or the user sent a fresh prompt).
     if (state.backgroundWaitTasks.length) state.backgroundWaitTasks = []
@@ -1814,6 +1832,9 @@ export const useChatStore = defineStore('chat', () => {
 
     // Adopt the draft thread (any messages already sent) as this conversation's
     // state by re-keying it, then start a fresh draft for the next new chat.
+    // Memory is authoritative here (it may hold not-yet-persisted messages), so
+    // mark it hydrated to keep a later hydrate from clobbering it with the DB.
+    draft.hydrated = true
     convStates.set(id, draft)
     convStates.set(DRAFT_KEY, newConversationState())
     for (const [term, key] of terminalOwner) {
@@ -1849,7 +1870,9 @@ export const useChatStore = defineStore('chat', () => {
       agentIcon,
       composerSelection: { agentId: sticky.agentId, effort: sticky.effort }
     })
-    ensureConvState(id)
+    // Freshly minted and empty — memory is authoritative, so a later hydrate
+    // should no-op rather than re-fetch.
+    ensureConvState(id).hydrated = true
     await loadConversations()
     return id
   }
@@ -2070,7 +2093,11 @@ export const useChatStore = defineStore('chat', () => {
    * of falling back to the shared draft.
    */
   async function hydrateConversation(conversationId: string): Promise<void> {
-    if (convStates.has(conversationId)) return
+    // Skip only when the state was truly hydrated (loaded from DB or minted
+    // in-session). A bare placeholder from `ensureConvState` is `hydrated:
+    // false`, so its presence no longer suppresses the DB load — that
+    // false-positive was leaving opened conversations blank.
+    if (convStates.get(conversationId)?.hydrated) return
     // Check whether a persistent stream session is still alive so we can
     // reattach rather than orphan it.
     const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
@@ -2080,7 +2107,9 @@ export const useChatStore = defineStore('chat', () => {
     ])
 
     // Re-check after the awaits — a concurrent switch/hydrate may have won.
-    if (convStates.has(conversationId)) return
+    // Gate on `hydrated` (not mere presence): the placeholder inserted by
+    // `ensureConvState` on panel open is always present here.
+    if (convStates.get(conversationId)?.hydrated) return
 
     const state = ensureConvState(conversationId)
     state.messages = persisted.map(toRuntimeMessage)
@@ -2103,6 +2132,7 @@ export const useChatStore = defineStore('chat', () => {
     }
     state.fafoMode = false
     state.freshMode = false
+    state.hydrated = true
   }
 
   async function switchConversation(conversationId: string): Promise<void> {
