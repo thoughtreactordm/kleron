@@ -50,6 +50,7 @@ export interface UseGitActions {
 
   // --- Commit / push / pull ---
   commit: () => Promise<void>
+  amendCommit: () => Promise<void>
   push: () => Promise<void>
   commitAndPush: () => Promise<void>
   pull: () => Promise<void>
@@ -278,6 +279,22 @@ export function useGitActions(): UseGitActions {
     }
   }
 
+  async function amendCommit(): Promise<void> {
+    loading.value.commit = true
+    try {
+      // A typed message rewrites the subject; an empty box keeps the previous
+      // message. Either way, currently-staged changes fold into HEAD.
+      await window.api.gitAmendCommit(commitMessage.value.trim() || undefined)
+      commitMessage.value = ''
+      clearError('commit')
+      await gitStore.refreshPanel()
+    } catch (e) {
+      showError('commit', errorMessage(e))
+    } finally {
+      loading.value.commit = false
+    }
+  }
+
   async function push(): Promise<void> {
     loading.value.push = true
     try {
@@ -456,6 +473,7 @@ export function useGitActions(): UseGitActions {
     stageAll,
     unstageAll,
     commit,
+    amendCommit,
     push,
     commitAndPush,
     pull,

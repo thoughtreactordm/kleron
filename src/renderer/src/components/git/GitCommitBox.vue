@@ -1,51 +1,52 @@
 <template>
   <div class="shrink-0 border-b border-default px-3 py-2 space-y-2">
+    <!-- Message: full width, nothing overlaying it -->
     <UTextarea
       v-model="model"
       placeholder="feat: describe your change"
       :rows="2"
       :ui="{ root: 'w-full', base: 'text-sm' }"
-    >
-      <template #trailing>
-        <UTooltip :text="draftButtonTitle">
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-sparkles"
-            :label="draftLoading ? 'Drafting...' : 'Draft'"
-            :loading="draftLoading"
-            loading-icon="i-lucide-loader-circle"
-            :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
-            @click="emit('draft')"
-          />
-        </UTooltip>
-      </template>
-    </UTextarea>
+    />
+
+    <!-- Control row: Draft (left) · commit control (right) -->
     <div class="flex items-center gap-2">
-      <UDropdownMenu
-        v-if="commitDropdownItems.length > 0"
-        :items="commitDropdownItems"
-        :content="{ align: 'start' }"
-      >
+      <UTooltip :text="draftButtonTitle">
+        <UButton
+          size="xs"
+          variant="ghost"
+          color="neutral"
+          icon="i-lucide-sparkles"
+          :label="draftLoading ? 'Drafting...' : 'Draft'"
+          :loading="draftLoading"
+          loading-icon="i-lucide-loader-circle"
+          :disabled="gitStore.stagedFiles.length === 0 || draftLoading"
+          @click="emit('draft')"
+        />
+      </UTooltip>
+
+      <span class="flex-1" />
+
+      <UFieldGroup size="sm">
         <UButton
           :label="primaryLabel"
-          size="sm"
           :disabled="primaryDisabled"
           :loading="primaryLoading"
-          trailing-icon="i-lucide-chevron-down"
-          @click.stop="emit('primary-action')"
+          @click="emit('primary-action')"
         />
-      </UDropdownMenu>
-      <UButton
-        v-else
-        :label="primaryLabel"
-        size="sm"
-        :disabled="primaryDisabled"
-        :loading="primaryLoading"
-        @click="emit('primary-action')"
-      />
+        <UDropdownMenu
+          :items="commitDropdownItems"
+          :content="{ align: 'end' }"
+        >
+          <!-- Trigger only — opening the menu must never fire an action. -->
+          <UButton
+            icon="i-lucide-chevron-down"
+            color="primary"
+            aria-label="More commit actions"
+          />
+        </UDropdownMenu>
+      </UFieldGroup>
     </div>
+
     <p
       v-if="errors.commit"
       class="text-xs text-error"
@@ -64,7 +65,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
-import type { ContextMenuItem } from '@nuxt/ui'
+import type { DropdownMenuItem } from '@nuxt/ui'
 
 const props = defineProps<{
   draftLoading: boolean
@@ -79,6 +80,7 @@ const emit = defineEmits<{
   (e: 'commit'): void
   (e: 'commit-and-push'): void
   (e: 'push'): void
+  (e: 'amend'): void
   (e: 'primary-action'): void
 }>()
 
@@ -108,41 +110,44 @@ const primaryLoading = computed(() => {
   return props.loading.commit
 })
 
-const commitDropdownItems = computed<ContextMenuItem[][]>(() => {
-  const items: ContextMenuItem[] = []
-
-  if (gitStore.stagedFiles.length > 0) {
-    items.push({
-      label: 'Commit',
-      icon: 'i-lucide-check',
-      disabled: model.value.trim().length === 0,
-      onSelect: () => emit('commit')
-    })
-    if (gitStore.hasUpstream) {
-      items.push({
+// Fixed menu of distinct actions, always present regardless of what the primary
+// button currently reads. Message-requiring entries disable on an empty box.
+const commitDropdownItems = computed<DropdownMenuItem[][]>(() => {
+  const noMessage = model.value.trim().length === 0
+  return [
+    [
+      {
+        label: 'Commit',
+        icon: 'i-lucide-check',
+        disabled: noMessage,
+        onSelect: () => emit('commit')
+      },
+      {
         label: 'Commit & Push',
         icon: 'i-lucide-upload',
-        disabled: model.value.trim().length === 0,
+        disabled: noMessage,
         onSelect: () => emit('commit-and-push')
-      })
-    } else {
-      items.push({
-        label: 'Commit & Publish',
+      }
+    ],
+    [
+      {
+        label: 'Push to remote',
+        icon: 'i-lucide-arrow-up-from-line',
+        onSelect: () => emit('push')
+      },
+      {
+        label: 'Publish branch',
         icon: 'i-lucide-globe',
-        disabled: model.value.trim().length === 0,
-        onSelect: () => emit('commit-and-push')
-      })
-    }
-  }
-
-  if (gitStore.unpushedCount > 0) {
-    items.push({
-      label: gitStore.hasUpstream ? 'Push' : 'Publish Branch',
-      icon: 'i-lucide-upload',
-      onSelect: () => emit('push')
-    })
-  }
-
-  return items.length > 0 ? [items] : []
+        onSelect: () => emit('push')
+      }
+    ],
+    [
+      {
+        label: 'Amend last commit',
+        icon: 'i-lucide-pencil-line',
+        onSelect: () => emit('amend')
+      }
+    ]
+  ]
 })
 </script>

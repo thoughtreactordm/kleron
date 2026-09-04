@@ -162,6 +162,8 @@ const api = {
   gitUnstage: (filepath: string) =>
     ipcRenderer.invoke('git:unstage', { filepath }) as Promise<void>,
   gitCommit: (message: string) => ipcRenderer.invoke('git:commit', { message }) as Promise<void>,
+  gitAmendCommit: (message?: string) =>
+    ipcRenderer.invoke('git:amendCommit', { message }) as Promise<void>,
   gitPush: () => ipcRenderer.invoke('git:push', {}) as Promise<void>,
   gitPull: () => ipcRenderer.invoke('git:pull', {}) as Promise<void>,
   gitFetch: () => ipcRenderer.invoke('git:fetch', {}) as Promise<void>,

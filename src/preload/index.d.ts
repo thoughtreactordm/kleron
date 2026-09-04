@@ -79,6 +79,7 @@ declare global {
       gitStage: (filepath: string) => Promise<void>
       gitUnstage: (filepath: string) => Promise<void>
       gitCommit: (message: string) => Promise<void>
+      gitAmendCommit: (message?: string) => Promise<void>
       gitPush: () => Promise<void>
       gitPull: () => Promise<void>
       gitFetch: () => Promise<void>

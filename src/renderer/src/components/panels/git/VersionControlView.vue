@@ -72,6 +72,7 @@
         @commit="commit"
         @commit-and-push="commitAndPush"
         @push="push"
+        @amend="amendCommit"
         @primary-action="primaryAction"
       />
 
@@ -141,6 +142,7 @@ const {
   stageAll,
   unstageAll,
   commit,
+  amendCommit,
   push,
   commitAndPush,
   pull,

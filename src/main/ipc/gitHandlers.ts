@@ -125,6 +125,17 @@ export function registerGitHandlers(): void {
     await getGit().commit(message)
   })
 
+  // Amend the previous commit, folding in currently-staged changes. A non-empty
+  // message rewrites the commit subject; an empty one keeps it (`--no-edit`).
+  ipcMain.handle('git:amendCommit', async (_e, { message }: { message?: string }) => {
+    const g = getGit()
+    if (message && message.trim()) {
+      await g.commit(message.trim(), undefined, { '--amend': null })
+    } else {
+      await g.raw(['commit', '--amend', '--no-edit'])
+    }
+  })
+
   ipcMain.handle('git:push', async () => {
     const g = getGit()
     const status = await g.status()
