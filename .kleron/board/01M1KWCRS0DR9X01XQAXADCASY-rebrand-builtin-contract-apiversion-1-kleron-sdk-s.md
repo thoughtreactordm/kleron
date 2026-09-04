@@ -1,7 +1,7 @@
 ---
 taskId: 01M1KWCRS0DR9X01XQAXADCASY
 title: 'Rebrand + builtin contract — apiVersion 1, kleron SDK, skip unsigned manifests'
-status: backlog
+status: todo
 priority: high
 labels:
   - widgets
@@ -12,9 +12,9 @@ dependsOn:
   - 01KV8HQHEPKTCXTA004M8YQJJT
 agent: claude-opus-4.8
 effort: low
-order: 84
+order: 2
 created: '2026-09-03T14:57:29.887Z'
-updated: '2026-09-03T14:57:29.887Z'
+updated: '2026-09-04T00:16:42.806Z'
 ---
 **Agent:** _tbd_ (effort: low) · First implementation card after [[panel-widgets-api-design]] (Q6).
 
