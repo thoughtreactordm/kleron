@@ -77,6 +77,14 @@ export interface PanelMeta {
   multiInstance?: boolean
   minWidth?: number
   minHeight?: number
+  /**
+   * A generic host kind that exists only to keep its `<kind>:<subid>` panel ids
+   * legal for layout restore — never a concrete panel a user spawns or focuses.
+   * Excluded from the add-tab menu and focus/view command seeds. Used by the
+   * `widget` kind (WS3-4): the spawnable entries are seeded per enabled widget
+   * instead (WS3-5).
+   */
+  internal?: boolean
 }
 
 export const PANEL_METADATA: Record<string, PanelMeta> = {
@@ -201,5 +209,21 @@ export const PANEL_METADATA: Record<string, PanelMeta> = {
     defaultSlot: 'right',
     singleton: true,
     minWidth: 420
+  },
+  // Generic host kind for widgets docked as panels (`widget:<widgetId>`). It
+  // exists ONLY so `panelKind('widget:todo') === 'widget'` resolves here and
+  // `referencesUnknownPanel` (layout.ts) does not discard saved layouts that
+  // reference a widget panel. `multiInstance` legalizes the colon-form id; v1
+  // still uses stable `widget:<id>` ids (one panel per widget), not `widget-2`.
+  // `internal` keeps it out of the add-tab menu and focus seeds — spawnable
+  // entries are seeded per enabled widget in WS3-5. No `WidgetPanel.vue` yet.
+  widget: {
+    id: 'widget',
+    title: 'Widget',
+    icon: 'i-lucide-blocks',
+    defaultSlot: 'right',
+    multiInstance: true,
+    internal: true,
+    minWidth: 280
   }
 }

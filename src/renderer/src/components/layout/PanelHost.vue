@@ -38,6 +38,7 @@ import SettingsPanel from '../panels/SettingsPanel.vue'
 import DynamicTimerPanel from '../panels/DynamicTimerPanel.vue'
 import KanbanPanel from '../panels/kanban/KanbanPanel.vue'
 import OuroPanel from '../panels/OuroPanel.vue'
+import WidgetPanel from '../panels/WidgetPanel.vue'
 
 export default {
   components: {
@@ -58,6 +59,7 @@ export default {
     dynamicTimerPanel: DynamicTimerPanel,
     kanbanPanel: KanbanPanel,
     ouroPanel: OuroPanel,
+    widgetPanel: WidgetPanel,
     panelTab: PanelTab,
     panelActions: PanelActions,
     panelTabAdd: PanelTabAdd

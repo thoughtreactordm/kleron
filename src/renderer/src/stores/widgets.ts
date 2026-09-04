@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
 import type { Component } from 'vue'
-import type { WidgetManifest } from '@shared/widgets'
+import { widgetOrigin, type WidgetDiscoveryResult, type WidgetManifest } from '@shared/widgets'
 import type { ContextCard } from '@shared/contextCards'
 import { useSettingsStore } from './settings'
 import { useContextCardsStore } from './contextCards'
@@ -20,6 +20,13 @@ export interface WidgetApi {
   getData: () => Record<string, unknown>
 }
 
+// An external widget rejected at discovery — surfaced in Settings → Kleron Widgets.
+export interface SkippedWidget {
+  id: string
+  name: string
+  reason: string
+}
+
 export interface BuiltinWidgetOptions {
   manifest: WidgetManifest
   flyoutComponent?: Component
@@ -29,37 +36,28 @@ export interface BuiltinWidgetOptions {
 const _iframes = new Map<string, HTMLIFrameElement>()
 const _refreshTimers = new Map<string, number>()
 
-const SCRIPT_CLOSE = '<' + '/script>'
-
-function buildBridgeHtml(manifest: WidgetManifest, code: string): string {
-  const escaped = code.replace(/<\/script>/gi, SCRIPT_CLOSE)
-  const bridgeJs = [
-    'const bridge={',
-    `  widgetId:${JSON.stringify(manifest.id)},`,
-    "  setData(data){parent.postMessage({type:'widget:setData',widgetId:this.widgetId,data},'*')},",
-    "  requestAction(action,...args){parent.postMessage({type:'widget:requestAction',widgetId:this.widgetId,action,args},'*')},",
-    "  createContextCard(payload){parent.postMessage({type:'widget:createContextCard',widgetId:this.widgetId,payload:payload},'*')},",
-    '  onRefresh(cb){this._refreshCb=cb},',
-    '  onCommand(cmd,cb){this._commandCbs=this._commandCbs||{};this._commandCbs[cmd]=cb},',
-    '  _refreshCb:null,',
-    '  _commandCbs:{}',
-    '};',
-    "window.addEventListener('message',function(e){",
-    '  var msg=e.data;',
-    "  if(msg&&msg.type==='host:refresh'&&msg.widgetId===bridge.widgetId&&bridge._refreshCb)bridge._refreshCb();",
-    "  if(msg&&msg.type==='host:command'&&msg.widgetId===bridge.widgetId&&bridge._commandCbs&&bridge._commandCbs[msg.command])bridge._commandCbs[msg.command]();",
-    '});',
-    "parent.postMessage({type:'widget:ready',widgetId:bridge.widgetId},'*');"
-  ].join('\n')
-
-  return [
-    '<!DOCTYPE html><html><head><meta charset="utf-8">',
-    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}</style>',
-    '</head><body>',
-    '<script>' + bridgeJs + SCRIPT_CLOSE,
-    '<script>' + escaped + SCRIPT_CLOSE,
-    '</body></html>'
-  ].join('\n')
+// Forward an origin-checked `widget:call` to the main dispatcher and post the
+// result back into the iframe. The renderer never executes privileged work — it
+// only relays. Reply targetOrigin is the widget's own origin, never '*'.
+async function dispatchWidgetCall(
+  iframe: HTMLIFrameElement,
+  origin: string,
+  widgetId: string,
+  msg: { requestId?: unknown; name?: unknown; args?: unknown }
+): Promise<void> {
+  const requestId = msg.requestId
+  if (typeof requestId !== 'string' || typeof msg.name !== 'string') return
+  let result: { ok: true; data?: unknown } | { ok: false; error: string }
+  try {
+    result = await window.api.widgetsCall({
+      widgetId,
+      name: msg.name,
+      args: msg.args && typeof msg.args === 'object' ? (msg.args as Record<string, unknown>) : {}
+    })
+  } catch {
+    result = { ok: false, error: 'error' }
+  }
+  iframe.contentWindow?.postMessage({ type: 'widget:response', requestId, ...result }, origin)
 }
 
 // APP-SCOPED — no project-close reset. This store is the widget *registry*
@@ -70,6 +68,7 @@ function buildBridgeHtml(manifest: WidgetManifest, code: string): string {
 // thin-widget iframes appended to `document.body`, so it deliberately stays put.
 export const useWidgetStore = defineStore('widgets', () => {
   const widgets = ref<Record<string, WidgetInstance>>({})
+  const skipped = ref<SkippedWidget[]>([])
 
   const allWidgets = computed<WidgetInstance[]>(() => Object.values(widgets.value))
 
@@ -108,12 +107,17 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
   }
 
-  function registerExternal(manifest: WidgetManifest, code: string): void {
-    const html = buildBridgeHtml(manifest, code)
+  function registerExternal(manifest: WidgetManifest): void {
+    // WS3-3: external widgets load from the privileged `kleron-widget://<id>`
+    // origin (bytes + injected SDK served by main), never `srcdoc`. The origin
+    // is a real, per-id security origin, so `allow-same-origin` grants the widget
+    // its OWN storage while it stays cross-origin to the shell.
+    const origin = widgetOrigin(manifest.id)
 
     const iframe = document.createElement('iframe')
     iframe.sandbox.add('allow-scripts')
-    iframe.srcdoc = html
+    iframe.sandbox.add('allow-same-origin')
+    iframe.src = `${origin}/`
 
     if (manifest.type === 'thin') {
       iframe.style.cssText =
@@ -123,23 +127,26 @@ export const useWidgetStore = defineStore('widgets', () => {
     }
 
     const messageHandler = (event: MessageEvent): void => {
+      // Origin lock: only this iframe, only its own widget origin. No '*'.
       if (event.source !== iframe.contentWindow) return
+      if (event.origin !== origin) return
       const msg = event.data
       if (!msg || typeof msg !== 'object') return
 
       if (msg.type === 'widget:setData' && msg.widgetId === manifest.id) {
         const w = widgets.value[manifest.id]
         if (w) Object.assign(w.data, msg.data)
+        return
       }
 
-      if (msg.type === 'widget:requestAction' && msg.widgetId === manifest.id) {
-        if (msg.action === 'shell.openExternal' && manifest.permissions?.['shell.openExternal']) {
-          const url = msg.args?.[0]
-          if (typeof url === 'string') window.api.widgetsOpenExternal(url)
-        }
+      if (msg.type === 'widget:call' && msg.widgetId === manifest.id) {
+        void dispatchWidgetCall(iframe, origin, manifest.id, msg)
+        return
       }
 
       if (msg.type === 'widget:createContextCard' && msg.widgetId === manifest.id) {
+        // Renderer-side capability, gated by the manifest (default granted).
+        if (manifest.permissions?.contextCards === false) return
         const payload = msg.payload
         if (
           !payload ||
@@ -182,7 +189,7 @@ export const useWidgetStore = defineStore('widgets', () => {
 
     if (manifest.refresh?.interval) {
       const timerId = window.setInterval(() => {
-        iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: manifest.id }, '*')
+        iframe.contentWindow?.postMessage({ type: 'host:refresh', widgetId: manifest.id }, origin)
       }, manifest.refresh.interval)
       _refreshTimers.set(manifest.id, timerId)
     }
@@ -209,16 +216,45 @@ export const useWidgetStore = defineStore('widgets', () => {
     return _iframes.get(widgetId)
   }
 
+  // Main validates fail-closed (WS3-6) and hands back per-folder results: `ok`
+  // widgets carry a manifest to register, rejected ones an error for Settings.
+  // Bytes + SDK are served by the `kleron-widget://` protocol, so the renderer
+  // only creates the sandboxed iframe pointed at the origin.
+  function applyDiscovery(results: WidgetDiscoveryResult[]): void {
+    skipped.value = []
+    for (const result of results) {
+      if (!result.ok || !result.manifest) {
+        const reason = result.error ?? 'Skipped'
+        console.warn(`[widgets] Skipped "${result.id}": ${reason}`)
+        skipped.value.push({ id: result.id, name: result.name ?? result.id, reason })
+        continue
+      }
+      if (widgets.value[result.manifest.id]) continue
+      registerExternal(result.manifest)
+    }
+  }
+
   async function loadExternalWidgets(): Promise<void> {
     try {
-      const discovered = await window.api.widgetsDiscover()
-      for (const { manifest, code } of discovered) {
-        if (!code) continue
-        if (widgets.value[manifest.id as string]) continue
-        registerExternal(manifest as unknown as WidgetManifest, code)
-      }
+      applyDiscovery(await window.api.widgetsDiscover())
     } catch (err) {
       console.warn('[widgets] Failed to discover external widgets:', err)
+    }
+  }
+
+  /** Re-scan `~/.kleron/widgets/` without an app restart (Settings → Reload). */
+  async function reloadExternalWidgets(): Promise<void> {
+    // Tear down existing externals first (iframes, listeners, refresh timers).
+    for (const w of Object.values(widgets.value)) {
+      if (w.source === 'external') {
+        w.dispose?.()
+        delete widgets.value[w.manifest.id]
+      }
+    }
+    try {
+      applyDiscovery(await window.api.widgetsReload())
+    } catch (err) {
+      console.warn('[widgets] Failed to reload external widgets:', err)
     }
   }
 
@@ -261,12 +297,14 @@ export const useWidgetStore = defineStore('widgets', () => {
 
   return {
     widgets,
+    skipped,
     allWidgets,
     activeWidgets,
     register,
     registerExternal,
     getIframe,
     loadExternalWidgets,
+    reloadExternalWidgets,
     unregister,
     setData,
     toggleWidget,

@@ -374,10 +374,14 @@ declare global {
         callback: (config: import('../shared/previewConfig').ProjectPreviewConfig) => void
       ) => () => void
       // Widget plugin IPC
-      widgetsDiscover: () => Promise<
-        Array<{ manifest: Record<string, unknown>; code: string | null }>
-      >
+      widgetsDiscover: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
+      widgetsReload: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>
       widgetsOpenExternal: (url: string) => Promise<void>
+      widgetsCall: (req: {
+        widgetId: string
+        name: string
+        args?: Record<string, unknown>
+      }) => Promise<{ ok: true; data?: unknown } | { ok: false; error: string }>
       // Chat persistence IPC (M3 — P1)
       chatCreateConversation: (
         input: import('../shared/chatDb').CreateConversationInput

@@ -1,0 +1,188 @@
+// =============================================================================
+// widgetProtocol — the privileged `kleron-widget://` scheme.
+// =============================================================================
+// Replaces the old `srcdoc` + `allow-scripts` iframes (opaque origin, no CSP,
+// postMessage to '*'). Serves external widget bytes from
+// `~/.kleron/widgets/<id>/` on a real, per-id security origin so the iframe can
+// use `allow-same-origin` storage while staying cross-origin to the shell.
+//
+//   kleron-widget://<id>/            entry document (index.html or a wrapper)
+//   kleron-widget://<id>/__kleron.js the injected SDK (widgetSdk.ts)
+//   kleron-widget://<id>/assets/...  confined static assets
+//
+// The id is the URL host (Chromium lowercases it for standard schemes; widget
+// ids are minted lowercase for exactly that reason). Every read goes through
+// resolveWidgetAsset, which confines to the widget dir. Each response carries a
+// manifest-derived CSP (widgetRegistry.cspFor).
+// =============================================================================
+
+import { protocol, type Session } from 'electron'
+import { is } from '@electron-toolkit/utils'
+import * as fs from 'fs'
+import { WIDGET_SCHEME } from '../../../shared/widgets'
+import { widgetRegistry } from './WidgetRegistryService'
+import { isValidWidgetId, resolveWidgetAsset } from './widgetPaths'
+import { widgetSdkSource } from './widgetSdk'
+
+/**
+ * Declare the scheme as privileged. MUST run before `app.whenReady()` —
+ * Chromium locks its scheme registry at startup.
+ */
+export function registerWidgetScheme(): void {
+  protocol.registerSchemesAsPrivileged([
+    {
+      scheme: WIDGET_SCHEME,
+      privileges: {
+        standard: true,
+        secure: true,
+        supportFetchAPI: true,
+        corsEnabled: true,
+        stream: true
+      }
+    }
+  ])
+}
+
+/** Install the handler on the default session after app-ready. */
+export function registerWidgetProtocolHandler(session?: Session): void {
+  const target = session ? session.protocol : protocol
+  if (target.isProtocolHandled(WIDGET_SCHEME)) return
+  target.handle(WIDGET_SCHEME, (request) => serveWidgetRequest(request.url))
+}
+
+/**
+ * The renderer's origin, so the injected SDK can post to its parent with an
+ * explicit targetOrigin. `file://` in production (loadFile), the vite dev
+ * server origin in development.
+ */
+export function rendererOrigin(): string {
+  const devUrl = is.dev ? process.env['ELECTRON_RENDERER_URL'] : undefined
+  if (devUrl) {
+    try {
+      return new URL(devUrl).origin
+    } catch {
+      /* fall through */
+    }
+  }
+  return 'file://'
+}
+
+/** Resolve a widget URL to a Response. Exported for tests. */
+export function serveWidgetRequest(url: string): Response {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    return text(400, 'Malformed widget URL')
+  }
+
+  const id = parsed.hostname
+  if (!isValidWidgetId(id)) return text(400, 'Invalid widget id')
+  if (!widgetRegistry.has(id)) return text(404, 'Unknown widget')
+
+  const csp = widgetRegistry.cspFor(id)
+  const rel = decodeURIComponent(parsed.pathname).replace(/^\/+/, '')
+
+  if (rel === '__kleron.js') {
+    return code(widgetSdkSource(id, rendererOrigin()), 'text/javascript; charset=utf-8', csp)
+  }
+
+  if (rel === '' || rel === 'index.html') {
+    return serveEntryDocument(id, csp)
+  }
+
+  const abs = resolveWidgetAsset(id, rel)
+  if (!abs) return text(400, 'Path traversal rejected')
+  const bytes = readFile(abs)
+  if (!bytes) return text(404, 'Not found')
+  return bytesResponse(bytes, mimeFor(abs), csp)
+}
+
+/**
+ * Serve the widget's entry document. An `index.html` on disk is served as-is
+ * (the author includes `<script src="/__kleron.js">` themselves). Otherwise the
+ * manifest's JS entry (default `index.js`) is wrapped in a minimal HTML shell
+ * that loads the SDK first — the same convenience the old `srcdoc` path gave.
+ */
+function serveEntryDocument(id: string, csp: string): Response {
+  const htmlPath = resolveWidgetAsset(id, 'index.html')
+  if (htmlPath) {
+    const html = readFile(htmlPath)
+    if (html) return bytesResponse(html, 'text/html; charset=utf-8', csp)
+  }
+
+  const entry = widgetRegistry.get(id)?.entry || 'index.js'
+  const html = [
+    '<!DOCTYPE html><html><head><meta charset="utf-8">',
+    '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}</style>',
+    '<script src="/__kleron.js"></script>',
+    '</head><body>',
+    `<script src="/${escapeAttr(entry)}"></script>`,
+    '</body></html>'
+  ].join('\n')
+  return code(html, 'text/html; charset=utf-8', csp)
+}
+
+function readFile(abs: string): Buffer | null {
+  try {
+    const stat = fs.statSync(abs)
+    if (!stat.isFile()) return null
+    return fs.readFileSync(abs)
+  } catch {
+    return null
+  }
+}
+
+function bytesResponse(bytes: Buffer, mime: string, csp: string): Response {
+  return new Response(new Uint8Array(bytes), {
+    status: 200,
+    headers: baseHeaders(mime, csp)
+  })
+}
+
+function code(body: string, mime: string, csp: string): Response {
+  return new Response(body, { status: 200, headers: baseHeaders(mime, csp) })
+}
+
+function baseHeaders(mime: string, csp: string): Record<string, string> {
+  return {
+    'content-type': mime,
+    'content-security-policy': csp,
+    'cache-control': 'no-store'
+  }
+}
+
+function text(status: number, message: string): Response {
+  return new Response(message, {
+    status,
+    headers: { 'content-type': 'text/plain; charset=utf-8' }
+  })
+}
+
+function escapeAttr(value: string): string {
+  return value.replace(/[<>"']/g, '')
+}
+
+const MIME_BY_EXT: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.webp': 'image/webp',
+  '.ico': 'image/x-icon',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf'
+}
+
+function mimeFor(abs: string): string {
+  const dot = abs.lastIndexOf('.')
+  const ext = dot >= 0 ? abs.slice(dot).toLowerCase() : ''
+  return MIME_BY_EXT[ext] ?? 'application/octet-stream'
+}

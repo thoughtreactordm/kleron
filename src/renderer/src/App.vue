@@ -114,6 +114,7 @@ import RemoteControlModal from './components/RemoteControlModal.vue'
 import BrutalOverlay from './components/BrutalOverlay.vue'
 import { registerBuiltinWidgets } from './widgets/builtins'
 import { useWidgetStore } from '@renderer/stores/widgets'
+import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
 
 const appReady = ref(false)
 const store = useAppStore()
@@ -345,6 +346,7 @@ onMounted(async () => {
   useBackgroundTasksStore().init()
   registerBuiltinWidgets()
   useWidgetStore().loadExternalWidgets()
+  useWidgetCommands()
   usePanelCommands()
   useContextCommands()
   usePreviewCommands()

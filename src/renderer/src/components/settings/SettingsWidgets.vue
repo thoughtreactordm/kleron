@@ -1,9 +1,27 @@
 <template>
   <SettingsSection
-    label="Widgets"
+    label="Kleron Widgets"
     description="Toggle widgets shown in the bottom bar."
   >
     <div class="space-y-6">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs text-muted">
+          Custom widgets load from
+          <code class="font-mono type-micro bg-elevated px-1 py-0.5 rounded">
+            ~/.kleron/widgets/
+          </code>
+        </p>
+        <UButton
+          icon="i-lucide-refresh-cw"
+          size="xs"
+          variant="soft"
+          color="neutral"
+          :loading="reloading"
+          label="Reload"
+          @click="reloadWidgets"
+        />
+      </div>
+
       <div
         v-if="widgetStore.allWidgets.length === 0"
         class="rounded-lg border border-default p-6 text-sm text-muted text-center"
@@ -63,7 +81,6 @@
               class="size-4 text-primary"
             />
             <h4 class="type-section-label text-primary">Custom</h4>
-            <span class="ml-auto type-micro text-muted">~/.kleron/widgets/</span>
           </div>
           <div
             v-for="widget in externalWidgets"
@@ -113,12 +130,36 @@
           to add them.
         </div>
       </template>
+
+      <!-- Skipped Widgets -->
+      <div
+        v-if="widgetStore.skipped.length > 0"
+        class="space-y-3"
+      >
+        <div class="flex items-center gap-2 pb-1 border-b border-warning/30">
+          <UIcon
+            name="i-lucide-alert-triangle"
+            class="size-4 text-warning"
+          />
+          <h4 class="type-section-label text-warning">Skipped</h4>
+        </div>
+        <div
+          v-for="entry in widgetStore.skipped"
+          :key="entry.id"
+          class="flex items-center justify-between rounded-lg border border-warning/20 px-4 py-3"
+        >
+          <div class="min-w-0">
+            <p class="type-item-title truncate">{{ entry.name }}</p>
+            <p class="text-xs text-muted truncate">{{ entry.id }} · {{ entry.reason }}</p>
+          </div>
+        </div>
+      </div>
     </div>
   </SettingsSection>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import SettingsSection from './SettingsSection.vue'
 
@@ -128,6 +169,17 @@ const builtinWidgets = computed(() => widgetStore.allWidgets.filter((w) => w.sou
 const externalWidgets = computed(() =>
   widgetStore.allWidgets.filter((w) => w.source === 'external')
 )
+
+const reloading = ref(false)
+
+async function reloadWidgets(): Promise<void> {
+  reloading.value = true
+  try {
+    await widgetStore.reloadExternalWidgets()
+  } finally {
+    reloading.value = false
+  }
+}
 
 function openExternalUrl(url: string): void {
   window.api.widgetsOpenExternal(url)

@@ -20,8 +20,10 @@ import {
   type LayoutRole,
   type PanelCapabilities
 } from '@shared/panels'
-import { panelKind, parsePanelId, chatPanelId } from '@shared/panelId'
+import { panelKind, parsePanelId, chatPanelId, widgetPanelId } from '@shared/panelId'
+import { widgetHasPanelSurface } from '@shared/widgets'
 import { useChatStore } from './chat'
+import { useWidgetStore } from './widgets'
 import {
   hasV3Snapshot,
   parseSnapshot,
@@ -1177,6 +1179,44 @@ export const useLayoutStore = defineStore('layout', () => {
     return !!api.getPanel(panelId)
   }
 
+  /**
+   * Open (or focus, if already docked) the panel surface of a widget. One panel
+   * per widget id — the `widget:<id>` colon form (WS3-4), served by the single
+   * generic `widgetPanel` component (WS3-5). No-op for a widget that isn't
+   * registered or doesn't offer a panel surface. Returns the panel id, or ''.
+   */
+  function openWidgetPanel(widgetId: string): string {
+    const api = dockviewApi.value
+    if (!api) return ''
+    const id = widgetPanelId(widgetId)
+    const existing = api.getPanel(id)
+    if (existing) {
+      existing.api.setActive()
+      return id
+    }
+    const instance = useWidgetStore().widgets[widgetId]
+    if (!instance || !widgetHasPanelSurface(instance.manifest)) return ''
+    const cfg = instance.manifest.panel
+    api.addPanel({
+      id,
+      component: 'widgetPanel',
+      title: cfg?.title ?? instance.manifest.name,
+      tabComponent: 'panelTab',
+      params: { widgetId },
+      position: resolvePosition(api, cfg?.defaultSlot ?? 'right')
+    })
+    // Generic `widget` metadata carries a baseline minWidth; a manifest may
+    // tighten it per widget.
+    applyPanelConstraints(api, id)
+    if (cfg?.minWidth || cfg?.minHeight) {
+      api.getPanel(id)?.group.api.setConstraints({
+        ...(cfg.minWidth ? { minimumWidth: cfg.minWidth } : {}),
+        ...(cfg.minHeight ? { minimumHeight: cfg.minHeight } : {})
+      })
+    }
+    return id
+  }
+
   function pinToEdge(panelId: string, position: EdgeGroupPosition): void {
     const api = dockviewApi.value
     if (!api || !panelCapabilitiesFor(api, panelId).pinnable) return
@@ -1492,6 +1532,7 @@ export const useLayoutStore = defineStore('layout', () => {
     addTerminalGroupPanel,
     focusPanel,
     ensurePanel,
+    openWidgetPanel,
     isPanelOpen,
     launchConversation,
     pinToEdge,

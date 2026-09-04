@@ -1,4 +1,56 @@
+// Gadget chrome (unchanged): `thin` = bottom-bar trigger only, `rich` = flyout.
+// This is NOT "is a panel" — panel docking is expressed by `surfaces`/`panel`.
 export type WidgetType = 'thin' | 'rich'
+
+// Where a widget can appear. `gadget` = bottom-bar trigger/flyout (today's
+// surface); `panel` = a Dockview tile via the generic widget host (WS3-5).
+export type WidgetSurface = 'gadget' | 'panel'
+
+// Additive panel-registration block (WS3-4). Present == the widget offers a
+// panel surface. No Vue component is wired until WS3-5.
+export interface WidgetPanelConfig {
+  title?: string
+  defaultSlot?: 'left' | 'right' | 'bottom'
+  minWidth?: number
+  minHeight?: number
+  // Default true; v1 ignores `false` (one panel per widget id — see Q8).
+  singleton?: boolean
+}
+
+// Widget API contract version. External widgets must declare `apiVersion: 1`
+// in their manifest or they are skipped at discovery. Builtins are in-process
+// trusted Vue and omit it (see stores/widgets.ts loadExternalWidgets).
+export const WIDGET_API_VERSION = 1 as const
+
+// Privileged origin that serves external widget bytes. Cloned from the
+// `kleron-artifact://` pattern: each widget id is its own security origin, the
+// id parses as the URL host, and the handler confines reads to
+// `~/.kleron/widgets/<id>/`. See main/services/widgets/widgetProtocol.ts.
+export const WIDGET_SCHEME = 'kleron-widget'
+
+// A widget id is the URL host, so it must be lowercase, colon-free, and equal to
+// its folder name. Chromium lowercases hosts for standard schemes anyway.
+export const WIDGET_ID_PATTERN = /^[a-z][a-z0-9-]*$/
+
+// Ids of the trusted, in-process Vue builtins. External widgets that collide
+// with one of these are skipped at discovery (builtins win — see Q7). Kept in
+// sync with widgets/builtins.ts (main can't import that renderer module).
+export const BUILTIN_WIDGET_IDS = ['clock', 'todo', 'pokemon'] as const
+
+// The only permission keys a v1 manifest may declare. Discovery fails closed on
+// any unknown key rather than ignoring it (Q7).
+export const WIDGET_PERMISSION_KEYS = [
+  'network',
+  'shell.openExternal',
+  'contextCards',
+  'fs.widget',
+  'settings.read'
+] as const
+
+/** The origin an external widget's iframe reports (`kleron-widget://<id>`). */
+export function widgetOrigin(id: string): string {
+  return `${WIDGET_SCHEME}://${id}`
+}
 
 export interface WidgetBadgeRule {
   when: string
@@ -28,7 +80,63 @@ export interface WidgetMenuItem {
   confirm?: boolean
 }
 
+// Deny-by-default capability grants. Absent key = not granted. The main-process
+// dispatcher (widgets:call) authorizes every privileged call against these; the
+// renderer never executes them. See panel-widgets-api-design Q5.
+export interface WidgetPermissions {
+  // CSP connect-src / img-src allowlist. Empty/absent = no remote egress.
+  network?: string[]
+  // shell.openExternal, http(s) only, enforced in main.
+  'shell.openExternal'?: boolean
+  // widget → chat context cards. Handled renderer-side; default granted.
+  contextCards?: boolean
+  // read/write/list confined to ~/.kleron/widgets/<id>/data/.
+  'fs.widget'?: boolean
+  // read-only access to an allowlisted subset of non-sensitive settings.
+  'settings.read'?: boolean
+}
+
+// Privileged capabilities routed to the main dispatcher (widgets:call). setData
+// and createContextCard stay renderer-side and are NOT in this list.
+export const WIDGET_CAPABILITIES = [
+  'fs.read',
+  'fs.write',
+  'fs.list',
+  'settings.get',
+  'shell.openExternal'
+] as const
+export type WidgetCapability = (typeof WIDGET_CAPABILITIES)[number]
+
+/** Request forwarded from the renderer to the main dispatcher. */
+export interface WidgetCallRequest {
+  widgetId: string
+  name: string
+  args?: Record<string, unknown>
+}
+
+/** Result of a dispatched capability call. */
+export type WidgetCallResult = { ok: true; data?: unknown } | { ok: false; error: string }
+
+/**
+ * One external widget folder's fate after fail-closed discovery (WS3-6). Main
+ * validates every folder before the renderer sees it: `ok` widgets carry a
+ * parsed manifest to register; rejected ones carry a human `error` surfaced in
+ * Settings → Kleron Widgets. Bytes are served by the `kleron-widget://` protocol,
+ * so no `code` is shipped to the renderer.
+ */
+export interface WidgetDiscoveryResult {
+  ok: boolean
+  /** Folder name (the canonical id); falls back to the manifest id when readable. */
+  id: string
+  /** Display name when the manifest parsed, else the id. */
+  name?: string
+  manifest: WidgetManifest | null
+  error?: string
+}
+
 export interface WidgetManifest {
+  // Required on external widgets (must equal WIDGET_API_VERSION). Builtins omit it.
+  apiVersion?: typeof WIDGET_API_VERSION
   id: string
   name: string
   author: string
@@ -36,6 +144,12 @@ export interface WidgetManifest {
   type: WidgetType
   icon: string
   entry?: string
+  // Surfaces this widget offers. Default (see widgetSurfaces): `['gadget']`, or
+  // `['gadget','panel']` when a `panel` block is present but `surfaces` is omitted.
+  surfaces?: WidgetSurface[]
+  // Panel-registration block (WS3-4). Its presence opts the widget into a panel
+  // surface. No Dockview wiring until WS3-5.
+  panel?: WidgetPanelConfig
   trigger: WidgetTriggerConfig
   action?: {
     type: 'bridge-command' | 'shell-open'
@@ -43,10 +157,7 @@ export interface WidgetManifest {
     url?: string
   }
   menu?: WidgetMenuItem[]
-  permissions?: {
-    network?: string[]
-    'shell.openExternal'?: boolean
-  }
+  permissions?: WidgetPermissions
   refresh?: {
     interval?: number
     onFocus?: boolean
@@ -57,6 +168,26 @@ export interface WidgetManifest {
   }
 }
 
+/**
+ * The surfaces a widget offers, applying the defaulting rule: an explicit
+ * `surfaces` wins; otherwise a `panel` block implies `['gadget','panel']` and a
+ * bare manifest is `['gadget']`.
+ */
+export function widgetSurfaces(manifest: WidgetManifest): WidgetSurface[] {
+  if (manifest.surfaces && manifest.surfaces.length > 0) return manifest.surfaces
+  return manifest.panel ? ['gadget', 'panel'] : ['gadget']
+}
+
+/** True when the widget should appear as a Dockview panel. */
+export function widgetHasPanelSurface(manifest: WidgetManifest): boolean {
+  return widgetSurfaces(manifest).includes('panel')
+}
+
+/** True when the widget should appear as a bottom-bar gadget. */
+export function widgetHasGadgetSurface(manifest: WidgetManifest): boolean {
+  return widgetSurfaces(manifest).includes('gadget')
+}
+
 // Payload for widget:createContextCard messages
 export interface WidgetContextCardPayload {
   title: string
@@ -65,18 +196,29 @@ export interface WidgetContextCardPayload {
   metadata?: Record<string, unknown>
 }
 
-// Bridge protocol: messages from plugin iframe → host
+// Bridge protocol: messages from plugin iframe → host. Every message is
+// origin-checked in the renderer (event.origin === widgetOrigin(id)); privileged
+// `widget:call` requests are forwarded to the main dispatcher, never executed
+// in the renderer.
 export type WidgetBridgeMessage =
   | { type: 'widget:setData'; widgetId: string; data: Record<string, unknown> }
-  | { type: 'widget:requestAction'; widgetId: string; action: string; args?: unknown[] }
   | { type: 'widget:ready'; widgetId: string }
   | { type: 'widget:createContextCard'; widgetId: string; payload: WidgetContextCardPayload }
+  | {
+      type: 'widget:call'
+      widgetId: string
+      requestId: string
+      name: string
+      args?: Record<string, unknown>
+    }
 
-// Bridge protocol: messages from host → plugin iframe
+// Bridge protocol: messages from host → plugin iframe. Posted with targetOrigin
+// === widgetOrigin(id), never '*'.
 export type WidgetHostMessage =
   | { type: 'host:refresh'; widgetId: string }
   | { type: 'host:command'; widgetId: string; command: string }
-  | { type: 'host:config'; widgetId: string; config: Record<string, unknown> }
+  | { type: 'host:theme'; widgetId: string; theme: Record<string, unknown> }
+  | ({ type: 'widget:response'; requestId: string } & WidgetCallResult)
 
 // Expression evaluator for manifest rules (no eval)
 export function evaluateRule(data: Record<string, unknown>, when: string): boolean {

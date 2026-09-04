@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { electronAPI } from '@electron-toolkit/preload'
 import { previewApi } from './preview'
 import type { TerminalShellInfo } from '@shared/terminalShell'
+import type { WidgetDiscoveryResult } from '@shared/widgets'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type {
   TtsProviderId as SpeechTtsProvider,
@@ -665,12 +666,16 @@ const api = {
   },
 
   // Widget plugin IPC
-  widgetsDiscover: () =>
-    ipcRenderer.invoke('widgets:discover') as Promise<
-      Array<{ manifest: Record<string, unknown>; code: string | null }>
-    >,
+  widgetsDiscover: () => ipcRenderer.invoke('widgets:discover') as Promise<WidgetDiscoveryResult[]>,
+  widgetsReload: () => ipcRenderer.invoke('widgets:reload') as Promise<WidgetDiscoveryResult[]>,
   widgetsOpenExternal: (url: string) =>
     ipcRenderer.invoke('widgets:openExternal', url) as Promise<void>,
+  // WS3-3 capability dispatcher — the renderer forwards origin-checked widget
+  // calls here; main authorizes (deny-by-default) and executes.
+  widgetsCall: (req: { widgetId: string; name: string; args?: Record<string, unknown> }) =>
+    ipcRenderer.invoke('widgets:call', req) as Promise<
+      { ok: true; data?: unknown } | { ok: false; error: string }
+    >,
 
   // Chat persistence IPC (M3 — P1)
   chatCreateConversation: (input: import('../shared/chatDb').CreateConversationInput) =>

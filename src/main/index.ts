@@ -18,6 +18,11 @@ import { registerPreviewInspectorHandlers } from './ipc/previewInspectorIpc'
 import { registerPreviewInsightsHandlers } from './ipc/previewInsightsIpc'
 import { registerEditorOpenExternalHandlers } from './ipc/editorOpenExternalIpc'
 import { registerWidgetHandlers } from './ipc/widgetHandlers'
+import {
+  registerWidgetScheme,
+  registerWidgetProtocolHandler
+} from './services/widgets/widgetProtocol'
+import { registerWidgetCapabilityHandlers } from './services/widgets/widgetCapabilities'
 import { registerChatDbHandlers } from './ipc/chatDbHandlers'
 import { registerPreviewConfigHandlers } from './ipc/previewConfigHandlers'
 import { registerClaudeStreamHandlers } from './ipc/claudeStreamIpc'
@@ -79,6 +84,9 @@ if (is.dev) {
 // `kleron-artifact://` scheme must be declared here — before app-ready — even
 // though its handler is installed further down.
 registerArtifactScheme()
+// External widgets load from the privileged `kleron-widget://` origin (WS3-3);
+// its scheme must likewise be declared before app-ready.
+registerWidgetScheme()
 
 const fileWatcherService = new FileWatcherService()
 
@@ -138,6 +146,8 @@ app.whenReady().then(() => {
   registerPreviewInsightsHandlers()
   registerEditorOpenExternalHandlers()
   registerWidgetHandlers()
+  registerWidgetProtocolHandler()
+  registerWidgetCapabilityHandlers()
   registerChatDbHandlers(() => getCurrentProjectPath())
   registerPreviewConfigHandlers(
     () => getCurrentProjectPath(),

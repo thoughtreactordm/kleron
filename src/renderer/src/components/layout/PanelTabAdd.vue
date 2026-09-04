@@ -31,6 +31,9 @@ import type { DropdownMenuItem } from '@nuxt/ui'
 import { PANEL_METADATA } from '@shared/panels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useWidgetStore } from '@renderer/stores/widgets'
+import { widgetHasPanelSurface } from '@shared/widgets'
+import { widgetPanelId } from '@shared/panelId'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import DockviewProviders from '../panels/DockviewProviders.vue'
 import { useChatStore } from '@renderer/stores/chat'
@@ -55,6 +58,7 @@ const props = defineProps<{
 
 const settingsStore = useSettingsStore()
 const layout = useLayoutStore()
+const widgetStore = useWidgetStore()
 
 // The chat-zone group suppresses its add-panel button — query the layout role,
 // not the bare `'chat'` id.
@@ -71,7 +75,9 @@ const closedPanels = computed(() => {
   const api = props.params?.containerApi
   if (!api) return []
   const openIds = new Set(api.panels.map((p) => p.id))
-  return Object.values(PANEL_METADATA).filter((meta) => !openIds.has(meta.id) && meta.id !== 'chat')
+  return Object.values(PANEL_METADATA).filter(
+    (meta) => !openIds.has(meta.id) && meta.id !== 'chat' && !meta.internal
+  )
 })
 
 const availableDynamicTimers = computed(() => {
@@ -86,8 +92,23 @@ const availableDynamicTimers = computed(() => {
 })
 
 const multiInstancePanels = computed(() =>
-  Object.values(PANEL_METADATA).filter((m) => m.multiInstance)
+  Object.values(PANEL_METADATA).filter((m) => m.multiInstance && !m.internal)
 )
+
+// Panel-capable, enabled widgets not already docked. Seeded per widget (not from
+// the generic PANEL_METADATA.widget kind) — see panel-widgets-api-design Q2.
+const availablePanelWidgets = computed(() => {
+  const api = props.params?.containerApi
+  const openIds = api ? new Set(api.panels.map((p) => p.id)) : new Set<string>()
+  return widgetStore.activeWidgets
+    .filter((w) => widgetHasPanelSurface(w.manifest))
+    .filter((w) => !openIds.has(widgetPanelId(w.manifest.id)))
+    .map((w) => ({
+      id: w.manifest.id,
+      title: w.manifest.panel?.title ?? w.manifest.name,
+      icon: w.manifest.icon
+    }))
+})
 
 const menuItems = computed<DropdownMenuItem[][]>(() => {
   const groups: DropdownMenuItem[][] = []
@@ -106,6 +127,15 @@ const menuItems = computed<DropdownMenuItem[][]>(() => {
         label: t.name,
         icon: 'i-lucide-timer',
         onSelect: () => addDynamicTimerPanel(t.id, t.name)
+      }))
+    )
+  }
+  if (availablePanelWidgets.value.length > 0) {
+    groups.push(
+      availablePanelWidgets.value.map((w) => ({
+        label: w.title,
+        icon: w.icon,
+        onSelect: () => addWidgetPanelHere(w.id, w.title)
       }))
     )
   }
@@ -164,6 +194,28 @@ function addDynamicTimerPanel(timerId: string, name: string): void {
     title: name,
     tabComponent: 'panelTab',
     params: { timerId },
+    ...(activePanel && {
+      position: { referencePanel: activePanel.id, direction: 'within' }
+    })
+  })
+}
+
+function addWidgetPanelHere(widgetId: string, title: string): void {
+  const api = props.params?.containerApi
+  if (!api) return
+  const panelId = widgetPanelId(widgetId)
+  const existing = api.panels.find((p) => p.id === panelId)
+  if (existing) {
+    existing.focus?.()
+    return
+  }
+  const activePanel = props.params.activePanel
+  api.addPanel({
+    id: panelId,
+    component: 'widgetPanel',
+    title,
+    tabComponent: 'panelTab',
+    params: { widgetId },
     ...(activePanel && {
       position: { referencePanel: activePanel.id, direction: 'within' }
     })

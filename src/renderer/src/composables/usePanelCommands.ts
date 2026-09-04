@@ -29,7 +29,7 @@ export function usePanelCommands(): void {
     }
   }
 
-  const panelIds = Object.keys(PANEL_METADATA)
+  const panelIds = Object.keys(PANEL_METADATA).filter((id) => !PANEL_METADATA[id].internal)
 
   for (const id of panelIds) {
     registerAction(`view:${id}`, () => layoutStore.togglePanel(id))

@@ -165,12 +165,14 @@ function buildCommandSeed(): CommandSeed[] {
 // Focus-panel command seeds — palette-only, not in the menu schema
 // ---------------------------------------------------------------------------
 
-const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA).map((meta) => ({
-  id: `panel:focus-${meta.id}`,
-  label: `Focus ${meta.title} Panel`,
-  category: 'Panels' as CommandCategory,
-  icon: meta.icon
-}))
+const FOCUS_PANEL_SEEDS: CommandSeed[] = Object.values(PANEL_METADATA)
+  .filter((meta) => !meta.internal)
+  .map((meta) => ({
+    id: `panel:focus-${meta.id}`,
+    label: `Focus ${meta.title} Panel`,
+    category: 'Panels' as CommandCategory,
+    icon: meta.icon
+  }))
 
 // ---------------------------------------------------------------------------
 // Preset switching seeds — palette-only
