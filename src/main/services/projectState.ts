@@ -80,6 +80,36 @@ export function getCurrentProjectPath(): string | null {
   return getPmRoot()
 }
 
+/**
+ * A one-line-per-folder workspace summary for the agent system-prompt steer
+ * (WS19-15), or null when there is nothing worth steering about — no workspace,
+ * or a single-folder workspace where assuming one root is already correct.
+ *
+ * Opus ignores lone MCP tool descriptions and will otherwise assume a single
+ * root, so `kleron_workspace_info` alone never gets called. This summary names
+ * the folders up front (enough to answer "what folders are here" directly) and
+ * points at the tool for absolute paths + git detail. Kept short — the tool
+ * carries the heavy per-folder data.
+ */
+export function getWorkspaceSteer(): string | null {
+  const ws = workspace
+  if (!ws || ws.folders.length <= 1) return null
+  const { activeRepo } = ws
+  const lines = ws.folders.map((f) => {
+    const roles: string[] = []
+    if (f.id === ws.pmRootId) roles.push('PM root')
+    if (activeRepo.kind === 'folder' && f.id === activeRepo.folderId) roles.push('active repo')
+    if (!f.available) roles.push('unavailable')
+    return `- ${f.name}${roles.length ? ` (${roles.join(', ')})` : ''}`
+  })
+  return (
+    `This Kleron workspace spans ${ws.folders.length} folders — they are separate roots ` +
+    `on disk, so do not assume a single directory:\n${lines.join('\n')}\n` +
+    "Call the kleron_workspace_info tool for each folder's absolute path, git branch, dirty " +
+    'state, and worktrees before reading or editing files that may live outside the active repo.'
+  )
+}
+
 // ── Single-folder entry point ────────────────────────────────────────────────
 
 /**

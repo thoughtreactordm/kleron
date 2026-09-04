@@ -22,7 +22,12 @@ import { existsSync, mkdirSync, readdirSync, realpathSync, statSync } from 'fs'
 import { basename, join, resolve } from 'path'
 import { broadcast } from '../../../services/windowBroadcast'
 import { settingsService } from '../../../services/SettingsService'
-import { getCurrentProjectPath } from '../../../services/projectState'
+import {
+  getCurrentProjectPath,
+  getWorkspace,
+  getPmRoot,
+  getActiveRepoPath
+} from '../../../services/projectState'
 import { getPreviewSessionManager } from '../../../preview/PreviewSessionManager'
 import { resolvePreviewNavigation } from '../../../preview/previewOrigin'
 import { capturePreviewScreenshot } from '../../../preview/previewScreenshot'
@@ -41,6 +46,7 @@ import {
   type PreviewTier
 } from './previewGrants'
 import { createGit } from '../../../git/gitService'
+import { listWorktrees } from '../../../git/WorktreeService'
 import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
 import { workstreamService } from '../../../services/WorkstreamService'
@@ -2387,6 +2393,72 @@ const changeSettings = defineTool({
   }
 })
 
+// ── Workspace awareness (WS19-15) ────────────────────────────────────────────
+
+/** Git branch + dirty state for one folder; null when it is not a git repo. */
+async function folderGitInfo(
+  folderPath: string
+): Promise<{ branch: string; dirty: boolean } | null> {
+  try {
+    const status = await createGit(folderPath).status()
+    return { branch: status.current ?? 'HEAD', dirty: !status.isClean() }
+  } catch {
+    // Not a git repo, or git unavailable — reported as no git info, not an error.
+    return null
+  }
+}
+
+/** Agent worktrees (`wt/*`) under a folder; empty for non-repos or on failure. */
+async function folderWorktrees(folderPath: string): Promise<{ path: string; branch: string }[]> {
+  try {
+    return (await listWorktrees(folderPath)).map((w) => ({ path: w.path, branch: w.branch }))
+  } catch {
+    return []
+  }
+}
+
+const workspaceInfo = defineTool({
+  name: 'kleron_workspace_info',
+  description:
+    'List the folders (roots) that make up the current Kleron workspace. A Kleron workspace can ' +
+    'span MULTIPLE folders — do not assume there is only one root. Returns, per folder: the ' +
+    'absolute path, display name, whether it is the PM root (owns .kleron/ kanban + wiki), whether ' +
+    'it is the active git repo, its current git branch and whether the working tree is dirty, and ' +
+    'any agent worktrees under it. Call this to resolve the absolute path of a folder before ' +
+    'reading or editing files that may live outside the active repo.',
+  inputSchema: {},
+  gate: gateAlways,
+  async handler() {
+    const workspace = getWorkspace()
+    if (!workspace) return textResult('No workspace is open in Kleron.', true)
+
+    const { activeRepo } = workspace
+    const folders = await Promise.all(
+      workspace.folders.map(async (f) => ({
+        path: f.path,
+        name: f.name,
+        available: f.available,
+        isPmRoot: f.id === workspace.pmRootId,
+        isActiveRepo: activeRepo.kind === 'folder' && f.id === activeRepo.folderId,
+        git: f.available ? await folderGitInfo(f.path) : null,
+        worktrees: f.available ? await folderWorktrees(f.path) : []
+      }))
+    )
+
+    return textResult(
+      JSON.stringify({
+        workspace: workspace.name,
+        pmRoot: getPmRoot(),
+        activeRepo:
+          activeRepo.kind === 'worktree'
+            ? { kind: 'worktree', path: activeRepo.path, branch: activeRepo.branch }
+            : { kind: 'folder', path: getActiveRepoPath() },
+        folders
+      })
+    )
+  }
+})
+
 // ── Delegator tools (gated by agents.delegator.enabled) ──────────────────────
 
 const delegate = defineTool({
@@ -2522,6 +2594,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   openProject,
   createProject,
   changeSettings,
+  workspaceInfo,
   // Domain tools.
   previewStatus,
   previewStart,

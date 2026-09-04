@@ -9,6 +9,7 @@ import {
   getPmRoot,
   getWorkspace,
   getWorkspaceRoots,
+  getWorkspaceSteer,
   isPmRootAvailable,
   openWorkspaceFile,
   removeFolder,
@@ -94,6 +95,28 @@ describe('workspace folder mutations', () => {
     if (!added.ok) return
     expect(removeFolder(added.folder.id)).toEqual({ ok: true })
     expect(getWorkspaceRoots()).toEqual([ROOT])
+  })
+})
+
+describe('getWorkspaceSteer — the multi-root agent steer (WS19-15)', () => {
+  it('is null with no workspace and with a single folder', () => {
+    setSingleFolderWorkspace(null)
+    expect(getWorkspaceSteer()).toBeNull()
+    setSingleFolderWorkspace(ROOT)
+    expect(getWorkspaceSteer()).toBeNull()
+  })
+
+  it('names every folder, marks the PM root, and points at the tool once multi-root', () => {
+    setSingleFolderWorkspace(ROOT)
+    const added = addFolder(path.resolve('/other/lib'))
+    expect(added.ok).toBe(true)
+    const steer = getWorkspaceSteer()
+    expect(steer).not.toBeNull()
+    expect(steer).toContain('spans 2 folders')
+    expect(steer).toContain(path.basename(ROOT))
+    expect(steer).toContain('lib')
+    expect(steer).toContain('(PM root, active repo)')
+    expect(steer).toContain('kleron_workspace_info')
   })
 })
 

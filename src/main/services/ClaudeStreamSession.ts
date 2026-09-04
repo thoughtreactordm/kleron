@@ -9,6 +9,7 @@ import { resolveLoginShellPATH } from './shells'
 import { resolveAgentCwd } from '../util/resolveCwd'
 import { broadcast } from './windowBroadcast'
 import { kleronMcpService } from './KleronMcpService'
+import { getWorkspaceSteer } from './projectState'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
 import type { AgentImageBlock } from '@shared/agentImages'
@@ -265,6 +266,12 @@ export class ClaudeStreamSessionService {
     // which would drop whichever steer was pushed first.
     if (mcpToken) {
       const steers: string[] = []
+      // Workspace awareness (WS19-15): only when the workspace is multi-root, so
+      // single-folder sessions are unchanged. Combines with the other steers in
+      // the one --append-system-prompt below (a repeated flag drops all but its
+      // last value), so it never clobbers the delegator/preview steers.
+      const workspaceSteer = getWorkspaceSteer()
+      if (workspaceSteer) steers.push(workspaceSteer)
       // Delegator: strength user-tunable via agents.delegator.assertiveness —
       // `suggest` injects nothing, `force` also disables the native Task tool.
       if (this.delegatorEnabled()) {
