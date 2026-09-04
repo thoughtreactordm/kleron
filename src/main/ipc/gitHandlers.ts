@@ -192,7 +192,13 @@ export function registerGitHandlers(): void {
 
   ipcMain.handle('git:fileStatuses', async () => {
     try {
-      const output = await getGit().raw(['status', '--porcelain=v1'])
+      // `--ignored` is required for git to emit `!!` lines at all. Its
+      // `traditional` mode (the default, pinned explicitly because the
+      // behaviour is load-bearing) collapses a wholly-ignored directory to a
+      // single `node_modules/` entry instead of listing every file under it —
+      // cheap to compute, and exactly the shape the tree needs to dim a folder
+      // at its own row. Trailing-slash entries are therefore directories.
+      const output = await getGit().raw(['status', '--porcelain=v1', '--ignored=traditional'])
       const result: { filepath: string; status: string }[] = []
       for (const line of output.split('\n')) {
         if (line.length < 3) continue

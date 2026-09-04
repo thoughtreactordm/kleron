@@ -10,7 +10,7 @@
         v-if="!isRenaming"
         draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
-        :class="[{ 'bg-elevated text-primary': isActive }]"
+        :class="[{ 'bg-elevated text-primary': isActive }, ignoredClass]"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @dragstart="handleDragStart"
@@ -68,6 +68,7 @@
         v-if="!isRenaming"
         draggable="true"
         class="flex items-center w-full px-2 py-0.5 text-sm hover:bg-elevated gap-1.5 text-left cursor-pointer"
+        :class="ignoredClass"
         :style="{ paddingLeft: `${8 + depth * 12}px` }"
         @click="handleClick"
         @dragstart="handleDragStart"
@@ -188,7 +189,7 @@ import { parseArtifactPath } from '@shared/artifacts'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
-import type { FileNode } from '@renderer/types'
+import type { FileNode, GitFileStatusValue } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
@@ -230,21 +231,32 @@ const inlineCreateName = ref('')
 const createInputRef = ref<HTMLInputElement | null>(null)
 let createCancelled = false
 
-const gitColorClass = computed<string>(() => {
+const gitStatus = computed<GitFileStatusValue | null>(() => {
   const projectRoot = appStore.currentProject?.path
-  if (!projectRoot) return ''
-  const status =
-    props.node.type === 'file'
-      ? gitStore.getFileStatus(props.node.path, projectRoot)
-      : gitStore.getDirStatus(props.node.path, projectRoot)
+  if (!projectRoot) return null
+  return props.node.type === 'file'
+    ? gitStore.getFileStatus(props.node.path, projectRoot)
+    : gitStore.getDirStatus(props.node.path, projectRoot)
+})
+
+const gitColorClass = computed<string>(() => {
+  const status = gitStatus.value
   if (!status) return ''
   if (status === 'new' || status === 'staged') return 'text-info'
   if (status === 'modified') return 'text-warning'
   if (status === 'staged_modified') return 'text-success'
   if (status === 'untracked') return 'text-success'
-  if (status === 'ignored') return 'opacity-45'
   return ''
 })
+
+/**
+ * Ignored entries read as inert rather than merely faint. Applied to the whole
+ * row instead of just the label so the icon dims with it — a bright icon beside
+ * a faded name still reads as active.
+ */
+const ignoredClass = computed<string>(() =>
+  gitStatus.value === 'ignored' ? 'opacity-40 italic' : ''
+)
 
 const refreshDir = inject<Ref<string | null>>('refreshDir', ref(null))
 const activeFilePath = inject<Ref<string | null>>('activeFilePath', ref(null))
