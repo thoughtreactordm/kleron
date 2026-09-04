@@ -26,6 +26,15 @@
     >
       <template #leading="{ item }">
         <template v-if="item.value !== 'add_tab'">
+          <UTooltip
+            v-if="getTab(item.value)?.status === 'pending'"
+            text="Not started — pick a folder, then start"
+          >
+            <UIcon
+              name="i-lucide-folder-clock"
+              class="size-3 text-muted mr-0.5 shrink-0"
+            />
+          </UTooltip>
           <input
             v-if="renamingTabId === item.value"
             ref="renameInputRef"
@@ -149,7 +158,6 @@
 import { ref, computed, nextTick } from 'vue'
 import type { TabsItem } from '@nuxt/ui'
 import type { TerminalTab as TerminalTabType } from '@renderer/types/terminal'
-import { useAppStore } from '@renderer/stores/app'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { TERMINAL_TAB_MIME, type TerminalTabDragPayload } from '@shared/terminalDnd'
 import TerminalTab from './TerminalTab.vue'
@@ -164,7 +172,6 @@ const emit = defineEmits<{
   (e: 'close-pane'): void
 }>()
 
-const appStore = useAppStore()
 const terminalStore = useTerminalStore()
 
 const pane = computed(() =>
@@ -199,10 +206,12 @@ const tabItems = computed<TabsItem[]>(() => [
 ])
 
 function handleNewTerminal(): void {
-  const cwd = appStore.currentProject?.path ?? ''
+  // Opens in the active repo (per terminal.defaultCwd) and stays pending so the
+  // cwd is retargetable before the shell starts (WS19-14).
+  const cwd = terminalStore.resolveNewTerminalCwd()
   // Ensure the new tab opens in this pane by activating it first
   terminalStore.setActivePane(props.groupId, props.paneId)
-  const id = terminalStore.openTab({ cwd, groupId: props.groupId })
+  const id = terminalStore.openTab({ cwd, groupId: props.groupId, pending: true })
   setTimeout(() => tabRefs.value.get(id)?.focus(), 0)
 }
 

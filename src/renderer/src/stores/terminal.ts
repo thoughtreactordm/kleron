@@ -4,6 +4,8 @@ import type { TerminalTab, TerminalPane, TerminalGroup } from '../types/terminal
 import type { TerminalShellId, TerminalShellInfo } from '@shared/terminalShell'
 import { useWorktreesStore } from './worktrees'
 import { useSettingsStore } from './settings'
+import { useAppStore } from './app'
+import { useWorkspaceStore } from './workspace'
 import { handleAgentTerminalExit } from '../reviewBridgeHandler'
 import { parseTabTitle, stripAnsi } from '../utils/terminalTitleParser'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
@@ -167,6 +169,13 @@ export const useTerminalStore = defineStore('terminal', () => {
     userMsgId?: string
     /** Target terminal group. Defaults to the active group, else the primary group. */
     groupId?: string
+    /**
+     * Create the tab without spawning its PTY (WS19-14). The tab opens in a
+     * `pending` state so its cwd stays retargetable until `startTab` is called
+     * on first use. Only honoured for plain shells — a tab carrying a command,
+     * stdin, or an agent always spawns immediately.
+     */
+    pending?: boolean
   }): string {
     if (!exitListenerUnsub) {
       exitListenerUnsub = window.api.onTerminalExit((payload) => {
@@ -217,6 +226,10 @@ export const useTerminalStore = defineStore('terminal', () => {
     const id = generateId()
     const title = shellInfo.label
 
+    // A pending tab defers its PTY so the cwd stays editable (WS19-14); only
+    // plain shells qualify — anything scripted (command/stdin/agent) spawns now.
+    const isPending = opts.pending === true && !opts.command && !opts.stdinData && !opts.agentId
+
     const tab: TerminalTab = {
       id,
       title,
@@ -226,7 +239,7 @@ export const useTerminalStore = defineStore('terminal', () => {
       shellDialect: shellInfo.dialect,
       cwd: opts.cwd,
       agentId: opts.agentId,
-      status: 'running',
+      status: isPending ? 'pending' : 'running',
       baselineSha: opts.baselineSha,
       untrackedBaseline: opts.untrackedBaseline,
       executionMode: opts.executionMode,
@@ -256,6 +269,9 @@ export const useTerminalStore = defineStore('terminal', () => {
       })
     }
 
+    // Pending tabs hold their PTY until startTab() runs on first use.
+    if (isPending) return id
+
     window.api
       .terminalSpawn({
         id,
@@ -278,6 +294,42 @@ export const useTerminalStore = defineStore('terminal', () => {
       })
 
     return id
+  }
+
+  /**
+   * Resolve where a new user terminal opens (WS19-14). Honours
+   * `terminal.defaultCwd`: the active repo (Picker target) or the PM root
+   * (opened project). Both fall back to each other, then to '' (home).
+   */
+  function resolveNewTerminalCwd(): string {
+    const pmRoot = useAppStore().currentProject?.path ?? ''
+    if (useSettingsStore().get('terminal.defaultCwd') === 'pmRoot') {
+      return pmRoot || useWorkspaceStore().activeRepoPath || ''
+    }
+    return useWorkspaceStore().activeRepoPath ?? pmRoot
+  }
+
+  /** Retarget a pending tab's cwd before its shell starts. No-op once running. */
+  function setTabCwd(tabId: string, cwd: string): void {
+    const tab = allTabs.value.find((t) => t.id === tabId)
+    if (!tab || tab.status !== 'pending') return
+    tab.cwd = cwd
+  }
+
+  /**
+   * Spawn a pending tab's PTY, pinning its cwd (WS19-14). Idempotent — a tab
+   * that already started (or exited) is left alone.
+   */
+  function startTab(tabId: string): void {
+    const tab = allTabs.value.find((t) => t.id === tabId)
+    if (!tab || tab.status !== 'pending') return
+    tab.status = 'running'
+    pendingFocusTabId.value = tab.id
+    window.api.terminalSpawn({ id: tab.id, shell: tab.shell, cwd: tab.cwd }).catch((err) => {
+      console.error('[terminal] spawn failed:', err)
+      tab.status = 'exited'
+      tab.exitCode = -1
+    })
   }
 
   async function loadShells(): Promise<TerminalShellInfo[]> {
@@ -308,7 +360,8 @@ export const useTerminalStore = defineStore('terminal', () => {
     const idx = pane.tabs.findIndex((t) => t.id === id)
     if (idx === -1) return
 
-    window.api.terminalKill({ id })
+    // A pending tab never spawned a PTY — nothing to kill.
+    if (pane.tabs[idx].status !== 'pending') window.api.terminalKill({ id })
     pane.tabs.splice(idx, 1)
 
     if (pane.activeTabId === id) {
@@ -577,6 +630,9 @@ export const useTerminalStore = defineStore('terminal', () => {
     allTabs,
     runningAgentCount,
     openTab,
+    startTab,
+    setTabCwd,
+    resolveNewTerminalCwd,
     loadShells,
     resolveShellInfo,
     closeTab,

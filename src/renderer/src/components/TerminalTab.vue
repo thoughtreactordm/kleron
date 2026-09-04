@@ -15,6 +15,49 @@
         ref="containerRef"
         class="h-full w-full min-h-0"
       />
+      <!-- Pending overlay (WS19-14): the PTY hasn't spawned, so the cwd is still
+           retargetable. Clicking anywhere here starts the shell, pinning it. -->
+      <div
+        v-if="isPending"
+        class="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-default/95 cursor-pointer"
+        @click="startTerminal"
+      >
+        <UIcon
+          name="i-lucide-terminal"
+          class="size-8 text-muted"
+        />
+        <div
+          class="flex items-center gap-2"
+          @click.stop
+        >
+          <span class="text-xs text-muted">Opens in</span>
+          <UDropdownMenu
+            :items="pendingCwdMenu"
+            :modal="false"
+            :content="{ align: 'center' }"
+          >
+            <UTooltip :text="pendingCwd || 'home directory'">
+              <UButton
+                icon="i-lucide-folder-git-2"
+                :label="pendingCwdLabel"
+                trailing-icon="i-lucide-chevron-down"
+                variant="soft"
+                color="neutral"
+                size="xs"
+              />
+            </UTooltip>
+          </UDropdownMenu>
+        </div>
+        <UButton
+          label="Start terminal"
+          icon="i-lucide-play"
+          size="xs"
+          color="primary"
+          variant="soft"
+          @click.stop="startTerminal"
+        />
+        <p class="text-[11px] text-muted">Click anywhere to start</p>
+      </div>
       <!-- Drag-to-chat handle: appears when terminal text is selected -->
       <div
         v-if="hasSelection"
@@ -39,6 +82,7 @@ import { FitAddon } from '@xterm/addon-fit'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import {
   currentXtermTheme,
   registerTerminal,
@@ -47,7 +91,7 @@ import {
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
-import type { ContextMenuItem } from '@nuxt/ui'
+import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 
 import '@xterm/xterm/css/xterm.css'
 
@@ -58,9 +102,35 @@ const props = defineProps<{
 const terminalStore = useTerminalStore()
 const settingsStore = useSettingsStore()
 const appStore = useAppStore()
+const workspaceStore = useWorkspaceStore()
 const contextCardsStore = useContextCardsStore()
 const containerRef = ref<HTMLElement | null>(null)
 const hasSelection = ref(false)
+
+// ── Pending state (WS19-14): a not-yet-spawned terminal, cwd still retargetable
+const currentTab = computed(() => terminalStore.allTabs.find((t) => t.id === props.tabId) ?? null)
+const isPending = computed(() => currentTab.value?.status === 'pending')
+const pendingCwd = computed(() => currentTab.value?.cwd ?? '')
+const pendingCwdLabel = computed(() => {
+  const p = pendingCwd.value
+  return p
+    ? p
+        .replace(/[\\/]+$/, '')
+        .split(/[\\/]/)
+        .pop() || p
+    : 'home'
+})
+const pendingRoots = computed(() => workspaceStore.displayRoots)
+const pendingCwdMenu = computed<DropdownMenuItem[][]>(() => [
+  pendingRoots.value.map((r) => ({
+    label: r.name,
+    icon: pendingCwd.value === r.path ? 'i-lucide-check' : 'i-lucide-folder',
+    onSelect: () => terminalStore.setTabCwd(props.tabId, r.path)
+  }))
+])
+function startTerminal(): void {
+  terminalStore.startTab(props.tabId)
+}
 
 // Reactive padding for the CSS wrapper (triggers fit via ResizeObserver when it changes)
 const termPadding = computed(() => settingsStore.get('terminal.padding') as number)
@@ -81,6 +151,7 @@ let focusWatcherStop: (() => void) | null = null
 let settingsWatcherStop: (() => void) | null = null
 let activeTabWatcherStop: (() => void) | null = null
 let panelOpenWatcherStop: (() => void) | null = null
+let startWatcherStop: (() => void) | null = null
 let selectionChangeDisposable: { dispose: () => void } | null = null
 let resizeThrottleTimer: ReturnType<typeof setTimeout> | null = null
 let lastSentCols = 0
@@ -129,9 +200,12 @@ function fitWhenReady(attempts = 0): void {
   requestAnimationFrame(() => fitWhenReady(attempts + 1))
 }
 
-onMounted(() => {
+// Build and attach the xterm instance + all its listeners. Deferred for a
+// pending tab (WS19-14) until its shell starts, so a not-yet-spawned terminal
+// shows the retarget placeholder instead of a live prompt.
+function initXterm(): void {
   const tab = terminalStore.allTabs.find((t) => t.id === props.tabId)
-  if (!tab || !containerRef.value) return
+  if (!tab || !containerRef.value || term) return
 
   // windowsPty enables xterm's ConPTY-aware reflow heuristics. Without it,
   // ConPTY's CUP-based redraws are misinterpreted as raw cursor moves, which
@@ -251,10 +325,27 @@ onMounted(() => {
 
   resizeObserver = new ResizeObserver(() => throttledFit())
   resizeObserver.observe(containerRef.value)
+}
+
+onMounted(() => {
+  // A pending tab has no PTY yet — hold xterm init until its shell starts, then
+  // build it and tear down the watcher (WS19-14).
+  if (isPending.value) {
+    startWatcherStop = watch(isPending, (pending) => {
+      if (!pending) {
+        startWatcherStop?.()
+        startWatcherStop = null
+        nextTick(initXterm)
+      }
+    })
+    return
+  }
+  initXterm()
 })
 
 onUnmounted(() => {
   if (resizeThrottleTimer) clearTimeout(resizeThrottleTimer)
+  startWatcherStop?.()
   focusWatcherStop?.()
   settingsWatcherStop?.()
   activeTabWatcherStop?.()

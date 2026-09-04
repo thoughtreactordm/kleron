@@ -838,9 +838,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
       layoutStore.togglePanel('terminal')
       if (opening) {
         if (terminalStore.allTabs.length === 0) {
-          terminalStore.openTab({
-            cwd: workspaceStore.activeRepoPath ?? store.currentProject?.path ?? ''
-          })
+          terminalStore.openTab({ cwd: terminalStore.resolveNewTerminalCwd(), pending: true })
         } else {
           terminalStore.pendingFocusTabId = terminalStore.activeTabId
         }

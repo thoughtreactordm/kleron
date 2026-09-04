@@ -371,6 +371,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Shell used when opening new terminals Auto detects the platform default'
   },
   {
+    id: 'terminal.defaultCwd',
+    section: 'terminal',
+    label: 'Default Directory',
+    description: 'Working directory a new terminal opens in active repo or PM root'
+  },
+  {
     id: 'terminal.scrollback',
     section: 'terminal',
     label: 'Scrollback',
@@ -621,6 +627,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'chat',
     label: 'Default Chat Model',
     description: 'The agent pre-selected when opening a new chat session'
+  },
+  {
+    id: 'chat.defaultCwd',
+    section: 'chat',
+    label: 'Default Directory',
+    description: 'Working directory a new conversation pins at creation active repo or PM root'
   },
   {
     id: 'chat.lastComposerSelection',
