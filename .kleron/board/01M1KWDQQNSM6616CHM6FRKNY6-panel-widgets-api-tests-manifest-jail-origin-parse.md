@@ -1,7 +1,7 @@
 ---
 taskId: 01M1KWDQQNSM6616CHM6FRKNY6
 title: 'Panel Widgets API tests — manifest, jail, origin, parsePanelId, layout restore'
-status: in-review
+status: done
 priority: medium
 labels:
   - widgets
@@ -15,7 +15,7 @@ agent: claude-opus-4.8
 effort: medium
 order: 5
 created: '2026-09-03T14:58:01.588Z'
-updated: '2026-09-04T01:44:42.389Z'
+updated: '2026-09-04T01:45:29.416Z'
 ---
 **Agent:** _tbd_ (effort: medium) · [[panel-widgets-api-design]] verify slice. There are currently **zero** widget tests.
 

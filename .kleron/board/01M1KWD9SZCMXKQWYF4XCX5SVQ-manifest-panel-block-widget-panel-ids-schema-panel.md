@@ -3,7 +3,7 @@ taskId: 01M1KWD9SZCMXKQWYF4XCX5SVQ
 title: >-
   Manifest panel block + widget: panel ids — schema, PANEL_METADATA.widget,
   parsePanelId
-status: in-review
+status: done
 priority: high
 labels:
   - widgets
@@ -17,7 +17,7 @@ agent: claude-opus-4.8
 effort: medium
 order: 2
 created: '2026-09-03T14:57:47.326Z'
-updated: '2026-09-04T01:44:42.352Z'
+updated: '2026-09-04T01:45:29.391Z'
 ---
 **Agent:** _tbd_ (effort: medium) · [[panel-widgets-api-design]] Q2. Schema + panel-id plumbing only — **no `WidgetPanel.vue`**.
 

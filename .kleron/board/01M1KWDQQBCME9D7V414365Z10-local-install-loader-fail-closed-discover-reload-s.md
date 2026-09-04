@@ -1,7 +1,7 @@
 ---
 taskId: 01M1KWDQQBCME9D7V414365Z10
 title: 'Local-install loader — fail-closed discover, reload, Settings errors'
-status: in-review
+status: done
 priority: high
 labels:
   - widgets
@@ -14,7 +14,7 @@ agent: claude-opus-4.8
 effort: medium
 order: 4
 created: '2026-09-03T14:58:01.579Z'
-updated: '2026-09-04T01:44:42.378Z'
+updated: '2026-09-04T01:45:29.407Z'
 ---
 **Agent:** _tbd_ (effort: medium) · [[panel-widgets-api-design]] Q7. Fail-closed filesystem install. No npm, zip, or marketplace.
 

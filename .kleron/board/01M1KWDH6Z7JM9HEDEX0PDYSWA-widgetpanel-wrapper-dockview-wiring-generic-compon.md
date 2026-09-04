@@ -3,7 +3,7 @@ taskId: 01M1KWDH6Z7JM9HEDEX0PDYSWA
 title: >-
   WidgetPanel wrapper + Dockview wiring — generic component, reparent,
   add-tab/palette
-status: in-review
+status: done
 priority: high
 labels:
   - widgets
@@ -17,7 +17,7 @@ agent: claude-opus-4.8
 effort: high
 order: 3
 created: '2026-09-03T14:57:54.911Z'
-updated: '2026-09-04T01:44:42.368Z'
+updated: '2026-09-04T01:45:29.401Z'
 ---
 **Agent:** _tbd_ (effort: high) · [[panel-widgets-api-design]] Q1 + Q8. One generic Dockview component; no per-widget Vue registration.
 
