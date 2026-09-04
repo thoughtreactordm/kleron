@@ -15,6 +15,7 @@ import {
   getCurrentProjectPath,
   setCurrentProjectPath,
   getWorkspace,
+  getWorkspaceRoots,
   getPmRoot,
   getActiveRepoPath,
   isPmRootAvailable,
@@ -114,7 +115,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       clearGit()
     }
     if (pathOrNull) {
-      fileWatcherService.start(pathOrNull)
+      // Watch every workspace root (a single-folder open is one root); the four
+      // PM watchers stay pinned to the PM root — the primary-root bet (WS19-10).
+      fileWatcherService.start(getWorkspaceRoots())
       kanbanWatcher.start(pathOrNull)
       workstreamWatcher.start(pathOrNull)
       wikiWatcher.start(pathOrNull)
@@ -151,6 +154,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const result = addFolder(folderPath)
     if (result.ok) {
       claimProject(folderPath)
+      // Reconcile watchers: start() adds just the one new root, leaving the
+      // existing folders' watchers untouched (WS19-10).
+      fileWatcherService.start(getWorkspaceRoots())
       broadcastWorkspaceChanged()
     }
     return result
@@ -161,6 +167,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     const result = removeFolder(folderId)
     if (result.ok && folder) {
       releaseProject(folder.path)
+      // Reconcile watchers: start() stops only the removed root's watcher (WS19-10).
+      fileWatcherService.start(getWorkspaceRoots())
       broadcastWorkspaceChanged()
     }
     return result
@@ -214,7 +222,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
         const pmRoot = getPmRoot()
         if (repoPath) initGit(repoPath)
         if (pmRoot) {
-          fileWatcherService.start(pmRoot)
+          // Every available root gets a file watcher; the PM watchers stay on
+          // the PM root alone (WS19-10).
+          fileWatcherService.start(getWorkspaceRoots())
           kanbanWatcher.start(pmRoot)
           workstreamWatcher.start(pmRoot)
           wikiWatcher.start(pmRoot)

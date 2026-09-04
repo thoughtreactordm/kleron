@@ -77,8 +77,10 @@ declare global {
       onTerminalData: (callback: (payload: { id: string; data: string }) => void) => () => void
       onTerminalExit: (callback: (payload: { id: string; exitCode: number }) => void) => () => void
       onRemoteControlUrl: (callback: (payload: { id: string; url: string }) => void) => () => void
-      onFsChanged: (callback: (payload: { dir: string }) => void) => () => void
-      onGitChanged: (callback: (payload: { refs: boolean; status: boolean }) => void) => () => void
+      onFsChanged: (callback: (payload: { dir: string; root?: string }) => void) => () => void
+      onGitChanged: (
+        callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+      ) => () => void
       gitStatus: () => Promise<{ branch: string; isDirty: boolean }>
       gitGetFileAtRef: (ref: string, filepath: string) => Promise<string>
       gitHeadSha: () => Promise<string | null>

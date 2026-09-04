@@ -59,7 +59,11 @@ import { settingsService } from './services/SettingsService'
 import { closeAllChatDatabases } from './services/ChatDatabase'
 import { FileWatcherService } from './services/FileWatcherService'
 import { ptyRegistry } from './services/ptyRegistry'
-import { getCurrentProjectPath, setCurrentProjectPath } from './services/projectState'
+import {
+  getCurrentProjectPath,
+  getWorkspaceRoots,
+  setCurrentProjectPath
+} from './services/projectState'
 import {
   initProjectClaimRegistry,
   claimProject,
@@ -212,7 +216,9 @@ app.whenReady().then(() => {
         // load on launch, not only after an unrelated config edit.
         syncUserServerProjectRoot(activeProject)
         initGit(activeProject)
-        fileWatcherService.start(activeProject)
+        // Single-folder startup is a one-root workspace; start() still takes the
+        // full root list so multi-root reopen works unchanged (WS19-10).
+        fileWatcherService.start(getWorkspaceRoots())
         kanbanWatcher.start(activeProject)
         workstreamWatcher.start(activeProject)
         wikiWatcher.start(activeProject)

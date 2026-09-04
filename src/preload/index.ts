@@ -131,9 +131,10 @@ const api = {
     }
   },
 
-  // File watcher (fs:changed push)
-  onFsChanged: (callback: (payload: { dir: string }) => void): (() => void) => {
-    const handler = (_: unknown, payload: { dir: string }): void => callback(payload)
+  // File watcher (fs:changed push). `root` is the owning workspace root the
+  // changed dir belongs to (WS19-10 multi-root).
+  onFsChanged: (callback: (payload: { dir: string; root?: string }) => void): (() => void) => {
+    const handler = (_: unknown, payload: { dir: string; root?: string }): void => callback(payload)
     ipcRenderer.on('fs:changed', handler)
     return () => {
       ipcRenderer.removeListener('fs:changed', handler)
@@ -141,10 +142,15 @@ const api = {
   },
 
   // Git watcher (git:changed push) — payload flags what changed: `refs` (commit
-  // graph / ref pointers) and/or `status` (working tree / index).
-  onGitChanged: (callback: (payload: { refs: boolean; status: boolean }) => void): (() => void) => {
-    const handler = (_: unknown, payload?: { refs: boolean; status: boolean }): void =>
-      callback(payload ?? { refs: true, status: true })
+  // graph / ref pointers) and/or `status` (working tree / index). `root` is the
+  // owning workspace root the change belongs to (WS19-10 multi-root).
+  onGitChanged: (
+    callback: (payload: { refs: boolean; status: boolean; root?: string }) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      payload?: { refs: boolean; status: boolean; root?: string }
+    ): void => callback(payload ?? { refs: true, status: true })
     ipcRenderer.on('git:changed', handler)
     return () => {
       ipcRenderer.removeListener('git:changed', handler)
