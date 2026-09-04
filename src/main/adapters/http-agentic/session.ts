@@ -120,9 +120,12 @@ export class HttpAgenticSession {
 
     if (this.sessions.has(conversationId)) this.stop(conversationId)
 
-    // Ollama is the only HTTP brand wired end-to-end in the skeleton; the model
-    // falls back to the configured Ollama default when the renderer omits one.
-    const model = opts.model || settingsService.get('ollama.model')
+    // Ollama has a settings default; remote HTTP brands require an explicit
+    // model from the picker (their catalogs are large and key-gated).
+    const model = opts.model || (brand === 'ollama' ? settingsService.get('ollama.model') : '')
+    if (!model) {
+      throw new Error(`[http-agentic] no model specified for brand '${brand}'`)
+    }
     const provider = resolveProvider(brand) // throws for unconfigured brands
     // Probe the selected model so a tool-capable one flips planFlow → 'emulated'
     // (exposing kleron_propose_plan + Plan mode). Falls back to the static floor.

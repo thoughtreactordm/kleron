@@ -9,6 +9,7 @@ import {
   type SettingsSectionId
 } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
 import { useCommandRegistry } from './useCommandRegistry'
 
 export function usePanelCommands(): void {
@@ -91,6 +92,9 @@ export function usePanelCommands(): void {
 
   registerAction('settings:open-provider-keys', () => {
     openSettingsSection('ai')
+  })
+  registerAction('openrouter:refresh-models', () => {
+    void useOpenRouterModels().listModels(true)
   })
 
   const settingsStore = useSettingsStore()

@@ -206,6 +206,7 @@ function capabilityBadges(agent: AgentConfig): AgentSelectorBadge[] {
 
   const tools =
     cap?.supportsToolUse ??
+    agent.supportsToolUse ??
     (agent.brand === 'ollama' || agent.brand === 'openrouter' || agent.brand === 'kimi'
       ? false
       : agent.brand != null)

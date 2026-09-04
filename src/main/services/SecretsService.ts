@@ -1,6 +1,11 @@
 // SecretsService — encrypt provider API keys at rest via Electron safeStorage.
 // Ciphertext (or a prefixed plaintext fallback) lives in settings.json under
 // the schema keys; the renderer never sees plaintext. See [[kra-runtime-design]] Q7.
+//
+// Electron-free — settings (and crypto, in tests) are injected. Production
+// wiring lives in `secretsHost.ts`; a lazy `require('./SettingsService')` is
+// NOT an option, since relative requires do not survive the bundle into
+// `out/main/index.js`.
 
 import {
   SECRET_ENC_PREFIX,
@@ -24,13 +29,10 @@ export interface SecretSettingsStore {
   reset<K extends keyof SettingsSchema>(key: K): void
 }
 
-function lazySettings(): SecretSettingsStore {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  return require('./SettingsService').settingsService as SecretSettingsStore
-}
-
 function electronCrypto(): SecretCrypto {
   // Lazy require keeps this module importable in vitest when a mock is injected.
+  // `electron` is an external runtime module, so this survives the asar bundle
+  // (unlike a relative require of a source file, which does not — see secretsHost).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { safeStorage } = require('electron') as typeof import('electron')
   return {
@@ -50,9 +52,9 @@ export class SecretsService {
   private readonly crypto: SecretCrypto
   private readonly settings: SecretSettingsStore
 
-  constructor(opts?: { crypto?: SecretCrypto; settings?: SecretSettingsStore }) {
-    this.crypto = opts?.crypto ?? electronCrypto()
-    this.settings = opts?.settings ?? lazySettings()
+  constructor(opts: { crypto?: SecretCrypto; settings: SecretSettingsStore }) {
+    this.crypto = opts.crypto ?? electronCrypto()
+    this.settings = opts.settings
   }
 
   isEncryptionAvailable(): boolean {
@@ -156,12 +158,4 @@ export function assertSecretKey(key: string): SecretSettingKey {
     throw new Error(`not a secret settings key: ${key}`)
   }
   return key
-}
-
-let singleton: SecretsService | undefined
-
-/** Main-process singleton — lazy so unit tests can import the class without Electron. */
-export function getSecretsService(): SecretsService {
-  singleton ??= new SecretsService()
-  return singleton
 }

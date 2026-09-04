@@ -9,9 +9,14 @@ import type { CapabilityId } from '@shared/capabilities'
 import { getAdapter } from '@shared/adapters'
 import type { KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import type { OpenRouterModelInfo } from '@shared/openrouter'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
 export const OLLAMA_AGENT_PREFIX = 'ollama:'
+
+/** Stable id prefix for synthesized OpenRouter agents (`openrouter:<model id>`). */
+export const OPENROUTER_AGENT_PREFIX = 'openrouter:'
 
 /** Windows .ps1 shim fails on execution policy — use .cmd entrypoint instead */
 const CODEX_CMD = window?.api?.platform === 'win32' ? 'codex.cmd' : 'codex'
@@ -299,6 +304,31 @@ function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
   }))
 }
 
+/**
+ * Synthesize an AgentConfig per OpenRouter catalog entry. Empty when the API
+ * key is unset or the catalog fetch failed — OpenRouter is absent from
+ * BRAND_CAPABILITY, so `isAgentAvailable` fails open and the picker simply
+ * hides the brand group when this list is empty.
+ */
+function buildOpenRouterAgents(models: OpenRouterModelInfo[]): AgentConfig[] {
+  return models.map((m) => ({
+    id: `${OPENROUTER_AGENT_PREFIX}${m.id}`,
+    label: m.label,
+    model: m.id,
+    brand: 'openrouter' as const,
+    icon: 'i-lucide-waypoints',
+    cliCommand: 'openrouter',
+    shell: AGENT_SHELL,
+    supportsRemoteControl: false,
+    supportsResume: false,
+    supportsEffort: false,
+    supportsStreamInput: false,
+    supportsVision: m.vision,
+    supportsToolUse: m.tools,
+    metered: true
+  }))
+}
+
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
@@ -316,11 +346,16 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
   const ollama = useOllamaModels()
+  const openrouter = useOpenRouterModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
   const agents = computed(() => {
-    return [...PHASE1_AGENTS, ...buildOllamaAgents(ollama.installed.value)]
+    return [
+      ...PHASE1_AGENTS,
+      ...buildOllamaAgents(ollama.installed.value),
+      ...buildOpenRouterAgents(openrouter.models.value)
+    ]
   })
 
   /** Whether an agent's gating CLI is detected (fails open before detection). */

@@ -1,7 +1,7 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import fs from 'fs'
 import { settingsService } from '../services/SettingsService'
-import { getSecretsService } from '../services/SecretsService'
+import { getSecretsService } from '../services/secretsHost'
 import { broadcast } from '../services/windowBroadcast'
 import { isSecretSettingKey, redactSecrets, type SettingsSchema } from '@shared/settings'
 

@@ -23,6 +23,13 @@ describe('resolveCapabilities', () => {
     expect(caps.usesMarkerFallback).toBe(false)
   })
 
+  it('flips the OpenRouter floor the same way for a tool-capable catalog hit', async () => {
+    const caps = await resolveCapabilities(fakeProvider(true), 'openrouter', 'openai/gpt-4o')
+    expect(caps.planFlow).toBe('emulated')
+    expect(caps.taskSource).toBe('mcp')
+    expect(caps.usesMarkerFallback).toBe(false)
+  })
+
   it('keeps the static floor for a tool-less model', async () => {
     const caps = await resolveCapabilities(fakeProvider(false), 'ollama', 'tiny-notools')
     expect(caps.planFlow).toBe('none')

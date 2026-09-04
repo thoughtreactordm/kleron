@@ -489,6 +489,13 @@ const api = {
   ollamaOpenExternal: (url: string) =>
     ipcRenderer.invoke('ollama:openExternal', url) as Promise<void>,
 
+  // OpenRouter catalog (WS2-2) — key-gated; empty when unset.
+  openrouterListModels: (force?: boolean) =>
+    ipcRenderer.invoke('openrouter:listModels', force ? { force: true } : undefined) as Promise<
+      | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
+      | { ok: false; error: { type: string; message: string } }
+    >,
+
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>
     ipcRenderer.invoke('capabilities:detect') as Promise<

@@ -260,6 +260,12 @@ declare global {
       ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
+      openrouterListModels: (
+        force?: boolean
+      ) => Promise<
+        | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
+        | { ok: false; error: { type: string; message: string } }
+      >
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>

@@ -31,6 +31,7 @@ import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
 import { chatPanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
 import { reportCritical } from '@shared/errorStrategy'
 
 export interface SlashCommand {
@@ -2163,6 +2164,7 @@ export const useChatStore = defineStore('chat', () => {
     _initialized = true
 
     useOllamaModels().listInstalled()
+    useOpenRouterModels().listModels()
     loadSlashCommands()
 
     // Populate conversation summaries up front so anything that derives from

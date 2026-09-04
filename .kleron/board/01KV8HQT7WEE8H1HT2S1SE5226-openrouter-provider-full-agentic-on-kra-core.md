@@ -1,7 +1,7 @@
 ---
 taskId: 01KV8HQT7WEE8H1HT2S1SE5226
 title: 'OpenRouter provider (full agentic, on KRA core)'
-status: backlog
+status: in-progress
 priority: low
 labels:
   - kra
@@ -15,7 +15,7 @@ dependsOn:
 effort: high
 order: 0
 created: '2026-06-16T15:45:27.804Z'
-updated: '2026-06-17T15:53:49.305Z'
+updated: '2026-09-04T02:52:31.728Z'
 ---
 **Agent:** _tbd_ (effort: high) · OpenRouter as a full-agentic adapter on the provider-agnostic KRA runtime.
 

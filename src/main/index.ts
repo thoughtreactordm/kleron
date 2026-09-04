@@ -8,6 +8,7 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
+import { registerOpenRouterHandlers } from './ipc/openrouterHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
@@ -137,6 +138,7 @@ app.whenReady().then(() => {
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
   registerOllamaHandlers()
+  registerOpenRouterHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
   registerMcpLibraryHandlers()

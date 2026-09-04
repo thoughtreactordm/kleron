@@ -84,6 +84,12 @@ export interface AgentConfig {
    */
   supportsVision?: boolean
   /**
+   * When true, this model advertises native tool calling (OpenRouter catalog
+   * `supported_parameters`, etc.). HTTP-agentic brands default to false in the
+   * picker unless this (or `capability.supportsToolUse`) is set.
+   */
+  supportsToolUse?: boolean
+  /**
    * When true, running this model bills raw API usage rather than drawing from the
    * subscription allotment. Surfaces a cost warning icon in the agent picker.
    */

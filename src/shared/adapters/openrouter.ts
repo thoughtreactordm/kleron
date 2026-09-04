@@ -3,11 +3,11 @@ import { KLERON_MARKER_GRAMMAR } from './markerGrammar'
 
 /**
  * OpenRouter — HTTP-agentic brand served by the in-process runtime
- * (`src/main/adapters/http-agentic/`), not a CLI spawn, so MCP attachment
- * doesn't apply. Descriptor-only floor: tool-capable models gain the kleron_*
- * tools via the OpenAI-compat tool-call API, tool-less models fall back to the
- * marker grammar. Per-model capability detection + the full provider adapter
- * land in later WS2 cards (see [[kra-runtime-design]] card 9).
+ * (`src/main/adapters/http-agentic/providers/openrouter.ts`), not a CLI spawn,
+ * so MCP attachment doesn't apply. Descriptor-only floor: tool-capable models
+ * gain the kleron_* tools via the OpenAI-compat tool-call API (probe flips
+ * planFlow/taskSource/markerFallback in `resolveCapabilities`); tool-less
+ * models stay on the marker grammar.
  *
  * `parser: 'ollama'` is vestigial — the runtime emits StreamEvents directly.
  */

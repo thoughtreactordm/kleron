@@ -280,13 +280,18 @@ watch(
   { immediate: true }
 )
 
-const ollamaSupportsPlan = computed(
-  () => !!selectedOllamaModel.value && ollama.supportsTools(selectedOllamaModel.value)
-)
+const httpAgenticSupportsPlan = computed(() => {
+  const agent = composerAgent.value
+  if (!agent || !isHttpAgenticBrand(agent.brand)) return false
+  if (agent.brand === 'ollama') {
+    return !!agent.model && ollama.supportsTools(agent.model)
+  }
+  return agent.supportsToolUse === true
+})
 
 const availablePermissionModes = computed(() => {
   const allowed = [...(permissionAdapter.value?.capabilities.permissionModes ?? [])]
-  if (ollamaSupportsPlan.value && !allowed.includes('plan')) allowed.push('plan')
+  if (httpAgenticSupportsPlan.value && !allowed.includes('plan')) allowed.push('plan')
   return PERMISSION_MODES.filter((m) => allowed.includes(m.value))
 })
 

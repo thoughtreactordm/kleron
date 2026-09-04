@@ -122,6 +122,11 @@ describe('resolveLocalAgent', () => {
       model: 'qwen3:8b',
       label: 'qwen3:8b'
     })
+    expect(resolveLocalAgent('openrouter:anthropic/claude-sonnet-4')).toEqual({
+      brand: 'openrouter',
+      model: 'anthropic/claude-sonnet-4',
+      label: 'openrouter:anthropic/claude-sonnet-4'
+    })
   })
 })
 

@@ -28,4 +28,13 @@ describe('Ollama models commands', () => {
       icon: 'i-lucide-key-round'
     })
   })
+
+  it('exposes the Refresh OpenRouter Models command in the palette', () => {
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'openrouter:refresh-models',
+      label: 'OpenRouter: Refresh Models',
+      category: 'Panels',
+      icon: 'i-lucide-refresh-cw'
+    })
+  })
 })

@@ -12,6 +12,10 @@ import type { AgentBrand } from '../../../../shared/adapters/types'
 export interface ModelInfo {
   id: string
   label?: string
+  /** Native OpenAI-compat tool calling, when the catalog advertises it. */
+  tools?: boolean
+  /** Image input, when the catalog advertises it. */
+  vision?: boolean
 }
 
 export interface HttpProvider {
@@ -26,8 +30,8 @@ export interface HttpProvider {
   buildBody(req: NormalizedRequest): unknown
   /** Parse one raw stream chunk into a merged NormalizedDelta (see `stream.ts`). */
   parseStreamChunk(raw: string, state: StreamState): NormalizedDelta
-  /** Per-model capability probe — STUB until card 4. */
+  /** Per-model capability probe (native `tools[]` support). */
   probeModel(model: string): Promise<ModelCapabilities>
-  /** List selectable models — STUB until the per-provider card. */
+  /** List selectable models from the provider catalog. */
   listModels(): Promise<ModelInfo[]>
 }

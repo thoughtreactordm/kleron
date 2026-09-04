@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  invalidateOpenRouterCatalog,
+  OpenRouterProvider,
+  parseOpenRouterModels
+} from '../providers/openrouter'
+
+afterEach(() => {
+  invalidateOpenRouterCatalog()
+  vi.unstubAllGlobals()
+})
+
+const sampleCatalog = {
+  data: [
+    {
+      id: 'openai/gpt-4o',
+      name: 'OpenAI: GPT-4o',
+      architecture: { input_modalities: ['text', 'image'], output_modalities: ['text'] },
+      supported_parameters: ['tools', 'temperature']
+    },
+    {
+      id: 'meta-llama/llama-3.2-3b-instruct',
+      name: 'Meta: Llama 3.2 3B Instruct',
+      architecture: { input_modalities: ['text'], output_modalities: ['text'] },
+      supported_parameters: ['temperature']
+    },
+    {
+      id: 'openai/text-embedding-3-small',
+      name: 'OpenAI: Text Embedding 3 Small',
+      architecture: { input_modalities: ['text'], output_modalities: ['embeddings'] },
+      supported_parameters: []
+    }
+  ]
+}
+
+function stubCatalogFetch(payload: unknown = sampleCatalog, status = 200): void {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string | URL, init?: RequestInit) => {
+      if (status !== 200) {
+        return new Response('nope', { status, statusText: 'Denied' })
+      }
+      expect(String(url)).toBe('https://openrouter.ai/api/v1/models')
+      expect(init?.method).toBe('GET')
+      const headers = new Headers(init?.headers)
+      expect(headers.get('Authorization')).toBe('Bearer sk-test')
+      expect(headers.get('HTTP-Referer')).toBe('https://kleron.app')
+      expect(headers.get('X-Title')).toBe('Kleron')
+      return new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' }
+      })
+    })
+  )
+}
+
+describe('parseOpenRouterModels', () => {
+  it('keeps text models, flags tools/vision, and drops embeddings', () => {
+    const models = parseOpenRouterModels(sampleCatalog)
+    expect(models.map((m) => m.id)).toEqual(['openai/gpt-4o', 'meta-llama/llama-3.2-3b-instruct'])
+    expect(models.find((m) => m.id === 'openai/gpt-4o')).toEqual({
+      id: 'openai/gpt-4o',
+      label: 'OpenAI: GPT-4o',
+      tools: true,
+      vision: true
+    })
+    expect(models.find((m) => m.id === 'meta-llama/llama-3.2-3b-instruct')?.tools).toBe(false)
+  })
+
+  it('returns [] for a malformed payload', () => {
+    expect(parseOpenRouterModels(null)).toEqual([])
+    expect(parseOpenRouterModels({ data: 'nope' })).toEqual([])
+  })
+})
+
+describe('OpenRouterProvider', () => {
+  const provider = (): OpenRouterProvider =>
+    new OpenRouterProvider({
+      baseUrl: 'https://openrouter.ai/api/v1/',
+      apiKey: 'sk-test',
+      referer: 'https://kleron.app',
+      title: 'Kleron'
+    })
+
+  it('targets /chat/completions on the v1 base with Bearer + ranking headers', () => {
+    const p = provider()
+    expect(p.id).toBe('openrouter')
+    expect(p.baseUrl()).toBe('https://openrouter.ai/api/v1')
+    expect(p.chatPath).toBe('/chat/completions')
+    expect(p.authHeaders()).toEqual({
+      Authorization: 'Bearer sk-test',
+      'HTTP-Referer': 'https://kleron.app',
+      'X-Title': 'Kleron'
+    })
+  })
+
+  it('omits empty ranking headers', () => {
+    const p = new OpenRouterProvider({
+      baseUrl: 'https://openrouter.ai/api/v1',
+      apiKey: 'sk-test',
+      referer: '  ',
+      title: ''
+    })
+    expect(p.authHeaders()).toEqual({ Authorization: 'Bearer sk-test' })
+  })
+
+  it('builds an OpenAI-compat streaming body', () => {
+    const body = provider().buildBody({
+      model: 'openai/gpt-4o',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }]
+    }) as Record<string, unknown>
+    expect(body.stream).toBe(true)
+    expect(body.model).toBe('openai/gpt-4o')
+    expect(body.tools).toHaveLength(1)
+  })
+
+  it('lists models and probes tools from the catalog', async () => {
+    stubCatalogFetch()
+    const p = provider()
+    const listed = await p.listModels()
+    expect(listed.map((m) => m.id)).toEqual(['openai/gpt-4o', 'meta-llama/llama-3.2-3b-instruct'])
+    expect(await p.probeModel('openai/gpt-4o')).toEqual({ tools: true })
+    expect(await p.probeModel('meta-llama/llama-3.2-3b-instruct')).toEqual({ tools: false })
+    expect(await p.probeModel('unknown/model')).toEqual({ tools: false })
+    // catalog is cached — a second list does not re-fetch
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('surfaces a catalog HTTP error', async () => {
+    stubCatalogFetch(undefined, 401)
+    await expect(provider().listModels()).rejects.toThrow(/HTTP 401/)
+  })
+})

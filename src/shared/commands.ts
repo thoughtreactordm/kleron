@@ -764,6 +764,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-key-round'
   },
   {
+    id: 'openrouter:refresh-models',
+    label: 'OpenRouter: Refresh Models',
+    category: 'Panels',
+    icon: 'i-lucide-refresh-cw'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',
