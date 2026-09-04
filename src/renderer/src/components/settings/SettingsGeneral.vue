@@ -29,6 +29,14 @@
       </UFormField>
 
       <UFormField
+        v-show="vis('workspace.restoreLast')"
+        label="Restore last workspace"
+        description="Reopen the last workspace — its folders and PM root — when Kleron launches."
+      >
+        <USwitch v-model="restoreLastWorkspace" />
+      </UFormField>
+
+      <UFormField
         v-show="vis('onboarding.completed')"
         label="Setup wizard"
         description="Re-run the first-launch onboarding wizard to reconfigure agents and preferences."
@@ -108,5 +116,10 @@ const confirmBeforeCheckout = computed({
 const minimalTopMenu = computed({
   get: () => settingsStore.get('general.minimalTopMenu'),
   set: (v: boolean) => settingsStore.set('general.minimalTopMenu', v)
+})
+
+const restoreLastWorkspace = computed({
+  get: () => settingsStore.get('workspace.restoreLast'),
+  set: (v: boolean) => settingsStore.set('workspace.restoreLast', v)
 })
 </script>

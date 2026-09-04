@@ -61,6 +61,13 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Always collapse the top menu bar into a hamburger dropdown, regardless of window width',
     group: 'general'
   },
+  {
+    key: 'workspace.restoreLast',
+    valueType: 'boolean',
+    default: true,
+    description: 'Restore the last workspace (folders + PM root) on launch',
+    group: 'general'
+  },
 
   // ── Editor ───────────────────────────────────────────────────────────────
   {

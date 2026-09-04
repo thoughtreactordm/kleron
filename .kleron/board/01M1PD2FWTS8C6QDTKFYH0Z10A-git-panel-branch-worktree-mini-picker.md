@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD2FWTS8C6QDTKFYH0Z10A
 title: Git panel branch/worktree mini-picker
-status: todo
+status: in-review
 priority: medium
 labels:
   - git
@@ -12,9 +12,9 @@ workstreamId: WS19-7
 dependsOn:
   - 01M1PD1YXPX1VSKPP2QK07FTMB
   - 01M1PD1DS68A8TGCG5VEM7G6GT
-order: 15
+order: 3
 created: '2026-09-04T14:27:27.769Z'
-updated: '2026-09-04T14:27:27.769Z'
+updated: '2026-09-04T17:08:09.416Z'
 ---
 A compact switcher in the Git panel's header toolbar so you never have to reach for the top bar mid-git-session.
 

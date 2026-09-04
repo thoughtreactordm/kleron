@@ -54,6 +54,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Always collapse the File Edit View menus into a single hamburger dropdown regardless of window width'
   },
   {
+    id: 'workspace.restoreLast',
+    section: 'general',
+    label: 'Restore last workspace',
+    description: 'Reopen the last workspace folders and PM root when Kleron launches'
+  },
+  {
     id: 'general.skipDeleteConfirm',
     section: 'general',
     label: 'Skip delete confirmation',

@@ -279,6 +279,35 @@ const api = {
     }
   },
 
+  // Workspace registry (WS19-8) — the active workspace and multi-folder mutation.
+  workspaceGet: () =>
+    ipcRenderer.invoke('workspace:get') as Promise<import('../shared/workspace').Workspace | null>,
+  workspaceAddFolder: (folderPath: string) =>
+    ipcRenderer.invoke('workspace:addFolder', folderPath) as Promise<
+      import('../shared/workspace').AddFolderResult
+    >,
+  workspaceRemoveFolder: (folderId: string) =>
+    ipcRenderer.invoke('workspace:removeFolder', folderId) as Promise<
+      import('../shared/workspace').RemoveFolderResult
+    >,
+  workspaceSetActiveRepo: (activeRepo: import('../shared/workspace').ActiveRepo) =>
+    ipcRenderer.invoke('workspace:setActiveRepo', activeRepo) as Promise<void>,
+  workspaceSetPmRoot: (folderId: string) =>
+    ipcRenderer.invoke('workspace:setPmRoot', folderId) as Promise<{ ok: boolean }>,
+  workspaceSaveAs: (filePath: string) =>
+    ipcRenderer.invoke('workspace:saveAs', filePath) as Promise<{ ok: boolean }>,
+  workspaceOpen: (filePath: string) =>
+    ipcRenderer.invoke('workspace:open', filePath) as Promise<
+      import('../shared/workspace').OpenWorkspaceResult
+    >,
+  onWorkspaceChanged: (callback: () => void): (() => void) => {
+    const handler = (): void => callback()
+    ipcRenderer.on('workspace:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('workspace:changed', handler)
+    }
+  },
+
   // Ctrl+W close-tab shortcut — intercepted in main to prevent Chromium closing the window
   onCloseTab: (callback: () => void): (() => void) => {
     const handler = (): void => callback()

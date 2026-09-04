@@ -1,16 +1,16 @@
 ---
 taskId: 01M1PD1YXPX1VSKPP2QK07FTMB
 title: Git panel narrow-only + header toolbar
-status: todo
+status: in-review
 priority: high
 labels:
   - git
   - panel
 workstream: WS19
 workstreamId: WS19-5
-order: 13
+order: 4
 created: '2026-09-04T14:27:10.389Z'
-updated: '2026-09-04T14:27:10.389Z'
+updated: '2026-09-04T16:42:16.569Z'
 ---
 `VersionControlView.vue` is an `@container` with an `@md:` breakpoint splitting into two layouts. Delete the wide branch and everything that only rendered in it, and centralise operations into one toolbar.
 

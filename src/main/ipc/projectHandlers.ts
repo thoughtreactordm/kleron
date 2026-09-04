@@ -11,13 +11,27 @@
 import { ipcMain, dialog } from 'electron'
 import fs from 'fs'
 import path from 'path'
-import { getCurrentProjectPath, setCurrentProjectPath } from '../services/projectState'
+import {
+  getCurrentProjectPath,
+  setCurrentProjectPath,
+  getWorkspace,
+  getPmRoot,
+  getActiveRepoPath,
+  addFolder,
+  removeFolder,
+  setActiveRepo,
+  setPmRoot,
+  saveWorkspaceAs,
+  openWorkspaceFile
+} from '../services/projectState'
 import {
   claimProject,
   releaseProject,
   isClaimedByOther,
   listClaimedByOthers
 } from '../services/ProjectClaimRegistry'
+import { getMainWindow } from '../window/WindowManager'
+import type { ActiveRepo } from '../../shared/workspace'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { initGit, clearGit } from '../git/gitService'
@@ -108,6 +122,88 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       loopWatcher.stop()
     }
     return { ok: true as const }
+  })
+
+  // ── Workspace registry (WS19-8) ──────────────────────────────────────────
+  // The renderer reads the active workspace and drives multi-folder changes
+  // through these. Single-folder open still flows through project:setPath above,
+  // which builds an implicit one-folder workspace — so these are dormant until
+  // the multi-folder UI (WS19-16) starts calling them.
+
+  function broadcastWorkspaceChanged(): void {
+    getMainWindow()?.webContents.send('workspace:changed')
+  }
+
+  ipcMain.handle('workspace:get', () => getWorkspace())
+
+  ipcMain.handle('workspace:addFolder', (_event, folderPath: string) => {
+    if (isClaimedByOther(folderPath)) {
+      return { ok: false as const, reason: 'claimed' as const }
+    }
+    const result = addFolder(folderPath)
+    if (result.ok) {
+      claimProject(folderPath)
+      broadcastWorkspaceChanged()
+    }
+    return result
+  })
+
+  ipcMain.handle('workspace:removeFolder', (_event, folderId: string) => {
+    const folder = getWorkspace()?.folders.find((f) => f.id === folderId)
+    const result = removeFolder(folderId)
+    if (result.ok && folder) {
+      releaseProject(folder.path)
+      broadcastWorkspaceChanged()
+    }
+    return result
+  })
+
+  ipcMain.handle('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
+    if (!setActiveRepo(activeRepo)) return
+    const repoPath = getActiveRepoPath()
+    if (repoPath) initGit(repoPath)
+    broadcastWorkspaceChanged()
+  })
+
+  ipcMain.handle('workspace:setPmRoot', (_event, folderId: string) => {
+    const oldPm = getPmRoot()
+    if (!setPmRoot(folderId)) return { ok: false as const }
+    const newPm = getPmRoot()
+    if (oldPm && oldPm !== newPm) closeChatDatabase(oldPm)
+    if (newPm) {
+      kanbanWatcher.start(newPm)
+      workstreamWatcher.start(newPm)
+      wikiWatcher.start(newPm)
+      loopWatcher.start(newPm)
+      maybeAutoInitKanban()
+    }
+    broadcastWorkspaceChanged()
+    return { ok: true as const }
+  })
+
+  ipcMain.handle('workspace:saveAs', (_event, filePath: string) => {
+    const ok = saveWorkspaceAs(filePath)
+    if (ok) broadcastWorkspaceChanged()
+    return { ok }
+  })
+
+  ipcMain.handle('workspace:open', (_event, filePath: string) => {
+    const result = openWorkspaceFile(filePath)
+    if (result.ok) {
+      const repoPath = getActiveRepoPath()
+      const pmRoot = getPmRoot()
+      if (repoPath) initGit(repoPath)
+      if (pmRoot) {
+        fileWatcherService.start(pmRoot)
+        kanbanWatcher.start(pmRoot)
+        workstreamWatcher.start(pmRoot)
+        wikiWatcher.start(pmRoot)
+        loopWatcher.start(pmRoot)
+        maybeAutoInitKanban()
+      }
+      broadcastWorkspaceChanged()
+    }
+    return result
   })
 
   ipcMain.handle('dialog:openFolder', async () => {

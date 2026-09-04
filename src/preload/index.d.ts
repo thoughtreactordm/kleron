@@ -3,6 +3,13 @@ import type { PreviewApi } from './preview'
 import type { TerminalShellInfo } from '../shared/terminalShell'
 import type { AgentImageBlock } from '../shared/agentImages'
 import type {
+  Workspace,
+  ActiveRepo,
+  AddFolderResult,
+  RemoveFolderResult,
+  OpenWorkspaceResult
+} from '../shared/workspace'
+import type {
   LspDiagnosticsPayload,
   LspNotification,
   LspRequestKind,
@@ -162,6 +169,14 @@ declare global {
       isProjectClaimed: (projectPath: string) => Promise<boolean>
       onProjectClaimsChanged: (callback: () => void) => () => void
       onProjectReopen: (callback: (path: string) => void) => () => void
+      workspaceGet: () => Promise<Workspace | null>
+      workspaceAddFolder: (folderPath: string) => Promise<AddFolderResult>
+      workspaceRemoveFolder: (folderId: string) => Promise<RemoveFolderResult>
+      workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
+      workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
+      workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>
+      workspaceOpen: (filePath: string) => Promise<OpenWorkspaceResult>
+      onWorkspaceChanged: (callback: () => void) => () => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void
       // Settings IPC (WS-A-2)

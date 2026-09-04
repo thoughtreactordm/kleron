@@ -96,6 +96,8 @@ export interface SettingsSchema {
   'general.confirmBeforeCheckout': boolean
   /** Always collapse the top menu bar into a hamburger dropdown, regardless of window width */
   'general.minimalTopMenu': boolean
+  /** Restore the last workspace (folders + PM root) on launch */
+  'workspace.restoreLast': boolean
 
   // Editor
   /** Font stack for the code editor */

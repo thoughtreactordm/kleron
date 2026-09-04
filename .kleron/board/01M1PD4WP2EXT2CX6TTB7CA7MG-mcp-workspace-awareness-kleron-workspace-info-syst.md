@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD4WP2EXT2CX6TTB7CA7MG
 title: 'MCP workspace awareness: kleron_workspace_info + system-prompt steer'
-status: backlog
+status: todo
 priority: medium
 labels:
   - workspace
@@ -11,9 +11,9 @@ workstream: WS19
 workstreamId: WS19-15
 dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
-order: 91
+order: 9
 created: '2026-09-04T14:28:46.401Z'
-updated: '2026-09-04T14:28:46.401Z'
+updated: '2026-09-04T17:09:14.571Z'
 ---
 Agent PTYs still run in one directory — that is fine and expected. Breadth comes from the MCP layer instead.
 
