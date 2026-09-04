@@ -1,8 +1,9 @@
 import { ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { useAppStore } from './app'
+import { useWorkspaceStore } from './workspace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
-import type { GitFileStatus, GitFileStatusValue } from '@renderer/types'
+import type { FileStatusEntry, GitFileStatusValue, RootStatus } from '@renderer/types'
 import { swallowTransient } from '@shared/errorStrategy'
 
 // Priority order: lower index = higher priority
@@ -17,23 +18,20 @@ const STATUS_PRIORITY: GitFileStatusValue[] = [
 
 export const useGitStore = defineStore('git', () => {
   const appStore = useAppStore()
+  const workspaceStore = useWorkspaceStore()
 
-  // Branch + dirty state (from useGitStatus)
+  // Branch + dirty state (from useGitStatus) — active (pinned) repo only.
   const branch = ref<string | null>(null)
   const isDirty = ref(false)
 
-  // File status state (from gitStatus store)
-  const fileStatuses = ref(new Map<string, GitFileStatus>())
-  const dirStatuses = ref(new Map<string, GitFileStatusValue>())
   /**
-   * Wholly-ignored directories, repo-relative and without a trailing slash.
-   * `git status --ignored=traditional` collapses these to one entry rather than
-   * listing their contents, so membership can't be an exact map lookup — every
-   * path under one of these prefixes is ignored too. Kept small by definition
-   * (one entry per ignored tree, not per ignored file), so a linear scan per
-   * tree node is cheaper than materialising the collapsed subtrees.
+   * Decoration state keyed by absolute root path (WS19-12). Git is pinned to one
+   * active repo for branches/log/ahead-behind, but every workspace root needs
+   * its own colours + ignored dimming, so each root carries its own `RootStatus`.
+   * `getFileStatus`/`getDirStatus` resolve a path's owning root by prefix and read
+   * from the matching entry — no caller passes a root any more.
    */
-  const ignoredDirs = ref<string[]>([])
+  const statusesByRoot = ref(new Map<string, RootStatus>())
 
   // Panel-level state
   const stagedFiles = ref<Array<{ path: string; status: string }>>([])
@@ -78,20 +76,80 @@ export const useGitStore = defineStore('git', () => {
     branches.value = branchList
   }
 
+  /** The roots to decorate: every workspace folder, or the sole project when unset. */
+  function currentRoots(): string[] {
+    const folders = workspaceStore.folders
+    if (folders.length) return folders.map((f) => f.path)
+    return appStore.currentProject ? [appStore.currentProject.path] : []
+  }
+
+  /**
+   * Pull the cheap per-root status feed and fold it into `statusesByRoot`. Driven
+   * by the shared git poll timer from WS19-10 (which fans a `git:changed` event to
+   * every root, landing here via `refresh()`), plus workspace folder changes.
+   */
+  async function refreshRootStatuses(): Promise<void> {
+    const roots = currentRoots()
+    if (!roots.length) return
+
+    let byRoot: Record<string, FileStatusEntry[]>
+    try {
+      byRoot = await window.api.gitStatusesForRoots(roots)
+    } catch {
+      // Transient git failure — keep last known colours rather than clearing.
+      return
+    }
+
+    // Drop roots that are no longer part of the workspace.
+    for (const key of [...statusesByRoot.value.keys()]) {
+      if (!roots.includes(key)) statusesByRoot.value.delete(key)
+    }
+    for (const root of roots) {
+      applyRootStatus(root, byRoot[root] ?? [])
+    }
+  }
+
+  /** Diff a freshly-parsed `RootStatus` into the store in place, minimising re-renders. */
+  function applyRootStatus(root: string, entries: FileStatusEntry[]): void {
+    const built = buildRootStatus(entries)
+    const existing = statusesByRoot.value.get(root)
+    if (!existing) {
+      statusesByRoot.value.set(root, built)
+      return
+    }
+
+    // Only touch changed keys so a root whose tree is unchanged does not
+    // invalidate every FileTreeNode computed on each 5s poll.
+    for (const key of existing.files.keys()) {
+      if (!built.files.has(key)) existing.files.delete(key)
+    }
+    for (const [key, val] of built.files) {
+      if (existing.files.get(key) !== val) existing.files.set(key, val)
+    }
+    for (const key of existing.dirs.keys()) {
+      if (!built.dirs.has(key)) existing.dirs.delete(key)
+    }
+    for (const [key, val] of built.dirs) {
+      if (existing.dirs.get(key) !== val) existing.dirs.set(key, val)
+    }
+    if (
+      existing.ignoredDirs.length !== built.ignoredDirs.length ||
+      built.ignoredDirs.some((d, i) => existing.ignoredDirs[i] !== d)
+    ) {
+      existing.ignoredDirs = built.ignoredDirs
+    }
+  }
+
   async function refresh(): Promise<void> {
     if (!appStore.currentProject) {
       branch.value = null
       isDirty.value = false
-      fileStatuses.value.clear()
-      dirStatuses.value.clear()
+      statusesByRoot.value.clear()
       return
     }
 
-    // Fetch both in parallel — batch update to avoid intermediate renders
-    const [statusResult, fileStatusesResult] = await Promise.allSettled([
-      window.api.gitStatus(),
-      window.api.gitFileStatuses()
-    ])
+    // Branch/dirty is the active (pinned) repo only; decoration covers every root.
+    const [statusResult] = await Promise.allSettled([window.api.gitStatus(), refreshRootStatuses()])
 
     if (statusResult.status === 'fulfilled') {
       branch.value = statusResult.value.branch
@@ -99,111 +157,57 @@ export const useGitStore = defineStore('git', () => {
     }
     // On error keep last known branch/dirty state (transient git failures shouldn't flash)
 
-    if (fileStatusesResult.status === 'fulfilled') {
-      const statuses = fileStatusesResult.value
-
-      // Split the collapsed ignored-directory entries out first — they are
-      // directories, not files, so they belong in neither the file map nor the
-      // ancestor walk below.
-      const incomingIgnoredDirs: string[] = []
-      const incoming = new Map<string, GitFileStatus>()
-      for (const s of statuses) {
-        const fp = s.filepath.replace(/\\/g, '/')
-        if (fp.endsWith('/')) {
-          incomingIgnoredDirs.push(fp.slice(0, -1))
-          continue
-        }
-        incoming.set(fp, { filepath: fp, status: s.status as GitFileStatusValue })
-      }
-
-      // Build incoming dir map: propagate status up to all ancestor dirs.
-      // `ignored` is deliberately excluded — it is the lowest-priority status,
-      // so propagating it would paint a legitimate parent (`src/` above an
-      // ignored `src/renderer/node_modules/`) as ignored whenever that parent
-      // happened to hold no other changes. Ignored inheritance is a prefix
-      // test against `ignoredDirs` instead.
-      const incomingDirs = new Map<string, GitFileStatusValue>()
-      for (const [filepath, entry] of incoming) {
-        if (entry.status === 'ignored') continue
-        const parts = filepath.split('/')
-        for (let i = 1; i < parts.length; i++) {
-          const dirPath = parts.slice(0, i).join('/')
-          const current = incomingDirs.get(dirPath)
-          const currentIdx =
-            current !== undefined ? STATUS_PRIORITY.indexOf(current) : STATUS_PRIORITY.length
-          const entryIdx = STATUS_PRIORITY.indexOf(entry.status)
-          if (entryIdx !== -1 && entryIdx < currentIdx) {
-            incomingDirs.set(dirPath, entry.status)
-          }
-        }
-      }
-
-      // Update fileStatuses in-place — only touch changed keys to minimise re-renders
-      for (const key of fileStatuses.value.keys()) {
-        if (!incoming.has(key)) fileStatuses.value.delete(key)
-      }
-      for (const [key, val] of incoming) {
-        const existing = fileStatuses.value.get(key)
-        if (!existing || existing.status !== val.status) {
-          fileStatuses.value.set(key, val)
-        }
-      }
-
-      // Update dirStatuses in-place — same strategy
-      for (const key of dirStatuses.value.keys()) {
-        if (!incomingDirs.has(key)) dirStatuses.value.delete(key)
-      }
-      for (const [key, val] of incomingDirs) {
-        if (dirStatuses.value.get(key) !== val) {
-          dirStatuses.value.set(key, val)
-        }
-      }
-
-      // Longest-first so the scan settles on the most specific match; also
-      // replaced wholesale rather than diffed, since it is a handful of entries.
-      incomingIgnoredDirs.sort((a, b) => b.length - a.length)
-      if (
-        incomingIgnoredDirs.length !== ignoredDirs.value.length ||
-        incomingIgnoredDirs.some((d, i) => ignoredDirs.value[i] !== d)
-      ) {
-        ignoredDirs.value = incomingIgnoredDirs
-      }
-    }
-    // On error keep last known file colors — transient failures shouldn't clear the tree
-
     await refreshPanel()
   }
 
-  /** True when `relativePath` is, or sits under, a wholly-ignored directory. */
-  function isUnderIgnoredDir(relativePath: string): boolean {
-    return ignoredDirs.value.some(
-      (dir) => relativePath === dir || relativePath.startsWith(`${dir}/`)
-    )
+  /** The `statusesByRoot` key that owns `absolutePath` — the longest matching root prefix. */
+  function ownerRoot(absolutePath: string): string | null {
+    const normalized = absolutePath.replace(/\\/g, '/')
+    let bestKey: string | null = null
+    let bestLen = -1
+    for (const root of statusesByRoot.value.keys()) {
+      const r = root.replace(/\\/g, '/')
+      const prefix = r.endsWith('/') ? r : r + '/'
+      if ((normalized === r || normalized.startsWith(prefix)) && r.length > bestLen) {
+        bestKey = root
+        bestLen = r.length
+      }
+    }
+    return bestKey
   }
 
-  function getFileStatus(absolutePath: string, projectRoot: string): GitFileStatusValue | null {
-    const relative = toRelative(absolutePath, projectRoot)
+  /** True when `relativePath` is, or sits under, a wholly-ignored directory. */
+  function isUnderIgnoredDir(relativePath: string, ignoredDirs: string[]): boolean {
+    return ignoredDirs.some((dir) => relativePath === dir || relativePath.startsWith(`${dir}/`))
+  }
+
+  function getFileStatus(absolutePath: string): GitFileStatusValue | null {
+    const root = ownerRoot(absolutePath)
+    if (!root) return null
+    const status = statusesByRoot.value.get(root)!
+    const relative = toRelative(absolutePath, root)
     // An explicit status always wins: git still reports a tracked file inside an
     // ignored tree, and "modified" is more useful to show than "ignored".
-    const exact = fileStatuses.value.get(relative)?.status
+    const exact = status.files.get(relative)
     if (exact) return exact
-    return isUnderIgnoredDir(relative) ? 'ignored' : null
+    return isUnderIgnoredDir(relative, status.ignoredDirs) ? 'ignored' : null
   }
 
-  function getDirStatus(absolutePath: string, projectRoot: string): GitFileStatusValue | null {
-    const relative = toRelative(absolutePath, projectRoot)
-    const exact = dirStatuses.value.get(relative)
+  function getDirStatus(absolutePath: string): GitFileStatusValue | null {
+    const root = ownerRoot(absolutePath)
+    if (!root) return null
+    const status = statusesByRoot.value.get(root)!
+    const relative = toRelative(absolutePath, root)
+    const exact = status.dirs.get(relative)
     if (exact) return exact
-    return isUnderIgnoredDir(relative) ? 'ignored' : null
+    return isUnderIgnoredDir(relative, status.ignoredDirs) ? 'ignored' : null
   }
 
   /** Reset all repo-derived state to the cold-start (no-project) baseline. */
   function clearRepoState(): void {
     branch.value = null
     isDirty.value = false
-    fileStatuses.value.clear()
-    dirStatuses.value.clear()
-    ignoredDirs.value = []
+    statusesByRoot.value.clear()
     stagedFiles.value = []
     unstagedFiles.value = []
     unpushedCount.value = 0
@@ -227,7 +231,16 @@ export const useGitStore = defineStore('git', () => {
     { immediate: true }
   )
 
-  // PROJECT-SCOPED: every field mirrors the active repo. The watcher above already
+  // A root added/removed after open won't fire `currentProject`, so decorate the
+  // new set as soon as the workspace registry reports it (WS19-11/12).
+  watch(
+    () => workspaceStore.folders.map((f) => f.path).join('\n'),
+    () => {
+      if (appStore.currentProject) void refreshRootStatuses()
+    }
+  )
+
+  // PROJECT-SCOPED: branch/diff/log mirror the active repo. The watcher above
   // reloads when `currentProject` flips to B, but that leaves A's branch, diff and
   // commit log on screen until B's async refresh lands. Registering an explicit
   // close clears them the moment teardown runs, so nothing from A flashes in B.
@@ -239,7 +252,7 @@ export const useGitStore = defineStore('git', () => {
   return {
     branch,
     isDirty,
-    fileStatuses,
+    statusesByRoot,
     stagedFiles,
     unstagedFiles,
     unpushedCount,
@@ -250,10 +263,51 @@ export const useGitStore = defineStore('git', () => {
     commitLog,
     refresh,
     refreshPanel,
+    refreshRootStatuses,
     getFileStatus,
     getDirStatus
   }
 })
+
+/**
+ * Parse a root's status feed into its decoration maps. Splits the collapsed
+ * ignored-directory entries out first (they are directories, not files), then
+ * propagates each file's status up to its ancestor dirs — `ignored` deliberately
+ * excluded, since it is the lowest-priority status and would paint a legitimate
+ * parent as ignored. Ignored inheritance is a prefix test against `ignoredDirs`.
+ */
+function buildRootStatus(entries: FileStatusEntry[]): RootStatus {
+  const ignoredDirs: string[] = []
+  const files = new Map<string, GitFileStatusValue>()
+  for (const entry of entries) {
+    const fp = entry.filepath.replace(/\\/g, '/')
+    if (fp.endsWith('/')) {
+      ignoredDirs.push(fp.slice(0, -1))
+      continue
+    }
+    files.set(fp, entry.status as GitFileStatusValue)
+  }
+
+  const dirs = new Map<string, GitFileStatusValue>()
+  for (const [filepath, status] of files) {
+    if (status === 'ignored') continue
+    const parts = filepath.split('/')
+    for (let i = 1; i < parts.length; i++) {
+      const dirPath = parts.slice(0, i).join('/')
+      const current = dirs.get(dirPath)
+      const currentIdx =
+        current !== undefined ? STATUS_PRIORITY.indexOf(current) : STATUS_PRIORITY.length
+      const entryIdx = STATUS_PRIORITY.indexOf(status)
+      if (entryIdx !== -1 && entryIdx < currentIdx) {
+        dirs.set(dirPath, status)
+      }
+    }
+  }
+
+  // Longest-first so the prefix scan settles on the most specific match.
+  ignoredDirs.sort((a, b) => b.length - a.length)
+  return { files, dirs, ignoredDirs }
+}
 
 function toRelative(absolutePath: string, projectRoot: string): string {
   const normalized = absolutePath.replace(/\\/g, '/')

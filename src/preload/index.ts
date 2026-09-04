@@ -193,6 +193,10 @@ const api = {
   gitUnpushedCount: () => ipcRenderer.invoke('git:unpushedCount') as Promise<number>,
   gitFileStatuses: () =>
     ipcRenderer.invoke('git:fileStatuses') as Promise<{ filepath: string; status: string }[]>,
+  gitStatusesForRoots: (roots: string[]) =>
+    ipcRenderer.invoke('git:statusesForRoots', roots) as Promise<
+      Record<string, { filepath: string; status: string }[]>
+    >,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
       staged: Array<{ path: string; status: string }>

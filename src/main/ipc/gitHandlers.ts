@@ -55,6 +55,43 @@ function parseGraphLog(raw: string): RawGraphCommit[] {
   return commits
 }
 
+/**
+ * Parse `git status --porcelain=v1 --ignored=traditional` output into the
+ * `{ filepath, status }` entries the Explorer decoration feed consumes.
+ * Trailing-slash entries are collapsed ignored directories, kept verbatim so
+ * the renderer can prefix-test them (see the git store). Shared by the
+ * single-repo `git:fileStatuses` and the multi-root `git:statusesForRoots`.
+ */
+function parseFileStatuses(output: string): { filepath: string; status: string }[] {
+  const result: { filepath: string; status: string }[] = []
+  for (const line of output.split('\n')) {
+    if (line.length < 3) continue
+    const x = line[0]
+    const y = line[1]
+    const filepath = line
+      .slice(3)
+      .replace(/^"(.*)"$/, '$1')
+      .trim()
+    if (!filepath) continue
+    let status: string
+    if (x === '?' && y === '?') {
+      status = 'untracked'
+    } else if (x === '!' && y === '!') {
+      status = 'ignored'
+    } else if (x === 'A') {
+      status = 'new'
+    } else if (x === 'M' && (y === ' ' || y === 'M')) {
+      status = 'staged_modified'
+    } else if (x === ' ' && y === 'M') {
+      status = 'modified'
+    } else {
+      continue
+    }
+    result.push({ filepath, status })
+  }
+  return result
+}
+
 export function registerGitHandlers(): void {
   ipcMain.handle('git:status', async () => {
     const g = getGit()
@@ -210,36 +247,34 @@ export function registerGitHandlers(): void {
       // cheap to compute, and exactly the shape the tree needs to dim a folder
       // at its own row. Trailing-slash entries are therefore directories.
       const output = await getGit().raw(['status', '--porcelain=v1', '--ignored=traditional'])
-      const result: { filepath: string; status: string }[] = []
-      for (const line of output.split('\n')) {
-        if (line.length < 3) continue
-        const x = line[0]
-        const y = line[1]
-        const filepath = line
-          .slice(3)
-          .replace(/^"(.*)"$/, '$1')
-          .trim()
-        if (!filepath) continue
-        let status: string
-        if (x === '?' && y === '?') {
-          status = 'untracked'
-        } else if (x === '!' && y === '!') {
-          status = 'ignored'
-        } else if (x === 'A') {
-          status = 'new'
-        } else if (x === 'M' && (y === ' ' || y === 'M')) {
-          status = 'staged_modified'
-        } else if (x === ' ' && y === 'M') {
-          status = 'modified'
-        } else {
-          continue
-        }
-        result.push({ filepath, status })
-      }
-      return result
+      return parseFileStatuses(output)
     } catch {
       return []
     }
+  })
+
+  // WS19-12: cheap per-root status feed for the Explorer's multi-root decoration.
+  // Git stays pinned to one active repo (branches/log/ahead-behind), but every
+  // root's tree still needs colours and ignored dimming, so this runs the same
+  // cheap `git status` against each root via an ephemeral instance — no log, no
+  // branches, no ahead/behind. Non-repo or unreadable roots resolve to [].
+  ipcMain.handle('git:statusesForRoots', async (_e, roots: string[]) => {
+    const result: Record<string, { filepath: string; status: string }[]> = {}
+    await Promise.all(
+      (roots ?? []).map(async (root) => {
+        try {
+          const output = await createGit(root).raw([
+            'status',
+            '--porcelain=v1',
+            '--ignored=traditional'
+          ])
+          result[root] = parseFileStatuses(output)
+        } catch {
+          result[root] = []
+        }
+      })
+    )
+    return result
   })
 
   ipcMain.handle('git:branches', async () => {

@@ -1,6 +1,5 @@
 import { computed, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
 import type { FileNode } from '@renderer/types'
-import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import { useSettingsStore } from '@renderer/stores/settings'
 
@@ -16,20 +15,15 @@ import { useSettingsStore } from '@renderer/stores/settings'
 export function useVisibleNodes(
   source: MaybeRefOrGetter<FileNode[] | undefined>
 ): ComputedRef<FileNode[]> {
-  const appStore = useAppStore()
   const gitStore = useGitStore()
   const settingsStore = useSettingsStore()
 
   return computed(() => {
     const nodes = toValue(source) ?? []
     if (!settingsStore.get('explorer.hideIgnoredFiles')) return nodes
-    const projectRoot = appStore.currentProject?.path
-    if (!projectRoot) return nodes
     return nodes.filter((node) => {
       const status =
-        node.type === 'file'
-          ? gitStore.getFileStatus(node.path, projectRoot)
-          : gitStore.getDirStatus(node.path, projectRoot)
+        node.type === 'file' ? gitStore.getFileStatus(node.path) : gitStore.getDirStatus(node.path)
       return status !== 'ignored'
     })
   })

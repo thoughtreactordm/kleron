@@ -109,6 +109,9 @@ declare global {
       gitCheckoutBranch: (name: string) => Promise<void>
       gitUnpushedCount: () => Promise<number>
       gitFileStatuses: () => Promise<{ filepath: string; status: string }[]>
+      gitStatusesForRoots: (
+        roots: string[]
+      ) => Promise<Record<string, { filepath: string; status: string }[]>>
       gitFileStatus: () => Promise<{
         staged: Array<{ path: string; status: string }>
         unstaged: Array<{ path: string; status: string }>

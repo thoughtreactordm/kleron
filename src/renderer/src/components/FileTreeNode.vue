@@ -188,7 +188,6 @@ import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useArtifactPanel } from '@renderer/composables/useArtifactPanel'
 import { parseArtifactPath } from '@shared/artifacts'
 import { fileIcon, directoryIcon } from '@renderer/utils/fileIcon'
-import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
 import type { FileNode, GitFileStatusValue } from '@renderer/types'
 import type { ContextMenuItem } from '@nuxt/ui'
@@ -201,7 +200,6 @@ const props = defineProps<{ node: FileNode; depth: number }>()
 const { readDirectory } = useFileSystem()
 const { openFile } = useFileOpen()
 const { openArtifact } = useArtifactPanel()
-const appStore = useAppStore()
 const gitStore = useGitStore()
 const toast = useToast()
 const settingsStore = useSettingsStore()
@@ -233,13 +231,13 @@ const inlineCreateName = ref('')
 const createInputRef = ref<HTMLInputElement | null>(null)
 let createCancelled = false
 
-const gitStatus = computed<GitFileStatusValue | null>(() => {
-  const projectRoot = appStore.currentProject?.path
-  if (!projectRoot) return null
-  return props.node.type === 'file'
-    ? gitStore.getFileStatus(props.node.path, projectRoot)
-    : gitStore.getDirStatus(props.node.path, projectRoot)
-})
+const gitStatus = computed<GitFileStatusValue | null>(() =>
+  // The git store resolves each path's owning root itself (WS19-12), so a node in
+  // any workspace root — not just the active repo — gets coloured and dimmed.
+  props.node.type === 'file'
+    ? gitStore.getFileStatus(props.node.path)
+    : gitStore.getDirStatus(props.node.path)
+)
 
 const gitColorClass = computed<string>(() => {
   const status = gitStatus.value
