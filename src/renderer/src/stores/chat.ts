@@ -1528,8 +1528,10 @@ export const useChatStore = defineStore('chat', () => {
       if (realConvId) {
         // Stream-session agents (persistent Claude + every HTTP-agentic brand)
         // have no TerminalTab to carry a cwd, so resolve it from the
-        // conversation's worktree (or the open project root) for the diff card.
-        const streamCwd = state.chatSession.worktreePath ?? useAppStore().currentProject?.path
+        // conversation's worktree, else its pinned cwd (WS19-14), else the open
+        // project root, for the diff card.
+        const streamCwd =
+          state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
         enhancePlanContent(msg)
           .then(() => injectDiffCard(terminalId, msg, state.messages, streamCwd))
           .then(() => persistMessage(realConvId, msg))
