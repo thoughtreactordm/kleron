@@ -80,9 +80,19 @@ describe('codex injection recipe', () => {
   })
 })
 
+describe('cursor injection recipe', () => {
+  it('attaches MCP via workspace .cursor/mcp.json and approves it on the CLI', () => {
+    expect(ADAPTERS.cursor.mcpInjection.kind).toBe('cursor-mcp-json')
+    // The server is written to `.cursor/mcp.json` at session start, so the only
+    // argv contribution is auto-approving it (no inline endpoint on the CLI).
+    expect(ADAPTERS.cursor.mcpInjection.buildArgs(ENDPOINT)).toEqual(['--approve-mcps'])
+    expect(ADAPTERS.cursor.mcpInjection.buildEnv?.(ENDPOINT)).toEqual({})
+  })
+})
+
 describe('brands without MCP attachment', () => {
   it('return empty injection args', () => {
-    for (const brand of ['cursor', 'ollama', 'openrouter', 'kimi'] as const) {
+    for (const brand of ['ollama', 'openrouter', 'kimi'] as const) {
       expect(ADAPTERS[brand].mcpInjection.kind).toBe('none')
       expect(ADAPTERS[brand].mcpInjection.buildArgs(ENDPOINT)).toEqual([])
     }

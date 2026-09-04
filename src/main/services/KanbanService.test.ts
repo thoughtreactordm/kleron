@@ -208,27 +208,54 @@ describe('KanbanService', () => {
       expect(after).toBe(before)
     })
 
-    it('parses the repo v1 spec cards without rewriting their content', () => {
-      const repoBoardPath = path.resolve(process.cwd(), '.kleron', 'board.json')
-      const repoCardFile = path.resolve(
-        process.cwd(),
-        '.kleron',
-        'board',
-        '01KTS46400KEA2CP5YD471WHJ5-c1-kanban-schema-service-v1-v2-migration-triage-ro.md'
+    it('parses a v1 spec card without rewriting its content while the board migrates', () => {
+      // Self-contained fixture (shape drawn from a real v1 spec card): a v1 board
+      // plus a card whose frontmatter predates the v2 fields. Migrating the board
+      // must not rewrite the card file. Kept inline rather than reading a live
+      // `.kleron/board/*.md`, which gets renamed/archived as PM work moves on.
+      writeBoard({
+        version: 1,
+        columns: [
+          { id: 'backlog', title: 'Backlog', order: 0 },
+          { id: 'todo', title: 'To Do', order: 1 },
+          { id: 'in-progress', title: 'In Progress', order: 2 },
+          { id: 'done', title: 'Done', order: 3 }
+        ]
+      })
+
+      const taskId = '01KTS46400KEA2CP5YD471WHJ5'
+      const cardFile = cardPath(taskId, 'c1-kanban-schema-service-v1-v2-migration')
+      fs.mkdirSync(path.dirname(cardFile), { recursive: true })
+      fs.writeFileSync(
+        cardFile,
+        [
+          '---',
+          `taskId: ${taskId}`,
+          'title: C1 — Kanban schema + service v1→v2 migration & triage round-trip',
+          'status: done',
+          'priority: high',
+          'labels:',
+          '  - phase-c',
+          '  - backend',
+          'order: 0',
+          "created: '2026-06-10T19:17:26.863Z'",
+          "updated: '2026-06-11T17:48:36.679Z'",
+          'agent: openai/gpt-5.4',
+          'effort: high',
+          'branch: 0.9/c-kanban-panel',
+          'dependsOn: []',
+          'blocks:',
+          '  - C2',
+          '---',
+          'Lay the data-model foundation for the Kanban Panel.',
+          ''
+        ].join('\n')
       )
 
-      fs.mkdirSync(path.join(tmp, KLERON_DIR, KANBAN_CARDS_DIR), { recursive: true })
-      fs.copyFileSync(repoBoardPath, boardJson())
-      const copiedCard = cardPath(
-        '01KTS46400KEA2CP5YD471WHJ5',
-        'c1-kanban-schema-service-v1-v2-migration-triage-ro'
-      )
-      fs.copyFileSync(repoCardFile, copiedCard)
-
-      const before = fs.readFileSync(copiedCard, 'utf8')
+      const before = fs.readFileSync(cardFile, 'utf8')
       const board = svc.readBoard()
-      const card = svc.getCard('01KTS46400KEA2CP5YD471WHJ5')
-      const after = fs.readFileSync(copiedCard, 'utf8')
+      const card = svc.getCard(taskId)
+      const after = fs.readFileSync(cardFile, 'utf8')
 
       expect(board.version).toBe(2)
       expect(card).not.toBeNull()
