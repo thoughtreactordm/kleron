@@ -1649,12 +1649,17 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
-  function clearChat(): void {
-    // Drop the focused conversation's live state and return to a fresh draft.
-    // SQLite data is untouched — switching back reloads the persisted thread.
-    const id = _currentConvId.value
+  function clearChat(convId?: string | null): void {
+    // Clear the given conversation's live state. `convId` is the panel's bound
+    // conversation (Chat.vue passes `effectiveConvId`); omitted, it falls back to
+    // the focus pointer for the legacy draft-panel call. Passing it is what makes
+    // Clear work in a bound conversation panel — the panel renders
+    // `getMessagesFor(effectiveConvId)`, not the focused thread, so clearing the
+    // focus pointer alone left the visible transcript untouched ("Clear does
+    // nothing" after switching model/conversation in the chat zone).
+    // SQLite data is untouched — switching away and back re-hydrates the thread.
+    const id = convId !== undefined ? convId : _currentConvId.value
     if (id) {
-      convStates.delete(id)
       conversationTasks.delete(id)
       for (const [term, key] of terminalOwner) {
         if (key === id) terminalOwner.delete(term)
@@ -1662,9 +1667,17 @@ export const useChatStore = defineStore('chat', () => {
       // Drop the usage snapshot too, or its stale `sessionStartedAt` keeps the
       // HUD "session lifetime" timer counting from this now-dead session.
       useUsageStore().clearForConversation(id)
+      // Reset the live state in place (rather than delete) so a bound panel that
+      // renders this conversation immediately shows an empty transcript instead
+      // of falling through to the shared draft state.
+      convStates.set(id, newConversationState())
     }
-    convStates.set(DRAFT_KEY, newConversationState())
-    _currentConvId.value = null
+    // Only the focused draft panel returns to a blank draft; clearing a bound
+    // background conversation must not steal global focus from another panel.
+    if (id === _currentConvId.value) {
+      convStates.set(DRAFT_KEY, newConversationState())
+      _currentConvId.value = null
+    }
   }
 
   interface RemovedTurn {

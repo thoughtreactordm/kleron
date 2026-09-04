@@ -337,6 +337,39 @@ describe('chat store — session status & streaming ids', () => {
     chat.endSession('conv-idle')
     expect(h.api.claudeStreamEnd).not.toHaveBeenCalled()
   })
+
+  it('clearChat(convId) empties a bound background conversation without stealing focus', () => {
+    // A bound chat panel renders `effectiveConvId` (its own conversation), which
+    // can differ from the store's focus pointer. Clear must target that
+    // conversation — clearing only the focus pointer left the visible transcript
+    // untouched ("Clear button does nothing" after a model/conversation switch).
+    const focused = 'conv-focused'
+    const bound = 'conv-bound-panel'
+    chat.currentConversationId = focused
+
+    chat.startAgentMessage(streamTerminal(bound), 'Claude')
+    chat.appendPart(streamTerminal(bound), { type: 'text', text: 'bound output' })
+    expect(chat.getMessagesFor(bound).length).toBeGreaterThan(0)
+
+    chat.clearChat(bound)
+
+    // The bound conversation's transcript is emptied…
+    expect(chat.getMessagesFor(bound)).toEqual([])
+    // …and global focus is left alone so another panel keeps its thread.
+    expect(chat.currentConversationId).toBe(focused)
+  })
+
+  it('clearChat() with no arg still resets the focused draft panel', () => {
+    const convId = 'conv-focused-clear'
+    chat.currentConversationId = convId
+    chat.startAgentMessage(streamTerminal(convId), 'Claude')
+    expect(chat.messages.length).toBeGreaterThan(0)
+
+    chat.clearChat()
+
+    expect(chat.currentConversationId).toBeNull()
+    expect(chat.messages).toEqual([])
+  })
 })
 
 describe('chat store — delete conversation', () => {

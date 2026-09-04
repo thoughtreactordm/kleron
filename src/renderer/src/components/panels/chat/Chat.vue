@@ -1243,7 +1243,10 @@ function clearPendingGagGif(): void {
 }
 
 function clearChatThread(): void {
-  chatStore.clearChat()
+  // Clear the conversation THIS panel is showing, not the store's focus pointer —
+  // a bound conversation panel renders `effectiveConvId`, which may differ from
+  // the focused thread (e.g. after switching model/conversation in the chat zone).
+  chatStore.clearChat(effectiveConvId.value)
   clearPendingGagGif()
 }
 
