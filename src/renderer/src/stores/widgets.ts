@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, markRaw } from 'vue'
 import type { Component } from 'vue'
 import { widgetOrigin, type WidgetDiscoveryResult, type WidgetManifest } from '@shared/widgets'
 import type { ContextCard } from '@shared/contextCards'
@@ -87,7 +87,9 @@ export const useWidgetStore = defineStore('widgets', () => {
     widgets.value[manifest.id] = {
       manifest,
       data: {},
-      flyoutComponent,
+      // markRaw: a Vue component must never be made reactive (perf warning +
+      // needless proxying) when stored in this reactive registry.
+      flyoutComponent: flyoutComponent ? markRaw(flyoutComponent) : undefined,
       status: 'active',
       source: 'builtin'
     }

@@ -13,11 +13,15 @@
       <span class="text-sm text-muted">Widget not available</span>
     </div>
 
-    <!-- Builtin: render its flyout component full-bleed (no popover chrome). -->
-    <component
-      :is="widget!.flyoutComponent"
-      v-else-if="widget!.source === 'builtin' && widget!.flyoutComponent"
-    />
+    <!-- Builtin: render its flyout component full-bleed (no popover chrome).
+         Wrapped in DockviewProviders so Nuxt UI / reka-ui components (tooltips,
+         menus) find the ConfigProvider/TooltipProvider context — Dockview mounts
+         panels outside the app's provider tree. -->
+    <DockviewProviders v-else-if="widget!.source === 'builtin' && widget!.flyoutComponent">
+      <div class="h-full w-full min-h-0">
+        <component :is="widget!.flyoutComponent" />
+      </div>
+    </DockviewProviders>
 
     <!-- External: host the registry's sandboxed iframe, reparented in on mount. -->
     <div
@@ -32,6 +36,7 @@
 import { computed, onMounted, onBeforeUnmount, ref } from 'vue'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { widgetHasPanelSurface } from '@shared/widgets'
+import DockviewProviders from './DockviewProviders.vue'
 
 const props = defineProps<{
   params: {
