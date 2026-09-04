@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGBVR0EGKJHB9585NS4MEW
 title: 'Spec: agent-facing preview tool surface + permission model'
-status: in-review
+status: done
 priority: high
 labels:
   - spec
@@ -12,9 +12,9 @@ labels:
 workstream: WS18
 workstreamId: WS18-1
 effort: high
-order: 0
+order: 1
 created: '2026-07-30T21:54:52.799Z'
-updated: '2026-09-03T20:20:00.000Z'
+updated: '2026-09-04T00:16:21.517Z'
 ---
 **Agent:** _tbd_ (effort: high) · decide the tool surface and the safety model before handing an agent a live browser.
 

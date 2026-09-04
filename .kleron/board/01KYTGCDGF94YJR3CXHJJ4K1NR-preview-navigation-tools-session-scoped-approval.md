@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGCDGF94YJR3CXHJJ4K1NR
 title: Preview navigation tools + session-scoped approval
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -13,9 +13,9 @@ workstreamId: WS18-2
 dependsOn:
   - 01KYTGBVR0EGKJHB9585NS4MEW
 effort: medium
-order: 39
+order: 5
 created: '2026-07-30T21:55:10.990Z'
-updated: '2026-07-30T21:59:12.952Z'
+updated: '2026-09-04T00:16:21.592Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the smallest useful step: let an agent get to the page it needs to look at.
 

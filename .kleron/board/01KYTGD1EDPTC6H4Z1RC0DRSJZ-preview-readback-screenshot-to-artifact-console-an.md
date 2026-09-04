@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGD1EDPTC6H4Z1RC0DRSJZ
 title: 'Preview readback: screenshot-to-artifact, console and network'
-status: in-review
+status: done
 priority: high
 labels:
   - main
@@ -17,7 +17,7 @@ dependsOn:
 effort: medium
 order: 2
 created: '2026-07-30T21:55:31.404Z'
-updated: '2026-09-03T22:32:15.437Z'
+updated: '2026-09-04T00:16:21.537Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the half that actually closes the loop — the agent has to *see* what it did.
 

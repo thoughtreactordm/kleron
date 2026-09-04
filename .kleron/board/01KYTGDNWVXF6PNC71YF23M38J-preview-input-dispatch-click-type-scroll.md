@@ -1,7 +1,7 @@
 ---
 taskId: 01KYTGDNWVXF6PNC71YF23M38J
 title: 'Preview input dispatch: click, type, scroll'
-status: in-review
+status: done
 priority: medium
 labels:
   - main
@@ -15,7 +15,7 @@ dependsOn:
 effort: medium
 order: 3
 created: '2026-07-30T21:55:52.346Z'
-updated: '2026-09-03T23:14:35.466Z'
+updated: '2026-09-04T00:16:21.555Z'
 ---
 **Agent:** _tbd_ (effort: medium) · the agent can look; now let it reach a state it can't get to by URL alone.
 
