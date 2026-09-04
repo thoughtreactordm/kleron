@@ -80,6 +80,7 @@ interface ConversationRow {
   sessionIds: string | null
   titleManuallySet: number
   composerSelection: string | null
+  cwd: string | null
 }
 
 function parseComposerSelection(raw: string | null): PersistedComposerSelection | null {
@@ -105,7 +106,8 @@ function rowToConversation(row: ConversationRow): Conversation {
     updatedAt: row.updatedAt,
     sessionIds: row.sessionIds ? JSON.parse(row.sessionIds) : null,
     titleManuallySet: row.titleManuallySet === 1,
-    composerSelection: parseComposerSelection(row.composerSelection)
+    composerSelection: parseComposerSelection(row.composerSelection),
+    cwd: row.cwd ?? null
   }
 }
 
@@ -117,8 +119,8 @@ export function createConversation(
   const now = Date.now()
 
   db.prepare(
-    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection)
-     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection)`
+    `INSERT INTO conversations (id, title, pinned, agentIcon, createdAt, updatedAt, sessionIds, titleManuallySet, composerSelection, cwd)
+     VALUES (@id, @title, @pinned, @agentIcon, @createdAt, @updatedAt, @sessionIds, @titleManuallySet, @composerSelection, @cwd)`
   ).run({
     id: input.id,
     title: input.title,
@@ -128,7 +130,8 @@ export function createConversation(
     updatedAt: now,
     sessionIds: input.sessionIds ? JSON.stringify(input.sessionIds) : null,
     titleManuallySet: 0,
-    composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null
+    composerSelection: input.composerSelection ? JSON.stringify(input.composerSelection) : null,
+    cwd: input.cwd ?? null
   })
 
   return {
@@ -140,7 +143,8 @@ export function createConversation(
     updatedAt: now,
     sessionIds: input.sessionIds ?? null,
     titleManuallySet: false,
-    composerSelection: input.composerSelection ?? null
+    composerSelection: input.composerSelection ?? null,
+    cwd: input.cwd ?? null
   }
 }
 
@@ -225,6 +229,10 @@ export function updateConversation(
     params.composerSelection = input.composerSelection
       ? JSON.stringify(input.composerSelection)
       : null
+  }
+  if (input.cwd !== undefined) {
+    sets.push('cwd = @cwd')
+    params.cwd = input.cwd
   }
 
   if (sets.length === 0) return

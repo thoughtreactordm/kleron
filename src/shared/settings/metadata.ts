@@ -470,6 +470,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     min: 0,
     max: 32
   },
+  {
+    key: 'terminal.defaultCwd',
+    valueType: 'string',
+    default: 'activeRepo',
+    description: 'Working directory a new terminal opens in',
+    group: 'terminal',
+    enum: ['activeRepo', 'pmRoot']
+  },
 
   // ── Appearance ───────────────────────────────────────────────────────────
   {
@@ -865,6 +873,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     default: 'claude-sonnet',
     description: 'Default agent used when opening a new chat session',
     group: 'chat'
+  },
+  {
+    key: 'chat.defaultCwd',
+    valueType: 'string',
+    default: 'activeRepo',
+    description: 'Working directory a new conversation pins at creation',
+    group: 'chat',
+    enum: ['activeRepo', 'pmRoot']
   },
   {
     key: 'chat.showThinkingBlocks',

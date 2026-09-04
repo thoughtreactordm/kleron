@@ -407,7 +407,10 @@ export function useKickoff() {
   }): Promise<string> {
     const project = appStore.currentProject
     if (!project) return ''
-    const cwd = project.path
+    // The conversation's pinned working directory (WS19-14) — stable under a
+    // Picker switch — is the base cwd and the repo any isolation worktree is cut
+    // from. Falls back to the project root for legacy/unpinned conversations.
+    const cwd = chatStore.cwdFor(opts.conversationId) ?? project.path
 
     if (opts.fafo) return cwd
 
@@ -416,7 +419,7 @@ export function useKickoff() {
 
     try {
       const wtInfo = await window.api.worktreeCreate({
-        projectPath: project.path,
+        projectPath: cwd,
         agentLabel: opts.agent.label,
         terminalId: opts.terminalId
       })
@@ -528,8 +531,11 @@ export function useKickoff() {
       }
     }
 
-    // Empty when project-less (welcome chat); main resolves '' to the home dir.
-    const cwd = project?.path ?? ''
+    // The conversation's pinned working directory (WS19-14): a persisted pin for
+    // an existing conversation, else the active-repo default for a fresh draft
+    // (ensureConversation pins it identically below). Stable under a Picker
+    // switch. Empty when project-less (welcome chat) — main resolves '' to home.
+    const cwd = chatStore.cwdFor(chatStore.currentConversationId) ?? ''
 
     // ── Stream-session branch (C1, builds on B6) ────────────────────
     // When the agent supports stream-input and the feature flag is on,
@@ -558,7 +564,7 @@ export function useKickoff() {
         if (source === 'spec' && !fafo && project) {
           try {
             const wtInfo = await window.api.worktreeCreate({
-              projectPath: project.path,
+              projectPath: cwd,
               agentLabel: agent.label,
               terminalId
             })
@@ -757,7 +763,7 @@ export function useKickoff() {
         // Generate a temporary ID for the terminal (openTab will assign the real ID)
         const tempTabId = crypto.randomUUID()
         const wtInfo = await window.api.worktreeCreate({
-          projectPath: project.path,
+          projectPath: cwd,
           agentLabel: agent.label,
           terminalId: tempTabId
         })

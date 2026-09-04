@@ -3,6 +3,7 @@ import { ref, reactive, computed, watch, toRaw } from 'vue'
 
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useUsageStore } from '@renderer/stores/usage'
@@ -173,6 +174,14 @@ export const useChatStore = defineStore('chat', () => {
     hydrated: boolean
     messages: ChatMessage[]
     chatSession: ChatSession
+    /**
+     * Working directory pinned to this conversation. Seeded at creation from the
+     * active repo (per `chat.defaultCwd`) and persisted, so a later Picker switch
+     * never redirects it (WS19-14). `null` on an unsent draft — the composer then
+     * shows the live default and pinning happens at `ensureConversation`. A
+     * worktree binding (chatSession.worktreePath) still layers on top of this.
+     */
+    cwd: string | null
     /** Terminal tab ID of a streaming one-shot agent response in this conversation. */
     activeTerminalId: string | null
     /** Terminal ID of the active turn within this conversation's stream-session. */
@@ -265,12 +274,51 @@ export const useChatStore = defineStore('chat', () => {
       .catch(reportPersistFailure('composer selection'))
   }
 
+  /**
+   * The default working directory a new conversation pins to, resolved live from
+   * the current active repo / PM root per the `chat.defaultCwd` setting (WS19-14).
+   * Returns null only when no project is open (welcome chat).
+   */
+  function resolveDefaultCwd(): string | null {
+    const pmRoot = useAppStore().currentProject?.path ?? null
+    if (settingsStore.get('chat.defaultCwd') === 'pmRoot') return pmRoot
+    return useWorkspaceStore().activeRepoPath ?? pmRoot
+  }
+
+  /**
+   * The effective working directory the composer shows for a conversation: its
+   * pinned `cwd` once set, else the live default (an unsent draft tracks the
+   * active repo until the first send pins it).
+   */
+  function cwdFor(convId: string | null): string | null {
+    const state = convId ? convStates.get(convId) : convStates.get(DRAFT_KEY)
+    return state?.cwd ?? resolveDefaultCwd()
+  }
+
+  /**
+   * Retarget a conversation's pinned cwd from the composer. A running agent is
+   * never redirected — its PTY/worktree keeps its own cwd; this only changes
+   * where the *next* turn (or a not-yet-started conversation) runs. Persists for
+   * a real conversation; a draft's override is committed at `ensureConversation`.
+   */
+  function setConversationCwd(convId: string | null, cwd: string | null): void {
+    const key = convId ?? DRAFT_KEY
+    const state = ensureConvState(key)
+    state.cwd = cwd
+    if (!isDraftKey(key)) {
+      window.api
+        .chatUpdateConversation(key, { cwd })
+        .catch(reportPersistFailure('conversation cwd'))
+    }
+  }
+
   function newConversationState(): ConversationState {
     const sticky = stickyComposerSelection()
     return {
       hydrated: false,
       messages: [],
       chatSession: {},
+      cwd: null,
       activeTerminalId: null,
       streamingTurnTerminalId: null,
       softStopTerminal: null,
@@ -1849,11 +1897,18 @@ export const useChatStore = defineStore('chat', () => {
     const draft = convStates.get(DRAFT_KEY) ?? newConversationState()
     const agentIcon = resolveAgent(draft.agentId)?.icon ?? ''
 
+    // Pin the working directory at creation: a composer override on the draft
+    // wins, else the live default (active repo per chat.defaultCwd). Persisted so
+    // a later Picker switch never redirects this conversation (WS19-14).
+    const pinnedCwd = draft.cwd ?? resolveDefaultCwd()
+    draft.cwd = pinnedCwd
+
     await window.api.chatCreateConversation({
       id,
       title,
       agentIcon,
-      composerSelection: { agentId: draft.agentId, effort: draft.effort }
+      composerSelection: { agentId: draft.agentId, effort: draft.effort },
+      cwd: pinnedCwd
     })
 
     // Adopt the draft thread (any messages already sent) as this conversation's
@@ -1889,16 +1944,20 @@ export const useChatStore = defineStore('chat', () => {
     const sticky = stickyComposerSelection()
     const resolvedTitle = (title?.trim() || 'New conversation').slice(0, 80)
     const agentIcon = resolveAgent(sticky.agentId)?.icon ?? ''
+    const pinnedCwd = resolveDefaultCwd()
 
     await window.api.chatCreateConversation({
       id,
       title: resolvedTitle,
       agentIcon,
-      composerSelection: { agentId: sticky.agentId, effort: sticky.effort }
+      composerSelection: { agentId: sticky.agentId, effort: sticky.effort },
+      cwd: pinnedCwd
     })
     // Freshly minted and empty — memory is authoritative, so a later hydrate
     // should no-op rather than re-fetch.
-    ensureConvState(id).hydrated = true
+    const state = ensureConvState(id)
+    state.hydrated = true
+    state.cwd = pinnedCwd
     await loadConversations()
     return id
   }
@@ -2139,6 +2198,9 @@ export const useChatStore = defineStore('chat', () => {
 
     const state = ensureConvState(conversationId)
     state.messages = persisted.map(toRuntimeMessage)
+    // Restore the pinned working directory (WS19-14). Legacy rows persist null —
+    // the composer then falls back to the live default via cwdFor().
+    state.cwd = conv?.cwd ?? null
     if (alive && conv?.sessionIds?.claude) {
       // Stream process is still running — preserve chatSession for reattach.
       state.chatSession = {
@@ -2357,6 +2419,9 @@ export const useChatStore = defineStore('chat', () => {
     requestQueuePush,
     ensureConvState,
     ensureViewState,
+    cwdFor,
+    setConversationCwd,
+    resolveDefaultCwd,
     draftFor,
     setDraftFor,
     pendingGagGifFor,

@@ -81,6 +81,19 @@
           </UFormField>
 
           <UFormField
+            v-show="vis('terminal.defaultCwd')"
+            label="Default Directory"
+            description="Where a new terminal opens. Active repo follows the Picker; PM root is the opened project folder. A tab's cwd is pinned once its shell starts."
+          >
+            <USelect
+              v-model="termDefaultCwd"
+              :items="WORKING_DIR_ITEMS"
+              value-key="value"
+              class="w-48"
+            />
+          </UFormField>
+
+          <UFormField
             v-show="vis('terminal.scrollback')"
             label="Scrollback"
             description="Maximum number of lines retained in the terminal scrollback buffer (100–100000)."
@@ -160,6 +173,7 @@ const cursorGroupVisible = computed(() =>
 const behaviorGroupVisible = computed(() =>
   [
     'terminal.defaultShell',
+    'terminal.defaultCwd',
     'terminal.scrollback',
     'terminal.copyOnSelect',
     'terminal.rightClickPaste',
@@ -175,6 +189,11 @@ const TERMINAL_CURSOR_STYLE_ITEMS = [
   { label: 'Block', value: 'block' },
   { label: 'Underline', value: 'underline' },
   { label: 'Bar', value: 'bar' }
+]
+
+const WORKING_DIR_ITEMS = [
+  { label: 'Active repo', value: 'activeRepo' },
+  { label: 'PM root', value: 'pmRoot' }
 ]
 
 const TERMINAL_SHELL_ITEMS = computed(() => {
@@ -202,6 +221,12 @@ const termFontSize = computed({
 const termDefaultShell = computed({
   get: () => settingsStore.get('terminal.defaultShell'),
   set: (v: string) => settingsStore.set('terminal.defaultShell', v as TerminalShellId)
+})
+
+const termDefaultCwd = computed({
+  get: () => settingsStore.get('terminal.defaultCwd'),
+  set: (v: string) =>
+    settingsStore.set('terminal.defaultCwd', v as SettingsSchema['terminal.defaultCwd'])
 })
 
 const termCursorBlink = computed({

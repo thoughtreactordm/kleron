@@ -16,6 +16,8 @@ export interface Conversation {
   sessionIds: Record<string, string> | null
   titleManuallySet: boolean
   composerSelection: PersistedComposerSelection | null
+  /** Absolute working directory pinned at creation. Null on pre-WS19-14 rows. */
+  cwd: string | null
 }
 
 export interface CreateConversationInput {
@@ -25,6 +27,8 @@ export interface CreateConversationInput {
   agentIcon?: string
   sessionIds?: Record<string, string>
   composerSelection?: PersistedComposerSelection | null
+  /** Absolute working directory to pin at creation (the active repo / PM root). */
+  cwd?: string | null
 }
 
 export interface UpdateConversationInput {
@@ -34,6 +38,8 @@ export interface UpdateConversationInput {
   sessionIds?: Record<string, string>
   titleManuallySet?: boolean
   composerSelection?: PersistedComposerSelection | null
+  /** Retarget the conversation's pinned working directory (composer override). */
+  cwd?: string | null
 }
 
 export interface CreateMessageInput {

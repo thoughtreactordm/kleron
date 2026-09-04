@@ -40,6 +40,26 @@
         />
       </UTooltip>
     </UDropdownMenu>
+    <UDropdownMenu
+      v-if="!embedded && showCwdPicker"
+      :items="cwdMenuItems"
+      :modal="false"
+      :content="{ align: 'start' }"
+    >
+      <UTooltip :text="cwdTooltip">
+        <UButton
+          icon="i-lucide-folder-git-2"
+          :label="cwdLabel"
+          trailing-icon="i-lucide-chevron-down"
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :block="stacked"
+          :ui="stacked ? { base: 'justify-start' } : undefined"
+          :disabled="props.streaming"
+        />
+      </UTooltip>
+    </UDropdownMenu>
     <div
       v-if="showOllamaContextSlider"
       class="flex items-center gap-1.5 px-1"
@@ -128,6 +148,7 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { useChatStore } from '@renderer/stores/chat'
+import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { adapterOf } from '@renderer/composables/useAgentConfig'
@@ -147,6 +168,7 @@ const props = defineProps<{
 }>()
 
 const chatStore = useChatStore()
+const workspaceStore = useWorkspaceStore()
 const settingsStore = useSettingsStore()
 
 const convId = computed(() => props.conversationId ?? null)
@@ -172,6 +194,35 @@ const freshModeTooltip = computed(() =>
     ? 'Fresh Mode ON — every send starts a new conversation.'
     : 'Fresh Mode — start a new conversation with every send.'
 )
+
+// ── Working directory picker (WS19-14) ───────────────────────────────────
+// The conversation pins a working directory at creation (default: the active
+// repo). This chip shows it and lets the user retarget it among the workspace
+// roots per conversation. A Picker switch never moves a running agent — this
+// only changes where the next turn (or an unsent draft) runs.
+const convCwd = computed(() => chatStore.cwdFor(convId.value))
+const cwdRoots = computed(() => workspaceStore.displayRoots)
+const showCwdPicker = computed(() => cwdRoots.value.length > 0 && !!convCwd.value)
+
+const basename = (p: string): string =>
+  p
+    .replace(/[\\/]+$/, '')
+    .split(/[\\/]/)
+    .pop() || p
+const cwdLabel = computed(() => (convCwd.value ? basename(convCwd.value) : 'cwd'))
+const cwdTooltip = computed(
+  () =>
+    `Working directory — the agent runs here. Pinned at creation; a Picker switch won't move it.\n${convCwd.value ?? 'unset'}`
+)
+const cwdMenuItems = computed<DropdownMenuItem[][]>(() => [
+  cwdRoots.value.map((r) => ({
+    label: r.name,
+    icon: convCwd.value === r.path ? 'i-lucide-check' : 'i-lucide-folder',
+    onSelect: () => {
+      chatStore.setConversationCwd(convId.value, r.path)
+    }
+  }))
+])
 
 // ── Effort picker ────────────────────────────────────────────────────────
 
@@ -347,6 +398,7 @@ const hasControls = computed(
     showEffortPicker.value ||
     showPermissionMode.value ||
     showOllamaContextSlider.value ||
+    showCwdPicker.value ||
     !props.embedded
 )
 

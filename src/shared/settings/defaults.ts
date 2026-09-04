@@ -74,6 +74,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'terminal.rightClickPaste': true,
   'terminal.shiftEnterNewline': true,
   'terminal.padding': 4,
+  'terminal.defaultCwd': 'activeRepo',
 
   // Appearance
   'appearance.colorMode': 'dark',
@@ -136,6 +137,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
 
   // Chat
   'chat.defaultModel': 'claude-sonnet',
+  'chat.defaultCwd': 'activeRepo',
   'chat.showThinkingBlocks': true,
   'chat.giphyApiKey': '',
   'chat.freshMode': false,

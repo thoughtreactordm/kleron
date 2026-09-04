@@ -63,6 +63,15 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
 export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
 
 /**
+ * Default working directory a new chat conversation or terminal pins to.
+ * - `activeRepo` — the repo the Picker currently points at (a folder or worktree)
+ * - `pmRoot` — the project-management root (the opened project folder)
+ * Chat pins its choice at conversation creation; a later Picker switch never
+ * redirects it. Terminals pin at spawn.
+ */
+export type WorkingDirScope = 'activeRepo' | 'pmRoot'
+
+/**
  * Sticky last-used composer agent + effort. One settings key (not three)
  * so new chats inherit the pair together. Empty `agentId` means "fall back
  * to `chat.defaultModel`"; empty `effort` means the agent's default.
@@ -206,6 +215,8 @@ export interface SettingsSchema {
   'terminal.shiftEnterNewline': boolean
   /** Padding in pixels around the terminal content */
   'terminal.padding': number
+  /** Working directory a new terminal opens in (the active repo, or the PM root) */
+  'terminal.defaultCwd': WorkingDirScope
 
   // Appearance
   /** Light, dark, or follow the operating system */
@@ -305,6 +316,8 @@ export interface SettingsSchema {
   // Chat
   /** Default agent ID used when opening a new chat session */
   'chat.defaultModel': string
+  /** Working directory a new conversation pins at creation (the active repo, or the PM root) */
+  'chat.defaultCwd': WorkingDirScope
   /** Show agent thinking / reasoning blocks in the chat transcript */
   'chat.showThinkingBlocks': boolean
   /** Optional GIPHY API key for transcript-only gag GIF search */

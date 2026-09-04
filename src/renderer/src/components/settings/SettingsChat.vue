@@ -18,6 +18,18 @@
         />
       </UFormField>
       <UFormField
+        v-show="vis('chat.defaultCwd')"
+        label="Default Directory"
+        description="Where a new conversation runs. Active repo follows the Picker at creation time; PM root is the opened project folder. The choice is pinned per conversation — switching the Picker never redirects a running chat."
+      >
+        <USelect
+          v-model="chatDefaultCwd"
+          :items="WORKING_DIR_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+      <UFormField
         v-show="vis('chat.lastComposerSelection')"
         label="Last Composer Selection"
         description="New chats start with this agent and effort — updated whenever you change them in the command bar. FAFO is never remembered across reloads."
@@ -349,7 +361,11 @@ import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { useSpeech } from '@renderer/composables/useSpeech'
 import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
-import type { ChatDensityMode, LastComposerSelection } from '@shared/settings/schema'
+import type {
+  ChatDensityMode,
+  LastComposerSelection,
+  SettingsSchema
+} from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 import AgentSelector from '@renderer/components/shared/AgentSelector.vue'
 
@@ -365,6 +381,16 @@ const capStore = useCapabilitiesStore()
 const chatDefaultModel = computed({
   get: () => settingsStore.get('chat.defaultModel') as string,
   set: (v: string) => settingsStore.set('chat.defaultModel', v)
+})
+
+const WORKING_DIR_ITEMS = [
+  { label: 'Active repo', value: 'activeRepo' },
+  { label: 'PM root', value: 'pmRoot' }
+]
+
+const chatDefaultCwd = computed({
+  get: () => settingsStore.get('chat.defaultCwd'),
+  set: (v: string) => settingsStore.set('chat.defaultCwd', v as SettingsSchema['chat.defaultCwd'])
 })
 
 // Reka's <SelectItem> rejects an empty-string value (it's reserved for clearing
