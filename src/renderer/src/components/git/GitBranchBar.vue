@@ -15,13 +15,9 @@
         >│</span
       >
 
-      <!-- Branch display — the mini-picker slot filled by WS19-7; a read-only
-           branch label until then. -->
-      <UIcon
-        name="i-lucide-git-branch"
-        class="size-3.5 text-muted shrink-0"
-      />
-      <span class="text-xs font-medium truncate">{{ gitStore.branch ?? 'HEAD' }}</span>
+      <!-- Branch / worktree mini-picker (WS19-7) — drives the same global
+           active-repo state as the top-bar Project Picker. -->
+      <GitBranchMiniPicker />
 
       <!-- Ahead/behind badges (absorbed from the old branch bar) -->
       <span
@@ -105,6 +101,7 @@
 import { computed } from 'vue'
 import { useGitStore } from '@renderer/stores/git'
 import { useAppStore } from '@renderer/stores/app'
+import GitBranchMiniPicker from './GitBranchMiniPicker.vue'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
 const props = defineProps<{

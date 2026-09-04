@@ -57,127 +57,19 @@
             </template>
           </div>
 
-          <!-- Branches -->
+          <!-- Branches + Worktrees — shared with the Git panel mini-picker -->
           <template v-if="branchLabel !== null">
             <div class="mt-1 border-t border-default pt-1.5">
-              <PickerSectionLabel>Branches</PickerSectionLabel>
-              <div class="px-2 pb-1">
-                <UInput
-                  v-model="branchFilter"
-                  icon="i-lucide-search"
-                  placeholder="Filter branches…"
-                  size="xs"
-                  :ui="{ root: 'w-full' }"
-                />
-              </div>
-              <div
-                v-if="filteredBranches.length === 0"
-                class="px-3 py-1 text-xs text-muted"
-              >
-                No branches match.
-              </div>
-              <button
-                v-for="b in filteredBranches"
-                :key="b"
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer"
-                :disabled="busy"
-                @click="onSelectBranch(b)"
-              >
-                <UIcon
-                  :name="b === branch ? 'i-lucide-check' : 'i-lucide-git-branch'"
-                  class="size-4 shrink-0"
-                  :class="b === branch ? 'text-primary' : 'text-muted'"
-                />
-                <span class="truncate">{{ b }}</span>
-              </button>
-
-              <!-- Inline create branch -->
-              <div
-                v-if="creatingBranch"
-                class="flex items-center gap-2 px-3 py-1.5"
-              >
-                <UIcon
-                  name="i-lucide-git-branch-plus"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <input
-                  ref="createBranchInputRef"
-                  v-model="newBranchName"
-                  class="flex-1 min-w-0 bg-transparent outline-none border-b border-primary/50 text-sm"
-                  placeholder="new-branch-name…"
-                  @keydown.enter.prevent="confirmCreateBranch"
-                  @keydown.escape.prevent="cancelCreateBranch"
-                  @blur="cancelCreateBranch"
-                />
-              </div>
-              <button
-                v-else
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left text-muted hover:bg-elevated hover:text-default cursor-pointer"
-                @click="startCreateBranch"
-              >
-                <UIcon
-                  name="i-lucide-plus"
-                  class="size-4 shrink-0"
-                />
-                Create branch…
-              </button>
-              <p
-                v-if="branchError"
-                class="px-3 py-1 text-xs text-error"
-              >
-                {{ branchError }}
-              </p>
+              <PickerBranchesSection
+                :active="isProjectPickerOpen"
+                @close="isProjectPickerOpen = false"
+              />
             </div>
-
-            <!-- Worktrees -->
             <div class="mt-1 border-t border-default pt-1.5">
-              <PickerSectionLabel>Worktrees</PickerSectionLabel>
-              <div
-                v-if="worktrees.length === 0"
-                class="px-3 py-1 text-xs text-muted"
-              >
-                No worktrees.
-              </div>
-              <button
-                v-for="wt in worktrees"
-                :key="wt.id"
-                type="button"
-                class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer"
-                :disabled="busy"
-                @click="onSelectWorktree(wt)"
-              >
-                <UIcon
-                  name="i-lucide-git-fork"
-                  class="size-4 shrink-0 text-muted"
-                />
-                <span class="truncate">{{ wt.branch }}</span>
-                <UBadge
-                  v-if="cardLabelFor(wt.id)"
-                  :label="cardLabelFor(wt.id)"
-                  color="neutral"
-                  variant="soft"
-                  size="sm"
-                  class="shrink-0"
-                />
-              </button>
-              <UTooltip
-                text="Named worktree creation lands in a later workspace update"
-                :content="{ side: 'right' }"
-              >
-                <button
-                  type="button"
-                  disabled
-                  class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left text-dimmed cursor-not-allowed"
-                >
-                  <UIcon
-                    name="i-lucide-plus"
-                    class="size-4 shrink-0"
-                  />
-                  Create named worktree…
-                </button>
-              </UTooltip>
+              <PickerWorktreesSection
+                :active="isProjectPickerOpen"
+                @close="isProjectPickerOpen = false"
+              />
             </div>
           </template>
 
@@ -226,60 +118,25 @@
       </div>
     </template>
   </UPopover>
-
-  <!-- Dirty checkout confirm -->
-  <UModal
-    v-model:open="showDirtyModal"
-    title="Uncommitted Changes"
-  >
-    <template #body>
-      <p class="text-sm text-muted">
-        You have uncommitted changes. Switching branches may cause conflicts. Do you want to
-        proceed?
-      </p>
-    </template>
-    <template #footer>
-      <div class="flex justify-end gap-2">
-        <UButton
-          color="neutral"
-          variant="ghost"
-          @click="abortCheckout"
-          >Abort</UButton
-        >
-        <UButton
-          color="warning"
-          :loading="busy"
-          @click="proceedCheckout"
-          >Continue</UButton
-        >
-      </div>
-    </template>
-  </UModal>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { basename } from 'path-browserify'
+import { ref, computed, watch } from 'vue'
 import { useAppStore } from '@renderer/stores/app'
 import { useGitStore } from '@renderer/stores/git'
-import { useWorktreesStore } from '@renderer/stores/worktrees'
-import { useKanbanStore } from '@renderer/stores/kanban'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import PickerSectionLabel from './PickerSectionLabel.vue'
+import PickerBranchesSection from './picker/PickerBranchesSection.vue'
+import PickerWorktreesSection from './picker/PickerWorktreesSection.vue'
 import type { RecentProject } from '@renderer/types'
-import type { WorktreeInfo } from '@renderer/types/worktree'
-import type { TaskWorktreeBinding } from '@shared/kanban'
 
 const appStore = useAppStore()
 const gitStore = useGitStore()
-const worktreesStore = useWorktreesStore()
-const kanbanStore = useKanbanStore()
 const toast = useToast()
 const { isProjectPickerOpen } = useProjectPicker()
 
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
-const worktrees = computed<WorktreeInfo[]>(() => worktreesStore.activeWorktrees)
 
 const workspaceName = computed(() => appStore.currentProject?.name ?? 'No Folder')
 
@@ -292,145 +149,9 @@ const branchLabel = computed<string | null>(() => {
   return branch.value
 })
 
-// --- Branches ---
-
-const branchFilter = ref('')
-const localBranches = computed(() => gitStore.branches.local)
-const filteredBranches = computed(() => {
-  const q = branchFilter.value.trim().toLowerCase()
-  const list = localBranches.value
-  if (!q) return list
-  return list.filter((b) => b.toLowerCase().includes(q))
-})
-
-const busy = ref(false)
-const branchError = ref('')
-
-const creatingBranch = ref(false)
-const newBranchName = ref('')
-const createBranchInputRef = ref<HTMLInputElement | null>(null)
-let createBranchCancelled = false
-
-function startCreateBranch(): void {
-  creatingBranch.value = true
-  newBranchName.value = ''
-  branchError.value = ''
-  createBranchCancelled = false
-  nextTick(() => createBranchInputRef.value?.focus())
-}
-
-function cancelCreateBranch(): void {
-  if (createBranchCancelled) return
-  createBranchCancelled = true
-  creatingBranch.value = false
-  newBranchName.value = ''
-}
-
-async function confirmCreateBranch(): Promise<void> {
-  const name = newBranchName.value.trim()
-  if (!name) return
-  if (/\s/.test(name)) {
-    branchError.value = 'Branch name cannot contain spaces.'
-    return
-  }
-  createBranchCancelled = true // suppress the blur handler that fires on unmount
-  busy.value = true
-  branchError.value = ''
-  try {
-    await window.api.gitCreateBranch(name, true)
-    creatingBranch.value = false
-    newBranchName.value = ''
-    isProjectPickerOpen.value = false
-  } catch (e) {
-    branchError.value = e instanceof Error ? e.message : 'Failed to create branch.'
-    createBranchCancelled = false
-  } finally {
-    busy.value = false
-  }
-}
-
-// --- Checkout ---
-
-const showDirtyModal = ref(false)
-const pendingBranch = ref<string | null>(null)
-
-function onSelectBranch(name: string): void {
-  if (name === branch.value) {
-    isProjectPickerOpen.value = false
-    return
-  }
-  if (isDirty.value) {
-    pendingBranch.value = name
-    isProjectPickerOpen.value = false
-    showDirtyModal.value = true
-    return
-  }
-  void performCheckout(name)
-}
-
-function abortCheckout(): void {
-  pendingBranch.value = null
-  showDirtyModal.value = false
-}
-
-async function proceedCheckout(): Promise<void> {
-  if (!pendingBranch.value) return
-  await performCheckout(pendingBranch.value)
-  showDirtyModal.value = false
-}
-
-async function performCheckout(name: string): Promise<void> {
-  busy.value = true
-  branchError.value = ''
-  try {
-    await window.api.gitCheckoutBranch(name)
-    isProjectPickerOpen.value = false
-  } catch (e) {
-    toast.add({
-      title: 'Checkout failed',
-      description: e instanceof Error ? e.message : String(e),
-      color: 'error',
-      icon: 'i-lucide-alert-circle'
-    })
-  } finally {
-    busy.value = false
-    pendingBranch.value = null
-  }
-}
-
-// --- Worktrees ---
-
-// Bound-card labels: join the worktree list against task bindings and resolve
-// each bound card's workstream tag (falling back to a truncated title) from the
-// kanban store. Loaded lazily when the picker opens.
-const bindings = ref<TaskWorktreeBinding[]>([])
-
-async function refreshBindings(): Promise<void> {
-  try {
-    bindings.value = await window.api.taskListBindings()
-  } catch {
-    bindings.value = []
-  }
-}
-
-function cardLabelFor(worktreeId: string): string | undefined {
-  const binding = bindings.value.find((b) => b.worktreeId === worktreeId)
-  if (!binding) return undefined
-  const card = kanbanStore.allCards.find((c) => c.taskId === binding.taskId)
-  if (!card) return undefined
-  return card.workstreamId ?? (card.title.length > 24 ? `${card.title.slice(0, 24)}…` : card.title)
-}
-
-async function onSelectWorktree(wt: WorktreeInfo): Promise<void> {
-  if (wt.path === appStore.currentProject?.path) {
-    isProjectPickerOpen.value = false
-    return
-  }
-  await openProjectPath({ path: wt.path, name: basename(wt.path) })
-}
-
 // --- Recent ---
 
+const busy = ref(false)
 const recentProjects = ref<RecentProject[]>([])
 
 async function refreshRecentProjects(): Promise<void> {
@@ -470,12 +191,7 @@ async function openProjectPath(project: { path: string; name: string }): Promise
 // --- Open lifecycle ---
 
 watch(isProjectPickerOpen, (open) => {
-  if (!open) return
-  branchFilter.value = ''
-  creatingBranch.value = false
-  branchError.value = ''
-  void refreshRecentProjects()
-  void refreshBindings()
+  if (open) void refreshRecentProjects()
 })
 
 // Keep the detached-HEAD short SHA on the trigger current, live, without needing
@@ -493,14 +209,4 @@ watch(
   },
   { immediate: true }
 )
-
-let unsubBindings: (() => void) | null = null
-onMounted(() => {
-  unsubBindings = window.api.onTaskBindingsChanged(() => {
-    if (isProjectPickerOpen.value) void refreshBindings()
-  })
-})
-onUnmounted(() => {
-  unsubBindings?.()
-})
 </script>
