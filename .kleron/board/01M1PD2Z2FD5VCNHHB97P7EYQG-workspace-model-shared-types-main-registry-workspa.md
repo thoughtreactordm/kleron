@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD2Z2FD5VCNHHB97P7EYQG
 title: 'Workspace model: shared types, main registry, workspace file'
-status: in-progress
+status: in-review
 priority: high
 labels:
   - workspace
@@ -10,9 +10,9 @@ labels:
 workstream: WS19
 workstreamId: WS19-8
 effort: high
-order: 0
+order: 2
 created: '2026-09-04T14:27:43.310Z'
-updated: '2026-09-04T17:09:25.451Z'
+updated: '2026-09-04T18:06:51.034Z'
 ---
 The foundation card. Replaces the single-root singleton with a workspace registry, without changing any behaviour a user can see.
 

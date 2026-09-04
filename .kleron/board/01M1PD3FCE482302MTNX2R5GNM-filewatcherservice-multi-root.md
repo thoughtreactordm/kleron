@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD3FCE482302MTNX2R5GNM
 title: FileWatcherService multi-root
-status: todo
+status: in-progress
 priority: medium
 labels:
   - workspace
@@ -10,9 +10,9 @@ workstream: WS19
 workstreamId: WS19-10
 dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
-order: 11
+order: 0
 created: '2026-09-04T14:28:00.013Z'
-updated: '2026-09-04T17:08:45.712Z'
+updated: '2026-09-04T18:27:41.569Z'
 ---
 `FileWatcherService` holds one chokidar watcher, one `.git` watcher and one 5-second `gitPollTimer`, and `start(projectPath)` calls `stop()` first — so it can only ever watch one root.
 
