@@ -74,7 +74,7 @@
       v-if="hasProject"
       #default
     >
-      <UBadge variant="subtle">{{ appStore.currentProject?.name }}</UBadge>
+      <ProjectPicker />
     </template>
 
     <template #right>
@@ -275,6 +275,7 @@
 
 <script setup lang="ts">
 import Logo from './layout/Logo.vue'
+import ProjectPicker from './ProjectPicker.vue'
 
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'

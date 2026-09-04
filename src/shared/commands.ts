@@ -298,6 +298,12 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     label: 'Toggle Ignored Files',
     category: 'Panels',
     icon: 'i-lucide-eye-off'
+  },
+  {
+    id: 'picker:open',
+    label: 'Open Project Picker',
+    category: 'Panels',
+    icon: 'i-lucide-columns-2'
   }
 ]
 
@@ -919,6 +925,7 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
+  'picker:open': 'projectPicker.open',
   // Chat permissions
   'chat:permission-allow': 'chat.permission.allow',
   'chat:permission-allow-always': 'chat.permission.allowAlways',

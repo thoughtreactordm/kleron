@@ -11,6 +11,7 @@ import {
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
 import { useCommandRegistry } from './useCommandRegistry'
+import { useProjectPicker } from './useProjectPicker'
 
 export function usePanelCommands(): void {
   const appStore = useAppStore()
@@ -96,6 +97,8 @@ export function usePanelCommands(): void {
   registerAction('openrouter:refresh-models', () => {
     void useOpenRouterModels().listModels(true)
   })
+
+  registerAction('picker:open', () => useProjectPicker().openProjectPicker())
 
   const settingsStore = useSettingsStore()
   registerAction('explorer:toggle-ignored-files', () => {

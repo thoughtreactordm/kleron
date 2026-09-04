@@ -69,6 +69,7 @@ import { useOnboardingStore } from '@renderer/stores/onboarding'
 import { useCommandPaletteStore } from '@renderer/stores/commandPalette'
 import { useCommandPaletteShortcuts } from '@renderer/composables/useCommandPaletteShortcuts'
 import { useCommandRegistry } from '@renderer/composables/useCommandRegistry'
+import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import { useFileOpen } from '@renderer/composables/useFileOpen'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
@@ -459,6 +460,9 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   'explorer.toggleIgnoredFiles': () => {
     const current = settingsStore.get('explorer.hideIgnoredFiles') as boolean
     settingsStore.set('explorer.hideIgnoredFiles', !current)
+  },
+  'projectPicker.open': () => {
+    useProjectPicker().toggleProjectPicker()
   }
 }
 
