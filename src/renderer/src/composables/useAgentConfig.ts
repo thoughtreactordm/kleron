@@ -66,6 +66,13 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
+    id: 'claude-fable-5.1',
+    label: 'Fable 5.1',
+    model: 'claude-fable-5-1',
+    metered: true
+  },
+  {
+    ...CLAUDE_BASE,
     id: 'claude-fable-5',
     label: 'Fable 5',
     model: 'claude-fable-5',
@@ -215,6 +222,13 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'gpt-5.4-mini'
   },
   // -- Cursor (via `agent` CLI) — Claude models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-fable-5.1',
+    label: 'Fable 5.1',
+    model: 'claude-fable-5-1',
+    metered: true
+  },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-fable-5',
