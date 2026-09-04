@@ -114,6 +114,14 @@
       "dependsOn": [
         "WS14"
       ]
+    },
+    {
+      "tag": "WS19",
+      "name": "Workspaces",
+      "description": "VS Code-style multi-folder workspaces. A top-bar Project Picker becomes the single owner of context switching (workspace · active repo · branch · worktree), the Explorer grows multi-root with working gitignore de-emphasis, and the Git panel is dialled back to a narrow, toolbar-led, single-repo view with a reworked UFieldGroup commit control — retiring the BottomBar's branch display and shortcuts. Two bets keep the blast radius small: the PM layer stays single-root (one folder is the PM root owning .kleron/ + chat.db, so Kanban/Wiki/Ouro/Chat need zero changes), and git stays pinned to one active repo (getGit() re-points instead of threading a repo path through 29 IPC channels). Phase 1 is entirely single-root and user-visible; Phase 2 is the multi-root foundation; Phase 3 is a conditional commit-graph spike. Spec: .kleron/wiki/spec-workspaces.md",
+      "color": "cyan",
+      "order": 18,
+      "cardCounter": 17
     }
   ],
   "config": {
