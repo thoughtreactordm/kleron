@@ -85,6 +85,10 @@ import { useContextCommands } from '@renderer/composables/useContextCommands'
 import { usePreviewCommands } from '@renderer/composables/usePreviewCommands'
 import { useAgentCommands } from '@renderer/composables/useAgentCommands'
 import { useGitCommands } from '@renderer/composables/useGitCommands'
+import {
+  useWorkspaceCommands,
+  addFolderToWorkspace
+} from '@renderer/composables/useWorkspaceCommands'
 import { useKanbanCommands } from '@renderer/composables/useKanbanCommands'
 import { useOuroCommands } from '@renderer/composables/useOuroCommands'
 import { getActiveOuroCheckpoint } from '@renderer/composables/useOuroCheckpoint'
@@ -365,6 +369,7 @@ onMounted(async () => {
   usePreviewCommands()
   useAgentCommands()
   useGitCommands()
+  useWorkspaceCommands()
   useKanbanCommands()
   useOuroCommands()
   useOnboardingCommands()
@@ -491,6 +496,9 @@ const chordActionHandlers: Partial<Record<ShortcutAction, () => void>> = {
   },
   'projectPicker.open': () => {
     useProjectPicker().toggleProjectPicker()
+  },
+  'workspace.addFolder': () => {
+    void addFolderToWorkspace()
   }
 }
 

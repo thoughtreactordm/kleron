@@ -38,33 +38,12 @@
     <template #content>
       <div class="w-80 flex flex-col max-h-[70vh]">
         <div class="flex-1 min-h-0 overflow-y-auto py-1.5">
-          <!-- Folders — clicking one makes it the active repo, the way back from
-               a selected worktree (WS19-13). -->
-          <PickerSectionLabel>Folders</PickerSectionLabel>
-          <button
-            v-for="folder in folders"
-            :key="folder.id"
-            type="button"
-            class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer"
-            :disabled="busy"
-            @click="onSelectFolder(folder.id)"
-          >
-            <UIcon
-              :name="isActiveFolder(folder.id) ? 'i-lucide-check' : 'i-lucide-folder'"
-              class="size-4 shrink-0"
-              :class="isActiveFolder(folder.id) ? 'text-primary' : 'text-muted'"
-            />
-            <span class="truncate font-medium">{{ folder.name }}</span>
-            <template v-if="isActiveFolder(folder.id) && branchLabel">
-              <span class="text-dimmed">·</span>
-              <span class="truncate text-xs text-muted">{{ branchLabel }}</span>
-              <span
-                v-if="isDirty"
-                class="text-warning text-xs"
-                >●</span
-              >
-            </template>
-          </button>
+          <!-- Folders (+ Add Folder) — clicking one makes it the active repo,
+               the way back from a selected worktree (WS19-13). -->
+          <PickerFoldersSection
+            :active="isProjectPickerOpen"
+            @close="isProjectPickerOpen = false"
+          />
 
           <!-- Branches + Worktrees — shared with the Git panel mini-picker -->
           <template v-if="branchLabel !== null">
@@ -82,27 +61,28 @@
             </div>
           </template>
 
-          <!-- Add folder (stub until WS19-16) -->
-          <div class="mt-1 border-t border-default pt-1.5">
-            <UTooltip
-              text="Multi-folder workspaces land in a later update"
-              :content="{ side: 'right' }"
+          <!-- Recent — recent workspaces first, then recent projects -->
+          <div
+            v-if="recentWorkspaces.length > 0"
+            class="mt-1 border-t border-default pt-1.5"
+          >
+            <PickerSectionLabel>Recent Workspaces</PickerSectionLabel>
+            <button
+              v-for="w in recentWorkspaces"
+              :key="w.path"
+              type="button"
+              class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left hover:bg-elevated cursor-pointer"
+              :disabled="busy"
+              @click="onOpenRecentWorkspace(w)"
             >
-              <button
-                type="button"
-                disabled
-                class="flex items-center gap-2 w-full px-3 py-1.5 text-sm text-left text-dimmed cursor-not-allowed"
-              >
-                <UIcon
-                  name="i-lucide-folder-plus"
-                  class="size-4 shrink-0"
-                />
-                Add Folder to Workspace…
-              </button>
-            </UTooltip>
+              <UIcon
+                name="i-lucide-columns-2"
+                class="size-4 shrink-0 text-muted"
+              />
+              <span class="truncate">{{ w.name }}</span>
+            </button>
           </div>
 
-          <!-- Recent -->
           <div
             v-if="recentProjects.length > 0"
             class="mt-1 border-t border-default pt-1.5"
@@ -136,9 +116,10 @@ import { useGitStore } from '@renderer/stores/git'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useProjectPicker } from '@renderer/composables/useProjectPicker'
 import PickerSectionLabel from './PickerSectionLabel.vue'
+import PickerFoldersSection from './picker/PickerFoldersSection.vue'
 import PickerBranchesSection from './picker/PickerBranchesSection.vue'
 import PickerWorktreesSection from './picker/PickerWorktreesSection.vue'
-import type { RecentProject } from '@renderer/types'
+import type { RecentProject, RecentWorkspace } from '@renderer/types'
 
 const appStore = useAppStore()
 const gitStore = useGitStore()
@@ -149,28 +130,11 @@ const { isProjectPickerOpen } = useProjectPicker()
 const branch = computed(() => gitStore.branch)
 const isDirty = computed(() => gitStore.isDirty)
 
-const folders = computed(() => workspaceStore.folders)
-const workspaceName = computed(() => appStore.currentProject?.name ?? 'No Folder')
-
-/** True when this folder is the active repo (i.e. no worktree is selected). */
-function isActiveFolder(folderId: string): boolean {
-  const ar = workspaceStore.activeRepo
-  return ar?.kind === 'folder' && ar.folderId === folderId
-}
-
-async function onSelectFolder(folderId: string): Promise<void> {
-  if (isActiveFolder(folderId)) {
-    isProjectPickerOpen.value = false
-    return
-  }
-  busy.value = true
-  try {
-    await workspaceStore.setActiveRepo({ kind: 'folder', folderId })
-    isProjectPickerOpen.value = false
-  } finally {
-    busy.value = false
-  }
-}
+// Trigger label: the workspace name (the sole folder's name when single-root),
+// falling back to the open project's name.
+const workspaceName = computed(
+  () => workspaceStore.name ?? appStore.currentProject?.name ?? 'No Folder'
+)
 
 // Detached HEAD reads as `HEAD` off git; show the short SHA instead. A non-git
 // folder has no branch at all — the trigger then renders the name with no divider.
@@ -185,6 +149,7 @@ const branchLabel = computed<string | null>(() => {
 
 const busy = ref(false)
 const recentProjects = ref<RecentProject[]>([])
+const recentWorkspaces = ref<RecentWorkspace[]>([])
 
 async function refreshRecentProjects(): Promise<void> {
   const raw = await window.api.storeGet('recentProjects')
@@ -197,8 +162,46 @@ async function refreshRecentProjects(): Promise<void> {
     .slice(0, 10)
 }
 
+async function refreshRecentWorkspaces(): Promise<void> {
+  const raw = await window.api.storeGet('recentWorkspaces')
+  const list = Array.isArray(raw) ? raw : []
+  recentWorkspaces.value = list
+    .filter(
+      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
+    )
+    .filter((w) => w.path !== workspaceStore.workspace?.filePath)
+    .slice(0, 10)
+}
+
 function onOpenRecent(r: RecentProject): void {
   void openProjectPath({ path: r.path, name: r.name })
+}
+
+async function onOpenRecentWorkspace(w: RecentWorkspace): Promise<void> {
+  busy.value = true
+  try {
+    const result = await appStore.openWorkspaceFile(w.path)
+    if (!result.ok) {
+      toast.add({
+        title: 'Could not open workspace',
+        description: 'None of its folders could be opened.',
+        color: 'warning',
+        icon: 'i-lucide-folder-x'
+      })
+      return
+    }
+    if (result.unavailable.length > 0) {
+      toast.add({
+        title: 'Some folders unavailable',
+        description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
+        color: 'warning',
+        icon: 'i-lucide-triangle-alert'
+      })
+    }
+    isProjectPickerOpen.value = false
+  } finally {
+    busy.value = false
+  }
 }
 
 async function openProjectPath(project: { path: string; name: string }): Promise<void> {
@@ -223,7 +226,10 @@ async function openProjectPath(project: { path: string; name: string }): Promise
 // --- Open lifecycle ---
 
 watch(isProjectPickerOpen, (open) => {
-  if (open) void refreshRecentProjects()
+  if (open) {
+    void refreshRecentProjects()
+    void refreshRecentWorkspaces()
+  }
 })
 
 // Keep the detached-HEAD short SHA on the trigger current, live, without needing

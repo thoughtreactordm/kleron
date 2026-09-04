@@ -12,6 +12,8 @@ export type MenuActionId =
   | 'file:save'
   | 'file:saveAll'
   | 'file:saveAs'
+  | 'file:saveWorkspaceAs'
+  | 'file:openWorkspace'
   | 'file:close'
   | 'edit:undo'
   | 'edit:redo'
@@ -82,6 +84,14 @@ export const menuSchema: MenuSchemaGroup[] = [
           disabledWhen: 'noProject'
         },
         { label: 'Save As', action: 'file:saveAs', disabled: true }
+      ],
+      [
+        {
+          label: 'Save Workspace As…',
+          action: 'file:saveWorkspaceAs',
+          disabledWhen: 'noProject'
+        },
+        { label: 'Open Workspace…', action: 'file:openWorkspace' }
       ],
       [{ label: 'Close Project', action: 'file:close', disabledWhen: 'noProject' }]
     ]

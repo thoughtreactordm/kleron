@@ -197,6 +197,10 @@ const api = {
     ipcRenderer.invoke('git:statusesForRoots', roots) as Promise<
       Record<string, { filepath: string; status: string }[]>
     >,
+  gitBranchesForRoots: (roots: string[]) =>
+    ipcRenderer.invoke('git:branchesForRoots', roots) as Promise<
+      Record<string, { branch: string | null; dirty: boolean }>
+    >,
   gitFileStatus: () =>
     ipcRenderer.invoke('git:fileStatus') as Promise<{
       staged: Array<{ path: string; status: string }>
@@ -300,6 +304,8 @@ const api = {
     ipcRenderer.invoke('workspace:removeFolder', folderId) as Promise<
       import('../shared/workspace').RemoveFolderResult
     >,
+  workspaceRename: (folderId: string, name: string) =>
+    ipcRenderer.invoke('workspace:rename', folderId, name) as Promise<{ ok: boolean }>,
   workspaceSetActiveRepo: (activeRepo: import('../shared/workspace').ActiveRepo) =>
     ipcRenderer.invoke('workspace:setActiveRepo', activeRepo) as Promise<void>,
   workspaceSetPmRoot: (folderId: string) =>
@@ -310,6 +316,10 @@ const api = {
     ipcRenderer.invoke('workspace:open', filePath) as Promise<
       import('../shared/workspace').OpenWorkspaceResult
     >,
+  // Native save/open dialogs for the workspace file; return the chosen path (or
+  // null when cancelled). The renderer then drives workspace:saveAs / :open.
+  workspaceSaveAsDialog: () => ipcRenderer.invoke('dialog:saveWorkspace') as Promise<string | null>,
+  workspaceOpenDialog: () => ipcRenderer.invoke('dialog:openWorkspace') as Promise<string | null>,
   onWorkspaceChanged: (callback: () => void): (() => void) => {
     const handler = (): void => callback()
     ipcRenderer.on('workspace:changed', handler)

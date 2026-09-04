@@ -20,6 +20,7 @@ import {
   isPmRootAvailable,
   addFolder,
   removeFolder,
+  renameFolder,
   setActiveRepo,
   setPmRoot,
   saveWorkspaceAs,
@@ -32,7 +33,7 @@ import {
   listClaimedByOthers
 } from '../services/ProjectClaimRegistry'
 import { getMainWindow } from '../window/WindowManager'
-import type { ActiveRepo } from '../../shared/workspace'
+import { WORKSPACE_FILE_NAME, type ActiveRepo } from '../../shared/workspace'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeChatDatabase } from '../services/ChatDatabase'
 import { kanbanWatcher } from '../services/KanbanWatcher'
@@ -169,6 +170,12 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     return result
   })
 
+  ipcMain.handle('workspace:rename', (_event, folderId: string, name: string) => {
+    const ok = renameFolder(folderId, name)
+    if (ok) broadcastWorkspaceChanged()
+    return { ok }
+  })
+
   ipcMain.handle('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
     if (!setActiveRepo(activeRepo)) return
     // getGit() re-points through getActiveRepoPath() on its next call; the
@@ -241,6 +248,30 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     // chat-db scope — is committed through `project:setPath` when the renderer
     // calls `openProject`, so the claim gate can refuse an already-open project
     // before any side-effects run.
+    return result.filePaths[0]
+  })
+
+  // Workspace-file save/open dialogs (WS19-16). The dialog just returns a path;
+  // the actual serialize/load runs through workspace:saveAs / workspace:open, so
+  // the renderer can record the recent workspace and surface the outcome.
+  ipcMain.handle('dialog:saveWorkspace', async () => {
+    const pmRoot = getPmRoot()
+    const result = await dialog.showSaveDialog({
+      title: 'Save Workspace As',
+      defaultPath: pmRoot ? path.join(pmRoot, WORKSPACE_FILE_NAME) : WORKSPACE_FILE_NAME,
+      filters: [{ name: 'Kleron Workspace', extensions: ['json'] }]
+    })
+    if (result.canceled || !result.filePath) return null
+    return result.filePath
+  })
+
+  ipcMain.handle('dialog:openWorkspace', async () => {
+    const result = await dialog.showOpenDialog({
+      title: 'Open Workspace',
+      properties: ['openFile'],
+      filters: [{ name: 'Kleron Workspace', extensions: ['json'] }]
+    })
+    if (result.canceled || result.filePaths.length === 0) return null
     return result.filePaths[0]
   })
 }

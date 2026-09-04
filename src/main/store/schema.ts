@@ -15,14 +15,23 @@ export interface AppSettings {
   editor: EditorSettings
 }
 
+/** A recently-opened `.kleron-workspace.json`. `path` is the workspace file. */
+export interface RecentWorkspace {
+  path: string // absolute path to the .kleron-workspace.json file
+  name: string // display name (the file's parent directory basename)
+  lastOpened: string // ISO-8601
+}
+
 export interface AppStore {
   recentProjects: RecentProject[] // max 10, most recent first
+  recentWorkspaces: RecentWorkspace[] // max 10, most recent first
   activeProject: string | null // absolute path of last open project
   settings: AppSettings
 }
 
 export const ALLOWED_STORE_KEYS = new Set([
   'recentProjects',
+  'recentWorkspaces',
   'activeProject',
   'insights.savedViews',
   'chat.lastConversationId'
@@ -32,6 +41,7 @@ export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
 
 export const defaults: AppStore = {
   recentProjects: [],
+  recentWorkspaces: [],
   activeProject: null,
   settings: {
     reopenLastProject: true,

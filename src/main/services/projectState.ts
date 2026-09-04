@@ -198,6 +198,17 @@ export function removeFolder(folderId: string): RemoveFolderResult {
   return { ok: true }
 }
 
+/** Rename a folder's display label. Rejects an empty name. */
+export function renameFolder(folderId: string, name: string): boolean {
+  if (!workspace) return false
+  const folder = folderById(folderId)
+  if (!folder) return false
+  const trimmed = name.trim()
+  if (!trimmed) return false
+  folder.name = trimmed
+  return true
+}
+
 /** Point the active repo at a folder or one of its worktrees. */
 export function setActiveRepo(activeRepo: ActiveRepo): boolean {
   if (!workspace) return false

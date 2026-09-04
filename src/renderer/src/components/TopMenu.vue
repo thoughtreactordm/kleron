@@ -294,6 +294,10 @@ import type { RecentProject } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
+import {
+  saveWorkspaceAs,
+  openWorkspaceFromDialog
+} from '@renderer/composables/useWorkspaceCommands'
 
 const appStore = useAppStore()
 const codeStore = useCodeStore()
@@ -458,6 +462,8 @@ const actionHandlers: Record<MenuActionId, () => void> = {
     await Promise.all([codeStore.saveAllDirty(), saveAllDirtyMarkdown()])
   },
   'file:saveAs': () => {},
+  'file:saveWorkspaceAs': () => void saveWorkspaceAs(),
+  'file:openWorkspace': () => void openWorkspaceFromDialog(),
   'file:close': async () => {
     await appStore.closeProject()
     router.push('/welcome')

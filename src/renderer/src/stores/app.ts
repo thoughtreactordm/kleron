@@ -1,7 +1,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { Project, RecentProject } from '../types'
+import type { OpenWorkspaceResult } from '@shared/workspace'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+import { useWorkspaceStore } from './workspace'
 
 export const useAppStore = defineStore('app', () => {
   const currentProject = ref<Project | null>(null)
@@ -59,6 +61,43 @@ export const useAppStore = defineStore('app', () => {
     return true
   }
 
+  /**
+   * Open a `.kleron-workspace.json` (WS19-16). The multi-folder registry is
+   * authoritative in main via `workspace:open`; here we tear down the outgoing
+   * project's renderer state, swap `currentProject` to the loaded PM root, and
+   * re-run the project lifecycle so git/chat/etc. re-scope. Deliberately does
+   * NOT call `project:setPath` — that rebuilds an implicit single-folder
+   * workspace and would collapse the multi-folder one main just loaded.
+   */
+  async function openWorkspaceFile(filePath: string): Promise<OpenWorkspaceResult> {
+    const lifecycle = useProjectLifecycle()
+    const workspaceStore = useWorkspaceStore()
+
+    // Tear down the old project first so no store keeps stale handles when main
+    // re-points watchers under it.
+    if (currentProject.value) await lifecycle.emitClose()
+
+    const result = await window.api.workspaceOpen(filePath)
+    if (!result.ok) {
+      // Load failed — main kept the previous workspace intact. Re-adopt it so the
+      // renderer isn't left half torn down.
+      if (currentProject.value) await lifecycle.emitOpen(currentProject.value)
+      return result
+    }
+
+    await workspaceStore.refresh()
+    const ws = workspaceStore.workspace
+    const pm = ws?.folders.find((f) => f.id === ws.pmRootId) ?? null
+    const project: Project | null = pm ? { path: pm.path, name: ws!.name } : null
+
+    await window.api.storeSet('activeProject', project?.path ?? null)
+    currentProject.value = project
+    isFileExplorerOpen.value = true
+    if (project) await lifecycle.emitOpen(project)
+    await workspaceStore.recordRecentWorkspace()
+    return result
+  }
+
   async function closeProject(): Promise<void> {
     const lifecycle = useProjectLifecycle()
     await lifecycle.emitClose()
@@ -112,6 +151,7 @@ export const useAppStore = defineStore('app', () => {
     fileExplorerWidth,
     agentsPanelWidth,
     openProject,
+    openWorkspaceFile,
     closeProject,
     toggleFileExplorer,
     toggleTerminalPanel,

@@ -112,6 +112,9 @@ declare global {
       gitStatusesForRoots: (
         roots: string[]
       ) => Promise<Record<string, { filepath: string; status: string }[]>>
+      gitBranchesForRoots: (
+        roots: string[]
+      ) => Promise<Record<string, { branch: string | null; dirty: boolean }>>
       gitFileStatus: () => Promise<{
         staged: Array<{ path: string; status: string }>
         unstaged: Array<{ path: string; status: string }>
@@ -177,10 +180,13 @@ declare global {
       workspaceGet: () => Promise<Workspace | null>
       workspaceAddFolder: (folderPath: string) => Promise<AddFolderResult>
       workspaceRemoveFolder: (folderId: string) => Promise<RemoveFolderResult>
+      workspaceRename: (folderId: string, name: string) => Promise<{ ok: boolean }>
       workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
       workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
       workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>
       workspaceOpen: (filePath: string) => Promise<OpenWorkspaceResult>
+      workspaceSaveAsDialog: () => Promise<string | null>
+      workspaceOpenDialog: () => Promise<string | null>
       onWorkspaceChanged: (callback: () => void) => () => void
       onCloseTab: (callback: () => void) => () => void
       onMenuAction: (callback: (action: string) => void) => () => void

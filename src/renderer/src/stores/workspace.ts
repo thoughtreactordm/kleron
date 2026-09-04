@@ -116,6 +116,46 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return result
   }
 
+  /** Rename a folder's display label. */
+  async function renameFolder(folderId: string, name: string): Promise<{ ok: boolean }> {
+    const result = await window.api.workspaceRename(folderId, name)
+    if (result.ok) await refresh()
+    return result
+  }
+
+  /** Re-point the PM root (re-scopes board, wiki, chat DB in main) and re-sync. */
+  async function setPmRoot(folderId: string): Promise<{ ok: boolean }> {
+    const result = await window.api.workspaceSetPmRoot(folderId)
+    if (result.ok) await refresh()
+    return result
+  }
+
+  /** Serialize to a `.kleron-workspace.json` and record it in Recent. */
+  async function saveAs(filePath: string): Promise<{ ok: boolean }> {
+    const result = await window.api.workspaceSaveAs(filePath)
+    if (result.ok) {
+      await refresh()
+      await recordRecentWorkspace()
+    }
+    return result
+  }
+
+  /**
+   * Push the current (saved) workspace to the `recentWorkspaces` store key. Also
+   * called by the app store after `openWorkspaceFile` adopts a loaded workspace.
+   */
+  async function recordRecentWorkspace(): Promise<void> {
+    const ws = workspace.value
+    if (!ws?.filePath) return
+    const raw = await window.api.storeGet('recentWorkspaces')
+    const list = Array.isArray(raw) ? raw : []
+    const updated = [
+      { path: ws.filePath, name: ws.name, lastOpened: new Date().toISOString() },
+      ...list.filter((r) => r && typeof r.path === 'string' && r.path !== ws.filePath)
+    ].slice(0, 10)
+    await window.api.storeSet('recentWorkspaces', updated)
+  }
+
   return {
     workspace,
     folders,
@@ -131,6 +171,10 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     refresh,
     setActiveRepo,
     addFolder,
-    removeFolder
+    removeFolder,
+    renameFolder,
+    setPmRoot,
+    saveAs,
+    recordRecentWorkspace
   }
 })

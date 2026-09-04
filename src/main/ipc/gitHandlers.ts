@@ -277,6 +277,25 @@ export function registerGitHandlers(): void {
     return result
   })
 
+  // WS19-16: cheap per-root branch + dirty summary for the Picker's Folders rows.
+  // Like git:statusesForRoots, git stays pinned to one active repo, but each
+  // folder row wants its own branch label and dirty dot. Runs an ephemeral
+  // instance per root; non-repo or unreadable roots resolve to null branch.
+  ipcMain.handle('git:branchesForRoots', async (_e, roots: string[]) => {
+    const result: Record<string, { branch: string | null; dirty: boolean }> = {}
+    await Promise.all(
+      (roots ?? []).map(async (root) => {
+        try {
+          const status = await createGit(root).status()
+          result[root] = { branch: status.current ?? 'HEAD', dirty: !status.isClean() }
+        } catch {
+          result[root] = { branch: null, dirty: false }
+        }
+      })
+    )
+    return result
+  })
+
   ipcMain.handle('git:branches', async () => {
     const output = await getGit().raw(['branch', '-a'])
     const local: string[] = []

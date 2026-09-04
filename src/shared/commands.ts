@@ -74,6 +74,8 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'file:save': 'General',
   'file:saveAll': 'General',
   'file:saveAs': 'General',
+  'file:saveWorkspaceAs': 'General',
+  'file:openWorkspace': 'General',
   'file:close': 'General',
   'edit:undo': 'Editor',
   'edit:redo': 'Editor',
@@ -135,7 +137,9 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'go:references': 'i-lucide-list-tree',
   'go:symbol': 'i-lucide-braces',
   'go:line': 'i-lucide-corner-down-right',
-  'help:about': 'i-heroicons-information-circle'
+  'help:about': 'i-heroicons-information-circle',
+  'file:saveWorkspaceAs': 'i-lucide-save',
+  'file:openWorkspace': 'i-lucide-columns-2'
 }
 
 // ---------------------------------------------------------------------------
@@ -304,6 +308,32 @@ const EXPLORER_SEEDS: CommandSeed[] = [
     label: 'Open Project Picker',
     category: 'Panels',
     icon: 'i-lucide-columns-2'
+  }
+]
+
+// ---------------------------------------------------------------------------
+// Workspace command seeds — palette-only (WS19-16). Save/Open Workspace come
+// from the File-menu schema; these three have no menu home.
+// ---------------------------------------------------------------------------
+
+const WORKSPACE_SEEDS: CommandSeed[] = [
+  {
+    id: 'workspace:add-folder',
+    label: 'Add Folder to Workspace…',
+    category: 'General',
+    icon: 'i-lucide-folder-plus'
+  },
+  {
+    id: 'workspace:remove-folder',
+    label: 'Remove Folder from Workspace…',
+    category: 'General',
+    icon: 'i-lucide-folder-minus'
+  },
+  {
+    id: 'workspace:switch-active-repo',
+    label: 'Switch Active Repo…',
+    category: 'General',
+    icon: 'i-lucide-git-branch'
   }
 ]
 
@@ -854,6 +884,7 @@ export const COMMAND_SEED: CommandSeed[] = [
   ...CONTEXT_SEEDS,
   ...PREVIEW_SEEDS,
   ...EXPLORER_SEEDS,
+  ...WORKSPACE_SEEDS,
   ...AGENT_SEEDS,
   ...CHAT_SEEDS,
   ...INSIGHTS_SEEDS,
@@ -888,6 +919,8 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'view:preview': 'preview.toggle',
   'view:insights': 'insights.toggle',
   'view:settings': 'settings.toggle',
+  // Workspace
+  'workspace:add-folder': 'workspace.addFolder',
   // Editor code navigation (Go menu)
   'go:definition': 'editor.goToDefinition',
   'go:references': 'editor.findReferences',

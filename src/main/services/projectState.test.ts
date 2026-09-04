@@ -13,6 +13,7 @@ import {
   isPmRootAvailable,
   openWorkspaceFile,
   removeFolder,
+  renameFolder,
   setSingleFolderWorkspace
 } from './projectState'
 
@@ -95,6 +96,16 @@ describe('workspace folder mutations', () => {
     if (!added.ok) return
     expect(removeFolder(added.folder.id)).toEqual({ ok: true })
     expect(getWorkspaceRoots()).toEqual([ROOT])
+  })
+
+  it('renames a folder, trimming and rejecting an empty name', () => {
+    setSingleFolderWorkspace(ROOT)
+    const id = getWorkspace()!.pmRootId
+    expect(renameFolder(id, '  Frontend  ')).toBe(true)
+    expect(getWorkspace()!.folders[0].name).toBe('Frontend')
+    expect(renameFolder(id, '   ')).toBe(false)
+    expect(getWorkspace()!.folders[0].name).toBe('Frontend')
+    expect(renameFolder('nonexistent', 'X')).toBe(false)
   })
 })
 

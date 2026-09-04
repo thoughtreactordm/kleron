@@ -10,6 +10,7 @@ export type ShortcutAction =
   | 'fileExplorer.toggleAlt'
   | 'explorer.toggleIgnoredFiles'
   | 'projectPicker.open'
+  | 'workspace.addFolder'
   | 'agents.toggle'
   | 'git.toggle'
   | 'markdown.toggle'
@@ -92,6 +93,7 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'fileExplorer.toggleAlt': 'ctrl_shift_e',
   'explorer.toggleIgnoredFiles': 'ctrl_k ctrl_i',
   'projectPicker.open': 'ctrl_k ctrl_w',
+  'workspace.addFolder': 'ctrl_k ctrl_a',
   'agents.toggle': 'ctrl_shift_t',
   'git.toggle': 'ctrl_shift_g',
   'markdown.toggle': 'ctrl_shift_m',
