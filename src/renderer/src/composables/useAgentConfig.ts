@@ -316,7 +316,7 @@ function buildOpenRouterAgents(models: OpenRouterModelInfo[]): AgentConfig[] {
     label: m.label,
     model: m.id,
     brand: 'openrouter' as const,
-    icon: 'i-lucide-waypoints',
+    icon: 'simple-icons:openrouter',
     cliCommand: 'openrouter',
     shell: AGENT_SHELL,
     supportsRemoteControl: false,

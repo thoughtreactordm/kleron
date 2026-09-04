@@ -3,7 +3,7 @@
     v-model:open="open"
     :modal="false"
     :content="{ align: 'start', sideOffset: 4 }"
-    :ui="{ content: 'w-[min(22rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
+    :ui="{ content: 'w-[min(34rem,calc(100vw-2rem))] p-0 overflow-hidden' }"
   >
     <slot
       name="trigger"
@@ -26,54 +26,96 @@
     </slot>
 
     <template #content>
-      <UCommandPalette
-        v-model="paletteValue"
-        v-model:search-term="searchTerm"
-        :groups="groups"
-        :disabled="disabled"
-        placeholder="Search models…"
-        value-key="id"
-        preserve-group-order
-        :fuse="{
-          fuseOptions: {
-            ignoreLocation: true,
-            threshold: 0.2,
-            keys: ['label', 'suffix', 'keywords']
-          },
-          resultLimit: 40,
-          matchAllWhenSearchEmpty: true
-        }"
-        :ui="{
-          root: 'min-h-0',
-          input: '[&>input]:text-sm',
-          viewport: 'max-h-72'
-        }"
-        @update:model-value="onPaletteSelect"
-      >
-        <template #item-trailing="{ item }">
-          <AgentSelectorTrailing
-            :meta="trailingFor(item)"
-            :selected="itemId(item) === selectedId"
+      <div class="flex items-stretch">
+        <!-- Provider rail. Hidden while searching so a query spans every brand
+             (the palette then renders all groups instead of just the active one).
+             mousedown is suppressed so clicking a brand never pulls focus out of
+             the search input — arrow-key navigation survives a rail click. -->
+        <div
+          v-if="railVisible"
+          class="w-[5.5rem] shrink-0 border-e border-default bg-elevated/40 p-1 overflow-y-auto"
+          @mousedown.prevent
+        >
+          <UNavigationMenu
+            orientation="vertical"
+            :items="railItems"
+            variant="pill"
+            :ui="{
+              list: 'gap-0.5',
+              link: 'flex-col items-center justify-center gap-1.5 px-1 py-2.5 text-[11px] leading-tight text-center',
+              linkLeadingIcon: 'size-6',
+              linkLabel: 'truncate w-full'
+            }"
           />
-        </template>
+        </div>
 
-        <template #empty>
-          <div class="flex flex-col items-center justify-center py-6 gap-1 text-muted">
-            <UIcon
-              name="i-lucide-search-x"
-              class="size-5"
+        <UCommandPalette
+          v-model="paletteValue"
+          v-model:search-term="searchTerm"
+          :groups="groups"
+          :disabled="disabled"
+          :placeholder="searchPlaceholder"
+          value-key="id"
+          preserve-group-order
+          class="flex-1 min-w-0"
+          :fuse="{
+            fuseOptions: {
+              ignoreLocation: true,
+              threshold: 0.2,
+              keys: ['label', 'suffix', 'keywords']
+            },
+            resultLimit: 40,
+            matchAllWhenSearchEmpty: true
+          }"
+          :ui="{
+            root: 'min-h-0',
+            input: '[&>input]:text-sm',
+            viewport: 'max-h-80',
+            item: 'py-2',
+            footer: 'px-2 py-1.5'
+          }"
+          @update:model-value="onPaletteSelect"
+        >
+          <template #item-trailing="{ item }">
+            <AgentSelectorTrailing
+              :meta="trailingFor(item)"
+              :selected="itemId(item) === selectedId"
             />
-            <span class="text-sm">No models match</span>
-          </div>
-        </template>
-      </UCommandPalette>
+          </template>
+
+          <template #empty>
+            <div class="flex flex-col items-center justify-center py-8 gap-1 text-muted">
+              <UIcon
+                name="i-lucide-search-x"
+                class="size-5"
+              />
+              <span class="text-sm">No models match</span>
+            </div>
+          </template>
+
+          <template #footer>
+            <div
+              class="flex items-center justify-between gap-2 px-1 text-[11px] text-dimmed leading-none"
+            >
+              <span class="truncate">{{ footerHint }}</span>
+              <span class="hidden sm:flex items-center gap-1 shrink-0">
+                <UKbd value="arrowup" />
+                <UKbd value="arrowdown" />
+                <span>navigate</span>
+                <UKbd value="enter" />
+                <span>select</span>
+              </span>
+            </div>
+          </template>
+        </UCommandPalette>
+      </div>
     </template>
   </UPopover>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import type { CommandPaletteGroup, CommandPaletteItem } from '@nuxt/ui'
+import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
 import type { AgentConfig } from '@renderer/types'
@@ -98,13 +140,31 @@ const BRAND_LABELS: Record<string, string> = {
   kimi: 'Kimi'
 }
 
-/** Stable provider order in the palette. */
+/**
+ * Rail labels name the *provider* rather than the model family — the group
+ * heading in the list still reads "Claude" for the Anthropic models.
+ */
+const BRAND_RAIL_LABELS: Record<string, string> = {
+  claude: 'Anthropic'
+}
+
+/** Provider glyphs for the rail; falls back to the first agent's own icon. */
+const BRAND_RAIL_ICONS: Record<string, string> = {
+  claude: 'simple-icons:anthropic',
+  openai: 'simple-icons:openai',
+  cursor: 'simple-icons:cursor',
+  openrouter: 'simple-icons:openrouter',
+  ollama: 'simple-icons:ollama',
+  kimi: 'i-lucide-bot'
+}
+
+/** Stable provider order in the rail and the palette. */
 const BRAND_ORDER: string[] = [
   'claude',
   'openai',
   'cursor',
-  'ollama',
   'openrouter',
+  'ollama',
   'kimi',
   'other'
 ]
@@ -143,6 +203,10 @@ const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
 const open = defineModel<boolean>('open', { default: false })
 const searchTerm = ref('')
 const paletteValue = ref<string | undefined>(undefined)
+/** Brand shown in the list while the rail is visible (i.e. not searching). */
+const activeBrand = ref<string | null>(null)
+
+const searching = computed(() => searchTerm.value.trim().length > 0)
 
 watch(
   () => props.selectedId,
@@ -156,6 +220,7 @@ watch(open, (isOpen) => {
   if (isOpen) {
     searchTerm.value = ''
     paletteValue.value = props.selectedId ?? undefined
+    activeBrand.value = defaultBrand()
   }
 })
 
@@ -238,6 +303,20 @@ function sortBrands(brands: string[]): string[] {
   })
 }
 
+const agentsByBrand = computed(() => {
+  const byBrand = new Map<string, AgentConfig[]>()
+  for (const agent of filteredAgents.value) {
+    const brand = agent.brand ?? 'other'
+    const list = byBrand.get(brand) ?? []
+    list.push(agent)
+    byBrand.set(brand, list)
+  }
+  return byBrand
+})
+
+/** Brands with at least one agent, in display order. */
+const brandKeys = computed(() => sortBrands(Array.from(agentsByBrand.value.keys())))
+
 const trailingById = computed(() => {
   const map = new Map<string, AgentSelectorTrailingMeta>()
   for (const agent of filteredAgents.value) {
@@ -261,53 +340,109 @@ const trailingById = computed(() => {
   return map
 })
 
-const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
-  const byBrand = new Map<string, AgentConfig[]>()
-  for (const agent of filteredAgents.value) {
-    const brand = agent.brand ?? 'other'
-    const list = byBrand.get(brand) ?? []
-    list.push(agent)
-    byBrand.set(brand, list)
-  }
+function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
+  const brandAgents = agentsByBrand.value.get(brand) ?? []
+  const brandLabel = BRAND_LABELS[brand] ?? brand
+  const available = brandAvailable(brand)
+  const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
 
-  return sortBrands(Array.from(byBrand.keys())).map((brand) => {
-    const brandAgents = byBrand.get(brand) ?? []
-    const brandLabel = BRAND_LABELS[brand] ?? brand
-    const available = brandAvailable(brand)
-    const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-
-    if (!available && cap) {
-      return {
-        id: `brand-${brand}`,
-        label: brandLabel,
-        items: [
-          {
-            id: `brand-${brand}-unavailable`,
-            label: `${brandLabel} · not installed`,
-            icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
-            disabled: true,
-            keywords: `${brandLabel} not installed`
-          }
-        ]
-      }
-    }
-
+  if (!available && cap) {
     return {
       id: `brand-${brand}`,
       label: brandLabel,
-      items: brandAgents.map(
-        (agent): AgentPaletteItem => ({
-          id: agent.id,
-          label: agent.label,
-          icon: agent.icon ?? 'i-lucide-bot',
-          suffix: brandLabel,
-          active: agent.id === props.selectedId,
-          keywords: [agent.label, brandLabel, agent.model, agent.id].filter(Boolean).join(' ')
-        })
-      )
+      items: [
+        {
+          id: `brand-${brand}-unavailable`,
+          label: `${brandLabel} · not installed`,
+          icon: brandAgents[0]?.icon ?? 'i-lucide-bot',
+          disabled: true,
+          keywords: `${brandLabel} not installed`
+        }
+      ]
+    }
+  }
+
+  return {
+    id: `brand-${brand}`,
+    label: brandLabel,
+    items: brandAgents.map(
+      (agent): AgentPaletteItem => ({
+        id: agent.id,
+        label: agent.label,
+        icon: agent.icon ?? 'i-lucide-bot',
+        // While the rail is doing the brand work the suffix is better spent on
+        // the raw model id; a search re-labels it with the brand for context.
+        suffix: searching.value ? brandLabel : modelSuffix(agent),
+        active: agent.id === props.selectedId,
+        keywords: [agent.label, brandLabel, agent.model, agent.id].filter(Boolean).join(' ')
+      })
+    )
+  }
+}
+
+/** The model id, when it adds something the label doesn't already say. */
+function modelSuffix(agent: AgentConfig): string | undefined {
+  const model = agent.model
+  if (!model) return undefined
+  return model.toLowerCase() === agent.label.toLowerCase() ? undefined : model
+}
+
+const groups = computed((): CommandPaletteGroup<AgentPaletteItem>[] => {
+  if (!railVisible.value || !activeBrand.value) return brandKeys.value.map(buildGroup)
+  return [buildGroup(activeBrand.value)]
+})
+
+// ── Provider rail ────────────────────────────────────────────────────────
+
+/** Rail earns its space only with more than one brand to switch between. */
+const railVisible = computed(() => !searching.value && brandKeys.value.length > 1)
+
+function defaultBrand(): string | null {
+  const keys = brandKeys.value
+  if (!keys.length) return null
+  const selected = selectedAgent.value?.brand
+  if (selected && keys.includes(selected)) return selected
+  return keys.find((brand) => brandAvailable(brand)) ?? keys[0]
+}
+
+// A brand can disappear (Ollama stops, OpenRouter key removed) while the
+// popover is open — fall back rather than render an empty list.
+watch(brandKeys, (keys) => {
+  if (activeBrand.value && !keys.includes(activeBrand.value)) activeBrand.value = defaultBrand()
+})
+
+const railItems = computed<NavigationMenuItem[][]>(() => [
+  brandKeys.value.map((brand) => {
+    const available = brandAvailable(brand)
+    return {
+      label: BRAND_RAIL_LABELS[brand] ?? BRAND_LABELS[brand] ?? brand,
+      icon: BRAND_RAIL_ICONS[brand] ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot',
+      active: brand === activeBrand.value,
+      class: available ? undefined : 'opacity-50',
+      onSelect: (event: Event) => {
+        event.preventDefault()
+        activeBrand.value = brand
+      }
     }
   })
+])
+
+const searchPlaceholder = computed(() =>
+  railVisible.value ? 'Search all models…' : 'Search models…'
+)
+
+const footerHint = computed(() => {
+  if (searching.value) return 'Searching every provider'
+  const brand = activeBrand.value
+  if (!brand) return ''
+  const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
+  if (cap && !brandAvailable(brand)) return CAPABILITY_META[cap].hint
+  const count = agentsByBrand.value.get(brand)?.length ?? 0
+  const label = BRAND_RAIL_LABELS[brand] ?? BRAND_LABELS[brand] ?? brand
+  return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`
 })
+
+// ── Selection ────────────────────────────────────────────────────────────
 
 function itemId(item: { id?: unknown } | string | null | undefined): string | undefined {
   if (typeof item === 'string') return item
