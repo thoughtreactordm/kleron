@@ -1,23 +1,28 @@
 import { ipcMain, BrowserWindow } from 'electron'
 import fs from 'fs'
 import { settingsService } from '../services/SettingsService'
+import { getSecretsService } from '../services/SecretsService'
 import { broadcast } from '../services/windowBroadcast'
-import type { SettingsSchema } from '@shared/settings'
+import { isSecretSettingKey, redactSecrets, type SettingsSchema } from '@shared/settings'
 
 export function registerSettingsHandlers(getWindow: () => BrowserWindow | null): void {
   // ── Request/response handlers ────────────────────────────────────────────
 
   ipcMain.handle('settings:get', (_event, key: keyof SettingsSchema) => {
+    if (typeof key === 'string' && isSecretSettingKey(key)) return ''
     return settingsService.get(key)
   })
 
   ipcMain.handle('settings:getAll', () => {
-    return settingsService.getAll()
+    return redactSecrets(settingsService.getAll() as unknown as Record<string, unknown>)
   })
 
   ipcMain.handle(
     'settings:set',
     (_event, key: keyof SettingsSchema, value: SettingsSchema[keyof SettingsSchema]) => {
+      if (typeof key === 'string' && isSecretSettingKey(key)) {
+        throw new Error('Use secrets:set for API keys — they are not writable via settings:set')
+      }
       settingsService.set(key, value as never)
     }
   )
@@ -29,7 +34,9 @@ export function registerSettingsHandlers(getWindow: () => BrowserWindow | null):
   // ── Push events → renderer ───────────────────────────────────────────────
 
   settingsService.on('changed', (settings: SettingsSchema) => {
-    broadcast('settings:changed', settings)
+    broadcast('settings:changed', redactSecrets(settings as unknown as Record<string, unknown>))
+    // Keep SecretInput's configured flags in sync with settings.json edits.
+    broadcast('secrets:changed', getSecretsService().status())
   })
 
   settingsService.on('openFile', (filePath: string) => {

@@ -1,8 +1,13 @@
 export {
   SETTINGS_DEFAULTS,
   SETTINGS_METADATA,
+  SECRET_SETTING_KEYS,
+  isSecretSettingKey,
+  redactSecrets,
   type ChatDensityMode,
   type ColorModePreference,
+  type SecretSettingKey,
+  type SecretsStatus,
   type SettingMetadata,
   type SettingValueType,
   type SettingsGroup,

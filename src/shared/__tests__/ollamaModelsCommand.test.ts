@@ -19,4 +19,13 @@ describe('Ollama models commands', () => {
       icon: 'i-lucide-download'
     })
   })
+
+  it('exposes the Open Provider API Keys command in the palette', () => {
+    expect(COMMAND_SEED).toContainEqual({
+      id: 'settings:open-provider-keys',
+      label: 'Settings: Open Provider API Keys',
+      category: 'Panels',
+      icon: 'i-lucide-key-round'
+    })
+  })
 })

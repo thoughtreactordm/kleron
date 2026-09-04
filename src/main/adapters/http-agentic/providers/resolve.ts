@@ -20,7 +20,7 @@ export function resolveProvider(brand: AgentBrand): HttpProvider {
     case 'openrouter':
     case 'kimi':
       throw new Error(
-        `[http-agentic] provider '${brand}' is not configured yet (pending the secrets card)`
+        `[http-agentic] provider '${brand}' adapter is not wired yet (keys land via SecretsService; see the OpenRouter/Kimi provider cards)`
       )
     default:
       throw new Error(`[http-agentic] no HTTP provider for brand '${brand}'`)

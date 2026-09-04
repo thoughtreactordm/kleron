@@ -231,6 +231,15 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'ollama.models': {},
   'ollama.numCtx': 8192,
 
+  // Remote HTTP-agentic providers
+  'openrouter.apiKey': '',
+  'openrouter.baseUrl': 'https://openrouter.ai/api/v1',
+  'openrouter.referer': '',
+  'openrouter.title': 'Kleron',
+  'kimi.apiKey': '',
+  'kimi.baseUrl': 'https://api.moonshot.cn/v1',
+  'secrets.allowPlaintextFallback': true,
+
   // Ouro
   'ouro.maxIterations': 10,
   'ouro.tokenBudget': 0,

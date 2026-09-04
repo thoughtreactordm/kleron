@@ -1501,6 +1501,62 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Context window (num_ctx) for the local chat agent loop. The model default is often only 4096 — too small once the tool catalog, system prompt, and a few turns of history stack up, which truncates earlier turns and makes the agent "forget" mid-conversation. Larger windows use more memory.',
     group: 'ai'
   },
+  {
+    key: 'openrouter.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'OpenRouter API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'openrouter.baseUrl',
+    valueType: 'string',
+    default: 'https://openrouter.ai/api/v1',
+    description: 'OpenRouter API base URL',
+    group: 'ai'
+  },
+  {
+    key: 'openrouter.referer',
+    valueType: 'string',
+    default: '',
+    description:
+      'Optional HTTP-Referer sent with OpenRouter requests for app attribution (e.g. https://kleron.app)',
+    group: 'ai'
+  },
+  {
+    key: 'openrouter.title',
+    valueType: 'string',
+    default: 'Kleron',
+    description: 'Optional X-Title / app name sent with OpenRouter requests for app attribution',
+    group: 'ai'
+  },
+  {
+    key: 'kimi.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'Moonshot / Kimi API key. Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'kimi.baseUrl',
+    valueType: 'string',
+    default: 'https://api.moonshot.cn/v1',
+    description:
+      'Moonshot API base URL. Default is the China endpoint; use https://api.moonshot.ai/v1 for the international API.',
+    group: 'ai'
+  },
+  {
+    key: 'secrets.allowPlaintextFallback',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'If the OS keyring is unavailable, store provider API keys as prefixed plaintext in settings.json. Off refuses to save keys without encryption.',
+    group: 'ai'
+  },
 
   // ── Ouro ────────────────────────────────────────────────────────────────────
   {

@@ -758,6 +758,12 @@ const SETTINGS_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-palette'
   },
   {
+    id: 'settings:open-provider-keys',
+    label: 'Settings: Open Provider API Keys',
+    category: 'Panels',
+    icon: 'i-lucide-key-round'
+  },
+  {
     id: 'ollama:pull-model',
     label: 'Ollama: Pull a Model…',
     category: 'Panels',

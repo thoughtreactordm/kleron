@@ -233,7 +233,7 @@ const sections = [
   { id: 'contextCards', label: 'Context Cards', icon: 'i-lucide-layers' },
   { id: 'chat', label: 'Chat', icon: 'i-lucide-message-square' },
   { id: 'insights', label: 'Insights', icon: 'i-lucide-zap' },
-  { id: 'ai', label: 'Ollama', icon: 'simple-icons:ollama' },
+  { id: 'ai', label: 'AI Providers', icon: 'simple-icons:ollama' },
   { id: 'adapter', label: 'Runtime Adapter', icon: 'i-lucide-plug-zap' },
   { id: 'ouro', label: 'Ouro', icon: 'i-lucide-infinity' },
   { id: 'projectManagement', label: 'Project Management', icon: 'i-lucide-kanban-square' },

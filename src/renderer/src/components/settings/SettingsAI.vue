@@ -1,140 +1,271 @@
 <template>
-  <SettingsSection
-    label="Ollama"
-    description="Configure your local Ollama server and per-feature model settings."
-  >
-    <div class="space-y-4">
-      <SettingsOllamaModels v-if="!filter" />
+  <div class="space-y-10">
+    <SettingsSection
+      label="Ollama"
+      description="Configure your local Ollama server and per-feature model settings."
+    >
+      <div class="space-y-4">
+        <SettingsOllamaModels v-if="!filter" />
 
-      <UCard>
-        <div class="space-y-4">
-          <!-- Base URL lives in the status card in normal mode; this copy keeps
+        <UCard>
+          <div class="space-y-4">
+            <!-- Base URL lives in the status card in normal mode; this copy keeps
                it reachable from settings search (search renders with a filter). -->
-          <div
-            v-if="filter"
-            v-show="vis('ollama.baseUrl')"
-          >
-            <label class="block type-item-title mb-1">Ollama Base URL</label>
-            <UInput
-              :model-value="settingsStore.get('ollama.baseUrl') as string"
-              size="sm"
-              type="url"
-              placeholder="http://localhost:11434"
-              @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
-            />
-            <p class="text-xs text-muted mt-1">Default: http://localhost:11434</p>
-          </div>
-          <div v-show="vis('ollama.models')">
-            <p class="type-section-label text-muted">Per-Feature Model Overrides</p>
-            <div class="space-y-4 mt-4">
-              <div>
-                <label class="block type-item-title mb-1">Insights Model</label>
-                <USelectMenu
-                  :model-value="
-                    (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
-                  "
-                  :items="ollamaOverrideItems"
-                  value-key="value"
-                  size="sm"
-                  placeholder="Uses default model"
-                  :loading="ollamaModelsLoading"
-                  create-item
-                  class="w-full"
-                  @update:model-value="updateModelOverride('insights', $event as string)"
-                />
-              </div>
-              <div>
-                <label class="block type-item-title mb-1">Tab Naming Model</label>
-                <USelectMenu
-                  :model-value="
-                    (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ?? ''
-                  "
-                  :items="ollamaOverrideItems"
-                  value-key="value"
-                  size="sm"
-                  placeholder="Uses default model"
-                  :loading="ollamaModelsLoading"
-                  create-item
-                  class="w-full"
-                  @update:model-value="updateModelOverride('tabNaming', $event as string)"
-                />
-              </div>
-              <div>
-                <label class="block type-item-title mb-1">Commit Draft Model</label>
-                <USelectMenu
-                  :model-value="
-                    (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ??
-                    ''
-                  "
-                  :items="ollamaOverrideItems"
-                  value-key="value"
-                  size="sm"
-                  placeholder="Uses default model"
-                  :loading="ollamaModelsLoading"
-                  create-item
-                  class="w-full"
-                  @update:model-value="updateModelOverride('commitDraft', $event as string)"
-                />
+            <div
+              v-if="filter"
+              v-show="vis('ollama.baseUrl')"
+            >
+              <label class="block type-item-title mb-1">Ollama Base URL</label>
+              <UInput
+                :model-value="settingsStore.get('ollama.baseUrl') as string"
+                size="sm"
+                type="url"
+                placeholder="http://localhost:11434"
+                @update:model-value="settingsStore.set('ollama.baseUrl', $event)"
+              />
+              <p class="text-xs text-muted mt-1">Default: http://localhost:11434</p>
+            </div>
+            <div v-show="vis('ollama.models')">
+              <p class="type-section-label text-muted">Per-Feature Model Overrides</p>
+              <div class="space-y-4 mt-4">
+                <div>
+                  <label class="block type-item-title mb-1">Insights Model</label>
+                  <USelectMenu
+                    :model-value="
+                      (settingsStore.get('ollama.models') as Record<string, string>)?.insights ?? ''
+                    "
+                    :items="ollamaOverrideItems"
+                    value-key="value"
+                    size="sm"
+                    placeholder="Uses default model"
+                    :loading="ollamaModelsLoading"
+                    create-item
+                    class="w-full"
+                    @update:model-value="updateModelOverride('insights', $event as string)"
+                  />
+                </div>
+                <div>
+                  <label class="block type-item-title mb-1">Tab Naming Model</label>
+                  <USelectMenu
+                    :model-value="
+                      (settingsStore.get('ollama.models') as Record<string, string>)?.tabNaming ??
+                      ''
+                    "
+                    :items="ollamaOverrideItems"
+                    value-key="value"
+                    size="sm"
+                    placeholder="Uses default model"
+                    :loading="ollamaModelsLoading"
+                    create-item
+                    class="w-full"
+                    @update:model-value="updateModelOverride('tabNaming', $event as string)"
+                  />
+                </div>
+                <div>
+                  <label class="block type-item-title mb-1">Commit Draft Model</label>
+                  <USelectMenu
+                    :model-value="
+                      (settingsStore.get('ollama.models') as Record<string, string>)?.commitDraft ??
+                      ''
+                    "
+                    :items="ollamaOverrideItems"
+                    value-key="value"
+                    size="sm"
+                    placeholder="Uses default model"
+                    :loading="ollamaModelsLoading"
+                    create-item
+                    class="w-full"
+                    @update:model-value="updateModelOverride('commitDraft', $event as string)"
+                  />
+                </div>
               </div>
             </div>
           </div>
-        </div>
-      </UCard>
+        </UCard>
 
-      <UCard v-show="vis('agents.httpAgentic.temperature')">
-        <div>
-          <div class="flex items-center justify-between mb-1">
-            <label class="type-item-title">Chat agent temperature</label>
-            <span class="text-xs text-muted tabular-nums">{{ temperature.toFixed(1) }}</span>
-          </div>
-          <USlider
-            v-model="temperature"
-            :min="0"
-            :max="2"
-            :step="0.1"
-            size="sm"
-          />
-          <p class="text-xs text-muted mt-2">
-            Sampling temperature for the local chat agent (Ollama / OpenRouter / Kimi tool loop).
-            Lower is more focused and deterministic — better for reliable tool use; raise it for
-            more varied prose. Does not affect Insights, tab-naming, or commit-draft features.
-            Default: 0.3
-          </p>
-
-          <div
-            v-show="vis('ollama.numCtx')"
-            class="mt-4 pt-4 border-t border-default"
-          >
-            <label class="block type-item-title mb-1">Ollama context window (num_ctx)</label>
-            <UInput
-              :model-value="numCtx"
-              type="number"
+        <UCard v-show="vis('agents.httpAgentic.temperature')">
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="type-item-title">Chat agent temperature</label>
+              <span class="text-xs text-muted tabular-nums">{{ temperature.toFixed(1) }}</span>
+            </div>
+            <USlider
+              v-model="temperature"
+              :min="0"
+              :max="2"
+              :step="0.1"
               size="sm"
-              :min="2048"
-              :max="131072"
-              :step="1024"
-              class="w-40"
-              @update:model-value="setNumCtx($event)"
+            />
+            <p class="text-xs text-muted mt-2">
+              Sampling temperature for the local chat agent (Ollama / OpenRouter / Kimi tool loop).
+              Lower is more focused and deterministic — better for reliable tool use; raise it for
+              more varied prose. Does not affect Insights, tab-naming, or commit-draft features.
+              Default: 0.3
+            </p>
+
+            <div
+              v-show="vis('ollama.numCtx')"
+              class="mt-4 pt-4 border-t border-default"
+            >
+              <label class="block type-item-title mb-1">Ollama context window (num_ctx)</label>
+              <UInput
+                :model-value="numCtx"
+                type="number"
+                size="sm"
+                :min="2048"
+                :max="131072"
+                :step="1024"
+                class="w-40"
+                @update:model-value="setNumCtx($event)"
+              />
+              <p class="text-xs text-muted mt-1">
+                Tokens of context the local agent keeps. The model default is often just 4096 — too
+                small once the tools, system prompt, and a few turns stack up, which makes the agent
+                forget earlier messages mid-conversation. Larger windows use more memory. Default:
+                8192
+              </p>
+            </div>
+          </div>
+        </UCard>
+      </div>
+    </SettingsSection>
+
+    <SettingsSection
+      label="OpenRouter"
+      description="HTTP model gateway. API key is stored encrypted via the OS keyring when available."
+    >
+      <UAlert
+        v-if="secretsStatus && !secretsStatus.encryptionAvailable"
+        class="mb-4"
+        :color="secretsStatus.plaintextFallbackAllowed ? 'warning' : 'error'"
+        variant="subtle"
+        icon="i-lucide-shield-alert"
+        :title="
+          secretsStatus.plaintextFallbackAllowed
+            ? 'OS keyring unavailable — keys will be stored in plaintext'
+            : 'OS keyring unavailable — keys cannot be saved'
+        "
+        :description="
+          secretsStatus.plaintextFallbackAllowed
+            ? 'Electron safeStorage has no keyring on this machine (common on Linux). Keys are prefixed and written to settings.json. Turn off plaintext fallback below to refuse saving.'
+            : 'Enable plaintext fallback below, or set up a system keyring (GNOME Keyring / KWallet) so keys can be encrypted at rest.'
+        "
+      />
+      <UCard>
+        <div class="space-y-4">
+          <div v-show="vis('openrouter.apiKey')">
+            <label class="block type-item-title mb-1">API Key</label>
+            <SecretInput secret-key="openrouter.apiKey" />
+            <p class="text-xs text-muted mt-1">
+              From
+              <a
+                href="https://openrouter.ai/keys"
+                class="underline underline-offset-2"
+                @click.prevent="openKeysPage('https://openrouter.ai/keys')"
+                >openrouter.ai/keys</a
+              >. Never shown back after save.
+            </p>
+          </div>
+          <div v-show="vis('openrouter.baseUrl')">
+            <label class="block type-item-title mb-1">Base URL</label>
+            <UInput
+              :model-value="settingsStore.get('openrouter.baseUrl') as string"
+              size="sm"
+              type="url"
+              placeholder="https://openrouter.ai/api/v1"
+              @update:model-value="settingsStore.set('openrouter.baseUrl', $event)"
+            />
+            <p class="text-xs text-muted mt-1">Default: https://openrouter.ai/api/v1</p>
+          </div>
+          <div v-show="vis('openrouter.referer')">
+            <label class="block type-item-title mb-1">HTTP-Referer</label>
+            <UInput
+              :model-value="settingsStore.get('openrouter.referer') as string"
+              size="sm"
+              type="url"
+              placeholder="https://kleron.app"
+              @update:model-value="settingsStore.set('openrouter.referer', $event)"
             />
             <p class="text-xs text-muted mt-1">
-              Tokens of context the local agent keeps. The model default is often just 4096 — too
-              small once the tools, system prompt, and a few turns stack up, which makes the agent
-              forget earlier messages mid-conversation. Larger windows use more memory. Default:
-              8192
+              Optional. Identifies Kleron in OpenRouter app rankings. Pair with a title if using
+              localhost.
+            </p>
+          </div>
+          <div v-show="vis('openrouter.title')">
+            <label class="block type-item-title mb-1">App Title</label>
+            <UInput
+              :model-value="settingsStore.get('openrouter.title') as string"
+              size="sm"
+              placeholder="Kleron"
+              @update:model-value="settingsStore.set('openrouter.title', $event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              Optional X-Title header for OpenRouter attribution. Default: Kleron
             </p>
           </div>
         </div>
       </UCard>
-    </div>
-  </SettingsSection>
+    </SettingsSection>
+
+    <SettingsSection
+      label="Kimi"
+      description="Direct Moonshot API. API key is stored encrypted via the OS keyring when available."
+    >
+      <UCard>
+        <div class="space-y-4">
+          <div v-show="vis('kimi.apiKey')">
+            <label class="block type-item-title mb-1">API Key</label>
+            <SecretInput secret-key="kimi.apiKey" />
+            <p class="text-xs text-muted mt-1">Never shown back after save.</p>
+          </div>
+          <div v-show="vis('kimi.baseUrl')">
+            <label class="block type-item-title mb-1">Base URL</label>
+            <UInput
+              :model-value="settingsStore.get('kimi.baseUrl') as string"
+              size="sm"
+              type="url"
+              placeholder="https://api.moonshot.cn/v1"
+              @update:model-value="settingsStore.set('kimi.baseUrl', $event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              Default: https://api.moonshot.cn/v1 (China). Use https://api.moonshot.ai/v1 for the
+              international endpoint.
+            </p>
+          </div>
+        </div>
+      </UCard>
+    </SettingsSection>
+
+    <SettingsSection
+      label="Secret storage"
+      description="How provider API keys are stored on this machine."
+    >
+      <UCard>
+        <div v-show="vis('secrets.allowPlaintextFallback')">
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <label class="block type-item-title mb-1">Allow plaintext fallback</label>
+              <p class="text-xs text-muted">
+                When the OS keyring is missing, store keys as prefixed plaintext in settings.json.
+                Off refuses to save keys without encryption. Encrypted saves ignore this.
+              </p>
+            </div>
+            <USwitch v-model="allowPlaintextFallback" />
+          </div>
+        </div>
+      </UCard>
+    </SettingsSection>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
+import type { SecretsStatus } from '@shared/settings/secrets'
 import SettingsSection from './SettingsSection.vue'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
+import SecretInput from './SecretInput.vue'
 
 const props = defineProps<{
   filter?: Set<string> | null
@@ -144,6 +275,28 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const ollama = useOllamaModels()
+const secretsStatus = ref<SecretsStatus | null>(null)
+let unsubSecrets: (() => void) | null = null
+
+onMounted(async () => {
+  secretsStatus.value = await window.api.secretsStatus()
+  unsubSecrets = window.api.onSecretsChanged((next) => {
+    secretsStatus.value = next
+  })
+})
+
+onUnmounted(() => {
+  unsubSecrets?.()
+})
+
+const allowPlaintextFallback = computed<boolean>({
+  get: () => settingsStore.get('secrets.allowPlaintextFallback') as boolean,
+  set: (v) => settingsStore.set('secrets.allowPlaintextFallback', v)
+})
+
+function openKeysPage(url: string): void {
+  void window.api.openExternal(url)
+}
 
 const temperature = computed<number>({
   get: () => settingsStore.get('agents.httpAgentic.temperature') as number,

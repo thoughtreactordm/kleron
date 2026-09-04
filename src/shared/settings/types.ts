@@ -488,6 +488,26 @@ export interface SettingsSchema {
   /** Context window (num_ctx) for the agentic chat loop — larger keeps multi-turn history */
   'ollama.numCtx': number
 
+  // Remote HTTP-agentic providers (WS2-8). apiKey values are encrypted at rest
+  // via SecretsService — the renderer only ever sees a redacted empty string.
+  /** OpenRouter API key (encrypted at rest) */
+  'openrouter.apiKey': string
+  /** OpenRouter API base URL */
+  'openrouter.baseUrl': string
+  /** Optional HTTP-Referer for OpenRouter app attribution */
+  'openrouter.referer': string
+  /** Optional X-Title / app title for OpenRouter app attribution */
+  'openrouter.title': string
+  /** Moonshot / Kimi API key (encrypted at rest) */
+  'kimi.apiKey': string
+  /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
+  'kimi.baseUrl': string
+  /**
+   * When OS encryption (Electron safeStorage / keyring) is unavailable, store
+   * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.
+   */
+  'secrets.allowPlaintextFallback': boolean
+
   // Wellbeing
   /** Master toggle — all wellbeing features are disabled when false */
   'wellbeing.enabled': boolean
@@ -598,4 +618,9 @@ export interface SettingMetadata {
   max?: number
   /** Numeric increment for slider/number controls (e.g. 0.1 for temperature). */
   step?: number
+  /**
+   * When true, the value is a secret (API key). Renderer get/getAll/changed
+   * redact it to ''; writes go through SecretsService, not settings:set.
+   */
+  secret?: boolean
 }

@@ -173,6 +173,16 @@ declare global {
       settingsWriteFile: (content: string) => Promise<void>
       onSettingsChanged: (callback: (settings: Record<string, unknown>) => void) => () => void
       onSettingsOpenFile: (callback: (filePath: string, content: string) => void) => () => void
+      // Provider API keys (WS2-8) — plaintext never rides settings:get / getAll.
+      secretsStatus: () => Promise<import('../shared/settings/secrets').SecretsStatus>
+      secretsSet: (
+        key: import('../shared/settings/secrets').SecretSettingKey,
+        value: string
+      ) => Promise<void>
+      secretsClear: (key: import('../shared/settings/secrets').SecretSettingKey) => Promise<void>
+      onSecretsChanged: (
+        callback: (status: import('../shared/settings/secrets').SecretsStatus) => void
+      ) => () => void
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)

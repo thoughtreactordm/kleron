@@ -19,7 +19,7 @@ const SECTION_LABELS: Record<string, string> = {
   contextCards: 'Context Cards',
   chat: 'Chat',
   insights: 'Insights Console Network Storage',
-  ai: 'Ollama Local Models AI',
+  ai: 'Ollama Local Models AI OpenRouter Kimi Providers Keys',
   adapter: 'Kleron Runtime Adapter Agent Bridge MCP',
   ouro: 'Ouro Loop Builder Guards Budget Alarm',
   mcp: 'MCP Model Context Protocol Tools Servers Claude Codex Project Global',
@@ -1029,6 +1029,48 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'Ollama Context Window (num_ctx)',
     description: 'Ollama context window num_ctx tokens history multi-turn truncation memory'
+  },
+  {
+    id: 'openrouter.apiKey',
+    section: 'ai',
+    label: 'OpenRouter API Key',
+    description: 'OpenRouter API key encrypted keyring secret provider'
+  },
+  {
+    id: 'openrouter.baseUrl',
+    section: 'ai',
+    label: 'OpenRouter Base URL',
+    description: 'OpenRouter API base URL https://openrouter.ai/api/v1'
+  },
+  {
+    id: 'openrouter.referer',
+    section: 'ai',
+    label: 'OpenRouter HTTP-Referer',
+    description: 'OpenRouter HTTP-Referer app attribution rankings'
+  },
+  {
+    id: 'openrouter.title',
+    section: 'ai',
+    label: 'OpenRouter App Title',
+    description: 'OpenRouter X-Title app name attribution Kleron'
+  },
+  {
+    id: 'kimi.apiKey',
+    section: 'ai',
+    label: 'Kimi API Key',
+    description: 'Moonshot Kimi API key encrypted keyring secret provider'
+  },
+  {
+    id: 'kimi.baseUrl',
+    section: 'ai',
+    label: 'Kimi Base URL',
+    description: 'Moonshot Kimi API base URL api.moonshot.cn api.moonshot.ai international'
+  },
+  {
+    id: 'secrets.allowPlaintextFallback',
+    section: 'ai',
+    label: 'Allow plaintext fallback',
+    description: 'Store API keys plaintext when OS keyring unavailable Linux safeStorage secrets'
   },
 
   // MCP

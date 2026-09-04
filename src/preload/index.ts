@@ -321,6 +321,28 @@ const api = {
     }
   },
 
+  // Provider API keys (WS2-8) — plaintext never rides settings:get / getAll.
+  secretsStatus: () =>
+    ipcRenderer.invoke('secrets:status') as Promise<
+      import('../shared/settings/secrets').SecretsStatus
+    >,
+  secretsSet: (key: import('../shared/settings/secrets').SecretSettingKey, value: string) =>
+    ipcRenderer.invoke('secrets:set', key, value) as Promise<void>,
+  secretsClear: (key: import('../shared/settings/secrets').SecretSettingKey) =>
+    ipcRenderer.invoke('secrets:clear', key) as Promise<void>,
+  onSecretsChanged: (
+    callback: (status: import('../shared/settings/secrets').SecretsStatus) => void
+  ): (() => void) => {
+    const handler = (
+      _: unknown,
+      status: import('../shared/settings/secrets').SecretsStatus
+    ): void => callback(status)
+    ipcRenderer.on('secrets:changed', handler)
+    return () => {
+      ipcRenderer.removeListener('secrets:changed', handler)
+    }
+  },
+
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>
     ipcRenderer.invoke('mcpLibrary:list') as Promise<

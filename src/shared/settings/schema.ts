@@ -8,3 +8,12 @@
 export * from './types'
 export { SETTINGS_DEFAULTS } from './defaults'
 export { SETTINGS_METADATA } from './metadata'
+export {
+  SECRET_SETTING_KEYS,
+  SECRET_ENC_PREFIX,
+  SECRET_PLAIN_PREFIX,
+  isSecretSettingKey,
+  redactSecrets,
+  type SecretSettingKey,
+  type SecretsStatus
+} from './secrets'

@@ -89,6 +89,10 @@ export function usePanelCommands(): void {
     openSettingsSection('appearance')
   })
 
+  registerAction('settings:open-provider-keys', () => {
+    openSettingsSection('ai')
+  })
+
   const settingsStore = useSettingsStore()
   registerAction('appearance:light', () => void settingsStore.set('appearance.colorMode', 'light'))
   registerAction('appearance:dark', () => void settingsStore.set('appearance.colorMode', 'dark'))

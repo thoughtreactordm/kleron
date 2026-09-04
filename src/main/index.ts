@@ -6,6 +6,7 @@ import { store } from './store'
 import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
+import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
@@ -134,6 +135,7 @@ app.whenReady().then(() => {
   settingsService.load()
   settingsService.watchFile()
   registerSettingsHandlers(() => getMainWindow())
+  registerSecretsHandlers()
   registerOllamaHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()

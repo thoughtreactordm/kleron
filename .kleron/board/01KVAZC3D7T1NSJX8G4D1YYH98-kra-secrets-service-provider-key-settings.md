@@ -1,7 +1,7 @@
 ---
 taskId: 01KVAZC3D7T1NSJX8G4D1YYH98
 title: KRA — secrets service + provider key settings
-status: backlog
+status: in-progress
 priority: medium
 labels:
   - kra
@@ -12,9 +12,9 @@ labels:
 workstream: WS2
 workstreamId: WS2-8
 effort: medium
-order: 48
+order: 0
 created: '2026-06-17T14:22:12.903Z'
-updated: '2026-06-17T14:22:12.903Z'
+updated: '2026-09-04T02:09:28.381Z'
 ---
 Secure API-key storage + settings surface for the remote providers. Design: [[kra-runtime-design]] (Q7). **Parallelizable off core** — prerequisite of the OpenRouter/Kimi adapters (Ollama is keyless).
 
