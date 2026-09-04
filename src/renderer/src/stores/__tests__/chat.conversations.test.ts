@@ -359,6 +359,22 @@ describe('chat store — session status & streaming ids', () => {
     expect(chat.currentConversationId).toBe(focused)
   })
 
+  it('clearChat ends the live CLI session — Clear means the session is over', () => {
+    // Regression: Clear used to only wipe renderer state, leaving the persistent
+    // CLI process running for hours (20–40h phantom "runs", HUD lifetime timer
+    // pinned to the dead session, run never renamed). Clear must tear it down.
+    const convId = 'conv-clear-ends-session'
+    chat.persistentStreamConvIds.add(convId)
+    chat.startAgentMessage(streamTerminal(convId), 'Claude')
+    expect(chat.getSessionStatus(convId)).toBe('streaming')
+
+    chat.clearChat(convId)
+
+    expect(h.api.claudeStreamEnd).toHaveBeenCalledWith(convId)
+    expect(chat.persistentStreamConvIds.has(convId)).toBe(false)
+    expect(chat.getMessagesFor(convId)).toEqual([])
+  })
+
   it('clearChat() with no arg still resets the focused draft panel', () => {
     const convId = 'conv-focused-clear'
     chat.currentConversationId = convId

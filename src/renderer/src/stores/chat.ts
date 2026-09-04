@@ -1660,6 +1660,18 @@ export const useChatStore = defineStore('chat', () => {
     // SQLite data is untouched — switching away and back re-hydrates the thread.
     const id = convId !== undefined ? convId : _currentConvId.value
     if (id) {
+      // Clear means the session is over — not merely a transcript wipe. Tear down
+      // the live CLI process(es) this conversation owns so they don't keep running
+      // (racking up 20–40h "runs", pinning the HUD lifetime timer, never renaming)
+      // for hours after the chat was cleared. The CLI session id is already
+      // persisted to SQLite (setClaudeSessionId), so the thread can still be
+      // resumed from the sidebar / Agents panel — ending the process loses no
+      // resume code. `endSession` no-ops when there's no live/persistent session.
+      const state = convStates.get(id)
+      endSession(id)
+      if (state?.activeTerminalId) {
+        window.api.terminalKill({ id: state.activeTerminalId })
+      }
       conversationTasks.delete(id)
       for (const [term, key] of terminalOwner) {
         if (key === id) terminalOwner.delete(term)
