@@ -54,12 +54,21 @@ export function getActiveRepoPath(): string | null {
   return folderById(activeRepo.folderId)?.path ?? null
 }
 
-/** Every root the workspace spans — all folders, plus the active worktree. */
+/**
+ * Every root this window owns — available folders plus the active worktree.
+ * Folders claimed by another window (`available === false`) are excluded so no
+ * watcher, write boundary, or SQLite handle of this instance ever touches them.
+ */
 export function getWorkspaceRoots(): string[] {
   if (!workspace) return []
-  const roots = workspace.folders.map((f) => f.path)
+  const roots = workspace.folders.filter((f) => f.available).map((f) => f.path)
   if (workspace.activeRepo.kind === 'worktree') roots.push(workspace.activeRepo.path)
   return roots
+}
+
+/** Is the folder that owns .kleron/ available to this window (not claimed elsewhere)? */
+export function isPmRootAvailable(): boolean {
+  return workspace ? (folderById(workspace.pmRootId)?.available ?? false) : false
 }
 
 /**
@@ -85,7 +94,8 @@ export function setSingleFolderWorkspace(folderPath: string | null): void {
   const folder: WorkspaceFolder = {
     id: ulid(),
     path: folderPath,
-    name: path.basename(folderPath)
+    name: path.basename(folderPath),
+    available: true
   }
   workspace = {
     id: ulid(),
@@ -135,7 +145,12 @@ export function addFolder(folderPath: string): AddFolderResult {
       return { ok: false, reason: 'nested' }
     }
   }
-  const folder: WorkspaceFolder = { id: ulid(), path: resolved, name: path.basename(resolved) }
+  const folder: WorkspaceFolder = {
+    id: ulid(),
+    path: resolved,
+    name: path.basename(resolved),
+    available: true
+  }
   workspace.folders.push(folder)
   return { ok: true, folder }
 }
@@ -199,10 +214,23 @@ export function saveWorkspaceAs(filePath: string): boolean {
 
 /**
  * Load a workspace from `.kleron-workspace.json`, resolving folder paths
- * relative to the file. Missing folders are reported in `unavailable` and
- * dropped; if none remain the load fails and the current workspace is kept.
+ * relative to the file.
+ *
+ * Two kinds of shortfall, both surfaced through `unavailable` (WS19-9):
+ *  - **Missing** folders (gone from disk) are dropped entirely.
+ *  - **Claimed** folders (a live OTHER window holds them) are kept but flagged
+ *    `available: false`, so they render as disabled roots without this window
+ *    ever watching or writing them.
+ *
+ * `claim` is injected (the ProjectClaimRegistry in production, a stub in tests):
+ * it must atomically claim `path` for this process and return whether it now
+ * holds it. If none of the file's folders can be opened the load fails and the
+ * current workspace is kept.
  */
-export function openWorkspaceFile(filePath: string): OpenWorkspaceResult {
+export function openWorkspaceFile(
+  filePath: string,
+  claim: (folderPath: string) => boolean = () => true
+): OpenWorkspaceResult {
   let raw: WorkspaceFile
   try {
     raw = JSON.parse(fs.readFileSync(filePath, 'utf-8')) as WorkspaceFile
@@ -218,7 +246,9 @@ export function openWorkspaceFile(filePath: string): OpenWorkspaceResult {
       unavailable.push(abs)
       continue
     }
-    folders.push({ id: ulid(), path: abs, name: entry.name ?? path.basename(abs) })
+    const available = claim(abs)
+    if (!available) unavailable.push(abs)
+    folders.push({ id: ulid(), path: abs, name: entry.name ?? path.basename(abs), available })
   }
   if (folders.length === 0) return { ok: false, unavailable }
   const pmAbs = path.resolve(dir, raw.pmRoot ?? '.')

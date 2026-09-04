@@ -1,3 +1,5 @@
+import fs from 'fs'
+import os from 'os'
 import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -7,6 +9,8 @@ import {
   getPmRoot,
   getWorkspace,
   getWorkspaceRoots,
+  isPmRootAvailable,
+  openWorkspaceFile,
   removeFolder,
   setSingleFolderWorkspace
 } from './projectState'
@@ -90,5 +94,82 @@ describe('workspace folder mutations', () => {
     if (!added.ok) return
     expect(removeFolder(added.folder.id)).toEqual({ ok: true })
     expect(getWorkspaceRoots()).toEqual([ROOT])
+  })
+})
+
+describe('openWorkspaceFile — claims across N folders (WS19-9)', () => {
+  let dir: string
+  let file: string
+  let a: string
+  let b: string
+
+  const write = (pmRoot = '.'): void => {
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: 1, folders: [{ path: 'a' }, { path: 'b' }], pmRoot })
+    )
+  }
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  const setup = (): void => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-ws-'))
+    a = path.join(dir, 'a')
+    b = path.join(dir, 'b')
+    fs.mkdirSync(a)
+    fs.mkdirSync(b)
+    file = path.join(dir, 'demo.kleron-workspace.json')
+  }
+
+  it('opens with a contested folder disabled rather than refusing the workspace', () => {
+    setup()
+    write()
+    // Claim rejects folder `b` — as if another window already owns it.
+    const claimed: string[] = []
+    const result = openWorkspaceFile(file, (p) => {
+      if (path.resolve(p) === path.resolve(b)) return false
+      claimed.push(p)
+      return true
+    })
+
+    expect(result.ok).toBe(true)
+    expect(result.unavailable).toEqual([b])
+    // Both folders remain in the workspace; only `b` is flagged unavailable.
+    const folders = getWorkspace()!.folders
+    expect(folders.map((f) => f.path)).toEqual([a, b])
+    expect(folders.find((f) => f.path === a)!.available).toBe(true)
+    expect(folders.find((f) => f.path === b)!.available).toBe(false)
+    // The disabled root is excluded from the watched / writable root set.
+    expect(getWorkspaceRoots()).toEqual([a])
+    expect(claimed).toEqual([a])
+  })
+
+  it('excludes an unavailable root from the fs write boundary', () => {
+    setup()
+    write()
+    openWorkspaceFile(file, (p) => path.resolve(p) !== path.resolve(b))
+    expect(() => assertWithinWorkspace(path.join(b, 'x.ts'))).toThrow(/outside the workspace/)
+    expect(assertWithinWorkspace(path.join(a, 'x.ts'))).toBe(path.join(a, 'x.ts'))
+  })
+
+  it('reports isPmRootAvailable false when the PM root itself is claimed', () => {
+    setup()
+    write('a')
+    openWorkspaceFile(file, (p) => path.resolve(p) !== path.resolve(a))
+    expect(isPmRootAvailable()).toBe(false)
+    // b is available and PM root a is disabled.
+    expect(getWorkspaceRoots()).toEqual([b])
+  })
+
+  it('defaults every folder to available when no claim rejects it', () => {
+    setup()
+    write()
+    const result = openWorkspaceFile(file)
+    expect(result.ok).toBe(true)
+    expect(result.unavailable).toEqual([])
+    expect(isPmRootAvailable()).toBe(true)
+    expect(getWorkspaceRoots()).toEqual([a, b])
   })
 })

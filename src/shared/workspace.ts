@@ -15,6 +15,13 @@ export interface WorkspaceFolder {
   path: string
   /** Display name; defaults to the basename, user-renamable. */
   name: string
+  /**
+   * False when another live Kleron window already holds this folder's claim.
+   * An unavailable folder still renders (as a disabled root — WS19-11) but is
+   * excluded from `getWorkspaceRoots()`, so no watcher, write boundary, or
+   * SQLite handle of this instance ever touches it. See WS19-9.
+   */
+  available: boolean
 }
 
 /**
@@ -54,7 +61,12 @@ export type AddFolderResult =
 /** Result of `workspace:removeFolder`. */
 export type RemoveFolderResult = { ok: boolean; reason?: 'pm-root' }
 
-/** Result of `workspace:open`. `unavailable` lists folder paths that no longer exist. */
+/**
+ * Result of `workspace:open`. `unavailable` lists the paths of folders that
+ * could not be opened for this window — either they no longer exist on disk
+ * (dropped) or another Kleron window holds their claim (kept as a disabled
+ * root). The workspace still opens; the UI explains the shortfall once (WS19-9).
+ */
 export type OpenWorkspaceResult = { ok: boolean; unavailable: string[] }
 
 export const UNTITLED_WORKSPACE_NAME = 'Untitled Workspace'

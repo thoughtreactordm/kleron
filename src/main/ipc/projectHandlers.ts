@@ -17,6 +17,7 @@ import {
   getWorkspace,
   getPmRoot,
   getActiveRepoPath,
+  isPmRootAvailable,
   addFolder,
   removeFolder,
   setActiveRepo,
@@ -77,6 +78,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     }
 
     const currentProjectPath = getCurrentProjectPath()
+    // Every root the outgoing workspace claimed — a multi-folder workspace may be
+    // open, so switching away has to release all N, not just the PM root.
+    const outgoingRoots = getWorkspace()?.folders.map((f) => f.path) ?? []
 
     // Claim the target before committing the switch. If a live OTHER instance
     // already owns it, refuse and leave the current project fully intact — the
@@ -87,14 +91,18 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       }
     }
 
-    // Close chat database and stop preview sessions for the old project before
-    // switching, then release its claim so another instance may take it.
+    // Close chat database and stop preview sessions for the old PM root before
+    // switching.
     if (currentProjectPath && currentProjectPath !== pathOrNull) {
       closeChatDatabase(currentProjectPath)
       await getPreviewSessionManager()
         .stopByProjectRoot(currentProjectPath)
         .catch(() => {})
-      releaseProject(currentProjectPath)
+    }
+    // Release every outgoing root so another instance may take it — but keep the
+    // one we just (re)claimed as the new single-folder target.
+    for (const root of outgoingRoots) {
+      if (root !== pathOrNull) releaseProject(root)
     }
     setCurrentProjectPath(pathOrNull)
     // Re-scope user-defined language servers (.kleron/lsp.json) to the new
@@ -188,18 +196,31 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
   })
 
   ipcMain.handle('workspace:open', (_event, filePath: string) => {
-    const result = openWorkspaceFile(filePath)
+    // Roots the replaced workspace claimed. openWorkspaceFile atomically claims
+    // the new file's folders (contested ones come back `available: false` and
+    // are reported in `result.unavailable` — the workspace still opens).
+    const outgoingRoots = getWorkspace()?.folders.map((f) => f.path) ?? []
+    const result = openWorkspaceFile(filePath, claimProject)
     if (result.ok) {
-      const repoPath = getActiveRepoPath()
-      const pmRoot = getPmRoot()
-      if (repoPath) initGit(repoPath)
-      if (pmRoot) {
-        fileWatcherService.start(pmRoot)
-        kanbanWatcher.start(pmRoot)
-        workstreamWatcher.start(pmRoot)
-        wikiWatcher.start(pmRoot)
-        loopWatcher.start(pmRoot)
-        maybeAutoInitKanban()
+      // Drop claims the outgoing workspace held that the new one didn't re-assert.
+      const keptRoots = new Set(getWorkspace()?.folders.map((f) => f.path))
+      for (const root of outgoingRoots) {
+        if (!keptRoots.has(root)) releaseProject(root)
+      }
+      // Only stand up git + the PM watchers when this window actually owns the
+      // PM root; a claimed PM root opens purely as disabled roots for the toast.
+      if (isPmRootAvailable()) {
+        const repoPath = getActiveRepoPath()
+        const pmRoot = getPmRoot()
+        if (repoPath) initGit(repoPath)
+        if (pmRoot) {
+          fileWatcherService.start(pmRoot)
+          kanbanWatcher.start(pmRoot)
+          workstreamWatcher.start(pmRoot)
+          wikiWatcher.start(pmRoot)
+          loopWatcher.start(pmRoot)
+          maybeAutoInitKanban()
+        }
       }
       broadcastWorkspaceChanged()
     }
