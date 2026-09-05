@@ -498,6 +498,7 @@ import { resolveCardHint } from '@shared/contextCards'
 import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
+import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -578,6 +579,26 @@ const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {
 const convSessionStatus = computed(() =>
   effectiveConvId.value ? chatStore.getSessionStatus(effectiveConvId.value) : null
 )
+
+// WS20-1 perf harness: message-list first paint. Opens a span the moment a
+// thread's messages become visible to the template (boot hydrate, or a
+// conversation switch swapping the array) and closes it after a double rAF —
+// i.e. once the rendered frame has been committed. Dev builds only; the whole
+// watcher is dead code in production. Streaming appends to an already-rendered
+// thread don't retrigger (same conversation, length stays > 0).
+if (import.meta.env.DEV) {
+  watch(
+    () => [effectiveConvId.value, convMessages.value.length] as const,
+    ([convId, len], prev) => {
+      const convChanged = !prev || prev[0] !== convId
+      const becameNonEmpty = len > 0 && (prev?.[1] ?? 0) === 0
+      if (len > 0 && (convChanged || becameNonEmpty)) {
+        perfSpanUntilPaint('chat:messageListFirstPaint')
+      }
+    },
+    { immediate: true, flush: 'pre' }
+  )
+}
 
 // The message subtree (ChatMessageList → AgentMessage → MessageParts) is too
 // deep to thread a prop through, but its retry and choice/plan affordances still

@@ -18,6 +18,7 @@ import type {
   EffortLevel
 } from '../types'
 import { extractBinaryChoice } from '../utils/extractBinaryChoice'
+import { perfSpan } from '../utils/perfMarks'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
 import type { ContextCard } from '@shared/contextCards'
@@ -1447,34 +1448,41 @@ export const useChatStore = defineStore('chat', () => {
 
   /** Append a part to the agent message linked to the given terminal. */
   function appendPart(terminalId: string, part: ChatMessagePart): void {
-    const found = findStreamingMessage(terminalId)
-    if (!found) {
-      console.warn(
-        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
-        part.type
-      )
-      return
-    }
-    const { state, msg, convKey } = found
-    if (state.softStopTerminal === terminalId) return
-
-    if (!msg.parts) msg.parts = []
-    const isForeground = convKey === keyFor(_currentConvId.value)
-
-    // Merge consecutive text or thinking blocks so streaming deltas coalesce
-    if (part.type === 'text' || part.type === 'thinking') {
-      const last = msg.parts[msg.parts.length - 1]
-      if (last?.type === part.type) {
-        last.text += part.text
-        msg.content = buildFlatContent(msg.parts)
-        if (isForeground) notifyScroll()
+    // WS20-1 perf harness: per-flush streaming ingestion cost. Noop unless
+    // __kleronPerfMarks.enable() was called in a dev build.
+    const endPerf = perfSpan('chat:appendPart')
+    try {
+      const found = findStreamingMessage(terminalId)
+      if (!found) {
+        console.warn(
+          `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
+          part.type
+        )
         return
       }
-    }
+      const { state, msg, convKey } = found
+      if (state.softStopTerminal === terminalId) return
 
-    msg.parts.push(part)
-    msg.content = buildFlatContent(msg.parts)
-    if (isForeground) notifyScroll()
+      if (!msg.parts) msg.parts = []
+      const isForeground = convKey === keyFor(_currentConvId.value)
+
+      // Merge consecutive text or thinking blocks so streaming deltas coalesce
+      if (part.type === 'text' || part.type === 'thinking') {
+        const last = msg.parts[msg.parts.length - 1]
+        if (last?.type === part.type) {
+          last.text += part.text
+          msg.content = buildFlatContent(msg.parts)
+          if (isForeground) notifyScroll()
+          return
+        }
+      }
+
+      msg.parts.push(part)
+      msg.content = buildFlatContent(msg.parts)
+      if (isForeground) notifyScroll()
+    } finally {
+      endPerf()
+    }
   }
 
   /**
@@ -2185,6 +2193,9 @@ export const useChatStore = defineStore('chat', () => {
     // false`, so its presence no longer suppresses the DB load — that
     // false-positive was leaving opened conversations blank.
     if (convStates.get(conversationId)?.hydrated) return
+    // WS20-1 perf harness: conversation hydration cost (IPC read + runtime
+    // mapping). Noop unless __kleronPerfMarks.enable() was called in dev.
+    const endPerf = perfSpan('chat:hydrateConversation')
     // Check whether a persistent stream session is still alive so we can
     // reattach rather than orphan it.
     const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
@@ -2196,7 +2207,10 @@ export const useChatStore = defineStore('chat', () => {
     // Re-check after the awaits — a concurrent switch/hydrate may have won.
     // Gate on `hydrated` (not mere presence): the placeholder inserted by
     // `ensureConvState` on panel open is always present here.
-    if (convStates.get(conversationId)?.hydrated) return
+    if (convStates.get(conversationId)?.hydrated) {
+      endPerf()
+      return
+    }
 
     const state = ensureConvState(conversationId)
     state.messages = persisted.map(toRuntimeMessage)
@@ -2223,6 +2237,7 @@ export const useChatStore = defineStore('chat', () => {
     state.fafoMode = false
     state.freshMode = false
     state.hydrated = true
+    endPerf()
   }
 
   async function switchConversation(conversationId: string): Promise<void> {
