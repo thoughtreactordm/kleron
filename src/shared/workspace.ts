@@ -45,6 +45,22 @@ export interface Workspace {
   activeRepo: ActiveRepo
 }
 
+/**
+ * Per-machine persisted workspace snapshot (electron-store, keyed by the PM-root
+ * absolute path). Unlike `WorkspaceFile`, paths are absolute — this never leaves
+ * the machine, so there is nothing to make portable. Written on every workspace
+ * mutation and restored on the next open of that PM root, so a multi-folder
+ * workspace survives a reboot without the user re-adding folders (WS19-16).
+ */
+export interface PersistedWorkspace {
+  /** The user-facing workspace name. */
+  name: string
+  /** Every folder, absolute path + display name. */
+  folders: { path: string; name: string }[]
+  /** Absolute path of the folder that was the active repo; null → PM root. */
+  activeFolderPath: string | null
+}
+
 /** On-disk shape of `.kleron-workspace.json`. Paths are relative to the file. */
 export interface WorkspaceFile {
   version: 1

@@ -306,6 +306,8 @@ const api = {
     >,
   workspaceRename: (folderId: string, name: string) =>
     ipcRenderer.invoke('workspace:rename', folderId, name) as Promise<{ ok: boolean }>,
+  workspaceRenameWorkspace: (name: string) =>
+    ipcRenderer.invoke('workspace:renameWorkspace', name) as Promise<{ ok: boolean }>,
   workspaceSetActiveRepo: (activeRepo: import('../shared/workspace').ActiveRepo) =>
     ipcRenderer.invoke('workspace:setActiveRepo', activeRepo) as Promise<void>,
   workspaceSetPmRoot: (folderId: string) =>

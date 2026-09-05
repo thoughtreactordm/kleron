@@ -38,6 +38,44 @@
     <template #content>
       <div class="w-80 flex flex-col max-h-[70vh]">
         <div class="flex-1 min-h-0 overflow-y-auto py-1.5">
+          <!-- Workspace name + rename (multi-root only; single-root shows the
+               sole folder's name, renamed via the folder row). -->
+          <div
+            v-if="isMultiRoot"
+            class="px-3 pb-1.5 flex items-center gap-2"
+          >
+            <UInput
+              v-if="renamingWorkspace"
+              v-model="workspaceRenameText"
+              size="xs"
+              autofocus
+              class="flex-1"
+              @keydown.enter="confirmWorkspaceRename"
+              @keydown.esc="renamingWorkspace = false"
+              @blur="confirmWorkspaceRename"
+            />
+            <template v-else>
+              <UIcon
+                name="i-lucide-columns-2"
+                class="size-3.5 shrink-0 text-primary"
+              />
+              <span class="truncate text-sm font-semibold flex-1">{{ workspaceName }}</span>
+              <UTooltip text="Rename workspace">
+                <button
+                  type="button"
+                  class="shrink-0 rounded p-0.5 text-muted hover:bg-accented hover:text-default cursor-pointer"
+                  aria-label="Rename workspace"
+                  @click="startWorkspaceRename"
+                >
+                  <UIcon
+                    name="i-lucide-pencil"
+                    class="size-3.5"
+                  />
+                </button>
+              </UTooltip>
+            </template>
+          </div>
+
           <!-- Folders (+ Add Folder) — clicking one makes it the active repo,
                the way back from a selected worktree (WS19-13). -->
           <PickerFoldersSection
@@ -136,6 +174,26 @@ const workspaceName = computed(
   () => workspaceStore.name ?? appStore.currentProject?.name ?? 'No Folder'
 )
 
+const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
+
+// --- Workspace rename (in place, multi-root only) ---
+
+const renamingWorkspace = ref(false)
+const workspaceRenameText = ref('')
+
+function startWorkspaceRename(): void {
+  workspaceRenameText.value = workspaceStore.workspace?.name ?? ''
+  renamingWorkspace.value = true
+}
+
+async function confirmWorkspaceRename(): Promise<void> {
+  if (!renamingWorkspace.value) return
+  const name = workspaceRenameText.value.trim()
+  renamingWorkspace.value = false
+  if (!name || name === workspaceStore.workspace?.name) return
+  await workspaceStore.renameWorkspace(name)
+}
+
 // Detached HEAD reads as `HEAD` off git; show the short SHA instead. A non-git
 // folder has no branch at all — the trigger then renders the name with no divider.
 const detachedSha = ref<string | null>(null)
@@ -229,6 +287,8 @@ watch(isProjectPickerOpen, (open) => {
   if (open) {
     void refreshRecentProjects()
     void refreshRecentWorkspaces()
+  } else {
+    renamingWorkspace.value = false
   }
 })
 

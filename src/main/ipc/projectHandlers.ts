@@ -21,11 +21,18 @@ import {
   addFolder,
   removeFolder,
   renameFolder,
+  renameWorkspace,
+  restoreWorkspace,
   setActiveRepo,
   setPmRoot,
   saveWorkspaceAs,
   openWorkspaceFile
 } from '../services/projectState'
+import {
+  persistCurrentWorkspace,
+  loadPersistedWorkspace,
+  repointPersistedWorkspace
+} from '../services/workspacePersistence'
 import {
   claimProject,
   releaseProject,
@@ -104,7 +111,18 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
     for (const root of outgoingRoots) {
       if (root !== pathOrNull) releaseProject(root)
     }
-    setCurrentProjectPath(pathOrNull)
+    // Restore a persisted multi-folder workspace for this PM root if one exists
+    // (WS19-16) — the renderer's startup openProject routes through here, so this
+    // is where reopening the last project rehydrates its added folders. Falls
+    // back to the implicit single-folder workspace otherwise.
+    const persisted = pathOrNull ? loadPersistedWorkspace(pathOrNull) : null
+    if (pathOrNull && persisted && persisted.folders.length > 1) {
+      restoreWorkspace(pathOrNull, persisted, claimProject)
+      // Prune any folders that went missing/contested since the snapshot.
+      persistCurrentWorkspace()
+    } else {
+      setCurrentProjectPath(pathOrNull)
+    }
     // Re-scope user-defined language servers (.kleron/lsp.json) to the new
     // project — handles both open (re-arm + reload) and close (null → drop).
     syncUserServerProjectRoot(pathOrNull)
@@ -153,6 +171,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       // Reconcile watchers: start() adds just the one new root, leaving the
       // existing folders' watchers untouched (WS19-10).
       fileWatcherService.start(getWorkspaceRoots())
+      persistCurrentWorkspace()
       broadcastWorkspaceChanged()
     }
     return result
@@ -165,6 +184,7 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       releaseProject(folder.path)
       // Reconcile watchers: start() stops only the removed root's watcher (WS19-10).
       fileWatcherService.start(getWorkspaceRoots())
+      persistCurrentWorkspace()
       broadcastWorkspaceChanged()
     }
     return result
@@ -172,12 +192,27 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
 
   ipcMain.handle('workspace:rename', (_event, folderId: string, name: string) => {
     const ok = renameFolder(folderId, name)
-    if (ok) broadcastWorkspaceChanged()
+    if (ok) {
+      persistCurrentWorkspace()
+      broadcastWorkspaceChanged()
+    }
+    return { ok }
+  })
+
+  ipcMain.handle('workspace:renameWorkspace', (_event, name: string) => {
+    const ok = renameWorkspace(name)
+    if (ok) {
+      persistCurrentWorkspace()
+      broadcastWorkspaceChanged()
+    }
     return { ok }
   })
 
   ipcMain.handle('workspace:setActiveRepo', (_event, activeRepo: ActiveRepo) => {
     if (!setActiveRepo(activeRepo)) return
+    // Persist the folder active-repo so it re-selects on reboot; a worktree
+    // active-repo is transient and deliberately not persisted (WS19-13).
+    persistCurrentWorkspace()
     // getGit() re-points through getActiveRepoPath() on its next call; the
     // broadcast tells the renderer git store to clear and re-refresh (WS19-13).
     broadcastWorkspaceChanged()
@@ -194,6 +229,9 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
       wikiWatcher.start(newPm)
       loopWatcher.start(newPm)
       maybeAutoInitKanban()
+      // Move the persisted snapshot + boot pointer to the new PM root so the
+      // next cold start opens and restores the workspace under the right anchor.
+      repointPersistedWorkspace(oldPm, newPm)
     }
     broadcastWorkspaceChanged()
     return { ok: true as const }
@@ -231,6 +269,8 @@ export function registerProjectHandlers(fileWatcherService: FileWatcherService):
           wikiWatcher.start(pmRoot)
           loopWatcher.start(pmRoot)
           maybeAutoInitKanban()
+          // Persist so this opened workspace also survives a reboot (WS19-16).
+          persistCurrentWorkspace()
         }
       }
       broadcastWorkspaceChanged()

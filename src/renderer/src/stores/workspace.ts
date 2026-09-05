@@ -123,6 +123,13 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return result
   }
 
+  /** Rename the workspace itself (persists across reboots). */
+  async function renameWorkspace(name: string): Promise<{ ok: boolean }> {
+    const result = await window.api.workspaceRenameWorkspace(name)
+    if (result.ok) await refresh()
+    return result
+  }
+
   /** Re-point the PM root (re-scopes board, wiki, chat DB in main) and re-sync. */
   async function setPmRoot(folderId: string): Promise<{ ok: boolean }> {
     const result = await window.api.workspaceSetPmRoot(folderId)
@@ -173,6 +180,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     addFolder,
     removeFolder,
     renameFolder,
+    renameWorkspace,
     setPmRoot,
     saveAs,
     recordRecentWorkspace

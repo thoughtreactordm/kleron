@@ -1,3 +1,5 @@
+import type { PersistedWorkspace } from '../../shared/workspace'
+
 export interface RecentProject {
   path: string // absolute path
   name: string // directory basename
@@ -26,6 +28,9 @@ export interface AppStore {
   recentProjects: RecentProject[] // max 10, most recent first
   recentWorkspaces: RecentWorkspace[] // max 10, most recent first
   activeProject: string | null // absolute path of last open project
+  // Per-machine multi-folder workspace snapshots, keyed by PM-root abs path.
+  // Restored on the next open of that PM root so folders survive a reboot.
+  workspaces: Record<string, PersistedWorkspace>
   settings: AppSettings
 }
 
@@ -43,6 +48,7 @@ export const defaults: AppStore = {
   recentProjects: [],
   recentWorkspaces: [],
   activeProject: null,
+  workspaces: {},
   settings: {
     reopenLastProject: true,
     editor: {

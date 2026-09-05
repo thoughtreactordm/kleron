@@ -62,8 +62,10 @@ import { ptyRegistry } from './services/ptyRegistry'
 import {
   getCurrentProjectPath,
   getWorkspaceRoots,
+  restoreWorkspace,
   setCurrentProjectPath
 } from './services/projectState'
+import { loadPersistedWorkspace, persistCurrentWorkspace } from './services/workspacePersistence'
 import {
   initProjectClaimRegistry,
   claimProject,
@@ -209,7 +211,17 @@ app.whenReady().then(() => {
       if (!fs.existsSync(activeProject)) {
         store.set('activeProject', null)
       } else if (claimProject(activeProject)) {
-        setCurrentProjectPath(activeProject)
+        // Restore the persisted multi-folder workspace for this PM root if one
+        // was saved (WS19-16), so added folders survive a reboot; otherwise open
+        // the implicit single-folder workspace. restoreWorkspace claims the extra
+        // folders (activeProject itself is already claimed just above).
+        const persisted = loadPersistedWorkspace(activeProject)
+        if (persisted && persisted.folders.length > 1) {
+          restoreWorkspace(activeProject, persisted, claimProject)
+          persistCurrentWorkspace()
+        } else {
+          setCurrentProjectPath(activeProject)
+        }
         // The LSP handlers registered above seeded a null project root (the
         // project wasn't set yet). Re-seed now so this project's lsp.json servers
         // load on launch, not only after an unrelated config edit.

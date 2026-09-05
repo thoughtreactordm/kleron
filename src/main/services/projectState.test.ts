@@ -14,6 +14,7 @@ import {
   openWorkspaceFile,
   removeFolder,
   renameFolder,
+  restoreWorkspace,
   setSingleFolderWorkspace
 } from './projectState'
 
@@ -205,5 +206,77 @@ describe('openWorkspaceFile — claims across N folders (WS19-9)', () => {
     expect(result.unavailable).toEqual([])
     expect(isPmRootAvailable()).toBe(true)
     expect(getWorkspaceRoots()).toEqual([a, b])
+  })
+})
+
+describe('restoreWorkspace — rehydrate a persisted snapshot across reboot (WS19-16)', () => {
+  let dir: string
+  let a: string
+  let b: string
+
+  afterEach(() => {
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+
+  const setup = (): void => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kleron-ws-restore-'))
+    a = path.join(dir, 'a')
+    b = path.join(dir, 'b')
+    fs.mkdirSync(a)
+    fs.mkdirSync(b)
+  }
+
+  it('rebuilds the folders, PM root, name and active folder from the snapshot', () => {
+    setup()
+    const result = restoreWorkspace(a, {
+      name: 'My Workspace',
+      folders: [
+        { path: a, name: 'App' },
+        { path: b, name: 'Lib' }
+      ],
+      activeFolderPath: b
+    })
+    expect(result.ok).toBe(true)
+    expect(result.unavailable).toEqual([])
+    const ws = getWorkspace()!
+    expect(ws.name).toBe('My Workspace')
+    expect(ws.folders.map((f) => f.name)).toEqual(['App', 'Lib'])
+    expect(getPmRoot()).toBe(a)
+    // The persisted active folder is re-selected, not the PM root.
+    expect(getActiveRepoPath()).toBe(b)
+  })
+
+  it('drops a folder that no longer exists on disk', () => {
+    setup()
+    const gone = path.join(dir, 'gone')
+    const result = restoreWorkspace(a, {
+      name: 'WS',
+      folders: [
+        { path: a, name: 'a' },
+        { path: gone, name: 'gone' }
+      ],
+      activeFolderPath: null
+    })
+    expect(result.ok).toBe(true)
+    expect(result.unavailable).toEqual([gone])
+    expect(getWorkspace()!.folders.map((f) => f.path)).toEqual([a])
+  })
+
+  it('keeps a contested folder as a disabled root, excluded from the write boundary', () => {
+    setup()
+    restoreWorkspace(
+      a,
+      {
+        name: 'WS',
+        folders: [
+          { path: a, name: 'a' },
+          { path: b, name: 'b' }
+        ],
+        activeFolderPath: null
+      },
+      (p) => path.resolve(p) !== path.resolve(b)
+    )
+    expect(getWorkspaceRoots()).toEqual([a])
+    expect(getWorkspace()!.folders.find((f) => f.path === b)!.available).toBe(false)
   })
 })

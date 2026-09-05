@@ -181,6 +181,7 @@ declare global {
       workspaceAddFolder: (folderPath: string) => Promise<AddFolderResult>
       workspaceRemoveFolder: (folderId: string) => Promise<RemoveFolderResult>
       workspaceRename: (folderId: string, name: string) => Promise<{ ok: boolean }>
+      workspaceRenameWorkspace: (name: string) => Promise<{ ok: boolean }>
       workspaceSetActiveRepo: (activeRepo: ActiveRepo) => Promise<void>
       workspaceSetPmRoot: (folderId: string) => Promise<{ ok: boolean }>
       workspaceSaveAs: (filePath: string) => Promise<{ ok: boolean }>

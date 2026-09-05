@@ -22,6 +22,7 @@ import {
   type ActiveRepo,
   type AddFolderResult,
   type OpenWorkspaceResult,
+  type PersistedWorkspace,
   type RemoveFolderResult,
   type Workspace,
   type WorkspaceFile,
@@ -140,6 +141,58 @@ export function setSingleFolderWorkspace(folderPath: string | null): void {
 /** @deprecated Alias of {@link setSingleFolderWorkspace}. */
 export function setCurrentProjectPath(value: string | null): void {
   setSingleFolderWorkspace(value)
+}
+
+/**
+ * Rebuild the in-memory workspace from a persisted snapshot (WS19-16). Mirrors
+ * {@link openWorkspaceFile} but reads absolute paths from the per-machine store
+ * rather than a `.kleron-workspace.json`. `pmRootPath` is the snapshot's store
+ * key — the folder that owns .kleron/. Missing folders are dropped; contested
+ * ones (another live window holds them) are kept as disabled roots, both
+ * reported through `unavailable`. Fresh folder ids are minted each restore.
+ */
+export function restoreWorkspace(
+  pmRootPath: string,
+  snapshot: PersistedWorkspace,
+  claim: (folderPath: string) => boolean = () => true
+): OpenWorkspaceResult {
+  const unavailable: string[] = []
+  const folders: WorkspaceFolder[] = []
+  for (const entry of snapshot.folders) {
+    const abs = path.resolve(entry.path)
+    if (!fs.existsSync(abs)) {
+      unavailable.push(abs)
+      continue
+    }
+    const available = claim(abs)
+    if (!available) unavailable.push(abs)
+    folders.push({ id: ulid(), path: abs, name: entry.name || path.basename(abs), available })
+  }
+  if (folders.length === 0) return { ok: false, unavailable }
+  const pmAbs = path.resolve(pmRootPath)
+  const pmFolder = folders.find((f) => path.resolve(f.path) === pmAbs) ?? folders[0]
+  const activeFolder = snapshot.activeFolderPath
+    ? folders.find((f) => path.resolve(f.path) === path.resolve(snapshot.activeFolderPath!))
+    : undefined
+  const active = activeFolder ?? pmFolder
+  workspace = {
+    id: ulid(),
+    name: snapshot.name || UNTITLED_WORKSPACE_NAME,
+    filePath: null,
+    folders,
+    pmRootId: pmFolder.id,
+    activeRepo: { kind: 'folder', folderId: active.id }
+  }
+  return { ok: true, unavailable }
+}
+
+/** Rename the workspace itself. Rejects an empty name. */
+export function renameWorkspace(name: string): boolean {
+  if (!workspace) return false
+  const trimmed = name.trim()
+  if (!trimmed) return false
+  workspace.name = trimmed
+  return true
 }
 
 // ── Security boundary ────────────────────────────────────────────────────────
