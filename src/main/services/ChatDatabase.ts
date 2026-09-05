@@ -5,7 +5,10 @@ import fs from 'fs'
 import path from 'path'
 import type Database from 'better-sqlite3'
 import { runMigrations } from './migrations/MigrationRunner'
+import { CHAT_MESSAGES_PAGE_SIZE } from '../../shared/chatDb'
 import type {
+  ChatMessagesPage,
+  ChatMessagesPageOptions,
   Conversation,
   ConversationSummary,
   ChatSearchResult,
@@ -405,8 +408,22 @@ export function createMessage(
 export function getMessagesByConversation(
   projectPath: string,
   conversationId: string
-): PersistedChatMessage[] {
+): PersistedChatMessage[]
+export function getMessagesByConversation(
+  projectPath: string,
+  conversationId: string,
+  options: ChatMessagesPageOptions
+): ChatMessagesPage
+export function getMessagesByConversation(
+  projectPath: string,
+  conversationId: string,
+  options?: ChatMessagesPageOptions
+): PersistedChatMessage[] | ChatMessagesPage {
   const db = getChatDatabase(projectPath)
+
+  if (options) {
+    return getMessagesPage(db, conversationId, options)
+  }
 
   const messageRows = db
     .prepare('SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder ASC')
@@ -431,6 +448,67 @@ export function getMessagesByConversation(
   }
 
   return messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? []))
+}
+
+/**
+ * Cursor-paged read (WS20-2). Selects the newest page first — walks
+ * `(conversationId, sortOrder)` descending with `beforeSortOrder` as an
+ * EXCLUSIVE upper bound — then reverses to ascending before returning.
+ * Fetches limit+1 rows so `hasMore` costs no second query, and bounds the
+ * parts load to just the page's message ids.
+ */
+function getMessagesPage(
+  db: Database.Database,
+  conversationId: string,
+  options: ChatMessagesPageOptions
+): ChatMessagesPage {
+  const limit = Math.max(1, Math.floor(options.limit ?? CHAT_MESSAGES_PAGE_SIZE))
+  const beforeSortOrder = options.beforeSortOrder
+
+  const probeRows = (
+    beforeSortOrder !== undefined
+      ? db
+          .prepare(
+            'SELECT * FROM messages WHERE conversationId = ? AND sortOrder < ? ORDER BY sortOrder DESC LIMIT ?'
+          )
+          .all(conversationId, beforeSortOrder, limit + 1)
+      : db
+          .prepare(
+            'SELECT * FROM messages WHERE conversationId = ? ORDER BY sortOrder DESC LIMIT ?'
+          )
+          .all(conversationId, limit + 1)
+  ) as MessageRow[]
+
+  const hasMore = probeRows.length > limit
+  // Descending → the first `limit` rows are the page; reverse to ascending.
+  const messageRows = probeRows.slice(0, limit).reverse()
+
+  if (messageRows.length === 0) {
+    return { messages: [], hasMore: false, nextBeforeSortOrder: null }
+  }
+
+  const placeholders = messageRows.map(() => '?').join(', ')
+  const partRows = db
+    .prepare(
+      `SELECT * FROM message_parts WHERE messageId IN (${placeholders}) ORDER BY messageId, partIndex ASC`
+    )
+    .all(...messageRows.map((msg) => msg.id)) as MessagePartRow[]
+
+  const partsByMessage = new Map<string, MessagePartRow[]>()
+  for (const row of partRows) {
+    const arr = partsByMessage.get(row.messageId)
+    if (arr) {
+      arr.push(row)
+    } else {
+      partsByMessage.set(row.messageId, [row])
+    }
+  }
+
+  return {
+    messages: messageRows.map((msg) => rowToMessage(msg, partsByMessage.get(msg.id) ?? [])),
+    hasMore,
+    nextBeforeSortOrder: messageRows[0].sortOrder
+  }
 }
 
 export function deleteMessage(projectPath: string, messageId: string): void {

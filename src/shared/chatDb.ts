@@ -92,6 +92,38 @@ export interface PersistedChatMessage {
   parts: ChatMessagePart[]
 }
 
+// --- Paginated message reads (WS20-2) ---
+
+/** Default page size for cursor-paged message reads. The renderer imports this. */
+export const CHAT_MESSAGES_PAGE_SIZE = 50
+
+/**
+ * Cursor options for a paged `chatGetMessages` call. Pages are read newest-first:
+ * the query walks `sortOrder` downward, but each returned page is sorted ascending.
+ */
+export interface ChatMessagesPageOptions {
+  /** Max messages in the page. Defaults to CHAT_MESSAGES_PAGE_SIZE. */
+  limit?: number
+  /**
+   * Exclusive upper bound: only messages with sortOrder strictly below this are
+   * returned. Omit to fetch the newest page.
+   */
+  beforeSortOrder?: number
+}
+
+/** Envelope returned when `chatGetMessages` is called with page options. */
+export interface ChatMessagesPage {
+  /** The page's messages, sorted ascending by sortOrder. */
+  messages: PersistedChatMessage[]
+  /** True when older messages exist below this page. */
+  hasMore: boolean
+  /**
+   * Cursor for the next-older page (the smallest sortOrder in this page); pass
+   * it as `beforeSortOrder`. Null when the page is empty.
+   */
+  nextBeforeSortOrder: number | null
+}
+
 // --- Agent runs (C2) ---
 //
 // One persisted run aggregate per conversation (the run's identity IS its

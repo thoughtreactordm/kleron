@@ -448,9 +448,13 @@ declare global {
         conversationId: string,
         input: import('../shared/chatDb').CreateMessageInput
       ) => Promise<import('../shared/chatDb').PersistedChatMessage>
-      chatGetMessages: (
-        conversationId: string
-      ) => Promise<import('../shared/chatDb').PersistedChatMessage[]>
+      chatGetMessages: {
+        (conversationId: string): Promise<import('../shared/chatDb').PersistedChatMessage[]>
+        (
+          conversationId: string,
+          options: import('../shared/chatDb').ChatMessagesPageOptions
+        ): Promise<import('../shared/chatDb').ChatMessagesPage>
+      }
       chatDeleteMessage: (messageId: string) => Promise<void>
       chatSearchMessages: (query: string) => Promise<import('../shared/chatDb').ChatSearchResult[]>
       chatPruneConversations: (maxCount: number) => Promise<number>

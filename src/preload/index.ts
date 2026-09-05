@@ -793,10 +793,18 @@ const api = {
     ipcRenderer.invoke('chat:addMessage', { conversationId, input }) as Promise<
       import('../shared/chatDb').PersistedChatMessage
     >,
-  chatGetMessages: (conversationId: string) =>
-    ipcRenderer.invoke('chat:getMessages', conversationId) as Promise<
-      import('../shared/chatDb').PersistedChatMessage[]
-    >,
+  // Overloaded: with page options → ChatMessagesPage envelope; without → full
+  // ascending history (legacy shape, byte-for-byte what existing callers get).
+  chatGetMessages: ((
+    conversationId: string,
+    options?: import('../shared/chatDb').ChatMessagesPageOptions
+  ) => ipcRenderer.invoke('chat:getMessages', conversationId, options)) as {
+    (conversationId: string): Promise<import('../shared/chatDb').PersistedChatMessage[]>
+    (
+      conversationId: string,
+      options: import('../shared/chatDb').ChatMessagesPageOptions
+    ): Promise<import('../shared/chatDb').ChatMessagesPage>
+  },
   chatDeleteMessage: (messageId: string) =>
     ipcRenderer.invoke('chat:deleteMessage', messageId) as Promise<void>,
   chatSearchMessages: (query: string) =>

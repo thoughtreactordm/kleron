@@ -16,6 +16,7 @@ import {
   getAllAgentRuns
 } from '../services/ChatDatabase'
 import type {
+  ChatMessagesPageOptions,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
@@ -71,9 +72,16 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
     }
   )
 
-  ipcMain.handle('chat:getMessages', (_event, conversationId: string) => {
-    return getMessagesByConversation(requireProject(), conversationId)
-  })
+  // With `options` → paged envelope ({ messages, hasMore, nextBeforeSortOrder });
+  // without → the full ascending history (legacy shape, unchanged).
+  ipcMain.handle(
+    'chat:getMessages',
+    (_event, conversationId: string, options?: ChatMessagesPageOptions) => {
+      return options
+        ? getMessagesByConversation(requireProject(), conversationId, options)
+        : getMessagesByConversation(requireProject(), conversationId)
+    }
+  )
 
   ipcMain.handle('chat:deleteMessage', (_event, messageId: string) => {
     deleteMessage(requireProject(), messageId)
