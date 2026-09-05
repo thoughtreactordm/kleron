@@ -50,6 +50,43 @@
           />
         </div>
 
+        <div
+          v-if="recentWorkspaces.length > 0"
+          class="flex flex-col"
+        >
+          <p class="mb-2 type-section-label text-muted">Recent Workspaces</p>
+          <div class="flex max-h-[40vh] flex-col gap-0.5 overflow-y-auto">
+            <div
+              v-for="entry in recentWorkspaces"
+              :key="entry.path"
+              class="group relative"
+            >
+              <UTooltip :text="entry.path">
+                <UButton
+                  :label="entry.name"
+                  icon="i-lucide-columns-2"
+                  variant="ghost"
+                  color="neutral"
+                  size="sm"
+                  block
+                  class="justify-start pr-7 font-normal text-muted"
+                  :ui="{ leadingIcon: 'text-primary' }"
+                  @click="handleOpenRecentWorkspace(entry.path)"
+                />
+              </UTooltip>
+              <UButton
+                icon="i-lucide-x"
+                variant="ghost"
+                color="neutral"
+                size="xs"
+                :aria-label="`Remove ${entry.name} from recent`"
+                class="absolute top-1/2 right-1 -translate-y-1/2 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+                @click.stop="handleRemoveRecentWorkspace(entry.path)"
+              />
+            </div>
+          </div>
+        </div>
+
         <div class="flex flex-col">
           <p class="mb-2 type-section-label text-muted">Recent</p>
           <div
@@ -128,7 +165,7 @@ import { provideChatEmbed } from '@renderer/composables/useChatEmbed'
 import DockviewProviders from '@renderer/components/panels/DockviewProviders.vue'
 import Chat from '@renderer/components/panels/chat/Chat.vue'
 import Logo from '@renderer/components/layout/Logo.vue'
-import type { RecentProject } from '@renderer/types'
+import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import { basename } from 'path-browserify'
 
 // Render the welcome chat in streamlined, project-less mode.
@@ -138,6 +175,7 @@ const router = useRouter()
 const store = useAppStore()
 const { openFolder } = useDialog()
 const recentProjects = ref<RecentProject[]>([])
+const recentWorkspaces = ref<RecentWorkspace[]>([])
 const openError = ref('')
 // Project paths currently open in OTHER live Kleron instances — badged +
 // disabled below so a user never clicks into an already-open project.
@@ -163,6 +201,14 @@ onMounted(async () => {
   recentProjects.value = list
     .filter(
       (r): r is RecentProject => r && typeof r.path === 'string' && typeof r.name === 'string'
+    )
+    .slice(0, 10)
+
+  const rawWorkspaces = await window.api.storeGet('recentWorkspaces')
+  const workspaceList = Array.isArray(rawWorkspaces) ? rawWorkspaces : []
+  recentWorkspaces.value = workspaceList
+    .filter(
+      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
     )
     .slice(0, 10)
 
@@ -221,6 +267,24 @@ async function handleOpenRecent(path: string): Promise<void> {
 async function handleRemoveRecent(path: string): Promise<void> {
   recentProjects.value = recentProjects.value.filter((r) => r.path !== path)
   await window.api.storeSet('recentProjects', recentProjects.value)
+}
+
+async function handleOpenRecentWorkspace(path: string): Promise<void> {
+  openError.value = ''
+  const result = await store.openWorkspaceFile(path)
+  if (!result.ok) {
+    openError.value = 'Could not open workspace — none of its folders could be opened.'
+    return
+  }
+  if (result.unavailable.length > 0) {
+    openError.value = `${result.unavailable.length} folder(s) in this workspace are missing or open elsewhere.`
+  }
+  router.push('/welcome')
+}
+
+async function handleRemoveRecentWorkspace(path: string): Promise<void> {
+  recentWorkspaces.value = recentWorkspaces.value.filter((w) => w.path !== path)
+  await window.api.storeSet('recentWorkspaces', recentWorkspaces.value)
 }
 
 async function handleNewProject(): Promise<void> {

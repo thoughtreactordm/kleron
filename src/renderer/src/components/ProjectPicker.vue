@@ -123,7 +123,7 @@
             >
               <UIcon
                 name="i-lucide-columns-2"
-                class="size-4 shrink-0 text-muted"
+                class="size-4 shrink-0 text-primary"
               />
               <span class="truncate">{{ w.name }}</span>
             </button>

@@ -290,7 +290,7 @@ import type { ColorModePreference } from '@shared/settings/schema'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
-import type { RecentProject } from '@renderer/types'
+import type { RecentProject, RecentWorkspace } from '@renderer/types'
 import { menuSchema, type MenuActionId, type MenuSchemaLeaf } from '@shared/menuSchema'
 import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { EDITOR_EDIT_COMMANDS, EDITOR_NAV_COMMANDS } from '@renderer/composables/useEditorCommands'
@@ -333,6 +333,7 @@ const router = useRouter()
 const { openFolder } = useDialog()
 const { saveDoc: saveMarkdownDoc, saveAllDirty: saveAllDirtyMarkdown } = useMarkdownFiles()
 const recentProjects = ref<RecentProject[]>([])
+const recentWorkspaces = ref<RecentWorkspace[]>([])
 const showAbout = ref(false)
 const showOpenSource = ref(false)
 const appVersion = __APP_VERSION__
@@ -383,10 +384,25 @@ async function refreshRecentProjects(): Promise<void> {
     .slice(0, 10)
 }
 
+async function refreshRecentWorkspaces(): Promise<void> {
+  const raw = await window.api.storeGet('recentWorkspaces')
+  const list = Array.isArray(raw) ? raw : []
+  recentWorkspaces.value = list
+    .filter(
+      (w): w is RecentWorkspace => w && typeof w.path === 'string' && typeof w.name === 'string'
+    )
+    .slice(0, 10)
+}
+
+function refreshRecents(): void {
+  void refreshRecentProjects()
+  void refreshRecentWorkspaces()
+}
+
 let unsubscribeMenuAction: (() => void) | null = null
 
 onMounted(() => {
-  refreshRecentProjects()
+  refreshRecents()
   unsubscribeMenuAction = window.api.onMenuAction((action) => {
     actionHandlers[action as MenuActionId]?.()
   })
@@ -396,7 +412,7 @@ onUnmounted(() => {
   unsubscribeMenuAction?.()
 })
 
-watch(() => appStore.currentProject, refreshRecentProjects)
+watch(() => appStore.currentProject, refreshRecents)
 
 function notifyAlreadyOpen(): void {
   useToast().add({
@@ -422,6 +438,28 @@ async function handleOpenRecent(path: string): Promise<void> {
   if (!(await appStore.openProject({ path, name }))) {
     notifyAlreadyOpen()
     return
+  }
+  router.push('/welcome')
+}
+
+async function handleOpenRecentWorkspace(path: string): Promise<void> {
+  const result = await appStore.openWorkspaceFile(path)
+  if (!result.ok) {
+    useToast().add({
+      title: 'Could not open workspace',
+      description: 'None of its folders could be opened.',
+      color: 'warning',
+      icon: 'i-lucide-folder-x'
+    })
+    return
+  }
+  if (result.unavailable.length > 0) {
+    useToast().add({
+      title: 'Some folders unavailable',
+      description: `${result.unavailable.length} folder(s) are missing or open elsewhere.`,
+      color: 'warning',
+      icon: 'i-lucide-triangle-alert'
+    })
   }
   router.push('/welcome')
 }
@@ -505,21 +543,32 @@ const actionHandlers: Record<MenuActionId, () => void> = {
 }
 
 function schemaLeafToDropdownItem(item: MenuSchemaLeaf): DropdownMenuItem {
-  // Dynamic item: expand into a submenu of recent projects
+  // Dynamic item: expand into a submenu of recent workspaces + projects. When
+  // any workspace exists both groups get a label header; the projects-only case
+  // stays a flat, unlabeled list (the long-standing behavior).
   if (item.dynamic === 'recentProjects') {
-    return recentProjects.value.length > 0
-      ? {
-          label: item.label,
-          icon: 'i-lucide-history',
-          children: [
-            recentProjects.value.map((r) => ({
-              label: r.name,
-              icon: 'i-lucide-folder',
-              onSelect: () => handleOpenRecent(r.path)
-            }))
-          ]
-        }
-      : { label: item.label, icon: 'i-lucide-history', disabled: true }
+    const workspaceItems: DropdownMenuItem[] = recentWorkspaces.value.map((w) => ({
+      label: w.name,
+      icon: 'i-lucide-columns-2',
+      ui: { itemLeadingIcon: 'text-primary' } as DropdownMenuItem['ui'],
+      onSelect: () => handleOpenRecentWorkspace(w.path)
+    }))
+    const projectItems: DropdownMenuItem[] = recentProjects.value.map((r) => ({
+      label: r.name,
+      icon: 'i-lucide-folder',
+      onSelect: () => handleOpenRecent(r.path)
+    }))
+    if (workspaceItems.length === 0 && projectItems.length === 0) {
+      return { label: item.label, icon: 'i-lucide-history', disabled: true }
+    }
+    const children: DropdownMenuItem[][] =
+      workspaceItems.length > 0
+        ? [
+            [{ label: 'Workspaces', type: 'label' as const }, ...workspaceItems],
+            [{ label: 'Projects', type: 'label' as const }, ...projectItems]
+          ].filter((section) => section.length > 1)
+        : [projectItems]
+    return { label: item.label, icon: 'i-lucide-history', children }
   }
 
   // Checked-icon state for toggle actions (in-app only, backed by dockview)
