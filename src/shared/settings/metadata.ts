@@ -711,6 +711,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     description: 'Automatically start the preview dev server when a project is opened',
     group: 'preview'
   },
+  {
+    key: 'preview.defaultCwd',
+    valueType: 'string',
+    default: 'activeRepo',
+    description: 'Which folder the preview dev server targets: the active repo or the PM root',
+    group: 'preview',
+    enum: ['activeRepo', 'pmRoot']
+  },
 
   // ── Context Cards ──────────────────────────────────────────────────────
   {

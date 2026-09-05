@@ -209,9 +209,9 @@ import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { usePreviewStore } from '@renderer/stores/preview'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
-import { useAppStore } from '@renderer/stores/app'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
+import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
 import type { PreviewSession } from '@shared/preview/preview'
 import type { ContextCard } from '@shared/contextCards'
@@ -223,8 +223,11 @@ const previewSessionsStore = usePreviewSessionsStore()
 const previewStore = usePreviewStore()
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()
-const appStore = useAppStore()
 const contextCardsStore = useContextCardsStore()
+
+// The preview targets the active repo (Picker) by default, like the terminal —
+// so a multi-folder workspace runs the dev server in the selected folder.
+const { previewRoot } = usePreviewRoot()
 
 // ── Refs ──────────────────────────────────────────────────────────────────
 
@@ -234,8 +237,8 @@ const urlInput = ref('')
 
 // ── Computed ──────────────────────────────────────────────────────────────
 
-const hasProject = computed(() => appStore.currentProject !== null)
-const projectRoot = computed(() => appStore.currentProject?.path ?? null)
+const projectRoot = previewRoot
+const hasProject = computed(() => projectRoot.value !== null)
 
 /** The first session matching the current project, if any. */
 const activeSession = computed((): PreviewSession | null => {

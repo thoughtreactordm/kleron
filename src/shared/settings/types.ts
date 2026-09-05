@@ -265,6 +265,8 @@ export interface SettingsSchema {
   'preview.captureScreenshots': boolean
   /** Automatically start the preview dev server when a project is opened */
   'preview.autoStartOnProjectOpen': boolean
+  /** Which folder the preview dev server targets: the active repo (Picker) or the PM root */
+  'preview.defaultCwd': WorkingDirScope
 
   // Context Cards
   /** Maximum number of pinned context cards */

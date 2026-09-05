@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import type { PreviewBuildConfig, ProjectPreviewConfig } from '@shared/previewConfig'
+import { resolvePreviewRoot } from '../composables/usePreviewRoot'
 
 const DEFAULT_STATE: ProjectPreviewConfig = {
   configs: [{ name: 'Dev Server', command: 'npm run dev' }],
@@ -11,6 +12,13 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
   const configs = ref<PreviewBuildConfig[]>([...DEFAULT_STATE.configs])
   const activeConfig = ref(DEFAULT_STATE.activeConfig)
   const hasProject = ref(false)
+  /**
+   * The folder these configs belong to — the active repo (WS19 multi-root), so
+   * each workspace folder keeps its own build configs. All writes and the
+   * `changed` filter key on this, and it re-hydrates when the Picker switches
+   * folders (see the watcher below).
+   */
+  const targetPath = ref<string | null>(null)
 
   const configNames = computed(() => configs.value.map((c) => c.name))
 
@@ -19,8 +27,18 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
   )
 
   async function hydrate(): Promise<void> {
+    const path = resolvePreviewRoot()
+    targetPath.value = path
+    if (!path) {
+      configs.value = [...DEFAULT_STATE.configs]
+      activeConfig.value = DEFAULT_STATE.activeConfig
+      hasProject.value = false
+      return
+    }
     try {
-      const data = await window.api.previewConfigGet()
+      const data = await window.api.previewConfigGet(path)
+      // A folder switch mid-flight — a newer hydrate has moved on; drop this.
+      if (targetPath.value !== path) return
       configs.value = data.configs
       activeConfig.value = data.activeConfig
       hasProject.value = true
@@ -30,6 +48,16 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
       hasProject.value = false
     }
   }
+
+  // Follow the active repo like the terminal does: re-hydrate whenever the
+  // resolved preview root changes (Picker switch, project open, or a flip of the
+  // `preview.defaultCwd` setting).
+  watch(
+    () => resolvePreviewRoot(),
+    (next) => {
+      if (next !== targetPath.value) void hydrate()
+    }
+  )
 
   async function addConfig(): Promise<void> {
     const updated = [...configs.value, { name: `Config ${configs.value.length + 1}`, command: '' }]
@@ -54,7 +82,7 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
 
   async function setActive(name: string): Promise<void> {
     activeConfig.value = name
-    await window.api.previewConfigSetActive(name)
+    await window.api.previewConfigSetActive(name, targetPath.value ?? undefined)
   }
 
   async function persistConfigs(updated: PreviewBuildConfig[]): Promise<void> {
@@ -66,10 +94,15 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     ) {
       activeConfig.value = updated[0].name
     }
-    await window.api.previewConfigSetConfigs(JSON.parse(JSON.stringify(updated)))
+    await window.api.previewConfigSetConfigs(
+      JSON.parse(JSON.stringify(updated)),
+      targetPath.value ?? undefined
+    )
   }
 
-  function applyChanged(data: ProjectPreviewConfig): void {
+  function applyChanged(projectPath: string, data: ProjectPreviewConfig): void {
+    // Ignore echoes for a folder we're no longer pointed at.
+    if (targetPath.value && projectPath !== targetPath.value) return
     configs.value = data.configs
     activeConfig.value = data.activeConfig
   }
@@ -78,12 +111,14 @@ export const usePreviewConfigStore = defineStore('previewConfig', () => {
     configs.value = [...DEFAULT_STATE.configs]
     activeConfig.value = DEFAULT_STATE.activeConfig
     hasProject.value = false
+    targetPath.value = null
   }
 
   return {
     configs,
     activeConfig,
     hasProject,
+    targetPath,
     configNames,
     activeConfigObj,
     hydrate,
@@ -113,9 +148,9 @@ let _unsubscribe: (() => void) | null = null
 
 export function initPreviewConfigListener(): () => void {
   if (_unsubscribe) return _unsubscribe
-  _unsubscribe = window.api.onPreviewConfigChanged((config) => {
+  _unsubscribe = window.api.onPreviewConfigChanged(({ projectPath, config }) => {
     const store = usePreviewConfigStore()
-    store.applyChanged(config)
+    store.applyChanged(projectPath, config)
   })
   return _unsubscribe
 }

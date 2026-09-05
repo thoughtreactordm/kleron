@@ -96,23 +96,23 @@
 import { computed } from 'vue'
 import DockviewProviders from './DockviewProviders.vue'
 import PanelEmpty from './_shared/PanelEmpty.vue'
-import { useAppStore } from '@renderer/stores/app'
 import { usePreviewSessionsStore } from '@renderer/stores/previewSessions'
 import { useInsightsFeedStore } from '@renderer/stores/insightsFeed'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useInsightsFeed } from '@renderer/composables/useInsightsFeed'
+import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import type { InsightSeverity } from '@shared/preview/insights'
 import type { InsightsTab } from '@renderer/stores/insightsFeed'
 import ConsoleTab from './insights/ConsoleTab.vue'
 import NetworkTab from './insights/NetworkTab.vue'
 import StorageTab from './insights/StorageTab.vue'
 
-const appStore = useAppStore()
 const previewSessionsStore = usePreviewSessionsStore()
 const feedStore = useInsightsFeedStore()
 const settingsStore = useSettingsStore()
 
-const projectRoot = computed(() => appStore.currentProject?.path ?? null)
+// Bind to the same session the Preview panel runs — the active repo (Picker).
+const { previewRoot: projectRoot } = usePreviewRoot()
 
 const activeSession = computed(() => {
   if (!projectRoot.value) return null

@@ -102,6 +102,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'preview.activeConfig': 'Dev Server',
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
+  'preview.defaultCwd': 'activeRepo',
 
   // Context Cards
   'contextCards.maxPinned': 5,

@@ -725,22 +725,31 @@ const api = {
   previewRevokeAgentControl: (conversationId: string): Promise<void> =>
     ipcRenderer.invoke('preview:revokeAgentControl', conversationId) as Promise<void>,
 
-  // Preview build config IPC (per-project)
-  previewConfigGet: () =>
-    ipcRenderer.invoke('preview-config:get') as Promise<
+  // Preview build config IPC (per-folder — pass the active repo path so each
+  // workspace folder keeps its own configs; omitting it targets the PM root)
+  previewConfigGet: (projectPath?: string) =>
+    ipcRenderer.invoke('preview-config:get', projectPath) as Promise<
       import('../shared/previewConfig').ProjectPreviewConfig
     >,
-  previewConfigSetConfigs: (configs: import('../shared/previewConfig').PreviewBuildConfig[]) =>
-    ipcRenderer.invoke('preview-config:setConfigs', configs) as Promise<void>,
-  previewConfigSetActive: (name: string) =>
-    ipcRenderer.invoke('preview-config:setActive', name) as Promise<void>,
+  previewConfigSetConfigs: (
+    configs: import('../shared/previewConfig').PreviewBuildConfig[],
+    projectPath?: string
+  ) => ipcRenderer.invoke('preview-config:setConfigs', configs, projectPath) as Promise<void>,
+  previewConfigSetActive: (name: string, projectPath?: string) =>
+    ipcRenderer.invoke('preview-config:setActive', name, projectPath) as Promise<void>,
   onPreviewConfigChanged: (
-    callback: (config: import('../shared/previewConfig').ProjectPreviewConfig) => void
+    callback: (payload: {
+      projectPath: string
+      config: import('../shared/previewConfig').ProjectPreviewConfig
+    }) => void
   ): (() => void) => {
     const handler = (
       _: unknown,
-      config: import('../shared/previewConfig').ProjectPreviewConfig
-    ): void => callback(config)
+      payload: {
+        projectPath: string
+        config: import('../shared/previewConfig').ProjectPreviewConfig
+      }
+    ): void => callback(payload)
     ipcRenderer.on('preview-config:changed', handler)
     return () => {
       ipcRenderer.removeListener('preview-config:changed', handler)

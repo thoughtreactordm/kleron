@@ -104,6 +104,7 @@ import { useSwarmDispatch } from '@renderer/composables/useSwarmDispatch'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { useCodeStore } from '@renderer/stores/code'
 import { usePreviewStore } from '@renderer/stores/preview'
+import { resolvePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { SHORTCUT_DEFAULTS, type ShortcutAction } from '@shared/shortcuts'
 import type { PopoutDispatch } from '@shared/popout'
 import { join } from 'path-browserify'
@@ -809,7 +810,7 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
   if (previewReloadKey && matchesNuxtShortcut(e, previewReloadKey)) {
     e.preventDefault()
     e.stopPropagation()
-    const projectRoot = store.currentProject?.path
+    const projectRoot = resolvePreviewRoot()
     if (projectRoot) {
       const session = previewSessionsStore.sessionForProject(projectRoot)
       if (session?.status === 'ready') {

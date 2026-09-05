@@ -15,6 +15,14 @@
         class="size-3.5 shrink-0 text-primary"
       />
       <span class="truncate font-medium text-default">{{ workspaceName }}</span>
+      <UBadge
+        v-if="activeFolderName && activeFolderName !== workspaceName"
+        :label="activeFolderName"
+        color="secondary"
+        variant="subtle"
+        size="sm"
+        class="shrink-0 max-w-[120px]"
+      />
       <template v-if="branchLabel">
         <span class="text-dimmed shrink-0">│</span>
         <UIcon
@@ -175,6 +183,18 @@ const workspaceName = computed(
 )
 
 const isMultiRoot = computed(() => workspaceStore.isMultiRoot)
+
+// The folder the Picker currently targets (the active repo). Shown as a badge
+// beside the workspace name so a multi-folder workspace makes clear which folder
+// is active — the one the Preview/terminal/git operate on. For a worktree it's
+// the owning folder; single-root hides it (it equals the workspace name).
+const activeFolderName = computed<string | null>(() => {
+  const ws = workspaceStore.workspace
+  if (!ws) return null
+  const ar = ws.activeRepo
+  if (ar.kind === 'worktree') return workspaceStore.folderForPath(ar.path)?.name ?? null
+  return ws.folders.find((f) => f.id === ar.folderId)?.name ?? null
+})
 
 // --- Workspace rename (in place, multi-root only) ---
 

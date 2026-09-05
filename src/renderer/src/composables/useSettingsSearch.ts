@@ -551,6 +551,14 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
   },
 
   {
+    id: 'preview.defaultCwd',
+    section: 'preview',
+    label: 'Target Folder',
+    description:
+      'Which folder the preview dev server runs in active repo follows the Picker or PM root'
+  },
+
+  {
     id: 'preview.autoStartOnProjectOpen',
     section: 'preview',
     label: 'Auto-start on Project Open',

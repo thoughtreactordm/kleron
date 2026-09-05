@@ -408,14 +408,20 @@ declare global {
         callback: (payload: { conversationId: string; active: boolean; tiers: string[] }) => void
       ) => () => void
       previewRevokeAgentControl: (conversationId: string) => Promise<void>
-      // Preview build config IPC (per-project)
-      previewConfigGet: () => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
+      // Preview build config IPC (per-folder — pass the active repo path)
+      previewConfigGet: (
+        projectPath?: string
+      ) => Promise<import('../shared/previewConfig').ProjectPreviewConfig>
       previewConfigSetConfigs: (
-        configs: import('../shared/previewConfig').PreviewBuildConfig[]
+        configs: import('../shared/previewConfig').PreviewBuildConfig[],
+        projectPath?: string
       ) => Promise<void>
-      previewConfigSetActive: (name: string) => Promise<void>
+      previewConfigSetActive: (name: string, projectPath?: string) => Promise<void>
       onPreviewConfigChanged: (
-        callback: (config: import('../shared/previewConfig').ProjectPreviewConfig) => void
+        callback: (payload: {
+          projectPath: string
+          config: import('../shared/previewConfig').ProjectPreviewConfig
+        }) => void
       ) => () => void
       // Widget plugin IPC
       widgetsDiscover: () => Promise<import('../shared/widgets').WidgetDiscoveryResult[]>

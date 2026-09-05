@@ -6,28 +6,34 @@ export function registerPreviewConfigHandlers(
   getProjectPath: () => string | null,
   getMainWindow: () => BrowserWindow | null
 ): void {
-  function requireProject(): string {
-    const p = getProjectPath()
+  // Resolve which folder's config to read/write. Callers pass the active repo
+  // path (WS19 multi-root) so each workspace folder keeps its own preview
+  // configs; omitting it falls back to the PM root for back-compat.
+  function resolveProject(projectPath?: string | null): string {
+    const p = projectPath || getProjectPath()
     if (!p) throw new Error('No project is open')
     return p
   }
 
-  ipcMain.handle('preview-config:get', (): ProjectPreviewConfig => {
-    return previewConfigService.get(requireProject())
+  ipcMain.handle('preview-config:get', (_event, projectPath?: string): ProjectPreviewConfig => {
+    return previewConfigService.get(resolveProject(projectPath))
   })
 
-  ipcMain.handle('preview-config:setConfigs', (_event, configs: PreviewBuildConfig[]): void => {
-    previewConfigService.setConfigs(requireProject(), configs)
+  ipcMain.handle(
+    'preview-config:setConfigs',
+    (_event, configs: PreviewBuildConfig[], projectPath?: string): void => {
+      previewConfigService.setConfigs(resolveProject(projectPath), configs)
+    }
+  )
+
+  ipcMain.handle('preview-config:setActive', (_event, name: string, projectPath?: string): void => {
+    previewConfigService.setActiveConfig(resolveProject(projectPath), name)
   })
 
-  ipcMain.handle('preview-config:setActive', (_event, name: string): void => {
-    previewConfigService.setActiveConfig(requireProject(), name)
-  })
-
-  previewConfigService.on('changed', (_projectPath: string, config: ProjectPreviewConfig) => {
+  previewConfigService.on('changed', (projectPath: string, config: ProjectPreviewConfig) => {
     const win = getMainWindow()
     if (win && !win.isDestroyed()) {
-      win.webContents.send('preview-config:changed', config)
+      win.webContents.send('preview-config:changed', { projectPath, config })
     }
   })
 }

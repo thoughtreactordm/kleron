@@ -30,6 +30,19 @@
       </div>
 
       <UFormField
+        v-show="vis('preview.defaultCwd')"
+        label="Target Folder"
+        description="Which folder the dev server runs in. Active repo follows the Picker (each workspace folder previews its own app); PM root is always the opened project."
+      >
+        <USelect
+          v-model="previewDefaultCwd"
+          :items="WORKING_DIR_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
+      <UFormField
         v-show="vis('preview.autoStartOnProjectOpen')"
         label="Auto-start on Project Open"
         description="Automatically start the preview dev server when a project is opened."
@@ -131,6 +144,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
+import type { SettingsSchema } from '@shared/settings/schema'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -141,6 +155,17 @@ const vis = (id: string): boolean => !props.filter || props.filter.has(id)
 
 const settingsStore = useSettingsStore()
 const previewConfigStore = usePreviewConfigStore()
+
+const WORKING_DIR_ITEMS = [
+  { label: 'Active repo', value: 'activeRepo' },
+  { label: 'PM root', value: 'pmRoot' }
+]
+
+const previewDefaultCwd = computed({
+  get: () => settingsStore.get('preview.defaultCwd'),
+  set: (v: string) =>
+    settingsStore.set('preview.defaultCwd', v as SettingsSchema['preview.defaultCwd'])
+})
 
 const previewAutoStart = computed({
   get: () => settingsStore.get('preview.autoStartOnProjectOpen') as boolean,
