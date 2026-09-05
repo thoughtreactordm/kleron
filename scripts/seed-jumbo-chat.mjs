@@ -418,14 +418,16 @@ function seedConversation(db, { title, messageCount, baseTime, richAgentParts })
   })
 
   let partsTotal = 0
+  let lastContent = null
   for (let i = 0; i < messageCount; i++) {
     const isUser = i % 2 === 0
     const timestamp = new Date(baseTime + i * 30_000).toISOString()
     if (isUser) {
+      lastContent = `Dig into ${pick(TOPICS)} next — ${pick(PARAGRAPHS).slice(0, 120)}`
       insertMessage(db, convId, {
         id: crypto.randomUUID(),
         role: 'user',
-        content: `Dig into ${pick(TOPICS)} next — ${pick(PARAGRAPHS).slice(0, 120)}`,
+        content: lastContent,
         timestamp,
         sortOrder: i
       })
@@ -434,10 +436,11 @@ function seedConversation(db, { title, messageCount, baseTime, richAgentParts })
         ? makeAgentParts(i)
         : [{ type: 'text', text: `${pick(PARAGRAPHS)}\n\nShort follow-up on ${pick(TOPICS)}.` }]
       partsTotal += parts.length
+      lastContent = flatContent(parts)
       insertMessage(db, convId, {
         id: crypto.randomUUID(),
         role: 'agent',
-        content: flatContent(parts),
+        content: lastContent,
         timestamp,
         terminalId: `chat-stream:${convId}`,
         agentLabel: 'Claude',
@@ -447,6 +450,14 @@ function seedConversation(db, { title, messageCount, baseTime, richAgentParts })
       })
     }
   }
+  // WS20-4: the app maintains these denormalized columns in createMessage, and
+  // the 012 backfill ran before these inserts — so seeded rows must set them.
+  db.prepare('UPDATE conversations SET messageCount = ?, lastMessagePreview = ? WHERE id = ?').run(
+    messageCount,
+    lastContent,
+    convId
+  )
+
   return { convId, partsTotal }
 }
 

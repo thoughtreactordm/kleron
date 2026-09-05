@@ -84,6 +84,9 @@ interface ConversationRow {
   titleManuallySet: number
   composerSelection: string | null
   cwd: string | null
+  // Denormalized summary fields (012) — maintained by createMessage/deleteMessage.
+  lastMessagePreview: string | null
+  messageCount: number
 }
 
 function parseComposerSelection(raw: string | null): PersistedComposerSelection | null {
@@ -171,19 +174,11 @@ export function getAllConversations(projectPath: string): Conversation[] {
 
 export function getConversationSummaries(projectPath: string): ConversationSummary[] {
   const db = getChatDatabase(projectPath)
+  // Flat scan (WS20-4): messageCount/lastMessagePreview are denormalized columns
+  // maintained by createMessage/deleteMessage — no per-conversation aggregate.
   const rows = db
-    .prepare(
-      `SELECT c.*, COUNT(m.id) AS messageCount,
-              (SELECT content FROM messages WHERE conversationId = c.id ORDER BY sortOrder DESC LIMIT 1) AS lastMessagePreview
-       FROM conversations c
-       LEFT JOIN messages m ON m.conversationId = c.id
-       GROUP BY c.id
-       ORDER BY c.pinned DESC, c.updatedAt DESC`
-    )
-    .all() as (ConversationRow & {
-    messageCount: number
-    lastMessagePreview: string | null
-  })[]
+    .prepare('SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC')
+    .all() as ConversationRow[]
 
   return rows.map((row) => ({
     id: row.id,
@@ -354,6 +349,20 @@ export function createMessage(
         })
       }
     }
+
+    // Maintain the denormalized summary columns (012) in the same transaction.
+    // The preview re-derives from the highest-sortOrder message (an O(1) seek on
+    // idx_messages_conversation) so an out-of-order insert can't corrupt it.
+    db.prepare(
+      `UPDATE conversations SET
+         updatedAt = @now,
+         messageCount = messageCount + 1,
+         lastMessagePreview = (
+           SELECT content FROM messages WHERE conversationId = @id
+           ORDER BY sortOrder DESC LIMIT 1
+         )
+       WHERE id = @id`
+    ).run({ now: Date.now(), id: conversationId })
   })
 
   try {
@@ -382,12 +391,6 @@ export function createMessage(
     }
     throw err
   }
-
-  // Touch conversation updatedAt
-  db.prepare('UPDATE conversations SET updatedAt = @now WHERE id = @id').run({
-    now: Date.now(),
-    id: conversationId
-  })
 
   return {
     id: input.id,
@@ -513,7 +516,26 @@ function getMessagesPage(
 
 export function deleteMessage(projectPath: string, messageId: string): void {
   const db = getChatDatabase(projectPath)
-  db.prepare('DELETE FROM messages WHERE id = ?').run(messageId)
+  const owner = db.prepare('SELECT conversationId FROM messages WHERE id = ?').get(messageId) as
+    | { conversationId: string }
+    | undefined
+  if (!owner) return
+
+  // Delete + summary-column maintenance (012) in one transaction. The preview
+  // is recomputed unconditionally — it's an O(1) indexed seek, and that covers
+  // the "deleted message was the latest" case without a comparison.
+  db.transaction(() => {
+    db.prepare('DELETE FROM messages WHERE id = ?').run(messageId)
+    db.prepare(
+      `UPDATE conversations SET
+         messageCount = MAX(messageCount - 1, 0),
+         lastMessagePreview = (
+           SELECT content FROM messages WHERE conversationId = @id
+           ORDER BY sortOrder DESC LIMIT 1
+         )
+       WHERE id = @id`
+    ).run({ id: owner.conversationId })
+  })()
 }
 
 // --- Full-text search ---

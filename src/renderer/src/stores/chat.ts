@@ -1819,6 +1819,14 @@ export const useChatStore = defineStore('chat', () => {
           .chatDeleteMessage(userMsg.id)
           .catch(reportPersistFailure('retry cleanup (user message)'))
       }
+      // WS20-4: persistMessage no longer reloads every summary, so mirror the
+      // DB-side maintenance here — drop the deleted turn from the sidebar
+      // entry's count and re-derive its preview from the remaining tail.
+      const summary = conversations.value.find((c) => c.id === cleanupConversationId)
+      if (summary) {
+        summary.messageCount = Math.max(0, summary.messageCount - (userMsg ? 2 : 1))
+        summary.lastMessagePreview = msgs.length > 0 ? msgs[msgs.length - 1].content : null
+      }
     }
 
     state.chatSession.claudeSessionId = undefined
@@ -2022,7 +2030,20 @@ export const useChatStore = defineStore('chat', () => {
       parts: rawParts
     }
     await window.api.chatAddMessage(conversationId, input)
-    await loadConversations()
+    // WS20-4: patch just this conversation's sidebar summary in memory instead
+    // of re-fetching every summary once per persisted message. Mirrors the
+    // main-process maintenance in createMessage: count bumps, the preview
+    // becomes the newest message's flat content, updatedAt is touched. Falls
+    // back to a full reload only when the summary isn't loaded yet (e.g. a
+    // freshly promoted draft racing the initial list fetch).
+    const summary = conversations.value.find((c) => c.id === conversationId)
+    if (summary) {
+      summary.messageCount += 1
+      summary.lastMessagePreview = rawMsg.content
+      summary.updatedAt = Date.now()
+    } else {
+      await loadConversations()
+    }
   }
 
   // ── Auto-titling via Ollama ─────────────────────────────────────────────
