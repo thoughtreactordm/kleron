@@ -173,6 +173,14 @@ export const useChatStore = defineStore('chat', () => {
      * leaving the chat blank.
      */
     hydrated: boolean
+    /**
+     * A cold DB hydrate for this conversation is in flight (WS20-3). Drives the
+     * chat panel's skeleton rows and the sidebar/Agents spinners. Per-conversation
+     * on purpose — N chat panels are mounted at once, so a global flag would
+     * leak loading chrome across threads. Guaranteed to reset on every exit
+     * path of `hydrateConversation` (try/finally).
+     */
+    hydrating: boolean
     messages: ChatMessage[]
     chatSession: ChatSession
     /**
@@ -317,6 +325,7 @@ export const useChatStore = defineStore('chat', () => {
     const sticky = stickyComposerSelection()
     return {
       hydrated: false,
+      hydrating: false,
       messages: [],
       chatSession: {},
       cwd: null,
@@ -719,6 +728,18 @@ export const useChatStore = defineStore('chat', () => {
   function isStreamingFor(convId: string | null): boolean {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
+  }
+
+  /**
+   * Whether a cold DB hydrate is in flight for THIS conversation (WS20-3).
+   * Focused-projection convention: keyed per conversation, never global, so a
+   * background panel's load can't paint loading chrome on a foreground thread.
+   * Always false for the draft thread and for already-hydrated conversations
+   * (the hydrated short-circuit means the flag never turns on for them).
+   */
+  function isHydratingFor(convId: string | null): boolean {
+    if (!convId) return false
+    return convStates.get(convId)?.hydrating ?? false
   }
 
   function getChatSessionFor(convId: string | null): ChatSession {
@@ -2193,51 +2214,62 @@ export const useChatStore = defineStore('chat', () => {
     // false`, so its presence no longer suppresses the DB load — that
     // false-positive was leaving opened conversations blank.
     if (convStates.get(conversationId)?.hydrated) return
+    // WS20-3: flag the cold load so panels can show skeletons / spinners. The
+    // hydrated short-circuit above means the flag never turns on for cached
+    // conversations — no skeleton flash on a warm switch. The `finally` below
+    // guarantees it resets on EVERY exit path (concurrent-winner early return,
+    // normal completion, thrown IPC errors) so it can never stick true.
+    ensureConvState(conversationId).hydrating = true
     // WS20-1 perf harness: conversation hydration cost (IPC read + runtime
     // mapping). Noop unless __kleronPerfMarks.enable() was called in dev.
     const endPerf = perfSpan('chat:hydrateConversation')
-    // Check whether a persistent stream session is still alive so we can
-    // reattach rather than orphan it.
-    const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
-    const [persisted, conv] = await Promise.all([
-      window.api.chatGetMessages(conversationId),
-      window.api.chatGetConversation(conversationId)
-    ])
+    try {
+      // Check whether a persistent stream session is still alive so we can
+      // reattach rather than orphan it.
+      const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
+      const [persisted, conv] = await Promise.all([
+        window.api.chatGetMessages(conversationId),
+        window.api.chatGetConversation(conversationId)
+      ])
 
-    // Re-check after the awaits — a concurrent switch/hydrate may have won.
-    // Gate on `hydrated` (not mere presence): the placeholder inserted by
-    // `ensureConvState` on panel open is always present here.
-    if (convStates.get(conversationId)?.hydrated) {
-      endPerf()
-      return
-    }
-
-    const state = ensureConvState(conversationId)
-    state.messages = persisted.map(toRuntimeMessage)
-    // Restore the pinned working directory (WS19-14). Legacy rows persist null —
-    // the composer then falls back to the live default via cwdFor().
-    state.cwd = conv?.cwd ?? null
-    if (alive && conv?.sessionIds?.claude) {
-      // Stream process is still running — preserve chatSession for reattach.
-      state.chatSession = {
-        claudeSessionId: conv.sessionIds.claude,
-        agentId: conv.sessionIds.claudeAgentId
+      // Re-check after the awaits — a concurrent switch/hydrate may have won.
+      // Gate on `hydrated` (not mere presence): the placeholder inserted by
+      // `ensureConvState` on panel open is always present here.
+      if (convStates.get(conversationId)?.hydrated) {
+        endPerf()
+        return
       }
-      persistentStreamConvIds.add(conversationId)
-    } else {
-      state.chatSession = conv?.sessionIds?.claude
-        ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
-        : {}
+
+      const state = ensureConvState(conversationId)
+      state.messages = persisted.map(toRuntimeMessage)
+      // Restore the pinned working directory (WS19-14). Legacy rows persist null —
+      // the composer then falls back to the live default via cwdFor().
+      state.cwd = conv?.cwd ?? null
+      if (alive && conv?.sessionIds?.claude) {
+        // Stream process is still running — preserve chatSession for reattach.
+        state.chatSession = {
+          claudeSessionId: conv.sessionIds.claude,
+          agentId: conv.sessionIds.claudeAgentId
+        }
+        persistentStreamConvIds.add(conversationId)
+      } else {
+        state.chatSession = conv?.sessionIds?.claude
+          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
+          : {}
+      }
+      // Restore composer agent/effort. FAFO and Fresh stay off (reload-ephemeral).
+      if (conv?.composerSelection) {
+        state.agentId = conv.composerSelection.agentId
+        state.effort = parseEffort(conv.composerSelection.effort)
+      }
+      state.fafoMode = false
+      state.freshMode = false
+      state.hydrated = true
+      endPerf()
+    } finally {
+      const s = convStates.get(conversationId)
+      if (s) s.hydrating = false
     }
-    // Restore composer agent/effort. FAFO and Fresh stay off (reload-ephemeral).
-    if (conv?.composerSelection) {
-      state.agentId = conv.composerSelection.agentId
-      state.effort = parseEffort(conv.composerSelection.effort)
-    }
-    state.fafoMode = false
-    state.freshMode = false
-    state.hydrated = true
-    endPerf()
   }
 
   async function switchConversation(conversationId: string): Promise<void> {
@@ -2417,6 +2449,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedTasks,
     getMessagesFor,
     isStreamingFor,
+    isHydratingFor,
     getChatSessionFor,
     getPermissionsFor,
     getTasksFor,

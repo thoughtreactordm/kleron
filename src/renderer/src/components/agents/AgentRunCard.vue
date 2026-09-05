@@ -30,6 +30,16 @@
       </div>
 
       <div class="shrink-0 flex items-center gap-1.5">
+        <!-- WS20-3: this run's conversation is cold-loading from the DB -->
+        <UTooltip
+          v-if="isHydrating"
+          text="Loading conversation"
+        >
+          <UIcon
+            name="i-lucide-loader-circle"
+            class="size-3.5 shrink-0 animate-spin text-muted"
+          />
+        </UTooltip>
         <span
           v-if="needsInput"
           class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium bg-warning/15 text-warning ring-1 ring-warning/40"
@@ -225,6 +235,9 @@ const chatStore = useChatStore()
 const needsInput = computed(() =>
   chatStore.conversationsNeedingInput.includes(props.run.conversationId)
 )
+
+// WS20-3: this conversation's cold DB hydrate is in flight (per-row projection).
+const isHydrating = computed(() => chatStore.isHydratingFor(props.run.conversationId))
 
 // A run is deletable from history only once it's terminal — never while live.
 const isActiveRun = computed(() => isActiveRunStatus(props.run.status))

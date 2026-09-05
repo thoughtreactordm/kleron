@@ -123,6 +123,12 @@
                       :class="statusDotClass(runStatus(conv.id)!)"
                     />
                   </UTooltip>
+                  <!-- WS20-3: cold hydrate in flight for this conversation -->
+                  <UIcon
+                    v-if="chatStore.isHydratingFor(conv.id)"
+                    name="i-lucide-loader-circle"
+                    class="size-3.5 shrink-0 animate-spin text-muted"
+                  />
                   <UIcon
                     v-if="chatStore.getSessionStatus(conv.id) === 'streaming'"
                     name="i-lucide-brain"

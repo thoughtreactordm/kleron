@@ -76,8 +76,47 @@
               v-if="convMessages.length === 0"
               #default
             >
+              <!-- WS20-3: cold hydrate in flight — paint the already-loaded
+                   summary (title + last preview) plus shimmer bubbles so the
+                   panel is never a dead void. Cached conversations never turn
+                   the flag on (hydrated short-circuit), so no skeleton flash. -->
               <div
-                v-if="embedded"
+                v-if="convIsHydrating"
+                class="flex w-full flex-col gap-4 py-6"
+                aria-busy="true"
+                aria-label="Loading conversation"
+              >
+                <div
+                  v-if="hydratingSummary"
+                  class="flex items-start gap-2 pb-2"
+                >
+                  <UIcon
+                    :name="hydratingSummary.agentIcon || 'i-lucide-bot'"
+                    class="size-4 shrink-0 mt-0.5 text-muted"
+                  />
+                  <div class="min-w-0 flex-1">
+                    <p class="type-item-title text-highlighted truncate">
+                      {{ hydratingSummary.title }}
+                    </p>
+                    <p class="text-xs text-muted truncate mt-0.5">
+                      {{ hydratingSummary.lastMessagePreview || 'Loading messages…' }}
+                    </p>
+                  </div>
+                </div>
+                <div
+                  v-for="(row, i) in hydrationSkeletonRows"
+                  :key="i"
+                  class="flex"
+                  :class="row.align === 'end' ? 'justify-end' : 'justify-start'"
+                >
+                  <USkeleton
+                    class="rounded-2xl"
+                    :class="row.size"
+                  />
+                </div>
+              </div>
+              <div
+                v-else-if="embedded"
                 class="flex flex-col items-center justify-center gap-5 py-8 text-center"
               >
                 <div>
@@ -566,6 +605,25 @@ const composerFresh = computed(() => chatStore.freshFor(composerKey.value))
 
 const convMessages = computed<ChatMessage[]>(() => chatStore.getMessagesFor(effectiveConvId.value))
 const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.value))
+// WS20-3: cold-hydrate loading state for THIS panel's conversation (per-conv
+// projection — a background panel's load must not skeleton this one).
+const convIsHydrating = computed(() => chatStore.isHydratingFor(effectiveConvId.value))
+// Perceived speed: the summaries list is loaded at init, so the title + last
+// message preview can render instantly while the full thread hydrates.
+const hydratingSummary = computed(() =>
+  effectiveConvId.value
+    ? (chatStore.conversations.find((c) => c.id === effectiveConvId.value) ?? null)
+    : null
+)
+/** Shimmer bubbles with alternating user (end) / agent (start) alignment. */
+const hydrationSkeletonRows = [
+  { align: 'end', size: 'h-9 w-2/5' },
+  { align: 'start', size: 'h-24 w-3/5' },
+  { align: 'end', size: 'h-9 w-1/3' },
+  { align: 'start', size: 'h-16 w-1/2' },
+  { align: 'end', size: 'h-9 w-1/4' },
+  { align: 'start', size: 'h-10 w-2/5' }
+] as const
 const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConvId.value))
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
