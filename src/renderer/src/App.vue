@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
@@ -123,6 +123,23 @@ import { useWidgetStore } from '@renderer/stores/widgets'
 import { useWidgetCommands } from '@renderer/composables/useWidgetCommands'
 
 const appReady = ref(false)
+
+/**
+ * Fade out and remove the boot splash baked into index.html (shown from the
+ * window's first frame so the app never looks blank during startup). Idempotent,
+ * so both the `appReady` path and the safety fallback below can call it. Removes
+ * the node after the CSS fade so it never eats pointer events.
+ */
+let splashDismissed = false
+function dismissSplash(): void {
+  if (splashDismissed) return
+  splashDismissed = true
+  const el = document.getElementById('splash')
+  if (!el) return
+  el.classList.add('splash--hide')
+  window.setTimeout(() => el.remove(), 450)
+}
+
 const store = useAppStore()
 const chatStore = useChatStore()
 const gitStore = useGitStore()
@@ -297,6 +314,9 @@ async function handlePopoutDispatch(payload: PopoutDispatch): Promise<void> {
 }
 
 onMounted(async () => {
+  // Safety net: if any hydrate step below throws or hangs, never trap the user
+  // behind the splash forever — reveal whatever rendered after a hard timeout.
+  const splashFallback = window.setTimeout(dismissSplash, 12000)
   document.addEventListener('keydown', handleCaptureKeydown, { capture: true })
   window.addEventListener('beforeunload', handleBeforeUnload)
 
@@ -389,6 +409,11 @@ onMounted(async () => {
   }
 
   appReady.value = true
+
+  // Startup done — let the gated UI paint one frame, then fade the splash out.
+  window.clearTimeout(splashFallback)
+  await nextTick()
+  dismissSplash()
 
   // Feature tour fires on first project open. If a project was already restored
   // on startup (above), that counts — the currentProject watch won't have fired

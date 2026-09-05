@@ -46,7 +46,10 @@ installExternalLinkHandler()
 const popoutPanelId = new URLSearchParams(window.location.search).get('popout')
 
 if (popoutPanelId) {
-  // Popout window — mount only the panel shell, no Dockview/router/full app
+  // Popout window — mount only the panel shell, no Dockview/router/full app. The
+  // boot splash in index.html is for the main window's startup; a popout has no
+  // such sequence (and never flips `appReady`), so drop it right away.
+  document.getElementById('splash')?.remove()
   import('./components/layout/PopoutShell.vue').then(({ default: PopoutShell }) => {
     const app = createApp(PopoutShell, { panelId: popoutPanelId })
     app.use(createPinia())
