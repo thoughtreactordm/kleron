@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD56EQ1QTF3HPMHCDPS1Q9
 title: 'Picker phase-2 completion: multi-folder rows, workspace management'
-status: todo
+status: in-review
 priority: medium
 labels:
   - picker
@@ -12,9 +12,9 @@ workstreamId: WS19-16
 dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
   - 01M1PD1DS68A8TGCG5VEM7G6GT
-order: 10
+order: 7
 created: '2026-09-04T14:28:56.406Z'
-updated: '2026-09-04T17:09:15.941Z'
+updated: '2026-09-04T23:43:37.323Z'
 ---
 Fill in everything the Picker stubbed out while the app was still single-root (WS19-3).
 

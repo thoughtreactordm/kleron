@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD4KMVEXMXSJP40S2F84QK
 title: Agent and terminal cwd scoping
-status: todo
+status: in-review
 priority: medium
 labels:
   - workspace
@@ -12,9 +12,9 @@ workstream: WS19
 workstreamId: WS19-14
 dependsOn:
   - 01M1PD4CBH397D3JK8PXYMX00Z
-order: 15
+order: 1
 created: '2026-09-04T14:28:37.146Z'
-updated: '2026-09-04T17:09:09.628Z'
+updated: '2026-09-04T23:10:15.978Z'
 ---
 Give chat and terminals a working directory that is stable under a Picker switch.
 
