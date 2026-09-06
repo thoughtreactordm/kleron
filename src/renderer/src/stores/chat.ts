@@ -2571,6 +2571,22 @@ export const useChatStore = defineStore('chat', () => {
   // ── App-level initialization (called once from App.vue) ────────────────
   let _initialized = false
 
+  /**
+   * Run `fn` once the browser is idle after first paint (WS20-11). Used to keep
+   * the deferred boot-hydrate off the startup critical path. Prefers
+   * `requestIdleCallback` (with a hard deadline so it can't be starved
+   * indefinitely) and falls back to a short timer where it's unavailable.
+   */
+  function scheduleIdle(fn: () => void): void {
+    const ric = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      }
+    ).requestIdleCallback
+    if (typeof ric === 'function') ric(fn, { timeout: 2000 })
+    else setTimeout(fn, 200)
+  }
+
   async function init(): Promise<void> {
     if (_initialized) return
     _initialized = true
@@ -2622,7 +2638,30 @@ export const useChatStore = defineStore('chat', () => {
       if (lastId) {
         try {
           const conv = await window.api.chatGetConversation(lastId)
-          if (conv) await switchConversation(lastId)
+          if (conv) {
+            // WS20-11: focus the thread now so the panel paints its warm
+            // skeleton (title + last-message preview from the already-loaded
+            // summary), but defer the windowed history read to the next idle
+            // tick. Keeps time-to-interactive shell independent of the last
+            // conversation's size and stops the SQLite message read from
+            // contending with boot IPC. (`chatGetConversation` above is a cheap
+            // single-row read — kept so a deleted thread never paints a ghost.)
+            _currentConvId.value = lastId
+            ensureConvState(lastId).hydrating = true
+            notifyScroll()
+            scheduleIdle(() => {
+              // Focus may have moved before idle fired (fresh chat, another
+              // thread opened) — only hydrate if this thread is still focused;
+              // otherwise clear the skeleton flag and leave it for its own open.
+              if (_currentConvId.value !== lastId) {
+                const s = convStates.get(lastId)
+                if (s && !s.hydrated) s.hydrating = false
+                return
+              }
+              const endBoot = perfSpan('chat:bootHydrate')
+              void hydrateConversation(lastId).finally(endBoot)
+            })
+          }
         } catch {
           // Conversation may have been deleted — ignore
         }
