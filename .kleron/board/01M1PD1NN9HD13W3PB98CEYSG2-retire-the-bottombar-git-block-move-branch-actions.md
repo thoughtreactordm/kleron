@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD1NN9HD13W3PB98CEYSG2
 title: Retire the BottomBar git block; move branch actions into the Picker
-status: in-review
+status: done
 priority: medium
 labels:
   - picker
@@ -11,9 +11,9 @@ workstream: WS19
 workstreamId: WS19-4
 dependsOn:
   - 01M1PD1DS68A8TGCG5VEM7G6GT
-order: 3
+order: 15
 created: '2026-09-04T14:27:00.904Z'
-updated: '2026-09-04T16:27:14.180Z'
+updated: '2026-09-06T20:00:02.486Z'
 ---
 Delete the left side of `src/renderer/src/components/layout/BottomBar.vue` now that the Picker carries the same information better.
 

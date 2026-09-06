@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWS83JZFF9TJ0JKB6X6V4C
 title: Stable segment/group identity + memoized grouping
-status: todo
+status: in-review
 priority: high
 labels:
   - perf
@@ -11,9 +11,9 @@ workstreamId: WS20-7
 dependsOn:
   - 01M1QWRZ7A1G931J7Z016E7VXV
 effort: high
-order: 9
+order: 19
 created: '2026-09-05T04:21:16.529Z'
-updated: '2026-09-05T04:22:52.950Z'
+updated: '2026-09-06T19:59:52.732Z'
 ---
 Tier 1.3 of [[spec-chat-performance]]. Same file as the markdown-cache card (`useMessageSegments.ts`) — serialized behind it.
 

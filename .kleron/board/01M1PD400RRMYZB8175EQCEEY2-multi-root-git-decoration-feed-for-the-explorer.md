@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD400RRMYZB8175EQCEEY2
 title: Multi-root git decoration feed for the Explorer
-status: in-review
+status: done
 priority: medium
 labels:
   - git
@@ -12,9 +12,9 @@ workstreamId: WS19-12
 dependsOn:
   - 01M1PD3FCE482302MTNX2R5GNM
   - 01M1PD0WKJJ51WB3EEA0PAWDC4
-order: 1
+order: 9
 created: '2026-09-04T14:28:17.047Z'
-updated: '2026-09-04T22:05:38.890Z'
+updated: '2026-09-06T20:00:02.427Z'
 ---
 Git is pinned to one active repo, so non-active roots would have no status data and their trees would render undecorated. This card exists purely to keep every root coloured and dimmed, without making the Git panel plural.
 

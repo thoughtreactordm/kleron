@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD4CBH397D3JK8PXYMX00Z
 title: 'Active-repo plumbing: getGit() re-points, worktree-as-active-repo'
-status: in-review
+status: done
 priority: high
 labels:
   - git
@@ -14,9 +14,9 @@ dependsOn:
   - 01M1PD1DS68A8TGCG5VEM7G6GT
   - 01M1PD2FWTS8C6QDTKFYH0Z10A
 effort: high
-order: 0
+order: 5
 created: '2026-09-04T14:28:29.680Z'
-updated: '2026-09-04T22:31:32.995Z'
+updated: '2026-09-06T20:00:02.378Z'
 ---
 Make "active repo" a real, switchable thing. This is what turns the Picker from a single-root branch menu into the workspace's context switch.
 

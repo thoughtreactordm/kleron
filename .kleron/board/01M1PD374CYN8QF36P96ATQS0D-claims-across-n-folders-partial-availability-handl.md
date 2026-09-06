@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD374CYN8QF36P96ATQS0D
 title: Claims across N folders + partial-availability handling
-status: in-review
+status: done
 priority: medium
 labels:
   - workspace
@@ -10,9 +10,9 @@ workstream: WS19
 workstreamId: WS19-9
 dependsOn:
   - 01M1PD2Z2FD5VCNHHB97P7EYQG
-order: 5
+order: 18
 created: '2026-09-04T14:27:51.563Z'
-updated: '2026-09-04T18:07:09.793Z'
+updated: '2026-09-06T20:00:02.518Z'
 ---
 Extend the instance-claim guarantee to every workspace root.
 

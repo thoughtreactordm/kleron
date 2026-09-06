@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD1DS68A8TGCG5VEM7G6GT
 title: Project Picker component + top-bar placement
-status: in-review
+status: done
 priority: high
 labels:
   - picker
@@ -9,9 +9,9 @@ labels:
   - git
 workstream: WS19
 workstreamId: WS19-3
-order: 2
+order: 12
 created: '2026-09-04T14:26:52.837Z'
-updated: '2026-09-04T16:24:11.191Z'
+updated: '2026-09-06T20:00:02.458Z'
 ---
 The new top-bar control that becomes the single owner of context switching. Built against the **single-root** model — multi-folder rows land in WS19-16.
 

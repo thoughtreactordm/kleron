@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD0WKJJ51WB3EEA0PAWDC4
 title: Fix ignored-file reporting and de-emphasis in the Explorer
-status: in-review
+status: done
 priority: high
 labels:
   - git
@@ -9,9 +9,9 @@ labels:
   - bug
 workstream: WS19
 workstreamId: WS19-1
-order: 1
+order: 6
 created: '2026-09-04T14:26:35.249Z'
-updated: '2026-09-04T14:48:43.759Z'
+updated: '2026-09-06T20:00:02.396Z'
 ---
 Live defect: the Explorer's gitignore dimming has **never** worked.
 

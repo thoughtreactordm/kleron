@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD14E3HKWDJRGAM41V13AE
 title: explorer.hideIgnoredFiles setting + Explorer header toggle
-status: in-review
+status: done
 priority: medium
 labels:
   - explorer
@@ -10,9 +10,9 @@ workstream: WS19
 workstreamId: WS19-2
 dependsOn:
   - 01M1PD0WKJJ51WB3EEA0PAWDC4
-order: 1
+order: 7
 created: '2026-09-04T14:26:43.266Z'
-updated: '2026-09-04T15:17:11.588Z'
+updated: '2026-09-06T20:00:02.408Z'
 ---
 Let ignored files be hidden outright, not just dimmed.
 

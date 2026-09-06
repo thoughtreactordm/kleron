@@ -1,7 +1,7 @@
 ---
 taskId: 01M1PD28CQ671XT56FZY8FBVBD
 title: 'GitCommitBox rework: free the textarea, UFieldGroup commit control'
-status: in-review
+status: done
 priority: high
 labels:
   - git
@@ -11,9 +11,9 @@ workstream: WS19
 workstreamId: WS19-6
 dependsOn:
   - 01M1PD1YXPX1VSKPP2QK07FTMB
-order: 2
+order: 13
 created: '2026-09-04T14:27:20.086Z'
-updated: '2026-09-04T16:59:16.376Z'
+updated: '2026-09-06T20:00:02.468Z'
 ---
 Two live defects in `src/renderer/src/components/git/GitCommitBox.vue`.
 
