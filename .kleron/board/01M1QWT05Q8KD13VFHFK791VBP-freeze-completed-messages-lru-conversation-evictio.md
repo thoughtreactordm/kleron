@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWT05Q8KD13VFHFK791VBP
 title: Freeze completed messages + LRU conversation eviction
-status: todo
+status: in-progress
 priority: medium
 labels:
   - perf
@@ -13,9 +13,9 @@ dependsOn:
   - 01M1QWRRX8QT7VEGHCQAHEYA8G
   - 01M1QWSPYECFKG0VS2M0FKWDXW
 effort: high
-order: 12
+order: 0
 created: '2026-09-05T04:21:41.174Z'
-updated: '2026-09-05T04:22:52.993Z'
+updated: '2026-09-06T20:53:32.455Z'
 ---
 Tier 2.6–2.7 of [[spec-chat-performance]]. Shrink the reactive graph and stop unbounded memory growth.
 

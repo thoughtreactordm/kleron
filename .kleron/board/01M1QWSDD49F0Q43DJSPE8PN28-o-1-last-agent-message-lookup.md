@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWSDD49F0Q43DJSPE8PN28
 title: O(1) last-agent-message lookup
-status: todo
+status: in-review
 priority: medium
 labels:
   - perf
@@ -11,9 +11,9 @@ workstreamId: WS20-8
 dependsOn:
   - 01M1QWRRX8QT7VEGHCQAHEYA8G
 effort: medium
-order: 10
+order: 4
 created: '2026-09-05T04:21:21.955Z'
-updated: '2026-09-05T04:22:52.973Z'
+updated: '2026-09-06T20:53:30.141Z'
 ---
 Tier 1.4 of [[spec-chat-performance]]. `isLastAssistantMessage` (`src/renderer/src/components/chat/AgentMessage.vue:129`) filters the entire conversation's messages array inside **every** agent-message component instance — O(n·m) across the thread on re-renders.
 

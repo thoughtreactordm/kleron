@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWRZ7A1G931J7Z016E7VXV
 title: Persistent per-part markdown render cache
-status: in-progress
+status: in-review
 priority: high
 labels:
   - perf
@@ -12,9 +12,9 @@ workstreamId: WS20-6
 dependsOn:
   - 01M1QWQXA7FHST4VB6M989ZA8F
 effort: high
-order: 0
+order: 3
 created: '2026-09-05T04:21:07.433Z'
-updated: '2026-09-06T20:02:08.657Z'
+updated: '2026-09-06T20:53:30.123Z'
 ---
 Tier 1.2 of [[spec-chat-performance]] — the quadratic streaming cost.
 
