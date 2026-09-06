@@ -1467,40 +1467,82 @@ export const useChatStore = defineStore('chat', () => {
     )
   }
 
-  /** Append a part to the agent message linked to the given terminal. */
-  function appendPart(terminalId: string, part: ChatMessagePart): void {
-    // WS20-1 perf harness: per-flush streaming ingestion cost. Noop unless
-    // __kleronPerfMarks.enable() was called in a dev build.
-    const endPerf = perfSpan('chat:appendPart')
-    try {
-      const found = findStreamingMessage(terminalId)
-      if (!found) {
-        console.warn(
-          `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
-          part.type
-        )
-        return
+  // ── Batched streaming ingestion (WS20-5) ─────────────────────────────────
+  //
+  // Streaming deltas arrive per token. Rather than mutate reactive state and
+  // rebuild `msg.content` on every delta (a full reactivity flush per token),
+  // buffer incoming parts per terminal and apply them to reactive state once
+  // per animation frame — one flush per frame instead of per token, with a
+  // single `notifyScroll`. `buildFlatContent` no longer runs per delta; it runs
+  // once at turn completion (it backs persistence + the no-parts fallback, not
+  // live rendering, which is driven off the reactive `msg.parts`).
+  const pendingParts = new Map<string, ChatMessagePart[]>()
+  let flushRafId: number | null = null
+
+  function scheduleStreamingFlush(): void {
+    if (flushRafId !== null) return
+    flushRafId = requestAnimationFrame(() => {
+      flushRafId = null
+      // WS20-1 perf harness: per-frame flush cost. Noop unless enabled in dev.
+      const endPerf = perfSpan('chat:flushStreaming')
+      try {
+        for (const terminalId of [...pendingParts.keys()]) applyBufferedParts(terminalId)
+      } finally {
+        endPerf()
       }
-      const { state, msg, convKey } = found
-      if (state.softStopTerminal === terminalId) return
+    })
+  }
 
-      if (!msg.parts) msg.parts = []
-      const isForeground = convKey === keyFor(_currentConvId.value)
+  /**
+   * Drain a terminal's buffered parts into its streaming message's reactive
+   * `parts`, coalescing consecutive text/thinking deltas, and nudge scroll once
+   * if the owning conversation is focused. Also called synchronously by
+   * `completeAgentMessage` so a turn never finalizes with parts still buffered.
+   */
+  function applyBufferedParts(terminalId: string): void {
+    const buffered = pendingParts.get(terminalId)
+    pendingParts.delete(terminalId)
+    if (!buffered || buffered.length === 0) return
 
-      // Merge consecutive text or thinking blocks so streaming deltas coalesce
+    const found = findStreamingMessage(terminalId)
+    if (!found) {
+      console.warn(
+        `[chat] appendPart dropped — no streaming message for terminal ${terminalId}`,
+        buffered.map((p) => p.type).join(', ')
+      )
+      return
+    }
+    const { state, msg, convKey } = found
+    // Soft-stopped turn — remaining output is discarded until turn:end arrives.
+    if (state.softStopTerminal === terminalId) return
+
+    if (!msg.parts) msg.parts = []
+    for (const part of buffered) {
+      // Merge consecutive text or thinking blocks so streaming deltas coalesce.
       if (part.type === 'text' || part.type === 'thinking') {
         const last = msg.parts[msg.parts.length - 1]
         if (last?.type === part.type) {
           last.text += part.text
-          msg.content = buildFlatContent(msg.parts)
-          if (isForeground) notifyScroll()
-          return
+          continue
         }
       }
-
       msg.parts.push(part)
-      msg.content = buildFlatContent(msg.parts)
-      if (isForeground) notifyScroll()
+    }
+    if (convKey === keyFor(_currentConvId.value)) notifyScroll()
+  }
+
+  /** Append a part to the agent message linked to the given terminal. */
+  function appendPart(terminalId: string, part: ChatMessagePart): void {
+    // WS20-1 perf harness: per-delta buffering cost. Noop unless enabled in dev.
+    const endPerf = perfSpan('chat:appendPart')
+    try {
+      let buf = pendingParts.get(terminalId)
+      if (!buf) {
+        buf = []
+        pendingParts.set(terminalId, buf)
+      }
+      buf.push(part)
+      scheduleStreamingFlush()
     } finally {
       endPerf()
     }
@@ -1520,12 +1562,20 @@ export const useChatStore = defineStore('chat', () => {
     endReason?: SessionEndReason,
     planDecision?: 'approved' | 'rejected'
   ): void {
+    // Drain any parts still buffered for this terminal so the finalized bubble
+    // includes them (and, on a permission split, the fresh bubble doesn't
+    // inherit the previous turn's tail). No-op when nothing is buffered.
+    applyBufferedParts(terminalId)
+
     const found = findStreamingMessage(terminalId)
     const streamTerminal = isStreamTerminal(terminalId)
 
     if (found) {
       const { state, msg, convKey } = found
       msg.streaming = false
+      // Live rendering ran off `parts`; build the flat content once now for
+      // persistence, the no-parts fallback, copy, and diff/plan enhancement.
+      if (msg.parts?.length) msg.content = buildFlatContent(msg.parts)
       if (!msg.parts?.length) {
         msg.content = 'Agent completed with no text output.'
       } else {

@@ -182,3 +182,13 @@ export function streamEvent(
 export function streamTerminal(convId: string): string {
   return `stream:${convId}`
 }
+
+/**
+ * Let one animation frame elapse so the chat store's batched streaming deltas
+ * flush into reactive `parts` (WS20-5). `appendPart` now buffers per terminal
+ * and applies once per rAF; the node test env stubs rAF as a 0ms macrotask
+ * (see vitest.setup.ts), so awaiting a macrotask observes the flushed parts.
+ */
+export function flushFrame(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}

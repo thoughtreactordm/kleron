@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { setupHarness, streamTerminal, type ApiMock } from './_harness'
+import { setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
 
@@ -50,7 +50,12 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation(c1)
     expect(chat.currentConversationId).toBe(c1)
     expect(chat.messages).toHaveLength(c1MessageCount)
-    expect(chat.messages.some((m) => m.content === 'c1 output')).toBe(true)
+    // Streamed deltas land in reactive `parts` (batched, flushed once per frame);
+    // `content` is only materialized at turn completion (WS20-5). The output must
+    // survive the background/restore round-trip.
+    await flushFrame()
+    const restored = chat.messages.find((m) => m.role === 'agent')
+    expect(restored?.parts?.some((p) => p.type === 'text' && p.text === 'c1 output')).toBe(true)
   })
 
   it('switching to a cold conversation loads its transcript from SQLite', async () => {

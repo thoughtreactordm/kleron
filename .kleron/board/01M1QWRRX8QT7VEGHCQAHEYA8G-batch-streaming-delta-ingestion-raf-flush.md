@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWRRX8QT7VEGHCQAHEYA8G
 title: Batch streaming delta ingestion (rAF flush)
-status: todo
+status: in-progress
 priority: high
 labels:
   - perf
@@ -14,7 +14,7 @@ dependsOn:
 effort: high
 order: 7
 created: '2026-09-05T04:21:00.967Z'
-updated: '2026-09-05T04:22:52.931Z'
+updated: '2026-09-06T19:22:18.532Z'
 ---
 Tier 1.1 of [[spec-chat-performance]]. `appendPart` (`src/renderer/src/stores/chat.ts:844`) currently mutates reactive state, rebuilds `msg.content` via `buildFlatContent`, and bumps the scroll counter **per token** — every delta is a full reactivity flush.
 

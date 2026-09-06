@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
+import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
 import { useUsageStore } from '../usage'
@@ -60,6 +60,7 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
       streamEvent('agent:tool-result', term, { callId: 't1', content: 'file contents' })
     )
 
+    await flushFrame()
     const msg = chat.messages.find((m) => m.id === msgId)!
     expect(msg.parts?.map((p) => p.type)).toEqual(['text', 'thinking', 'tool-use', 'tool-result'])
     expect((msg.parts![0] as { text: string }).text).toBe('Hello world')
@@ -299,6 +300,8 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
         artifact: { id: '01abc-sales-chart', type: 'svg', title: 'Sales chart', version: 2 }
       })
     )
+    // Buffered deltas flush + flat content is built at completion (WS20-5).
+    h.emitParserEvent(streamEvent('agent:complete', term))
 
     const msg = chat.messages.find((m) => m.id === msgId)!
     expect(msg.parts?.map((p) => p.type)).toEqual(['text', 'artifact'])

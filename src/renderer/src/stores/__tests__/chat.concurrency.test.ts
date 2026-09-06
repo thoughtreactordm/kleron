@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
+import { setupHarness, streamEvent, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import { useUsageStore } from '../usage'
 import { initStdoutParser, destroyStdoutParser } from '../../utils/stdoutParser'
@@ -31,7 +31,7 @@ describe('per-conversation concurrency (routes by terminal, not focus)', () => {
     return (msg?.parts?.find((p) => p.type === 'text') as { text: string } | undefined)?.text ?? ''
   }
 
-  it('two conversations streaming at once: tokens land in the correct message', () => {
+  it('two conversations streaming at once: tokens land in the correct message', async () => {
     const a = streamTerminal('conv-A')
     const b = streamTerminal('conv-B')
     chat.currentConversationId = 'conv-A' // focus A; B streams in the background
@@ -44,6 +44,8 @@ describe('per-conversation concurrency (routes by terminal, not focus)', () => {
     h.emitParserEvent(streamEvent('agent:reasoning', a, { content: 'a2' }))
     h.emitParserEvent(streamEvent('agent:reasoning', b, { content: 'b2' }))
 
+    // Deltas are buffered per terminal and flushed once per frame (WS20-5).
+    await flushFrame()
     expect(textOf('conv-A')).toBe('a1 a2')
     expect(textOf('conv-B')).toBe('b1 b2')
   })
