@@ -179,8 +179,7 @@ function copyMessage(): void {
 
 const isLastAssistantMessage = computed(() => {
   if (props.msg.role !== 'agent') return false
-  const agentMsgs = chatStore.getMessagesFor(conversationId.value).filter((m) => m.role === 'agent')
-  return agentMsgs[agentMsgs.length - 1]?.id === props.msg.id
+  return chatStore.lastAgentMessageIdFor(conversationId.value) === props.msg.id
 })
 
 // ── Speak / Stop ──────────────────────────────────────────────────────────────

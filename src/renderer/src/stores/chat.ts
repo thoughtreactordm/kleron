@@ -725,6 +725,25 @@ export const useChatStore = defineStore('chat', () => {
     return readState(convId).messages
   }
 
+  /**
+   * Id of the last agent message in a conversation (WS20-8, Tier 1.4).
+   * Focused-projection accessor per convention. AgentMessage renders a
+   * per-message "is this the last reply" affordance; deriving the id here with
+   * a single backward scan — which early-returns at the tail where the final
+   * reply almost always sits — replaces each of the m mounted agent components
+   * filtering + allocating over all n messages (O(n·m)) with an O(1) id compare
+   * per component. Reads the messages array, so it re-runs only when a message
+   * is added/removed/hydrated, never on streamed token deltas (which mutate
+   * `parts`, not the array).
+   */
+  function lastAgentMessageIdFor(convId: string | null): string | null {
+    const msgs = readState(convId).messages
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i].role === 'agent') return msgs[i].id
+    }
+    return null
+  }
+
   function isStreamingFor(convId: string | null): boolean {
     const s = readState(convId)
     return s.activeTerminalId !== null || s.streamingTurnTerminalId !== null
@@ -2519,6 +2538,7 @@ export const useChatStore = defineStore('chat', () => {
     focusedPermissions,
     focusedTasks,
     getMessagesFor,
+    lastAgentMessageIdFor,
     isStreamingFor,
     isHydratingFor,
     getChatSessionFor,
