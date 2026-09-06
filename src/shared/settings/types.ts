@@ -328,6 +328,12 @@ export interface SettingsSchema {
   'chat.freshMode': boolean
   /** Maximum number of conversations to retain in the sidebar (oldest pruned first) */
   'chat.maxConversations': number
+  /**
+   * How many recent messages to hydrate and render per conversation (WS20-9).
+   * Only this many mount on open; a "Show earlier messages" affordance fetches
+   * older pages of the same size on demand. Also the DB read page size.
+   */
+  'chat.messageWindowSize': number
   /** Warn before switching agents in a conversation with an active resume session */
   'chat.warnOnAgentSwitch': boolean
   /** Pass input to Claude Code via --input-format stream-json (experimental — requires billing P0 confirmation before enabling) */

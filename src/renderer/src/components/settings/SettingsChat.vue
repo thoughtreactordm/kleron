@@ -78,6 +78,19 @@
         />
       </UFormField>
       <UFormField
+        v-show="vis('chat.messageWindowSize')"
+        label="Message Window Size"
+        description="How many recent messages load and render when a conversation opens. Older messages stay off-screen behind a “Show earlier messages” button — smaller values make long chats open faster."
+      >
+        <UInput
+          v-model.number="chatMessageWindowSize"
+          type="number"
+          :min="10"
+          :max="500"
+          class="w-32"
+        />
+      </UFormField>
+      <UFormField
         v-show="vis('chat.warnOnAgentSwitch')"
         label="Warn on Agent Switch"
         description="Show a confirmation dialog when switching agents would break an active resume session in the current conversation."
@@ -435,6 +448,11 @@ const chatShowThinkingBlocks = computed({
 const chatFreshMode = computed({
   get: () => settingsStore.get('chat.freshMode') as boolean,
   set: (v: boolean) => settingsStore.set('chat.freshMode', v)
+})
+
+const chatMessageWindowSize = computed({
+  get: () => settingsStore.get('chat.messageWindowSize') as number,
+  set: (v: number) => settingsStore.set('chat.messageWindowSize', v)
 })
 
 const chatMaxConversations = computed({

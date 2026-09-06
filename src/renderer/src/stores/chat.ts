@@ -21,6 +21,7 @@ import { extractBinaryChoice } from '../utils/extractBinaryChoice'
 import { perfSpan } from '../utils/perfMarks'
 import { extractSkillSuggestions, type SkillSuggestion } from '../utils/extractSkillSuggestions'
 import type { ConversationSummary, CreateMessageInput, PersistedChatMessage } from '@shared/chatDb'
+import { CHAT_MESSAGES_PAGE_SIZE } from '@shared/chatDb'
 import type { ContextCard } from '@shared/contextCards'
 import {
   INTERACTION_BUSY_MESSAGE,
@@ -252,6 +253,20 @@ export const useChatStore = defineStore('chat', () => {
     promptHistoryDraft: string
     /** Pinned context cards for this conversation's composer. */
     pinnedCards: ContextCard[]
+    /**
+     * Windowed rendering (WS20-9). Persisted `sortOrder` of the oldest message
+     * currently loaded into `messages`. Two jobs: (1) the offset that keeps
+     * `resolveMessageIndex` producing globally-correct sortOrders even though
+     * only the tail is in memory — a new tail message's DB sortOrder is
+     * `windowBaseSortOrder + localIndex`, not its bare array index; (2) the
+     * exclusive `beforeSortOrder` cursor for fetching the next older page.
+     * 0 for the draft, empty threads, and in-session-minted conversations.
+     */
+    windowBaseSortOrder: number
+    /** Older (unloaded) messages exist below the loaded window (WS20-9). */
+    hasMoreOlder: boolean
+    /** A "Show earlier messages" page fetch is in flight (WS20-9). */
+    loadingOlder: boolean
   }
 
   /** Last-used composer agent + effort. Empty agentId falls back to `chat.defaultModel`. */
@@ -346,7 +361,10 @@ export const useChatStore = defineStore('chat', () => {
       promptHistory: [],
       promptHistoryIndex: -1,
       promptHistoryDraft: '',
-      pinnedCards: []
+      pinnedCards: [],
+      windowBaseSortOrder: 0,
+      hasMoreOlder: false,
+      loadingOlder: false
     }
   }
 
@@ -2074,7 +2092,12 @@ export const useChatStore = defineStore('chat', () => {
     const state = convStates.get(conversationId)
     if (state) {
       const idx = state.messages.indexOf(msg)
-      if (idx !== -1) return idx
+      // Windowing (WS20-9): `messages` may hold only the tail, so the array
+      // index is local. Offset by the oldest loaded message's persisted
+      // sortOrder to recover the global position — otherwise a tail message
+      // appended to a windowed thread would get a sortOrder from ~0 and sort
+      // itself before the older history on the next reload.
+      if (idx !== -1) return state.windowBaseSortOrder + idx
     }
     return Date.now()
   }
@@ -2298,6 +2321,17 @@ export const useChatStore = defineStore('chat', () => {
    * conversation call this so their state resolves to their own bucket instead
    * of falling back to the shared draft.
    */
+  /**
+   * Number of messages to load and render per page (WS20-9). Driven by
+   * `chat.messageWindowSize`; falls back to the DB default for a missing or
+   * nonsensical setting.
+   */
+  function messageWindowSize(): number {
+    const raw = settingsStore.get('chat.messageWindowSize') as number
+    const n = Math.floor(raw)
+    return Number.isFinite(n) && n >= 1 ? n : CHAT_MESSAGES_PAGE_SIZE
+  }
+
   async function hydrateConversation(conversationId: string): Promise<void> {
     // Skip only when the state was truly hydrated (loaded from DB or minted
     // in-session). A bare placeholder from `ensureConvState` is `hydrated:
@@ -2317,8 +2351,11 @@ export const useChatStore = defineStore('chat', () => {
       // Check whether a persistent stream session is still alive so we can
       // reattach rather than orphan it.
       const alive = await window.api.claudeStreamIsAlive(conversationId).catch(() => false)
-      const [persisted, conv] = await Promise.all([
-        window.api.chatGetMessages(conversationId),
+      // WS20-9: hydrate only the tail window, not the whole history. `hydrated`
+      // now means "tail is in memory", not "everything is in memory" — older
+      // pages arrive on demand via loadOlderMessages().
+      const [page, conv] = await Promise.all([
+        window.api.chatGetMessages(conversationId, { limit: messageWindowSize() }),
         window.api.chatGetConversation(conversationId)
       ])
 
@@ -2331,7 +2368,12 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       const state = ensureConvState(conversationId)
-      state.messages = persisted.map(toRuntimeMessage)
+      state.messages = page.messages.map(toRuntimeMessage)
+      // Oldest loaded message's sortOrder anchors both the index offset and the
+      // older-page cursor. Empty page → 0 (a fresh thread grows from sortOrder 0).
+      state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
+      state.hasMoreOlder = page.hasMore
+      state.loadingOlder = false
       // Restore the pinned working directory (WS19-14). Legacy rows persist null —
       // the composer then falls back to the live default via cwdFor().
       state.cwd = conv?.cwd ?? null
@@ -2360,6 +2402,61 @@ export const useChatStore = defineStore('chat', () => {
       const s = convStates.get(conversationId)
       if (s) s.hydrating = false
     }
+  }
+
+  /**
+   * Fetch the next older page of messages and prepend it to the loaded window
+   * (WS20-9). No-op when the conversation has no older messages or a fetch is
+   * already in flight. The oldest loaded message's persisted sortOrder is the
+   * exclusive cursor; after prepending, `windowBaseSortOrder` advances to the
+   * new oldest message so both the index offset and the next cursor stay
+   * correct. Scroll anchoring is the caller's job (Chat.vue).
+   */
+  async function loadOlderMessages(conversationId: string | null): Promise<void> {
+    if (!conversationId) return
+    const state = convStates.get(conversationId)
+    if (!state || !state.hasMoreOlder || state.loadingOlder) return
+    state.loadingOlder = true
+    try {
+      const page = await window.api.chatGetMessages(conversationId, {
+        limit: messageWindowSize(),
+        beforeSortOrder: state.windowBaseSortOrder
+      })
+      const s = convStates.get(conversationId)
+      if (!s) return
+      if (page.messages.length > 0) {
+        s.messages.unshift(...page.messages.map(toRuntimeMessage))
+        s.windowBaseSortOrder = page.messages[0].sortOrder
+      }
+      s.hasMoreOlder = page.hasMore
+    } catch (err) {
+      console.error('[chat] failed to load older messages', err)
+    } finally {
+      const s = convStates.get(conversationId)
+      if (s) s.loadingOlder = false
+    }
+  }
+
+  /**
+   * Palette-driven "Show earlier messages" signal (WS20-9). The command palette
+   * can't run the focused Chat panel's anchored scroll directly, so it bumps
+   * this and the panel bound to `convId` watches it and runs its own anchored
+   * loadOlderMessages. Carries an incrementing `n` so repeat requests re-fire.
+   */
+  const showEarlierSignal = ref<{ convId: string; n: number } | null>(null)
+  function requestShowEarlier(convId: string | null): void {
+    if (!convId) return
+    showEarlierSignal.value = { convId, n: (showEarlierSignal.value?.n ?? 0) + 1 }
+  }
+
+  /** Whether older (unloaded) messages exist below this conversation's window (WS20-9). */
+  function hasMoreOlderFor(convId: string | null): boolean {
+    return readState(convId).hasMoreOlder
+  }
+
+  /** Whether a "Show earlier messages" fetch is in flight for this conversation (WS20-9). */
+  function loadingOlderFor(convId: string | null): boolean {
+    return readState(convId).loadingOlder
   }
 
   async function switchConversation(conversationId: string): Promise<void> {
@@ -2541,6 +2638,11 @@ export const useChatStore = defineStore('chat', () => {
     lastAgentMessageIdFor,
     isStreamingFor,
     isHydratingFor,
+    loadOlderMessages,
+    hasMoreOlderFor,
+    loadingOlderFor,
+    showEarlierSignal,
+    requestShowEarlier,
     getChatSessionFor,
     getPermissionsFor,
     getTasksFor,

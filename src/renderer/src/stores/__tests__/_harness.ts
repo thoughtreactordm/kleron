@@ -69,7 +69,14 @@ export function createApiMock(): ApiMock {
     chatCreateConversation: vi.fn(async () => {}),
     chatUpdateConversation: vi.fn(async () => {}),
     chatAddMessage: vi.fn(async () => {}),
-    chatGetMessages: vi.fn(async () => [] as unknown[]),
+    // Overloaded like the real bridge (WS20-2/9): a paged call (options passed)
+    // resolves to a { messages, hasMore, nextBeforeSortOrder } envelope; a bare
+    // call resolves to the legacy full-history array.
+    chatGetMessages: vi.fn(async (_id: string, options?: unknown) =>
+      options
+        ? ({ messages: [], hasMore: false, nextBeforeSortOrder: null } as unknown)
+        : ([] as unknown[])
+    ),
     chatGetConversation: vi.fn(async () => null as unknown),
     chatListConversationSummaries: vi.fn(async () => [] as unknown[]),
     chatPruneConversations: vi.fn(async () => 0),

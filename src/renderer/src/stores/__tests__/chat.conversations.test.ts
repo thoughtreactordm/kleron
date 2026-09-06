@@ -59,22 +59,28 @@ describe('chat store — conversation switching', () => {
   })
 
   it('switching to a cold conversation loads its transcript from SQLite', async () => {
-    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      {
-        id: 'm1',
-        role: 'user',
-        content: 'persisted question',
-        timestamp: '2026-06-01T00:00:00Z',
-        parts: []
-      },
-      {
-        id: 'm2',
-        role: 'agent',
-        content: 'persisted answer',
-        timestamp: '2026-06-01T00:00:01Z',
-        parts: []
-      }
-    ])
+    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          content: 'persisted question',
+          timestamp: '2026-06-01T00:00:00Z',
+          sortOrder: 0,
+          parts: []
+        },
+        {
+          id: 'm2',
+          role: 'agent',
+          content: 'persisted answer',
+          timestamp: '2026-06-01T00:00:01Z',
+          sortOrder: 1,
+          parts: []
+        }
+      ],
+      hasMore: false,
+      nextBeforeSortOrder: null
+    })
 
     await chat.switchConversation('cold-conv')
     expect(chat.messages.map((m) => m.content)).toEqual(['persisted question', 'persisted answer'])

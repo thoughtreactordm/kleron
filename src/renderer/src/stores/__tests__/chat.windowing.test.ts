@@ -1,0 +1,105 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setupHarness, type ApiMock } from './_harness'
+import { useChatStore } from '../chat'
+import type { ChatMessage } from '../../types'
+
+// ---------------------------------------------------------------------------
+// Windowed message rendering + lazy older-page loading (WS20-9).
+// Hydration loads only the tail page; "Show earlier" prepends older pages and
+// advances the cursor; the window offset keeps persisted sortOrder globally
+// correct even though only the tail lives in memory.
+// ---------------------------------------------------------------------------
+
+function persistedMsg(id: string, sortOrder: number, role: 'user' | 'agent' = 'user') {
+  return { id, role, content: id, timestamp: sortOrder, sortOrder, parts: [] }
+}
+
+function mockPage(
+  h: ApiMock,
+  page: { messages: unknown[]; hasMore: boolean; nextBeforeSortOrder: number | null }
+): void {
+  ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce(page)
+}
+
+describe('chat store — windowed rendering (WS20-9)', () => {
+  let h: ApiMock
+  let chat: ReturnType<typeof useChatStore>
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+  })
+
+  it('hydrate loads only the tail page and records the older-page cursor', async () => {
+    mockPage(h, {
+      messages: [persistedMsg('m50', 50), persistedMsg('m51', 51)],
+      hasMore: true,
+      nextBeforeSortOrder: 50
+    })
+
+    await chat.hydrateConversation('conv-big')
+
+    expect(chat.getMessagesFor('conv-big').map((m) => m.id)).toEqual(['m50', 'm51'])
+    // Paged read requested, not the full-history read.
+    const call = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls[0]
+    expect(call[1]).toMatchObject({ limit: 50 })
+    expect(chat.hasMoreOlderFor('conv-big')).toBe(true)
+    expect(chat.loadingOlderFor('conv-big')).toBe(false)
+  })
+
+  it('loadOlderMessages prepends an older page and advances the cursor', async () => {
+    mockPage(h, {
+      messages: [persistedMsg('m50', 50), persistedMsg('m51', 51)],
+      hasMore: true,
+      nextBeforeSortOrder: 50
+    })
+    await chat.hydrateConversation('conv-big')
+
+    // Next-older page: fetched with beforeSortOrder = 50 (the oldest loaded).
+    mockPage(h, {
+      messages: [persistedMsg('m0', 0), persistedMsg('m1', 1)],
+      hasMore: false,
+      nextBeforeSortOrder: null
+    })
+    await chat.loadOlderMessages('conv-big')
+
+    expect(chat.getMessagesFor('conv-big').map((m) => m.id)).toEqual(['m0', 'm1', 'm50', 'm51'])
+    expect(chat.hasMoreOlderFor('conv-big')).toBe(false)
+    const olderCall = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls[1]
+    expect(olderCall[1]).toMatchObject({ beforeSortOrder: 50 })
+  })
+
+  it('is a no-op when there are no older messages', async () => {
+    mockPage(h, { messages: [persistedMsg('m0', 0)], hasMore: false, nextBeforeSortOrder: null })
+    await chat.hydrateConversation('conv-small')
+
+    const before = (h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.length
+    await chat.loadOlderMessages('conv-small')
+    expect((h.api.chatGetMessages as ReturnType<typeof vi.fn>).mock.calls.length).toBe(before)
+  })
+
+  it('persists tail messages with a window-offset sortOrder, not the local index', async () => {
+    // Hydrate a windowed thread whose oldest loaded message is at sortOrder 950.
+    mockPage(h, {
+      messages: [persistedMsg('m950', 950), persistedMsg('m951', 951, 'agent')],
+      hasMore: true,
+      nextBeforeSortOrder: 950
+    })
+    await chat.hydrateConversation('conv-jumbo')
+
+    // Append + persist a fresh tail message (local index 2).
+    const fresh: ChatMessage = {
+      id: 'fresh',
+      role: 'user',
+      content: 'newest',
+      timestamp: '2026-01-01T00:00:00Z'
+    }
+    chat.addMessageTo('conv-jumbo', fresh)
+    await chat.persistMessage('conv-jumbo', fresh)
+
+    const addCall = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    // Global sortOrder = windowBase(950) + localIndex(2) = 952, NOT the bare
+    // array index 2 — otherwise it would sort before the older history.
+    expect(addCall?.[1].sortOrder).toBe(952)
+  })
+})

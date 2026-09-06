@@ -274,15 +274,20 @@ describe('per-conversation composer selection', () => {
   // `hydrateConversation` must still load persisted messages — a stale guard
   // that skipped on mere presence left the chat blank.
   it('hydrate loads persisted messages even when a placeholder state exists', async () => {
-    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce([
-      {
-        id: 'm1',
-        role: 'user',
-        content: 'hello',
-        timestamp: 1,
-        parts: []
-      }
-    ])
+    ;(h.api.chatGetMessages as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      messages: [
+        {
+          id: 'm1',
+          role: 'user',
+          content: 'hello',
+          timestamp: 1,
+          sortOrder: 0,
+          parts: []
+        }
+      ],
+      hasMore: false,
+      nextBeforeSortOrder: null
+    })
 
     // Simulate the panel-open path seeding an empty placeholder first.
     chat.ensureConvState('conv-open')
@@ -296,9 +301,11 @@ describe('per-conversation composer selection', () => {
 
   it('hydrate is a no-op once a conversation is already hydrated', async () => {
     const getMessages = h.api.chatGetMessages as ReturnType<typeof vi.fn>
-    getMessages.mockResolvedValue([
-      { id: 'm1', role: 'user', content: 'hi', timestamp: 1, parts: [] }
-    ])
+    getMessages.mockResolvedValue({
+      messages: [{ id: 'm1', role: 'user', content: 'hi', timestamp: 1, sortOrder: 0, parts: [] }],
+      hasMore: false,
+      nextBeforeSortOrder: null
+    })
 
     await chat.hydrateConversation('conv-twice')
     expect(getMessages).toHaveBeenCalledTimes(1)

@@ -121,6 +121,16 @@ export function useAgentCommands(): void {
 
   // ── Chat turn control ────────────────────────────────────────────────────
 
+  registerAction('chat:show-earlier', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!chatStore.hasMoreOlderFor(convId)) {
+      toast.add({ title: 'No earlier messages to load', icon: 'i-lucide-info' })
+      return
+    }
+    chatStore.requestShowEarlier(convId)
+  })
+
   registerAction('chat:stop-turn', () => {
     if (!requireActiveChat()) return
     // stopCurrentTurn returns the prompt to reinstate, which is '' for a turn

@@ -458,6 +458,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     icon: 'i-lucide-rows-3'
   },
   {
+    id: 'chat:show-earlier',
+    label: 'Chat: Show Earlier Messages',
+    category: 'Chat',
+    icon: 'i-lucide-chevron-up'
+  },
+  {
     id: 'chat:stop-turn',
     label: 'Chat: Stop Current Turn',
     category: 'Chat',

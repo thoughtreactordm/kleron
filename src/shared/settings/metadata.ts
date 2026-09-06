@@ -922,6 +922,16 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     max: 500
   },
   {
+    key: 'chat.messageWindowSize',
+    valueType: 'number',
+    default: 50,
+    description:
+      'How many recent messages to load and render per conversation. Older messages stay off-screen until you choose "Show earlier messages" — keeps long chats fast to open.',
+    group: 'chat',
+    min: 10,
+    max: 500
+  },
+  {
     key: 'chat.warnOnAgentSwitch',
     valueType: 'boolean',
     default: true,

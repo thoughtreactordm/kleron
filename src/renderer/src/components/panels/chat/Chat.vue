@@ -64,6 +64,22 @@
         <!-- Stable wrapper so one ResizeObserver can watch the whole thread's
              height (see the auto-scroll block in <script>). -->
         <div ref="scrollContentRef">
+          <!-- WS20-9: only the tail window is mounted; older pages load on
+               demand, anchored so the viewport doesn't jump. -->
+          <div
+            v-if="convHasMoreOlder"
+            class="flex justify-center py-2"
+          >
+            <UButton
+              :loading="convLoadingOlder"
+              :label="convLoadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'"
+              icon="i-lucide-chevron-up"
+              color="neutral"
+              variant="soft"
+              size="sm"
+              @click="showEarlierMessages"
+            />
+          </div>
           <UChatMessages
             :should-scroll-to-bottom="true"
             :should-auto-scroll="true"
@@ -608,6 +624,9 @@ const convIsStreaming = computed(() => chatStore.isStreamingFor(effectiveConvId.
 // WS20-3: cold-hydrate loading state for THIS panel's conversation (per-conv
 // projection — a background panel's load must not skeleton this one).
 const convIsHydrating = computed(() => chatStore.isHydratingFor(effectiveConvId.value))
+// WS20-9: windowed rendering — is there an older page to reveal, and is one loading?
+const convHasMoreOlder = computed(() => chatStore.hasMoreOlderFor(effectiveConvId.value))
+const convLoadingOlder = computed(() => chatStore.loadingOlderFor(effectiveConvId.value))
 // Perceived speed: the summaries list is loaded at init, so the title + last
 // message preview can render instantly while the full thread hydrates.
 const hydratingSummary = computed(() =>
@@ -917,6 +936,27 @@ function scrollToBottom(): void {
 }
 
 /**
+ * Reveal the next older page of messages (WS20-9), keeping the currently
+ * visible content pinned in place. The absolute scroll target is computed from
+ * pre-load metrics, so it's correct regardless of any native scroll-anchoring
+ * that fires while the prepended nodes lay out. Applied in a rAF so the read of
+ * `scrollHeight` happens after the browser has laid the new nodes out.
+ */
+async function showEarlierMessages(): Promise<void> {
+  const convId = effectiveConvId.value
+  if (!convId) return
+  const el = scrollContainerRef.value
+  const prevHeight = el?.scrollHeight ?? 0
+  const prevTop = el?.scrollTop ?? 0
+  await chatStore.loadOlderMessages(convId)
+  await nextTick()
+  requestAnimationFrame(() => {
+    const target = scrollContainerRef.value
+    if (target) target.scrollTop = prevTop + (target.scrollHeight - prevHeight)
+  })
+}
+
+/**
  * Re-pin to the bottom after layout settles. Coalesced into a single rAF so a
  * burst of streaming deltas costs one scroll, and so the read of `scrollHeight`
  * happens after Vue has flushed its DOM patches (microtasks run before rAF).
@@ -958,6 +998,15 @@ watch(
 )
 
 watch(() => chatStore.scrollGeneration, pinToBottom)
+
+// WS20-9: the command palette can't run this panel's anchored scroll itself, so
+// it bumps a store signal; the panel bound to that conversation responds here.
+watch(
+  () => chatStore.showEarlierSignal,
+  (sig) => {
+    if (sig && sig.convId === effectiveConvId.value) void showEarlierMessages()
+  }
+)
 
 // ── Agent selection and submission ──────────────────────────────────────
 
@@ -1195,7 +1244,13 @@ async function retryStreamSession(agent: AgentConfig, convId: string): Promise<v
   //    Send immediately — don't wait for system/init. The CLI emits init on
   //    its own and processes buffered stdin; waiting creates a deadlock when
   //    the CLI expects input before emitting init (observed in practice).
-  const userMsgs = convMessages.value.filter((m) => m.role === 'user')
+  // WS20-9: replay needs EVERY prior user turn, but `convMessages` is only the
+  // loaded tail window — read the full thread from the DB (fall back to the
+  // window if that fails) so the reconstructed session isn't missing old turns.
+  const replayHistory: Pick<ChatMessage, 'role' | 'content'>[] = await window.api
+    .chatGetMessages(convId)
+    .catch(() => convMessages.value)
+  const userMsgs = replayHistory.filter((m) => m.role === 'user')
   if (userMsgs.length > 0) {
     chatStore.isReplayingHistory = true
     chatStore.replayTerminalId = terminalId
@@ -1695,7 +1750,10 @@ watch(
  * Build an XML conversation-history block from prior messages and prepend it
  * to the current prompt so a freshly spawned CLI session has full context.
  */
-function buildContextEnrichedPrompt(currentPrompt: string, messages: ChatMessage[]): string {
+function buildContextEnrichedPrompt(
+  currentPrompt: string,
+  messages: readonly Pick<ChatMessage, 'role' | 'content'>[]
+): string {
   const history = messages.filter(
     (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
   )
@@ -1815,7 +1873,14 @@ async function streamSessionKickoff(
       }
 
       if (needsContextInjection) {
-        effectivePrompt = buildContextEnrichedPrompt(prompt, messages)
+        // WS20-9: `messages` is only the loaded tail window. Re-injecting
+        // context into a fresh CLI session needs the FULL thread, so read it
+        // straight from the DB (legacy full-history shape) instead of the
+        // window; fall back to the window if that read fails.
+        const fullHistory = await window.api
+          .chatGetMessages(convId)
+          .catch(() => messages as Pick<ChatMessage, 'role' | 'content'>[])
+        effectivePrompt = buildContextEnrichedPrompt(prompt, fullHistory)
       }
     }
 
