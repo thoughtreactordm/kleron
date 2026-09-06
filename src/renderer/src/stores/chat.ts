@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref, reactive, computed, watch, toRaw } from 'vue'
+import { ref, reactive, computed, watch, toRaw, markRaw } from 'vue'
 
 import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
@@ -31,7 +31,7 @@ import {
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
 import { isOuroConversationId, isOuroStreamTerminalId } from '@shared/loop'
-import { chatPanelId } from '@shared/panelId'
+import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
@@ -1586,6 +1586,21 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
+   * WS20-10 — drop a completed message out of the reactive graph. A finished
+   * bubble never mutates in place again (all completion-time injections — plan
+   * card, diff card, MCQ/binary-choice — have already run, and later edits
+   * replace the whole array entry), so we swap its live reactive proxy for a
+   * `markRaw`ed raw copy. Vue then stops deep-tracking every part/field of every
+   * historical message, which is the bulk of the reactive graph. Matched by id
+   * because the caller holds the proxy while the array holds the same target.
+   */
+  function freezeCompletedMessage(state: ConversationState, msg: ChatMessage): void {
+    const idx = state.messages.findIndex((m) => m.id === msg.id)
+    if (idx === -1) return
+    state.messages[idx] = markRaw(toRaw(msg))
+  }
+
+  /**
    * Mark the streaming message for the given terminal as complete.
    *
    * @param sessionEnd — true when the entire stream session is over
@@ -1650,6 +1665,9 @@ export const useChatStore = defineStore('chat', () => {
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
         enhancePlanContent(msg)
           .then(() => injectDiffCard(terminalId, msg, state.messages, streamCwd))
+          // Every completion-time injection has now run — freeze the bubble out
+          // of the reactive graph (WS20-10) before it persists and scrolls away.
+          .then(() => freezeCompletedMessage(state, msg))
           .then(() => persistMessage(realConvId, msg))
           .then(() => {
             maybeAutoTitle(realConvId)
@@ -1658,6 +1676,9 @@ export const useChatStore = defineStore('chat', () => {
           .catch(reportPersistFailure('agent message'))
       } else {
         console.warn('[chat-persist] skipping agent message — no conversationId')
+        // Draft bucket: no async persist chain runs, so freeze inline (the
+        // synchronous injections above are the only completion mutations).
+        freezeCompletedMessage(state, msg)
       }
 
       // The prompt was consumed by the turn that just finished, so retire it on
@@ -2014,6 +2035,71 @@ export const useChatStore = defineStore('chat', () => {
     _preserveSkillSuggestions = value
   }
 
+  // ── LRU conversation eviction (WS20-10) ─────────────────────────────────
+  //
+  // `convStates` never evicted, so both heap and Vue dep-tracking grew with
+  // every conversation ever visited. We keep the focused conversation, any
+  // conversation bound to an open chat panel (WS17 topology — a mounted panel
+  // counts as "in use"), any thread with a live/parked turn, and the few
+  // most-recently-focused threads; everything else is dropped and re-hydrated
+  // from SQLite on next selection.
+  const MAX_BACKGROUND_CONVERSATIONS = 3
+  /** Most-recently-focused conversation ids, oldest first, deduped. */
+  const focusOrder: string[] = []
+
+  function touchConversationFocus(convId: string): void {
+    const i = focusOrder.indexOf(convId)
+    if (i !== -1) focusOrder.splice(i, 1)
+    focusOrder.push(convId)
+    // Cap the tail so a long session can't grow this list without bound.
+    if (focusOrder.length > 50) focusOrder.splice(0, focusOrder.length - 50)
+  }
+
+  /** Conversation ids bound to an open (docked or popped-out) chat panel. */
+  function boundChatConversationIds(): Set<string> {
+    const ids = new Set<string>()
+    const api = dockviewApi.value
+    if (!api) return ids
+    for (const panel of api.panels) {
+      const parsed = parsePanelId(panel.id)
+      if (parsed.kind === 'chat' && parsed.conversationId) ids.add(parsed.conversationId)
+    }
+    return ids
+  }
+
+  function evictStaleConversations(): void {
+    const bound = boundChatConversationIds()
+    const recent = new Set(focusOrder.slice(-MAX_BACKGROUND_CONVERSATIONS))
+    const focused = _currentConvId.value
+    for (const [key, state] of convStates) {
+      if (key === DRAFT_KEY) continue
+      if (key === focused) continue
+      if (bound.has(key)) continue
+      if (recent.has(key)) continue
+      // Never evict a conversation with a live or parked turn — its streaming
+      // bubble, queued backlog, or pending permission would be lost.
+      if (state.activeTerminalId || state.streamingTurnTerminalId) continue
+      if (persistentStreamConvIds.has(key)) continue
+      if (state.backgroundWaitTasks.length > 0) continue
+      if (state.messageQueue.length > 0) continue
+      if ((pendingPermissions.get(key)?.length ?? 0) > 0) continue
+      convStates.delete(key)
+      agentActivity.delete(key)
+      conversationTasks.delete(key)
+      skillSuggestionsByConv.delete(key)
+      const i = focusOrder.indexOf(key)
+      if (i !== -1) focusOrder.splice(i, 1)
+    }
+  }
+
+  // Focus is the single funnel every entry point (sidebar select, panel switch,
+  // command palette, restore) drives through, so one watcher captures them all:
+  // record the newly-focused thread as most-recent, then sweep the rest.
+  watch(_currentConvId, (id) => {
+    if (id) touchConversationFocus(id)
+    evictStaleConversations()
+  })
+
   // ── Conversation persistence ────────────────────────────────────────────
   async function ensureConversation(firstMessageText: string): Promise<string> {
     if (_currentConvId.value) return _currentConvId.value
@@ -2368,7 +2454,9 @@ export const useChatStore = defineStore('chat', () => {
       }
 
       const state = ensureConvState(conversationId)
-      state.messages = page.messages.map(toRuntimeMessage)
+      // DB-loaded messages are already complete — keep them out of the reactive
+      // graph entirely (WS20-10) rather than proxying full histories per thread.
+      state.messages = page.messages.map((p) => markRaw(toRuntimeMessage(p)))
       // Oldest loaded message's sortOrder anchors both the index offset and the
       // older-page cursor. Empty page → 0 (a fresh thread grows from sortOrder 0).
       state.windowBaseSortOrder = page.messages[0]?.sortOrder ?? 0
@@ -2425,7 +2513,8 @@ export const useChatStore = defineStore('chat', () => {
       const s = convStates.get(conversationId)
       if (!s) return
       if (page.messages.length > 0) {
-        s.messages.unshift(...page.messages.map(toRuntimeMessage))
+        // Older-page messages are historical — freeze them too (WS20-10).
+        s.messages.unshift(...page.messages.map((p) => markRaw(toRuntimeMessage(p))))
         s.windowBaseSortOrder = page.messages[0].sortOrder
       }
       s.hasMoreOlder = page.hasMore
