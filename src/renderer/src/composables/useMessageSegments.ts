@@ -1,5 +1,6 @@
 import { computed, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { currentTheme } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
@@ -157,22 +158,35 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
   })
 
   /**
-   * Cache rendered markdown HTML keyed by the text part object identity. Rebuilt
-   * only when `segments` recomputes (i.e. when the message's parts actually
-   * change). Within a rebuild we look up by source text so unchanged text parts
-   * reuse their previous HTML without re-parsing through markdown-it.
+   * Persistent cache of rendered markdown HTML, keyed by text-part object
+   * identity and scoped to this composable instance (one per message). The
+   * entry is validated against the part's current `text` and the active Shiki
+   * theme, so on each recompute only a part whose text actually changed — the
+   * streaming tail — re-runs markdown-it + Shiki; completed parts keep their
+   * HTML. Streaming is therefore O(1) per flush rather than O(text parts).
+   *
+   * `currentTheme.value` is read as a reactive dependency: a theme switch
+   * (which `syncMarkdownTheme` re-registers under, updating this ref) forces a
+   * recompute, and the per-entry theme check invalidates stale HTML so cached
+   * code blocks re-highlight under the new palette.
    */
+  const htmlCache = new WeakMap<TextPart, { text: string; theme: string; html: string }>()
+
   const renderedTextHtml = computed(() => {
+    const theme = currentTheme.value
     const map = new Map<TextPart, string>()
-    const byText = new Map<string, string>()
     for (const seg of segments.value) {
       if (seg.kind !== 'text') continue
-      let html = byText.get(seg.part.text)
-      if (html === undefined) {
-        html = renderMarkdown(seg.part.text)
-        byText.set(seg.part.text, html)
+      const part = seg.part
+      const cached = htmlCache.get(part)
+      let html: string
+      if (cached && cached.text === part.text && cached.theme === theme) {
+        html = cached.html
+      } else {
+        html = renderMarkdown(part.text)
+        htmlCache.set(part, { text: part.text, theme, html })
       }
-      map.set(seg.part, html)
+      map.set(part, html)
     }
     return map
   })
