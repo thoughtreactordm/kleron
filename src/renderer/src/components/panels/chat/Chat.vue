@@ -554,6 +554,7 @@ import { dataUriToImageBlock, type AgentImageBlock } from '@shared/agentImages'
 import { imageCardToPart } from '@renderer/utils/imageScale'
 import { kanbanContextCardToPart } from '@renderer/utils/kanbanContextCard'
 import { perfSpanUntilPaint } from '@renderer/utils/perfMarks'
+import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 
@@ -1376,12 +1377,39 @@ function clearPendingGagGif(): void {
   pendingGagGif.value = null
 }
 
-function clearChatThread(): void {
-  // Clear the conversation THIS panel is showing, not the store's focus pointer —
-  // a bound conversation panel renders `effectiveConvId`, which may differ from
-  // the focused thread (e.g. after switching model/conversation in the chat zone).
-  chatStore.clearChat(effectiveConvId.value)
+async function clearChatThread(): Promise<void> {
   clearPendingGagGif()
+  const oldId = effectiveConvId.value
+
+  // An empty / fresh thread is already "cleared" — nothing to preserve and no
+  // live session worth detaching from. Keep the cheap in-place reset (which also
+  // returns the focused draft panel to blank).
+  if (!oldId || chatStore.getMessagesFor(oldId).length === 0) {
+    chatStore.clearChat(oldId)
+    return
+  }
+
+  // Clear must yield a genuinely fresh session with ZERO carryover, while the
+  // thread we're leaving stays intact and resumable from the sidebar. Since
+  // panel binding (d31fd74b) every ChatPanel renders a FIXED conversation id, so
+  // blanking it in place re-targets the SAME conversation on the next turn —
+  // which either reuses its still-alive CLI process (claudeStreamIsAlive stays
+  // true during the graceful-kill window) or, after any re-hydrate, resumes its
+  // persisted `claudeSessionId`. Both drag the old context back in. So instead of
+  // blanking, DETACH: end the old live process (no lingering multi-hour run; the
+  // SQLite thread + session id are untouched, so it still --resumes from the
+  // sidebar) and move THIS panel onto a brand-new conversation. This restores the
+  // pre-binding behavior where Clear fell through to a fresh draft.
+  chatStore.endSession(oldId)
+
+  const newId = await chatStore.createConversation()
+  const agent = composerAgent.value
+  if (agent) chatStore.setComposerAgent(newId, agent)
+  chatStore.setComposerEffort(newId, composerEffort.value)
+  chatStore.setFafoFor(newId, composerFafo.value)
+
+  chatStore.setCurrentConversation(newId)
+  await layoutStore.swapConversationPanel(oldId, newId)
 }
 
 function buildGifContextBlock(gif: ChatGagGif): string {
@@ -1645,7 +1673,7 @@ async function onSubmit(): Promise<void> {
   const text = input.value.trim() || pendingGagGif.value?.query || ''
 
   if (text === '/clear') {
-    clearChatThread()
+    void clearChatThread()
     input.value = ''
     return
   }
@@ -1826,7 +1854,11 @@ async function streamSessionKickoff(
         fafo: chatStore.fafoFor(convId)
       })
 
-      const hasHistory = messages.some(
+      // Genuine PRIOR history only — the current turn's user message (appended
+      // before this send) must not count, or a fresh/cleared conversation would
+      // treat its own first message as a resumed session (see
+      // historyBeforeCurrentTurn).
+      const hasHistory = historyBeforeCurrentTurn(messages).some(
         (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
       )
 
@@ -1880,7 +1912,11 @@ async function streamSessionKickoff(
         const fullHistory = await window.api
           .chatGetMessages(convId)
           .catch(() => messages as Pick<ChatMessage, 'role' | 'content'>[])
-        effectivePrompt = buildContextEnrichedPrompt(prompt, fullHistory)
+        // Strip the current turn's user message so only genuine prior turns are
+        // re-injected — otherwise a fresh/cleared thread gets its own first
+        // message framed as a "previous interrupted session".
+        const priorHistory = historyBeforeCurrentTurn(fullHistory)
+        effectivePrompt = buildContextEnrichedPrompt(prompt, priorHistory)
       }
     }
 

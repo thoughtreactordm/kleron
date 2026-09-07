@@ -9,6 +9,7 @@ import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
 import { adapterOf } from './useAgentConfig'
+import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
@@ -168,13 +169,20 @@ export type KickoffCardResult =
  * If there's prior conversation context, wraps it in XML tags
  * so the agent can see the full thread.
  */
-function buildMultiTurnPrompt(currentPrompt: string, messages: ChatMessage[]): string {
+/**
+ * `priorMessages` must contain ONLY genuine prior turns — the current user
+ * message is appended separately as `currentPrompt`. Callers pass
+ * `historyBeforeCurrentTurn(...)` so a fresh/cleared conversation (no prior
+ * turns) sends the bare prompt instead of framing its own first message as a
+ * resumed session.
+ */
+function buildMultiTurnPrompt(currentPrompt: string, priorMessages: ChatMessage[]): string {
   // Filter to user and agent messages with content (skip system messages)
-  const history = messages.filter(
+  const history = priorMessages.filter(
     (m) => (m.role === 'user' || m.role === 'agent') && m.content.trim()
   )
 
-  // No history — just return the current prompt
+  // No prior history — just send the current prompt bare.
   if (history.length === 0) return currentPrompt
 
   const turns = history
@@ -184,7 +192,11 @@ function buildMultiTurnPrompt(currentPrompt: string, messages: ChatMessage[]): s
     })
     .join('\n')
 
-  return `<conversation_history>\n${turns}\n</conversation_history>\n\nRespond to the latest user message above. Continue the conversation naturally, taking the full history into account.`
+  return (
+    `<conversation_history>\n${turns}\n</conversation_history>\n\n` +
+    `The above is earlier conversation history. Continue the conversation naturally, ` +
+    `taking it into account.\n\n${currentPrompt}`
+  )
 }
 
 interface KickoffOptions {
@@ -666,7 +678,7 @@ export function useKickoff() {
     // re-inject the XML history blob — just send the bare new user turn.
     const effectivePrompt =
       source === 'chat' && prompt && !canResumeChat
-        ? buildMultiTurnPrompt(prompt, chatStore.messages)
+        ? buildMultiTurnPrompt(prompt, historyBeforeCurrentTurn(chatStore.messages))
         : prompt
 
     // Kleron MCP bridge — ephemeral per-spawn attachment (auto-mode chat runs
