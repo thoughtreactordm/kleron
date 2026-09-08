@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWT7183BSVXKND06VKXDFZ
 title: Deferred boot hydration (paint shell first)
-status: in-progress
+status: done
 priority: medium
 labels:
   - perf
@@ -13,9 +13,9 @@ dependsOn:
   - 01M1QWRAD3K8ARM4GEZAQV8N1P
   - 01M1QWSPYECFKG0VS2M0FKWDXW
 effort: medium
-order: 0
+order: 1
 created: '2026-09-05T04:21:48.199Z'
-updated: '2026-09-06T21:12:08.236Z'
+updated: '2026-09-08T15:43:40.911Z'
 ---
 Tier 3.9 of [[spec-chat-performance]]. Kill the startup cost + jitter from preloading the previous chat.
 

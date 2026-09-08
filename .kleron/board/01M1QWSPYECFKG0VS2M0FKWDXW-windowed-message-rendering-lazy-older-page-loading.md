@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWSPYECFKG0VS2M0FKWDXW
 title: Windowed message rendering + lazy older-page loading
-status: in-review
+status: done
 priority: high
 labels:
   - perf
@@ -13,9 +13,9 @@ dependsOn:
   - 01M1QWR46M5H42PB387M06YWEV
   - 01M1QWS83JZFF9TJ0JKB6X6V4C
 effort: xhigh
-order: 5
+order: 4
 created: '2026-09-05T04:21:31.724Z'
-updated: '2026-09-06T20:53:30.154Z'
+updated: '2026-09-08T15:43:40.971Z'
 ---
 Tier 2.5 + renderer side of Tier 3.8 in [[spec-chat-performance]]. The big long-chat win: stop mounting the entire history.
 

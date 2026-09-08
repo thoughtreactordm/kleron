@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWRG1Q80VPAVZS0X2G714R
 title: Denormalize conversation summaries + stop per-persist reload
-status: in-review
+status: done
 priority: medium
 labels:
   - perf
@@ -10,9 +10,9 @@ labels:
 workstream: WS20
 workstreamId: WS20-4
 effort: high
-order: 11
+order: 8
 created: '2026-09-05T04:20:51.894Z'
-updated: '2026-09-05T04:47:09.946Z'
+updated: '2026-09-08T15:43:41.023Z'
 ---
 Tier 3.10 of [[spec-chat-performance]]. Two compounding costs:
 

@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWQXA7FHST4VB6M989ZA8F
 title: 'Perf harness: jumbo chat fixture + timing marks'
-status: in-review
+status: done
 priority: high
 labels:
   - perf
@@ -9,9 +9,9 @@ labels:
 workstream: WS20
 workstreamId: WS20-1
 effort: high
-order: 8
+order: 5
 created: '2026-09-05T04:20:32.710Z'
-updated: '2026-09-05T04:39:02.737Z'
+updated: '2026-09-08T15:43:40.990Z'
 ---
 Tier 0 of [[spec-chat-performance]] — measurement foundation so every later card proves its win.
 

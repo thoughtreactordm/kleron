@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWRAD3K8ARM4GEZAQV8N1P
 title: 'Hydration loading feedback: store flag + skeletons + sidebar spinners'
-status: in-review
+status: done
 priority: high
 labels:
   - perf
@@ -10,9 +10,9 @@ labels:
 workstream: WS20
 workstreamId: WS20-3
 effort: high
-order: 10
+order: 7
 created: '2026-09-05T04:20:46.114Z'
-updated: '2026-09-05T04:47:09.060Z'
+updated: '2026-09-08T15:43:41.015Z'
 ---
 Tier 4 of [[spec-chat-performance]]. There is currently **no** loading state for conversation hydration — `hydrateConversation` (`src/renderer/src/stores/chat.ts`) sets no flag, and the only spinner anywhere is the replay indicator (`Chat.vue:101`).
 

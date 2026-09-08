@@ -1,7 +1,7 @@
 ---
 taskId: 01M1QWR46M5H42PB387M06YWEV
 title: Paginated message reads (DB + IPC cursor)
-status: in-review
+status: done
 priority: high
 labels:
   - perf
@@ -10,9 +10,9 @@ labels:
 workstream: WS20
 workstreamId: WS20-2
 effort: high
-order: 9
+order: 6
 created: '2026-09-05T04:20:39.763Z'
-updated: '2026-09-05T04:39:03.573Z'
+updated: '2026-09-08T15:43:40.997Z'
 ---
 Tier 3.8 of [[spec-chat-performance]]. Bound the unbounded history read.
 
