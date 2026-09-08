@@ -526,19 +526,27 @@ async function togglePicker(): Promise<void> {
 
 let resizeObserver: ResizeObserver | null = null
 
+/**
+ * Push the preview area's rectangle to main.
+ *
+ * Bounds are **CSS pixels, not physical pixels**: Electron's
+ * `WebContentsView.setBounds` takes device-independent pixels relative to the
+ * window's content area, and Chromium applies the display scale factor itself.
+ * Multiplying by `devicePixelRatio` doubled the offset and size on Retina
+ * displays, which pushed the view off-screen on macOS (WS9-2). Mirrors
+ * `useArtifactView.reportBounds`.
+ */
 function reportBounds(): void {
   const session = activeSession.value
   const el = previewAreaRef.value
   if (!session || !el) return
 
   const rect = el.getBoundingClientRect()
-  // Account for devicePixelRatio — Electron expects screen-space pixels
-  const dpr = window.devicePixelRatio ?? 1
   window.api.previewSetBounds(session.id, {
-    x: Math.round(rect.left * dpr),
-    y: Math.round(rect.top * dpr),
-    width: Math.round(rect.width * dpr),
-    height: Math.round(rect.height * dpr)
+    x: Math.round(rect.left),
+    y: Math.round(rect.top),
+    width: Math.round(rect.width),
+    height: Math.round(rect.height)
   })
 }
 
