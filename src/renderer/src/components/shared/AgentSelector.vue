@@ -116,8 +116,9 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
-import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, OPENROUTER_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { OPENROUTER_FEATURED_MODELS } from '@shared/openrouter'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
   type AgentSelectorBadge,
@@ -317,6 +318,34 @@ const agentsByBrand = computed(() => {
 /** Brands with at least one agent, in display order. */
 const brandKeys = computed(() => sortBrands(Array.from(agentsByBrand.value.keys())))
 
+/** Featured-order rank per OpenRouter model id (lower sorts first). */
+const openrouterFeaturedRank = new Map(
+  OPENROUTER_FEATURED_MODELS.map((id, i) => [`${OPENROUTER_AGENT_PREFIX}${id}`, i])
+)
+
+/**
+ * Agents to show for a brand group. OpenRouter's catalog is 400+ models, so the
+ * pre-search view is trimmed to the curated {@link OPENROUTER_FEATURED_MODELS}
+ * shortlist (in featured order); a search escapes the filter and reveals the
+ * whole catalog. Falls back to the full alpha list if none of the curated ids
+ * are present in the live catalog. Every other brand shows its agents as-is.
+ */
+function brandDisplayAgents(brand: string): AgentConfig[] {
+  const all = agentsByBrand.value.get(brand) ?? []
+  if (brand !== 'openrouter' || searching.value) return all
+  const featured = all
+    .filter((a) => openrouterFeaturedRank.has(a.id))
+    .sort((a, b) => openrouterFeaturedRank.get(a.id)! - openrouterFeaturedRank.get(b.id)!)
+  return featured.length ? featured : all
+}
+
+/** True when the OpenRouter group is currently trimmed to the curated subset. */
+const openrouterCurated = computed(
+  () =>
+    !searching.value &&
+    (agentsByBrand.value.get('openrouter')?.length ?? 0) > brandDisplayAgents('openrouter').length
+)
+
 const trailingById = computed(() => {
   const map = new Map<string, AgentSelectorTrailingMeta>()
   for (const agent of filteredAgents.value) {
@@ -341,7 +370,7 @@ const trailingById = computed(() => {
 })
 
 function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
-  const brandAgents = agentsByBrand.value.get(brand) ?? []
+  const brandAgents = brandDisplayAgents(brand)
   const brandLabel = BRAND_LABELS[brand] ?? brand
   const available = brandAvailable(brand)
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
@@ -437,6 +466,10 @@ const footerHint = computed(() => {
   if (!brand) return ''
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap && !brandAvailable(brand)) return CAPABILITY_META[cap].hint
+  if (brand === 'openrouter' && openrouterCurated.value) {
+    const count = brandDisplayAgents(brand).length
+    return `${count} featured · OpenRouter · search for the full catalog`
+  }
   const count = agentsByBrand.value.get(brand)?.length ?? 0
   const label = BRAND_RAIL_LABELS[brand] ?? BRAND_LABELS[brand] ?? brand
   return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`

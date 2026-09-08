@@ -135,6 +135,8 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Codex (via `codex` CLI) --
   ...(
     [
+      { id: 'codex-gpt-6-astra', label: 'GPT 6 Astra', model: 'gpt-6-astra' },
+      { id: 'codex-gpt-6-astra-pro', label: 'GPT 6 Astra Pro', model: 'gpt-6-astra-pro' },
       { id: 'codex-gpt-5.6-sol', label: 'GPT 5.6 Sol', model: 'gpt-5.6-sol' },
       { id: 'codex-gpt-5.6-terra', label: 'GPT 5.6 Terra', model: 'gpt-5.6-terra' },
       { id: 'codex-gpt-5.6-luna', label: 'GPT 5.6 Luna', model: 'gpt-5.6-luna' },
@@ -202,6 +204,18 @@ const PHASE1_AGENTS: AgentConfig[] = [
     model: 'grok-4.5'
   },
   // -- Cursor (via `agent` CLI) — OpenAI models --
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6-astra',
+    label: 'GPT 6 Astra',
+    model: 'gpt-6-astra'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-gpt-6-astra-pro',
+    label: 'GPT 6 Astra Pro',
+    model: 'gpt-6-astra-pro'
+  },
   {
     ...CURSOR_AGENT_BASE,
     id: 'cursor-gpt-5.5',

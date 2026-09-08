@@ -38,6 +38,38 @@ const OPENAI_56_REASONING_EFFORTS: ReasoningEffort[] = [
 ]
 
 export const OPENAI_MODEL_CAPABILITIES: Record<string, ModelCapability> = {
+  'gpt-6-astra': {
+    provider: 'openai',
+    model: 'gpt-6-astra',
+    label: 'GPT 6 Astra',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['Flagship GPT-6 model for complex reasoning and coding.']
+  },
+  'gpt-6-astra-pro': {
+    provider: 'openai',
+    model: 'gpt-6-astra-pro',
+    label: 'GPT 6 Astra Pro',
+    transport: 'cli-codex',
+    supportsReasoningEffort: true,
+    reasoningEfforts: OPENAI_56_REASONING_EFFORTS,
+    supportsVerbosity: true,
+    supportsVisionInput: true,
+    supportsToolUse: true,
+    supportsResume: true,
+    contextWindowTokens: 1_050_000,
+    maxOutputTokens: 128_000,
+    productionRecommended: true,
+    notes: ['Highest-capability GPT-6 tier for the hardest reasoning and coding tasks.']
+  },
   'gpt-5.6-sol': {
     provider: 'openai',
     model: 'gpt-5.6-sol',
