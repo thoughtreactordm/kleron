@@ -719,6 +719,15 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'preview',
     enum: ['activeRepo', 'pmRoot']
   },
+  {
+    key: 'preview.defaultZoom',
+    valueType: 'number',
+    default: 1,
+    description: 'Page zoom new preview sessions start at (1 = 100%)',
+    group: 'preview',
+    min: 0.25,
+    max: 5
+  },
 
   // ── Context Cards ──────────────────────────────────────────────────────
   {

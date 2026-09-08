@@ -53,6 +53,22 @@
           class="w-40 shrink-0"
         />
 
+        <!-- Page zoom -->
+        <UDropdownMenu
+          :items="zoomItems"
+          :content="{ align: 'end' }"
+        >
+          <UButton
+            :label="zoomLabel"
+            size="xs"
+            variant="ghost"
+            color="neutral"
+            class="shrink-0 tabular-nums"
+            :disabled="!hasActiveSession"
+            title="Page zoom"
+          />
+        </UDropdownMenu>
+
         <!-- Picker toggle -->
         <UButton
           icon="i-lucide-crosshair"
@@ -213,7 +229,16 @@ import { useContextCardsStore } from '@renderer/stores/contextCards'
 import { usePreview } from '@renderer/composables/usePreview'
 import { usePreviewRoot } from '@renderer/composables/usePreviewRoot'
 import { useWebviewScreenSwap } from '@renderer/composables/useWebviewScreenSwap'
+import { useShortcuts } from '@renderer/composables/useShortcuts'
+import type { DropdownMenuItem } from '@nuxt/ui'
+import {
+  PREVIEW_ZOOM_MAX,
+  PREVIEW_ZOOM_MIN,
+  PREVIEW_ZOOM_PRESETS,
+  formatPreviewZoom
+} from '@shared/preview/preview'
 import type { PreviewSession } from '@shared/preview/preview'
+import type { ShortcutAction } from '@shared/shortcuts'
 import type { ContextCard } from '@shared/contextCards'
 import type { PreviewSelection, SelectedElement } from '@shared/preview/types'
 
@@ -261,6 +286,61 @@ const selectedConfigName = computed({
     await switchConfig()
   }
 })
+
+// ── Page zoom ─────────────────────────────────────────────────────────────
+
+const { resolve: resolveShortcut } = useShortcuts()
+
+/** Single (non-chord) binding → UDropdownMenu `kbds`, honoring user overrides. */
+function shortcutKbds(action: ShortcutAction): string[] | undefined {
+  const binding = resolveShortcut(action)
+  return binding && !binding.includes(' ') ? binding.split('_') : undefined
+}
+
+const zoomFactor = computed(() => activeSession.value?.zoomFactor ?? 1)
+const zoomLabel = computed(() => formatPreviewZoom(zoomFactor.value))
+
+function setZoom(factor: number): void {
+  const session = activeSession.value
+  if (session) previewSessionsStore.setZoom(session.id, factor)
+}
+
+function stepZoom(direction: 'in' | 'out'): void {
+  const session = activeSession.value
+  if (session) previewSessionsStore.stepZoom(session.id, direction)
+}
+
+const zoomItems = computed<DropdownMenuItem[][]>(() => [
+  [
+    {
+      label: 'Zoom In',
+      icon: 'i-lucide-zoom-in',
+      kbds: shortcutKbds('preview.zoomIn'),
+      disabled: zoomFactor.value >= PREVIEW_ZOOM_MAX,
+      onSelect: () => stepZoom('in')
+    },
+    {
+      label: 'Zoom Out',
+      icon: 'i-lucide-zoom-out',
+      kbds: shortcutKbds('preview.zoomOut'),
+      disabled: zoomFactor.value <= PREVIEW_ZOOM_MIN,
+      onSelect: () => stepZoom('out')
+    },
+    {
+      label: 'Reset Zoom',
+      icon: 'i-lucide-scan-search',
+      kbds: shortcutKbds('preview.zoomReset'),
+      disabled: Math.abs(zoomFactor.value - 1) < 0.001,
+      onSelect: () => setZoom(1)
+    }
+  ],
+  PREVIEW_ZOOM_PRESETS.map((value) => ({
+    label: formatPreviewZoom(value),
+    type: 'checkbox' as const,
+    checked: Math.abs(zoomFactor.value - value) < 0.001,
+    onUpdateChecked: () => setZoom(value)
+  }))
+])
 
 // ── Screen swap (hide native view behind overlays / drag) ────────────────
 

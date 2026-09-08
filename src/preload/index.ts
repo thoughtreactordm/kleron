@@ -688,6 +688,9 @@ const api = {
   ) => ipcRenderer.send('preview:setBounds', { sessionId, bounds }),
   previewSetVisible: (sessionId: string, visible: boolean) =>
     ipcRenderer.send('preview:setVisible', { sessionId, visible }),
+  /** Page zoom for the embedded view (1 = 100%); main clamps and re-applies across navigations. */
+  previewSetZoom: (sessionId: string, factor: number) =>
+    ipcRenderer.send('preview:setZoom', { sessionId, factor }),
   previewSendCommand: <T = unknown>(sessionId: string, method: string, params?: object) =>
     ipcRenderer.invoke('preview:sendCommand', {
       sessionId,

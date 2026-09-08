@@ -397,6 +397,7 @@ declare global {
         bounds: { x: number; y: number; width: number; height: number }
       ) => void
       previewSetVisible: (sessionId: string, visible: boolean) => void
+      previewSetZoom: (sessionId: string, factor: number) => void
       previewSendCommand: <T = unknown>(
         sessionId: string,
         method: string,

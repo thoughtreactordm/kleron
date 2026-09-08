@@ -564,6 +564,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Auto-start on Project Open',
     description: 'Automatically start the preview dev server when a project is opened'
   },
+  {
+    id: 'preview.defaultZoom',
+    section: 'preview',
+    label: 'Default Zoom',
+    description: 'Page zoom level new preview sessions start at scale percent magnification'
+  },
 
   // Context Cards
   {

@@ -9,7 +9,7 @@
 
 import { app, shell, BrowserWindow, Menu, Tray, nativeImage } from 'electron'
 import path from 'path'
-import { menuSchema } from '@shared/menuSchema'
+import { menuSchema, type MenuActionId } from '@shared/menuSchema'
 import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
@@ -37,6 +37,23 @@ function isHttpExternalNavigation(targetUrl: string, currentUrl: string): boolea
     return !current || target.origin !== current.origin
   } catch {
     return false
+  }
+}
+
+/** Physical-key match for the browser-conventional zoom keys (incl. numpad). */
+function appZoomActionFromCode(code: string): MenuActionId | null {
+  switch (code) {
+    case 'Equal':
+    case 'NumpadAdd':
+      return 'view:zoomIn'
+    case 'Minus':
+    case 'NumpadSubtract':
+      return 'view:zoomOut'
+    case 'Digit0':
+    case 'Numpad0':
+      return 'view:zoomReset'
+    default:
+      return null
   }
 }
 
@@ -197,8 +214,35 @@ export function createWindow(): void {
       if (input.key === 'F12') {
         mainWindow?.webContents.toggleDevTools()
       }
+
+      // Ctrl/Cmd + = / - / 0 → app UI zoom (appearance.uiScale), dispatched as
+      // View-menu actions. Intercepted here so the key never reaches Chromium's
+      // zoom roles: without an explicit menu Electron installs a default one on
+      // Windows/Linux whose Zoom In/Out act on the focused webContents, stacking
+      // a persisted per-origin page zoom on top of the CSS UI scale and
+      // breaking the CSS-px ↔ window-px mapping the preview overlay relies on.
+      const primaryMod = process.platform === 'darwin' ? input.meta : input.control
+      if (primaryMod && !input.alt) {
+        const action = appZoomActionFromCode(input.code)
+        if (action) {
+          event.preventDefault()
+          mainWindow?.webContents.send('menu:execute', action)
+        }
+      }
     }
   })
+
+  // Pin the app window's own Chromium page zoom at 100%. UI scale is a CSS
+  // `zoom` driven by settings; any leftover per-origin zoom (from a default
+  // menu role in an earlier build, or Ctrl+wheel) would otherwise persist
+  // across launches and misplace every WebContentsView overlay.
+  const pinAppZoom = (): void => {
+    const wc = mainWindow?.webContents
+    if (!wc || wc.isDestroyed()) return
+    if (Math.abs(wc.getZoomFactor() - 1) > 0.001) wc.setZoomFactor(1)
+  }
+  mainWindow.webContents.on('did-finish-load', pinAppZoom)
+  mainWindow.webContents.on('zoom-changed', () => setImmediate(pinAppZoom))
 
   // HMR for renderer base on electron-vite cli.
   // Load the remote URL for development or the local html file for production.

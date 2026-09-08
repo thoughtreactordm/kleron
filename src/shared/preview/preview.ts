@@ -115,6 +115,13 @@ export interface PreviewSession {
    */
   staticUrl: string | null
   debuggerAttached: boolean
+  /**
+   * Page zoom applied to the embedded view (1 = 100%). Owned by main so it
+   * survives navigation / HMR reloads — Chromium would otherwise fall back to
+   * its per-origin persisted zoom, which leaks between sessions on the same
+   * host and has no reset affordance. See PreviewSessionManager.setZoom.
+   */
+  zoomFactor: number
 
   // Last known good snapshot, retained across crashes
   lastScreenshotDataUri: string | null
@@ -182,6 +189,48 @@ export interface CreatePreviewSessionOptions {
    * only wires the partition into the WebContentsView.
    */
   partition?: string
+  /**
+   * Initial page zoom for the embedded view (1 = 100%). Clamped to
+   * [PREVIEW_ZOOM_MIN, PREVIEW_ZOOM_MAX]; defaults to 1. The renderer passes
+   * the `preview.defaultZoom` setting here.
+   */
+  zoomFactor?: number
+}
+
+// ---------------------------------------------------------------------------
+// Preview zoom — pure helpers shared by main (apply), renderer (UI) and the
+// keyboard paths on both sides so every entry point steps the same ladder.
+// ---------------------------------------------------------------------------
+
+export const PREVIEW_ZOOM_MIN = 0.25
+export const PREVIEW_ZOOM_MAX = 5
+
+/** Chrome's zoom ladder — what users expect Ctrl+= / Ctrl+- to step through. */
+export const PREVIEW_ZOOM_LADDER: readonly number[] = [
+  0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5
+]
+
+/** Subset offered as one-click presets in the preview toolbar and settings. */
+export const PREVIEW_ZOOM_PRESETS: readonly number[] = [0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 2]
+
+export function clampPreviewZoom(factor: number): number {
+  if (!Number.isFinite(factor)) return 1
+  return Math.min(PREVIEW_ZOOM_MAX, Math.max(PREVIEW_ZOOM_MIN, factor))
+}
+
+/** Next ladder stop above / below `current`; clamps at the ladder ends. */
+export function stepPreviewZoom(current: number, direction: 'in' | 'out'): number {
+  const eps = 0.001
+  if (direction === 'in') {
+    const next = PREVIEW_ZOOM_LADDER.find((z) => z > current + eps)
+    return next ?? PREVIEW_ZOOM_MAX
+  }
+  const lower = PREVIEW_ZOOM_LADDER.filter((z) => z < current - eps)
+  return lower.length > 0 ? lower[lower.length - 1] : PREVIEW_ZOOM_MIN
+}
+
+export function formatPreviewZoom(factor: number): string {
+  return `${Math.round(factor * 100)}%`
 }
 
 /**

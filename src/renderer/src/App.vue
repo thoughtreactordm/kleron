@@ -820,6 +820,29 @@ function handleCaptureKeydown(e: KeyboardEvent): void {
     return
   }
 
+  // Preview page zoom (Ctrl+Alt + = / - / 0 by default). When the embedded
+  // page itself has focus, main handles these on the view directly.
+  const previewZoomKeys: Array<
+    ['preview.zoomIn' | 'preview.zoomOut' | 'preview.zoomReset', 'in' | 'out' | 'reset']
+  > = [
+    ['preview.zoomIn', 'in'],
+    ['preview.zoomOut', 'out'],
+    ['preview.zoomReset', 'reset']
+  ]
+  for (const [action, direction] of previewZoomKeys) {
+    const binding = resolve(action)
+    if (!binding || !matchesNuxtShortcut(e, binding)) continue
+    e.preventDefault()
+    e.stopPropagation()
+    const projectRoot = resolvePreviewRoot()
+    const session = projectRoot ? previewSessionsStore.sessionForProject(projectRoot) : null
+    if (session) {
+      if (direction === 'reset') previewSessionsStore.setZoom(session.id, 1)
+      else previewSessionsStore.stepZoom(session.id, direction)
+    }
+    return
+  }
+
   // Panel navigation & toggles — capture phase so they work inside the editor/xterm/inputs
   const api = dockviewApi.value
   if (api) {

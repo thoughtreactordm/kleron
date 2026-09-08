@@ -5,6 +5,25 @@
 import { DEFAULT_ARTIFACT_NETWORK_ALLOWLIST } from '../artifacts'
 import type { SettingsSchema } from './types'
 
+/**
+ * Allowed values for `appearance.uiScale` (CSS `zoom` on the root element).
+ * The View menu's Zoom In / Out / Reset step through this ladder so keyboard
+ * zoom and the settings dropdown always agree.
+ */
+export const UI_SCALE_STEPS: readonly number[] = [0.7, 0.8, 0.9, 1.0, 1.1, 1.2, 1.3, 1.5]
+
+/** Next ladder stop above / below `current`; clamps at the ends. */
+export function stepUiScale(current: number, direction: 'in' | 'out'): number {
+  const eps = 0.001
+  if (direction === 'in') {
+    return (
+      UI_SCALE_STEPS.find((s) => s > current + eps) ?? UI_SCALE_STEPS[UI_SCALE_STEPS.length - 1]
+    )
+  }
+  const lower = UI_SCALE_STEPS.filter((s) => s < current - eps)
+  return lower.length > 0 ? lower[lower.length - 1] : UI_SCALE_STEPS[0]
+}
+
 export const SETTINGS_DEFAULTS: SettingsSchema = {
   // Startup
   'startup.reopenLastProject': true,
@@ -85,7 +104,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'appearance.oledMode': false,
   'appearance.dimMode': false,
   'appearance.terminalAnsiPalette': 'default',
-  'appearance.uiScale': 1.0,
+  'appearance.uiScale': 1.0, // one of UI_SCALE_STEPS
   'appearance.uiFontScale': 1,
   'appearance.uiRadius': 0.25,
 
@@ -103,6 +122,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'preview.captureScreenshots': false,
   'preview.autoStartOnProjectOpen': false,
   'preview.defaultCwd': 'activeRepo',
+  'preview.defaultZoom': 1,
 
   // Context Cards
   'contextCards.maxPinned': 5,

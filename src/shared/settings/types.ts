@@ -267,6 +267,8 @@ export interface SettingsSchema {
   'preview.autoStartOnProjectOpen': boolean
   /** Which folder the preview dev server targets: the active repo (Picker) or the PM root */
   'preview.defaultCwd': WorkingDirScope
+  /** Page zoom new preview sessions start at (1 = 100%) */
+  'preview.defaultZoom': number
 
   // Context Cards
   /** Maximum number of pinned context cards */

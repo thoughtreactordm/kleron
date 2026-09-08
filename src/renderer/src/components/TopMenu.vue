@@ -287,6 +287,7 @@ import type { LayoutPresetName } from '@renderer/stores/layout'
 import { useSettingsNavigationStore } from '@renderer/stores/settingsNavigation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference } from '@shared/settings/schema'
+import { stepUiScale } from '@shared/settings/defaults'
 import { useDialog } from '@renderer/composables/useDialog'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { basename } from 'path-browserify'
@@ -400,6 +401,12 @@ function refreshRecents(): void {
 }
 
 let unsubscribeMenuAction: (() => void) | null = null
+
+/** App-UI zoom = the `appearance.uiScale` setting, stepped along UI_SCALE_STEPS. */
+async function stepAppZoom(direction: 'in' | 'out'): Promise<void> {
+  const current = settingsStore.get('appearance.uiScale') as number
+  await settingsStore.set('appearance.uiScale', stepUiScale(current, direction))
+}
 
 onMounted(() => {
   refreshRecents()
@@ -525,6 +532,9 @@ const actionHandlers: Record<MenuActionId, () => void> = {
   'view:wellbeing': () => toggleDockviewPanel('wellbeing'),
   'view:ouro': () => toggleDockviewPanel('ouro'),
   'view:settings': () => toggleSettings(),
+  'view:zoomIn': () => void stepAppZoom('in'),
+  'view:zoomOut': () => void stepAppZoom('out'),
+  'view:zoomReset': () => void settingsStore.set('appearance.uiScale', 1),
   'go:file': () => {},
   'go:definition': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:definition']),
   'go:references': () => codeStore.runEditorCommand(EDITOR_NAV_COMMANDS['go:references']),

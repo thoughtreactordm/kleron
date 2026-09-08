@@ -96,6 +96,9 @@ const MENU_ACTION_CATEGORY: Record<MenuActionId, CommandCategory> = {
   'view:wellbeing': 'Panels',
   'view:ouro': 'Panels',
   'view:settings': 'Panels',
+  'view:zoomIn': 'Layout',
+  'view:zoomOut': 'Layout',
+  'view:zoomReset': 'Layout',
   'go:file': 'General',
   'go:definition': 'Editor',
   'go:references': 'Editor',
@@ -132,6 +135,9 @@ const MENU_ACTION_ICON: Partial<Record<MenuActionId, string>> = {
   'view:wellbeing': 'i-lucide-heart-pulse',
   'view:ouro': 'i-lucide-orbit',
   'view:settings': 'i-heroicons-cog-6-tooth',
+  'view:zoomIn': 'i-lucide-zoom-in',
+  'view:zoomOut': 'i-lucide-zoom-out',
+  'view:zoomReset': 'i-lucide-scan-search',
   'go:file': 'i-heroicons-magnifying-glass',
   'go:definition': 'i-lucide-square-arrow-out-up-right',
   'go:references': 'i-lucide-list-tree',
@@ -289,6 +295,24 @@ const PREVIEW_SEEDS: CommandSeed[] = [
     label: 'Capture Element Screenshot',
     category: 'Preview',
     icon: 'i-lucide-camera'
+  },
+  {
+    id: 'preview:zoom-in',
+    label: 'Zoom In Preview',
+    category: 'Preview',
+    icon: 'i-lucide-zoom-in'
+  },
+  {
+    id: 'preview:zoom-out',
+    label: 'Zoom Out Preview',
+    category: 'Preview',
+    icon: 'i-lucide-zoom-out'
+  },
+  {
+    id: 'preview:zoom-reset',
+    label: 'Reset Preview Zoom',
+    category: 'Preview',
+    icon: 'i-lucide-scan-search'
   }
 ]
 
@@ -962,6 +986,9 @@ export const COMMAND_SHORTCUT_MAP: Partial<Record<string, ShortcutAction>> = {
   'preview:reload': 'preview.reload',
   'preview:toggle-picker': 'preview.togglePicker',
   'preview:toggle-screenshot-capture': 'preview.toggleCapture',
+  'preview:zoom-in': 'preview.zoomIn',
+  'preview:zoom-out': 'preview.zoomOut',
+  'preview:zoom-reset': 'preview.zoomReset',
   // Explorer
   'explorer:toggle-ignored-files': 'explorer.toggleIgnoredFiles',
   'picker:open': 'projectPicker.open',

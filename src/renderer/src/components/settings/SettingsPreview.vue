@@ -50,6 +50,19 @@
         <USwitch v-model="previewAutoStart" />
       </UFormField>
 
+      <UFormField
+        v-show="vis('preview.defaultZoom')"
+        label="Default Zoom"
+        description="Page zoom new preview sessions start at. Adjust a running session from the preview toolbar or with Ctrl+Alt + / - / 0."
+      >
+        <USelect
+          v-model="previewDefaultZoom"
+          :items="ZOOM_ITEMS"
+          value-key="value"
+          class="w-48"
+        />
+      </UFormField>
+
       <div v-show="vis('preview.captureScreenshots')">
         <p class="type-section-label text-muted mb-4">Inspection</p>
         <div class="space-y-4">
@@ -145,6 +158,7 @@ import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import type { SettingsSchema } from '@shared/settings/schema'
+import { PREVIEW_ZOOM_PRESETS, clampPreviewZoom, formatPreviewZoom } from '@shared/preview/preview'
 import SettingsSection from './SettingsSection.vue'
 
 const props = defineProps<{
@@ -175,5 +189,15 @@ const previewAutoStart = computed({
 const previewCaptureScreenshots = computed({
   get: () => settingsStore.get('preview.captureScreenshots') as boolean,
   set: (v: boolean) => settingsStore.set('preview.captureScreenshots', v)
+})
+
+const ZOOM_ITEMS = PREVIEW_ZOOM_PRESETS.map((value) => ({
+  label: formatPreviewZoom(value),
+  value
+}))
+
+const previewDefaultZoom = computed({
+  get: () => settingsStore.get('preview.defaultZoom') as number,
+  set: (v: number) => settingsStore.set('preview.defaultZoom', clampPreviewZoom(v))
 })
 </script>

@@ -81,6 +81,10 @@ export function registerPreviewSessionHandlers(getMainWindow: () => BrowserWindo
     manager.setVisible(payload.sessionId, payload.visible)
   })
 
+  ipcMain.on('preview:setZoom', (_event, payload: { sessionId: string; factor: number }) => {
+    manager.setZoom(payload.sessionId, payload.factor)
+  })
+
   ipcMain.handle(
     'preview:sendCommand',
     async (

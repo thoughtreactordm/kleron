@@ -41,6 +41,7 @@ import { ptyRegistry } from '../services/ptyRegistry'
 import { getShellSpawnConfig } from '../services/shells'
 import { createPreviewUrlDetector } from './previewUrlDetector'
 import { detectSupport as detectSupportFn } from './previewSupportDetection'
+import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
 import type {
   PreviewSession,
   ProjectSupport,
@@ -48,6 +49,27 @@ import type {
   PreviewFailure,
   HmrSignal
 } from '@shared/preview/preview'
+
+/**
+ * Browser-conventional zoom keys, matched on the physical key (`input.code`)
+ * so macOS Option-modified characters (Option+= → "≠") and numpad keys resolve
+ * the same way as the main-row keys.
+ */
+function zoomKeyFromCode(code: string): 'in' | 'out' | 'reset' | null {
+  switch (code) {
+    case 'Equal':
+    case 'NumpadAdd':
+      return 'in'
+    case 'Minus':
+    case 'NumpadSubtract':
+      return 'out'
+    case 'Digit0':
+    case 'Numpad0':
+      return 'reset'
+    default:
+      return null
+  }
+}
 
 /** How long to wait for a localhost URL after PTY spawn before giving up. */
 const URL_DETECTION_TIMEOUT_MS = 30_000
@@ -213,6 +235,7 @@ export class PreviewSessionManager extends EventEmitter {
       url: null,
       staticUrl: kind === 'static' ? (opts.staticUrl ?? null) : null,
       debuggerAttached: false,
+      zoomFactor: clampPreviewZoom(opts.zoomFactor ?? 1),
       lastScreenshotDataUri: null,
       lastErrorLog: null,
       lastActiveAt: now,
@@ -1068,6 +1091,37 @@ export class PreviewSessionManager extends EventEmitter {
     }
   }
 
+  /**
+   * Set the embedded page's zoom (1 = 100%). The session record is the source
+   * of truth: the factor is re-applied after every navigation because Chromium
+   * otherwise restores its per-origin persisted zoom level on commit, which
+   * (a) leaks between sessions on the same host and (b) silently overrides
+   * whatever the user picked. Emits `session:changed` so the toolbar label and
+   * any other mirror of the session stay in sync.
+   */
+  setZoom(sessionId: string, factor: number): void {
+    const record = this.records.get(sessionId)
+    if (!record) return
+    const next = clampPreviewZoom(factor)
+    const changed = Math.abs(next - record.session.zoomFactor) > 0.001
+    record.session.zoomFactor = next
+    this.applyZoom(record)
+    if (changed) this.emitChanged(record.session)
+  }
+
+  /** Push the record's zoom factor onto the mounted view, if any. */
+  private applyZoom(record: InternalPreviewSessionRecord): void {
+    const view = record.view
+    if (!view || view.webContents.isDestroyed()) return
+    try {
+      if (Math.abs(view.webContents.getZoomFactor() - record.session.zoomFactor) > 0.001) {
+        view.webContents.setZoomFactor(record.session.zoomFactor)
+      }
+    } catch {
+      // View torn down mid-call — the next mount re-applies from the record.
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Internal: WebContentsView creation + CDP attach
   // ---------------------------------------------------------------------------
@@ -1155,6 +1209,24 @@ export class PreviewSessionManager extends EventEmitter {
       if (!pw || pw.isDestroyed()) return
       const key = input.key.toLowerCase()
 
+      // Zoom keys — Ctrl/Cmd + = / - / 0 (Alt variants included so the
+      // preview.zoom* shortcuts work while the page has focus) act on THIS
+      // view. Handled here, not forwarded, so the default Electron menu's zoom
+      // roles never reach the page and the session record stays authoritative.
+      const primaryMod = process.platform === 'darwin' ? input.meta : input.control
+      if (primaryMod) {
+        const zoomKey = zoomKeyFromCode(input.code)
+        if (zoomKey) {
+          event.preventDefault()
+          const current = record.session.zoomFactor
+          this.setZoom(
+            record.session.id,
+            zoomKey === 'reset' ? 1 : stepPreviewZoom(current, zoomKey)
+          )
+          return
+        }
+      }
+
       const shouldForward =
         // Ctrl+I — picker toggle
         (key === 'i' && input.control && !input.alt && !input.meta && !input.shift) ||
@@ -1185,11 +1257,24 @@ export class PreviewSessionManager extends EventEmitter {
       }
     })
 
+    // --- Zoom ---
+    // Ctrl+wheel: Electron surfaces the gesture as `zoom-changed` instead of
+    // zooming. Step our ladder and apply on the next tick so the result lands
+    // after anything Chromium might do with the same wheel event.
+    view.webContents.on('zoom-changed', (_event, direction) => {
+      const next = stepPreviewZoom(record.session.zoomFactor, direction)
+      setImmediate(() => this.setZoom(record.session.id, next))
+    })
+    // Every committed navigation (HMR full reload, in-app links, agent
+    // navigate) restores Chromium's per-origin zoom — re-assert ours.
+    view.webContents.on('did-navigate', () => this.applyZoom(record))
+
     try {
       await view.webContents.loadURL(url)
     } catch (err) {
       throw new Error(`loadURL failed: ${(err as Error).message}`)
     }
+    this.applyZoom(record)
 
     // --- HMR / page-reload lifecycle listeners ---
     // Vite HMR may trigger a full page reload (location.reload()) when it can't
@@ -1242,6 +1327,7 @@ export class PreviewSessionManager extends EventEmitter {
     // detaches it, and take a fresh retention screenshot on completion.
     view.webContents.on('did-finish-load', () => {
       if (view.webContents.isDestroyed()) return
+      this.applyZoom(record)
       if (record.session.status !== 'ready') return
 
       // Re-attach the CDP debugger if it was dropped during navigation.

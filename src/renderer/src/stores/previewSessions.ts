@@ -15,6 +15,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { clampPreviewZoom, stepPreviewZoom } from '@shared/preview/preview'
 import type {
   CreatePreviewSessionOptions,
   PreviewSession,
@@ -22,6 +23,7 @@ import type {
 } from '@shared/preview/preview'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import { usePreviewConfigStore } from './previewConfig'
+import { useSettingsStore } from './settings'
 
 export const usePreviewSessionsStore = defineStore('previewSessions', () => {
   /** Active preview sessions, keyed by sessionId. */
@@ -149,12 +151,30 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
       projectRoot,
       devCommand: config.command,
       cwd: config.cwd,
-      env: config.env
+      env: config.env,
+      zoomFactor: clampPreviewZoom(useSettingsStore().get('preview.defaultZoom') as number)
     })
   }
 
   async function stop(sessionId: string): Promise<void> {
     await window.api.previewStop(sessionId)
+  }
+
+  // ── Zoom ──────────────────────────────────────────────────────────────────
+  // Main owns the factor and echoes it back via `session:changed`; the local
+  // upsert is only so the toolbar label doesn't wait a round-trip.
+
+  function setZoom(sessionId: string, factor: number): void {
+    const next = clampPreviewZoom(factor)
+    const idx = sessions.value.findIndex((s) => s.id === sessionId)
+    if (idx !== -1) sessions.value[idx] = { ...sessions.value[idx], zoomFactor: next }
+    window.api.previewSetZoom(sessionId, next)
+  }
+
+  function stepZoom(sessionId: string, direction: 'in' | 'out'): void {
+    const session = sessions.value.find((s) => s.id === sessionId)
+    if (!session) return
+    setZoom(sessionId, stepPreviewZoom(session.zoomFactor, direction))
   }
 
   /**
@@ -239,6 +259,8 @@ export const usePreviewSessionsStore = defineStore('previewSessions', () => {
     createFromActiveConfig,
     stop,
     restart,
+    setZoom,
+    stepZoom,
     detectSupport,
     clear
   }

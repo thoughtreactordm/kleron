@@ -43,8 +43,9 @@ export function matchesNuxtShortcut(e: KeyboardEvent, shortcut: string): boolean
   if (e.shiftKey !== mods.has('shift')) return false
   if (e.altKey !== mods.has('alt')) return false
   if (e.key.toLowerCase() === key) return true
-  // Shift changes punctuation characters (e.g. Shift+. → >), so fall back
-  // to the physical key via e.code when Shift is held.
-  if (mods.has('shift')) return keyFromCode(e.code) === key
+  // Shift changes punctuation characters (e.g. Shift+. → >) and on macOS the
+  // Option key rewrites most keys (Option+= → ≠, Option+1 → ¡), so fall back
+  // to the physical key via e.code when either modifier is held.
+  if (mods.has('shift') || mods.has('alt')) return keyFromCode(e.code) === key
   return false
 }

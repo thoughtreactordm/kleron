@@ -34,6 +34,9 @@ export type MenuActionId =
   | 'view:wellbeing'
   | 'view:ouro'
   | 'view:settings'
+  | 'view:zoomIn'
+  | 'view:zoomOut'
+  | 'view:zoomReset'
   | 'go:file'
   | 'go:definition'
   | 'go:references'
@@ -129,6 +132,14 @@ export const menuSchema: MenuSchemaGroup[] = [
         { label: 'Insights Panel', action: 'view:insights', kbds: ['ctrl', 'shift', 'i'] },
         { label: 'Wellbeing Panel', action: 'view:wellbeing' },
         { label: 'Ouro Panel', action: 'view:ouro' }
+      ],
+      [
+        // UI scale (appearance.uiScale). The key events are intercepted in
+        // main (WindowManager) and dispatched as menu actions so Chromium's
+        // own page zoom never runs on the app window.
+        { label: 'Zoom In', action: 'view:zoomIn', kbds: ['ctrl', '='] },
+        { label: 'Zoom Out', action: 'view:zoomOut', kbds: ['ctrl', '-'] },
+        { label: 'Reset Zoom', action: 'view:zoomReset', kbds: ['ctrl', '0'] }
       ],
       [{ label: 'Settings', action: 'view:settings', kbds: ['ctrl', ','] }]
     ]

@@ -213,6 +213,7 @@
 import { computed } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ColorModePreference, TailwindColor, TailwindNeutral } from '@shared/settings/schema'
+import { UI_SCALE_STEPS } from '@shared/settings/defaults'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
 import SettingsSection from './SettingsSection.vue'
 
@@ -316,13 +317,10 @@ const COLOR_MODE_ITEMS = [
   { label: 'Dark', value: 'dark', icon: 'i-lucide-moon' }
 ]
 
-const UI_SCALE_ITEMS = [
-  { label: '80%', value: 0.8 },
-  { label: '90%', value: 0.9 },
-  { label: '100%', value: 1.0 },
-  { label: '110%', value: 1.1 },
-  { label: '120%', value: 1.2 }
-]
+const UI_SCALE_ITEMS = UI_SCALE_STEPS.map((value) => ({
+  label: `${Math.round(value * 100)}%`,
+  value
+}))
 
 const UI_FONT_SCALE_ITEMS = [
   { label: 'Default (1x)', value: 1 },

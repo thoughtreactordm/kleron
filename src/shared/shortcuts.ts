@@ -38,6 +38,9 @@ export type ShortcutAction =
   | 'preview.reload'
   | 'preview.togglePicker'
   | 'preview.toggleCapture'
+  | 'preview.zoomIn'
+  | 'preview.zoomOut'
+  | 'preview.zoomReset'
   | 'preset.orchestration'
   | 'preset.minimal'
   | 'preset.writing'
@@ -123,6 +126,12 @@ export const SHORTCUT_DEFAULTS: Record<ShortcutAction, string> = {
   'preview.reload': 'ctrl_alt_r',
   'preview.togglePicker': 'ctrl_k ctrl_p',
   'preview.toggleCapture': 'ctrl_k ctrl_o',
+  // Preview page zoom. Plain Ctrl+= / - / 0 zoom the app UI (View menu); the
+  // Alt variants zoom the embedded page from anywhere in the app. While the
+  // page itself has focus, main handles both forms directly on the view.
+  'preview.zoomIn': 'ctrl_alt_=',
+  'preview.zoomOut': 'ctrl_alt_-',
+  'preview.zoomReset': 'ctrl_alt_0',
   'preset.orchestration': 'ctrl_alt_1',
   'preset.minimal': 'ctrl_alt_2',
   'preset.writing': 'ctrl_alt_3',

@@ -6,7 +6,9 @@ import { usePreviewConfigStore } from '@renderer/stores/previewConfig'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useAppStore } from '@renderer/stores/app'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { resolvePreviewRoot } from './usePreviewRoot'
 import type { SettingsSchema } from '@shared/settings/schema'
+import type { PreviewSession } from '@shared/preview/preview'
 
 export function usePreviewCommands(): void {
   const { registerAction } = useCommandRegistry()
@@ -84,5 +86,27 @@ export function usePreviewCommands(): void {
 
   registerAction('preview:capture-screenshot', () => {
     window.dispatchEvent(new CustomEvent('preview:capture-screenshot'))
+  })
+
+  // Page zoom for the session the Preview panel is showing (follows the
+  // active repo, like the panel itself — see usePreviewRoot).
+  const activePreviewSession = (): PreviewSession | null => {
+    const root = resolvePreviewRoot()
+    return root ? usePreviewSessionsStore().sessionForProject(root) : null
+  }
+
+  registerAction('preview:zoom-in', () => {
+    const session = activePreviewSession()
+    if (session) usePreviewSessionsStore().stepZoom(session.id, 'in')
+  })
+
+  registerAction('preview:zoom-out', () => {
+    const session = activePreviewSession()
+    if (session) usePreviewSessionsStore().stepZoom(session.id, 'out')
+  })
+
+  registerAction('preview:zoom-reset', () => {
+    const session = activePreviewSession()
+    if (session) usePreviewSessionsStore().setZoom(session.id, 1)
   })
 }
