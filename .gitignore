@@ -12,19 +12,31 @@ src/renderer/out-*
 *.log*
 # TypeScript incremental build cache
 *.tsbuildinfo
-# Local Claude Code settings (personal/machine-specific)
-.claude/settings.local.json
 # Auto-generated type declarations
 auto-imports.d.ts
 components.d.ts
 
-# Agent worktrees
-.claude/worktrees/
+# Untracked local dev tooling — removed from the repo, kept out going forward.
+# Was project-scoped Claude Code commands/skills/settings, an AI-generated
+# planning-doc dump, VS Code workspace settings, and a stale macOS CI workflow.
+.claude/
+.planning/
+.vscode/
+.github/workflows/build-mac.yml
 
 # Kanban card files are tracked so project management state travels with the
 # repo. Only the transient atomic-write temp files are ignored.
 .kleron/board/.*.tmp
 .kleron/**/.*.tmp
+
+# Local working docs — the folders are tracked (via .gitkeep) so every clone
+# has the same layout, but their contents stay on the machine that made them.
+docs/plans/*
+!docs/plans/.gitkeep
+docs/logs/*
+!docs/logs/.gitkeep
+docs/media/*
+!docs/media/.gitkeep
 
 # Fetched Piper binaries + voices (populated by scripts/fetch-piper.cjs at build)
 resources/piper/
