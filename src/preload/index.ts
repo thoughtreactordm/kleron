@@ -870,6 +870,10 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamGetActiveTurn: (
+    conversationId: string
+  ): Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null> =>
+    ipcRenderer.invoke('claudeStream:getActiveTurn', conversationId),
 
   // Kleron MCP bridge (0.9 — runtime adapter)
   kleronMcpIssueSession: (opts: {

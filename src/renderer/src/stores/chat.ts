@@ -25,8 +25,10 @@ import { CHAT_MESSAGES_PAGE_SIZE } from '@shared/chatDb'
 import type { ContextCard } from '@shared/contextCards'
 import {
   INTERACTION_BUSY_MESSAGE,
+  STREAM_TERMINAL_PREFIX,
   type PermissionRequest,
-  type BackgroundTask
+  type BackgroundTask,
+  type StreamEvent
 } from '@shared/streamEvents'
 import type { AgentBrand } from '@shared/adapters/types'
 import { HTTP_AGENTIC_BRANDS, isHttpAgenticBrand } from '@shared/adapters'
@@ -82,7 +84,7 @@ export interface QueuedChatMessage {
   queuedAt: string
 }
 
-const STREAM_PREFIX = 'stream:'
+const STREAM_PREFIX = STREAM_TERMINAL_PREFIX
 
 /**
  * Sentinel key for the "draft" conversation — the in-memory thread used by the
@@ -160,8 +162,29 @@ export const useChatStore = defineStore('chat', () => {
     worktreePath?: string
     /** Agent id at session creation. Resume only applies when the agent matches. */
     agentId?: string
+    /**
+     * Brand captured at the moment a stream actually started (or restored on
+     * hydration) — the source of truth for which `sessionIds` slot a session id
+     * belongs to. Deliberately NOT re-derived from the composer's current
+     * selection at write time: the composer can move to a different brand
+     * mid-turn, and re-deriving would attribute the running turn's session id
+     * to the wrong brand's slot.
+     */
+    brand?: AgentBrand
     /** Most recent CLI session id seen via stream-json init. */
     claudeSessionId?: string
+    /**
+     * Raw mirror of the persisted `sessionIds` column — one resumable session id
+     * per agent BRAND (`{ [brand]: sessionId, [brand]AgentId: agentId }`), e.g.
+     * `{ claude: '...', claudeAgentId: '...', antigravity: '...',
+     * antigravityAgentId: '...' }`. `claudeSessionId`/`agentId` above stay as the
+     * single "last-run" slot every existing read site already keys off — this
+     * map exists so a brand switch mid-conversation persists without clobbering
+     * another brand's own resumable session under the legacy fixed `claude` key
+     * (`chatUpdateConversation` replaces the whole column, it does not merge).
+     * See 001_init.sql: `sessionIds TEXT -- JSON: { agentBrand: resumeSessionId }`.
+     */
+    sessionIds?: Record<string, string>
   }
 
   interface ConversationState {
@@ -1488,7 +1511,10 @@ export const useChatStore = defineStore('chat', () => {
    * turn's assistant content would hit `appendPart` with no streaming message
    * and be dropped ("agent responds once then goes silent").
    */
-  function ensureResumeMessage(terminalId: string): void {
+  function ensureResumeMessage(
+    terminalId: string,
+    hint?: { agentLabel?: string; model?: string }
+  ): void {
     if (!isStreamTerminal(terminalId)) return
     // Ouro loop sessions are not chat conversations — never open a bubble.
     if (isOuroStreamTerminalId(terminalId)) return
@@ -1498,10 +1524,152 @@ export const useChatStore = defineStore('chat', () => {
     const activity = agentActivity.get(convKey)
     startAgentMessage(
       terminalId,
-      activity?.agentLabel ?? 'Agent',
+      hint?.agentLabel ?? activity?.agentLabel ?? 'Agent',
       activity?.agentIcon,
-      activity?.model ?? ''
+      hint?.model ?? activity?.model ?? ''
     )
+  }
+
+  /**
+   * Route an incoming StreamEvent to the chat store. Used for both live stream
+   * events (via stdoutParser) and historical replay after page reloads.
+   */
+  function ingestStreamEvent(event: StreamEvent): void {
+    const terminalId = event.agentId
+
+    // During history replay (D2 retry), suppress content events so replayed
+    // turns don't appear in the chat UI. Lifecycle events still flow through
+    // for session-ID capture and turn-completion detection.
+    if (isReplayingHistory.value && terminalId === replayTerminalId.value) {
+      if (event.type === 'agent:started' || event.type === 'turn:start') {
+        if (event.sessionId) setClaudeSessionId(event.sessionId, terminalId)
+      }
+      return
+    }
+
+    switch (event.type) {
+      case 'agent:started':
+      case 'turn:start':
+        if (event.sessionId) setClaudeSessionId(event.sessionId, terminalId)
+        // A turn that starts with no live streaming bubble is an unsolicited
+        // auto-resume (the CLI woke after a background task completed) or a
+        // replayed turn after a page reload. Recreate the bubble so the resumed
+        // content has somewhere to render; no-op for user-initiated turns that
+        // already opened one.
+        if (event.type === 'turn:start') {
+          ensureResumeMessage(terminalId, { agentLabel: event.agentLabel, model: event.model })
+        }
+        break
+      case 'agent:reasoning':
+        appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
+        break
+      case 'agent:thinking':
+        appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
+        break
+      case 'agent:tool-use':
+      case 'agent:file-edit':
+      case 'agent:shell-cmd': {
+        const input = event.toolInput as Record<string, unknown> | undefined
+        // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
+        // queries) drive the live checklist above the composer rather than inline
+        // chips. Ingest the state-changing ones and suppress every Task* chip.
+        if (event.toolName?.startsWith('Task')) {
+          if (event.toolName === 'TaskCreate') {
+            ingestTaskCreate(terminalId, {
+              subject: String(input?.subject ?? ''),
+              activeForm: input?.activeForm as string | undefined
+            })
+          } else if (event.toolName === 'TaskUpdate') {
+            ingestTaskUpdate(terminalId, {
+              taskId: String(input?.taskId ?? ''),
+              status: input?.status as 'pending' | 'in_progress' | 'completed' | undefined,
+              subject: input?.subject as string | undefined,
+              activeForm: input?.activeForm as string | undefined
+            })
+          }
+          break
+        }
+        const filePath =
+          event.type === 'agent:file-edit' && input
+            ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as
+                | string
+                | undefined)
+            : undefined
+        appendPart(terminalId, {
+          type: 'tool-use',
+          toolName: event.toolName ?? 'unknown',
+          callId: event.callId,
+          summary: event.message,
+          ...(filePath && { filePath }),
+          ...(input && { toolInput: input })
+        })
+        break
+      }
+      case 'agent:tool-result':
+        appendPart(terminalId, {
+          type: 'tool-result',
+          callId: event.callId,
+          content: event.content ?? event.message,
+          isError: event.isError
+        })
+        break
+      case 'agent:artifact':
+        if (event.artifact) {
+          appendPart(terminalId, {
+            type: 'artifact',
+            artifactId: event.artifact.id,
+            artifactType: event.artifact.type,
+            title: event.artifact.title,
+            version: event.artifact.version
+          })
+        }
+        break
+      case 'agent:screenshot':
+        if (event.screenshot) {
+          appendPart(terminalId, {
+            type: 'image',
+            dataUri: event.screenshot.dataUri,
+            mediaType: event.screenshot.mediaType,
+            ...(event.screenshot.caption ? { caption: event.screenshot.caption } : {})
+          })
+        }
+        break
+      case 'agent:complete':
+        completeAgentMessage(terminalId, true, 'completed')
+        break
+      case 'agent:error':
+        if (event.message) {
+          appendPart(terminalId, { type: 'error', text: event.message })
+        }
+        completeAgentMessage(terminalId, true, 'error')
+        break
+      case 'turn:end':
+        completeAgentMessage(terminalId, false)
+        break
+      case 'turn:waiting':
+        completeAgentMessage(terminalId, false)
+        setBackgroundWaiting(terminalId, event.pendingTasks ?? [])
+        break
+    }
+  }
+
+  /**
+   * A renderer that reloaded mid-turn (Vite page reload) has no streaming
+   * bubble, so the transport gate drops every content event until turn:end,
+   * which then finds nothing to persist. Main journals the in-flight turn
+   * (TurnJournal); feed it through the same ingestion switch as the live stream.
+   * The first journaled event is always turn:start, which recreates the bubble
+   * and terminal ownership, so no state is set by hand here.
+   */
+  async function replayActiveTurn(conversationId: string): Promise<void> {
+    const snapshot = await window.api.claudeStreamGetActiveTurn(conversationId).catch(() => null)
+    if (!snapshot) return
+    // A turn that started in *this* renderer already has its bubble; replaying
+    // would duplicate parts. (startAgentMessage marks the conv hydrated, so this
+    // path is normally unreachable for such turns — the check is belt-and-braces.)
+    if (findStreamingMessage(snapshot.terminalId)) return
+    for (const event of snapshot.events) ingestStreamEvent(event)
+    persistentStreamConvIds.add(conversationId)
   }
 
   // ── Batched streaming ingestion (WS20-5) ─────────────────────────────────
@@ -1828,8 +1996,21 @@ export const useChatStore = defineStore('chat', () => {
 
     if (convKey !== DRAFT_KEY) {
       const agentId = state.chatSession.agentId
-      const ids: Record<string, string> = { claude: sessionId }
-      if (agentId) ids.claudeAgentId = agentId
+      // Attribute the persisted slot to the brand that actually STARTED this
+      // stream (captured once, at kickoff — see ChatSession.brand), not the
+      // conversation's current composer selection. The composer can move to a
+      // different brand while this stream is still running; re-deriving here
+      // would attribute the running turn's session id to the wrong brand's
+      // slot (see the `sessionIds` doc on ChatSession above). Falls back to
+      // 'claude' only when the capture never happened (legacy rows / very
+      // first event before the stream-start plumbing ran).
+      const brand = state.chatSession.brand ?? 'claude'
+      const ids: Record<string, string> = {
+        ...(state.chatSession.sessionIds ?? {}),
+        [brand]: sessionId
+      }
+      if (agentId) ids[`${brand}AgentId`] = agentId
+      state.chatSession.sessionIds = ids
       window.api
         .chatUpdateConversation(convKey, { sessionIds: ids })
         .catch(reportPersistFailure('session ids'))
@@ -2465,17 +2646,46 @@ export const useChatStore = defineStore('chat', () => {
       // Restore the pinned working directory (WS19-14). Legacy rows persist null —
       // the composer then falls back to the live default via cwdFor().
       state.cwd = conv?.cwd ?? null
-      if (alive && conv?.sessionIds?.claude) {
+      // Resolve which brand's slot to restore into the legacy "last-run" fields:
+      // prefer the conversation's pinned composer selection's brand, falling
+      // back to the legacy 'claude' key so rows persisted before sessionIds was
+      // brand-keyed still resume. See the `sessionIds` doc on ChatSession.
+      const rawSessionIds = conv?.sessionIds ?? {}
+      const composerAgentId = conv?.composerSelection?.agentId
+      const hydrateBrand = composerAgentId ? getAgentById(composerAgentId)?.brand : undefined
+      // resolvedBrand mirrors resolvedSessionId's own fallback exactly — when
+      // hydrateBrand's slot is empty and this falls through to the legacy
+      // `claude` key, the brand attributed to that session id must follow it
+      // to 'claude' too, or a later setClaudeSessionId call would attribute
+      // the next event to hydrateBrand's slot while holding a claude session id.
+      const hasBrandSlot = Boolean(hydrateBrand && rawSessionIds[hydrateBrand])
+      const resolvedSessionId =
+        (hasBrandSlot && rawSessionIds[hydrateBrand!]) || rawSessionIds.claude
+      const resolvedBrand: AgentBrand | undefined = hasBrandSlot
+        ? hydrateBrand
+        : rawSessionIds.claude
+          ? 'claude'
+          : undefined
+      const resolvedAgentId =
+        (hasBrandSlot && rawSessionIds[`${hydrateBrand}AgentId`]) || rawSessionIds.claudeAgentId
+      if (alive && resolvedSessionId) {
         // Stream process is still running — preserve chatSession for reattach.
         state.chatSession = {
-          claudeSessionId: conv.sessionIds.claude,
-          agentId: conv.sessionIds.claudeAgentId
+          claudeSessionId: resolvedSessionId,
+          agentId: resolvedAgentId,
+          brand: resolvedBrand,
+          sessionIds: rawSessionIds
         }
         persistentStreamConvIds.add(conversationId)
       } else {
-        state.chatSession = conv?.sessionIds?.claude
-          ? { claudeSessionId: conv.sessionIds.claude, agentId: conv.sessionIds.claudeAgentId }
-          : {}
+        state.chatSession = resolvedSessionId
+          ? {
+              claudeSessionId: resolvedSessionId,
+              agentId: resolvedAgentId,
+              brand: resolvedBrand,
+              sessionIds: rawSessionIds
+            }
+          : { sessionIds: rawSessionIds }
       }
       // Restore composer agent/effort. FAFO and Fresh stay off (reload-ephemeral).
       if (conv?.composerSelection) {
@@ -2485,6 +2695,7 @@ export const useChatStore = defineStore('chat', () => {
       state.fafoMode = false
       state.freshMode = false
       state.hydrated = true
+      if (alive) await replayActiveTurn(conversationId)
       endPerf()
     } finally {
       const s = convStates.get(conversationId)
@@ -2593,6 +2804,10 @@ export const useChatStore = defineStore('chat', () => {
 
     useOllamaModels().listInstalled()
     useOpenRouterModels().listModels()
+    // Antigravity discovery is NOT eager here (unlike Ollama/OpenRouter, which
+    // are cheap daemon/network checks): for a user who has the IDE installed,
+    // discovery can spawn a ~120MB language-server process. That cost is paid
+    // lazily, only when the agent picker opens (see AgentSelector.vue).
     loadSlashCommands()
 
     // Populate conversation summaries up front so anything that derives from
@@ -2801,6 +3016,7 @@ export const useChatStore = defineStore('chat', () => {
     ingestTaskCreate,
     ingestTaskUpdate,
     ingestPermissionRequest,
+    ingestStreamEvent,
     respondToPermission,
     allowPermission,
     denyPermission,

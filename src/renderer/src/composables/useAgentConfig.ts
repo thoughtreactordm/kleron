@@ -386,6 +386,35 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
   return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
+/**
+ * Resolve the CLI/session id to resume `agent` with, from a chat thread's
+ * session state. `session.sessionIds` is a brand-keyed map (see the
+ * `ChatSession.sessionIds` doc in chat.ts); prefer it so a brand switch
+ * mid-conversation resumes its own session rather than inheriting whichever
+ * brand most recently overwrote the legacy single "last-run" slot
+ * (`claudeSessionId`/`agentId`). Falls back to that legacy slot for threads
+ * that predate the brand-keyed map.
+ *
+ * Shared by Chat.vue's `streamSessionKickoff` and useKickoff.ts's `kickoff()`
+ * so both stream-start paths resume identically — do not reintroduce a
+ * second, divergent copy of this check.
+ */
+export function resumeSessionFor(
+  session: { claudeSessionId?: string; agentId?: string; sessionIds?: Record<string, string> },
+  agent: Pick<AgentConfig, 'id' | 'brand'>
+): string | undefined {
+  const brandSessionId = agent.brand ? session.sessionIds?.[agent.brand] : undefined
+  if (brandSessionId) {
+    const brandAgentId = session.sessionIds?.[`${agent.brand}AgentId`]
+    // Require an explicit agent-id match before resuming this brand's slot —
+    // a missing marker means "unknown", not "safe to assume it matches".
+    // Falls through to the legacy single-slot check below, same as an
+    // explicit mismatch always did.
+    if (brandAgentId === agent.id) return brandSessionId
+  }
+  return session.agentId === agent.id ? session.claudeSessionId : undefined
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()

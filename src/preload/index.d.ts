@@ -503,6 +503,9 @@ declare global {
       ) => Promise<{ delivered: boolean; needsResume: boolean }>
       claudeStreamEnd: (conversationId: string) => Promise<void>
       claudeStreamIsAlive: (conversationId: string) => Promise<boolean>
+      claudeStreamGetActiveTurn: (
+        conversationId: string
+      ) => Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null>
       onStreamIdleEnd: (
         callback: (payload: { conversationId: string; terminalId: string }) => void
       ) => () => void

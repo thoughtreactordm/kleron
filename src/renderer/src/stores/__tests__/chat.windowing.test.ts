@@ -10,8 +10,27 @@ import type { ChatMessage } from '../../types'
 // correct even though only the tail lives in memory.
 // ---------------------------------------------------------------------------
 
-function persistedMsg(id: string, sortOrder: number, role: 'user' | 'agent' = 'user') {
-  return { id, role, content: id, timestamp: sortOrder, sortOrder, parts: [] }
+import type { PersistedChatMessage } from '@shared/chatDb'
+
+function persistedMsg(
+  id: string,
+  sortOrder: number,
+  role: 'user' | 'agent' = 'user'
+): PersistedChatMessage {
+  return {
+    id,
+    conversationId: 'conv-test',
+    role,
+    content: id,
+    displayContent: null,
+    timestamp: String(sortOrder),
+    terminalId: null,
+    agentLabel: null,
+    agentIcon: null,
+    gagGif: null,
+    sortOrder,
+    parts: []
+  }
 }
 
 function mockPage(

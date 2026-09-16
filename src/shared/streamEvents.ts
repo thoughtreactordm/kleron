@@ -40,6 +40,14 @@ export type UsageSource =
   | 'kimi'
   | 'antigravity'
 
+export const STREAM_TERMINAL_PREFIX = 'stream:'
+
+/** In-flight turn on a still-alive session, for renderer reattach after a reload. */
+export interface ActiveTurnSnapshot {
+  terminalId: string
+  events: StreamEvent[]
+}
+
 /** A background task the CLI is running out-of-band (a `run_in_background` Bash
  *  command, or a `Task`/sub-agent). Derived from the CLI's `system/task_*`
  *  events. The turn that spawned it can end while the task is still in flight —
