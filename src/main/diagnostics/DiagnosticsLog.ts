@@ -1,0 +1,130 @@
+// =============================================================================
+// DiagnosticsLog — the JSONL sink behind the crash / reload diagnostics.
+// =============================================================================
+// Pure Node: no Electron import, so it is unit-testable against a temp dir and
+// usable before `app` is ready. `mainDiagnostics.ts` owns the singleton and the
+// Electron wiring.
+//
+// Writes are synchronous on purpose. The entries that matter most are the ones
+// written in the last milliseconds before a crash or a page reload, and an
+// async queue is exactly what gets lost then. Volume is bounded by rotation.
+// =============================================================================
+
+import fs from 'fs'
+import path from 'path'
+import { compactData, truncateText, type DiagDump, type DiagEntry } from '@shared/diagnostics'
+
+export interface DiagnosticsLogOptions {
+  filePath: string
+  /** Rotate when the file would exceed this many bytes. */
+  maxBytes?: number
+  /** How many rotated generations to keep (`name.1.jsonl` … `name.N.jsonl`). */
+  keepRotated?: number
+  /** In-memory tail served to `dump()`. */
+  ringSize?: number
+}
+
+export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024
+export const DEFAULT_KEEP_ROTATED = 2
+export const DEFAULT_RING_SIZE = 500
+/** After this many consecutive write failures the sink goes quiet instead of retrying forever. */
+const MAX_CONSECUTIVE_WRITE_FAILURES = 5
+
+export type DiagRecordInput = Omit<DiagEntry, 'ts'> & { ts?: string }
+
+export class DiagnosticsLog {
+  readonly filePath: string
+  private readonly maxBytes: number
+  private readonly keepRotated: number
+  private readonly ringSize: number
+  private readonly ring: DiagEntry[] = []
+  private dropped = 0
+  private bytes = 0
+  private writeFailures = 0
+
+  constructor(opts: DiagnosticsLogOptions) {
+    this.filePath = opts.filePath
+    this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES
+    this.keepRotated = opts.keepRotated ?? DEFAULT_KEEP_ROTATED
+    this.ringSize = opts.ringSize ?? DEFAULT_RING_SIZE
+    try {
+      fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
+      this.bytes = fs.existsSync(this.filePath) ? fs.statSync(this.filePath).size : 0
+    } catch {
+      this.writeFailures = MAX_CONSECUTIVE_WRITE_FAILURES
+    }
+  }
+
+  /** True while the sink is still writing to disk (the ring keeps working regardless). */
+  get writable(): boolean {
+    return this.writeFailures < MAX_CONSECUTIVE_WRITE_FAILURES
+  }
+
+  record(input: DiagRecordInput): DiagEntry {
+    const entry: DiagEntry = {
+      ts: input.ts ?? new Date().toISOString(),
+      src: input.src,
+      level: input.level,
+      tag: input.tag,
+      msg: truncateText(input.msg),
+      ...(input.data ? { data: compactData(input.data) } : {}),
+      ...(typeof input.wc === 'number' ? { wc: input.wc } : {}),
+      ...(typeof input.epoch === 'string' ? { epoch: input.epoch } : {}),
+      ...(typeof input.hmr === 'number' ? { hmr: input.hmr } : {})
+    }
+    this.ring.push(entry)
+    if (this.ring.length > this.ringSize) {
+      const over = this.ring.length - this.ringSize
+      this.dropped += over
+      this.ring.splice(0, over)
+    }
+    this.append(entry)
+    return entry
+  }
+
+  dump(limit?: number): DiagDump {
+    const entries =
+      typeof limit === 'number' && limit >= 0 ? this.ring.slice(-limit) : [...this.ring]
+    return { entries, dropped: this.dropped, filePath: this.filePath }
+  }
+
+  private append(entry: DiagEntry): void {
+    if (!this.writable) return
+    let line: string
+    try {
+      line = `${JSON.stringify(entry)}\n`
+    } catch {
+      return
+    }
+    const size = Buffer.byteLength(line)
+    try {
+      if (this.bytes + size > this.maxBytes) this.rotate()
+      fs.appendFileSync(this.filePath, line)
+      this.bytes += size
+      this.writeFailures = 0
+    } catch {
+      this.writeFailures += 1
+    }
+  }
+
+  /** `name.jsonl` → `name.1.jsonl` → … → `name.N.jsonl`, oldest dropped. */
+  private rotate(): void {
+    if (this.keepRotated <= 0) {
+      fs.rmSync(this.filePath, { force: true })
+    } else {
+      for (let n = this.keepRotated; n >= 1; n--) {
+        const from = n === 1 ? this.filePath : rotatedPath(this.filePath, n - 1)
+        const to = rotatedPath(this.filePath, n)
+        fs.rmSync(to, { force: true })
+        if (fs.existsSync(from)) fs.renameSync(from, to)
+      }
+    }
+    this.bytes = 0
+  }
+}
+
+export function rotatedPath(filePath: string, generation: number): string {
+  const ext = path.extname(filePath)
+  const base = ext ? filePath.slice(0, -ext.length) : filePath
+  return `${base}.${generation}${ext}`
+}
