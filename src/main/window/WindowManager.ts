@@ -12,7 +12,7 @@ import path from 'path'
 import { menuSchema, type MenuActionId } from '@shared/menuSchema'
 import { is } from '@electron-toolkit/utils'
 import { ptyRegistry } from '../services/ptyRegistry'
-import { claudeStreamSessionService } from '../services/ClaudeStreamSession'
+import { agentSessionService } from '../services/AgentSessionService'
 import { getPreviewSessionManager } from '../preview/PreviewSessionManager'
 import { closeAllPopoutWindows } from './PopoutWindowManager'
 const icon = app.isPackaged
@@ -155,7 +155,10 @@ export function createWindow(): void {
       .stopAll()
       .catch(() => {})
 
-    claudeStreamSessionService.stopAll()
+    // Superset of claudeStreamSessionService.stopAll() — also stops
+    // codex/cursor/http-agentic/antigravity sessions (and frees their
+    // TurnJournal entries) instead of leaking them for the main process's life.
+    agentSessionService.stopAll()
 
     for (const term of Array.from(ptyRegistry.values())) {
       try {

@@ -23,7 +23,16 @@
       />
     </UTooltip>
     <UTooltip
-      v-if="meta && !meta.available"
+      v-if="meta?.healthHint"
+      :text="meta.healthHint"
+    >
+      <UIcon
+        name="i-lucide-triangle-alert"
+        class="size-3.5 text-warning shrink-0"
+      />
+    </UTooltip>
+    <UTooltip
+      v-else-if="meta && !meta.available"
       :text="meta.unavailableHint ?? 'Not installed'"
     >
       <UIcon
@@ -53,6 +62,15 @@ export interface AgentSelectorTrailingMeta {
   metered: boolean
   available: boolean
   unavailableHint?: string
+  /**
+   * Non-blocking degraded-health hint (e.g. Antigravity discovery falling back
+   * to a seed catalog, or a version gate). Unlike `unavailableHint` this does
+   * NOT imply `available: false` — the agent may still work, it's just
+   * unverified. It takes the trailing icon slot instead of the selected
+   * checkmark when both would otherwise apply; selection is still visible via
+   * the row's own `active` highlighting in the command palette.
+   */
+  healthHint?: string
 }
 
 const props = defineProps<{
@@ -63,6 +81,12 @@ const props = defineProps<{
 const visible = computed(() => {
   const meta = props.meta
   if (!meta) return false
-  return meta.badges.length > 0 || meta.metered || !meta.available || !!props.selected
+  return (
+    meta.badges.length > 0 ||
+    meta.metered ||
+    !meta.available ||
+    !!meta.healthHint ||
+    !!props.selected
+  )
 })
 </script>

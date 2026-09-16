@@ -710,6 +710,12 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Default Cozy Spacious Compact Quiet transcript spacing thinking tool collapse visibility'
   },
   {
+    id: 'chat.messageWindowSize',
+    section: 'chat',
+    label: 'Message Window Size',
+    description: 'Number of recent messages loaded into the chat transcript viewport pagination'
+  },
+  {
     id: 'chat.queue.autoSend',
     section: 'chat',
     label: 'Auto-Send Queued Messages',
@@ -1107,6 +1113,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     section: 'ai',
     label: 'Kimi Base URL',
     description: 'Moonshot Kimi API base URL api.moonshot.cn api.moonshot.ai international'
+  },
+  {
+    id: 'antigravity.overrideIdeVersion',
+    section: 'ai',
+    label: 'Antigravity Override IDE Version',
+    description:
+      'Explicit Antigravity IDE version override Google Cascade language server version gate'
+  },
+  {
+    id: 'antigravity.turnTimeoutMs',
+    section: 'ai',
+    label: 'Antigravity Turn Timeout',
+    description:
+      'Wall-clock timeout for a single Antigravity Cascade RPC call Google Gemini language server'
   },
   {
     id: 'secrets.allowPlaintextFallback',

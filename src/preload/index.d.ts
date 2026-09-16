@@ -294,6 +294,10 @@ declare global {
         | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
         | { ok: false; error: { type: string; message: string } }
       >
+      antigravityListModels: () => Promise<{
+        models: { key: string; displayName: string }[]
+        health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
+      }>
       // Capability detection
       capabilitiesDetect: () => Promise<import('@shared/capabilities').CapabilityMap>
       capabilitiesRefresh: () => Promise<import('@shared/capabilities').CapabilityMap>
@@ -505,7 +509,7 @@ declare global {
       // Kleron MCP bridge (0.9 — runtime adapter)
       kleronMcpIssueSession: (opts: {
         conversationId: string
-        brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
+        brand: import('../shared/adapters/types').AgentBrand
         agentLabel?: string
         transport?: 'one-shot' | 'stream-session'
         terminalId?: string

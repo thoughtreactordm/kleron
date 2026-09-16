@@ -237,6 +237,46 @@
     </SettingsSection>
 
     <SettingsSection
+      label="Antigravity"
+      description="Google Cascade agent via the local Antigravity language server. No API key — auth rides your existing Antigravity IDE sign-in."
+    >
+      <UCard>
+        <div class="space-y-4">
+          <div v-show="vis('antigravity.overrideIdeVersion')">
+            <label class="block type-item-title mb-1">Override IDE Version</label>
+            <UInput
+              :model-value="settingsStore.get('antigravity.overrideIdeVersion') as string"
+              size="sm"
+              placeholder="Auto-detect installed version"
+              @update:model-value="settingsStore.set('antigravity.overrideIdeVersion', $event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              Usually left blank. Only set this if the model picker shows a version-gated warning —
+              Antigravity rejected this build as out of date.
+            </p>
+          </div>
+          <div v-show="vis('antigravity.turnTimeoutMs')">
+            <label class="block type-item-title mb-1">Turn Timeout (ms)</label>
+            <UInput
+              :model-value="antigravityTurnTimeoutMs"
+              type="number"
+              size="sm"
+              :min="30000"
+              :max="600000"
+              :step="10000"
+              class="w-40"
+              @update:model-value="setAntigravityTurnTimeoutMs($event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              Wall-clock timeout for a single Cascade RPC call before it's treated as dead and
+              retried. Default: 120000
+            </p>
+          </div>
+        </div>
+      </UCard>
+    </SettingsSection>
+
+    <SettingsSection
       label="Secret storage"
       description="How provider API keys are stored on this machine."
     >
@@ -312,6 +352,16 @@ function setNumCtx(value: string | number): void {
   const n = Math.round(Number(value))
   if (!Number.isFinite(n)) return
   settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
+}
+
+const antigravityTurnTimeoutMs = computed(
+  () => settingsStore.get('antigravity.turnTimeoutMs') as number
+)
+
+function setAntigravityTurnTimeoutMs(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('antigravity.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
 }
 
 // The installed-model list is owned by the shared composable, so the override

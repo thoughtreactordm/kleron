@@ -21,6 +21,7 @@ import {
 import { codexExecSession } from '../adapters/codex/session'
 import { cursorExecSession } from '../adapters/cursor/session'
 import { httpAgenticSession } from '../adapters/http-agentic/session'
+import { antigravitySession } from '../adapters/antigravity/session'
 import type { AgentBrand } from '../../shared/adapters/types'
 import type { AgentImageBlock } from '@shared/agentImages'
 
@@ -54,6 +55,7 @@ export class AgentSessionService {
   private implFor(brand: AgentBrand): AgentSessionImpl {
     if (brand === 'openai') return codexExecSession
     if (brand === 'cursor') return cursorExecSession
+    if (brand === 'antigravity') return antigravitySession
     if (HTTP_AGENTIC_BRANDS.has(brand)) return httpAgenticSession
     return claudeStreamSessionService
   }
@@ -101,6 +103,7 @@ export class AgentSessionService {
     codexExecSession.stopAll()
     cursorExecSession.stopAll()
     httpAgenticSession.stopAll()
+    antigravitySession.stopAll()
   }
 }
 

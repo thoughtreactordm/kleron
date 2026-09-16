@@ -38,6 +38,7 @@ export type UsageSource =
   | 'openai'
   | 'openrouter'
   | 'kimi'
+  | 'antigravity'
 
 /** A background task the CLI is running out-of-band (a `run_in_background` Bash
  *  command, or a `Task`/sub-agent). Derived from the CLI's `system/task_*`

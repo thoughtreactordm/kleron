@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerOpenRouterHandlers } from './ipc/openrouterHandlers'
+import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
@@ -153,6 +154,7 @@ app.whenReady().then(() => {
   registerSecretsHandlers()
   registerOllamaHandlers()
   registerOpenRouterHandlers()
+  registerAntigravityHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
   registerMcpLibraryHandlers()
