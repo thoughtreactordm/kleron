@@ -321,13 +321,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, toRef } from 'vue'
+import { computed, ref, toRef, watch } from 'vue'
 import type { KanbanCard } from '@shared/kanban'
 import type { AgentConfig, EffortLevel } from '@renderer/types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 import { DEFAULT_KANBAN_COLUMNS } from '@shared/kanban'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { agentBrandLabel } from '@shared/agentBrands'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useWorktreeActions } from '@renderer/composables/useWorktreeActions'
 import { useCardWorktree } from '@renderer/composables/useCardWorktree'
@@ -356,11 +358,19 @@ const kanban = useKanbanStore()
 const bindings = useTaskBindingsStore()
 const settingsStore = useSettingsStore()
 const { agents } = useAgentConfig()
+const antigravity = useAntigravityModels()
 const { kickoffCard } = useKickoff()
 const { openWiki } = useWikiPanel()
 const toast = useToast()
 
 const popoverOpen = ref(false)
+// Antigravity/Google discovery is lazy (spawns a language server) and only
+// fires when a picker opens — mirrors AgentSelector.vue's own trigger, needed
+// here because this popover builds its own agent menu instead of using
+// <AgentSelector>.
+watch(popoverOpen, (isOpen) => {
+  if (isOpen) antigravity.ensureModelsLoaded()
+})
 const cw = useCardWorktree(toRef(() => props.card.taskId))
 const badge = computed(() => cw.badge.value)
 
@@ -393,12 +403,6 @@ const selectedAgent = computed<AgentConfig | undefined>(
     availableAgents.value.find((a) => a.id === selectedAgentId.value) ?? availableAgents.value[0]
 )
 
-const BRAND_LABELS: Record<string, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  openai: 'OpenAI'
-}
-
 const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
   const groups = new Map<string, AgentConfig[]>()
   for (const agent of agents.value) {
@@ -409,7 +413,7 @@ const agentMenuItems = computed<DropdownMenuItem[][]>(() => {
   }
   const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
     const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-    const label = BRAND_LABELS[brand] ?? brand
+    const label = agentBrandLabel(brand)
     const icon = brandAgents[0]?.icon
     if (cap && !capStore.isAvailable(cap)) {
       return {
@@ -499,7 +503,7 @@ const setAgentMenuItems = computed<DropdownMenuItem[][]>(() => {
   }
   const items: DropdownMenuItem[] = Array.from(groups.entries()).map(([brand, brandAgents]) => {
     const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-    const label = BRAND_LABELS[brand] ?? brand
+    const label = agentBrandLabel(brand)
     const icon = brandAgents[0]?.icon
     if (cap && !capStore.isAvailable(cap)) {
       return {

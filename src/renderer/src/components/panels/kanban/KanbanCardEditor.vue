@@ -293,6 +293,8 @@ import { useKanbanStore } from '@renderer/stores/kanban'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
+import { agentBrandLabel } from '@shared/agentBrands'
 import { workstreamBadgeColor, workstreamDotStyle } from '@renderer/utils/workstreamColor'
 import MarkdownEditor from '@renderer/components/shared/markdown/MarkdownEditor.vue'
 import MarkdownViewer from '@renderer/components/shared/markdown/MarkdownViewer.vue'
@@ -312,6 +314,11 @@ const kanban = useKanbanStore()
 const settingsStore = useSettingsStore()
 const sidePanel = useKanbanSidePanel()
 const { agents, isAgentAvailable, getAgentById } = useAgentConfig()
+const antigravity = useAntigravityModels()
+// Antigravity/Google discovery is lazy (spawns a language server) — this
+// editor is v-if-mounted only while open, so onMounted is the open trigger,
+// mirroring AgentSelector.vue's own popover-open trigger.
+onMounted(() => antigravity.ensureModelsLoaded())
 
 const isNew = computed(() => props.card === null)
 const bodyMode = ref<'edit' | 'view'>('edit')
@@ -459,13 +466,6 @@ const cardDependsOnItems = computed(() =>
 // ── Agent + effort (kickoff defaults) ───────────────────────────────────────
 // Mirrors the kickoff picker (KanbanCardPopover): a brand-grouped agent list
 // plus a brand-filtered effort list. Stored on the card so kickoff pre-selects.
-const BRAND_LABELS: Record<string, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  openai: 'OpenAI',
-  ollama: 'Ollama'
-}
-
 // reka-ui forbids an empty-string select value — sentinels stand in for "unset".
 const NO_AGENT = '__default__'
 const NO_EFFORT = '__default__'
@@ -486,7 +486,7 @@ const agentItems = computed(() => {
     { label: 'Default — chosen at kickoff', value: NO_AGENT, icon: 'i-lucide-sparkles' }
   ]
   for (const [brand, list] of groups) {
-    items.push({ type: 'label', label: BRAND_LABELS[brand] ?? brand })
+    items.push({ type: 'label', label: agentBrandLabel(brand) })
     for (const a of list) {
       items.push({ label: a.label, value: a.id, icon: a.icon, disabled: !isAgentAvailable(a) })
     }
