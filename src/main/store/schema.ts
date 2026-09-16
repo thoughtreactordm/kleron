@@ -39,7 +39,8 @@ export const ALLOWED_STORE_KEYS = new Set([
   'recentWorkspaces',
   'activeProject',
   'insights.savedViews',
-  'chat.lastConversationId'
+  'chat.lastConversationId',
+  'worktrees.records'
 ])
 
 export const ALLOWED_STORE_KEY_PREFIXES = ['timeline_', 'wellbeing_']
