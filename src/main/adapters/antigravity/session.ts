@@ -36,6 +36,7 @@ import {
   type CascadeInteractionHandler
 } from './AntigravityCascadeProtocol'
 import { buildEditSnapshotFromCascadeToolResult } from './cascadeEditSnapshots'
+import { buildAntigravitySystemPrompt } from './cascadeSystemPrompt'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
 import type { McpEndpointInput } from './cascadeMcpConfig'
 
@@ -243,13 +244,8 @@ export class AntigravitySession {
    * token (`kleron-xxxxxxxx`) the model has no other way to make sense of.
    */
   private buildSystemPrompt(entry: AntigravitySessionEntry): string | undefined {
-    if (!entry.mcpServerName) return undefined
-    return (
-      `You are running inside Kleron, a desktop development workspace. The MCP tool group ` +
-      `named "${entry.mcpServerName}" is Kleron's own bridge — use those tools when the ` +
-      `user's request calls for managing this project's kanban board, wiki, or other ` +
-      `Kleron-specific project state.`
-    )
+    const delegatorEnabled = settingsService.get('agents.delegator.enabled')
+    return buildAntigravitySystemPrompt(entry.cwd, delegatorEnabled, entry.mcpServerName)
   }
 
   /**

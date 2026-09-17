@@ -17,6 +17,9 @@
 // `runTool` into the KRA runner. See [[delegator-design]] (Q1, Q2).
 
 import { spawn } from 'child_process'
+import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
+import { AntigravityCascadeClient } from '../../adapters/antigravity/AntigravityCascadeClient'
+import { AntigravityCascadeProtocol } from '../../adapters/antigravity/AntigravityCascadeProtocol'
 import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
 import { resolveLoginShellPATH } from '../shells'
 import { claudeDelegatePermissionArgs } from './toolCatalog'
@@ -361,3 +364,87 @@ export function runClaudeDelegate(params: ClaudeDelegateParams): Promise<Delegat
     proc.stdin?.end(stdin)
   })
 }
+
+// -- Antigravity runner --
+
+export interface AntigravityDelegateParams {
+  model: string
+  prompt: string
+  preload?: PreloadDoc[]
+  allowBash?: boolean
+  cwd?: string
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
+export async function runAntigravityDelegate(params: AntigravityDelegateParams): Promise<DelegateRunResult> {
+  const timeoutMs = resolveTimeoutMs(params.timeoutMs)
+  const startedAt = Date.now()
+
+  const fail = (error: string): DelegateRunResult => ({
+    success: false,
+    text: '',
+    model: params.model,
+    durationMs: Date.now() - startedAt,
+    error
+  })
+
+  if (params.signal?.aborted) {
+    return fail('Delegate was cancelled.')
+  }
+
+  const server = AntigravityServerManager.shared()
+  const client = new AntigravityCascadeClient(server)
+  const protocol = new AntigravityCascadeProtocol({ cascadeClient: client })
+
+  const cwd = params.cwd ?? process.cwd()
+  let cascadeId: string
+  try {
+    const started = await client.startCascade(cwd, params.model, 30000, params.signal)
+    cascadeId = started.cascadeId
+  } catch (err) {
+    return fail(`Failed to start cascade: ${err}`)
+  }
+
+  const userMessage = formatPreload(params.preload) + params.prompt
+  const systemPrompt = delegateSystemPrompt(params.allowBash === true)
+
+  let text = ''
+  let error = ''
+
+  try {
+    for await (const ev of protocol.run({
+      cascadeId,
+      modelKeyOrEnum: params.model,
+      userMessage,
+      systemPrompt,
+      maxGeneratorInvocations: 10,
+      timeoutMs,
+      abortSignal: params.signal
+    })) {
+      if (params.signal?.aborted) break
+      if (ev.type === 'text') {
+        text += ev.content
+      } else if (ev.type === 'error') {
+        error = ev.error
+      }
+    }
+  } catch (err) {
+    return fail(`Cascade run failed: ${err}`)
+  }
+
+  if (params.signal?.aborted) {
+    return fail('Delegate was cancelled.')
+  }
+  if (error && !text) {
+    return fail(error)
+  }
+
+  return {
+    success: true,
+    text: text.trim(),
+    model: params.model,
+    durationMs: Date.now() - startedAt
+  }
+}
+
