@@ -355,6 +355,8 @@ export interface SettingsSchema {
   'chat.densityMode': ChatDensityMode
   /** Send queued messages automatically when a turn finishes (off = hold them until pushed) */
   'chat.queue.autoSend': boolean
+  /** Open subagent cards in the transcript expanded (prompt, activity, result) instead of collapsed */
+  'chat.subagents.expandByDefault': boolean
 
   // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
   /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */
@@ -535,6 +537,13 @@ export interface SettingsSchema {
   'antigravity.overrideIdeVersion': string
   /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */
   'antigravity.turnTimeoutMs': number
+  /**
+   * How long (seconds) a Cascade turn that ended with background work still
+   * running (timers, background commands, native subagents) stays parked waiting
+   * for the cascade to wake itself. 0 = never wait; the turn ends as soon as the
+   * model stops talking.
+   */
+  'antigravity.backgroundWaitMaxSeconds': number
   /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.
