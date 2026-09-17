@@ -1,7 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenAiCompatProvider } from '../../../adapters/http-agentic/providers/openaiCompat'
-import { delegateSystemPrompt, formatPreload, resolveTimeoutMs, runKraDelegate } from '../runners'
 import type { ToolCall } from '../../../adapters/http-agentic/request'
+
+// `runners.ts` pulls in the Antigravity runner's `applyAntigravityServerConfig`
+// helper, which (like `AntigravitySession`) reads the real `settingsService`
+// singleton -- constructing it touches `app.getPath()`, which has no stub in
+// this electron-free vitest run. None of the
+// KRA-runner tests below exercise the Antigravity path, so the whole helper
+// module is stubbed out rather than pulling SettingsService's mock in here too.
+vi.mock('../../../adapters/antigravity/serverConfig', () => ({
+  applyAntigravityServerConfig: vi.fn()
+}))
+
+import { delegateSystemPrompt, formatPreload, resolveTimeoutMs, runKraDelegate } from '../runners'
 
 /** A fetch that returns each queued SSE body once, in order. */
 function stubFetchSequence(bodies: string[]): void {

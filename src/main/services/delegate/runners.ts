@@ -19,7 +19,11 @@
 import { spawn } from 'child_process'
 import { AntigravityServerManager } from '../../adapters/antigravity/AntigravityServerManager'
 import { AntigravityCascadeClient } from '../../adapters/antigravity/AntigravityCascadeClient'
-import { AntigravityCascadeProtocol } from '../../adapters/antigravity/AntigravityCascadeProtocol'
+import {
+  AntigravityCascadeProtocol,
+  type CascadeInteractionHandler
+} from '../../adapters/antigravity/AntigravityCascadeProtocol'
+import { applyAntigravityServerConfig } from '../../adapters/antigravity/serverConfig'
 import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
 import { resolveLoginShellPATH } from '../shells'
 import { claudeDelegatePermissionArgs } from './toolCatalog'
@@ -371,13 +375,53 @@ export interface AntigravityDelegateParams {
   model: string
   prompt: string
   preload?: PreloadDoc[]
+  /** Shell access granted (`agents.delegator.allowBash`) — gates native `run_command`. */
   allowBash?: boolean
   cwd?: string
   timeoutMs?: number
   signal?: AbortSignal
 }
 
-export async function runAntigravityDelegate(params: AntigravityDelegateParams): Promise<DelegateRunResult> {
+/**
+ * `allowBash: false` interaction handler: runs the turn in `'ask'` mode (see
+ * `toInteractionMode`/`buildInteractionHandler` in `session.ts`) so a native
+ * `run_command` step parks in `CORTEX_STEP_STATUS_WAITING` instead of
+ * executing under the client's `'auto-allow'` default, then denies it
+ * outright — a delegate promised no shell access must not get one just
+ * because nothing ever asked. Any other `requestedInteraction` kind is
+ * declined (returns null), the same way `AntigravitySession` declines it: a
+ * plain allow/deny can't answer most of those meaningfully anyway. `'ask'`
+ * gates `run_command` only, not `write_to_file` — delegates may still author
+ * files, matching `delegateSystemPrompt`'s own promise.
+ */
+function denyShellInteractionHandler(): CascadeInteractionHandler {
+  return async (req) => {
+    if (req.kind !== 'permission') return null
+    return {
+      permission: {
+        allow: false,
+        userDenyInstruction: 'Shell commands are disabled for this delegate (allowBash is off).'
+      }
+    }
+  }
+}
+
+/**
+ * Run one bounded Cascade turn and return its result. Never throws — an
+ * abort, timeout, provider error, or `error` event all become
+ * `{ success: false, error }`. Mirrors `runKraDelegate`'s wall-clock shape: a
+ * timer + `AbortController` composed with the caller's `signal`, both fed to
+ * every cascade call so a slow/wedged turn is actually bounded rather than
+ * just the per-poll RPCs (`protocol.run`'s own `timeoutMs` is a per-step
+ * pending budget, not a turn-total one — see its header). Any exit that did
+ * not consume the protocol's `complete` event — abort, timeout, thrown error,
+ * a bare `error` event — cancels the cascade server-side in `finally` so it
+ * is never left running orphaned, the same `cancelInvocation(...).catch(() =>
+ * {})` fire-and-forget style `AntigravitySession` already uses.
+ */
+export async function runAntigravityDelegate(
+  params: AntigravityDelegateParams
+): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
   const startedAt = Date.now()
 
@@ -394,57 +438,101 @@ export async function runAntigravityDelegate(params: AntigravityDelegateParams):
   }
 
   const server = AntigravityServerManager.shared()
+  applyAntigravityServerConfig(server)
   const client = new AntigravityCascadeClient(server)
-  const protocol = new AntigravityCascadeProtocol({ cascadeClient: client })
 
+  const controller = new AbortController()
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onExternalAbort = (): void => controller.abort()
+  params.signal?.addEventListener('abort', onExternalAbort, { once: true })
+
+  const allowBash = params.allowBash === true
   const cwd = params.cwd ?? process.cwd()
-  let cascadeId: string
-  try {
-    const started = await client.startCascade(cwd, params.model, 30000, params.signal)
-    cascadeId = started.cascadeId
-  } catch (err) {
-    return fail(`Failed to start cascade: ${err}`)
-  }
-
-  const userMessage = formatPreload(params.preload) + params.prompt
-  const systemPrompt = delegateSystemPrompt(params.allowBash === true)
-
-  let text = ''
-  let error = ''
+  let cascadeId: string | undefined
+  let completed = false
 
   try {
-    for await (const ev of protocol.run({
-      cascadeId,
-      modelKeyOrEnum: params.model,
-      userMessage,
-      systemPrompt,
-      maxGeneratorInvocations: 10,
-      timeoutMs,
-      abortSignal: params.signal
-    })) {
-      if (params.signal?.aborted) break
-      if (ev.type === 'text') {
-        text += ev.content
-      } else if (ev.type === 'error') {
-        error = ev.error
-      }
+    let started: { cascadeId: string }
+    try {
+      started = await client.startCascade(cwd, params.model, 30000, controller.signal)
+    } catch (err) {
+      if (timedOut) return fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
+      if (controller.signal.aborted) return fail('Delegate was cancelled.')
+      return fail(`Failed to start cascade: ${err}`)
     }
-  } catch (err) {
-    return fail(`Cascade run failed: ${err}`)
-  }
+    cascadeId = started.cascadeId
 
-  if (params.signal?.aborted) {
-    return fail('Delegate was cancelled.')
-  }
-  if (error && !text) {
-    return fail(error)
-  }
+    const protocol = allowBash
+      ? new AntigravityCascadeProtocol({ cascadeClient: client })
+      : new AntigravityCascadeProtocol({
+          cascadeClient: client,
+          interactionHandler: denyShellInteractionHandler()
+        })
 
-  return {
-    success: true,
-    text: text.trim(),
-    model: params.model,
-    durationMs: Date.now() - startedAt
+    const userMessage = formatPreload(params.preload) + params.prompt
+    const systemPrompt = delegateSystemPrompt(allowBash)
+
+    let text = ''
+    let sawError: string | null = null
+    let caughtErr: unknown = null
+
+    try {
+      for await (const ev of protocol.run({
+        cascadeId,
+        modelKeyOrEnum: params.model,
+        userMessage,
+        systemPrompt,
+        maxGeneratorInvocations: DELEGATE_DEFAULTS.maxIterations,
+        timeoutMs,
+        interactionMode: allowBash ? undefined : 'ask',
+        abortSignal: controller.signal
+      })) {
+        if (controller.signal.aborted) break
+        if (ev.type === 'text') {
+          text += ev.content
+        } else if (ev.type === 'error') {
+          sawError = ev.error
+        } else if (ev.type === 'complete') {
+          completed = true
+        }
+      }
+    } catch (err) {
+      caughtErr = err
+    }
+
+    // Precedence matches the Claude/KRA runners: a timeout or an external
+    // cancel explains the outcome even if a generic error also surfaced.
+    if (timedOut) {
+      return fail(`Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`)
+    }
+    if (controller.signal.aborted) {
+      return fail('Delegate was cancelled.')
+    }
+    if (caughtErr) {
+      return fail(`Cascade run failed: ${caughtErr}`)
+    }
+    if (sawError) {
+      return fail(sawError)
+    }
+    if (!completed) {
+      return fail('Cascade run ended without completing.')
+    }
+
+    return {
+      success: true,
+      text: text.trim(),
+      model: params.model,
+      durationMs: Date.now() - startedAt
+    }
+  } finally {
+    clearTimeout(timer)
+    params.signal?.removeEventListener('abort', onExternalAbort)
+    if (cascadeId && !completed) {
+      void client.cancelInvocation(cascadeId, true).catch(() => {})
+    }
   }
 }
-
