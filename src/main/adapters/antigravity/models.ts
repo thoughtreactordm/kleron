@@ -46,13 +46,13 @@ export interface ProviderCatalogHealth {
  */
 export const SEED_GEMINI_MODELS: ReadonlyArray<{ key: string; displayName: string }> =
   Object.freeze([
-    { key: 'gemini-3-flash-agent', displayName: 'Gemini 3.5 Flash (High)' },
-    { key: 'gemini-3.5-flash-low', displayName: 'Gemini 3.5 Flash (Medium)' },
-    { key: 'gemini-3.5-flash-extra-low', displayName: 'Gemini 3.5 Flash (Low)' }
+    { key: 'gemini-3.7-flash', displayName: 'Gemini 3.7 Flash' },
+    { key: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash (High)' },
+    { key: 'gemini-3.5-flash-low', displayName: 'Gemini 3.5 Flash (Low)' }
   ])
 
 /** Default model key for a new Antigravity session. */
-export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3-flash-agent'
+export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3.7-flash'
 
 /**
  * Strip a namespace prefix off a stored model id, if the host namespaces

@@ -25,8 +25,8 @@ export const ANTIGRAVITY_ADAPTER: KleronAgentAdapter = {
   capabilities: {
     // 'ask' mode was proven live to gate run_command; 'plan' is deliberately
     // left out of permissionModes below since 'ask' does NOT gate
-    // write_to_file yet — see the note on toInteractionMode() in session.ts.
-    nativeInteractionTools: true,
+    // write_to_file yet - see the note on toInteractionMode() in session.ts.
+    nativeInteractionTools: false,
     mcp: 'streamable-http',
     planFlow: 'none',
     multiTurn: 'stream-session', // resumes via a persisted cascade id, not a resume-exec re-spawn

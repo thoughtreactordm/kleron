@@ -22,6 +22,7 @@ import { DelegateJobService } from './DelegateJobService'
 import {
   runClaudeDelegate,
   runKraDelegate,
+  runAntigravityDelegate,
   type DelegateRunResult,
   type PreloadDoc
 } from './runners'
@@ -186,6 +187,16 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
 
   if (target.brand === 'claude') {
     return runClaudeDelegate({
+      model: target.model,
+      prompt: opts.prompt,
+      preload,
+      allowBash,
+      cwd,
+      timeoutMs,
+      signal: opts.signal
+    })
+  } else if (target.brand === 'antigravity') {
+    return runAntigravityDelegate({
       model: target.model,
       prompt: opts.prompt,
       preload,
