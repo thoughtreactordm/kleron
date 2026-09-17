@@ -109,7 +109,7 @@ interface AntigravitySessionEntry {
    * closing the visible turn) and must not emit anything for the old one.
    * Cleared by that same handler once observed -- see `startTurn()`.
    */
-  pendingClose: 'restarted' | null
+  pendingClose: boolean
   /**
    * Every native `invoke_subagent` child ever spawned this session, keyed by
    * `conversationId`, retained even after the task is cleared from
@@ -213,6 +213,10 @@ function eventTypeFor(toolName: string): StreamEvent['type'] {
 function toInteractionMode(mode: ClaudePermissionMode): CascadeInteractionMode {
   return mode === 'acceptEdits' || mode === 'bypassPermissions' ? 'auto-allow' : 'ask'
 }
+
+/** A `tool_call` event's args, kept until its matching `tool_result` (or, for
+ *  `invoke_subagent`, its `subagents_spawned` event) arrives. */
+type PendingToolCall = { id: string; name: string; args: Record<string, unknown> }
 
 export class AntigravitySession {
   private sessions = new Map<string, AntigravitySessionEntry>()
@@ -357,7 +361,7 @@ export class AntigravitySession {
       outstanding: new Map(),
       parked: false,
       turnPromise: null,
-      pendingClose: null,
+      pendingClose: false,
       knownChildren: new Map()
     }
     this.sessions.set(conversationId, entry)
@@ -412,7 +416,7 @@ export class AntigravitySession {
    */
   private buildInteractionHandler(
     entry: AntigravitySessionEntry,
-    pendingCalls: Map<string, { id: string; name: string; args: Record<string, unknown> }>
+    pendingCalls: Map<string, PendingToolCall>
   ): CascadeInteractionHandler {
     return async (req) => {
       if (req.kind !== 'permission') {
@@ -519,7 +523,7 @@ export class AntigravitySession {
       // landed between the watcher's last poll and this send is skipped --
       // an accepted v1 gap, not attempted here.
       slog('sendUser', conversationId, { status: 'restart-while-parked' })
-      entry.pendingClose = 'restarted'
+      entry.pendingClose = true
       const priorTurn = entry.turnPromise ?? Promise.resolve()
       entry.abort.abort()
       void priorTurn.then(() => this.startTurn(entry, text))
@@ -534,14 +538,14 @@ export class AntigravitySession {
 
   /**
    * Start a fresh turn on `entry`: new controller, `turn:start`, drive it,
-   * and close it exactly once. `entry.pendingClose === 'restarted'` means a
-   * parked `sendUser()` already owns closing (or rather, not closing) this
-   * particular settlement -- the OLD turn's visible bubble was already ended
-   * by `turn:waiting`, and the NEW turn (started right after this promise
-   * resolves) will close itself in its own right. Every other path -- plain
-   * completion, an `interrupt()`/`stop()` abort, or `driveTurn()` quietly
-   * giving up on a max-wait deadline -- closes with exactly one `turn:end`
-   * here, using `controller.signal.aborted` to pick the message.
+   * and close it exactly once. `entry.pendingClose` true means a parked
+   * `sendUser()` already closed the OLD turn's visible bubble (via
+   * `turn:waiting`), so this settlement must emit nothing -- the NEW turn
+   * (started right after this promise resolves) closes itself in its own
+   * right. Every other path -- plain completion, an `interrupt()`/`stop()`
+   * abort, or `driveTurn()` quietly giving up on a max-wait deadline --
+   * closes with exactly one `turn:end` here, using `controller.signal.aborted`
+   * to pick the message.
    */
   private startTurn(entry: AntigravitySessionEntry, text: string): void {
     const controller = new AbortController()
@@ -562,8 +566,8 @@ export class AntigravitySession {
 
     entry.turnPromise = this.driveTurn(entry, text, controller.signal)
       .then(() => {
-        if (entry.pendingClose === 'restarted') {
-          entry.pendingClose = null
+        if (entry.pendingClose) {
+          entry.pendingClose = false
           return
         }
         const message = controller.signal.aborted ? 'interrupted' : ''
@@ -571,8 +575,8 @@ export class AntigravitySession {
         slog('turn-end', entry.conversationId, { message })
       })
       .catch((err: unknown) => {
-        if (entry.pendingClose === 'restarted') {
-          entry.pendingClose = null
+        if (entry.pendingClose) {
+          entry.pendingClose = false
           return
         }
         if (controller.signal.aborted) {
@@ -595,9 +599,9 @@ export class AntigravitySession {
    * ensure/reattach the cascade, run the first leg, then -- as long as
    * background work is still outstanding and `backgroundWaitMaxSeconds` is
    * non-zero -- park and resume repeatedly until nothing is left outstanding.
-   * Resolves normally (never throws) on every exit path except a genuine RPC
-   * failure from `ensureCascade`/`consumeLeg`'s own error events don't throw
-   * either -- an abort mid-leg, a park that never resumes, and a max-wait
+   * Resolves normally (never throws) except when `ensureCascade` itself
+   * throws (a genuine RPC failure) -- `consumeLeg`'s own `error` events don't
+   * throw either. An abort mid-leg, a park that never resumes, and a max-wait
    * give-up all just `return`; `startTurn()`'s `.then()` is what closes the
    * visible turn in every one of those cases.
    */
@@ -615,10 +619,7 @@ export class AntigravitySession {
     entry.cascadeId = cascadeId
     slog('cascade-ready', entry.conversationId, { cascadeId, resumed })
 
-    const pendingCalls = new Map<
-      string,
-      { id: string; name: string; args: Record<string, unknown> }
-    >()
+    const pendingCalls = new Map<string, PendingToolCall>()
 
     // Read fresh per turn so a setPermissionMode() call between turns takes
     // effect on the next one without touching an in-flight turn. The
@@ -673,7 +674,7 @@ export class AntigravitySession {
       entry.parked = true
       const parkResult = await this.waitForBackgroundTasks(entry, cascadeId, cursor, signal)
       entry.parked = false
-      if (parkResult.outcome !== 'resumed') return // 'aborted' or 'gave-up'
+      if (parkResult !== 'resumed') return // 'aborted' or 'gave-up'
 
       cursor = await this.consumeLeg(
         entry,
@@ -695,7 +696,7 @@ export class AntigravitySession {
   private async consumeLeg(
     entry: AntigravitySessionEntry,
     gen: AsyncGenerator<CascadeProtocolEvent>,
-    pendingCalls: Map<string, { id: string; name: string; args: Record<string, unknown> }>,
+    pendingCalls: Map<string, PendingToolCall>,
     signal: AbortSignal
   ): Promise<number | null> {
     for await (const ev of gen) {
@@ -726,7 +727,7 @@ export class AntigravitySession {
     cascadeId: string,
     cursor: number,
     signal: AbortSignal
-  ): Promise<{ outcome: 'resumed' } | { outcome: 'aborted' } | { outcome: 'gave-up' }> {
+  ): Promise<'resumed' | 'aborted' | 'gave-up'> {
     const pendingTasks = [...entry.outstanding.values()]
     this.emit(entry, {
       type: 'turn:waiting',
@@ -744,13 +745,13 @@ export class AntigravitySession {
     // deadline would re-park every later turn for the full wait again.
     const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
     while (true) {
-      if (signal.aborted) return { outcome: 'aborted' }
+      if (signal.aborted) return 'aborted'
       await delay(this.parkPollIntervalMs, signal)
-      if (signal.aborted) return { outcome: 'aborted' }
+      if (signal.aborted) return 'aborted'
       this.failOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
       if (entry.outstanding.size === 0) {
         slog('background-wait-timeout', entry.conversationId, {})
-        return { outcome: 'gave-up' }
+        return 'gave-up'
       }
 
       let resp
@@ -762,7 +763,7 @@ export class AntigravitySession {
           signal
         )
       } catch (err) {
-        if (signal.aborted) return { outcome: 'aborted' }
+        if (signal.aborted) return 'aborted'
         slog('park-poll-error', entry.conversationId, { error: String(err) })
         continue
       }
@@ -776,7 +777,7 @@ export class AntigravitySession {
           model: entry.model,
           sessionId: cascadeId
         })
-        return { outcome: 'resumed' }
+        return 'resumed'
       }
     }
   }
@@ -806,7 +807,7 @@ export class AntigravitySession {
   private handleProtocolEvent(
     entry: AntigravitySessionEntry,
     ev: CascadeProtocolEvent,
-    pendingCalls: Map<string, { id: string; name: string; args: Record<string, unknown> }>
+    pendingCalls: Map<string, PendingToolCall>
   ): void {
     if (ev.type === 'tool_call') {
       pendingCalls.set(ev.id, { id: ev.id, name: ev.name, args: ev.args })
@@ -901,7 +902,7 @@ export class AntigravitySession {
   private onSubagentsSpawned(
     entry: AntigravitySessionEntry,
     ev: Extract<CascadeProtocolEvent, { type: 'subagents_spawned' }>,
-    pendingCalls: Map<string, { id: string; name: string; args: Record<string, unknown> }>
+    pendingCalls: Map<string, PendingToolCall>
   ): void {
     const announced = pendingCalls.get(ev.toolCallId)
     const specs = extractAnnouncedSubagentSpecs(announced?.args)

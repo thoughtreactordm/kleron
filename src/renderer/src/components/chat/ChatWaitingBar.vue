@@ -52,9 +52,6 @@
             class="size-3.5 shrink-0 text-dimmed"
           />
         </UButton>
-        <!-- Plain background tasks (a run_in_background Bash, a timer) — same
-             markup as before this feature, unchanged: there's nothing more to
-             show than the label already here, so they stay static. -->
         <div
           v-else
           class="flex items-start gap-2 text-sm"

@@ -31,15 +31,6 @@ function mergeDefined<T extends object>(base: T, patch: T): T {
   return out
 }
 
-/** Merge two (possibly partial) subagent detail snapshots, field by field. */
-function mergeSubagent(
-  prev: SubagentDetails | undefined,
-  next: SubagentDetails | undefined
-): SubagentDetails | undefined {
-  if (!prev && !next) return undefined
-  return mergeDefined(prev ?? ({} as SubagentDetails), next ?? ({} as SubagentDetails))
-}
-
 /**
  * Live registry of in-flight background tasks, keyed by conversation id. A
  * background task is a `run_in_background` Bash command or a `Task`/sub-agent
@@ -131,7 +122,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (entry) {
       Object.assign(entry.task, mergeDefined(entry.task, task), {
         subagent: task.subagent
-          ? mergeSubagent(entry.task.subagent, task.subagent)
+          ? mergeDefined(entry.task.subagent ?? ({} as SubagentDetails), task.subagent)
           : entry.task.subagent
       })
     } else {

@@ -63,13 +63,13 @@
  * the session's job (see `AntigravitySession`), not this protocol's, which
  * stays cross-turn-stateless. What this protocol DOES do: (1) recognize a
  * launch-to-background result (`background_task_started`), (2) recognize an
- * `invoke_subagent` result as a set of spawned children
- * (`subagents_spawned`, and no longer just `{}` -- see
- * `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` below), (3) stop dropping
- * `SYSTEM_MESSAGE` steps (`system_message`), and (4) report the cursor a
- * later `resume()` should continue from (`complete.cursor`), so the session
- * can pick the trajectory back up once one of those finishes without losing
- * or re-emitting anything in between.
+ * `invoke_subagent` result as a set of spawned children (`subagents_spawned`
+ * -- see `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` below), (3) emit `SYSTEM_MESSAGE`
+ * steps as `system_message` events rather than dropping them like the other
+ * early-exit step types above, and (4) report the cursor a later `resume()`
+ * should continue from (`complete.cursor`), so the session can pick the
+ * trajectory back up once one of those finishes without losing or
+ * re-emitting anything in between.
  */
 
 import type {
@@ -206,6 +206,14 @@ export interface CascadeTurnParams {
  */
 export type CascadeResumeParams = Omit<CascadeTurnParams, 'userMessage'> & { cursor: number }
 
+/** One native `invoke_subagent` child, as reported by `subagents_spawned`. */
+export interface SubagentChild {
+  conversationId: string
+  role?: string
+  prompt?: string
+  model?: string
+}
+
 export type CascadeProtocolEvent =
   | { type: 'text'; content: string }
   | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown> }
@@ -244,14 +252,13 @@ export type CascadeProtocolEvent =
   | {
       type: 'subagents_spawned'
       toolCallId: string
-      children: Array<{ conversationId: string; role?: string; prompt?: string; model?: string }>
+      children: SubagentChild[]
     }
-  // No longer dropped (see the file header's "Background work and
-  // self-resuming turns" section) -- a SYSTEM_MESSAGE is the server reporting
-  // a background task/child cascade finishing mid-turn or after the turn's
-  // own terminal step. `sender`/`content` prefer the typed `agentMessage`
-  // fields and fall back to regexing the raw `message` text -- see
-  // `extractSystemMessage`.
+  // A SYSTEM_MESSAGE is the server reporting a background task/child cascade
+  // finishing mid-turn or after the turn's own terminal step (file header,
+  // "Background work and self-resuming turns"). `sender`/`content` prefer the
+  // typed `agentMessage` fields and fall back to regexing the raw `message`
+  // text -- see `extractSystemMessage`.
   | { type: 'system_message'; sender?: string; content: string }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
@@ -366,11 +373,9 @@ function extractResultPayload(step: CascadeStep): string {
       return JSON.stringify(step.codeAction ?? {})
     case STEP_TYPE_RUN_COMMAND:
       return JSON.stringify(step.runCommand ?? {})
-    // Regression coverage in cascadeProtocol.test.ts: before this case
-    // existed, an `invoke_subagent` result fell to the `generic` default
-    // below and -- because the real wire shape observed on-disk carries no
-    // `generic` field at all on a typed step -- came out as `{}`, losing the
-    // spawned children's conversationIds entirely.
+    // Must not fall to the `generic` default below: the real wire shape
+    // observed on-disk carries no `generic` field at all on a typed step,
+    // which would lose the spawned children's conversationIds entirely.
     case STEP_TYPE_INVOKE_SUBAGENT:
       return JSON.stringify(step.invokeSubagent ?? {})
     case STEP_TYPE_GENERIC:
@@ -417,10 +422,7 @@ const SUBAGENT_CONVERSATION_ID_RE = /"conversationId":\s*"([^"]+)"/g
  * `conversationId`, in which case role/prompt/model are left undefined for
  * the session to fill in from the announcing tool call's own arguments.
  */
-function extractSubagentChildren(
-  step: CascadeStep,
-  resultText: string
-): Array<{ conversationId: string; role?: string; prompt?: string; model?: string }> {
+function extractSubagentChildren(step: CascadeStep, resultText: string): SubagentChild[] {
   const specs = step.invokeSubagent?.subagents
   const typedResults = step.invokeSubagent?.results
   const conversationIds =
@@ -486,9 +488,8 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
   }
 
   if (type === STEP_TYPE_SYSTEM_MESSAGE) {
-    // No longer unconditionally dropped -- see the file header's "Background
-    // work and self-resuming turns" section. Still emits nothing when the
-    // step carries no systemMessage payload at all (unchanged from before).
+    // See the file header's "Background work and self-resuming turns" section.
+    // Emits nothing when the step carries no systemMessage payload at all.
     const sm = extractSystemMessage(step)
     if (!sm) return []
     return [{ type: 'system_message', sender: sm.sender, content: sm.content }]
@@ -771,9 +772,7 @@ export class AntigravityCascadeProtocol {
    * Shared poll loop for both `run()` (after its own cursor-capture and
    * `SendUserCascadeMessage`) and `resume()` (straight from a caller-supplied
    * cursor, no send). Consumes steps from `cursor` forward until a terminal
-   * signal, an abort, or the stall watchdog gives up -- byte-identical to
-   * `run()`'s old inline loop, just parameterized on where it starts and what
-   * it sends on a nudge.
+   * signal, an abort, or the stall watchdog gives up.
    *
    * Stall state (`harvestedTrajectoryId`, `answeredStepIndexes`, the
    * idle/nudge clock) is local to ONE call: each leg of a self-resuming turn

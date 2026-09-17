@@ -44,18 +44,6 @@ function pickStr(obj: Record<string, unknown>, ...keys: string[]): string | unde
   return undefined
 }
 
-function isClaudeAgentTool(toolName: string): boolean {
-  return toolName === 'Agent' || toolName === 'Task'
-}
-
-function isKleronDelegateTool(toolName: string): boolean {
-  return KLERON_DELEGATE_NAME.test(toolName)
-}
-
-function isInvokeSubagentTool(toolName: string): boolean {
-  return INVOKE_SUBAGENT_NAME.test(toolName)
-}
-
 /** Parse Antigravity's `Subagents` arg — observed as a JSON string, but tolerate a real array too. */
 function parseAntigravitySubagents(raw: unknown): SubagentSpec[] {
   let list: unknown = raw
@@ -95,7 +83,7 @@ export function subagentSpecsFromToolUse(
   if (!toolName) return []
   const input = asRecord(toolInput)
 
-  if (isClaudeAgentTool(toolName)) {
+  if (toolName === 'Agent' || toolName === 'Task') {
     const spec: SubagentSpec = {
       prompt: str(input.prompt),
       role: str(input.subagent_type),
@@ -105,7 +93,7 @@ export function subagentSpecsFromToolUse(
     return spec.prompt || spec.role || spec.model || spec.label ? [spec] : []
   }
 
-  if (isKleronDelegateTool(toolName)) {
+  if (isDelegateToolName(toolName)) {
     const spec: SubagentSpec = {
       prompt: str(input.prompt),
       model: str(input.model)
@@ -113,7 +101,7 @@ export function subagentSpecsFromToolUse(
     return spec.prompt || spec.model ? [spec] : []
   }
 
-  if (isInvokeSubagentTool(toolName)) {
+  if (INVOKE_SUBAGENT_NAME.test(toolName)) {
     return parseAntigravitySubagents(input.Subagents ?? input.subagents)
   }
 
@@ -122,7 +110,7 @@ export function subagentSpecsFromToolUse(
 
 /** True when `toolName` is (some namespacing of) `kleron_delegate` — not `_await`/`_status`. */
 export function isDelegateToolName(toolName: string | undefined): boolean {
-  return !!toolName && isKleronDelegateTool(toolName)
+  return !!toolName && KLERON_DELEGATE_NAME.test(toolName)
 }
 
 /** Extract the `jobId` a `kleron_delegate` call's tool-result JSON carries, or `undefined`. */
