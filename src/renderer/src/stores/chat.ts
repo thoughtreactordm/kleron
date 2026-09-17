@@ -7,6 +7,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useTerminalStore } from '@renderer/stores/terminal'
 import { useUsageStore } from '@renderer/stores/usage'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 import type { AgentImageBlock } from '@shared/agentImages'
 import type {
@@ -2707,6 +2708,11 @@ export const useChatStore = defineStore('chat', () => {
       state.fafoMode = false
       state.freshMode = false
       state.hydrated = true
+      // Backfill retained subagent cards this conversation's messages can't carry
+      // themselves (parts are insert-only; a subagent often finishes after its
+      // spawning message was persisted). Lazy call, not a top-level `useXStore()`,
+      // to break the chat↔backgroundTasks import cycle — same shape as chat↔layout.
+      void useBackgroundTasksStore().hydrateConversation(conversationId)
       if (alive) await replayActiveTurn(conversationId)
       endPerf()
     } finally {

@@ -85,6 +85,8 @@ export function createApiMock(): ApiMock {
     chatUpsertAgentRun: vi.fn(async () => {}),
     chatListAgentRuns: vi.fn(async () => [] as unknown[]),
     chatDeleteAgentRun: vi.fn(async () => {}),
+    chatUpsertSubagentRun: vi.fn(async () => {}),
+    chatListSubagentRuns: vi.fn(async () => [] as unknown[]),
 
     // ── electron-store ──
     storeGet: vi.fn(async () => null as unknown),

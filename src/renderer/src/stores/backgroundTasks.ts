@@ -12,6 +12,10 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
 /** Oldest steps are dropped once a subagent's history passes this length. */
 const MAX_SUBAGENT_STEPS = 500
 
+/** Persisted step history is capped tighter than the in-memory list — only the
+ *  terminal write ever persists steps, so this just bounds the DB row size. */
+const MAX_PERSISTED_SUBAGENT_STEPS = 200
+
 /** A retained subagent task plus its accumulated step history. */
 interface SubagentEntry {
   task: BackgroundTask
@@ -54,9 +58,12 @@ function mergeSubagent(
  * whose events carry `subagent` — Claude native `Agent`/`Task`, Antigravity
  * `invoke_subagent` children, `kleron_delegate` jobs) so the chat transcript can
  * still render a finished subagent's prompt/result after it leaves the running
- * list above. Like the rest of this store, it is live-only and not persisted:
- * reloading the app loses it (the tool-card fallback then renders from the
- * persisted tool-use input alone — see `useSubagentSpecs`).
+ * list above. Unlike the running-only registry, this one is backed by the
+ * `subagent_runs` SQLite table (mirroring `agent_runs`/agentRuns.ts): entries
+ * are upserted on meaningful transitions (first creation, terminal status) —
+ * never per step — and `hydrateConversation` loads them back on conversation
+ * open, filling only task ids the live registry hasn't already seen this
+ * session. Live state always wins over a hydrated one.
  */
 export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   const chatStore = useChatStore()
@@ -103,14 +110,21 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
    * enters this registry the first time an event about it carries `subagent`
    * or `subagentStep` — later events (which may carry only a status flip or a
    * step, with no `subagent` object at all) still merge into the same entry.
+   *
+   * Persists to SQLite on exactly two transitions — first creation and the
+   * terminal write (`terminal`, computed by the caller from the same event)
+   * — never per step, so a chatty subagent doesn't spam the DB. Step history
+   * is only ever attached to the terminal write, capped to the last
+   * `MAX_PERSISTED_SUBAGENT_STEPS`; the initial write persists an empty list.
    */
-  function ingestSubagentEvent(convId: string, event: StreamEvent): void {
+  function ingestSubagentEvent(convId: string, event: StreamEvent, terminal: boolean): void {
     const task = event.backgroundTask
     if (!task) return
     const map = subagentEntries(convId)
     const existing = map.get(task.id)
     if (!existing && !task.subagent && !event.subagentStep) return
 
+    const isNew = !existing
     const mergedTask = existing ? mergeDefined(existing.task, task) : { ...task }
     mergedTask.subagent = mergeSubagent(existing?.task.subagent, task.subagent)
 
@@ -121,6 +135,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     }
 
     map.set(task.id, { task: mergedTask, steps })
+
+    if (isNew || terminal) {
+      persistSubagentRun(convId, task.id, mergedTask, terminal ? steps : [])
+    }
   }
 
   function ingestEvent(event: StreamEvent): void {
@@ -137,14 +155,17 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!convId) return
     const m = tasksMap(convId)
 
+    const terminal =
+      event.type === 'agent:task-done' || task.status === 'done' || task.status === 'failed'
+
     // Terminal → drop from the live list; otherwise upsert as running.
-    if (event.type === 'agent:task-done' || task.status === 'done' || task.status === 'failed') {
+    if (terminal) {
       m.delete(task.id)
     } else {
       m.set(task.id, task)
     }
 
-    ingestSubagentEvent(convId, event)
+    ingestSubagentEvent(convId, event, terminal)
   }
 
   /** Running background tasks for a conversation, oldest first. */
@@ -207,11 +228,85 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     expandSignalByConversation.set(convId, { expanded, nonce: (current?.nonce ?? 0) + 1 })
   }
 
+  // ── SQLite persistence (retained subagent registry) ───────────────────────
+  //
+  // Mirrors agentRuns.ts's persist/load shape, but event-triggered rather than
+  // watcher-debounced: a subagent's `{ task, steps }` snapshot is upserted
+  // exactly on creation and on its terminal write (see ingestSubagentEvent),
+  // and reloaded into the ledger on conversation open.
+
+  /** Conversation ids hydrated from SQLite this session. Guards both against
+   *  re-fetching on every panel remount (idempotent) and against a second
+   *  concurrent call double-fetching (the id is added before the `await`). */
+  const hydratedConvIds = new Set<string>()
+
+  /**
+   * Persist a subagent's snapshot to SQLite (fire-and-forget) — never throws
+   * out of the ingestion path a caller might be mid-event on. `task`/`steps`
+   * are Vue reactive proxies (see `subagentEntries`); the IPC bridge's
+   * structured-clone step rejects Proxies, so round-trip through JSON first to
+   * hand over a plain object (this also drops any lingering `undefined`
+   * fields the field-by-field merge in `ingestSubagentEvent` can leave).
+   */
+  function persistSubagentRun(
+    convId: string,
+    taskId: string,
+    task: BackgroundTask,
+    steps: SubagentStep[]
+  ): void {
+    try {
+      const plain = JSON.parse(
+        JSON.stringify({ task, steps: steps.slice(-MAX_PERSISTED_SUBAGENT_STEPS) })
+      ) as { task: BackgroundTask; steps: SubagentStep[] }
+      window.api
+        .chatUpsertSubagentRun({
+          conversationId: convId,
+          taskId,
+          task: plain.task,
+          steps: plain.steps
+        })
+        .catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
+    } catch (err) {
+      console.error('[backgroundTasks] persist subagent run failed:', err)
+    }
+  }
+
+  /**
+   * Load a conversation's persisted subagent runs into the retained registry.
+   * Idempotent per conversation (a repeat call is a no-op) and additive-only:
+   * a task id already present in the live registry is left untouched — live
+   * state always wins over whatever SQLite captured. A persisted run whose
+   * status is still `'running'` means the app reloaded mid-task: the CLI
+   * process that would have reported completion is gone, so it can never
+   * reach a real terminal event. It's loaded as `'failed'` with no
+   * `finishedAt`/result — those would be fabricated, since the CLI never
+   * actually reported them.
+   */
+  async function hydrateConversation(convId: string): Promise<void> {
+    if (hydratedConvIds.has(convId)) return
+    hydratedConvIds.add(convId)
+    try {
+      const rows = await window.api.chatListSubagentRuns(convId)
+      const map = subagentEntries(convId)
+      for (const row of rows) {
+        if (map.has(row.taskId)) continue // live state wins
+        const task: BackgroundTask =
+          row.task.status === 'running' ? { ...row.task, status: 'failed' } : row.task
+        map.set(row.taskId, { task, steps: row.steps })
+      }
+    } catch (err) {
+      console.error('[backgroundTasks] hydrate failed:', err)
+      // Allow a later retry rather than permanently marking this conversation hydrated.
+      hydratedConvIds.delete(convId)
+    }
+  }
+
   /** Forget a conversation's tasks (e.g. on conversation delete). */
   function dropConversation(convId: string): void {
     byConversation.delete(convId)
     subagentsByConversation.delete(convId)
     expandSignalByConversation.delete(convId)
+    hydratedConvIds.delete(convId)
   }
 
   // ── Lifecycle (own parser subscription; call once from App.vue) ─────────────
@@ -228,6 +323,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     byConversation.clear()
     subagentsByConversation.clear()
     expandSignalByConversation.clear()
+    hydratedConvIds.clear()
   }
 
   return {
@@ -242,6 +338,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     subagentExpandSignal,
     setAllSubagentsExpanded,
     dropConversation,
+    hydrateConversation,
     init,
     destroy,
     clear

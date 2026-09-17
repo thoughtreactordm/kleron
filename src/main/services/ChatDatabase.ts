@@ -18,7 +18,9 @@ import type {
   PersistedChatMessage,
   PersistedComposerSelection,
   UpsertAgentRunInput,
-  PersistedAgentRun
+  PersistedAgentRun,
+  UpsertSubagentRunInput,
+  PersistedSubagentRun
 } from '../../shared/chatDb'
 import type { ChatMessagePart } from '../../renderer/src/types/chat'
 
@@ -663,4 +665,82 @@ export function getAllAgentRuns(projectPath: string): PersistedAgentRun[] {
     .prepare('SELECT * FROM agent_runs ORDER BY updated_at DESC')
     .all() as AgentRunRow[]
   return rows.map(rowToAgentRun)
+}
+
+// --- Subagent runs ---
+
+interface SubagentRunRow {
+  conversationId: string
+  taskId: string
+  data: string
+  updatedAt: number
+}
+
+/** Parses `data` back into `{ task, steps }`. Returns null on corrupt JSON —
+ *  should never happen since `data` is only ever written by
+ *  `upsertSubagentRun`, but a bad row is dropped rather than thrown, matching
+ *  `parseComposerSelection`'s posture elsewhere in this file. */
+function rowToSubagentRun(row: SubagentRunRow): PersistedSubagentRun | null {
+  try {
+    const parsed = JSON.parse(row.data) as {
+      task: PersistedSubagentRun['task']
+      steps: PersistedSubagentRun['steps']
+    }
+    return {
+      conversationId: row.conversationId,
+      taskId: row.taskId,
+      task: parsed.task,
+      steps: parsed.steps ?? [],
+      updatedAt: row.updatedAt
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Insert or update a subagent's retained `{ task, steps }` snapshot. Keyed by
+ * (conversationId, taskId) — mirrors upsertAgentRun's FK posture: the renderer
+ * fires this from live parser events that don't gate on the conversation row
+ * existing (e.g. a synthetic Ouro `ouro-*` session has none), so a FK miss is
+ * swallowed rather than thrown.
+ */
+export function upsertSubagentRun(projectPath: string, input: UpsertSubagentRunInput): void {
+  const db = getChatDatabase(projectPath)
+  try {
+    db.prepare(
+      `INSERT INTO subagent_runs (conversationId, taskId, data, updatedAt)
+       VALUES (@conversationId, @taskId, @data, @updatedAt)
+       ON CONFLICT(conversationId, taskId) DO UPDATE SET
+         data      = excluded.data,
+         updatedAt = excluded.updatedAt`
+    ).run({
+      conversationId: input.conversationId,
+      taskId: input.taskId,
+      data: JSON.stringify({ task: input.task, steps: input.steps }),
+      updatedAt: Date.now()
+    })
+  } catch (err) {
+    // A FK miss (conversation not yet persisted, or never will be — e.g. an
+    // Ouro loop turn) is non-fatal, matching upsertAgentRun.
+    if (!(err instanceof Error) || !err.message.includes('FOREIGN KEY')) throw err
+  }
+}
+
+/** All persisted subagent runs for one conversation. Corrupt rows are dropped. */
+export function getSubagentRuns(
+  projectPath: string,
+  conversationId: string
+): PersistedSubagentRun[] {
+  const db = getChatDatabase(projectPath)
+  const rows = db
+    .prepare('SELECT * FROM subagent_runs WHERE conversationId = ?')
+    .all(conversationId) as SubagentRunRow[]
+
+  const result: PersistedSubagentRun[] = []
+  for (const row of rows) {
+    const parsed = rowToSubagentRun(row)
+    if (parsed) result.push(parsed)
+  }
+  return result
 }

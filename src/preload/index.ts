@@ -832,6 +832,12 @@ const api = {
     >,
   chatDeleteAgentRun: (conversationId: string, model: string) =>
     ipcRenderer.invoke('chat:deleteAgentRun', conversationId, model) as Promise<void>,
+  chatUpsertSubagentRun: (input: import('../shared/chatDb').UpsertSubagentRunInput) =>
+    ipcRenderer.invoke('chat:upsertSubagentRun', input) as Promise<void>,
+  chatListSubagentRuns: (conversationId: string) =>
+    ipcRenderer.invoke('chat:listSubagentRuns', conversationId) as Promise<
+      import('../shared/chatDb').PersistedSubagentRun[]
+    >,
 
   // Claude stream session IPC (M3 — B3)
   claudeStreamStart: (opts: {

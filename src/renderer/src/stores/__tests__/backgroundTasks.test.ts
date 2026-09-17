@@ -1,7 +1,8 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
 import { useBackgroundTasksStore } from '../backgroundTasks'
 import type { BackgroundTask } from '@shared/streamEvents'
+import type { PersistedSubagentRun } from '@shared/chatDb'
 
 // ---------------------------------------------------------------------------
 // Subagent visibility: the existing running-only registry (`tasksFor`/
@@ -255,5 +256,212 @@ describe('backgroundTasks store — expand/collapse-all signal', () => {
     store.setAllSubagentsExpanded('conv-a', true)
     store.clear()
     expect(store.subagentExpandSignal('conv-a')).toBeUndefined()
+  })
+})
+
+// ---------------------------------------------------------------------------
+// SQLite persistence of the retained subagent registry (mirrors agent_runs /
+// agentRuns.ts, but event-triggered rather than watcher-debounced — see the
+// exact triggers documented on `ingestSubagentEvent`/`hydrateConversation`).
+// ---------------------------------------------------------------------------
+
+function persistedSubagentRun(overrides: Partial<PersistedSubagentRun> = {}): PersistedSubagentRun {
+  return {
+    conversationId: 'conv-a',
+    taskId: 'dlg-1',
+    task: delegateTask(),
+    steps: [],
+    updatedAt: 1_000,
+    ...overrides
+  }
+}
+
+describe('backgroundTasks store — subagent run persistence', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('persists once on creation and once on the terminal write, never per step', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+      })
+    )
+    expect(upsert).toHaveBeenCalledTimes(1)
+    expect(upsert.mock.calls[0][0]).toMatchObject({
+      conversationId: 'conv-a',
+      taskId: 'dlg-1',
+      steps: []
+    })
+
+    for (let i = 0; i < 5; i++) {
+      mock.emitParserEvent(
+        streamEvent('agent:task-updated', term, {
+          backgroundTask: delegateTask(),
+          subagentStep: { kind: 'text', timestamp: i, text: `step-${i}` }
+        })
+      )
+    }
+    // Steps alone (task still running) must not trigger another persist.
+    expect(upsert).toHaveBeenCalledTimes(1)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', term, {
+        backgroundTask: delegateTask({
+          status: 'done',
+          finishedAt: 2_000,
+          subagent: { source: 'kleron-delegate', result: 'the digest' }
+        })
+      })
+    )
+    expect(upsert).toHaveBeenCalledTimes(2)
+    const terminalPayload = upsert.mock.calls[1][0]
+    expect(terminalPayload.steps).toHaveLength(5)
+    expect(terminalPayload.task.status).toBe('done')
+    expect(terminalPayload.task.subagent.result).toBe('the digest')
+    // Prompt from the creation event must survive onto the terminal write.
+    expect(terminalPayload.task.subagent.prompt).toBe('x')
+
+    store.dropConversation('conv-a') // avoid leaking hydration state across tests
+  })
+
+  it('caps persisted steps at 200 on the terminal write, keeping the most recent', () => {
+    const term = streamTerminal('conv-a')
+    const upsert = mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+      })
+    )
+    for (let i = 0; i < 250; i++) {
+      mock.emitParserEvent(
+        streamEvent('agent:task-updated', term, {
+          backgroundTask: delegateTask(),
+          subagentStep: { kind: 'text', timestamp: i, text: `step-${i}` }
+        })
+      )
+    }
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', term, {
+        backgroundTask: delegateTask({ status: 'done', finishedAt: 3_000 })
+      })
+    )
+
+    const terminalPayload = upsert.mock.calls.at(-1)![0]
+    expect(terminalPayload.steps).toHaveLength(200)
+    expect(terminalPayload.steps[0].text).toBe('step-50')
+    expect(terminalPayload.steps[terminalPayload.steps.length - 1].text).toBe('step-249')
+  })
+
+  it('a persist rejection never throws out of event ingestion', () => {
+    const term = streamTerminal('conv-a')
+    ;(mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>).mockRejectedValue(
+      new Error('disk full')
+    )
+
+    expect(() => {
+      mock.emitParserEvent(
+        streamEvent('agent:task-started', term, {
+          backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+        })
+      )
+    }).not.toThrow()
+  })
+
+  it('a synchronous persist throw never throws out of event ingestion', () => {
+    const term = streamTerminal('conv-a')
+    ;(mock.api.chatUpsertSubagentRun as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new Error('sync boom')
+    })
+
+    expect(() => {
+      mock.emitParserEvent(
+        streamEvent('agent:task-started', term, {
+          backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+        })
+      )
+    }).not.toThrow()
+  })
+
+  it('hydrateConversation fills only task ids not already present live', async () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+
+    // A live entry already exists for dlg-1 — hydrate must leave it untouched.
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({
+          subagent: { source: 'kleron-delegate', prompt: 'live prompt' }
+        })
+      })
+    )
+    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedSubagentRun({
+        taskId: 'dlg-1',
+        task: delegateTask({
+          subagent: { source: 'kleron-delegate', prompt: 'stale persisted prompt' }
+        })
+      }),
+      persistedSubagentRun({
+        taskId: 'dlg-2',
+        task: delegateTask({
+          id: 'dlg-2',
+          status: 'done',
+          finishedAt: 500,
+          subagent: { source: 'kleron-delegate', prompt: 'other', result: 'done result' }
+        }),
+        steps: [{ kind: 'text', timestamp: 1, text: 'a step' }]
+      })
+    ] satisfies PersistedSubagentRun[])
+
+    await store.hydrateConversation('conv-a')
+
+    // Live wins — the persisted (stale) row did not overwrite it.
+    expect(store.subagentTask('conv-a', 'dlg-1')?.subagent?.prompt).toBe('live prompt')
+
+    // The missing id was filled in from the persisted row.
+    const hydrated = store.subagentTask('conv-a', 'dlg-2')
+    expect(hydrated?.status).toBe('done')
+    expect(hydrated?.subagent?.result).toBe('done result')
+    expect(store.subagentSteps('conv-a', 'dlg-2')).toHaveLength(1)
+  })
+
+  it('hydrateConversation is idempotent — a second call does not re-fetch', async () => {
+    const store = useBackgroundTasksStore()
+    const list = mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>
+    list.mockResolvedValue([])
+
+    await store.hydrateConversation('conv-a')
+    await store.hydrateConversation('conv-a')
+
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('a persisted run still "running" at hydrate time loads as failed, with no fabricated finishedAt/result', async () => {
+    const store = useBackgroundTasksStore()
+    ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
+      persistedSubagentRun({
+        task: delegateTask({
+          status: 'running',
+          subagent: { source: 'kleron-delegate', prompt: 'interrupted' }
+        })
+      })
+    ] satisfies PersistedSubagentRun[])
+
+    await store.hydrateConversation('conv-a')
+
+    const task = store.subagentTask('conv-a', 'dlg-1')
+    expect(task?.status).toBe('failed')
+    expect(task?.finishedAt).toBeUndefined()
+    expect(task?.subagent?.result).toBeUndefined()
+    expect(task?.subagent?.prompt).toBe('interrupted')
   })
 })

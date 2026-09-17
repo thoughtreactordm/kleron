@@ -1,4 +1,5 @@
 import type { ChatMessagePart, ChatMessageRole, ChatGagGif } from '../renderer/src/types/chat'
+import type { BackgroundTask, SubagentStep } from './streamEvents'
 
 /** Composer agent + effort for a conversation. FAFO is never persisted. */
 export interface PersistedComposerSelection {
@@ -162,4 +163,32 @@ export interface PersistedAgentRun {
   filesChanged: number
   startedAt: string | null
   updatedAt: string | null
+}
+
+// --- Subagent runs ---
+//
+// Retained-subagent-card persistence for the `backgroundTasks` renderer store.
+// A subagent (Claude native Agent/Task, Antigravity invoke_subagent child, or a
+// kleron_delegate job) is keyed by (conversationId, taskId) rather than one row
+// per conversation like agent_runs — a conversation can spawn many. The store
+// upserts the run's `{ task, steps }` snapshot on meaningful transitions
+// (created, terminal) and hydrates it back on conversation open so a finished
+// subagent's prompt/result survive a reload — see backgroundTasks.ts.
+
+export interface UpsertSubagentRunInput {
+  conversationId: string
+  /** Brand task id — matches `BackgroundTask.id`; stable across events. */
+  taskId: string
+  task: BackgroundTask
+  /** Step history at the time of this write — empty on the initial write,
+   *  capped at the last 200 on the terminal write. */
+  steps: SubagentStep[]
+}
+
+export interface PersistedSubagentRun {
+  conversationId: string
+  taskId: string
+  task: BackgroundTask
+  steps: SubagentStep[]
+  updatedAt: number
 }
