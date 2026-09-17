@@ -1583,7 +1583,9 @@ export const useChatStore = defineStore('chat', () => {
         // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
         // queries) drive the live checklist above the composer rather than inline
         // chips. Ingest the state-changing ones and suppress every Task* chip.
-        if (event.toolName?.startsWith('Task')) {
+        // Bare `Task` is Claude's subagent tool (older CLIs name it that rather
+        // than `Agent`) — it keeps its chip so the subagent card has an anchor.
+        if (event.toolName?.startsWith('Task') && event.toolName !== 'Task') {
           if (event.toolName === 'TaskCreate') {
             ingestTaskCreate(terminalId, {
               subject: String(input?.subject ?? ''),

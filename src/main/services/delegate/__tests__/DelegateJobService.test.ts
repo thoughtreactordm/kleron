@@ -143,6 +143,49 @@ describe('DelegateJobService', () => {
     expect(taskTypes).toEqual(new Set(['delegate']))
   })
 
+  it('emits the full prompt (not promptHead) and model on started, and the result on done', async () => {
+    const longPrompt = 'Summarize this in detail: ' + 'x'.repeat(100)
+    const events: StreamEvent[] = []
+    const emit = (e: Omit<StreamEvent, 'agentId' | 'timestamp'>): void => {
+      events.push({ ...e, agentId: 'a', timestamp: 0 })
+    }
+    const svc = new DelegateJobService(async () => ok('the digest'))
+    const jobId = svc.start(params('c1', longPrompt, emit))
+    await svc.await('c1', jobId)
+
+    const started = events.find((e) => e.type === 'agent:task-started')!
+    expect(started.backgroundTask?.subagent).toEqual({
+      source: 'kleron-delegate',
+      prompt: longPrompt,
+      model: 'ollama:m'
+    })
+    // The full prompt survives (unlike the truncated label/promptHead).
+    expect(started.backgroundTask?.subagent?.prompt).toBe(longPrompt)
+    expect(started.backgroundTask?.subagent?.prompt?.length).toBeGreaterThan(80)
+
+    const done = events.find((e) => e.type === 'agent:task-done')!
+    expect(done.backgroundTask?.subagent).toEqual({
+      source: 'kleron-delegate',
+      result: 'the digest'
+    })
+    expect(jobId).toMatch(/^dlg-/)
+  })
+
+  it('surfaces the error message as the subagent result when the job fails', async () => {
+    const events: StreamEvent[] = []
+    const emit = (e: Omit<StreamEvent, 'agentId' | 'timestamp'>): void => {
+      events.push({ ...e, agentId: 'a', timestamp: 0 })
+    }
+    const svc = new DelegateJobService(async () => {
+      throw new Error('boom')
+    })
+    const jobId = svc.start(params('c1', 'x', emit))
+    await svc.await('c1', jobId)
+
+    const done = events.find((e) => e.type === 'agent:task-done')!
+    expect(done.backgroundTask?.subagent?.result).toMatch(/boom/)
+  })
+
   it('lists all jobs for a conversation via status()', async () => {
     const svc = new DelegateJobService(async () => ok('x'))
     svc.start(params('c1', 'A'))

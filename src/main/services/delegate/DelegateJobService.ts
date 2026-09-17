@@ -272,7 +272,14 @@ export class DelegateJobService {
         taskType: 'delegate',
         label: `Delegate (${job.model}): ${job.promptHead}`,
         startedAt: job.startedAt,
-        status: 'running'
+        status: 'running',
+        // Full prompt (not the truncated `promptHead`) — the subagent card shows
+        // exactly what the parent asked, same as a Claude/Antigravity spawn.
+        subagent: {
+          source: 'kleron-delegate',
+          prompt: job.params.prompt,
+          model: job.model
+        }
       }
     })
 
@@ -310,7 +317,13 @@ export class DelegateJobService {
         label: `Delegate (${job.model}): ${job.promptHead}`,
         startedAt: job.startedAt,
         finishedAt: job.finishedAt,
-        status: result.success ? 'done' : 'failed'
+        status: result.success ? 'done' : 'failed',
+        // Merge-friendly: only `result` is new here — the renderer keeps the
+        // prompt/model it already learned from `agent:task-started`.
+        subagent: {
+          source: 'kleron-delegate',
+          result: result.success ? result.text : (result.error ?? result.text)
+        }
       }
     })
 

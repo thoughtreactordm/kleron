@@ -1,0 +1,210 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { setupHarness, streamEvent, streamTerminal, type ApiMock } from './_harness'
+import { useBackgroundTasksStore } from '../backgroundTasks'
+import type { BackgroundTask } from '@shared/streamEvents'
+
+// ---------------------------------------------------------------------------
+// Subagent visibility: the existing running-only registry (`tasksFor`/
+// `countFor`) must keep its exact terminal-drops-immediately semantics —
+// ChatWaitingBar/AgentRunCard depend on it. The new retained subagent registry
+// is additive: it survives terminal status, merges partial `subagent` payloads
+// field-by-field, and never clobbers a known field with `undefined`.
+// ---------------------------------------------------------------------------
+
+function delegateTask(overrides: Partial<BackgroundTask> = {}): BackgroundTask {
+  return {
+    id: 'dlg-1',
+    taskType: 'delegate',
+    label: 'Delegate (ollama:m): summarize',
+    startedAt: 1_000,
+    status: 'running',
+    ...overrides
+  }
+}
+
+describe('backgroundTasks store — running-only registry (unchanged)', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('tracks a running task then drops it on task-done', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, { backgroundTask: delegateTask() })
+    )
+    expect(store.tasksFor('conv-a')).toHaveLength(1)
+    expect(store.countFor('conv-a')).toBe(1)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', term, {
+        backgroundTask: delegateTask({ status: 'done', finishedAt: 2_000 })
+      })
+    )
+    expect(store.tasksFor('conv-a')).toHaveLength(0)
+    expect(store.countFor('conv-a')).toBe(0)
+  })
+})
+
+describe('backgroundTasks store — retained subagent registry', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('is empty for a plain background task with no subagent field', () => {
+    const store = useBackgroundTasksStore()
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', streamTerminal('conv-a'), {
+        backgroundTask: { id: 't1', label: 'bash job', startedAt: 1_000, status: 'running' }
+      })
+    )
+    expect(store.subagentTask('conv-a', 't1')).toBeUndefined()
+  })
+
+  it('retains a subagent task after it goes terminal, merging fields without clobbering', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    const longPrompt = 'Summarize this in detail: ' + 'x'.repeat(100)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({
+          subagent: { source: 'kleron-delegate', prompt: longPrompt, model: 'ollama:m' }
+        })
+      })
+    )
+
+    let task = store.subagentTask('conv-a', 'dlg-1')
+    expect(task?.subagent).toEqual({
+      source: 'kleron-delegate',
+      prompt: longPrompt,
+      model: 'ollama:m'
+    })
+    expect(task?.status).toBe('running')
+
+    // task-done carries only `result` on subagent — prompt/model must survive.
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', term, {
+        backgroundTask: delegateTask({
+          status: 'done',
+          finishedAt: 2_000,
+          subagent: { source: 'kleron-delegate', result: 'the digest' }
+        })
+      })
+    )
+
+    task = store.subagentTask('conv-a', 'dlg-1')
+    expect(task?.status).toBe('done')
+    expect(task?.finishedAt).toBe(2_000)
+    expect(task?.subagent).toEqual({
+      source: 'kleron-delegate',
+      prompt: longPrompt,
+      model: 'ollama:m',
+      result: 'the digest'
+    })
+
+    // Retained even though the running-only registry already dropped it.
+    expect(store.tasksFor('conv-a')).toHaveLength(0)
+  })
+
+  it('subagentsForCall matches by toolUseId, oldest first', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: {
+          id: 'child-2',
+          label: 'Reviewer',
+          startedAt: 2_000,
+          status: 'running',
+          toolUseId: 'call-1',
+          subagent: { source: 'antigravity-native', prompt: 'review', role: 'reviewer' }
+        }
+      })
+    )
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: {
+          id: 'child-1',
+          label: 'Writer',
+          startedAt: 1_000,
+          status: 'running',
+          toolUseId: 'call-1',
+          subagent: { source: 'antigravity-native', prompt: 'write', role: 'writer' }
+        }
+      })
+    )
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: {
+          id: 'unrelated',
+          label: 'Other',
+          startedAt: 1_500,
+          status: 'running',
+          toolUseId: 'call-2',
+          subagent: { source: 'claude-native', prompt: 'x' }
+        }
+      })
+    )
+
+    const matched = store.subagentsForCall('conv-a', 'call-1')
+    expect(matched.map((t) => t.id)).toEqual(['child-1', 'child-2'])
+  })
+
+  it('appends subagentStep in arrival order and caps the history at 500', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+      })
+    )
+
+    for (let i = 0; i < 502; i++) {
+      mock.emitParserEvent(
+        streamEvent('agent:task-updated', term, {
+          backgroundTask: delegateTask(),
+          subagentStep: { kind: 'text', timestamp: i, text: `step-${i}` }
+        })
+      )
+    }
+
+    const steps = store.subagentSteps('conv-a', 'dlg-1')
+    expect(steps).toHaveLength(500)
+    // Oldest two were dropped; the first retained step is step-2, last is step-501.
+    expect(steps[0].text).toBe('step-2')
+    expect(steps[steps.length - 1].text).toBe('step-501')
+  })
+
+  it('clear() and dropConversation() forget retained subagent tasks', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+      })
+    )
+    expect(store.subagentTask('conv-a', 'dlg-1')).toBeDefined()
+
+    store.dropConversation('conv-a')
+    expect(store.subagentTask('conv-a', 'dlg-1')).toBeUndefined()
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, {
+        backgroundTask: delegateTask({ subagent: { source: 'kleron-delegate', prompt: 'x' } })
+      })
+    )
+    expect(store.subagentTask('conv-a', 'dlg-1')).toBeDefined()
+    store.clear()
+    expect(store.subagentTask('conv-a', 'dlg-1')).toBeUndefined()
+  })
+})

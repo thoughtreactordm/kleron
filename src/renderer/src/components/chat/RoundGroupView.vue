@@ -13,6 +13,17 @@
     }"
   />
 
+  <template v-else-if="group.kind === 'tool-card' && subagentCards.length > 0">
+    <ChatSubagentCard
+      v-for="(card, cIdx) in subagentCards"
+      :key="cIdx"
+      class="chat-entrance"
+      :spec="card.spec"
+      :task="card.task"
+      :steps="card.steps"
+    />
+  </template>
+
   <ChatToolCard
     v-else-if="group.kind === 'tool-card'"
     class="chat-entrance"
@@ -37,13 +48,73 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { RoundGroup } from '@renderer/composables/useMessageSegments'
+import {
+  subagentSpecsFromToolUse,
+  isDelegateToolName,
+  delegateJobIdFromToolResult,
+  type SubagentSpec
+} from '@renderer/composables/useSubagentSpecs'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 import ChatToolCard from './ChatToolCard.vue'
+import ChatSubagentCard from './ChatSubagentCard.vue'
 
-defineProps<{
+const props = defineProps<{
   group: RoundGroup
   streaming: boolean
   /** When true, tool-card bodies stay open after the turn finishes (spacious). */
   keepExpanded?: boolean
 }>()
+
+const backgroundTasksStore = useBackgroundTasksStore()
+const { conversationId } = useChatConversation()
+
+interface SubagentCardData {
+  spec: SubagentSpec
+  task?: BackgroundTask
+  steps: SubagentStep[]
+}
+
+/**
+ * A tool-card group whose tool call spawned one or more subagents (Claude
+ * native `Agent`/`Task`, Antigravity `invoke_subagent`, `kleron_delegate`)
+ * renders as N `ChatSubagentCard`s instead of the plain `ChatToolCard` — see
+ * docs/plans/subagent-visibility-all-brands.md. `spec` is always available
+ * (parsed from the persisted tool-use input); `task`/`steps` come from the
+ * live/retained background-tasks store when correlation succeeds, and are
+ * left undefined/empty otherwise (rendered as "untracked" by the card).
+ */
+const subagentCards = computed<SubagentCardData[]>(() => {
+  if (props.group.kind !== 'tool-card') return []
+  const toolUse = props.group.toolUse
+  const specs = subagentSpecsFromToolUse(toolUse.toolName, toolUse.toolInput)
+  if (specs.length === 0) return []
+  const convId = conversationId.value
+
+  // kleron_delegate: the jobId only appears in the tool RESULT (the immediate
+  // { jobId, model, status: 'started' } ack), never the tool-use input.
+  if (isDelegateToolName(toolUse.toolName)) {
+    const jobId = delegateJobIdFromToolResult(props.group.result?.content)
+    const task = jobId ? backgroundTasksStore.subagentTask(convId, jobId) : undefined
+    return [
+      {
+        spec: specs[0],
+        task,
+        steps: task ? backgroundTasksStore.subagentSteps(convId, task.id) : []
+      }
+    ]
+  }
+
+  // Claude native / Antigravity: every child of this call shares the same
+  // spawning toolUseId; zip the store's tasks with the parsed specs by arrival
+  // order (both come from the same spawn, in the same order).
+  const tasks = backgroundTasksStore.subagentsForCall(convId, toolUse.callId)
+  return specs.map((spec, i) => {
+    const task = tasks[i]
+    return { spec, task, steps: task ? backgroundTasksStore.subagentSteps(convId, task.id) : [] }
+  })
+})
 </script>
