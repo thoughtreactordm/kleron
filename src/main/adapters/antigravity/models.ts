@@ -39,20 +39,20 @@ export interface ProviderCatalogHealth {
 /**
  * Fallback catalog, used only until the language server has been reached once.
  *
- * These keys must stay stable if any persisted session ever stores a model
- * selection against them -- the display names are the server's own labels,
- * which do not match the keys (`gemini-3-flash-agent` is labelled "Gemini 3.5
- * Flash (High)").
+ * Keys are the server's catalog identifiers, not its display labels, and only
+ * keys seen working against a live server belong here. `gemini-3-flash-agent`
+ * (labelled "Gemini 3.5 Flash (High)") still resolves but is server-deprecated:
+ * a turn against it only returns "Gemini 3.5 Flash is no longer available"
+ * (PROTOCOL.md, "Interaction modes", 2026-09-16). `gemini-3.7-flash-high` is
+ * the key that live probe ran on. The live catalog replaces this list as soon
+ * as the server is reached, so persisted selections of older keys still
+ * resolve there.
  */
 export const SEED_GEMINI_MODELS: ReadonlyArray<{ key: string; displayName: string }> =
-  Object.freeze([
-    { key: 'gemini-3.7-flash', displayName: 'Gemini 3.7 Flash' },
-    { key: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash (High)' },
-    { key: 'gemini-3.5-flash-low', displayName: 'Gemini 3.5 Flash (Low)' }
-  ])
+  Object.freeze([{ key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }])
 
 /** Default model key for a new Antigravity session. */
-export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3.7-flash'
+export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3.7-flash-high'
 
 /**
  * Strip a namespace prefix off a stored model id, if the host namespaces

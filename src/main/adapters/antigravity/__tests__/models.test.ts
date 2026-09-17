@@ -152,6 +152,27 @@ describe('bareGeminiModelKey', () => {
   })
 })
 
+// ── Stable catalog keys ─────────────────────────────────────────────────────
+//
+// These keys are the server's own catalog identifiers (`GetAvailableModels`),
+// not display labels -- a key absent from the live catalog throws
+// `resolveModelEnum`'s "not found" error at session start. Display-name-shaped
+// keys (`gemini-3.7-flash`, no `-high` suffix) appear nowhere as a confirmed
+// live entry; `gemini-3-flash-agent` resolves but is server-deprecated at
+// generation time. `gemini-3.7-flash-high` is the key PROTOCOL.md's 2026-09-16
+// live probe ran on.
+describe('stable catalog keys', () => {
+  it('defaults to the live-probed key', () => {
+    expect(DEFAULT_GEMINI_MODEL_KEY).toBe('gemini-3.7-flash-high')
+  })
+
+  it('seeds only the live-probed key', () => {
+    expect(SEED_GEMINI_MODELS).toEqual([
+      { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }
+    ])
+  })
+})
+
 // ── discoverGeminiCatalog (also exercises classifyDiscoveryFailure and ──────
 // versionSkewHealth, which are private to models.ts and only reachable
 // through this exported entry point) ────────────────────────────────────────
