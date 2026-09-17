@@ -12,6 +12,7 @@ import { kleronMcpService } from './KleronMcpService'
 import { getWorkspaceSteer } from './projectState'
 import { getAdapter } from '../../shared/adapters'
 import type { DelegatorAssertiveness } from '../../shared/settings/types'
+import { delegatorGuidance } from './delegate/delegatorGuidance'
 import type { AgentImageBlock } from '@shared/agentImages'
 
 // ---------------------------------------------------------------------------
@@ -121,33 +122,9 @@ const STREAM_INPUT_FLAGS = [
 // wording under-lands; `insist`/`force` are the rungs that actually redirect
 // it). `suggest` injects nothing (tool descriptions only); `force` additionally
 // disables the native `Task` tool at spawn (see the spawn path) so delegation
-// is the ONLY offload path left. Keyed by level; `suggest` has no entry.
-const DELEGATOR_GUIDANCE: Record<'encourage' | 'insist' | 'force', string> = {
-  encourage:
-    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
-    'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
-    'docs, logs, or directories — prefer calling kleron_delegate to run it on a cheaper model and ' +
-    'await the result, INSTEAD OF reading that content yourself or spawning a subagent. It keeps ' +
-    'the raw content out of your context and costs a fraction of doing it yourself. Preload the ' +
-    'relevant files/wikiDocs on the call. Reserve your own reading and subagents for work that ' +
-    'genuinely needs your full capability (reasoning, writing code, multi-step judgment).',
-  insist:
-    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). You MUST ' +
-    'route read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
-    'docs, logs, or directories — through kleron_delegate: preload the relevant files/wikiDocs, ' +
-    'call it to run on a cheaper model, then await the result. Do NOT read that content yourself ' +
-    'and do NOT spawn a subagent for it — that wastes your context and costs far more. Reserve ' +
-    'your own reading and subagents ONLY for work that genuinely needs your full capability ' +
-    '(reasoning, writing code, multi-step judgment).',
-  force:
-    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await), and your ' +
-    'native subagent (Task) tool is DISABLED — kleron_delegate is your only way to offload work. ' +
-    'You MUST route all read-and-digest work — reading, summarizing, extracting from, or searching ' +
-    'large files, docs, logs, or directories — through kleron_delegate: preload the relevant ' +
-    'files/wikiDocs, call it to run on a cheaper model, then await the result. Do NOT read that ' +
-    'content yourself — it wastes your context and costs far more. Reserve your own reading ONLY ' +
-    'for work that genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
-}
+// is the ONLY offload path left. The guidance text itself lives in
+// `delegate/delegatorGuidance.ts`, shared with the Antigravity session so the
+// assertiveness setting steers every brand consistently, not just Claude.
 
 // Tools existing is not the same as Claude using them: it ignores MCP tool
 // descriptions and, left to its priors, edits UI and calls it done without ever
@@ -276,7 +253,11 @@ export class ClaudeStreamSessionService {
       // `suggest` injects nothing, `force` also disables the native Task tool.
       if (this.delegatorEnabled()) {
         const level = this.delegatorAssertiveness()
-        if (level !== 'suggest') steers.push(DELEGATOR_GUIDANCE[level])
+        if (level !== 'suggest') {
+          // 'Task' is only consulted at the 'force' rung (see delegatorGuidance) —
+          // passing it unconditionally keeps this call site simple.
+          steers.push(delegatorGuidance(level, { disabledNativeSubagentTool: 'Task' }))
+        }
         if (level === 'force') args.push('--disallowedTools', 'Task')
       }
       // Preview self-review loop (WS18-5): standing instruction to verify

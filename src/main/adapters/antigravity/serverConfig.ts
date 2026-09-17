@@ -5,8 +5,6 @@
 // caller with no session instance — today: `runAntigravityDelegate` in
 // `services/delegate/runners.ts` — gets the same `antigravity.overrideIdeVersion`
 // wiring instead of running the manager on its bare hardcoded default.
-// `session.ts` itself still has its own copy for now; a follow-up switches it
-// to call this helper instead (tracked separately — not done here).
 
 import { settingsService } from '../../services/SettingsService'
 import type { AntigravityServerManager } from './AntigravityServerManager'

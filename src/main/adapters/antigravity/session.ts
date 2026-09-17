@@ -36,9 +36,11 @@ import {
   type CascadeInteractionHandler
 } from './AntigravityCascadeProtocol'
 import { buildEditSnapshotFromCascadeToolResult } from './cascadeEditSnapshots'
-import { buildAntigravitySystemPrompt } from './cascadeSystemPrompt'
+import { buildAntigravitySystemPrompt, loadProjectRules } from './cascadeSystemPrompt'
+import { applyAntigravityServerConfig } from './serverConfig'
 import { DEFAULT_GEMINI_MODEL_KEY } from './models'
 import type { McpEndpointInput } from './cascadeMcpConfig'
+import type { DelegatorAssertiveness } from '../../../shared/settings/types'
 
 interface AntigravitySessionEntry {
   conversationId: string
@@ -57,6 +59,13 @@ interface AntigravitySessionEntry {
   mcpServerName: string | undefined
   /** The endpoint's own URL, as issued — never reconstructed from parts. */
   mcpEndpointUrl: string | undefined
+  /**
+   * AGENTS.md contents, loaded once by `start()` (see `loadProjectRules` in
+   * cascadeSystemPrompt.ts) so `buildSystemPrompt()` never touches the
+   * filesystem on the turn path. Undefined until that load resolves, and
+   * stays undefined if the file is absent or unreadable.
+   */
+  projectRules: string | undefined
   /**
    * Cascade interaction mode for this session's NEXT turn (read fresh at
    * runTurn() time, so a mid-turn change never touches the in-flight one).
@@ -133,13 +142,7 @@ export class AntigravitySession {
   private applyServerConfig(): void {
     if (this.configured) return
     this.configured = true
-    try {
-      const overrideIdeVersion = settingsService.get('antigravity.overrideIdeVersion')
-      this.server.configure({ overrideIdeVersion: overrideIdeVersion || undefined })
-    } catch {
-      // Settings not ready yet (e.g. a very early call in tests) — the server
-      // manager's hardcoded default still works, just without the override.
-    }
+    applyAntigravityServerConfig(this.server)
   }
 
   private turnTimeoutMs(): number {
@@ -168,6 +171,28 @@ export class AntigravitySession {
     }
   }
 
+  /** Whether the Delegator is enabled — guards the delegator prompt steer. Mirrors
+   *  ClaudeStreamSessionService's own guarded read of the same setting. */
+  private delegatorEnabled(): boolean {
+    try {
+      return settingsService.get('agents.delegator.enabled')
+    } catch {
+      return false
+    }
+  }
+
+  /** How hard to steer toward the delegate tools (falls back to `insist`). Mirrors
+   *  ClaudeStreamSessionService.delegatorAssertiveness(). */
+  private delegatorAssertiveness(): DelegatorAssertiveness {
+    try {
+      const v = settingsService.get('agents.delegator.assertiveness') as DelegatorAssertiveness
+      if (v === 'suggest' || v === 'encourage' || v === 'insist' || v === 'force') return v
+      return 'insist'
+    } catch {
+      return 'insist'
+    }
+  }
+
   /**
    * Register a session. No RPC yet — the cascade starts (or reattaches) on
    * the first sendUser, same as HttpAgenticSession's lazy-start pattern.
@@ -179,6 +204,11 @@ export class AntigravitySession {
     const terminalId = makeTerminalId(conversationId)
 
     if (this.sessions.has(conversationId)) this.stop(conversationId)
+
+    // Kicked off in parallel with MCP issuance below and awaited once, right
+    // before this session's ONE synchronous entry read (buildSystemPrompt()) —
+    // real file I/O belongs here, at session start, never on the turn path.
+    const projectRulesPromise = loadProjectRules(cwd)
 
     let mcpSessionToken: string | undefined
     let mcpServerName: string | undefined
@@ -202,6 +232,8 @@ export class AntigravitySession {
       }
     }
 
+    const projectRules = await projectRulesPromise
+
     const entry: AntigravitySessionEntry = {
       conversationId,
       terminalId,
@@ -218,6 +250,7 @@ export class AntigravitySession {
       mcpSessionToken,
       mcpServerName,
       mcpEndpointUrl,
+      projectRules,
       interactionMode: 'auto-allow'
     }
     this.sessions.set(conversationId, entry)
@@ -239,13 +272,20 @@ export class AntigravitySession {
 
   /**
    * Additive context appended to Cascade's own built-in agent prompt (see
-   * cascadeSystemPrompt.ts) — only worth sending when Kleron's MCP tools are
+   * cascadeSystemPrompt.ts): project rules (AGENTS.md, cached on `entry` by
+   * start() — see `loadProjectRules`) always when present, plus the Kleron
+   * tool explainer and delegator steer whenever Kleron's MCP tools are
    * actually attached, since their `serverName` is an opaque per-conversation
    * token (`kleron-xxxxxxxx`) the model has no other way to make sense of.
+   * Synchronous by construction — no fs access on the turn path.
    */
   private buildSystemPrompt(entry: AntigravitySessionEntry): string | undefined {
-    const delegatorEnabled = settingsService.get('agents.delegator.enabled')
-    return buildAntigravitySystemPrompt(entry.cwd, delegatorEnabled, entry.mcpServerName)
+    return buildAntigravitySystemPrompt({
+      projectRules: entry.projectRules,
+      delegatorEnabled: this.delegatorEnabled(),
+      delegatorAssertiveness: this.delegatorAssertiveness(),
+      mcpServerName: entry.mcpServerName
+    })
   }
 
   /**
