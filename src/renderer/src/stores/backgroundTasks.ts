@@ -124,20 +124,30 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     const existing = map.get(task.id)
     if (!existing && !task.subagent && !event.subagentStep) return
 
-    const isNew = !existing
-    const mergedTask = existing ? mergeDefined(existing.task, task) : { ...task }
-    mergedTask.subagent = mergeSubagent(existing?.task.subagent, task.subagent)
-
-    const steps = existing?.steps ?? []
-    if (event.type === 'agent:task-updated' && event.subagentStep) {
-      steps.push(event.subagentStep)
-      if (steps.length > MAX_SUBAGENT_STEPS) steps.splice(0, steps.length - MAX_SUBAGENT_STEPS)
+    // Mutate an existing entry in place: `map.set` would invalidate every
+    // reader that iterates the map (each subagent card in the conversation),
+    // and assigning an unchanged value to a reactive field triggers nothing.
+    let entry = existing
+    if (entry) {
+      Object.assign(entry.task, mergeDefined(entry.task, task), {
+        subagent: task.subagent
+          ? mergeSubagent(entry.task.subagent, task.subagent)
+          : entry.task.subagent
+      })
+    } else {
+      map.set(task.id, { task: { ...task }, steps: [] })
+      entry = map.get(task.id)!
     }
 
-    map.set(task.id, { task: mergedTask, steps })
+    if (event.type === 'agent:task-updated' && event.subagentStep) {
+      entry.steps.push(event.subagentStep)
+      if (entry.steps.length > MAX_SUBAGENT_STEPS) {
+        entry.steps.splice(0, entry.steps.length - MAX_SUBAGENT_STEPS)
+      }
+    }
 
-    if (isNew || terminal) {
-      persistSubagentRun(convId, task.id, mergedTask, terminal ? steps : [])
+    if (!existing || terminal) {
+      persistSubagentRun(convId, task.id, entry.task, terminal ? entry.steps : [])
     }
   }
 
@@ -161,7 +171,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     // Terminal → drop from the live list; otherwise upsert as running.
     if (terminal) {
       m.delete(task.id)
-    } else {
+    } else if (!event.subagentStep || !m.has(task.id)) {
+      // A step carries no new task state; skip the write so the running list's readers stay idle.
       m.set(task.id, task)
     }
 

@@ -186,6 +186,29 @@ describe('backgroundTasks store — retained subagent registry', () => {
     expect(steps[steps.length - 1].text).toBe('step-501')
   })
 
+  it('a step mutates its entry in place and keeps the prompt from task-started', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    const subagent = { source: 'kleron-delegate' as const, prompt: 'summarize' }
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, { backgroundTask: delegateTask({ subagent }) })
+    )
+    const before = store.subagentsByConversation.get('conv-a')?.get('dlg-1')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-updated', term, {
+        backgroundTask: delegateTask({ subagent: undefined }),
+        subagentStep: { kind: 'text', timestamp: 1_500, text: 'working' }
+      })
+    )
+
+    // Same entry object: replacing it would re-run every card that iterates the registry.
+    expect(store.subagentsByConversation.get('conv-a')?.get('dlg-1')).toBe(before)
+    expect(store.subagentTask('conv-a', 'dlg-1')?.subagent?.prompt).toBe('summarize')
+    expect(store.subagentSteps('conv-a', 'dlg-1')).toHaveLength(1)
+  })
+
   it('clear() and dropConversation() forget retained subagent tasks', () => {
     const store = useBackgroundTasksStore()
     const term = streamTerminal('conv-a')

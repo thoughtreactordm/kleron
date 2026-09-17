@@ -50,7 +50,7 @@
         <div
           v-if="item.kind === 'text'"
           class="chat-markdown text-sm"
-          v-html="renderMarkdown(item.text)"
+          v-html="item.html"
         />
         <RoundGroupView
           v-else
@@ -65,7 +65,7 @@
       <span class="text-xs font-medium uppercase tracking-wide text-muted">Result</span>
       <div
         class="chat-markdown mt-1 text-sm"
-        v-html="renderMarkdown(result)"
+        v-html="resultHtml"
       />
     </div>
     <p
@@ -110,6 +110,18 @@ const status = computed<SubagentStatus>(() => props.task?.status ?? 'untracked')
 const isRunning = computed(() => status.value === 'running')
 const prompt = computed(() => props.task?.subagent?.prompt ?? props.fallbackPrompt)
 const result = computed(() => props.task?.subagent?.result)
+const resultHtml = computed(() => (result.value ? renderMarkdown(result.value) : ''))
+
+// A step never changes once appended, so its markdown is rendered once, not per re-render.
+const stepHtml = new WeakMap<SubagentStep, string>()
+function htmlFor(step: SubagentStep): string {
+  let html = stepHtml.get(step)
+  if (html === undefined) {
+    html = renderMarkdown(step.text ?? '')
+    stepHtml.set(step, html)
+  }
+  return html
+}
 
 // ── Copy prompt ──────────────────────────────────────────────────────────────
 const isCopied = ref(false)
@@ -129,7 +141,7 @@ const promptExpanded = ref(false)
 const promptIsLong = computed(() => (prompt.value?.split('\n').length ?? 0) > PROMPT_LINE_THRESHOLD)
 
 // ── Steps → the same round-part shapes RoundGroupView already renders ────────
-type StepRenderItem = { kind: 'text'; text: string } | { kind: 'group'; group: RoundGroup }
+type StepRenderItem = { kind: 'text'; html: string } | { kind: 'group'; group: RoundGroup }
 
 const stepItems = computed<StepRenderItem[]>(() => {
   const steps = props.steps ?? []
@@ -145,7 +157,7 @@ const stepItems = computed<StepRenderItem[]>(() => {
   for (const s of steps) {
     if (s.kind === 'text') {
       flush()
-      if (s.text) items.push({ kind: 'text', text: s.text })
+      if (s.text) items.push({ kind: 'text', html: htmlFor(s) })
       continue
     }
     if (s.kind === 'tool-use') {

@@ -247,9 +247,11 @@ export class AgentParser {
   ): StreamEvent[] {
     const task = this.findTaskByToolUseId(parentToolUseId)
     if (task) {
+      // `subagent` (the full prompt) already went out on task-started; the
+      // renderer merges by id, so re-sending it per step is wasted IPC.
       return [
         this.makeEvent('agent:task-updated', task.label, {
-          backgroundTask: task,
+          backgroundTask: { ...task, subagent: undefined },
           subagentStep: step
         })
       ]
