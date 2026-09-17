@@ -183,6 +183,42 @@ export interface CascadeStep {
   codeAction?: unknown
   runCommand?: unknown
   finish?: unknown
+  /**
+   * `Step.systemMessage`, field 114 -- `CortexStepSystemMessage {message,
+   * eventType, agentMessage: AgentMessage {id, recipient, sender, priority,
+   * content, hideFromUser, ...}}`. [DESCRIPTOR-ONLY] as an RPC shape: never
+   * read off the wire, only from `descriptors.json`. The TEXT this carries,
+   * however, is real -- pulled verbatim from an on-disk trajectory transcript
+   * log (not the RPC response itself) where a server-posted SYSTEM_MESSAGE
+   * step reported a background task/child cascade finishing mid-turn, e.g.
+   * `"<SYSTEM_MESSAGE>\n[Message] timestamp=... sender=<id> priority=...
+   * content=...\n</SYSTEM_MESSAGE>"` in `message`. `AntigravityCascadeProtocol`
+   * reads `agentMessage.{sender,content}` first and falls back to regexing
+   * `message` for exactly that transcript shape -- see its `system_message`
+   * event and PROTOCOL.md's "Background work and self-resuming turns" section.
+   */
+  systemMessage?: {
+    message?: string
+    eventType?: string
+    agentMessage?: { sender?: string; content?: string; priority?: string }
+  }
+  /**
+   * `Step.invokeSubagent`, field 143 -- step type
+   * `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` -- `CortexStepInvokeSubagent {
+   * subagents: SubagentSpec[] {typeName, role, initialPrompt, model, ...},
+   * results: SubagentResult[] {conversationId, logAbsoluteUri,
+   * workspaceUris[]}, taskMode}`. [DESCRIPTOR-ONLY]: never observed typed on
+   * the wire -- the one real trajectory transcript that exercised
+   * `invoke_subagent` carried its result as GENERIC step text ("Created the
+   * following subagents:\n{...}\n{...}", one JSON blob per child, each with a
+   * `conversationId` key) rather than this typed shape. Both are handled: see
+   * `extractResultPayload`'s `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` case and the
+   * `subagents_spawned` event's generic-text regex fallback.
+   */
+  invokeSubagent?: {
+    subagents?: Array<{ typeName?: string; role?: string; initialPrompt?: string; model?: string }>
+    results?: Array<{ conversationId?: string; logAbsoluteUri?: string }>
+  }
   [key: string]: unknown
 }
 

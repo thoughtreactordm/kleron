@@ -14,38 +14,58 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CascadeInteractionHandler, CascadeProtocolEvent } from '../AntigravityCascadeProtocol'
 import type { CascadeStep } from '../AntigravityCascadeClient'
 
-const { protocolCtor, clientCtor, protocolInstances, nextRunEvents } = vi.hoisted(() => {
-  const protocolInstances: Array<{
-    opts: { interactionHandler?: CascadeInteractionHandler }
-    run: ReturnType<typeof vi.fn>
-  }> = []
-  // One factory per expected run() call, consumed FIFO. A test that doesn't
-  // care what the turn does leaves this empty -- run() then yields a single
-  // 'complete' event, same as the trivial default.
-  const nextRunEvents: Array<() => AsyncGenerator<CascadeProtocolEvent>> = []
-  async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
-    yield { type: 'complete' }
-  }
+const { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents } = vi.hoisted(
+  () => {
+    const protocolInstances: Array<{
+      opts: { interactionHandler?: CascadeInteractionHandler }
+      run: ReturnType<typeof vi.fn>
+      resume: ReturnType<typeof vi.fn>
+    }> = []
+    const clientInstances: Array<{
+      ensureCascade: ReturnType<typeof vi.fn>
+      cancelInvocation: ReturnType<typeof vi.fn>
+      getCascadeTrajectorySteps: ReturnType<typeof vi.fn>
+    }> = []
+    // One factory per expected run()/resume() call, consumed FIFO in call
+    // order (a turn's first leg always calls run(), every later leg --
+    // reached by parking then seeing new steps -- calls resume()). A test
+    // that doesn't care what a given leg does leaves this empty for it --
+    // that leg then yields a single 'complete' event, same as the trivial
+    // default.
+    const nextRunEvents: Array<() => AsyncGenerator<CascadeProtocolEvent>> = []
+    async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
+      yield { type: 'complete', cursor: 0 }
+    }
 
-  const clientCtor = vi.fn(() => ({
-    ensureCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1', resumed: false }),
-    cancelInvocation: vi.fn().mockResolvedValue(undefined)
-  }))
+    const clientCtor = vi.fn(() => {
+      const inst = {
+        ensureCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1', resumed: false }),
+        cancelInvocation: vi.fn().mockResolvedValue(undefined),
+        // Empty by default -- a park's watcher loop keeps polling until a
+        // test arms a non-empty response (or the max-wait deadline gives up).
+        getCascadeTrajectorySteps: vi.fn().mockResolvedValue({ steps: [] })
+      }
+      clientInstances.push(inst)
+      return inst
+    })
 
-  const protocolCtor = vi.fn((opts: { interactionHandler?: CascadeInteractionHandler }) => {
-    const inst = {
-      opts,
-      run: vi.fn(() => {
+    const protocolCtor = vi.fn((opts: { interactionHandler?: CascadeInteractionHandler }) => {
+      const nextGen = (): AsyncGenerator<CascadeProtocolEvent> => {
         const factory = nextRunEvents.shift()
         return factory ? factory() : defaultGen()
-      })
-    }
-    protocolInstances.push(inst)
-    return inst
-  })
+      }
+      const inst = {
+        opts,
+        run: vi.fn(nextGen),
+        resume: vi.fn(nextGen)
+      }
+      protocolInstances.push(inst)
+      return inst
+    })
 
-  return { protocolCtor, clientCtor, protocolInstances, nextRunEvents }
-})
+    return { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEvents }
+  }
+)
 
 vi.mock('../AntigravityCascadeClient', () => ({ AntigravityCascadeClient: clientCtor }))
 vi.mock('../AntigravityCascadeProtocol', () => ({ AntigravityCascadeProtocol: protocolCtor }))
@@ -68,7 +88,8 @@ const SETTINGS: Record<string, unknown> = {
   'chat.claudeSessionIdleTimeoutMinutes': 60,
   'antigravity.turnTimeoutMs': 120_000,
   'agents.mcp.interactionTimeoutMinutes': 30,
-  'antigravity.overrideIdeVersion': ''
+  'antigravity.overrideIdeVersion': '',
+  'antigravity.backgroundWaitMaxSeconds': 900
 }
 
 type BroadcastCall = [string, unknown]
@@ -104,6 +125,22 @@ async function waitForEventType(type: string): Promise<void> {
         (payload as Array<{ type: string }>).some((e) => e.type === type)
     )
     if (!hit) throw new Error(`no ${type} broadcast yet`)
+  })
+}
+
+/** All `parser:event` payloads flattened into one array, in broadcast order. */
+function parserEvents(): Array<{ type: string; [key: string]: unknown }> {
+  return broadcastCalls()
+    .filter(([channel]) => channel === 'parser:event')
+    .flatMap(([, payload]) => payload as Array<{ type: string; [key: string]: unknown }>)
+}
+
+/** Waits until at least `n` broadcasts of `type` have landed -- unlike
+ *  `waitForEventType`, doesn't pass trivially on a SECOND occurrence. */
+async function waitForEventCount(type: string, n: number): Promise<void> {
+  await vi.waitFor(() => {
+    const count = parserEvents().filter((e) => e.type === type).length
+    if (count < n) throw new Error(`only ${count} ${type} broadcast(s) so far, want ${n}`)
   })
 }
 
@@ -193,7 +230,7 @@ describe('AntigravitySession -- interaction-mode wiring', () => {
         name: 'run_command',
         args: { CommandLine: 'echo probe-command-test' }
       }
-      yield { type: 'complete' }
+      yield { type: 'complete', cursor: 1 }
     })
     session.sendUser('c1', 'run a command')
     await waitForEventType('turn:end')
@@ -290,5 +327,292 @@ describe('AntigravitySession -- interaction-mode wiring', () => {
     const session = new AntigravitySession()
     await session.start({ conversationId: 'c4', cwd: '', model: 'gemini-3.7-flash-high' })
     expect(session.respondToPermission()).toBe(false)
+  })
+})
+
+// Covers the bug fix: a turn used to end the moment the model produced a
+// PLANNER_RESPONSE with no tool calls, even when a `schedule` timer, a
+// backgrounded `run_command`, or a native `invoke_subagent` child was still
+// working -- nothing ever polled the cascade again, so everything after the
+// first "waiting" reply was lost. `AntigravityCascadeProtocol` is mocked at
+// the `run()`/`resume()` event level (its own poll-loop/mapping behaviour is
+// cascadeProtocol.test.ts's job); this only exercises the session's
+// park/resume orchestration -- `outstanding`, `turn:waiting`, the plain-poll
+// watcher, and the interrupt/sendUser/max-wait exits from it.
+describe('AntigravitySession -- background tasks and self-resuming turns', () => {
+  beforeEach(() => {
+    vi.mocked(settingsService.get).mockImplementation(
+      ((key: string) => SETTINGS[key]) as typeof settingsService.get
+    )
+    kleronMcpInteractionBroker.cancelAll('test reset')
+  })
+
+  afterEach(() => {
+    vi.clearAllMocks()
+    protocolInstances.length = 0
+    clientInstances.length = 0
+    nextRunEvents.length = 0
+  })
+
+  /** Override one or more settings for a single test, keeping the rest of `SETTINGS`. */
+  function settingsWith(overrides: Record<string, unknown>): void {
+    const merged = { ...SETTINGS, ...overrides }
+    vi.mocked(settingsService.get).mockImplementation(
+      ((key: string) => merged[key]) as typeof settingsService.get
+    )
+  }
+
+  it('no outstanding background tasks: behaves exactly as before -- turn:end only, no turn:waiting', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'Done, nothing pending.' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:end')
+
+    expect(parserEvents().some((e) => e.type === 'turn:waiting')).toBe(false)
+  })
+
+  it('antigravity.backgroundWaitMaxSeconds = 0: never parks even with an outstanding task', async () => {
+    settingsWith({ 'antigravity.backgroundWaitMaxSeconds': 0 })
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 3 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:end')
+
+    expect(parserEvents().some((e) => e.type === 'turn:waiting')).toBe(false)
+  })
+
+  it('parks on a backgrounded command/timer, resumes cleanly once it reports back, and emits matching task-started/task-done', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield { type: 'tool_call', id: 'call_sched', name: 'schedule', args: { DurationSeconds: 60 } }
+      yield {
+        type: 'tool_result',
+        id: 'call_sched',
+        name: 'schedule',
+        result: 'Tool is running as a background task with task id: cascade-1/task-74'
+      }
+      yield {
+        type: 'background_task_started',
+        taskId: 'cascade-1/task-74',
+        toolCallId: 'call_sched',
+        toolName: 'schedule',
+        description: 'Timer: 60s'
+      }
+      yield { type: 'text', content: 'Subagents are active. Waiting…' }
+      yield { type: 'complete', cursor: 5 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:waiting')
+
+    const started = parserEvents().find((e) => e.type === 'agent:task-started')
+    expect(started?.backgroundTask).toMatchObject({
+      id: 'cascade-1/task-74',
+      toolUseId: 'call_sched',
+      status: 'running'
+    })
+    const waiting = parserEvents().find((e) => e.type === 'turn:waiting')
+    expect(waiting).toMatchObject({ pendingTaskCount: 1 })
+    expect((waiting?.pendingTasks as Array<{ id: string }>)[0].id).toBe('cascade-1/task-74')
+    expect(parserEvents().some((e) => e.type === 'turn:end')).toBe(false)
+
+    // Arm the resumed leg's events BEFORE the watcher's next poll finds new
+    // steps -- the poller runs every 5ms, and queuing them in the other
+    // order risks the poll draining the FIFO into a bare default 'complete'
+    // (with outstanding still populated, re-parking instead of resuming).
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'system_message',
+        sender: 'cascade-1/task-74',
+        content: 'The command exited with code 0.'
+      }
+      yield { type: 'text', content: 'All good, done.' }
+      yield { type: 'complete', cursor: 8 }
+    })
+    clientInstances[0].getCascadeTrajectorySteps.mockResolvedValueOnce({ steps: [{}] })
+
+    await waitForEventCount('turn:start', 2)
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'cascade-1/task-74', status: 'done' })
+    expect(parserEvents().filter((e) => e.type === 'turn:end')).toHaveLength(1)
+  })
+
+  it('parks on a spawned native subagent and resolves it with subagent.result once it reports back', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'tool_call',
+        id: 'call_sub',
+        name: 'invoke_subagent',
+        args: {
+          Subagents: [
+            { Role: 'DRY Reviewer', Prompt: 'Review the diff.', Model: 'gemini-3.7-flash-high' }
+          ]
+        }
+      }
+      yield { type: 'tool_result', id: 'call_sub', name: 'invoke_subagent', result: '{}' }
+      yield {
+        type: 'subagents_spawned',
+        toolCallId: 'call_sub',
+        children: [{ conversationId: 'child-1' }]
+      }
+      yield { type: 'complete', cursor: 4 }
+    })
+
+    session.sendUser('c1', 'delegate this')
+    await waitForEventType('turn:waiting')
+
+    const started = parserEvents().find((e) => e.type === 'agent:task-started')
+    expect(started?.backgroundTask).toMatchObject({
+      id: 'child-1',
+      toolUseId: 'call_sub',
+      taskType: 'subagent',
+      label: 'DRY Reviewer'
+    })
+    expect((started?.backgroundTask as { subagent?: { prompt?: string } }).subagent?.prompt).toBe(
+      'Review the diff.'
+    )
+
+    nextRunEvents.push(async function* () {
+      yield { type: 'system_message', sender: 'child-1', content: 'Reviewed: looks fine.' }
+      yield { type: 'complete', cursor: 6 }
+    })
+    clientInstances[0].getCascadeTrajectorySteps.mockResolvedValueOnce({ steps: [{}] })
+
+    await waitForEventCount('turn:start', 2)
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'child-1', status: 'done' })
+    expect((done?.backgroundTask as { subagent?: { result?: string } }).subagent?.result).toBe(
+      'Reviewed: looks fine.'
+    )
+  })
+
+  it('interrupt() while parked: stops the watcher, cancels server-side, clears outstanding as failed, and closes with turn:end "interrupted"', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:waiting')
+
+    session.interrupt('c1')
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'failed' })
+    const turnEnds = parserEvents().filter((e) => e.type === 'turn:end')
+    expect(turnEnds).toHaveLength(1)
+    expect(turnEnds[0].message).toBe('interrupted')
+    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+  })
+
+  it('sendUser() while parked: accepted without a server-side cancel, restarts a fresh turn, and outstanding survives to clear later', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'first')
+    await waitForEventType('turn:waiting')
+
+    nextRunEvents.push(async function* () {
+      yield { type: 'system_message', sender: 'task-1', content: 'finished after restart' }
+      yield { type: 'text', content: 'second turn reply' }
+      yield { type: 'complete', cursor: 4 }
+    })
+    const accepted = session.sendUser('c1', 'second, while parked')
+    expect(accepted).toBe(true)
+
+    await waitForEventCount('turn:start', 2)
+    await waitForEventType('turn:end')
+
+    expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
+    expect(parserEvents().filter((e) => e.type === 'turn:end')).toHaveLength(1)
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'done' })
+  })
+
+  it('gives up quietly once backgroundWaitMaxSeconds elapses: outstanding tasks marked failed, turn:end, no server-side cancel', async () => {
+    settingsWith({ 'antigravity.backgroundWaitMaxSeconds': 0.02 })
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:waiting')
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'failed' })
+    expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
+  })
+
+  it('a task already older than the wait (a daemon) never parks the turn', async () => {
+    settingsWith({ 'antigravity.backgroundWaitMaxSeconds': 0.02 })
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'dev-server',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      await new Promise((resolve) => setTimeout(resolve, 40))
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:end')
+
+    expect(parserEvents().some((e) => e.type === 'turn:waiting')).toBe(false)
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'dev-server', status: 'failed' })
   })
 })

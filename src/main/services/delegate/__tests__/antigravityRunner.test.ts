@@ -41,7 +41,10 @@ const {
   const nextRunEvents: Array<(params: CascadeTurnParams) => AsyncGenerator<CascadeProtocolEvent>> =
     []
   async function* defaultGen(): AsyncGenerator<CascadeProtocolEvent> {
-    yield { type: 'complete' }
+    // `cursor` is unused by this runner (it never parks/resumes a turn) --
+    // an arbitrary value satisfies the type now that `complete` carries one
+    // (AntigravityCascadeProtocol's background-work/self-resuming-turn work).
+    yield { type: 'complete', cursor: 0 }
   }
 
   const applyServerConfigMock = vi.fn()
@@ -121,7 +124,7 @@ describe('runAntigravityDelegate', () => {
   it('succeeds on a complete event and trims the collected text', async () => {
     nextRunEvents.push(async function* () {
       yield { type: 'text', content: '  hello world  ' }
-      yield { type: 'complete' }
+      yield { type: 'complete', cursor: 0 }
     })
 
     const result = await runAntigravityDelegate({ model: 'gemini-3-flash-agent', prompt: 'hi' })
@@ -203,7 +206,7 @@ describe('runAntigravityDelegate', () => {
 
   it('passes the combined abort signal into startCascade and protocol.run', async () => {
     nextRunEvents.push(async function* () {
-      yield { type: 'complete' }
+      yield { type: 'complete', cursor: 0 }
     })
 
     await runAntigravityDelegate({ model: 'm', prompt: 'x' })
@@ -216,7 +219,7 @@ describe('runAntigravityDelegate', () => {
 
   it('applies the server config helper to the shared server before running', async () => {
     nextRunEvents.push(async function* () {
-      yield { type: 'complete' }
+      yield { type: 'complete', cursor: 0 }
     })
 
     await runAntigravityDelegate({ model: 'm', prompt: 'x' })
@@ -226,7 +229,7 @@ describe('runAntigravityDelegate', () => {
 
   it('passes DELEGATE_DEFAULTS.maxIterations as maxGeneratorInvocations', async () => {
     nextRunEvents.push(async function* () {
-      yield { type: 'complete' }
+      yield { type: 'complete', cursor: 0 }
     })
 
     await runAntigravityDelegate({ model: 'm', prompt: 'x' })
@@ -238,7 +241,7 @@ describe('runAntigravityDelegate', () => {
   describe('allowBash gating', () => {
     it('allowBash:false runs in ask mode with a handler that denies a run_command permission request', async () => {
       nextRunEvents.push(async function* () {
-        yield { type: 'complete' }
+        yield { type: 'complete', cursor: 0 }
       })
 
       await runAntigravityDelegate({ model: 'm', prompt: 'x', allowBash: false })
@@ -265,7 +268,7 @@ describe('runAntigravityDelegate', () => {
 
     it('allowBash:true does not switch to ask mode and installs no interaction handler', async () => {
       nextRunEvents.push(async function* () {
-        yield { type: 'complete' }
+        yield { type: 'complete', cursor: 0 }
       })
 
       await runAntigravityDelegate({ model: 'm', prompt: 'x', allowBash: true })
