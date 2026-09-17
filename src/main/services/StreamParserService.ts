@@ -11,6 +11,7 @@ import type {
   HandoffData,
   TransportMode,
   BackgroundTask,
+  SubagentStep,
   UsageSource
 } from '../../shared/streamEvents'
 
@@ -130,6 +131,15 @@ export class AgentParser {
    * `result` time means the turn is *parked*, not finished (→ `turn:waiting`).
    */
   private backgroundTasks = new Map<string, BackgroundTask>()
+  /**
+   * Task ids known to be a spawned agent (`task_started` carried a subagent
+   * signal), tracked separately from `backgroundTasks` because `task_updated`
+   * already deletes the entry on its terminal patch — by the time
+   * `task_notification` arrives (always after `task_updated` in the observed
+   * ordering) the main map no longer has it. Cleared alongside the task at
+   * `task_notification`.
+   */
+  private subagentTaskIds = new Set<string>()
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -179,6 +189,91 @@ export class AgentParser {
    */
   hasPendingBackgroundTasks(): boolean {
     return this.backgroundTasks.size > 0
+  }
+
+  /** Extract plain text from an Anthropic `tool_result` content field — a
+   *  bare string, or an array of content blocks (text blocks joined in
+   *  order, other block types dropped). Shared by the top-level `tool_result`
+   *  case and child tool_results nested in `user` messages. */
+  private extractTextContent(raw: unknown): string {
+    if (typeof raw === 'string') return raw
+    if (Array.isArray(raw)) {
+      return (raw as Array<{ type?: string; text?: string }>)
+        .filter((b) => b.type === 'text' && b.text)
+        .map((b) => b.text)
+        .join('\n')
+    }
+    return ''
+  }
+
+  /** Find the in-flight background task whose `tool_use_id` matches a child
+   *  message's `parent_tool_use_id`. Linear scan — the map holds at most a
+   *  handful of concurrent background tasks per terminal. */
+  private findTaskByToolUseId(toolUseId: string): BackgroundTask | undefined {
+    for (const task of this.backgroundTasks.values()) {
+      if (task.toolUseId === toolUseId) return task
+    }
+    return undefined
+  }
+
+  /**
+   * Route one unit of a subagent's own activity (a text / tool_use /
+   * tool_result block from a message tagged with `parent_tool_use_id`) onto
+   * its spawning task as an `agent:task-updated` event, instead of letting it
+   * leak into the parent's round as `agent:reasoning` / `agent:tool-use` /
+   * `agent:tool-result`.
+   *
+   * `task_started` normally registers the task (keyed by the spawning tool's
+   * `tool_use_id`) before any child message arrives — confirmed by the
+   * captured wire format (`docs/logs/claude-subagent-stream-capture-*.ndjson`):
+   * `task_started` is line 8, the first tagged child message is line 13.
+   *
+   * The miss branch below (defensive; not observed with the real CLI) must
+   * NOT register anything in `backgroundTasks`/`subagentTaskIds`: we have no
+   * CLI `task_id` yet, and a synthetic entry keyed by the tool_use_id would
+   * never be reconciled or cleared by the real `task_updated`/
+   * `task_notification` (which key by `task_id`) — that would permanently
+   * wedge `hasPendingBackgroundTasks()` true and turn every later `result`
+   * into `turn:waiting`, defeating the idle-reaper guard. Instead it emits a
+   * one-off, unregistered task snapshot on `agent:task-updated`; the renderer
+   * creates-or-merges by `backgroundTask.id`, and the real `task_started` /
+   * `task_notification` (if they still arrive) resolve it normally once seen.
+   */
+  private routeSubagentStep(
+    parentToolUseId: string,
+    step: SubagentStep,
+    taskDescription?: string,
+    subagentType?: string
+  ): StreamEvent[] {
+    const task = this.findTaskByToolUseId(parentToolUseId)
+    if (task) {
+      return [
+        this.makeEvent('agent:task-updated', task.label, {
+          backgroundTask: task,
+          subagentStep: step
+        })
+      ]
+    }
+    if (STREAM_DEBUG) {
+      console.warn(
+        `[StreamParser] Child message for unregistered task (tool_use_id=${parentToolUseId}) — emitting an unregistered snapshot`
+      )
+    }
+    const ephemeral: BackgroundTask = {
+      id: parentToolUseId,
+      toolUseId: parentToolUseId,
+      taskType: 'local_agent',
+      label: taskDescription || 'Subagent',
+      startedAt: Date.now(),
+      status: 'running',
+      subagent: { source: 'claude-native', ...(subagentType != null && { role: subagentType }) }
+    }
+    return [
+      this.makeEvent('agent:task-updated', ephemeral.label, {
+        backgroundTask: ephemeral,
+        subagentStep: step
+      })
+    ]
   }
 
   private extractMeaningfulError(): string {
@@ -412,14 +507,30 @@ export class AgentParser {
         if (obj.subtype === 'task_started') {
           const taskId = obj.task_id as string | undefined
           if (!taskId) return []
+          const taskType = obj.task_type as string | undefined
+          const prompt = obj.prompt as string | undefined
+          const subagentType = obj.subagent_type as string | undefined
+          // A spawned agent (`Agent`/`Task` tool) vs. a plain `run_in_background`
+          // Bash task — `task_type` is the primary signal but `prompt`/
+          // `subagent_type` are checked too since the CLI hasn't documented the
+          // full set of `task_type` values.
+          const isSubagent = taskType === 'local_agent' || prompt != null || subagentType != null
           const task: BackgroundTask = {
             id: taskId,
             toolUseId: obj.tool_use_id as string | undefined,
-            taskType: obj.task_type as string | undefined,
+            taskType,
             label: (obj.description as string) || 'Background task',
             startedAt: Date.now(),
-            status: 'running'
+            status: 'running',
+            ...(isSubagent && {
+              subagent: {
+                source: 'claude-native',
+                ...(prompt != null && { prompt }),
+                ...(subagentType != null && { role: subagentType })
+              }
+            })
           }
+          if (isSubagent) this.subagentTaskIds.add(taskId)
           this.backgroundTasks.set(taskId, task)
           return [this.makeEvent('agent:task-started', task.label, { backgroundTask: { ...task } })]
         }
@@ -453,6 +564,7 @@ export class AgentParser {
           const status = obj.status as string | undefined
           const summary = obj.summary as string | undefined
           const existing = this.backgroundTasks.get(taskId)
+          const wasSubagent = existing?.subagent != null || this.subagentTaskIds.has(taskId)
           const task: BackgroundTask = {
             ...(existing ?? {
               id: taskId,
@@ -464,7 +576,14 @@ export class AgentParser {
           task.status = status === 'failed' ? 'failed' : 'done'
           task.finishedAt = Date.now()
           task.outputFile = obj.output_file as string | undefined
+          // Consumers merge `subagent` fields across events rather than
+          // replacing — this notification only ever learns `result`, not the
+          // original prompt/role (those already went out on `task_started`).
+          if (wasSubagent) {
+            task.subagent = { source: 'claude-native', ...(summary != null && { result: summary }) }
+          }
           this.backgroundTasks.delete(taskId)
+          this.subagentTaskIds.delete(taskId)
           return [this.makeEvent('agent:task-done', task.label, { backgroundTask: task })]
         }
         return []
@@ -485,6 +604,57 @@ export class AgentParser {
             }
           | undefined
         if (!msg) return []
+
+        // Messages produced INSIDE a subagent carry a non-null
+        // `parent_tool_use_id` (the spawning `Agent`/`Task` tool_use id), plus
+        // `subagent_type` / `task_description`. They must not contribute to
+        // the parent's reasoning/tool-use/usage — instead each content block
+        // becomes a `subagentStep` on the spawning background task. See
+        // `routeSubagentStep` for the task-lookup/synthesis rule.
+        const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
+        if (parentToolUseId) {
+          if (!msg.content) return []
+          const taskDescription = obj.task_description as string | undefined
+          const subagentType = obj.subagent_type as string | undefined
+          const events: StreamEvent[] = []
+          for (const block of msg.content) {
+            const b = block as {
+              type: string
+              text?: string
+              name?: string
+              input?: Record<string, unknown>
+              id?: string
+            }
+            if (b.type === 'text' && b.text?.trim()) {
+              events.push(
+                ...this.routeSubagentStep(
+                  parentToolUseId,
+                  { kind: 'text', timestamp: Date.now(), text: b.text.trim() },
+                  taskDescription,
+                  subagentType
+                )
+              )
+            } else if (b.type === 'tool_use' && b.name) {
+              events.push(
+                ...this.routeSubagentStep(
+                  parentToolUseId,
+                  {
+                    kind: 'tool-use',
+                    timestamp: Date.now(),
+                    toolName: b.name,
+                    toolInput: b.input,
+                    callId: b.id
+                  },
+                  taskDescription,
+                  subagentType
+                )
+              )
+            }
+            // `thinking` blocks have no SubagentStep representation — dropped,
+            // same as they would be if the model chose not to think aloud.
+          }
+          return events
+        }
 
         if (msg.model) {
           this.model = msg.model
@@ -592,17 +762,7 @@ export class AgentParser {
       }
 
       case 'tool_result': {
-        const raw = obj.content
-        // content may be a string or an array of content blocks
-        const content =
-          typeof raw === 'string'
-            ? raw
-            : Array.isArray(raw)
-              ? (raw as Array<{ type?: string; text?: string }>)
-                  .filter((b) => b.type === 'text' && b.text)
-                  .map((b) => b.text)
-                  .join('\n')
-              : ''
+        const content = this.extractTextContent(obj.content)
         const isError = (obj.is_error as boolean) ?? false
         return [
           this.makeEvent(
@@ -887,12 +1047,49 @@ export class AgentParser {
         return []
       }
 
+      // Top-level `user` messages: Cursor echoes the user's own prompt back
+      // this way (nothing to do with it), and Claude wraps every tool_result
+      // — including its own top-level tool calls' — in one of these (mirrors
+      // the Anthropic Messages API, where a tool_result is sent back as a
+      // `user`-role turn). Parent-level Claude tool_results (parent_tool_use_id
+      // null) were already dropped here before this change — surfacing them
+      // as `agent:tool-result` is a pre-existing gap, out of scope here. A
+      // message tagged with `parent_tool_use_id`, though, is a subagent's own
+      // tool_result and would otherwise be lost entirely (nothing else reads
+      // these), so those are routed onto the spawning task as steps.
+      case 'user': {
+        const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
+        if (!parentToolUseId) return []
+        const msg = obj.message as { content?: unknown[] } | undefined
+        if (!Array.isArray(msg?.content)) return []
+        const events: StreamEvent[] = []
+        for (const block of msg.content) {
+          const b = block as {
+            type?: string
+            tool_use_id?: string
+            content?: unknown
+            is_error?: boolean
+          }
+          if (b.type !== 'tool_result') continue
+          const text = this.extractTextContent(b.content)
+          events.push(
+            ...this.routeSubagentStep(parentToolUseId, {
+              kind: 'tool-result',
+              timestamp: Date.now(),
+              text: text.slice(0, 500),
+              callId: b.tool_use_id,
+              isError: b.is_error ?? false
+            })
+          )
+        }
+        return events
+      }
+
       // Known event types we intentionally ignore (no stream value)
       case 'control_response': // ack of a host→CLI control_request (set_permission_mode, etc.)
       case 'direct': // CLI direct output (non-agent text)
       case 'text': // Raw text content block
       case 'message': // Anthropic API message wrapper
-      case 'user': // Cursor echoes back user messages
         return []
 
       default:
