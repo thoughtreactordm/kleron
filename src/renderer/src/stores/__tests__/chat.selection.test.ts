@@ -5,6 +5,7 @@ import { useChatStore } from '../chat'
 import { useSettingsStore } from '../settings'
 import { useCapabilitiesStore } from '../capabilities'
 import { useAgentConfig } from '../../composables/useAgentConfig'
+import { useAntigravityModels } from '../../composables/useAntigravityModels'
 import type { AgentConfig } from '../../types'
 import type { CapabilityMap } from '@shared/capabilities'
 
@@ -203,6 +204,54 @@ describe('per-conversation composer selection', () => {
     expect(chat.permissionModeFor('conv-A')).toBe('plan')
     expect(chat.permissionModeFor('conv-B')).toBe('auto')
     expect(chat.focusedPermissionMode).toBe('plan')
+  })
+
+  // ── syncPermissionMode's live-control-channel gate ──────────────────────
+  // Regression guard (WS-gemini-orchestration): this used to key off
+  // `adapter.capabilities.nativeInteractionTools`, which happened to also mean
+  // "has a live control channel" for every brand UNTIL Antigravity flipped
+  // nativeInteractionTools to false (to unlock kleron_ask_user over MCP) while
+  // keeping a fully live setPermissionMode(). The gate must track
+  // `multiTurn === 'resume-exec'` (Codex/Cursor re-spawn per turn, no live
+  // channel) instead, or Antigravity permission-mode changes silently stop
+  // reaching main.
+  it('pushes a permission-mode change over IPC for a stream-session brand (Antigravity)', () => {
+    // useAntigravityModels' `models` ref is a module-level singleton (like
+    // useOllamaModels/useOpenRouterModels), not pinia state -- setupHarness()
+    // does not reset it, so seed it here and undo it below rather than let it
+    // leak into other test files.
+    const antigravityModels = useAntigravityModels().models
+    antigravityModels.value = [
+      { key: 'gemini-3-flash-agent', displayName: 'Gemini 3.5 Flash (High)' }
+    ]
+    try {
+      const antigravity = catalogAgent('antigravity:gemini-3-flash-agent')
+      chat.setComposerAgent('conv-A', antigravity)
+
+      chat.setPermissionModeFor('conv-A', 'plan')
+
+      expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
+    } finally {
+      antigravityModels.value = []
+    }
+  })
+
+  it('pushes a permission-mode change over IPC for a stream-session brand (Claude, baseline)', () => {
+    const claude = catalogAgent('claude-sonnet')
+    chat.setComposerAgent('conv-A', claude)
+
+    chat.setPermissionModeFor('conv-A', 'plan')
+
+    expect(h.api.claudeStreamSetPermissionMode).toHaveBeenCalledWith('conv-A', 'plan')
+  })
+
+  it('skips the IPC round-trip for a resume-exec brand with no live control channel (Codex)', () => {
+    const codex = catalogAgent('codex-gpt-5.4')
+    chat.setComposerAgent('conv-A', codex)
+
+    chat.setPermissionModeFor('conv-A', 'plan')
+
+    expect(h.api.claudeStreamSetPermissionMode).not.toHaveBeenCalled()
   })
 
   // ── Unsent panels (the real "shared command bar" bug) ───────────────────

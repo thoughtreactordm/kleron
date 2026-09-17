@@ -1042,11 +1042,21 @@ export const useChatStore = defineStore('chat', () => {
   /** Push a conversation's permission mode to its live CLI session (no-op if none). */
   function syncPermissionMode(convKey: string): void {
     if (convKey === DRAFT_KEY) return
-    // Codex has no live control channel — the mode is store-only (plan prompt is
-    // prepended at send time). Skip the IPC to avoid a no-op round-trip.
+    // Codex/Cursor re-spawn a fresh process per turn (`multiTurn: 'resume-exec'`)
+    // instead of keeping one alive — there is no live control channel to push a
+    // mode change into, so the mode is store-only there (Codex prepends its plan
+    // prompt at send time instead). Skip the IPC to avoid a no-op round-trip.
+    // Claude and Antigravity are both `'stream-session'` (a persistent process /
+    // Cascade the mode change can reach immediately) and always sync. This used
+    // to key off `nativeInteractionTools`, which meant "brand ships its own
+    // AskUserQuestion-equivalent" — true for Claude, but Antigravity flipped
+    // that to false (Step 1 of the orchestration plan, to unlock kleron_ask_user
+    // over MCP) even though its `setPermissionMode()` is fully live, so that
+    // check silently stopped reaching Antigravity too. `multiTurn` is what this
+    // gate actually means.
     const convAgent = agentConfigFor(convKey)
     const adapter = convAgent ? adapterOf(convAgent) : undefined
-    if (adapter && !adapter.capabilities.nativeInteractionTools && !isHttpAgenticConv(convKey))
+    if (adapter && adapter.capabilities.multiTurn === 'resume-exec' && !isHttpAgenticConv(convKey))
       return
     void window.api.claudeStreamSetPermissionMode(convKey, CLI_MODE[getPermissionMode(convKey)])
   }
