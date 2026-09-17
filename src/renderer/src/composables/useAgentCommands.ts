@@ -2,6 +2,7 @@ import { useCommandRegistry } from './useCommandRegistry'
 import { useChatStore } from '@renderer/stores/chat'
 import { useLayoutStore } from '@renderer/stores/layout'
 import { useSettingsStore } from '@renderer/stores/settings'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from './useSpeech'
 import { useSpeechToText } from './useSpeechToText'
@@ -19,6 +20,7 @@ export function useAgentCommands(): void {
   const chatStore = useChatStore()
   const layout = useLayoutStore()
   const settingsStore = useSettingsStore()
+  const backgroundTasksStore = useBackgroundTasksStore()
   const { speak, stop } = useSpeech()
   const dictation = useSpeechToText()
   const toast = useToast()
@@ -118,6 +120,26 @@ export function useAgentCommands(): void {
     void settingsStore.set('chat.densityMode', next)
     toast.add({ title: DENSITY_TOAST[next].label, icon: DENSITY_TOAST[next].icon })
   })
+
+  // ── Subagent cards (expand/collapse all in the focused conversation) ────
+  function setAllSubagentsExpanded(expanded: boolean): void {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) return
+    const hasAny = (backgroundTasksStore.subagentsByConversation.get(convId)?.size ?? 0) > 0
+    if (!hasAny) {
+      toast.add({ title: 'No subagents in this conversation', icon: 'i-lucide-info' })
+      return
+    }
+    backgroundTasksStore.setAllSubagentsExpanded(convId, expanded)
+    toast.add({
+      title: expanded ? 'Expanded all subagents' : 'Collapsed all subagents',
+      icon: expanded ? 'i-lucide-unfold-vertical' : 'i-lucide-fold-vertical'
+    })
+  }
+
+  registerAction('chat:expand-all-subagents', () => setAllSubagentsExpanded(true))
+  registerAction('chat:collapse-all-subagents', () => setAllSubagentsExpanded(false))
 
   // ── Chat turn control ────────────────────────────────────────────────────
 

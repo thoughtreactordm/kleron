@@ -208,3 +208,52 @@ describe('backgroundTasks store — retained subagent registry', () => {
     expect(store.subagentTask('conv-a', 'dlg-1')).toBeUndefined()
   })
 })
+
+describe('backgroundTasks store — expand/collapse-all signal', () => {
+  beforeEach(() => {
+    setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('is undefined for a conversation that never received a command', () => {
+    const store = useBackgroundTasksStore()
+    expect(store.subagentExpandSignal('conv-a')).toBeUndefined()
+    expect(store.subagentExpandSignal(null)).toBeUndefined()
+  })
+
+  it('setAllSubagentsExpanded records expanded state and bumps a nonce each call', () => {
+    const store = useBackgroundTasksStore()
+
+    store.setAllSubagentsExpanded('conv-a', true)
+    const first = store.subagentExpandSignal('conv-a')
+    expect(first).toEqual({ expanded: true, nonce: 1 })
+
+    // Calling again with the SAME expanded value must still bump the nonce —
+    // ChatSubagentCard tells "fired again" apart from "value unchanged" by nonce.
+    store.setAllSubagentsExpanded('conv-a', true)
+    expect(store.subagentExpandSignal('conv-a')).toEqual({ expanded: true, nonce: 2 })
+
+    store.setAllSubagentsExpanded('conv-a', false)
+    expect(store.subagentExpandSignal('conv-a')).toEqual({ expanded: false, nonce: 3 })
+  })
+
+  it('keeps signals independent per conversation', () => {
+    const store = useBackgroundTasksStore()
+    store.setAllSubagentsExpanded('conv-a', true)
+    store.setAllSubagentsExpanded('conv-b', false)
+
+    expect(store.subagentExpandSignal('conv-a')).toEqual({ expanded: true, nonce: 1 })
+    expect(store.subagentExpandSignal('conv-b')).toEqual({ expanded: false, nonce: 1 })
+  })
+
+  it('dropConversation() and clear() forget the signal', () => {
+    const store = useBackgroundTasksStore()
+    store.setAllSubagentsExpanded('conv-a', true)
+    store.dropConversation('conv-a')
+    expect(store.subagentExpandSignal('conv-a')).toBeUndefined()
+
+    store.setAllSubagentsExpanded('conv-a', true)
+    store.clear()
+    expect(store.subagentExpandSignal('conv-a')).toBeUndefined()
+  })
+})

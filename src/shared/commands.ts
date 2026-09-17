@@ -504,6 +504,18 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Clear Message Queue',
     category: 'Chat',
     icon: 'i-lucide-list-x'
+  },
+  {
+    id: 'chat:expand-all-subagents',
+    label: 'Chat: Expand All Subagents',
+    category: 'Chat',
+    icon: 'i-lucide-unfold-vertical'
+  },
+  {
+    id: 'chat:collapse-all-subagents',
+    label: 'Chat: Collapse All Subagents',
+    category: 'Chat',
+    icon: 'i-lucide-fold-vertical'
   }
 ]
 

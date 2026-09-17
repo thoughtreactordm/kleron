@@ -150,6 +150,9 @@ import {
   type RoundGroup,
   type RoundInnerPart
 } from '@renderer/composables/useMessageSegments'
+import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useSettingsStore } from '@renderer/stores/settings'
 import type { SubagentSpec } from '@renderer/composables/useSubagentSpecs'
 import type { BackgroundTask, SubagentStep } from '@shared/streamEvents'
 
@@ -227,13 +230,31 @@ const durationLabel = computed(() => {
 
 // Expand while running so live activity is visible; leave the user's choice
 // alone once it settles (matches ChatToolCard's auto-open-while-active feel).
-const isOpen = ref(false)
+// Starting state honours Settings → Chat → "Expand Subagents by Default".
+const settingsStore = useSettingsStore()
+const isOpen = ref(settingsStore.get('chat.subagents.expandByDefault') as boolean)
 watch(
   status,
   (s) => {
     if (s === 'running') isOpen.value = true
   },
   { immediate: true }
+)
+
+// Command palette "Expand/Collapse all subagents" for the focused chat — see
+// `chat:expand-all-subagents` / `chat:collapse-all-subagents` in
+// useAgentCommands.ts. The store bumps a per-conversation nonce so this fires
+// even when `expanded` repeats (e.g. collapse, collapse again); after it
+// fires, a manual click on this card's own header is honoured as usual.
+const { conversationId } = useChatConversation()
+const backgroundTasksStore = useBackgroundTasksStore()
+watch(
+  () => backgroundTasksStore.subagentExpandSignal(conversationId.value)?.nonce,
+  (nonce, prevNonce) => {
+    if (nonce === undefined || nonce === prevNonce) return
+    const signal = backgroundTasksStore.subagentExpandSignal(conversationId.value)
+    if (signal) isOpen.value = signal.expanded
+  }
 )
 
 // ── Copy prompt ──────────────────────────────────────────────────────────────

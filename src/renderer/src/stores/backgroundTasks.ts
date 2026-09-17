@@ -67,6 +67,19 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   /** convId → (taskId → subagent entry). Retained across terminal status. */
   const subagentsByConversation = reactive(new Map<string, Map<string, SubagentEntry>>())
 
+  /**
+   * convId → the most recent "expand/collapse all subagents" command for that
+   * conversation (see command palette `chat:expand-all-subagents` /
+   * `chat:collapse-all-subagents`, wired in `useAgentCommands`). `nonce` is
+   * bumped on every call so `ChatSubagentCard` — which otherwise leaves a
+   * user's own per-card toggle alone once it settles — can tell "the palette
+   * command fired again" apart from "expanded didn't change" and react both
+   * times. Nothing here is persisted, matching the rest of this store.
+   */
+  const expandSignalByConversation = reactive(
+    new Map<string, { expanded: boolean; nonce: number }>()
+  )
+
   function tasksMap(convId: string): Map<string, BackgroundTask> {
     let m = byConversation.get(convId)
     if (!m) {
@@ -180,10 +193,25 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     return subagentsByConversation.get(convId)?.get(taskId)?.steps ?? []
   }
 
+  /** The current expand/collapse-all signal for a conversation, if one has fired. */
+  function subagentExpandSignal(
+    convId: string | null | undefined
+  ): { expanded: boolean; nonce: number } | undefined {
+    if (!convId) return undefined
+    return expandSignalByConversation.get(convId)
+  }
+
+  /** Tell every subagent card in `convId` to expand or collapse, overriding per-card state. */
+  function setAllSubagentsExpanded(convId: string, expanded: boolean): void {
+    const current = expandSignalByConversation.get(convId)
+    expandSignalByConversation.set(convId, { expanded, nonce: (current?.nonce ?? 0) + 1 })
+  }
+
   /** Forget a conversation's tasks (e.g. on conversation delete). */
   function dropConversation(convId: string): void {
     byConversation.delete(convId)
     subagentsByConversation.delete(convId)
+    expandSignalByConversation.delete(convId)
   }
 
   // ── Lifecycle (own parser subscription; call once from App.vue) ─────────────
@@ -199,6 +227,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   function clear(): void {
     byConversation.clear()
     subagentsByConversation.clear()
+    expandSignalByConversation.clear()
   }
 
   return {
@@ -210,6 +239,8 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     subagentsForCall,
     subagentTask,
     subagentSteps,
+    subagentExpandSignal,
+    setAllSubagentsExpanded,
     dropConversation,
     init,
     destroy,
