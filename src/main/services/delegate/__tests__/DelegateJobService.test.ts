@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DelegateJobService, type DelegateEmit, type DelegateRunner } from '../DelegateJobService'
 import type { DelegateRunResult } from '../runners'
-import type { StreamEvent } from '../../../../shared/streamEvents'
+import type { StreamEvent, SubagentStep } from '../../../../shared/streamEvents'
 
 const ok = (text: string): DelegateRunResult => ({
   success: true,
@@ -227,5 +227,85 @@ describe('DelegateJobService', () => {
     const running = await svc.await('c1', ids[0])
     expect(running?.error).toMatch(/cancelled/i)
     expect(svc.cancel('c1', 'dlg-missing')).toBe(false)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Activity forwarding: a delegate's steps ride `agent:task-updated` +
+// `subagentStep`, the same rail Claude-native and Antigravity children use, so
+// the background-tasks store accumulates them and `SubagentDetail` renders the
+// Activity section without a second pipeline.
+// ---------------------------------------------------------------------------
+
+describe('DelegateJobService — subagent activity events', () => {
+  const step = (kind: SubagentStep['kind'], text: string): SubagentStep => ({
+    kind,
+    timestamp: 1_000,
+    text
+  })
+
+  it('forwards each runner step as agent:task-updated carrying the step', async () => {
+    const events: StreamEvent[] = []
+    const emit: DelegateEmit = (e) => events.push(e as StreamEvent)
+
+    const svc = new DelegateJobService(async (o) => {
+      o.onStep?.(step('text', 'thinking'))
+      o.onStep?.(step('tool-use', 'read_file'))
+      return ok('done')
+    })
+    const jobId = svc.start(params('c1', 'go', emit))
+    await svc.await('c1', jobId)
+
+    const updates = events.filter((e) => e.type === 'agent:task-updated')
+    expect(updates).toHaveLength(2)
+    expect(updates[0].subagentStep).toMatchObject({ kind: 'text', text: 'thinking' })
+    expect(updates[1].subagentStep).toMatchObject({ kind: 'tool-use', text: 'read_file' })
+    // Every update identifies the job it belongs to, so the store merges by id.
+    expect(updates.every((e) => e.backgroundTask?.id === jobId)).toBe(true)
+  })
+
+  // The prompt went out on task-started and the renderer merges by id; resending
+  // it per step would be wasted IPC (mirrors StreamParserService.routeSubagentStep).
+  it('omits the subagent payload on step updates', async () => {
+    const events: StreamEvent[] = []
+    const emit: DelegateEmit = (e) => events.push(e as StreamEvent)
+
+    const svc = new DelegateJobService(async (o) => {
+      o.onStep?.(step('text', 'x'))
+      return ok('done')
+    })
+    await svc.await('c1', svc.start(params('c1', 'the full prompt', emit)))
+
+    const started = events.find((e) => e.type === 'agent:task-started')
+    const updated = events.find((e) => e.type === 'agent:task-updated')
+    expect(started?.backgroundTask?.subagent?.prompt).toBe('the full prompt')
+    expect(updated?.backgroundTask?.subagent).toBeUndefined()
+  })
+
+  it('still emits the start/done pair for a runner that reports no steps', async () => {
+    const events: StreamEvent[] = []
+    const emit: DelegateEmit = (e) => events.push(e as StreamEvent)
+
+    const svc = new DelegateJobService(async () => ok('quiet'))
+    await svc.await('c1', svc.start(params('c1', 'go', emit)))
+
+    expect(events.map((e) => e.type)).toEqual(['agent:task-started', 'agent:task-done'])
+  })
+
+  it('orders steps between task-started and task-done', async () => {
+    const events: StreamEvent[] = []
+    const emit: DelegateEmit = (e) => events.push(e as StreamEvent)
+
+    const svc = new DelegateJobService(async (o) => {
+      o.onStep?.(step('text', 'a'))
+      return ok('done')
+    })
+    await svc.await('c1', svc.start(params('c1', 'go', emit)))
+
+    expect(events.map((e) => e.type)).toEqual([
+      'agent:task-started',
+      'agent:task-updated',
+      'agent:task-done'
+    ])
   })
 })
