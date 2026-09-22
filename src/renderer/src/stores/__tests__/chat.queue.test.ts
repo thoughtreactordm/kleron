@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
+import { isReactive } from 'vue'
 import { setupHarness, streamTerminal, type ApiMock } from './_harness'
 import { useChatStore, type QueuedChatMessage } from '../chat'
 
@@ -55,6 +56,33 @@ describe('chat store — message queue', () => {
     expect(chat.getQueueFor('conv-1').map((m) => m.id)).toEqual(['a', 'c'])
     // Already taken — a second push of the same id is a no-op, not a resend.
     expect(chat.takeQueued('conv-1', 'b')).toBeNull()
+  })
+
+  it('hands back plain objects, not reactive proxies, so image blocks survive IPC', () => {
+    // A queued message with an image sat in the reactive queue; the item that
+    // comes back out must be cloneable by ipcRenderer.invoke. A text-only
+    // message would pass even against the old code (strings clone fine) — the
+    // object-valued field is the whole test.
+    const withImage = (id: string): QueuedChatMessage => ({
+      ...queued(id, 'look at this'),
+      imageBlocks: [
+        { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'AA' } }
+      ],
+      parts: [{ type: 'image', dataUri: 'data:image/png;base64,AA', mediaType: 'image/png' }]
+    })
+    chat.enqueueMessage('conv-1', withImage('a'))
+    chat.enqueueMessage('conv-1', withImage('b'))
+
+    const dequeued = chat.dequeueMessage('conv-1')!
+    expect(isReactive(dequeued)).toBe(false)
+    expect(isReactive(dequeued.imageBlocks)).toBe(false)
+    expect(isReactive(dequeued.parts)).toBe(false)
+    expect(() => structuredClone(dequeued)).not.toThrow()
+
+    const taken = chat.takeQueued('conv-1', 'b')!
+    expect(isReactive(taken)).toBe(false)
+    expect(isReactive(taken.imageBlocks)).toBe(false)
+    expect(() => structuredClone(taken)).not.toThrow()
   })
 
   it('removeQueued and clearQueue discard without dispatching', () => {

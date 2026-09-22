@@ -923,19 +923,30 @@ export const useChatStore = defineStore('chat', () => {
     readState(convId).queuePaused = paused
   }
 
-  /** Pop the next queued message (FIFO). Returns null when the queue is empty. */
+  /**
+   * Pop the next queued message (FIFO). Returns null when the queue is empty.
+   *
+   * Unwrapped with `toRaw`: an element read through the reactive queue comes
+   * back as a Vue proxy, and its object-valued fields (`imageBlocks`, `parts`)
+   * are then handed to `ipcRenderer.invoke`, whose structured clone rejects
+   * proxies with "An object could not be cloned". The direct send path never
+   * touches the store, which is why only queued messages with images failed.
+   */
   function dequeueMessage(convId: string | null): QueuedChatMessage | null {
-    return readState(convId).messageQueue.shift() ?? null
+    const next = readState(convId).messageQueue.shift()
+    return next ? toRaw(next) : null
   }
 
   /**
    * Remove a specific queued message and hand it back — the "push" path, where
    * the user promotes a message out of order to interrupt the running turn.
+   * Unwrapped for the same reason as `dequeueMessage`.
    */
   function takeQueued(convId: string | null, id: string): QueuedChatMessage | null {
     const queue = readState(convId).messageQueue
     const idx = queue.findIndex((m) => m.id === id)
-    return idx === -1 ? null : (queue.splice(idx, 1)[0] ?? null)
+    const taken = idx === -1 ? undefined : queue.splice(idx, 1)[0]
+    return taken ? toRaw(taken) : null
   }
 
   function removeQueued(convId: string | null, id: string): void {
