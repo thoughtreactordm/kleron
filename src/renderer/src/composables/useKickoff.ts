@@ -663,7 +663,19 @@ export function useKickoff() {
         }
 
         chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-        await window.api.claudeStreamSendUser(convId, text)
+        const sent = await window.api.claudeStreamSendUser(convId, text)
+        if (!sent) {
+          // A rejected send leaves the optimistic bubble with nothing to close
+          // it except the previous turn's turn:end ("no text output").
+          chatStore.completeAgentMessage(terminalId, false, 'error')
+          toast.add({
+            title: 'Send failed',
+            description:
+              'Agent session rejected the message — it may still be processing the previous turn.',
+            color: 'error',
+            icon: 'i-lucide-alert-circle'
+          })
+        }
       }
 
       return terminalId
@@ -979,7 +991,11 @@ export function useKickoff() {
           .catch((err: unknown) => console.error('[kickoff-card] persist user message:', err))
 
         chatStore.startAgentMessage(terminalId, agent.label, agent.icon, agent.model ?? '')
-        await window.api.claudeStreamSendUser(conversationId, payload)
+        const sent = await window.api.claudeStreamSendUser(conversationId, payload)
+        if (!sent) {
+          chatStore.completeAgentMessage(terminalId, false, 'error')
+          return { status: 'error', message: 'Agent session rejected the kickoff message' }
+        }
       } else {
         // Non-stream agents (one-shot CLI): reuse the standard kickoff, which
         // picks up the worktree we just bound to the chat session.

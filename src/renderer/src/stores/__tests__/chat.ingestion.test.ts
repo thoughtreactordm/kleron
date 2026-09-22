@@ -167,6 +167,33 @@ describe('stdoutParser → chat ingestion (single foreground stream)', () => {
     expect(chat.getSessionStatus(convId)).toBe('error')
   })
 
+  it('a new turn on a soft-stopped stream terminal is not discarded as the old turn tail', async () => {
+    // Stop, then send again before the interrupted turn's turn:end arrives.
+    // The session queues the new turn and suppresses the old turn:end (the
+    // only other thing that clears the soft-stop flag), so startAgentMessage
+    // must clear it or the new reply is dropped and closes as "no text output".
+    const convId = 'conv-S'
+    const term = streamTerminal(convId)
+    chat.currentConversationId = convId
+    chat.startAgentMessage(term, 'Gemini')
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'cascade-1' }))
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'first turn' }))
+    await flushFrame()
+
+    chat.stopCurrentTurn(convId)
+    expect(h.api.claudeStreamInterrupt).toHaveBeenCalledWith(convId)
+
+    const msgId = chat.startAgentMessage(term, 'Gemini')
+    h.emitParserEvent(streamEvent('turn:start', term, { sessionId: 'cascade-1' }))
+    h.emitParserEvent(streamEvent('agent:reasoning', term, { content: 'second reply' }))
+    await flushFrame()
+    h.emitParserEvent(streamEvent('turn:end', term))
+
+    const msg = chat.messages.find((m) => m.id === msgId)!
+    expect(msg.parts?.map((p) => (p.type === 'text' ? p.text : p.type))).toEqual(['second reply'])
+    expect(msg.content).toBe('second reply')
+  })
+
   it('completion with no content parts gets a fallback content string', () => {
     const convId = 'conv-D'
     const term = streamTerminal(convId)

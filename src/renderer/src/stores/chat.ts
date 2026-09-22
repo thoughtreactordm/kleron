@@ -1506,6 +1506,13 @@ export const useChatStore = defineStore('chat', () => {
     state.messages.push(message)
     if (streamTerminal) {
       state.streamingTurnTerminalId = terminalId
+      // A stream session reuses one terminal id across turns. Starting a new
+      // turn supersedes any soft stop on it: when the send lands while the
+      // interrupted turn is still unwinding, the session (Antigravity) queues
+      // the new turn behind it and suppresses the old turn:end — the only
+      // thing that would otherwise clear this flag — so the new turn's output
+      // would be discarded as the old turn's tail.
+      if (state.softStopTerminal === terminalId) state.softStopTerminal = null
     } else {
       state.activeTerminalId = terminalId
     }
