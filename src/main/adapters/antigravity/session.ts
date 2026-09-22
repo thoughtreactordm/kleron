@@ -28,12 +28,13 @@ import type {
   PermissionDecision,
   StreamSessionStartOpts
 } from '../../services/ClaudeStreamSession'
-import type { StreamEvent } from '../../../shared/streamEvents'
+import type { StreamEvent, BackgroundTask } from '../../../shared/streamEvents'
 import { AntigravityServerManager } from './AntigravityServerManager'
 import { AntigravityCascadeClient, type CascadeInteractionMode } from './AntigravityCascadeClient'
 import {
   AntigravityCascadeProtocol,
-  type CascadeInteractionHandler
+  type CascadeInteractionHandler,
+  type CascadeProtocolEvent
 } from './AntigravityCascadeProtocol'
 import { buildEditSnapshotFromCascadeToolResult } from './cascadeEditSnapshots'
 import { buildAntigravitySystemPrompt, loadProjectRules } from './cascadeSystemPrompt'
@@ -76,6 +77,50 @@ interface AntigravitySessionEntry {
    * File writes do not gate under 'ask' today.
    */
   interactionMode: CascadeInteractionMode
+  /**
+   * Background work still in flight when the model's own turn went terminal
+   * -- a `schedule` timer, a backgrounded `run_command`, or a native
+   * `invoke_subagent` child (see `AntigravityCascadeProtocol`'s
+   * `background_task_started`/`subagents_spawned` events). Survives across
+   * turns: a task launched in turn N may only report back (via a
+   * `SYSTEM_MESSAGE`) in turn N+1 or later. Keyed by the brand id
+   * (`BackgroundTask.id`) a SYSTEM_MESSAGE's `sender` is matched against.
+   */
+  outstanding: Map<string, BackgroundTask>
+  /**
+   * True only while `driveTurn()` is blocked inside `waitForBackgroundTasks()`
+   * -- the visible turn was already closed with `turn:waiting`, so a new
+   * `sendUser()` may restart cleanly instead of rejecting with
+   * 'turn-in-flight', and the idle timer must not reap a session that is
+   * silent by design.
+   */
+  parked: boolean
+  /**
+   * Settles once the CURRENT `driveTurn()` chain -- including its own
+   * `.then()/.catch()/.finally()` in `startTurn()` -- is fully done.
+   * `sendUser()`'s parked-restart path awaits this before starting the next
+   * turn so the old and new turns never race the same cascadeId/controller.
+   */
+  turnPromise: Promise<void> | null
+  /**
+   * Set just before aborting the CURRENT turn's controller from a
+   * parked-restart `sendUser()`, so `startTurn()`'s own settlement handler
+   * knows this particular abort was already accounted for (the new turn owns
+   * closing the visible turn) and must not emit anything for the old one.
+   * Cleared by that same handler once observed -- see `startTurn()`.
+   */
+  pendingClose: boolean
+  /**
+   * Every native `invoke_subagent` child ever spawned this session, keyed by
+   * `conversationId`, retained even after the task is cleared from
+   * `outstanding`. A child can `send_message` a second time after its first
+   * report already resolved the task (observed on-disk: steps 81 then 115 of
+   * the evidence trail, two separate children reporting minutes apart) --
+   * this is what lets that SECOND `SYSTEM_MESSAGE` still resolve to a fresh
+   * `agent:task-done` (the renderer merges by id) instead of being dropped as
+   * an unknown sender.
+   */
+  knownChildren: Map<string, BackgroundTask>
 }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
@@ -86,6 +131,19 @@ function slog(event: string, conversationId: string, meta?: Record<string, unkno
 
 function makeTerminalId(conversationId: string): string {
   return `stream:${conversationId}`
+}
+
+/** Resolves early on abort so a send or stop while parked is not held up by the poll interval. */
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal.addEventListener('abort', done, { once: true })
+  })
 }
 
 /** Short one-line summary for the narrated tool-use card. */
@@ -103,6 +161,33 @@ function describeToolCall(toolName: string, args: Record<string, unknown>): stri
 const FILE_EDIT_TOOL_NAMES = new Set(['write_to_file', 'replace_file_content'])
 /** Cascade tool names that run a shell command — narrated as shell-cmd cards. */
 const SHELL_CMD_TOOL_NAMES = new Set(['run_command'])
+
+/**
+ * `invoke_subagent`'s announced tool-call args, by observed shape:
+ * `{"Subagents":[{"Role":...,"Prompt":...,"Model":...}, ...]}` — PascalCase
+ * keys as seen on the wire (step 35 of the evidence trail), tolerated
+ * lowercase too since the protocol layer never asserts a casing for
+ * arbitrary tool arguments. Used only to backfill role/prompt/model when
+ * `AntigravityCascadeProtocol`'s `subagents_spawned` event left them
+ * undefined (the generic-text result path — see that event's own header).
+ */
+function extractAnnouncedSubagentSpecs(
+  args: Record<string, unknown> | undefined
+): Array<{ role?: string; prompt?: string; model?: string }> {
+  const list = args?.Subagents ?? args?.subagents
+  if (!Array.isArray(list)) return []
+  return list.map((item) => {
+    const rec = (item ?? {}) as Record<string, unknown>
+    const role = rec.Role ?? rec.role
+    const prompt = rec.Prompt ?? rec.prompt
+    const model = rec.Model ?? rec.model
+    return {
+      ...(typeof role === 'string' ? { role } : {}),
+      ...(typeof prompt === 'string' ? { prompt } : {}),
+      ...(typeof model === 'string' ? { model } : {})
+    }
+  })
+}
 
 function eventTypeFor(toolName: string): StreamEvent['type'] {
   if (FILE_EDIT_TOOL_NAMES.has(toolName)) return 'agent:file-edit'
@@ -129,6 +214,10 @@ function toInteractionMode(mode: ClaudePermissionMode): CascadeInteractionMode {
   return mode === 'acceptEdits' || mode === 'bypassPermissions' ? 'auto-allow' : 'ask'
 }
 
+/** A `tool_call` event's args, kept until its matching `tool_result` (or, for
+ *  `invoke_subagent`, its `subagents_spawned` event) arrives. */
+type PendingToolCall = { id: string; name: string; args: Record<string, unknown> }
+
 export class AntigravitySession {
   private sessions = new Map<string, AntigravitySessionEntry>()
   private readonly server = AntigravityServerManager.shared()
@@ -137,6 +226,12 @@ export class AntigravitySession {
     cascadeClient: this.cascadeClient
   })
   private configured = false
+  /** Poll cadence while parked on background work. Overridable for tests only. */
+  private readonly parkPollIntervalMs: number
+
+  constructor(opts?: { parkPollIntervalMs?: number }) {
+    this.parkPollIntervalMs = opts?.parkPollIntervalMs ?? 2500
+  }
 
   /** Apply Kleron settings to the (singleton) server manager. Idempotent, cheap. */
   private applyServerConfig(): void {
@@ -168,6 +263,17 @@ export class AntigravitySession {
       return settingsService.get('agents.mcp.interactionTimeoutMinutes')
     } catch {
       return 30
+    }
+  }
+
+  /** How long a turn that ended with background work still outstanding stays
+   *  parked before giving up quietly. 0 ends the turn immediately -- see
+   *  `driveTurn()`. Falls back to the schema default (900s). */
+  private backgroundWaitMaxSeconds(): number {
+    try {
+      return settingsService.get('antigravity.backgroundWaitMaxSeconds')
+    } catch {
+      return 900
     }
   }
 
@@ -251,7 +357,12 @@ export class AntigravitySession {
       mcpServerName,
       mcpEndpointUrl,
       projectRules,
-      interactionMode: 'auto-allow'
+      interactionMode: 'auto-allow',
+      outstanding: new Map(),
+      parked: false,
+      turnPromise: null,
+      pendingClose: false,
+      knownChildren: new Map()
     }
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
@@ -305,7 +416,7 @@ export class AntigravitySession {
    */
   private buildInteractionHandler(
     entry: AntigravitySessionEntry,
-    pendingCalls: Map<string, { id: string; name: string; args: Record<string, unknown> }>
+    pendingCalls: Map<string, PendingToolCall>
   ): CascadeInteractionHandler {
     return async (req) => {
       if (req.kind !== 'permission') {
@@ -377,22 +488,71 @@ export class AntigravitySession {
     }
   }
 
-  /** Run one Cascade turn: ensure/reattach the cascade, then stream its events. */
+  /**
+   * Run one Cascade turn: ensure/reattach the cascade, then stream its
+   * events. Rejects only for a truly in-flight turn (`entry.abort` set and
+   * NOT parked) -- a session parked on background work (see `driveTurn()`)
+   * restarts cleanly instead, since its visible turn already closed with
+   * `turn:waiting`.
+   */
   sendUser(conversationId: string, text: string): boolean {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'dead-or-missing' })
       return false
     }
-    if (entry.abort) {
+    if (entry.abort && !entry.parked) {
       slog('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
       return false
     }
 
+    if (entry.abort && entry.parked) {
+      // A restart is already queued behind the OLD turn's settlement (see
+      // below) -- `entry.parked` stays true and `entry.abort` stays the old
+      // controller until that chain's `.finally()` runs, which is a window a
+      // second sendUser() could otherwise race by chaining a THIRD start.
+      if (entry.pendingClose) {
+        slog('sendUser', conversationId, { status: 'rejected', reason: 'restart-already-pending' })
+        return false
+      }
+      // No server-side cancel here (unlike interrupt()): a timer or subagent
+      // that is genuinely still running should keep running, and
+      // `entry.outstanding` survives so its eventual SYSTEM_MESSAGE still
+      // resolves once the new turn is polling. `run()`'s own cursor capture
+      // (the current trajectory length at send time) means any step that
+      // landed between the watcher's last poll and this send is skipped --
+      // an accepted v1 gap, not attempted here.
+      slog('sendUser', conversationId, { status: 'restart-while-parked' })
+      entry.pendingClose = true
+      const priorTurn = entry.turnPromise ?? Promise.resolve()
+      entry.abort.abort()
+      void priorTurn.then(() => this.startTurn(entry, text))
+      this.resetIdleTimer(conversationId)
+      return true
+    }
+
+    this.startTurn(entry, text)
+    this.resetIdleTimer(conversationId)
+    return true
+  }
+
+  /**
+   * Start a fresh turn on `entry`: new controller, `turn:start`, drive it,
+   * and close it exactly once. `entry.pendingClose` true means a parked
+   * `sendUser()` already closed the OLD turn's visible bubble (via
+   * `turn:waiting`), so this settlement must emit nothing -- the NEW turn
+   * (started right after this promise resolves) closes itself in its own
+   * right. Every other path -- plain completion, an `interrupt()`/`stop()`
+   * abort, or `driveTurn()` quietly giving up on a max-wait deadline --
+   * closes with exactly one `turn:end` here, using `controller.signal.aborted`
+   * to pick the message.
+   */
+  private startTurn(entry: AntigravitySessionEntry, text: string): void {
     const controller = new AbortController()
     entry.abort = controller
+    entry.parked = false
     // `entry.cascadeId` is undefined on a session's first turn (the cascade is
-    // only established inside runTurn() below) and populated from the second
+    // only established inside driveTurn() below) and populated from the second
     // turn onward — chat.ts's ingestStreamEvent() captures it here exactly
     // like every other brand's `sessionId`, so a reload after turn 2+ can
     // resume via ensureCascade()'s LoadTrajectory path instead of always
@@ -404,33 +564,50 @@ export class AntigravitySession {
       sessionId: entry.cascadeId
     })
 
-    this.runTurn(entry, text, controller.signal)
+    entry.turnPromise = this.driveTurn(entry, text, controller.signal)
       .then(() => {
-        this.emit(entry, { type: 'turn:end', message: '' })
-        slog('turn-end', conversationId)
+        if (entry.pendingClose) {
+          entry.pendingClose = false
+          return
+        }
+        const message = controller.signal.aborted ? 'interrupted' : ''
+        this.emit(entry, { type: 'turn:end', message })
+        slog('turn-end', entry.conversationId, { message })
       })
       .catch((err: unknown) => {
+        if (entry.pendingClose) {
+          entry.pendingClose = false
+          return
+        }
         if (controller.signal.aborted) {
           this.emit(entry, { type: 'turn:end', message: 'interrupted' })
-          slog('turn-aborted', conversationId)
+          slog('turn-aborted', entry.conversationId)
         } else {
           const message = err instanceof Error ? err.message : String(err)
           this.emit(entry, { type: 'agent:error', message })
-          slog('turn-error', conversationId, { error: message })
+          slog('turn-error', entry.conversationId, { error: message })
         }
       })
       .finally(() => {
         if (entry.abort === controller) entry.abort = null
-        this.resetIdleTimer(conversationId)
+        this.resetIdleTimer(entry.conversationId)
       })
-
-    this.resetIdleTimer(conversationId)
-    return true
   }
 
-  private async runTurn(
+  /**
+   * Drive a turn end-to-end, including any number of park/resume cycles:
+   * ensure/reattach the cascade, run the first leg, then -- as long as
+   * background work is still outstanding and `backgroundWaitMaxSeconds` is
+   * non-zero -- park and resume repeatedly until nothing is left outstanding.
+   * Resolves normally (never throws) except when `ensureCascade` itself
+   * throws (a genuine RPC failure) -- `consumeLeg`'s own `error` events don't
+   * throw either. An abort mid-leg, a park that never resumes, and a max-wait
+   * give-up all just `return`; `startTurn()`'s `.then()` is what closes the
+   * visible turn in every one of those cases.
+   */
+  private async driveTurn(
     entry: AntigravitySessionEntry,
-    text: string,
+    initialText: string,
     signal: AbortSignal
   ): Promise<void> {
     const { cascadeId, resumed } = await this.cascadeClient.ensureCascade({
@@ -442,10 +619,7 @@ export class AntigravitySession {
     entry.cascadeId = cascadeId
     slog('cascade-ready', entry.conversationId, { cascadeId, resumed })
 
-    const pendingCalls = new Map<
-      string,
-      { id: string; name: string; args: Record<string, unknown> }
-    >()
+    const pendingCalls = new Map<string, PendingToolCall>()
 
     // Read fresh per turn so a setPermissionMode() call between turns takes
     // effect on the next one without touching an in-flight turn. The
@@ -454,6 +628,10 @@ export class AntigravitySession {
     // path is unchanged. 'ask' mode builds a fresh (stateless, cheap per the
     // class's own header) protocol instance with a handler closed over THIS
     // turn's `pendingCalls`, since the handler is bound at construction time.
+    // The SAME instance (and its `pendingCalls` closure) is reused for every
+    // resume() of this turn below -- a fresh 'ask' instance per resume would
+    // lose that closure and break the interaction handler's join back to the
+    // announcing tool call.
     const interactionMode = entry.interactionMode
     const protocol =
       interactionMode === 'ask'
@@ -463,10 +641,9 @@ export class AntigravitySession {
           })
         : this.cascadeProtocol
 
-    for await (const ev of protocol.run({
+    const commonTurnParams = {
       cascadeId,
       modelKeyOrEnum: entry.model,
-      userMessage: text,
       mcpEndpoints: this.mcpEndpointsFor(entry),
       systemPrompt: this.buildSystemPrompt(entry),
       interactionMode,
@@ -477,58 +654,337 @@ export class AntigravitySession {
         interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 : undefined,
       timeoutMs: this.turnTimeoutMs(),
       abortSignal: signal
-    })) {
-      if (signal.aborted) break
+    }
 
-      if (ev.type === 'tool_call') {
-        pendingCalls.set(ev.id, { id: ev.id, name: ev.name, args: ev.args })
-        this.emit(entry, {
-          type: eventTypeFor(ev.name),
-          toolName: ev.name,
-          toolInput: ev.args,
-          callId: ev.id,
-          message: describeToolCall(ev.name, ev.args)
-        })
-      } else if (ev.type === 'tool_result') {
-        const pending = pendingCalls.get(ev.id)
-        if (!pending) continue // no announce chunk to attribute this to
-        const snapshot = buildEditSnapshotFromCascadeToolResult(ev.name, ev.result)
-        if (snapshot) {
-          slog('edit-snapshot', entry.conversationId, { path: snapshot.path })
-        }
-        this.emit(entry, {
-          type: 'agent:tool-result',
-          callId: ev.id,
-          content: ev.result.slice(0, 2000),
-          isError: false,
-          message: ev.description ?? 'Tool result'
-        })
-        pendingCalls.delete(ev.id)
-      } else if (ev.type === 'tool_error') {
-        this.emit(entry, {
-          type: 'agent:tool-result',
-          callId: ev.id,
-          content: ev.error,
-          isError: true,
-          message: ev.description ?? 'Tool error'
-        })
-        pendingCalls.delete(ev.id)
-      } else if (ev.type === 'text') {
-        this.emit(entry, {
-          type: 'agent:reasoning',
-          message: '',
-          content: ev.content.trim().length === 0 ? '(model returned no text)' : ev.content
-        })
-      } else if (ev.type === 'stall_nudge') {
-        slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
-      } else if (ev.type === 'error') {
-        this.emit(entry, { type: 'agent:error', message: ev.error })
-      }
-      // 'complete' needs no per-event emission — sendUser's .then() closes the turn.
+    let cursor = await this.consumeLeg(
+      entry,
+      protocol.run({ ...commonTurnParams, userMessage: initialText }),
+      pendingCalls,
+      signal
+    )
+    if (cursor === null) return // aborted before a terminal step
+
+    while (true) {
+      const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
+      if (maxAgeMs === 0) return
+      // Drop tasks already past their wait (a long-lived daemon) so they cannot park this turn.
+      this.abandonOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
+      if (entry.outstanding.size === 0) return
+
+      entry.parked = true
+      const parkResult = await this.waitForBackgroundTasks(entry, cascadeId, cursor, signal)
+      entry.parked = false
+      if (parkResult !== 'resumed') return // 'aborted' or 'gave-up'
+
+      cursor = await this.consumeLeg(
+        entry,
+        protocol.resume({ ...commonTurnParams, cursor }),
+        pendingCalls,
+        signal
+      )
+      if (cursor === null) return
     }
   }
 
-  /** Cascade keeps generating server-side unless told to stop. */
+  /**
+   * Stream one leg (a `run()` or a `resume()`) through the shared event
+   * handler until its `complete` event or an abort. Returns the cursor
+   * `complete` reported, or null when the leg ended without one (abort mid-
+   * flight -- `protocol.run()`/`resume()` end their generator silently on an
+   * aborted signal, never throwing, per their own contract).
+   */
+  private async consumeLeg(
+    entry: AntigravitySessionEntry,
+    gen: AsyncGenerator<CascadeProtocolEvent>,
+    pendingCalls: Map<string, PendingToolCall>,
+    signal: AbortSignal
+  ): Promise<number | null> {
+    for await (const ev of gen) {
+      if (signal.aborted) return null
+      if (ev.type === 'complete') return ev.cursor
+      this.handleProtocolEvent(entry, ev, pendingCalls)
+    }
+    return null
+  }
+
+  /**
+   * Park on outstanding background work: emit `turn:waiting` (the visible
+   * turn's closing event for this leg), then plain-poll
+   * `getCascadeTrajectorySteps` from `cursor` -- deliberately NOT through
+   * this protocol's stall watchdog, which would nudge (inject a user
+   * message into) a cascade that is legitimately idle, waiting on a timer or
+   * a subagent. Resolves 'resumed' the moment any new step lands (the
+   * caller's `resume()` re-fetches from the same cursor and does the real
+   * mapping), 'aborted' on `interrupt()`/`stop()`/a parked-restart
+   * `sendUser()`, or 'gave-up' once `backgroundWaitMaxSeconds` elapses with
+   * nothing ever reporting back -- in which case every outstanding task is
+   * marked abandoned here so the waiting UI clears (see `abandonOutstanding`).
+   * A transient poll error is logged and retried up to the same deadline,
+   * not surfaced as `agent:error` -- one failed poll is not the turn failing.
+   */
+  private async waitForBackgroundTasks(
+    entry: AntigravitySessionEntry,
+    cascadeId: string,
+    cursor: number,
+    signal: AbortSignal
+  ): Promise<'resumed' | 'aborted' | 'gave-up'> {
+    const pendingTasks = [...entry.outstanding.values()]
+    this.emit(entry, {
+      type: 'turn:waiting',
+      message:
+        pendingTasks.length === 1
+          ? 'Waiting on 1 background task'
+          : `Waiting on ${pendingTasks.length} background tasks`,
+      pendingTaskCount: pendingTasks.length,
+      pendingTasks
+    })
+    slog('parked', entry.conversationId, { pendingTaskCount: pendingTasks.length, cursor })
+
+    // Each task is given up on by its OWN age, not by how long this park has
+    // lasted: a daemon (a dev server) never reports back, and a per-park
+    // deadline would re-park every later turn for the full wait again.
+    const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
+    while (true) {
+      if (signal.aborted) return 'aborted'
+      await delay(this.parkPollIntervalMs, signal)
+      if (signal.aborted) return 'aborted'
+      this.abandonOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
+      if (entry.outstanding.size === 0) {
+        slog('background-wait-timeout', entry.conversationId, {})
+        return 'gave-up'
+      }
+
+      let resp
+      try {
+        resp = await this.cascadeClient.getCascadeTrajectorySteps(
+          cascadeId,
+          cursor,
+          undefined,
+          signal
+        )
+      } catch (err) {
+        if (signal.aborted) return 'aborted'
+        slog('park-poll-error', entry.conversationId, { error: String(err) })
+        continue
+      }
+      if ((resp.steps?.length ?? 0) > 0) {
+        // `ensureResumeMessage` (renderer) opens a fresh bubble on an
+        // unprompted turn:start -- this is exactly that: nobody sent a
+        // message, the server woke the model up on its own.
+        this.emit(entry, {
+          type: 'turn:start',
+          message: '',
+          model: entry.model,
+          sessionId: cascadeId
+        })
+        return 'resumed'
+      }
+    }
+  }
+
+  /** Every case that ends a turn's background wait without a real answer --
+   *  a max-wait deadline, `interrupt()`, or `stop()` -- clears `outstanding`
+   *  the same way: mark each task abandoned (Kleron stopped waiting on it,
+   *  which is not the same as the task having failed) so the waiting UI
+   *  clears, without touching `knownChildren` (a late report from one of
+   *  these still resolves via that map, same as any other second report). */
+  private abandonOutstanding(
+    entry: AntigravitySessionEntry,
+    only: (task: BackgroundTask) => boolean = () => true
+  ): void {
+    for (const task of [...entry.outstanding.values()]) {
+      if (!only(task)) continue
+      const abandoned: BackgroundTask = { ...task, status: 'abandoned', finishedAt: Date.now() }
+      this.emit(entry, {
+        type: 'agent:task-done',
+        message: abandoned.label,
+        backgroundTask: abandoned
+      })
+      entry.outstanding.delete(task.id)
+    }
+  }
+
+  /**
+   * Per-event handling shared by every leg (`run()` and every `resume()`) of
+   * `driveTurn()`. `'complete'` never reaches here -- `consumeLeg()` handles
+   * it directly, since it needs the cursor.
+   */
+  private handleProtocolEvent(
+    entry: AntigravitySessionEntry,
+    ev: CascadeProtocolEvent,
+    pendingCalls: Map<string, PendingToolCall>
+  ): void {
+    if (ev.type === 'tool_call') {
+      pendingCalls.set(ev.id, { id: ev.id, name: ev.name, args: ev.args })
+      this.emit(entry, {
+        type: eventTypeFor(ev.name),
+        toolName: ev.name,
+        toolInput: ev.args,
+        callId: ev.id,
+        message: describeToolCall(ev.name, ev.args)
+      })
+    } else if (ev.type === 'tool_result') {
+      const pending = pendingCalls.get(ev.id)
+      if (!pending) return // no announce chunk to attribute this to
+      const snapshot = buildEditSnapshotFromCascadeToolResult(ev.name, ev.result)
+      if (snapshot) {
+        slog('edit-snapshot', entry.conversationId, { path: snapshot.path })
+      }
+      this.emit(entry, {
+        type: 'agent:tool-result',
+        callId: ev.id,
+        content: ev.result.slice(0, 2000),
+        isError: false,
+        message: ev.description ?? 'Tool result'
+      })
+      // invoke_subagent's own announced args (Subagents[].Role/Prompt/Model)
+      // are still needed by the subagents_spawned event that follows this
+      // one in the same stream -- see onSubagentsSpawned, which deletes this
+      // entry once it has consumed them.
+      if (ev.name !== 'invoke_subagent') pendingCalls.delete(ev.id)
+    } else if (ev.type === 'tool_error') {
+      this.emit(entry, {
+        type: 'agent:tool-result',
+        callId: ev.id,
+        content: ev.error,
+        isError: true,
+        message: ev.description ?? 'Tool error'
+      })
+      pendingCalls.delete(ev.id)
+    } else if (ev.type === 'text') {
+      this.emit(entry, {
+        type: 'agent:reasoning',
+        message: '',
+        content: ev.content.trim().length === 0 ? '(model returned no text)' : ev.content
+      })
+    } else if (ev.type === 'stall_nudge') {
+      slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
+    } else if (ev.type === 'error') {
+      this.emit(entry, { type: 'agent:error', message: ev.error })
+    } else if (ev.type === 'background_task_started') {
+      this.onBackgroundTaskStarted(entry, ev)
+    } else if (ev.type === 'subagents_spawned') {
+      this.onSubagentsSpawned(entry, ev, pendingCalls)
+    } else if (ev.type === 'system_message') {
+      this.onSystemMessage(entry, ev)
+    }
+  }
+
+  /**
+   * A `schedule` timer or a backgrounded `run_command` launched. `taskType`
+   * is an open string set (see `backgroundTaskIcon.ts` in the renderer,
+   * which this deliberately does not edit) -- `'local_bash'` for anything
+   * that isn't `schedule` picks up that file's terminal icon (a backgrounded
+   * shell command reads like one), while `'timer'` falls through to its
+   * default clock icon, which already reads correctly for a `schedule` wait.
+   */
+  private onBackgroundTaskStarted(
+    entry: AntigravitySessionEntry,
+    ev: Extract<CascadeProtocolEvent, { type: 'background_task_started' }>
+  ): void {
+    const task: BackgroundTask = {
+      id: ev.taskId,
+      toolUseId: ev.toolCallId,
+      taskType: ev.toolName === 'schedule' ? 'timer' : 'local_bash',
+      label: ev.description ?? ev.toolName,
+      startedAt: Date.now(),
+      status: 'running'
+    }
+    entry.outstanding.set(task.id, task)
+    this.emit(entry, { type: 'agent:task-started', message: task.label, backgroundTask: task })
+    slog('background-task-started', entry.conversationId, {
+      taskId: task.id,
+      toolName: ev.toolName
+    })
+  }
+
+  /**
+   * One or more native `invoke_subagent` children spawned. role/prompt/model
+   * come from the typed event first, else from the announcing tool call's own
+   * (still-retained, see handleProtocolEvent) arguments -- see
+   * `extractAnnouncedSubagentSpecs`.
+   */
+  private onSubagentsSpawned(
+    entry: AntigravitySessionEntry,
+    ev: Extract<CascadeProtocolEvent, { type: 'subagents_spawned' }>,
+    pendingCalls: Map<string, PendingToolCall>
+  ): void {
+    const announced = pendingCalls.get(ev.toolCallId)
+    const specs = extractAnnouncedSubagentSpecs(announced?.args)
+    ev.children.forEach((child, i) => {
+      const spec = specs[i]
+      const role = child.role ?? spec?.role
+      const prompt = child.prompt ?? spec?.prompt
+      const model = child.model ?? spec?.model
+      const task: BackgroundTask = {
+        id: child.conversationId,
+        toolUseId: ev.toolCallId,
+        taskType: 'subagent',
+        label: role ?? 'Subagent',
+        startedAt: Date.now(),
+        status: 'running',
+        subagent: {
+          source: 'antigravity-native',
+          ...(prompt ? { prompt } : {}),
+          ...(role ? { role } : {}),
+          ...(model ? { model } : {})
+        }
+      }
+      entry.outstanding.set(task.id, task)
+      entry.knownChildren.set(task.id, task)
+      this.emit(entry, { type: 'agent:task-started', message: task.label, backgroundTask: task })
+    })
+    pendingCalls.delete(ev.toolCallId)
+    slog('subagents-spawned', entry.conversationId, {
+      toolCallId: ev.toolCallId,
+      count: ev.children.length
+    })
+  }
+
+  /**
+   * A background task/child cascade reported back mid-turn or between turns.
+   * `sender` is matched first against `outstanding` (the common case), then
+   * against `knownChildren` for a child reporting a SECOND time after its
+   * first report already resolved and cleared it -- see that field's own
+   * header. An unrecognised sender is logged and otherwise ignored: nothing
+   * in Kleron is tracking it, so there is nothing to resolve.
+   */
+  private onSystemMessage(
+    entry: AntigravitySessionEntry,
+    ev: Extract<CascadeProtocolEvent, { type: 'system_message' }>
+  ): void {
+    const sender = ev.sender
+    if (!sender) {
+      slog('system-message-no-sender', entry.conversationId, { content: ev.content.slice(0, 200) })
+      return
+    }
+    const base = entry.outstanding.get(sender) ?? entry.knownChildren.get(sender)
+    if (!base) {
+      slog('system-message-unknown-sender', entry.conversationId, { sender })
+      return
+    }
+    const isSubagent = base.subagent != null || entry.knownChildren.has(sender)
+    const task: BackgroundTask = {
+      ...base,
+      status: 'done',
+      finishedAt: Date.now(),
+      ...(isSubagent ? { subagent: { source: 'antigravity-native', result: ev.content } } : {})
+    }
+    entry.outstanding.delete(sender)
+    if (isSubagent) entry.knownChildren.set(sender, task)
+    this.emit(entry, { type: 'agent:task-done', message: task.label, backgroundTask: task })
+    slog('system-message-task-done', entry.conversationId, { sender, isSubagent })
+  }
+
+  /**
+   * Cascade keeps generating server-side unless told to stop. Cleans up any
+   * outstanding background work regardless of whether the turn was parked --
+   * `cancelInvocation`'s own `killBackgroundTasks` defaults to true, so the
+   * server is about to kill those tasks anyway; marking them abandoned here
+   * just keeps the client-side waiting UI honest about it. Closes with exactly one
+   * `turn:end('interrupted')` via `startTurn()`'s own `.then()` (it checks
+   * `controller.signal.aborted`), whether the turn was parked or not.
+   */
   interrupt(conversationId: string): void {
     const entry = this.sessions.get(conversationId)
     if (!entry || entry.dead) return
@@ -536,6 +992,7 @@ export class AntigravitySession {
     // Cancel any tool-permission card awaiting the user on a Kleron MCP tool
     // call before aborting — otherwise a live question card outlives the turn.
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Interrupted')
+    this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
@@ -579,6 +1036,7 @@ export class AntigravitySession {
     entry.dead = true
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
+    this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
@@ -631,6 +1089,21 @@ export class AntigravitySession {
       // approval card on one of Kleron's own tools) is awaiting the user —
       // Cascade is legitimately quiet then. Re-arm and wait for the answer.
       if (kleronMcpInteractionBroker.hasPendingFor(conversationId)) {
+        this.resetIdleTimer(conversationId)
+        return
+      }
+      // Parked on background work (a Cascade timer/backgrounded command/
+      // native subagent) is silent by design -- the watcher's own poll loop
+      // in `waitForBackgroundTasks()`, not stdout, is what notices
+      // completion. Re-arm rather than reap; `backgroundWaitMaxSeconds` is
+      // what bounds this, not the idle timer (mirrors
+      // ClaudeStreamSession.resetIdleTimer's own pending-background-tasks
+      // branch).
+      if (entry.parked) {
+        slog('idle-timeout-deferred', conversationId, {
+          timeoutMinutes,
+          reason: 'parked-on-background-tasks'
+        })
         this.resetIdleTimer(conversationId)
         return
       }

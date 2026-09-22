@@ -93,7 +93,8 @@ mistakes one for the other.
 
 Probed against a real, already-running standalone hub (attached, not
 spawned) with `interactionMode: 'ask'` on `gemini-3.7-flash-high` (the
-catalog's `gemini-3-flash-agent` — this port's `DEFAULT_GEMINI_MODEL_KEY` —
+catalog's `gemini-3-flash-agent` — this port's `DEFAULT_GEMINI_MODEL_KEY` at
+the time of this probe; the default is now `gemini-3.8-flash-high` —
 is server-deprecated as of this probe: `GetAvailableModels` still lists it,
 but a turn against it returns only the text "Gemini 3.5 Flash is no longer
 available. Please switch to Gemini 3.7 Flash in the latest version of
@@ -168,6 +169,129 @@ tested but dormant end-to-end until that capabilities file is updated (and,
 separately, the composer's permission-mode picker gets `permissionModes`
 populated so a user can actually select something other than the implicit
 default). That file was out of scope for this change.
+
+## Background work and self-resuming turns
+
+The bug this section documents the fix for: Kleron used to end a turn the
+moment the model produced a `PLANNER_RESPONSE` with no tool calls
+(`isCascadeTurnTerminal`). But Cascade has server-side background mechanisms
+-- a `schedule` timer, a backgrounded `run_command`, native `invoke_subagent`
+children -- and when one of those finishes, the server posts a
+`SYSTEM_MESSAGE` step into the SAME trajectory and re-invokes the model on
+its own, with no new `SendUserCascadeMessage` from any client. Nothing
+polled the cascade again after the turn "ended", so everything past the
+model's first "I'm waiting…" reply was lost.
+
+**Evidence**: a real on-disk trajectory transcript log (not the RPC wire
+shape -- the file is a client-side log of the trajectory, not a capture of
+`GetCascadeTrajectorySteps` responses -- but the TEXT CONTENTS quoted below
+are real, copied verbatim modulo redaction):
+
+- A `run_command` result (step 34) that ends with
+  `"Tool is running as a background task with task id:
+  2367b7e9-01a0-4efb-95d3-ff7b9bce14fa/task-34\nTask Description: npm run
+  typecheck\nTask logs are available at: file:///...\nYOU MUST TAKE ONE OF
+  ..."` -- the launch-to-background boilerplate `detectBackgroundTaskLaunch`
+  regexes for.
+- An `invoke_subagent` tool call (step 35) with args
+  `{"Subagents":[{"Role":"DRY & Pattern Reviewer","Model":"...","Prompt":
+  "..."},{...}]}` (PascalCase keys, as observed). Its result (step 36) is
+  GENERIC text: `"Created the following subagents:\n{\n
+  \"conversationId\": \"eb356078-...\",\n  \"logAbsoluteUri\": \"file:///
+  .../transcript.jsonl\",\n  \"workspaceUris\": [...]\n}\n{\n
+  \"conversationId\": \"e5e997a8-...\", ...}"` -- one JSON blob per spawned
+  child, concatenated rather than array-wrapped. Through the OLD protocol
+  code this came out as `{}` on the `tool_result` event, because
+  `extractResultPayload` had no case for the typed step type
+  `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` and fell to the `generic` default,
+  which finds nothing under `step.generic` on a typed step.
+- A SYSTEM_MESSAGE (step 37) arriving MID-turn, while the model was still
+  working: `"...<SYSTEM_MESSAGE>\n[Message] timestamp=2026-09-17T04:42:19Z
+  sender=2367b7e9-.../task-34 priority=MESSAGE_PRIORITY_HIGH content=Task id
+  \"…/task-34\" finished with result:\n\nThe command exited with code
+  0.\n…\n</SYSTEM_MESSAGE>"`.
+- A `schedule {DurationSeconds: 60, ...}` tool call (step 73) whose launch
+  result (step 74) reads `"Tool is running as a background task with task
+  id: <cascadeId>/task-74\nTask Description: Timer: 60s, Prompt: Check in on
+  subagents…"`, followed by a terminal `PLANNER_RESPONSE` ("Subagents are
+  active. Waiting…", step 75) -- the exact step Kleron used to end the turn
+  on.
+- 60s later (step 76), a SYSTEM_MESSAGE `sender=<cascadeId>/task-74 …
+  content=Check in on subagents if neither has responded yet` resumes the
+  model with NO new user message -- proof the server re-invokes on its own.
+- Step 81's SYSTEM_MESSAGE has `sender=e5e997a8-...` -- a CHILD cascade id,
+  not the top-level cascade's own id -- carrying that child's full report via
+  its own `send_message`. A second child (`sender=eb356078-...`) reports at
+  step 115, minutes later, before a final synthesized `PLANNER_RESPONSE`
+  (step 116) with no tool calls ends the turn for real.
+
+**Proto descriptor facts** (read from `descriptors.json`, never exercised
+live against a real server, so `[DESCRIPTOR-ONLY]`): `Step.systemMessage`
+(field 114) = `CortexStepSystemMessage {message, eventType, agentMessage:
+AgentMessage {id, recipient, sender, priority, content, hideFromUser, ...}}`.
+`Step.invokeSubagent` (field 143), step type
+`CORTEX_STEP_TYPE_INVOKE_SUBAGENT` = `CortexStepInvokeSubagent {subagents:
+SubagentSpec[] {typeName, role, initialPrompt, model, ...}, results:
+SubagentResult[] {conversationId, logAbsoluteUri, workspaceUris[]}, taskMode}`.
+Both types are declared on `CascadeStep` in `AntigravityCascadeClient.ts` for
+when a server build ever emits them typed; every code path that reads them
+ALSO has a generic-text fallback for today's actual (untyped) wire shape.
+
+**Inference**: the on-disk log shows the background-launch GENERIC steps
+(step 34, step 74) with `status: RUNNING` at launch time, but Kleron's poll
+loop parks on ANY non-terminal step at the cursor rather than consuming it
+-- and the steps immediately after them (the `SYSTEM_MESSAGE`s, the next
+`PLANNER_RESPONSE`) were reachable in the same on-disk log. That is only
+possible if those launch steps transition to a terminal status (`DONE`) over
+the RPC, which is what licenses `mapCascadeStepToEvents` parsing their
+`tool_result` text for the launch pattern at all -- a launch step stuck at
+`RUNNING` would never reach the code that looks for it.
+
+**How Kleron handles it now**: `isCascadeTurnTerminal`'s semantics are
+UNCHANGED -- the model's own turn really is over at that `PLANNER_RESPONSE`,
+`FINISH`, or cancelled-generation step. What changed is what happens next:
+
+- `AntigravityCascadeProtocol` (cross-turn-stateless, as always) recognizes
+  three new signals on an otherwise-ordinary step stream: a launch-to-
+  background result (`background_task_started`, right after that step's own
+  `tool_result`), an `invoke_subagent` result (`subagents_spawned`, right
+  after ITS `tool_result` -- typed `invokeSubagent.results[]` when present,
+  else a regex over the generic text for each child's `conversationId`), and
+  a `SYSTEM_MESSAGE` step (`system_message` -- no longer unconditionally
+  dropped). `complete` now carries the absolute `cursor` to resume from. A
+  new `resume(params)` method consumes from a caller-supplied `cursor` with
+  NO `SendUserCascadeMessage` up front (the server already re-invoked the
+  model on its own) -- everything else (`run()`'s poll loop, the stall
+  watchdog, WAITING-step handling) is shared via a private `consume()`
+  generator both call.
+- `AntigravitySession` owns the actual park/resume decision and an
+  `outstanding: Map<string, BackgroundTask>` per conversation (survives
+  across turns -- a task launched in turn N may only report back in turn
+  N+1). When a turn's leg completes (`protocol.run()`/`.resume()` yields
+  `complete`) with `outstanding` non-empty and the
+  `antigravity.backgroundWaitMaxSeconds` setting (default 900s; 0 disables
+  parking entirely) is non-zero, the session emits `turn:waiting` (closing
+  the visible turn) and plain-polls `getCascadeTrajectorySteps` from the
+  leg's cursor every ~2.5s -- deliberately NOT through the protocol's own
+  stall watchdog, which would nudge (inject a user message into) a cascade
+  that is legitimately idle. The moment new steps land, it emits an
+  unprompted `turn:start` (the renderer's `ensureResumeMessage` opens a
+  fresh bubble for exactly this) and streams `protocol.resume({cursor})`
+  through the same event handling as any other leg. A max-wait timeout
+  quietly marks every outstanding task `failed` (clearing the waiting UI)
+  and ends the turn WITHOUT cancelling the cascade server-side -- a
+  long-running daemon a `run_command` started may legitimately still be
+  useful. `interrupt()`/`stop()` do cancel server-side (as before) and mark
+  outstanding tasks failed either way.
+- A `sendUser()` that arrives while parked is accepted (not rejected with
+  'turn-in-flight'): the old watcher is aborted WITHOUT a server-side cancel
+  and awaited to settle cleanly (no stray `turn:end` for the already-closed
+  turn), then the new turn starts normally. `outstanding` survives the
+  restart, so a background task's eventual `SYSTEM_MESSAGE` still resolves
+  once the new turn is polling -- though a step that landed in the gap
+  between the old watcher's last poll and the new turn's own cursor capture
+  is silently skipped (`run()`'s cursor is the trajectory length at send
+  time), an accepted v1 gap.
 
 ## Not ported here
 

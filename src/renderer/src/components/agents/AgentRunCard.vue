@@ -335,10 +335,7 @@ const subagents = computed(() => {
 })
 
 // Subagents are listed in their own section, so keep them out of Background tasks.
-const subagentIds = computed(() => {
-  const m = backgroundTasksStore.subagentsByConversation.get(props.run.conversationId)
-  return m ? new Set(m.keys()) : new Set<string>()
-})
+const subagentIds = computed(() => new Set(subagents.value.map((e) => e.task.id)))
 const backgroundTasks = computed(() =>
   backgroundTasksStore
     .tasksFor(props.run.conversationId)

@@ -249,6 +249,8 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
     expect(updates).toHaveLength(1)
     expect(updates[0].subagentStep).toMatchObject({ kind: 'text', text: '17 × 23 = 391' })
     expect(updates[0].backgroundTask?.id).toBe('task1')
+    // The prompt went out once on task-started; a step must not carry it again.
+    expect(updates[0].backgroundTask?.subagent).toBeUndefined()
   })
 
   it('routes tagged child tool_use/tool_result to steps, not agent:tool-use/agent:tool-result', () => {

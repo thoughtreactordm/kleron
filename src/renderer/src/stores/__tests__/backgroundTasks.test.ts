@@ -49,6 +49,30 @@ describe('backgroundTasks store — running-only registry (unchanged)', () => {
     expect(store.tasksFor('conv-a')).toHaveLength(0)
     expect(store.countFor('conv-a')).toBe(0)
   })
+
+  it('drops an abandoned task reported via task-updated (not task-done) from the running list', () => {
+    // Regression guard: the terminal check must not be an explicit
+    // `'done' | 'failed'` list. Emitted via task-updated (not task-done) so
+    // the `event.type === 'agent:task-done'` short-circuit can't mask a
+    // missing status -- this pins that `status !== 'running'` alone is what
+    // clears the running-only registry, so an 'abandoned' task can never get
+    // stuck here forever.
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, { backgroundTask: delegateTask() })
+    )
+    expect(store.tasksFor('conv-a')).toHaveLength(1)
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-updated', term, {
+        backgroundTask: delegateTask({ status: 'abandoned', finishedAt: 2_000 })
+      })
+    )
+    expect(store.tasksFor('conv-a')).toHaveLength(0)
+    expect(store.countFor('conv-a')).toBe(0)
+  })
 })
 
 describe('backgroundTasks store — retained subagent registry', () => {
@@ -184,6 +208,29 @@ describe('backgroundTasks store — retained subagent registry', () => {
     // Oldest two were dropped; the first retained step is step-2, last is step-501.
     expect(steps[0].text).toBe('step-2')
     expect(steps[steps.length - 1].text).toBe('step-501')
+  })
+
+  it('a step mutates its entry in place and keeps the prompt from task-started', () => {
+    const store = useBackgroundTasksStore()
+    const term = streamTerminal('conv-a')
+    const subagent = { source: 'kleron-delegate' as const, prompt: 'summarize' }
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', term, { backgroundTask: delegateTask({ subagent }) })
+    )
+    const before = store.subagentsByConversation.get('conv-a')?.get('dlg-1')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-updated', term, {
+        backgroundTask: delegateTask({ subagent: undefined }),
+        subagentStep: { kind: 'text', timestamp: 1_500, text: 'working' }
+      })
+    )
+
+    // Same entry object: replacing it would re-run every card that iterates the registry.
+    expect(store.subagentsByConversation.get('conv-a')?.get('dlg-1')).toBe(before)
+    expect(store.subagentTask('conv-a', 'dlg-1')?.subagent?.prompt).toBe('summarize')
+    expect(store.subagentSteps('conv-a', 'dlg-1')).toHaveLength(1)
   })
 
   it('clear() and dropConversation() forget retained subagent tasks', () => {
@@ -445,7 +492,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
     expect(list).toHaveBeenCalledTimes(1)
   })
 
-  it('a persisted run still "running" at hydrate time loads as failed, with no fabricated finishedAt/result', async () => {
+  it('a persisted run still "running" at hydrate time loads as abandoned, not failed, with no fabricated finishedAt/result', async () => {
     const store = useBackgroundTasksStore()
     ;(mock.api.chatListSubagentRuns as ReturnType<typeof vi.fn>).mockResolvedValue([
       persistedSubagentRun({
@@ -459,7 +506,7 @@ describe('backgroundTasks store — subagent run persistence', () => {
     await store.hydrateConversation('conv-a')
 
     const task = store.subagentTask('conv-a', 'dlg-1')
-    expect(task?.status).toBe('failed')
+    expect(task?.status).toBe('abandoned')
     expect(task?.finishedAt).toBeUndefined()
     expect(task?.subagent?.result).toBeUndefined()
     expect(task?.subagent?.prompt).toBe('interrupted')

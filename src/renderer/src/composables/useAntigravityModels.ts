@@ -27,16 +27,33 @@ const loading = ref(false)
 let inFlight: Promise<void> | null = null
 
 /**
+ * Whether the cached catalog can be trusted without re-fetching. A successful
+ * discovery always qualifies. A degraded one only qualifies when main marked
+ * it `retryable: false` (`not-installed`, `version-gated`, `seed-fallback` —
+ * causes that won't change on the next picker open, so there is no point
+ * respawning a ~120MB language-server process to ask again). A `not-running`/
+ * `not-signed-in` degradation is the opposite case: discovery failed because
+ * the Antigravity IDE was closed or signed out at that moment, which the user
+ * can fix without restarting Kleron, so the next picker open should try
+ * again rather than show a stale "could not reach the language server"
+ * banner indefinitely.
+ */
+function cachedCatalogIsAuthoritative(): boolean {
+  return health.value.state === 'ok' || health.value.retryable === false
+}
+
+/**
  * Fetch the Antigravity model catalog. A catalog already in memory is left
- * alone (no re-fetch) unless `force` is passed — mirrors
- * useOpenRouterModels.ts's `listModels(force = false)` shape — so opening
- * several pickers in one session doesn't round-trip through IPC (spawn/attach
- * + a Heartbeat RPC) on every open for a catalog that essentially never
- * changes mid-session.
+ * alone (no re-fetch) unless `force` is passed, or the cached result came
+ * from a retryable degraded discovery (see `cachedCatalogIsAuthoritative`) —
+ * mirrors useOpenRouterModels.ts's `listModels(force = false)` shape — so
+ * opening several pickers in one session doesn't round-trip through IPC
+ * (spawn/attach + a Heartbeat RPC) on every open for a catalog that
+ * essentially never changes mid-session.
  */
 async function listModels(force = false): Promise<void> {
   if (inFlight) return inFlight
-  if (!force && models.value.length > 0) return
+  if (!force && models.value.length > 0 && cachedCatalogIsAuthoritative()) return
   loading.value = true
   const run = (async () => {
     try {

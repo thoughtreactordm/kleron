@@ -22,6 +22,42 @@ export interface DiagnosticsLogOptions {
   keepRotated?: number
   /** In-memory tail served to `dump()`. */
   ringSize?: number
+  /**
+   * When false, the constructor never touches disk (no `logs/` dir, no stat)
+   * and `record()` is a no-op — the diagnostics "off" state. `dump()` still
+   * works, returning an empty ring, and `filePath` still reports the would-be
+   * path. Default true.
+   */
+  enabled?: boolean
+}
+
+/** User-facing diagnostics on/off switch — see `resolveDiagnosticsConfig`. */
+export type DiagnosticsMode = 'auto' | 'on' | 'off'
+
+export interface DiagnosticsSettingsInput {
+  mode: DiagnosticsMode
+  consoleTee: boolean
+}
+
+export interface ResolvedDiagnosticsConfig {
+  /** Master switch: JSONL sink, console tees, and renderer health probes. */
+  enabled: boolean
+  /** Only meaningful when `enabled` — blanket console.* mirroring on/off. */
+  consoleTee: boolean
+}
+
+/**
+ * `auto` enables diagnostics unless the build is packaged (on by default in
+ * dev, off by default in production); `on`/`off` override that outright.
+ * `consoleTee` can never be true while `enabled` is false — there is nothing
+ * for it to gate once the master switch is off.
+ */
+export function resolveDiagnosticsConfig(
+  settings: DiagnosticsSettingsInput,
+  isPackaged: boolean
+): ResolvedDiagnosticsConfig {
+  const enabled = settings.mode === 'on' ? true : settings.mode === 'off' ? false : !isPackaged
+  return { enabled, consoleTee: enabled && settings.consoleTee }
 }
 
 export const DEFAULT_MAX_BYTES = 5 * 1024 * 1024
@@ -37,6 +73,7 @@ export class DiagnosticsLog {
   private readonly maxBytes: number
   private readonly keepRotated: number
   private readonly ringSize: number
+  private readonly enabled: boolean
   private readonly ring: DiagEntry[] = []
   private dropped = 0
   private bytes = 0
@@ -47,6 +84,8 @@ export class DiagnosticsLog {
     this.maxBytes = opts.maxBytes ?? DEFAULT_MAX_BYTES
     this.keepRotated = opts.keepRotated ?? DEFAULT_KEEP_ROTATED
     this.ringSize = opts.ringSize ?? DEFAULT_RING_SIZE
+    this.enabled = opts.enabled ?? true
+    if (!this.enabled) return
     try {
       fs.mkdirSync(path.dirname(this.filePath), { recursive: true })
       this.bytes = fs.existsSync(this.filePath) ? fs.statSync(this.filePath).size : 0
@@ -55,9 +94,9 @@ export class DiagnosticsLog {
     }
   }
 
-  /** True while the sink is still writing to disk (the ring keeps working regardless). */
+  /** True while the sink is enabled and still writing to disk (the ring keeps working regardless). */
   get writable(): boolean {
-    return this.writeFailures < MAX_CONSECUTIVE_WRITE_FAILURES
+    return this.enabled && this.writeFailures < MAX_CONSECUTIVE_WRITE_FAILURES
   }
 
   record(input: DiagRecordInput): DiagEntry {
@@ -72,6 +111,7 @@ export class DiagnosticsLog {
       ...(typeof input.epoch === 'string' ? { epoch: input.epoch } : {}),
       ...(typeof input.hmr === 'number' ? { hmr: input.hmr } : {})
     }
+    if (!this.enabled) return entry
     this.ring.push(entry)
     if (this.ring.length > this.ringSize) {
       const over = this.ring.length - this.ringSize

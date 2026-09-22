@@ -13,6 +13,7 @@ export const SUBAGENT_STATUS_LABELS: Record<SubagentStatus, string> = {
   running: 'Running',
   done: 'Done',
   failed: 'Failed',
+  abandoned: 'Stopped waiting',
   untracked: 'Not tracked'
 }
 
@@ -23,6 +24,7 @@ export const SUBAGENT_STATUS_COLORS: Record<
   running: 'primary',
   done: 'success',
   failed: 'error',
+  abandoned: 'neutral',
   untracked: 'neutral'
 }
 

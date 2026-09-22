@@ -2,7 +2,7 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { DiagnosticsLog, rotatedPath } from '../DiagnosticsLog'
+import { DiagnosticsLog, resolveDiagnosticsConfig, rotatedPath } from '../DiagnosticsLog'
 import {
   sanitizeReport,
   serializeError,
@@ -111,6 +111,66 @@ describe('DiagnosticsLog', () => {
     expect(log.writable).toBe(false)
     log.record({ src: 'main', level: 'warn', tag: 't', msg: 'still buffered' })
     expect(log.dump().entries).toHaveLength(1)
+  })
+
+  it('when disabled, never touches disk and record() is a no-op', () => {
+    const file = path.join(dir, 'nested', 'diagnostics.jsonl')
+    const log = new DiagnosticsLog({ filePath: file, enabled: false })
+
+    expect(fs.existsSync(path.dirname(file))).toBe(false)
+    expect(log.writable).toBe(false)
+
+    const entry = log.record({ src: 'main', level: 'info', tag: 'startup', msg: 'hello' })
+    expect(entry.msg).toBe('hello') // record() still returns a well-formed entry
+    expect(fs.existsSync(file)).toBe(false)
+
+    const dump = log.dump()
+    expect(dump.entries).toEqual([])
+    expect(dump.dropped).toBe(0)
+    expect(dump.filePath).toBe(file)
+  })
+})
+
+describe('resolveDiagnosticsConfig', () => {
+  it('auto resolves to disabled in a packaged build', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'auto', consoleTee: true }, true)).toEqual({
+      enabled: false,
+      consoleTee: false
+    })
+  })
+
+  it('auto resolves to enabled in an unpackaged (dev) build', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'auto', consoleTee: true }, false)).toEqual({
+      enabled: true,
+      consoleTee: true
+    })
+  })
+
+  it('on stays enabled even when packaged', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'on', consoleTee: true }, true)).toEqual({
+      enabled: true,
+      consoleTee: true
+    })
+  })
+
+  it('off stays disabled even when unpackaged (dev)', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'off', consoleTee: true }, false)).toEqual({
+      enabled: false,
+      consoleTee: false
+    })
+  })
+
+  it('consoleTee can never be true once the master switch is off', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'off', consoleTee: true }, false).consoleTee).toBe(
+      false
+    )
+  })
+
+  it('consoleTee follows the setting while enabled', () => {
+    expect(resolveDiagnosticsConfig({ mode: 'on', consoleTee: false }, false).consoleTee).toBe(
+      false
+    )
+    expect(resolveDiagnosticsConfig({ mode: 'on', consoleTee: true }, false).consoleTee).toBe(true)
   })
 })
 

@@ -108,6 +108,23 @@ export interface SettingsSchema {
   /** Restore the last workspace (folders + PM root) on launch */
   'workspace.restoreLast': boolean
 
+  // Diagnostics
+  /**
+   * Enable the diagnostics log (crash capture, console mirroring, renderer
+   * health probes). `auto` enables it unless the build is packaged — on by
+   * default in dev, off by default in production. `on`/`off` override that
+   * for either build type. Takes effect the next time Kleron starts.
+   */
+  'diagnostics.mode': 'auto' | 'on' | 'off'
+  /**
+   * Mirror every main-process console.log/info/warn/error line, and the
+   * renderer's forwarded console output, into the diagnostics log file. Off
+   * keeps crash capture and other diagnostic records working, just without
+   * the high-volume console mirroring. Only applies while diagnostics is
+   * enabled; takes effect the next time Kleron starts.
+   */
+  'diagnostics.consoleTee': boolean
+
   // Editor
   /** Font stack for the code editor */
   'editor.fontFamily': string

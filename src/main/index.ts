@@ -92,7 +92,13 @@ if (is.dev) {
 
 // Diagnostics log (userData/logs/diagnostics.jsonl): main console tee, process
 // crash hooks, and later every window's console + renderer reports. Installed
-// right after userData is final and before anything else can fail.
+// right after userData is final and before anything else can fail. Also
+// resolves the `diagnostics.mode` / `diagnostics.consoleTee` settings against
+// `app.isPackaged` (off by default once packaged) — settingsService.load()
+// hasn't run yet this early (see its call further down, inside
+// app.whenReady()), so installMainDiagnostics() loads it itself first. The
+// packaged-build crash dialog (dialog.showErrorBox on uncaughtException)
+// keeps working even when this resolves to "off".
 installMainDiagnostics()
 
 // Chromium locks its scheme registry at startup, so the privileged

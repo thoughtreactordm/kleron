@@ -49,6 +49,27 @@
  * responds to, not a cancelled turn). Every failure along that path (no
  * trajectoryId, handler declines or throws, RPC rejected) falls back to the
  * cancel path, so opting in can never leave a cascade parked server-side.
+ *
+ * Background work and self-resuming turns (see PROTOCOL.md's own section of
+ * the same name for the full evidence trail): a `PLANNER_RESPONSE` with no
+ * tool calls is NOT always the end of the model's work on a request -- a
+ * `schedule` timer or a backgrounded `run_command` can still be running, and
+ * a native `invoke_subagent` spawns child cascades that report back later.
+ * When one of those finishes, the server posts a `SYSTEM_MESSAGE` step into
+ * the SAME trajectory and re-invokes the model on its own, with no new
+ * `SendUserCascadeMessage` from any client. `run()`/`consume()` still end the
+ * turn exactly at the terminal `PLANNER_RESPONSE` (that part of
+ * `isCascadeTurnTerminal` is unchanged) -- the park-and-resume decision is
+ * the session's job (see `AntigravitySession`), not this protocol's, which
+ * stays cross-turn-stateless. What this protocol DOES do: (1) recognize a
+ * launch-to-background result (`background_task_started`), (2) recognize an
+ * `invoke_subagent` result as a set of spawned children (`subagents_spawned`
+ * -- see `CORTEX_STEP_TYPE_INVOKE_SUBAGENT` below), (3) emit `SYSTEM_MESSAGE`
+ * steps as `system_message` events rather than dropping them like the other
+ * early-exit step types above, and (4) report the cursor a later `resume()`
+ * should continue from (`complete.cursor`), so the session can pick the
+ * trajectory back up once one of those finishes without losing or
+ * re-emitting anything in between.
  */
 
 import type {
@@ -56,7 +77,8 @@ import type {
   CascadeInteractionMode,
   CascadeStep,
   CascadeUserInteraction,
-  CascadeUserInteractionDecision
+  CascadeUserInteractionDecision,
+  SendCascadeMessageParams
 } from './AntigravityCascadeClient'
 import {
   DEFAULT_COMPLETION_MAX_TOKENS,
@@ -103,6 +125,9 @@ const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
 const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
 const STEP_TYPE_WAIT = 'CORTEX_STEP_TYPE_WAIT'
 const STEP_TYPE_FINISH = 'CORTEX_STEP_TYPE_FINISH'
+// [DESCRIPTOR-ONLY] -- see CascadeStep.invokeSubagent's own header for what's
+// actually confirmed (the child-spawn TEXT, not this typed step shape).
+const STEP_TYPE_INVOKE_SUBAGENT = 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT'
 
 const STATUS_DONE = 'CORTEX_STEP_STATUS_DONE'
 const STATUS_ERROR = 'CORTEX_STEP_STATUS_ERROR'
@@ -171,6 +196,24 @@ export interface CascadeTurnParams {
   abortSignal?: AbortSignal
 }
 
+/**
+ * Params for resuming a trajectory a prior `run()` (or `resume()`) left off
+ * at, once the session's own watcher has confirmed new steps landed --
+ * everything `run()` takes EXCEPT `userMessage` (no new
+ * `SendUserCascadeMessage` goes out; the server already re-invoked the model
+ * on its own -- see the file header), plus the `cursor` to continue from
+ * (a prior leg's `complete.cursor`).
+ */
+export type CascadeResumeParams = Omit<CascadeTurnParams, 'userMessage'> & { cursor: number }
+
+/** One native `invoke_subagent` child, as reported by `subagents_spawned`. */
+export interface SubagentChild {
+  conversationId: string
+  role?: string
+  prompt?: string
+  model?: string
+}
+
 export type CascadeProtocolEvent =
   | { type: 'text'; content: string }
   | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown> }
@@ -188,7 +231,39 @@ export type CascadeProtocolEvent =
   // Internal signal, not a transcript chunk: the turn went silent and is being
   // woken. The provider logs it; the user sees nothing unless the nudge fails.
   | { type: 'stall_nudge'; idleMs: number; attempt: number }
-  | { type: 'complete' }
+  // Emitted right after the `tool_result` of a DONE result-carrying step whose
+  // payload text matches the "running as a background task" launch pattern
+  // (see `detectBackgroundTaskLaunch`) -- observed on-disk for both a
+  // backgrounded `run_command` and a `schedule` timer. `toolCallId`/`toolName`
+  // join back to that same `tool_result`/its announcing `tool_call`.
+  | {
+      type: 'background_task_started'
+      taskId: string
+      toolCallId: string
+      toolName: string
+      description?: string
+    }
+  // Emitted right after the `tool_result` of an `invoke_subagent` step.
+  // `children` is never empty when this fires (see `extractSubagentChildren`).
+  // role/prompt/model are filled from the typed step when present; the
+  // generic-text fallback path (today's actual wire shape -- see
+  // `CascadeStep.invokeSubagent`'s header) leaves them undefined and relies on
+  // the session enriching them from the announcing tool call's own arguments.
+  | {
+      type: 'subagents_spawned'
+      toolCallId: string
+      children: SubagentChild[]
+    }
+  // A SYSTEM_MESSAGE is the server reporting a background task/child cascade
+  // finishing mid-turn or after the turn's own terminal step (file header,
+  // "Background work and self-resuming turns"). `sender`/`content` prefer the
+  // typed `agentMessage` fields and fall back to regexing the raw `message`
+  // text -- see `extractSystemMessage`.
+  | { type: 'system_message'; sender?: string; content: string }
+  // `cursor` is the absolute index of the next unconsumed step -- what a
+  // later `resume()` call (see below) must be given so a woken cascade picks
+  // up exactly where this leg left off.
+  | { type: 'complete'; cursor: number }
 
 /**
  * What the host sees when a step parks in WAITING and a handler is
@@ -298,6 +373,11 @@ function extractResultPayload(step: CascadeStep): string {
       return JSON.stringify(step.codeAction ?? {})
     case STEP_TYPE_RUN_COMMAND:
       return JSON.stringify(step.runCommand ?? {})
+    // Must not fall to the `generic` default below: the real wire shape
+    // observed on-disk carries no `generic` field at all on a typed step,
+    // which would lose the spawned children's conversationIds entirely.
+    case STEP_TYPE_INVOKE_SUBAGENT:
+      return JSON.stringify(step.invokeSubagent ?? {})
     case STEP_TYPE_GENERIC:
     default: {
       const generic = step.generic
@@ -305,6 +385,87 @@ function extractResultPayload(step: CascadeStep): string {
       return JSON.stringify(step.generic ?? {})
     }
   }
+}
+
+// Observed on-disk (trajectory transcript log, not the RPC wire shape): a
+// tool result that hands work off to a background task ends with this
+// boilerplate, confirmed for both a backgrounded `run_command` and a
+// `schedule` timer:
+//   "...Tool is running as a background task with task id: <id>\n
+//   Task Description: <text>\nTask logs are available at: ...\n
+//   YOU MUST TAKE ONE OF ..."
+const BACKGROUND_TASK_LAUNCH_RE = /running as a background task with task id:\s*(\S+)/i
+const BACKGROUND_TASK_DESCRIPTION_RE = /^Task Description:\s*(.+)$/m
+
+function detectBackgroundTaskLaunch(
+  resultText: string
+): { taskId: string; description?: string } | null {
+  const idMatch = resultText.match(BACKGROUND_TASK_LAUNCH_RE)
+  if (!idMatch) return null
+  const descMatch = resultText.match(BACKGROUND_TASK_DESCRIPTION_RE)
+  return { taskId: idMatch[1], description: descMatch?.[1]?.trim() }
+}
+
+// The generic-text fallback shape observed on-disk for an `invoke_subagent`
+// result -- one `{"conversationId": "...", ...}` JSON blob per spawned child,
+// concatenated rather than wrapped in an array. Matched independently of
+// `CascadeStep.invokeSubagent` being populated, since today's live wire shape
+// carries this as untyped GENERIC step text (see that field's own header).
+const SUBAGENT_CONVERSATION_ID_RE = /"conversationId":\s*"([^"]+)"/g
+
+/**
+ * Never returns an empty array for a step that is actually an
+ * `invoke_subagent` result -- callers only invoke this once they've already
+ * confirmed the announcing tool call was named `invoke_subagent`. Prefers the
+ * typed `step.invokeSubagent.results[]` (by index against `.subagents[]` for
+ * role/prompt/model); falls back to regexing `resultText` for each child's
+ * `conversationId`, in which case role/prompt/model are left undefined for
+ * the session to fill in from the announcing tool call's own arguments.
+ */
+function extractSubagentChildren(step: CascadeStep, resultText: string): SubagentChild[] {
+  const specs = step.invokeSubagent?.subagents
+  const typedResults = step.invokeSubagent?.results
+  const conversationIds =
+    typedResults && typedResults.length > 0
+      ? typedResults.map((r) => r.conversationId).filter((id): id is string => !!id)
+      : [...resultText.matchAll(SUBAGENT_CONVERSATION_ID_RE)].map((m) => m[1])
+
+  return conversationIds.map((conversationId, i) => {
+    const spec = specs?.[i]
+    return {
+      conversationId,
+      ...(spec?.role ? { role: spec.role } : {}),
+      ...(spec?.initialPrompt ? { prompt: spec.initialPrompt } : {}),
+      ...(spec?.model ? { model: spec.model } : {})
+    }
+  })
+}
+
+// Observed on-disk (trajectory transcript log): a SYSTEM_MESSAGE step whose
+// generic text shape (when `agentMessage` isn't populated) is
+// "<SYSTEM_MESSAGE>\n[Message] timestamp=... sender=<id>
+// priority=MESSAGE_PRIORITY_HIGH content=<text>\n</SYSTEM_MESSAGE>".
+const SYSTEM_MESSAGE_SENDER_RE = /\bsender=(\S+)/
+const SYSTEM_MESSAGE_CONTENT_RE = /content=([\s\S]*?)(?:<\/SYSTEM_MESSAGE>|$)/
+
+/**
+ * Returns null only when the step carries no `systemMessage` payload at all
+ * (the shape observed for every SYSTEM_MESSAGE step before this feature --
+ * mapCascadeStepToEvents drops those exactly as before). Prefers the typed
+ * `agentMessage.{sender,content}`; falls back to regexing the raw `message`
+ * text for the on-disk shape above; `content` finally falls back to the whole
+ * message if neither typed field nor the `content=...` pattern is present.
+ */
+function extractSystemMessage(step: CascadeStep): { sender?: string; content: string } | null {
+  const sm = step.systemMessage
+  if (!sm) return null
+  const sender = sm.agentMessage?.sender ?? sm.message?.match(SYSTEM_MESSAGE_SENDER_RE)?.[1]
+  const content =
+    sm.agentMessage?.content ??
+    sm.message?.match(SYSTEM_MESSAGE_CONTENT_RE)?.[1]?.trim() ??
+    sm.message ??
+    ''
+  return { sender, content }
 }
 
 /**
@@ -318,13 +479,20 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
 
   if (
     type === STEP_TYPE_USER_INPUT ||
-    type === STEP_TYPE_SYSTEM_MESSAGE ||
     type === STEP_TYPE_EPHEMERAL_MESSAGE ||
     type === STEP_TYPE_WAIT
   ) {
     // Host's own input echoed back, or status-line noise -- emitting it would
     // duplicate the user's message in the transcript (doc 04 §3.1).
     return []
+  }
+
+  if (type === STEP_TYPE_SYSTEM_MESSAGE) {
+    // See the file header's "Background work and self-resuming turns" section.
+    // Emits nothing when the step carries no systemMessage payload at all.
+    const sm = extractSystemMessage(step)
+    if (!sm) return []
+    return [{ type: 'system_message', sender: sm.sender, content: sm.content }]
   }
 
   if (type === STEP_TYPE_PLANNER_RESPONSE) {
@@ -400,15 +568,30 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       return []
     }
     if (status === STATUS_DONE) {
-      return [
-        {
-          type: 'tool_result',
-          id: toolCall.id,
-          name: toolCall.name,
-          result: extractResultPayload(step),
-          description
-        }
+      const result = extractResultPayload(step)
+      const events: CascadeProtocolEvent[] = [
+        { type: 'tool_result', id: toolCall.id, name: toolCall.name, result, description }
       ]
+      // Both checks below are independent of whether the step arrived typed
+      // (STEP_TYPE_INVOKE_SUBAGENT) or as untyped GENERIC text -- see each
+      // helper's own header for the on-disk evidence.
+      const launch = detectBackgroundTaskLaunch(result)
+      if (launch) {
+        events.push({
+          type: 'background_task_started',
+          taskId: launch.taskId,
+          toolCallId: toolCall.id,
+          toolName: toolCall.name,
+          description: launch.description
+        })
+      }
+      if (toolCall.name === 'invoke_subagent') {
+        const children = extractSubagentChildren(step, result)
+        if (children.length > 0) {
+          events.push({ type: 'subagents_spawned', toolCallId: toolCall.id, children })
+        }
+      }
+      return events
     }
   }
   return []
@@ -586,80 +769,31 @@ export class AntigravityCascadeProtocol {
   }
 
   /**
-   * Run one Cascade turn: capture the pre-turn step count as a cursor, send
-   * the message, then consume steps from that cursor forward until a
-   * terminal signal or the wall-clock deadline. All cascade history lives
-   * server-side (that is the whole point of the transport), so this method
-   * carries no state across calls -- one instance can be reused for every
-   * turn of every session.
+   * Shared poll loop for both `run()` (after its own cursor-capture and
+   * `SendUserCascadeMessage`) and `resume()` (straight from a caller-supplied
+   * cursor, no send). Consumes steps from `cursor` forward until a terminal
+   * signal, an abort, or the stall watchdog gives up.
+   *
+   * Stall state (`harvestedTrajectoryId`, `answeredStepIndexes`, the
+   * idle/nudge clock) is local to ONE call: each leg of a self-resuming turn
+   * (file header) gets its own fresh budget rather than inheriting one from a
+   * leg that may have ended minutes or hours earlier. On a `resume()` leg
+   * there is no USER_INPUT echo to harvest a trajectoryId from, so
+   * `harvestedTrajectoryId` starts undefined every time -- 'ask' mode still
+   * works there because `answerWaitingStep` checks the WAITING step's OWN
+   * `metadata.sourceTrajectoryStepInfo` first (PROTOCOL.md: live-confirmed
+   * present there for a `run_command` WAITING step) and only falls back to
+   * the harvest when that's absent.
    */
-  async *run(params: CascadeTurnParams): AsyncGenerator<CascadeProtocolEvent> {
-    const {
-      cascadeId,
-      modelKeyOrEnum,
-      userMessage,
-      maxGeneratorInvocations = DEFAULT_MAX_GENERATOR_INVOCATIONS,
-      completionMaxTokens = DEFAULT_COMPLETION_MAX_TOKENS,
-      userInteractionTimeoutSeconds = DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS,
-      toolOutputMaxBytes = DEFAULT_TOOL_OUTPUT_MAX_BYTES,
-      mcpEndpoints,
-      systemPrompt,
-      interactionMode,
-      timeoutMs = DEFAULT_PENDING_STEP_STALL_MS,
-      abortSignal
-    } = params
-
-    // Capture the cursor BEFORE sending: a cascade's step list holds every
-    // turn ever sent to it, not just this one (doc 04 §3.2) -- without this,
-    // there is no way to tell this turn's steps from a prior turn's.
-    let cursor: number
-    try {
-      const before = await this.cascadeClient.getCascadeTrajectorySteps(
-        cascadeId,
-        0,
-        undefined,
-        abortSignal
-      )
-      cursor = before.steps?.length ?? 0
-    } catch (err) {
-      yield { type: 'error', error: describeError(err) }
-      return
-    }
-
-    if (abortSignal?.aborted) return
-
-    // Hoisted so a stall nudge re-sends with identical params. Dropping
-    // `mcpEndpoints` there would silently strip Nimbalyst's tools for the rest
-    // of the turn.
-    const sendParams = {
-      cascadeId,
-      text: userMessage,
-      modelKeyOrEnum,
-      blocking: this.blocking,
-      maxGeneratorInvocations,
-      completionMaxTokens,
-      userInteractionTimeoutSeconds,
-      toolOutputMaxBytes,
-      mcpEndpoints,
-      systemPrompt,
-      // Only present when a caller chose one, so the default request is the
-      // same object it always was.
-      ...(interactionMode ? { interactionMode } : {})
-    }
-
-    try {
-      await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
-    } catch (err) {
-      yield { type: 'error', error: describeError(err) }
-      return
-    }
-
+  private async *consume(
+    cascadeId: string,
+    cursorStart: number,
+    sendParams: Omit<SendCascadeMessageParams, 'text'>,
+    timeoutMs: number,
+    abortSignal: AbortSignal | undefined
+  ): AsyncGenerator<CascadeProtocolEvent> {
+    let cursor = cursorStart
     let stall: CascadeStallState = initialCascadeStallState(this.now())
-    // Plan step 4 state, inert without a handler. The trajectoryId rides on
-    // the USER_INPUT echo at the cursor (see CascadeSourceTrajectoryStepInfo),
-    // which is consumed long before any step parks in WAITING -- so it is
-    // remembered as steps go by. Answered indexes stop a still-WAITING step
-    // from re-prompting the host on every poll while the server catches up.
     let harvestedTrajectoryId: string | undefined
     const answeredStepIndexes = new Set<number>()
 
@@ -737,7 +871,7 @@ export class AntigravityCascadeProtocol {
       cursor += advanced
 
       if (turnDone) {
-        yield { type: 'complete' }
+        yield { type: 'complete', cursor }
         return
       }
       if (abortSignal?.aborted) return
@@ -786,5 +920,125 @@ export class AntigravityCascadeProtocol {
 
       await delay(this.pollIntervalMs)
     }
+  }
+
+  /**
+   * Run one Cascade turn: capture the pre-turn step count as a cursor, send
+   * the message, then consume steps from that cursor forward until a
+   * terminal signal or the wall-clock deadline. All cascade history lives
+   * server-side (that is the whole point of the transport), so this method
+   * carries no state across calls -- one instance can be reused for every
+   * turn of every session.
+   */
+  async *run(params: CascadeTurnParams): AsyncGenerator<CascadeProtocolEvent> {
+    const {
+      cascadeId,
+      modelKeyOrEnum,
+      userMessage,
+      maxGeneratorInvocations = DEFAULT_MAX_GENERATOR_INVOCATIONS,
+      completionMaxTokens = DEFAULT_COMPLETION_MAX_TOKENS,
+      userInteractionTimeoutSeconds = DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS,
+      toolOutputMaxBytes = DEFAULT_TOOL_OUTPUT_MAX_BYTES,
+      mcpEndpoints,
+      systemPrompt,
+      interactionMode,
+      timeoutMs = DEFAULT_PENDING_STEP_STALL_MS,
+      abortSignal
+    } = params
+
+    // Capture the cursor BEFORE sending: a cascade's step list holds every
+    // turn ever sent to it, not just this one (doc 04 §3.2) -- without this,
+    // there is no way to tell this turn's steps from a prior turn's.
+    let cursor: number
+    try {
+      const before = await this.cascadeClient.getCascadeTrajectorySteps(
+        cascadeId,
+        0,
+        undefined,
+        abortSignal
+      )
+      cursor = before.steps?.length ?? 0
+    } catch (err) {
+      yield { type: 'error', error: describeError(err) }
+      return
+    }
+
+    if (abortSignal?.aborted) return
+
+    // Hoisted so a stall nudge re-sends with identical params. Dropping
+    // `mcpEndpoints` there would silently strip Nimbalyst's tools for the rest
+    // of the turn.
+    const sendParams = {
+      cascadeId,
+      text: userMessage,
+      modelKeyOrEnum,
+      blocking: this.blocking,
+      maxGeneratorInvocations,
+      completionMaxTokens,
+      userInteractionTimeoutSeconds,
+      toolOutputMaxBytes,
+      mcpEndpoints,
+      systemPrompt,
+      // Only present when a caller chose one, so the default request is the
+      // same object it always was.
+      ...(interactionMode ? { interactionMode } : {})
+    }
+
+    try {
+      await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
+    } catch (err) {
+      yield { type: 'error', error: describeError(err) }
+      return
+    }
+
+    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal)
+  }
+
+  /**
+   * Resume a trajectory from the cursor a prior leg's `complete` event
+   * reported. NO `SendUserCascadeMessage` goes out -- the server already
+   * re-invoked the model on its own once the background work it was waiting
+   * on reported back (file header); sending here would be a second,
+   * unprompted user turn. The caller (`AntigravitySession`) is expected to
+   * have already confirmed new steps exist at `cursor` (its own plain poll,
+   * deliberately NOT this protocol's stall watchdog -- a nudge would inject a
+   * user message into a cascade that is legitimately idle, waiting on a timer
+   * or a subagent). `sendParams` is still required (built without a `text`,
+   * since there is no initial message here) because the stall watchdog's own
+   * nudge can still fire mid-resume and needs the turn's real params
+   * (`mcpEndpoints` etc.) to re-send with.
+   */
+  async *resume(params: CascadeResumeParams): AsyncGenerator<CascadeProtocolEvent> {
+    const {
+      cascadeId,
+      modelKeyOrEnum,
+      cursor,
+      maxGeneratorInvocations = DEFAULT_MAX_GENERATOR_INVOCATIONS,
+      completionMaxTokens = DEFAULT_COMPLETION_MAX_TOKENS,
+      userInteractionTimeoutSeconds = DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS,
+      toolOutputMaxBytes = DEFAULT_TOOL_OUTPUT_MAX_BYTES,
+      mcpEndpoints,
+      systemPrompt,
+      interactionMode,
+      timeoutMs = DEFAULT_PENDING_STEP_STALL_MS,
+      abortSignal
+    } = params
+
+    if (abortSignal?.aborted) return
+
+    const sendParams = {
+      cascadeId,
+      modelKeyOrEnum,
+      blocking: this.blocking,
+      maxGeneratorInvocations,
+      completionMaxTokens,
+      userInteractionTimeoutSeconds,
+      toolOutputMaxBytes,
+      mcpEndpoints,
+      systemPrompt,
+      ...(interactionMode ? { interactionMode } : {})
+    }
+
+    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal)
   }
 }

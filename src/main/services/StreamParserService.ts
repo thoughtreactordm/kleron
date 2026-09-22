@@ -247,9 +247,11 @@ export class AgentParser {
   ): StreamEvent[] {
     const task = this.findTaskByToolUseId(parentToolUseId)
     if (task) {
+      // `subagent` (the full prompt) already went out on task-started; the
+      // renderer merges by id, so re-sending it per step is wasted IPC.
       return [
         this.makeEvent('agent:task-updated', task.label, {
-          backgroundTask: task,
+          backgroundTask: { ...task, subagent: undefined },
           subagentStep: step
         })
       ]
@@ -1051,15 +1053,19 @@ export class AgentParser {
       // this way (nothing to do with it), and Claude wraps every tool_result
       // — including its own top-level tool calls' — in one of these (mirrors
       // the Anthropic Messages API, where a tool_result is sent back as a
-      // `user`-role turn). Parent-level Claude tool_results (parent_tool_use_id
-      // null) were already dropped here before this change — surfacing them
-      // as `agent:tool-result` is a pre-existing gap, out of scope here. A
-      // message tagged with `parent_tool_use_id`, though, is a subagent's own
-      // tool_result and would otherwise be lost entirely (nothing else reads
-      // these), so those are routed onto the spawning task as steps.
+      // `user`-role turn). Claude never emits a top-level `tool_result`, so
+      // this is the ONLY path its results arrive on; dropping the whole case
+      // meant no Claude tool call ever produced an `agent:tool-result` at all
+      // (tool cards showed no output, and GeneratingIndicator's "Editing
+      // files… x/N done" — which counts results by callId — was pinned at 0).
+      // Split by `parent_tool_use_id`: absent/null is the agent's own tool
+      // call, which takes the same route as Cursor's top-level `tool_result`;
+      // present means a subagent's tool_result, which nothing else reads, so
+      // those route onto the spawning task as steps instead.
+      // An echoed user prompt carries no `tool_result` block and so yields
+      // nothing either way.
       case 'user': {
         const parentToolUseId = obj.parent_tool_use_id as string | null | undefined
-        if (!parentToolUseId) return []
         const msg = obj.message as { content?: unknown[] } | undefined
         if (!Array.isArray(msg?.content)) return []
         const events: StreamEvent[] = []
@@ -1072,14 +1078,25 @@ export class AgentParser {
           }
           if (b.type !== 'tool_result') continue
           const text = this.extractTextContent(b.content)
+          const isError = b.is_error ?? false
+          if (parentToolUseId) {
+            events.push(
+              ...this.routeSubagentStep(parentToolUseId, {
+                kind: 'tool-result',
+                timestamp: Date.now(),
+                text: text.slice(0, 500),
+                callId: b.tool_use_id,
+                isError
+              })
+            )
+            continue
+          }
           events.push(
-            ...this.routeSubagentStep(parentToolUseId, {
-              kind: 'tool-result',
-              timestamp: Date.now(),
-              text: text.slice(0, 500),
-              callId: b.tool_use_id,
-              isError: b.is_error ?? false
-            })
+            this.makeEvent(
+              'agent:tool-result',
+              `Result: ${text.slice(0, 100)}${text.length > 100 ? '…' : ''}`,
+              { callId: b.tool_use_id, content: text.slice(0, 500), isError }
+            )
           )
         }
         return events

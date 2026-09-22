@@ -238,7 +238,7 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
     ])
   })
 
-  it('drops USER_INPUT/SYSTEM_MESSAGE steps -- they are the host input echoed back', () => {
+  it('drops USER_INPUT/EPHEMERAL_MESSAGE/WAIT steps -- host input echoed back or status-line noise', () => {
     expect(
       mapCascadeStepToEvents({
         type: 'CORTEX_STEP_TYPE_USER_INPUT',
@@ -247,9 +247,12 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
     ).toEqual([])
     expect(
       mapCascadeStepToEvents({
-        type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+        type: 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE',
         status: 'CORTEX_STEP_STATUS_DONE'
       })
+    ).toEqual([])
+    expect(
+      mapCascadeStepToEvents({ type: 'CORTEX_STEP_TYPE_WAIT', status: 'CORTEX_STEP_STATUS_DONE' })
     ).toEqual([])
   })
 
@@ -267,6 +270,204 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
       errorMessage: { shouldShowModel: true }
     }
     expect(mapCascadeStepToEvents(modelOnly)).toEqual([])
+  })
+})
+
+// Background work and self-resuming turns (see the file header and
+// PROTOCOL.md's own section of the same name). SYSTEM_MESSAGE used to be
+// unconditionally dropped -- these replace that half of the old
+// USER_INPUT/SYSTEM_MESSAGE test above.
+describe('mapCascadeStepToEvents -- SYSTEM_MESSAGE (background work reporting back)', () => {
+  it('emits system_message from the typed agentMessage fields when present', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      systemMessage: {
+        agentMessage: { sender: 'cascade-1/task-74', content: 'Check in on subagents.' }
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'system_message', sender: 'cascade-1/task-74', content: 'Check in on subagents.' }
+    ])
+  })
+
+  it('falls back to regexing systemMessage.message when agentMessage is absent -- the on-disk transcript shape', () => {
+    // Verbatim (modulo the ellipsis) from a real on-disk trajectory transcript
+    // log -- step 37 of the evidence trail in AGENTS.md's bug report, a
+    // background run_command's completion arriving mid-turn.
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      systemMessage: {
+        message:
+          '<SYSTEM_MESSAGE>\n[Message] timestamp=2026-09-17T04:42:19Z ' +
+          'sender=2367b7e9-01a0-4efb-95d3-ff7b9bce14fa/task-34 ' +
+          'priority=MESSAGE_PRIORITY_HIGH content=Task id "…/task-34" finished with result:\n\n' +
+          'The command exited with code 0.\n</SYSTEM_MESSAGE>'
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      type: 'system_message',
+      sender: '2367b7e9-01a0-4efb-95d3-ff7b9bce14fa/task-34'
+    })
+    const content = (events[0] as { content: string }).content
+    expect(content).toMatch(/^Task id "…\/task-34" finished with result:/)
+    expect(content).not.toMatch(/<\/?SYSTEM_MESSAGE>/)
+  })
+
+  it('emits nothing for a SYSTEM_MESSAGE step carrying no systemMessage payload at all', () => {
+    expect(
+      mapCascadeStepToEvents({
+        type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+        status: 'CORTEX_STEP_STATUS_DONE'
+      })
+    ).toEqual([])
+  })
+})
+
+describe('mapCascadeStepToEvents -- background-task launch detection', () => {
+  it('emits background_task_started right after tool_result when the result text matches the launch pattern', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_sched', name: 'schedule' } },
+      generic: {
+        result: {
+          result:
+            'Created At: 2026-09-17T04:00:00Z\n' +
+            'Tool is running as a background task with task id: cascade-1/task-74\n' +
+            'Task Description: Timer: 60s, Prompt: Check in on subagents\n' +
+            'Task logs are available at: file:///tmp/log\nYOU MUST TAKE ONE OF ...'
+        }
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toHaveLength(2)
+    expect(events[0].type).toBe('tool_result')
+    expect(events[1]).toEqual({
+      type: 'background_task_started',
+      taskId: 'cascade-1/task-74',
+      toolCallId: 'call_sched',
+      toolName: 'schedule',
+      description: 'Timer: 60s, Prompt: Check in on subagents'
+    })
+  })
+
+  it('does not fire on an ordinary tool_result with no launch text', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_LIST_DIRECTORY',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_1', name: 'list_dir' } },
+      listDirectory: { results: [] }
+    }
+    expect(mapCascadeStepToEvents(step).map((e) => e.type)).toEqual(['tool_result'])
+  })
+})
+
+describe('mapCascadeStepToEvents -- invoke_subagent (native subagent spawn)', () => {
+  const announceCall = { id: 'call_sub', name: 'invoke_subagent' }
+
+  it('typed invokeSubagent.results: tool_result carries the real payload (no longer {}) and subagents_spawned lists both children', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: announceCall },
+      invokeSubagent: {
+        subagents: [
+          {
+            role: 'DRY & Pattern Reviewer',
+            model: 'gemini-3.7-flash-high',
+            initialPrompt: 'Review the diff for reuse.'
+          },
+          {
+            role: 'Test Coverage Reviewer',
+            model: 'gemini-3.7-flash-high',
+            initialPrompt: 'Check test coverage.'
+          }
+        ],
+        results: [
+          {
+            conversationId: 'eb356078-f6ef-4531-b011-6f3210da5ccf',
+            logAbsoluteUri: 'file:///a/transcript.jsonl'
+          },
+          {
+            conversationId: 'e5e997a8-9967-4480-aa19-42ac217ec948',
+            logAbsoluteUri: 'file:///b/transcript.jsonl'
+          }
+        ]
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events[0]).toEqual({
+      type: 'tool_result',
+      id: 'call_sub',
+      name: 'invoke_subagent',
+      result: JSON.stringify(step.invokeSubagent)
+    })
+    expect((events[0] as { result: string }).result).not.toBe('{}')
+    expect(events[1]).toEqual({
+      type: 'subagents_spawned',
+      toolCallId: 'call_sub',
+      children: [
+        {
+          conversationId: 'eb356078-f6ef-4531-b011-6f3210da5ccf',
+          role: 'DRY & Pattern Reviewer',
+          prompt: 'Review the diff for reuse.',
+          model: 'gemini-3.7-flash-high'
+        },
+        {
+          conversationId: 'e5e997a8-9967-4480-aa19-42ac217ec948',
+          role: 'Test Coverage Reviewer',
+          prompt: 'Check test coverage.',
+          model: 'gemini-3.7-flash-high'
+        }
+      ]
+    })
+  })
+
+  it("generic-text fallback: extracts both conversationIds via regex from today's actual (untyped) wire shape", () => {
+    const resultText =
+      'Created the following subagents:\n' +
+      '{\n  "conversationId": "eb356078-f6ef-4531-b011-6f3210da5ccf",\n' +
+      '  "logAbsoluteUri": "file:///a/transcript.jsonl",\n  "workspaceUris": []\n}\n' +
+      '{\n  "conversationId": "e5e997a8-9967-4480-aa19-42ac217ec948",\n' +
+      '  "logAbsoluteUri": "file:///b/transcript.jsonl",\n  "workspaceUris": []\n}'
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: announceCall },
+      generic: { result: { result: resultText } }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events[0]).toEqual({
+      type: 'tool_result',
+      id: 'call_sub',
+      name: 'invoke_subagent',
+      result: resultText
+    })
+    // No typed invokeSubagent.subagents[] on this (untyped) step -- role/
+    // prompt/model are left for the session to fill from the announcing
+    // tool call's own arguments.
+    expect(events[1]).toEqual({
+      type: 'subagents_spawned',
+      toolCallId: 'call_sub',
+      children: [
+        { conversationId: 'eb356078-f6ef-4531-b011-6f3210da5ccf' },
+        { conversationId: 'e5e997a8-9967-4480-aa19-42ac217ec948' }
+      ]
+    })
+  })
+
+  it('does not fire subagents_spawned for a tool other than invoke_subagent, even if its result mentions conversationId', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_GENERIC',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_1', name: 'run_command' } },
+      generic: { result: { result: 'unrelated output mentioning "conversationId": "not-a-child"' } }
+    }
+    expect(mapCascadeStepToEvents(step).map((e) => e.type)).toEqual(['tool_result'])
   })
 })
 
@@ -337,7 +538,10 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     )
     // 3 fetches: baseline, one GENERATING poll (no progress), one DONE poll.
     expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(3)
-    expect(events).toEqual([{ type: 'text', content: 'All done.' }, { type: 'complete' }])
+    expect(events).toEqual([
+      { type: 'text', content: 'All done.' },
+      { type: 'complete', cursor: 1 }
+    ])
   })
 
   it('sends blocking:true when constructed with the blocking flag', async () => {
@@ -420,7 +624,7 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
       name: 'list_dir',
       result: JSON.stringify({ results: [] })
     })
-    expect(events[events.length - 1]).toEqual({ type: 'complete' })
+    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 3 })
   })
 
   it('does not advance the cursor past a still-mutating step, so its eventual result is not lost', async () => {
@@ -676,7 +880,7 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
       undefined
     )
     expect(events).toContainEqual(expect.objectContaining({ type: 'stall_nudge', attempt: 1 }))
-    expect(events[events.length - 1]).toEqual({ type: 'complete' })
+    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 3 })
     expect(fake.cancelInvocation).not.toHaveBeenCalled()
   })
 
@@ -709,7 +913,7 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
       type: 'error',
       error: expect.stringMatching(/did not respond to a nudge/)
     })
-    expect(events).not.toContainEqual({ type: 'complete' })
+    expect(events.some((e) => e.type === 'complete')).toBe(false)
   })
 
   it('gives up when the nudge itself is rejected', async () => {
@@ -773,7 +977,172 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
 
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
     expect(events).not.toContainEqual(expect.objectContaining({ type: 'stall_nudge' }))
-    expect(events[events.length - 1]).toEqual({ type: 'complete' })
+    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 1 })
+  })
+})
+
+// Modelled on steps 73-116 of a real on-disk trajectory transcript (see the
+// file header / PROTOCOL.md): a `schedule` timer launches to the background,
+// the turn ends with the model waiting on it, and 60s later the server posts
+// a SYSTEM_MESSAGE waking the model on its own -- no new
+// SendUserCascadeMessage from any client. `run()` and `resume()` are tested
+// as the two legs a session would drive.
+describe('AntigravityCascadeProtocol -- background tasks and self-resuming turns', () => {
+  const scheduleAnnounce: CascadeStep = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    plannerResponse: {
+      response: 'Kicking off a check-in timer.',
+      toolCalls: [{ id: 'call_sched', name: 'schedule', argumentsJson: '{"DurationSeconds":60}' }]
+    }
+  }
+  const scheduleLaunchResult: CascadeStep = {
+    type: 'CORTEX_STEP_TYPE_GENERIC',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    metadata: { toolCall: { id: 'call_sched', name: 'schedule' } },
+    generic: {
+      result: {
+        result:
+          'Created At: 2026-09-17T04:00:00Z\n' +
+          'Tool is running as a background task with task id: cascade-1/task-74\n' +
+          'Task Description: Timer: 60s, Prompt: Check in on subagents\n' +
+          'Task logs are available at: file:///tmp/log\nYOU MUST TAKE ONE OF ...'
+      }
+    }
+  }
+  const waitingPlannerResponse: CascadeStep = {
+    type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+    status: 'CORTEX_STEP_STATUS_DONE',
+    plannerResponse: { response: 'Subagents are active. Waiting…', toolCalls: [] }
+  }
+
+  it('run() yields background_task_started right after the launch tool_result, then completes with the next-unconsumed cursor', async () => {
+    const fake = fakeClient()
+    fake.getCascadeTrajectorySteps
+      .mockResolvedValueOnce({ steps: [] }) // baseline
+      .mockResolvedValueOnce({
+        steps: [scheduleAnnounce, scheduleLaunchResult, waitingPlannerResponse]
+      })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'cascade-1', modelKeyOrEnum: 'MODEL_X', userMessage: 'hi' })
+    )
+
+    expect(events).toEqual([
+      { type: 'text', content: 'Kicking off a check-in timer.' },
+      { type: 'tool_call', id: 'call_sched', name: 'schedule', args: { DurationSeconds: 60 } },
+      {
+        type: 'tool_result',
+        id: 'call_sched',
+        name: 'schedule',
+        result: scheduleLaunchResult.generic!.result!.result
+      },
+      {
+        type: 'background_task_started',
+        taskId: 'cascade-1/task-74',
+        toolCallId: 'call_sched',
+        toolName: 'schedule',
+        description: 'Timer: 60s, Prompt: Check in on subagents'
+      },
+      { type: 'text', content: 'Subagents are active. Waiting…' },
+      { type: 'complete', cursor: 3 }
+    ])
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(2)
+  })
+
+  it('resume() streams a SYSTEM_MESSAGE wake to a final planner response, WITHOUT ever calling sendUserCascadeMessage', async () => {
+    const fake = fakeClient()
+    const wake: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      systemMessage: {
+        agentMessage: {
+          sender: 'cascade-1/task-74',
+          content: 'Check in on subagents if neither has responded yet'
+        }
+      }
+    }
+    const final: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: { response: 'All subagents reported back.', toolCalls: [] }
+    }
+    fake.getCascadeTrajectorySteps.mockResolvedValueOnce({ steps: [wake, final] })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.resume({ cascadeId: 'cascade-1', modelKeyOrEnum: 'MODEL_X', cursor: 3 })
+    )
+
+    expect(events).toEqual([
+      {
+        type: 'system_message',
+        sender: 'cascade-1/task-74',
+        content: 'Check in on subagents if neither has responded yet'
+      },
+      { type: 'text', content: 'All subagents reported back.' },
+      { type: 'complete', cursor: 5 }
+    ])
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(1)
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledWith(
+      'cascade-1',
+      3,
+      undefined,
+      undefined
+    )
+    expect(fake.sendUserCascadeMessage).not.toHaveBeenCalled()
+  })
+
+  it("resume() still nudges a stalled leg using the turn's own params, since a resumed leg can stall like a fresh one", async () => {
+    const fake = fakeClient()
+    const clock = fakeClock(30_000)
+    let polls = 0
+    fake.getCascadeTrajectorySteps.mockImplementation(async () => {
+      polls++
+      clock.tick()
+      if (polls <= 3) return { steps: [] } // idle -- past the 90s budget by poll 3
+      return {
+        steps: [
+          {
+            type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+            status: 'CORTEX_STEP_STATUS_DONE',
+            plannerResponse: { response: 'woke up', toolCalls: [] }
+          }
+        ]
+      }
+    })
+
+    const mcpEndpoints = [
+      { serverName: 'nimbalyst', url: 'http://127.0.0.1:3456/mcp/core', bearerToken: 't' }
+    ]
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0,
+      now: clock.now
+    })
+    const events = await collect(
+      protocol.resume({
+        cascadeId: 'cascade-1',
+        modelKeyOrEnum: 'MODEL_X',
+        cursor: 5,
+        mcpEndpoints
+      })
+    )
+
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
+    expect(fake.sendUserCascadeMessage).toHaveBeenCalledWith(
+      expect.objectContaining({ cascadeId: 'cascade-1', text: STALL_NUDGE_TEXT, mcpEndpoints }),
+      expect.any(Number),
+      undefined
+    )
+    expect(events.some((e) => e.type === 'complete')).toBe(true)
   })
 })
 
@@ -1006,7 +1375,7 @@ describe('WAITING with an interaction handler', () => {
     // No nudge: the only send is the user's message. A nudge here would inject
     // a user turn into a cascade that is mid-prompt.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
-    expect(events[events.length - 1]).toEqual({ type: 'complete' })
+    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 4 })
   })
 
   it('cancels when the handler declines (null), without calling the answer RPC', async () => {

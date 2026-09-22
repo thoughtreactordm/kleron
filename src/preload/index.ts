@@ -29,6 +29,14 @@ import type {
 // Fetched via sync IPC so the preload stays sandbox-compatible (no Node `os`).
 const windowsBuild: number = ipcRenderer.sendSync('platform:windowsBuild')
 
+// Resolved diagnostics on/off flag (see src/main/diagnostics/mainDiagnostics.ts
+// installMainDiagnostics — `diagnostics.mode` resolved against app.isPackaged).
+// The renderer has no way to read `app.isPackaged` itself, so main hands over
+// the already-resolved boolean here, synchronously, at preload init — the
+// renderer diagnostics installer (src/renderer/src/diagnostics/install.ts)
+// needs it before it decides whether to run its dock health probes.
+const diagnosticsEnabled: boolean = ipcRenderer.sendSync('diagnostics:enabled')
+
 // Custom APIs for renderer
 //
 // IMPORTANT: contextBridge.exposeInMainWorld does not support nested objects
@@ -38,6 +46,7 @@ const api = {
   // Platform info — synchronously available in the renderer at module init
   platform: process.platform as NodeJS.Platform,
   windowsBuild,
+  diagnosticsEnabled,
 
   openFolder: () => ipcRenderer.invoke('dialog:openFolder') as Promise<string | null>,
   openExternal: (url: string) => ipcRenderer.invoke('shell:openExternal', url) as Promise<void>,

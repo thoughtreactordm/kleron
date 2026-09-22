@@ -415,9 +415,8 @@ function denyShellInteractionHandler(): CascadeInteractionHandler {
  * just the per-poll RPCs (`protocol.run`'s own `timeoutMs` is a per-step
  * pending budget, not a turn-total one — see its header). Any exit that did
  * not consume the protocol's `complete` event — abort, timeout, thrown error,
- * a bare `error` event — cancels the cascade server-side in `finally` so it
- * is never left running orphaned, the same `cancelInvocation(...).catch(() =>
- * {})` fire-and-forget style `AntigravitySession` already uses.
+ * a bare `error` event — cancels the cascade server-side in `finally`
+ * (fire-and-forget) so it is never left running orphaned.
  */
 export async function runAntigravityDelegate(
   params: AntigravityDelegateParams

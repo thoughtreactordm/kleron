@@ -1,8 +1,7 @@
 // delegatorGuidance.ts — canonical delegator steering text, shared by every
 // brand session that can attach Kleron's kleron_delegate/kleron_delegate_await
-// MCP tools. Moved out of ClaudeStreamSession.ts (Golden Rule 1 — the
-// Antigravity system prompt was hardcoding its own delegation prose,
-// ignoring the user's `agents.delegator.assertiveness` setting entirely).
+// MCP tools, so the wording and the `agents.delegator.assertiveness` gating
+// stay in one place instead of each brand hardcoding its own (Golden Rule 1).
 // Electron-import-free, like `delegateId.ts` next to it, so both brands' unit
 // tests stay vitest-safe.
 //
