@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
@@ -153,6 +153,23 @@ function isSubagentTask(task: BackgroundTask): boolean {
 // `props.tasks` (running-only) — a drawer left open on a finished subagent
 // would otherwise lose its own tab, and with it the ability to switch back.
 const drawer = useSubagentDrawer(() => backgroundTasksStore.subagentsFor(props.conversationId))
+
+// Listen for the command-palette "Chat: Toggle Subagent Drawer" action
+watch(
+  () =>
+    props.conversationId
+      ? backgroundTasksStore.subagentDrawerToggleSignal(props.conversationId)?.nonce
+      : undefined,
+  () => {
+    if (!props.conversationId) return
+    const sig = backgroundTasksStore.subagentDrawerToggleSignal(props.conversationId)
+    if (!sig) return
+    const targetId = sig.taskId ?? drawer.selectedTaskId.value ?? drawer.tabs.value[0]?.id
+    if (targetId) {
+      drawer.toggle(targetId)
+    }
+  }
+)
 
 // `poppedOutTaskId` deliberately stays set once the modal has been opened —
 // only `modalOpen` toggles. UModal keeps its content mounted through its

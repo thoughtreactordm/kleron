@@ -306,6 +306,52 @@ describe('backgroundTasks store — expand/collapse-all signal', () => {
   })
 })
 
+describe('backgroundTasks store — drawer toggle signal', () => {
+  beforeEach(() => {
+    setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('is undefined for a conversation that never received a toggle command', () => {
+    const store = useBackgroundTasksStore()
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+    expect(store.subagentDrawerToggleSignal(null)).toBeUndefined()
+  })
+
+  it('toggleSubagentDrawer bumps nonce and carries optional taskId', () => {
+    const store = useBackgroundTasksStore()
+
+    store.toggleSubagentDrawer('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: undefined, nonce: 1 })
+
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: 'task-1', nonce: 2 })
+
+    store.toggleSubagentDrawer('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: undefined, nonce: 3 })
+  })
+
+  it('keeps drawer toggle signals independent per conversation', () => {
+    const store = useBackgroundTasksStore()
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.toggleSubagentDrawer('conv-b', 'task-2')
+
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: 'task-1', nonce: 1 })
+    expect(store.subagentDrawerToggleSignal('conv-b')).toEqual({ taskId: 'task-2', nonce: 1 })
+  })
+
+  it('dropConversation() and clear() forget the drawer toggle signal', () => {
+    const store = useBackgroundTasksStore()
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.dropConversation('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.clear()
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+  })
+})
+
 // ---------------------------------------------------------------------------
 // SQLite persistence of the retained subagent registry (mirrors agent_runs /
 // agentRuns.ts, but event-triggered rather than watcher-debounced — see the

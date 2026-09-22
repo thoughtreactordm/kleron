@@ -516,6 +516,12 @@ const CHAT_SEEDS: CommandSeed[] = [
     label: 'Chat: Collapse All Subagents',
     category: 'Chat',
     icon: 'i-lucide-fold-vertical'
+  },
+  {
+    id: 'chat:toggle-subagent-drawer',
+    label: 'Chat: Toggle Subagent Drawer',
+    category: 'Chat',
+    icon: 'i-lucide-panel-bottom'
   }
 ]
 
