@@ -1,0 +1,384 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { StreamEvent, TransportMode } from '../../../shared/streamEvents'
+
+// The parser module's only Electron-bound import is `broadcast` (used by the
+// manager class, not AgentParser). Stub it so importing the module stays
+// Electron-free ([[vitest-no-electron-stub]]).
+vi.mock('../windowBroadcast', () => ({ broadcast: () => {}, onBroadcast: () => () => {} }))
+
+const { AgentParser } = await import('../StreamParserService')
+type AgentParserInstance = InstanceType<typeof AgentParser>
+
+/** Drive an AgentParser with raw NDJSON frames and collect every StreamEvent.
+ *  Returns the parser too so tests can assert on `hasPendingBackgroundTasks()`. */
+function run(
+  frames: object[],
+  transportMode: TransportMode = 'stream-session'
+): { events: StreamEvent[]; parser: AgentParserInstance } {
+  const events: StreamEvent[] = []
+  const parser = new AgentParser(
+    'stream:conv1',
+    'Claude',
+    (e: StreamEvent) => events.push(e),
+    () => {},
+    () => {},
+    transportMode
+  )
+  parser.feed(frames.map((f) => JSON.stringify(f)).join('\n') + '\n')
+  return { events, parser }
+}
+
+// ---------------------------------------------------------------------------
+// Frames trimmed and redacted from
+// docs/logs/claude-subagent-stream-capture-2026-09-17.ndjson (Claude Code CLI
+// 2.1.270, haiku, one backgrounded `Agent` subagent that computes 17*23).
+// Long signatures/uuids/usage noise stripped; structural fields (parent_tool_
+// use_id, subagent_type, task_description, task_type, prompt) kept verbatim.
+// Confirmed ordering from the real capture: task_started (line 8) precedes
+// the first tagged child message (line 13) — the child's own tool_use /
+// tool_result frames below are synthesized (the real subagent never called a
+// tool) using the same shape as the captured child text message.
+// ---------------------------------------------------------------------------
+
+const PARENT_TOOL_USE = {
+  type: 'assistant',
+  message: {
+    model: 'claude-haiku-4-5-20251001',
+    content: [
+      {
+        type: 'tool_use',
+        id: 'toolu_parent1',
+        name: 'Agent',
+        input: {
+          description: 'Calculate 17 times 23',
+          prompt: 'Compute 17*23 without using any tools. Just calculate it and report the number.'
+        }
+      }
+    ]
+  },
+  parent_tool_use_id: null,
+  session_id: 'sess-1'
+}
+
+const ASYNC_LAUNCH_TOOL_RESULT = {
+  type: 'user',
+  message: {
+    role: 'user',
+    content: [
+      {
+        tool_use_id: 'toolu_parent1',
+        type: 'tool_result',
+        content: [{ type: 'text', text: 'Async agent launched successfully. agentId: task1 …' }]
+      }
+    ]
+  },
+  parent_tool_use_id: null,
+  session_id: 'sess-1'
+}
+
+const TASK_STARTED = {
+  type: 'system',
+  subtype: 'task_started',
+  task_id: 'task1',
+  tool_use_id: 'toolu_parent1',
+  description: 'Calculate 17 times 23',
+  subagent_type: 'general-purpose',
+  is_backgrounded: true,
+  spawn_depth: 1,
+  task_type: 'local_agent',
+  prompt: 'Compute 17*23 without using any tools. Just calculate it and report the number.',
+  session_id: 'sess-1'
+}
+
+const CHILD_TEXT = {
+  type: 'assistant',
+  message: {
+    model: 'claude-haiku-4-5-20251001',
+    content: [{ type: 'text', text: '17 × 23 = 391' }],
+    usage: { input_tokens: 10, output_tokens: 8, cache_creation_input_tokens: 15856 }
+  },
+  parent_tool_use_id: 'toolu_parent1',
+  subagent_type: 'general-purpose',
+  task_description: 'Calculate 17 times 23',
+  session_id: 'sess-1'
+}
+
+// Synthesized (not in the capture — the real subagent never called a tool):
+// same wrapper shape as CHILD_TEXT, with a tool_use / tool_result pair.
+const CHILD_TOOL_USE = {
+  type: 'assistant',
+  message: {
+    model: 'claude-haiku-4-5-20251001',
+    content: [
+      { type: 'tool_use', id: 'toolu_child_bash1', name: 'Bash', input: { command: 'echo test' } }
+    ]
+  },
+  parent_tool_use_id: 'toolu_parent1',
+  subagent_type: 'general-purpose',
+  task_description: 'Calculate 17 times 23',
+  session_id: 'sess-1'
+}
+
+const CHILD_TOOL_RESULT = {
+  type: 'user',
+  message: {
+    role: 'user',
+    content: [
+      {
+        type: 'tool_result',
+        tool_use_id: 'toolu_child_bash1',
+        content: [{ type: 'text', text: 'test' }]
+      }
+    ]
+  },
+  parent_tool_use_id: 'toolu_parent1',
+  session_id: 'sess-1'
+}
+
+const TASK_UPDATED = {
+  type: 'system',
+  subtype: 'task_updated',
+  task_id: 'task1',
+  patch: { status: 'completed', end_time: 1789621916232 }
+}
+
+const TASK_NOTIFICATION = {
+  type: 'system',
+  subtype: 'task_notification',
+  task_id: 'task1',
+  tool_use_id: 'toolu_parent1',
+  status: 'completed',
+  output_file: 'C:\\tmp\\tasks\\task1.output',
+  summary: '17 × 23 = 391',
+  usage: { total_tokens: 16068, tool_uses: 0, duration_ms: 1884 }
+}
+
+const PARENT_TEXT = {
+  type: 'assistant',
+  message: {
+    model: 'claude-haiku-4-5-20251001',
+    content: [
+      {
+        type: 'text',
+        text: "I've launched a subagent to calculate 17*23. Waiting for it to complete..."
+      }
+    ],
+    usage: {
+      input_tokens: 8,
+      output_tokens: 1,
+      cache_creation_input_tokens: 1370,
+      cache_read_input_tokens: 25654
+    }
+  },
+  parent_tool_use_id: null,
+  session_id: 'sess-1'
+}
+
+const RESULT = {
+  type: 'result',
+  subtype: 'success',
+  stop_reason: 'end_turn',
+  total_cost_usd: 0.0799,
+  usage: {
+    input_tokens: 18,
+    cache_creation_input_tokens: 27024,
+    cache_read_input_tokens: 25654,
+    output_tokens: 259
+  },
+  num_turns: 2,
+  duration_ms: 4023,
+  result: "I've launched a subagent to calculate 17*23. Waiting for it to complete..."
+}
+
+// A plain `run_in_background` Bash task — shape adapted from
+// docs/bg-tasks/SPEC.md Appendix B (real capture of the earlier, non-subagent
+// spike). No `prompt` / `subagent_type` / `task_type: 'local_agent'` — must
+// stay byte-identical to pre-existing behavior.
+const BASH_TASK_STARTED = {
+  type: 'system',
+  subtype: 'task_started',
+  task_id: 'bashtask1',
+  tool_use_id: 'toolu_bash1',
+  description: 'Sleep 12 seconds then print SPIKE_DONE',
+  task_type: 'local_bash',
+  session_id: 'sess-1'
+}
+
+const BASH_TASK_UPDATED = {
+  type: 'system',
+  subtype: 'task_updated',
+  task_id: 'bashtask1',
+  patch: { status: 'completed', end_time: 1783003340815 }
+}
+
+const BASH_TASK_NOTIFICATION = {
+  type: 'system',
+  subtype: 'task_notification',
+  task_id: 'bashtask1',
+  tool_use_id: 'toolu_bash1',
+  status: 'completed',
+  output_file: '/tmp/tasks/bashtask1.output',
+  summary: 'Background command "Sleep 12 seconds then print SPIKE_DONE" completed (exit code 0)'
+}
+
+describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
+  it('task_started adds subagent prompt/role to the BackgroundTask', () => {
+    const { events } = run([TASK_STARTED])
+    const started = events.find((e) => e.type === 'agent:task-started')
+    expect(started).toBeDefined()
+    expect(started!.backgroundTask).toMatchObject({
+      id: 'task1',
+      toolUseId: 'toolu_parent1',
+      taskType: 'local_agent',
+      status: 'running',
+      subagent: {
+        source: 'claude-native',
+        prompt: 'Compute 17*23 without using any tools. Just calculate it and report the number.',
+        role: 'general-purpose'
+      }
+    })
+  })
+
+  it('routes tagged child text to agent:task-updated with a text subagentStep, not agent:reasoning', () => {
+    const { events } = run([TASK_STARTED, CHILD_TEXT])
+    expect(events.some((e) => e.type === 'agent:reasoning')).toBe(false)
+    expect(events.some((e) => e.type === 'agent:usage')).toBe(false)
+    expect(events.some((e) => e.type === 'agent:cost-update')).toBe(false)
+
+    const updates = events.filter((e) => e.type === 'agent:task-updated')
+    expect(updates).toHaveLength(1)
+    expect(updates[0].subagentStep).toMatchObject({ kind: 'text', text: '17 × 23 = 391' })
+    expect(updates[0].backgroundTask?.id).toBe('task1')
+  })
+
+  it('routes tagged child tool_use/tool_result to steps, not agent:tool-use/agent:tool-result', () => {
+    const { events } = run([TASK_STARTED, CHILD_TOOL_USE, CHILD_TOOL_RESULT])
+    expect(events.some((e) => e.type === 'agent:tool-use')).toBe(false)
+    expect(events.some((e) => e.type === 'agent:tool-result')).toBe(false)
+
+    const updates = events.filter((e) => e.type === 'agent:task-updated')
+    expect(updates).toHaveLength(2)
+    expect(updates[0].subagentStep).toMatchObject({
+      kind: 'tool-use',
+      toolName: 'Bash',
+      toolInput: { command: 'echo test' },
+      callId: 'toolu_child_bash1'
+    })
+    expect(updates[1].subagentStep).toMatchObject({
+      kind: 'tool-result',
+      text: 'test',
+      callId: 'toolu_child_bash1',
+      isError: false
+    })
+  })
+
+  it('task_notification marks the task done and carries subagent.result', () => {
+    const { events, parser } = run([TASK_STARTED, CHILD_TEXT, TASK_UPDATED, TASK_NOTIFICATION])
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done).toBeDefined()
+    expect(done!.backgroundTask).toMatchObject({
+      id: 'task1',
+      status: 'done',
+      subagent: { source: 'claude-native', result: '17 × 23 = 391' }
+    })
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+
+  it('does not register a synthesized task when a child message misses task_started (defensive, unverified path)', () => {
+    // No TASK_STARTED fed — CHILD_TEXT's parent_tool_use_id has no matching
+    // registry entry. Must still emit a step (best-effort visibility) without
+    // wedging the background-task registry: a permanently-registered
+    // synthetic entry would leave hasPendingBackgroundTasks() stuck true and
+    // every later `result` would wrongly emit turn:waiting instead of
+    // turn:end forever, since nothing keyed by the real CLI task_id would
+    // ever clear it.
+    const { events, parser } = run([CHILD_TEXT, RESULT])
+    const update = events.find((e) => e.type === 'agent:task-updated')
+    expect(update).toBeDefined()
+    expect(update!.subagentStep).toMatchObject({ kind: 'text', text: '17 × 23 = 391' })
+
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+    expect(events.some((e) => e.type === 'turn:waiting')).toBe(false)
+    expect(events.some((e) => e.type === 'turn:end')).toBe(true)
+  })
+
+  it('leaves parent-level messages unaffected', () => {
+    const { events } = run([
+      PARENT_TOOL_USE,
+      TASK_STARTED,
+      ASYNC_LAUNCH_TOOL_RESULT,
+      CHILD_TEXT,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      PARENT_TEXT
+    ])
+
+    const parentToolUse = events.find((e) => e.type === 'agent:tool-use')
+    expect(parentToolUse).toBeDefined()
+    expect(parentToolUse!.toolName).toBe('Agent')
+
+    // The Agent call's own async-launch tool_result is parent-level
+    // (parent_tool_use_id: null) — pre-existing behavior (dropped) is
+    // untouched; it must not turn into a subagentStep.
+    expect(events.some((e) => e.subagentStep?.text?.includes('Async agent launched'))).toBe(false)
+
+    const parentReasoning = events.find(
+      (e) => e.type === 'agent:reasoning' && e.content?.includes("I've launched a subagent")
+    )
+    expect(parentReasoning).toBeDefined()
+  })
+
+  it('leaves a local_bash background task byte-identical (no subagent field)', () => {
+    const { events } = run([BASH_TASK_STARTED, BASH_TASK_UPDATED, BASH_TASK_NOTIFICATION])
+    const started = events.find((e) => e.type === 'agent:task-started')
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(started!.backgroundTask).not.toHaveProperty('subagent')
+    expect(done!.backgroundTask).not.toHaveProperty('subagent')
+    expect(done!.backgroundTask).toMatchObject({ id: 'bashtask1', status: 'done' })
+  })
+})
+
+describe('AgentParser — turn:waiting / hasPendingBackgroundTasks with a backgrounded subagent', () => {
+  it('parks the turn (turn:waiting) while the subagent is still running, then resolves on notification', () => {
+    // Result fires while the subagent has not yet completed (task_started
+    // only) — the real capture's subagent resolved before its parent's
+    // `result` line, so this ordering is synthesized to exercise the
+    // genuinely-long-running case the feature exists for.
+    const { events, parser } = run([TASK_STARTED, RESULT])
+    expect(parser.hasPendingBackgroundTasks()).toBe(true)
+
+    const waiting = events.find((e) => e.type === 'turn:waiting')
+    expect(waiting).toBeDefined()
+    expect(waiting!.pendingTaskCount).toBe(1)
+    expect(waiting!.pendingTasks?.[0]).toMatchObject({
+      id: 'task1',
+      subagent: { source: 'claude-native', role: 'general-purpose' }
+    })
+    expect(events.some((e) => e.type === 'turn:end')).toBe(false)
+
+    // Now the CLI reports completion.
+    events.length = 0
+    parser.feed(JSON.stringify(TASK_UPDATED) + '\n' + JSON.stringify(TASK_NOTIFICATION) + '\n')
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done!.backgroundTask?.subagent).toMatchObject({ result: '17 × 23 = 391' })
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+
+  it('replays the real capture ordering (task completes before the result line) as turn:end, not turn:waiting', () => {
+    // Matches the actual capture: task_notification (line 17) arrives before
+    // the first `result` (line 19) because the subagent resolved almost
+    // instantly — by the time `result` is processed there is nothing pending.
+    const { events, parser } = run([
+      PARENT_TOOL_USE,
+      TASK_STARTED,
+      CHILD_TEXT,
+      TASK_UPDATED,
+      TASK_NOTIFICATION,
+      PARENT_TEXT,
+      RESULT
+    ])
+    expect(events.some((e) => e.type === 'turn:waiting')).toBe(false)
+    expect(events.some((e) => e.type === 'turn:end')).toBe(true)
+    expect(parser.hasPendingBackgroundTasks()).toBe(false)
+  })
+})

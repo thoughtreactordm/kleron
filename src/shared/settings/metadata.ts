@@ -999,6 +999,14 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Send messages queued during a turn automatically once that turn finishes. Off holds them in the queue until you push or send them by hand.',
     group: 'chat'
   },
+  {
+    key: 'chat.subagents.expandByDefault',
+    valueType: 'boolean',
+    default: false,
+    description:
+      'Open subagent cards in the chat transcript expanded, showing the prompt, live activity, and result without a click.',
+    group: 'chat'
+  },
 
   // ── Chat — Artifacts ────────────────────────────────────────────────────────
   {
@@ -1626,6 +1634,17 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     step: 10_000,
     description:
       'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
+    group: 'ai'
+  },
+  {
+    key: 'antigravity.backgroundWaitMaxSeconds',
+    valueType: 'number',
+    default: 900,
+    min: 0,
+    max: 7200,
+    step: 60,
+    description:
+      'How long a Gemini turn that ended with timers, background commands, or subagents still running stays parked so the chat can resume when they report back. 0 ends the turn immediately.',
     group: 'ai'
   },
   {

@@ -466,6 +466,12 @@ declare global {
       chatUpsertAgentRun: (input: import('../shared/chatDb').UpsertAgentRunInput) => Promise<void>
       chatListAgentRuns: () => Promise<import('../shared/chatDb').PersistedAgentRun[]>
       chatDeleteAgentRun: (conversationId: string, model: string) => Promise<void>
+      chatUpsertSubagentRun: (
+        input: import('../shared/chatDb').UpsertSubagentRunInput
+      ) => Promise<void>
+      chatListSubagentRuns: (
+        conversationId: string
+      ) => Promise<import('../shared/chatDb').PersistedSubagentRun[]>
       // Claude stream session IPC (M3 — B3)
       claudeStreamStart: (opts: {
         conversationId: string

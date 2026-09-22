@@ -372,7 +372,10 @@
 
         <ChatTaskChecklist :tasks="convTasks" />
 
-        <ChatWaitingBar :tasks="convWaitingTasks" />
+        <ChatWaitingBar
+          :tasks="convWaitingTasks"
+          :conversation-id="effectiveConvId"
+        />
 
         <ChatPermissionPrompt
           :requests="convPermissions"

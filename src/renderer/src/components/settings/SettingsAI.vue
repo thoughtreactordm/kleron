@@ -272,6 +272,24 @@
               retried. Default: 120000
             </p>
           </div>
+          <div v-show="vis('antigravity.backgroundWaitMaxSeconds')">
+            <label class="block type-item-title mb-1">Background Wait Max (seconds)</label>
+            <UInput
+              :model-value="antigravityBackgroundWaitMaxSeconds"
+              type="number"
+              size="sm"
+              :min="0"
+              :max="7200"
+              :step="60"
+              class="w-40"
+              @update:model-value="setAntigravityBackgroundWaitMaxSeconds($event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              How long a Gemini turn that ended with timers, background commands, or subagents still
+              running stays parked so the chat can resume when they report back. 0 ends the turn
+              immediately. Default: 900
+            </p>
+          </div>
         </div>
       </UCard>
     </SettingsSection>
@@ -362,6 +380,16 @@ function setAntigravityTurnTimeoutMs(value: string | number): void {
   const n = Math.round(Number(value))
   if (!Number.isFinite(n)) return
   settingsStore.set('antigravity.turnTimeoutMs', Math.min(600_000, Math.max(30_000, n)))
+}
+
+const antigravityBackgroundWaitMaxSeconds = computed(
+  () => settingsStore.get('antigravity.backgroundWaitMaxSeconds') as number
+)
+
+function setAntigravityBackgroundWaitMaxSeconds(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('antigravity.backgroundWaitMaxSeconds', Math.min(7200, Math.max(0, n)))
 }
 
 // The installed-model list is owned by the shared composable, so the override

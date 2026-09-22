@@ -1,8 +1,44 @@
 import { defineStore } from 'pinia'
 import { reactive } from 'vue'
-import type { StreamEvent, BackgroundTask } from '@shared/streamEvents'
+import type {
+  StreamEvent,
+  BackgroundTask,
+  SubagentDetails,
+  SubagentStep
+} from '@shared/streamEvents'
 import { useChatStore } from './chat'
 import { useProjectLifecycle } from '../composables/useProjectLifecycle'
+
+/** Oldest steps are dropped once a subagent's history passes this length. */
+const MAX_SUBAGENT_STEPS = 500
+
+/** Persisted step history is capped tighter than the in-memory list — only the
+ *  terminal write ever persists steps, so this just bounds the DB row size. */
+const MAX_PERSISTED_SUBAGENT_STEPS = 200
+
+/** A retained subagent task plus its accumulated step history. */
+interface SubagentEntry {
+  task: BackgroundTask
+  steps: SubagentStep[]
+}
+
+/** Copy defined keys from `patch` onto `base` — never overwrites a known field with `undefined`. */
+function mergeDefined<T extends object>(base: T, patch: T): T {
+  const out = { ...base }
+  for (const key of Object.keys(patch) as (keyof T)[]) {
+    if (patch[key] !== undefined) out[key] = patch[key]
+  }
+  return out
+}
+
+/** Merge two (possibly partial) subagent detail snapshots, field by field. */
+function mergeSubagent(
+  prev: SubagentDetails | undefined,
+  next: SubagentDetails | undefined
+): SubagentDetails | undefined {
+  if (!prev && !next) return undefined
+  return mergeDefined(prev ?? ({} as SubagentDetails), next ?? ({} as SubagentDetails))
+}
 
 /**
  * Live registry of in-flight background tasks, keyed by conversation id. A
@@ -17,12 +53,39 @@ import { useProjectLifecycle } from '../composables/useProjectLifecycle'
  * so the Agents panel can show which tasks are running per conversation without
  * threading state through the chat store. Nothing here is persisted: a task's
  * source of truth is the live CLI, not our DB.
+ *
+ * A second, *retained* registry tracks subagent tasks specifically (any task
+ * whose events carry `subagent` — Claude native `Agent`/`Task`, Antigravity
+ * `invoke_subagent` children, `kleron_delegate` jobs) so the chat transcript can
+ * still render a finished subagent's prompt/result after it leaves the running
+ * list above. Unlike the running-only registry, this one is backed by the
+ * `subagent_runs` SQLite table (mirroring `agent_runs`/agentRuns.ts): entries
+ * are upserted on meaningful transitions (first creation, terminal status) —
+ * never per step — and `hydrateConversation` loads them back on conversation
+ * open, filling only task ids the live registry hasn't already seen this
+ * session. Live state always wins over a hydrated one.
  */
 export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   const chatStore = useChatStore()
 
   /** convId → (taskId → task). Only running tasks are retained. */
   const byConversation = reactive(new Map<string, Map<string, BackgroundTask>>())
+
+  /** convId → (taskId → subagent entry). Retained across terminal status. */
+  const subagentsByConversation = reactive(new Map<string, Map<string, SubagentEntry>>())
+
+  /**
+   * convId → the most recent "expand/collapse all subagents" command for that
+   * conversation (see command palette `chat:expand-all-subagents` /
+   * `chat:collapse-all-subagents`, wired in `useAgentCommands`). `nonce` is
+   * bumped on every call so `ChatSubagentCard` — which otherwise leaves a
+   * user's own per-card toggle alone once it settles — can tell "the palette
+   * command fired again" apart from "expanded didn't change" and react both
+   * times. Nothing here is persisted, matching the rest of this store.
+   */
+  const expandSignalByConversation = reactive(
+    new Map<string, { expanded: boolean; nonce: number }>()
+  )
 
   function tasksMap(convId: string): Map<string, BackgroundTask> {
     let m = byConversation.get(convId)
@@ -31,6 +94,51 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       byConversation.set(convId, m)
     }
     return m
+  }
+
+  function subagentEntries(convId: string): Map<string, SubagentEntry> {
+    let m = subagentsByConversation.get(convId)
+    if (!m) {
+      m = reactive(new Map<string, SubagentEntry>())
+      subagentsByConversation.set(convId, m)
+    }
+    return m
+  }
+
+  /**
+   * Track/merge a subagent task's fields and append its step, if any. A task
+   * enters this registry the first time an event about it carries `subagent`
+   * or `subagentStep` — later events (which may carry only a status flip or a
+   * step, with no `subagent` object at all) still merge into the same entry.
+   *
+   * Persists to SQLite on exactly two transitions — first creation and the
+   * terminal write (`terminal`, computed by the caller from the same event)
+   * — never per step, so a chatty subagent doesn't spam the DB. Step history
+   * is only ever attached to the terminal write, capped to the last
+   * `MAX_PERSISTED_SUBAGENT_STEPS`; the initial write persists an empty list.
+   */
+  function ingestSubagentEvent(convId: string, event: StreamEvent, terminal: boolean): void {
+    const task = event.backgroundTask
+    if (!task) return
+    const map = subagentEntries(convId)
+    const existing = map.get(task.id)
+    if (!existing && !task.subagent && !event.subagentStep) return
+
+    const isNew = !existing
+    const mergedTask = existing ? mergeDefined(existing.task, task) : { ...task }
+    mergedTask.subagent = mergeSubagent(existing?.task.subagent, task.subagent)
+
+    const steps = existing?.steps ?? []
+    if (event.type === 'agent:task-updated' && event.subagentStep) {
+      steps.push(event.subagentStep)
+      if (steps.length > MAX_SUBAGENT_STEPS) steps.splice(0, steps.length - MAX_SUBAGENT_STEPS)
+    }
+
+    map.set(task.id, { task: mergedTask, steps })
+
+    if (isNew || terminal) {
+      persistSubagentRun(convId, task.id, mergedTask, terminal ? steps : [])
+    }
   }
 
   function ingestEvent(event: StreamEvent): void {
@@ -47,12 +155,17 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!convId) return
     const m = tasksMap(convId)
 
+    const terminal =
+      event.type === 'agent:task-done' || task.status === 'done' || task.status === 'failed'
+
     // Terminal → drop from the live list; otherwise upsert as running.
-    if (event.type === 'agent:task-done' || task.status === 'done' || task.status === 'failed') {
+    if (terminal) {
       m.delete(task.id)
     } else {
       m.set(task.id, task)
     }
+
+    ingestSubagentEvent(convId, event, terminal)
   }
 
   /** Running background tasks for a conversation, oldest first. */
@@ -69,9 +182,131 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     return byConversation.get(convId)?.size ?? 0
   }
 
+  /** Retained subagent tasks whose spawning tool call matches `callId`, oldest first. */
+  function subagentsForCall(
+    convId: string | null | undefined,
+    callId: string | null | undefined
+  ): BackgroundTask[] {
+    if (!convId || !callId) return []
+    const m = subagentsByConversation.get(convId)
+    if (!m) return []
+    return [...m.values()]
+      .map((e) => e.task)
+      .filter((t) => t.toolUseId === callId)
+      .sort((a, b) => a.startedAt - b.startedAt)
+  }
+
+  /** A single retained subagent task by id (e.g. a `kleron_delegate` jobId). */
+  function subagentTask(
+    convId: string | null | undefined,
+    taskId: string | null | undefined
+  ): BackgroundTask | undefined {
+    if (!convId || !taskId) return undefined
+    return subagentsByConversation.get(convId)?.get(taskId)?.task
+  }
+
+  /** A subagent task's accumulated steps, in arrival order. */
+  function subagentSteps(
+    convId: string | null | undefined,
+    taskId: string | null | undefined
+  ): SubagentStep[] {
+    if (!convId || !taskId) return []
+    return subagentsByConversation.get(convId)?.get(taskId)?.steps ?? []
+  }
+
+  /** The current expand/collapse-all signal for a conversation, if one has fired. */
+  function subagentExpandSignal(
+    convId: string | null | undefined
+  ): { expanded: boolean; nonce: number } | undefined {
+    if (!convId) return undefined
+    return expandSignalByConversation.get(convId)
+  }
+
+  /** Tell every subagent card in `convId` to expand or collapse, overriding per-card state. */
+  function setAllSubagentsExpanded(convId: string, expanded: boolean): void {
+    const current = expandSignalByConversation.get(convId)
+    expandSignalByConversation.set(convId, { expanded, nonce: (current?.nonce ?? 0) + 1 })
+  }
+
+  // ── SQLite persistence (retained subagent registry) ───────────────────────
+  //
+  // Mirrors agentRuns.ts's persist/load shape, but event-triggered rather than
+  // watcher-debounced: a subagent's `{ task, steps }` snapshot is upserted
+  // exactly on creation and on its terminal write (see ingestSubagentEvent),
+  // and reloaded into the ledger on conversation open.
+
+  /** Conversation ids hydrated from SQLite this session. Guards both against
+   *  re-fetching on every panel remount (idempotent) and against a second
+   *  concurrent call double-fetching (the id is added before the `await`). */
+  const hydratedConvIds = new Set<string>()
+
+  /**
+   * Persist a subagent's snapshot to SQLite (fire-and-forget) — never throws
+   * out of the ingestion path a caller might be mid-event on. `task`/`steps`
+   * are Vue reactive proxies (see `subagentEntries`); the IPC bridge's
+   * structured-clone step rejects Proxies, so round-trip through JSON first to
+   * hand over a plain object (this also drops any lingering `undefined`
+   * fields the field-by-field merge in `ingestSubagentEvent` can leave).
+   */
+  function persistSubagentRun(
+    convId: string,
+    taskId: string,
+    task: BackgroundTask,
+    steps: SubagentStep[]
+  ): void {
+    try {
+      const plain = JSON.parse(
+        JSON.stringify({ task, steps: steps.slice(-MAX_PERSISTED_SUBAGENT_STEPS) })
+      ) as { task: BackgroundTask; steps: SubagentStep[] }
+      window.api
+        .chatUpsertSubagentRun({
+          conversationId: convId,
+          taskId,
+          task: plain.task,
+          steps: plain.steps
+        })
+        .catch((err) => console.error('[backgroundTasks] persist subagent run failed:', err))
+    } catch (err) {
+      console.error('[backgroundTasks] persist subagent run failed:', err)
+    }
+  }
+
+  /**
+   * Load a conversation's persisted subagent runs into the retained registry.
+   * Idempotent per conversation (a repeat call is a no-op) and additive-only:
+   * a task id already present in the live registry is left untouched — live
+   * state always wins over whatever SQLite captured. A persisted run whose
+   * status is still `'running'` means the app reloaded mid-task: the CLI
+   * process that would have reported completion is gone, so it can never
+   * reach a real terminal event. It's loaded as `'failed'` with no
+   * `finishedAt`/result — those would be fabricated, since the CLI never
+   * actually reported them.
+   */
+  async function hydrateConversation(convId: string): Promise<void> {
+    if (hydratedConvIds.has(convId)) return
+    hydratedConvIds.add(convId)
+    try {
+      const rows = await window.api.chatListSubagentRuns(convId)
+      const map = subagentEntries(convId)
+      for (const row of rows) {
+        if (map.has(row.taskId)) continue // live state wins
+        const task: BackgroundTask =
+          row.task.status === 'running' ? { ...row.task, status: 'failed' } : row.task
+        map.set(row.taskId, { task, steps: row.steps })
+      }
+    } catch (err) {
+      console.error('[backgroundTasks] hydrate failed:', err)
+      // Allow a later retry rather than permanently marking this conversation hydrated.
+      hydratedConvIds.delete(convId)
+    }
+  }
+
   /** Forget a conversation's tasks (e.g. on conversation delete). */
   function dropConversation(convId: string): void {
     byConversation.delete(convId)
+    subagentsByConversation.delete(convId)
+    expandSignalByConversation.delete(convId)
+    hydratedConvIds.delete(convId)
   }
 
   // ── Lifecycle (own parser subscription; call once from App.vue) ─────────────
@@ -86,14 +321,24 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   }
   function clear(): void {
     byConversation.clear()
+    subagentsByConversation.clear()
+    expandSignalByConversation.clear()
+    hydratedConvIds.clear()
   }
 
   return {
     byConversation,
+    subagentsByConversation,
     ingestEvent,
     tasksFor,
     countFor,
+    subagentsForCall,
+    subagentTask,
+    subagentSteps,
+    subagentExpandSignal,
+    setAllSubagentsExpanded,
     dropConversation,
+    hydrateConversation,
     init,
     destroy,
     clear

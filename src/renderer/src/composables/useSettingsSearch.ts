@@ -722,6 +722,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Message queue drain send automatically after turn finishes push interrupt backlog'
   },
   {
+    id: 'chat.subagents.expandByDefault',
+    section: 'chat',
+    label: 'Expand Subagents by Default',
+    description:
+      'Open subagent cards in the chat transcript expanded prompt activity result Task Agent invoke_subagent kleron_delegate'
+  },
+  {
     id: 'artifacts.enabled',
     section: 'chat',
     label: 'Artifacts',
@@ -1127,6 +1134,13 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Antigravity Turn Timeout',
     description:
       'Wall-clock timeout for a single Antigravity Cascade RPC call Google Gemini language server'
+  },
+  {
+    id: 'antigravity.backgroundWaitMaxSeconds',
+    section: 'ai',
+    label: 'Antigravity Background Wait Max',
+    description:
+      'How long a Gemini Antigravity turn with timers background commands or subagents still running stays parked before resuming the cascade'
   },
   {
     id: 'secrets.allowPlaintextFallback',

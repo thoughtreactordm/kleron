@@ -171,6 +171,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.lastComposerSelection': { agentId: '', effort: '' },
   'chat.densityMode': 'default',
   'chat.queue.autoSend': true,
+  'chat.subagents.expandByDefault': false,
 
   // Chat — Artifacts
   'artifacts.enabled': true,
@@ -268,6 +269,7 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
+  'antigravity.backgroundWaitMaxSeconds': 900,
   'secrets.allowPlaintextFallback': true,
 
   // Ouro

@@ -160,6 +160,13 @@
       >
         <USwitch v-model="chatQueueAutoSend" />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.subagents.expandByDefault')"
+        label="Expand Subagents by Default"
+        description="Open subagent cards in the chat transcript expanded — prompt, activity, and result visible without a click."
+      >
+        <USwitch v-model="chatSubagentsExpandByDefault" />
+      </UFormField>
 
       <!-- ── Artifacts ──────────────────────────────────────────────────── -->
       <UFormField
@@ -517,6 +524,11 @@ const densityModeDescription = computed(
 const chatQueueAutoSend = computed({
   get: () => settingsStore.get('chat.queue.autoSend') as boolean,
   set: (v: boolean) => settingsStore.set('chat.queue.autoSend', v)
+})
+
+const chatSubagentsExpandByDefault = computed({
+  get: () => settingsStore.get('chat.subagents.expandByDefault') as boolean,
+  set: (v: boolean) => settingsStore.set('chat.subagents.expandByDefault', v)
 })
 
 // ── Artifacts ─────────────────────────────────────────────────────────────────

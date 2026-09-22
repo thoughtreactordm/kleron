@@ -13,14 +13,17 @@ import {
   searchMessages,
   upsertAgentRun,
   deleteAgentRun,
-  getAllAgentRuns
+  getAllAgentRuns,
+  upsertSubagentRun,
+  getSubagentRuns
 } from '../services/ChatDatabase'
 import type {
   ChatMessagesPageOptions,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
-  UpsertAgentRunInput
+  UpsertAgentRunInput,
+  UpsertSubagentRunInput
 } from '../../shared/chatDb'
 
 /**
@@ -105,5 +108,13 @@ export function registerChatDbHandlers(getProjectPath: () => string | null): voi
 
   ipcMain.handle('chat:deleteAgentRun', (_event, conversationId: string, model: string) => {
     deleteAgentRun(requireProject(), conversationId, model)
+  })
+
+  ipcMain.handle('chat:upsertSubagentRun', (_event, input: UpsertSubagentRunInput) => {
+    upsertSubagentRun(requireProject(), input)
+  })
+
+  ipcMain.handle('chat:listSubagentRuns', (_event, conversationId: string) => {
+    return getSubagentRuns(requireProject(), conversationId)
   })
 }
