@@ -22,7 +22,7 @@ updated: '2026-09-22T06:39:00.000Z'
 - `src/renderer/src/stores/chat.ts`
 
 ### Findings Covered
-- [ ] **U-01 (High):** Subagent card displays raw `MODEL_PLACEHOLDER_M318` token instead of the resolved model name. When subagents are launched with model `inherit`, Antigravity passes its internal placeholder string to the client.
+- [x] **U-01 (High) [Completed in 856db807]:** Subagent card displays raw `MODEL_PLACEHOLDER_M318` token instead of the resolved model name. Added reverse lookup via `AntigravityServerManager.shared().resolveDisplayNameSync()` to resolve server enums back to human labels upon child task creation.
 - [x] **U-02 (High) [Completed in 3bced2be]:** File links in chat containing spaces (e.g. `Software Dev`) fail to open in EditorPanel, throwing unhandled rejections: `Error: File not found: ...\20Dev\Workspace\...`. URL-encoded paths (`file:///.../Software%20Dev/...` or `file:///.../Software Dev/...`) are properly decoded in `markdownFileRef.ts` and intercepted in `useFileRefPreview.ts` to open in EditorPanel cleanly.
 - [ ] **U-03 (Medium):** `ChatWaitingBar` remains visible with "Waiting on N subagents" even after a user sends a prompt while parked, because `convWaitingTasks` / `convRunningTasks` does not eagerly reconcile with the new turn in `chatStore`.
 - [x] **U-04 (High) [Completed in dd001184]:** Fable 5.1 badge appearing after dev reload due to un-metered fallback and dynamic model catalog race. Ordered metered models last in `PHASE1_AGENTS`, filtered for non-metered agents in `defaultAgent`, synthesized provisional `AgentConfig` for `antigravity:<key>`, and eagerly loaded model catalog in `chatStore`.
