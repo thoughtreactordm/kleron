@@ -95,15 +95,17 @@ const { status, isRunning, statusLabel, statusColor, title, role, model, duratio
     () => props.spec
   )
 
-// Expand while running so live activity is visible; leave the user's choice
-// alone once it settles (matches ChatToolCard's auto-open-while-active feel).
-// Starting state honours Settings → Chat → "Expand Subagents by Default".
+// Settings → Chat → "Expand Subagents by Default" owns the starting state AND
+// whether a card pops open when its subagent starts running. With it off, a
+// card the user collapsed mid-run must stay collapsed — the old unconditional
+// auto-open on `running` re-expanded every card as siblings came alive.
 const settingsStore = useSettingsStore()
-const isOpen = ref(settingsStore.get('chat.subagents.expandByDefault') as boolean)
+const expandByDefault = settingsStore.get('chat.subagents.expandByDefault') as boolean
+const isOpen = ref(expandByDefault)
 watch(
   status,
   (s) => {
-    if (s === 'running') isOpen.value = true
+    if (s === 'running' && expandByDefault) isOpen.value = true
   },
   { immediate: true }
 )

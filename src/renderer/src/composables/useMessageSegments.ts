@@ -2,6 +2,7 @@ import { computed, type ComputedRef, type Ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
 import { currentTheme } from '@renderer/utils/shiki'
 import { buildEditSliceDiff, type EditSliceFile } from '@shared/editSliceDiff'
+import { subagentSpecsFromToolUse } from './useSubagentSpecs'
 import type { ChatMessage, ChatMessagePart } from '../types'
 import type { ProgressState } from '@renderer/components/chat/GeneratingIndicator.vue'
 
@@ -153,11 +154,15 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       if (part.type === 'tool-use') {
         const prev = currentRound[currentRound.length - 1]
         // Never collapse file-edit chips (path present) — each edit is distinct.
+        // Nor subagent spawns: three parallel `Agent` calls are three cards,
+        // each keyed to its own callId, not one "Agent ×3" chip that can only
+        // ever correlate the first child (observed live 2026-09-22).
         const sameTool =
           prev?.type === 'tool-use' &&
           prev.toolName === part.toolName &&
           !prev.filePath &&
-          !part.filePath
+          !part.filePath &&
+          subagentSpecsFromToolUse(part.toolName, part.toolInput).length === 0
         if (sameTool) {
           prev.count = (prev.count ?? 1) + 1
           prev.summary = part.summary

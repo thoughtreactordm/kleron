@@ -158,8 +158,14 @@ const hasBody = computed(
   () => thinking.value.length > 0 || !!(props.result?.content && props.result.content.length > 0)
 )
 
-/** Auto-open while streaming (or always when keepExpanded); user can still toggle. */
+/**
+ * Auto-open while streaming (or always when keepExpanded); user can still
+ * toggle. A manual collapse is sticky for the rest of the stream: the watch
+ * below re-fires when this card's result lands (hasBody/hasResult flip), and
+ * without the guard that re-expanded a card the user had just closed.
+ */
 const expanded = ref(false)
+const userCollapsed = ref(false)
 watch(
   () => [props.streaming, props.keepExpanded, hasBody.value, !!props.result] as const,
   ([streaming, keepExpanded, body, hasResult]) => {
@@ -167,7 +173,7 @@ watch(
       expanded.value = false
       return
     }
-    if (keepExpanded || streaming) {
+    if (keepExpanded || (streaming && !userCollapsed.value)) {
       expanded.value = true
       return
     }
@@ -193,6 +199,7 @@ const rootRef = ref<HTMLElement | null>(null)
 function toggleExpanded(): void {
   if (!hasBody.value) return
   expanded.value = !expanded.value
+  userCollapsed.value = !expanded.value
   if (expanded.value) {
     nextTick(() => rootRef.value?.scrollIntoView({ block: 'nearest' }))
   }

@@ -91,6 +91,53 @@ describe('useMessageSegments — results of promoted edit slices', () => {
   })
 })
 
+describe('useMessageSegments — parallel subagent spawns', () => {
+  const agent = (callId: string, description: string): ChatMessagePart => ({
+    type: 'tool-use',
+    toolName: 'Agent',
+    callId,
+    summary: 'Agent',
+    toolInput: { description, subagent_type: 'Explore', prompt: `Do: ${description}` }
+  })
+
+  it('keeps three back-to-back Agent calls as three tool-uses, not one ×3 chip', () => {
+    // Live 2026-09-22: Claude issued three parallel Agent calls in one
+    // message; the same-tool condensation folded them into one chip keyed to
+    // the first callId, so the transcript showed a single subagent card.
+    const { segments } = useMessageSegments(
+      ref(
+        message([
+          agent('a1', 'List stores'),
+          agent('a2', 'List IPC handlers'),
+          agent('a3', 'List adapters'),
+          result('a2', 'done 2'),
+          result('a1', 'done 1'),
+          result('a3', 'done 3')
+        ])
+      )
+    )
+    expect(segments.value).toHaveLength(1)
+    const round = segments.value[0]
+    const toolUses = round.kind === 'round' ? round.parts.filter((p) => p.type === 'tool-use') : []
+    expect(toolUses.map((p) => p.type === 'tool-use' && p.callId)).toEqual(['a1', 'a2', 'a3'])
+    expect(toolUses.every((p) => (p.count ?? 1) === 1)).toBe(true)
+  })
+
+  it('still condenses back-to-back calls of an ordinary tool with no results between them', () => {
+    const { segments } = useMessageSegments(
+      ref(
+        message([
+          { type: 'tool-use', toolName: 'Grep', callId: 'g1', summary: 'Grep' },
+          { type: 'tool-use', toolName: 'Grep', callId: 'g2', summary: 'Grep' }
+        ])
+      )
+    )
+    const round = segments.value[0]
+    expect(round.kind === 'round' && round.parts).toHaveLength(1)
+    expect(round.kind === 'round' && round.parts[0].count).toBe(2)
+  })
+})
+
 describe('useMessageSegments — edit progress counter', () => {
   it('counts an edit as done once its result arrives', () => {
     const { progressState } = useMessageSegments(

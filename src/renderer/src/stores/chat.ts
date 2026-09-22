@@ -1863,7 +1863,15 @@ export const useChatStore = defineStore('chat', () => {
         const streamCwd =
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
         enhancePlanContent(msg)
-          .then(() => injectDiffCard(terminalId, msg, state.messages, streamCwd))
+          // A bubble that never streamed anything (a send that failed before
+          // the agent saw it) must not pick up a "Net changes" card for work
+          // the previous turn did — it read as a reply to a message that was
+          // actually lost (observed live 2026-09-22).
+          .then(() =>
+            msg.parts?.length
+              ? injectDiffCard(terminalId, msg, state.messages, streamCwd)
+              : undefined
+          )
           // Every completion-time injection has now run — freeze the bubble out
           // of the reactive graph (WS20-10) before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))

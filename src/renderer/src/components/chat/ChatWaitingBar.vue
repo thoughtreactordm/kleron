@@ -13,7 +13,11 @@
         class="size-4 shrink-0 animate-spin text-primary"
       />
       <span class="type-item-title text-highlighted">{{ headline }}</span>
-      <span class="text-xs text-muted">the agent will continue automatically</span>
+      <span
+        v-if="parked"
+        class="text-xs text-muted"
+        >the agent will continue automatically</span
+      >
       <UIcon
         name="i-lucide-chevron-down"
         class="ml-auto size-4 shrink-0 text-muted transition-transform"
@@ -90,15 +94,24 @@ import SubagentModal from './SubagentModal.vue'
 const props = defineProps<{
   tasks: BackgroundTask[]
   conversationId: string | null
+  /**
+   * True when the turn has ended on `turn:waiting` and the CLI will resume by
+   * itself. False while the turn is still live and merely has background work
+   * (foreground subagents, a backgrounded command) in flight — the same rows,
+   * but nothing is being "waited on" yet.
+   */
+  parked?: boolean
 }>()
 
 const collapsed = ref(false)
 
-const headline = computed(() =>
-  props.tasks.length === 1
-    ? 'Waiting on 1 background task'
-    : `Waiting on ${props.tasks.length} background tasks`
-)
+const headline = computed(() => {
+  const n = props.tasks.length
+  const allSubagents = props.tasks.every((t) => isSubagentTask(t))
+  const noun = allSubagents ? 'subagent' : 'background task'
+  const plural = n === 1 ? noun : `${noun}s`
+  return props.parked ? `Waiting on ${n} ${plural}` : `${n} ${plural} running`
+})
 
 const backgroundTasksStore = useBackgroundTasksStore()
 
