@@ -1522,6 +1522,18 @@ export class PreviewSessionManager extends EventEmitter {
   private failSession(record: InternalPreviewSessionRecord, failure: PreviewFailure): void {
     const { session } = record
     session.lastErrorLog = failure.ptyTail ?? session.lastErrorLog
+    // Move to a terminal status. Without this the session is left in whatever
+    // state it failed from — almost always `starting` — and the renderer keeps
+    // showing the "Starting preview…" spinner forever with no recovery path but
+    // a manual stop. `crashed` is the error state the BUILD UI renders with the
+    // failure message + a Restart button. Also stop the retention screenshot
+    // loop and tear down any partially-mounted view (e.g. a mount that reached
+    // addChildView but failed on loadURL) so we don't leak a WebContentsView or
+    // a detached CDP debugger.
+    this.stopScreenshotCapture(record)
+    this.disposeView(record)
+    session.status = 'crashed'
+    session.lastActiveAt = Date.now()
     this.emit('session:failed', { session, failure })
     this.emitChanged(session)
   }
