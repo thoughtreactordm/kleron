@@ -49,6 +49,58 @@ export const DEFAULT_ANTIGRAVITY_MODEL_KEY = 'gemini-3.8-flash-high'
 
 const PLIST_SHORT_VERSION_RE = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/
 
+/**
+ * Escape hatch for install layouts we don't know about: an absolute path to
+ * the `language_server` binary, checked ahead of every built-in candidate.
+ */
+const LANGUAGE_SERVER_ENV = 'ANTIGRAVITY_LANGUAGE_SERVER'
+
+function existsSafe(candidate: string): boolean {
+  try {
+    return fs.existsSync(candidate)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Follow `antigravity` on PATH back to the directory it really lives in.
+ *
+ * Linux packagers put the app wherever they like and symlink the launcher
+ * into a bin dir (Arch's `antigravity` package ships
+ * /usr/bin/antigravity -> /opt/Antigravity/antigravity). Resolving that
+ * symlink finds the install root for any such layout without us having to
+ * enumerate distro conventions.
+ */
+function installRootFromPath(): string | null {
+  for (const dir of (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+    const launcher = path.join(dir, 'antigravity')
+    if (!existsSafe(launcher)) continue
+    try {
+      return path.dirname(fs.realpathSync(launcher))
+    } catch {
+      /* unreadable symlink -- keep looking */
+    }
+  }
+  return null
+}
+
+/**
+ * Linux install roots to search, most specific first. The `~/.local/share`
+ * entry is the original hardcoded guess, kept last so any install that did
+ * match it keeps working.
+ */
+function linuxInstallRoots(): string[] {
+  const fromPath = installRootFromPath()
+  return [
+    ...(fromPath ? [fromPath] : []),
+    '/opt/Antigravity',
+    '/usr/share/antigravity',
+    '/usr/lib/antigravity',
+    path.join(os.homedir(), '.local', 'share', 'antigravity')
+  ]
+}
+
 /** Windows reports FileVersion as four parts ("2.12.2.0"); the gate wants three. */
 export function normalizeIdeVersion(raw: string | null | undefined): string | null {
   const m = /(\d+)\.(\d+)\.(\d+)/.exec((raw ?? '').trim())
@@ -257,28 +309,57 @@ export class AntigravityServerManager {
     if (process.platform === 'darwin') {
       return '/Applications/Antigravity.app/Contents/MacOS/Electron'
     }
-    return path.join(os.homedir(), '.local', 'share', 'antigravity', 'antigravity')
+    const roots = linuxInstallRoots()
+    return (
+      roots.map((root) => path.join(root, 'antigravity')).find(existsSafe) ??
+      path.join(roots[0], 'antigravity')
+    )
   }
 
-  /** Resolve the language_server.exe path for the current platform. */
-  static binaryPath(): string {
+  /**
+   * Every path the language server could live at on this platform, most
+   * likely first.
+   *
+   * Windows and macOS each have exactly one install location, so they stay
+   * single-candidate. Linux does not: the path this used to hardcode
+   * (~/.local/share/antigravity/bin) is not where a packaged install puts it
+   * -- Arch's `antigravity` package uses /opt/Antigravity/resources/bin -- so
+   * on Linux a real install was never found and the provider silently
+   * vanished from the model picker. Search instead of guessing.
+   */
+  static binaryPathCandidates(): string[] {
+    const override = process.env[LANGUAGE_SERVER_ENV]
+    const candidates = override ? [override] : []
     if (process.platform === 'win32') {
       const local = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local')
-      return path.join(local, 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe')
+      candidates.push(
+        path.join(local, 'Programs', 'Antigravity', 'resources', 'bin', 'language_server.exe')
+      )
+    } else if (process.platform === 'darwin') {
+      candidates.push('/Applications/Antigravity.app/Contents/Resources/bin/language_server')
+    } else {
+      for (const root of linuxInstallRoots()) {
+        // `resources/bin` is the Electron bundle layout every packaged build
+        // uses; bare `bin` is the shape the old hardcoded path assumed.
+        candidates.push(path.join(root, 'resources', 'bin', 'language_server'))
+        candidates.push(path.join(root, 'bin', 'language_server'))
+      }
     }
-    if (process.platform === 'darwin') {
-      return '/Applications/Antigravity.app/Contents/Resources/bin/language_server'
-    }
-    return path.join(os.homedir(), '.local', 'share', 'antigravity', 'bin', 'language_server')
+    return [...new Set(candidates)]
+  }
+
+  /**
+   * The language server to run. Falls back to the first candidate when none
+   * exist, so a caller still has a concrete path to name in an error.
+   */
+  static binaryPath(): string {
+    const candidates = this.binaryPathCandidates()
+    return candidates.find(existsSafe) ?? candidates[0]
   }
 
   /** True if the Antigravity install (the language server binary) is present. */
   static isInstalled(): boolean {
-    try {
-      return fs.existsSync(this.binaryPath())
-    } catch {
-      return false
-    }
+    return this.binaryPathCandidates().some(existsSafe)
   }
 
   /**
@@ -657,8 +738,8 @@ export class AntigravityServerManager {
   // ---- mode A: discover a running hub ------------------------------------
 
   private async discoverRunningHub(): Promise<AntigravityEndpoint | null> {
-    if (process.platform === 'darwin') {
-      return this.discoverMacOSHub()
+    if (process.platform === 'darwin' || process.platform === 'linux') {
+      return this.discoverPosixHub()
     }
     if (process.platform !== 'win32') return null
     const ps =
@@ -692,32 +773,47 @@ export class AntigravityServerManager {
   }
 
   /**
-   * Find an Antigravity hub that is already running on macOS.
+   * Find an Antigravity hub that is already running on macOS or Linux.
    *
    * Antigravity starts its HTTPS listener with port 0, so the resolved port is
    * not present in the process arguments. Read the CSRF token from the command
-   * line and the listener ports from lsof, then let Heartbeat identify the HTTPS
-   * endpoint. Trying each port also avoids relying on the incidental lower-port
-   * ordering used by the current IDE build.
+   * line and the listener ports from the platform's socket lister, then let
+   * Heartbeat identify the HTTPS endpoint. Trying each port also avoids relying
+   * on the incidental lower-port ordering used by the current IDE build.
+   *
+   * Linux shares the macOS command-line parser verbatim -- the IDE spawns the
+   * hub with the same flags on both -- and differs only in which tools report
+   * processes and listening sockets: BSD `ps`/`lsof` on macOS, `ps -eww` and
+   * iproute2 `ss` on Linux (lsof is not installed by default on Arch; `ss` is
+   * part of the base system everywhere).
    */
-  private async discoverMacOSHub(): Promise<AntigravityEndpoint | null> {
-    const processList = await this.runCommand('/bin/ps', ['-axww', '-o', 'pid=,command=']).catch(
-      () => ''
-    )
+  private async discoverPosixHub(): Promise<AntigravityEndpoint | null> {
+    const linux = process.platform === 'linux'
+    const processList = await this.runCommand(
+      '/bin/ps',
+      linux ? ['-eww', '-o', 'pid=,command='] : ['-axww', '-o', 'pid=,command=']
+    ).catch(() => '')
 
-    for (const processInfo of parseMacOSHubProcesses(processList)) {
-      const listeners = await this.runCommand('/usr/sbin/lsof', [
-        '-nP',
-        '-a',
-        '-p',
-        String(processInfo.pid),
-        '-iTCP',
-        '-sTCP:LISTEN',
-        '-F',
-        'n'
-      ]).catch(() => '')
+    for (const processInfo of parsePosixHubProcesses(processList)) {
+      const ports = linux
+        ? parseSsListenerPorts(
+            await this.runCommand('/usr/bin/ss', ['-tlnp']).catch(() => ''),
+            processInfo.pid
+          )
+        : parseLsofListenerPorts(
+            await this.runCommand('/usr/sbin/lsof', [
+              '-nP',
+              '-a',
+              '-p',
+              String(processInfo.pid),
+              '-iTCP',
+              '-sTCP:LISTEN',
+              '-F',
+              'n'
+            ]).catch(() => '')
+          )
 
-      for (const httpsPort of parseLsofListenerPorts(listeners)) {
+      for (const httpsPort of ports) {
         const ep: AntigravityEndpoint = {
           httpsPort,
           csrf: processInfo.csrf,
@@ -733,10 +829,11 @@ export class AntigravityServerManager {
 
   private async spawnStandalone(): Promise<AntigravityEndpoint> {
     const binary = AntigravityServerManager.binaryPath()
-    if (!fs.existsSync(binary)) {
+    if (!existsSafe(binary)) {
+      const tried = AntigravityServerManager.binaryPathCandidates().join(', ')
       throw new Error(
-        `Antigravity language server not found at ${binary}. Install Antigravity or ` +
-          `open the Antigravity IDE.`
+        `Antigravity language server not found. Install Antigravity, open the ` +
+          `Antigravity IDE, or set ${LANGUAGE_SERVER_ENV} to the binary. Tried: ${tried}`
       )
     }
 
@@ -894,13 +991,13 @@ export class AntigravityServerManager {
   }
 }
 
-interface MacOSHubProcess {
+interface PosixHubProcess {
   pid: number
   csrf: string
 }
 
-function parseMacOSHubProcesses(output: string): MacOSHubProcess[] {
-  const hubs: MacOSHubProcess[] = []
+function parsePosixHubProcesses(output: string): PosixHubProcess[] {
+  const hubs: PosixHubProcess[] = []
   for (const line of output.split(/\r?\n/)) {
     const match = line.match(/^\s*(\d+)\s+(.+)$/)
     if (!match) continue
@@ -918,6 +1015,32 @@ function parseMacOSHubProcesses(output: string): MacOSHubProcess[] {
     hubs.push({ pid, csrf: csrfMatch[1] })
   }
   return hubs
+}
+
+/**
+ * Pull the TCP ports a pid is listening on out of `ss -tlnp` output.
+ *
+ * Lines look like:
+ *   LISTEN 0 4096 127.0.0.1:43695 0.0.0.0:* users:(("language_server",pid=548938,fd=18))
+ *
+ * A socket shared with another process lists several `users:` entries (the
+ * hub shares one with the IDE itself), so match the pid anywhere on the line
+ * rather than assuming it owns the socket alone. Header lines carry no
+ * `pid=` and fall out for free.
+ */
+function parseSsListenerPorts(output: string, pid: number): number[] {
+  const ports = new Set<number>()
+  const owner = new RegExp(`\\bpid=${pid}\\b`)
+  for (const line of output.split(/\r?\n/)) {
+    if (!owner.test(line)) continue
+    // Local address is the column before the peer address; both are
+    // <host>:<port>, and the host may be a bracketed IPv6 literal.
+    const match = line.match(/\s(\S+):(\d+)\s+\S+\s+users:/)
+    if (!match) continue
+    const port = Number(match[2])
+    if (Number.isInteger(port) && port > 0 && port <= 65_535) ports.add(port)
+  }
+  return [...ports]
 }
 
 function parseLsofListenerPorts(output: string): number[] {
