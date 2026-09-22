@@ -31,6 +31,7 @@ declare global {
     api: {
       platform: NodeJS.Platform
       windowsBuild: number
+      diagnosticsEnabled: boolean
       openFolder: () => Promise<string | null>
       openExternal: (url: string) => Promise<void>
       setWindowTitle: (title: string) => Promise<void>

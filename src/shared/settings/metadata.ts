@@ -69,6 +69,25 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'general'
   },
 
+  // ── Diagnostics ──────────────────────────────────────────────────────────
+  {
+    key: 'diagnostics.mode',
+    valueType: 'string',
+    default: 'auto',
+    description:
+      'Enable the diagnostics log — crash capture, console mirroring, and renderer health probes. Auto turns it on in dev builds and off in packaged builds; On/Off override that for either build type. Takes effect the next time Kleron starts.',
+    group: 'general',
+    enum: ['auto', 'on', 'off']
+  },
+  {
+    key: 'diagnostics.consoleTee',
+    valueType: 'boolean',
+    default: true,
+    description:
+      'Mirror every console.log/info/warn/error line (main process and renderer) into the diagnostics log file. Turn off to cut log volume — crash reports and other diagnostic records still get recorded. Only applies while diagnostics is enabled; takes effect the next time Kleron starts.',
+    group: 'general'
+  },
+
   // ── Editor ───────────────────────────────────────────────────────────────
   {
     key: 'editor.fontFamily',

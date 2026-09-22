@@ -8,9 +8,13 @@
 //   - after each HMR update, probes the DOM to say whether the dock survived
 //   - exposes `window.__kleronDiag` for manual poking from DevTools
 //
-// Transport is `window.electron.ipcRenderer.send` — no preload change needed,
-// and a send to an unregistered channel is dropped rather than thrown, so the
-// renderer never fails because of logging.
+// Transport is `window.electron.ipcRenderer.send`, and a send to an
+// unregistered channel is dropped rather than thrown, so the renderer never
+// fails because of logging. The one preload addition is `window.api.
+// diagnosticsEnabled` — main resolves `diagnostics.mode` against
+// `app.isPackaged` (the renderer has no way to read that itself) and hands
+// over the boolean synchronously at preload init; it gates the dock health
+// probe and its auto-reload below.
 //
 // Deliberately imports nothing from stores or components. Anything imported
 // here joins main.ts's HMR chain, and main.ts cannot accept updates, so every
@@ -91,6 +95,16 @@ function ctx(): DiagContext {
 
 function ipc(): ElectronAPI['ipcRenderer'] | undefined {
   return (window as { electron?: ElectronAPI }).electron?.ipcRenderer
+}
+
+/**
+ * Resolved `diagnostics.mode` from main (see mainDiagnostics.ts's
+ * `resolveDiagnosticsConfig`). Defaults to enabled when the bridge is
+ * unavailable (e.g. a test environment) so existing behavior doesn't
+ * silently change there.
+ */
+function diagnosticsEnabled(): boolean {
+  return (window as { api?: { diagnosticsEnabled?: boolean } }).api?.diagnosticsEnabled ?? true
 }
 
 function remember(report: DiagReport): void {
@@ -185,7 +199,7 @@ function setAutoReloadCount(n: number): void {
  * report.ts (pure, tested); this is just its side-effecting wrapper.
  */
 function maybeAutoReload(reason: string, report: DiagReport): void {
-  if (!import.meta.env.DEV) return
+  if (!import.meta.env.DEV || !diagnosticsEnabled()) return
   const before = autoReloadCount()
   const decision = decideAutoReload(reason, report.level, before, MAX_AUTO_RELOADS)
   setAutoReloadCount(decision.nextCount)
@@ -236,7 +250,7 @@ function installGlobals(kind: 'app' | 'popout'): void {
       send(hmrUpdateReport(payload, ctx()))
     })
     hot.on('vite:afterUpdate', () => {
-      if (kind === 'app') scheduleProbe('hmr update', PROBE_SETTLE_MS)
+      if (kind === 'app' && diagnosticsEnabled()) scheduleProbe('hmr update', PROBE_SETTLE_MS)
     })
     hot.on('vite:beforeFullReload', (payload) => sendSync(fullReloadReport(payload, ctx())))
     hot.on('vite:error', (payload) => send(viteErrorReport(payload, ctx())))
@@ -291,7 +305,7 @@ function installGlobals(kind: 'app' | 'popout'): void {
     data: { href: window.location.href, dev: import.meta.env.DEV },
     ...ctx()
   })
-  if (kind === 'app') scheduleProbe('mount', MOUNT_PROBE_MS)
+  if (kind === 'app' && diagnosticsEnabled()) scheduleProbe('mount', MOUNT_PROBE_MS)
 }
 
 export function installRendererDiagnostics(app: App, opts: { kind: 'app' | 'popout' }): void {

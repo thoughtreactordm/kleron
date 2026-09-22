@@ -78,6 +78,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     label: 'Respect Installed Dependencies',
     description: 'Detect installed agent speech CLI tools and force-enable unavailable dependencies'
   },
+  {
+    id: 'diagnostics.mode',
+    section: 'general',
+    label: 'Diagnostic Logging',
+    description:
+      'Enable the diagnostics log crash capture console mirroring renderer health probes auto dev packaged production on off takes effect next launch'
+  },
+  {
+    id: 'diagnostics.consoleTee',
+    section: 'general',
+    label: 'Mirror Console Output to the Log',
+    description:
+      'Mirror console log info warn error lines main process and renderer into the diagnostics log file volume knob crash reports still recorded takes effect next launch'
+  },
 
   // Editor — Font
   {

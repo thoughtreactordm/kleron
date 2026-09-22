@@ -5,75 +5,85 @@ import ui from '@nuxt/ui/vite'
 import { version } from './package.json'
 import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
 
-export default defineConfig({
-  main: {
-    build: {
-      // Main runs with `process.setSourceMapsEnabled(true)` (mainDiagnostics), so
-      // stack traces in the terminal and the diagnostics log point at the .ts
-      // source instead of out/main/index.js.
-      sourcemap: true,
-      rollupOptions: {
-        external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
+export default defineConfig(({ mode }) => {
+  // `electron-vite dev` resolves mode 'development'; `electron-vite build`
+  // (npm run build / prebuild) resolves 'production'. electron-builder.yml
+  // has no `**/*.map` exclusion in its `files` list, so an unconditional
+  // `sourcemap: true` would ship the ~2.7 MB main-process map inside every
+  // packaged installer. Emit maps for dev only; production builds get none.
+  const sourcemap = mode !== 'production'
+
+  return {
+    main: {
+      build: {
+        // Main runs with `process.setSourceMapsEnabled(true)` (mainDiagnostics)
+        // unconditionally — with no map file (and no `sourceMappingURL` comment,
+        // which `sourcemap: false` also drops) that call is a harmless no-op in
+        // production, and it still gives readable stack traces in dev.
+        sourcemap,
+        rollupOptions: {
+          external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
+        }
+      },
+      resolve: {
+        alias: {
+          '@shared': resolve('src/shared')
+        }
       }
     },
-    resolve: {
-      alias: {
-        '@shared': resolve('src/shared')
-      }
-    }
-  },
-  preload: {
-    build: {
-      sourcemap: true,
-      externalizeDeps: false
-    }
-  },
-  renderer: {
-    root: resolve('src/renderer'),
-    define: {
-      __APP_VERSION__: JSON.stringify(version)
-    },
-    resolve: {
-      alias: {
-        '@renderer': resolve('src/renderer/src'),
-        '@shared': resolve('src/shared')
+    preload: {
+      build: {
+        sourcemap,
+        externalizeDeps: false
       }
     },
-    optimizeDeps: {
-      include: [
-        'jiti',
-        'tinyglobby',
-        '@nuxt/kit',
-        'semver',
-        '@nuxt/ui > prosemirror-state',
-        '@nuxt/ui > prosemirror-transform',
-        '@nuxt/ui > prosemirror-model',
-        '@nuxt/ui > prosemirror-view',
-        '@nuxt/ui > prosemirror-gapcursor'
-      ]
-    },
-    plugins: [
-      vue(),
-      ui({
-        // Register the full chromatic Tailwind palette as theme colors so every
-        // color-aware component (UBadge variants, etc.) accepts them via `color`.
-        theme: {
-          colors: THEME_COLORS
-        },
-        ui: {
-          colors: {
-            primary: 'amber',
-            neutral: 'stone',
-            // Each palette maps to itself → emits --ui-<name> / --ui-color-<name>-*
-            ...PALETTE_COLOR_MAP
+    renderer: {
+      root: resolve('src/renderer'),
+      define: {
+        __APP_VERSION__: JSON.stringify(version)
+      },
+      resolve: {
+        alias: {
+          '@renderer': resolve('src/renderer/src'),
+          '@shared': resolve('src/shared')
+        }
+      },
+      optimizeDeps: {
+        include: [
+          'jiti',
+          'tinyglobby',
+          '@nuxt/kit',
+          'semver',
+          '@nuxt/ui > prosemirror-state',
+          '@nuxt/ui > prosemirror-transform',
+          '@nuxt/ui > prosemirror-model',
+          '@nuxt/ui > prosemirror-view',
+          '@nuxt/ui > prosemirror-gapcursor'
+        ]
+      },
+      plugins: [
+        vue(),
+        ui({
+          // Register the full chromatic Tailwind palette as theme colors so every
+          // color-aware component (UBadge variants, etc.) accepts them via `color`.
+          theme: {
+            colors: THEME_COLORS
           },
-          header: {
-            slots: {
-              title: 'text-md font-bold font-mono'
+          ui: {
+            colors: {
+              primary: 'amber',
+              neutral: 'stone',
+              // Each palette maps to itself → emits --ui-<name> / --ui-color-<name>-*
+              ...PALETTE_COLOR_MAP
+            },
+            header: {
+              slots: {
+                title: 'text-md font-bold font-mono'
+              }
             }
           }
-        }
-      })
-    ]
+        })
+      ]
+    }
   }
 })

@@ -39,6 +39,10 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'general.minimalTopMenu': false,
   'workspace.restoreLast': true,
 
+  // Diagnostics
+  'diagnostics.mode': 'auto',
+  'diagnostics.consoleTee': true,
+
   // Editor
   'editor.fontFamily': 'Menlo, Courier New, monospace',
   'editor.fontSize': 14,

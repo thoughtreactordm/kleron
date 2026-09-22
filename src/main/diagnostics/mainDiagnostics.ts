@@ -14,7 +14,7 @@
 // own their crash handlers and would be double-handled.
 // =============================================================================
 
-import { app, dialog, type BrowserWindow } from 'electron'
+import { app, dialog, ipcMain, type BrowserWindow } from 'electron'
 import path from 'path'
 import util from 'util'
 import {
@@ -23,7 +23,12 @@ import {
   truncateText,
   type DiagLevel
 } from '@shared/diagnostics'
-import { DiagnosticsLog } from './DiagnosticsLog'
+import {
+  DiagnosticsLog,
+  resolveDiagnosticsConfig,
+  type ResolvedDiagnosticsConfig
+} from './DiagnosticsLog'
+import { settingsService } from '../services/SettingsService'
 
 /**
  * The console as it was before the tee. Everything this module echoes to the
@@ -41,13 +46,24 @@ export const rawConsole = {
 let singleton: DiagnosticsLog | null = null
 
 /**
+ * Effective resolved config for this process's lifetime (settings changes need
+ * a restart — see the settings description). Defaults to "on" until
+ * `installMainDiagnostics()` runs, which is always before any window or IPC
+ * handler that reads it.
+ */
+let diagConfig: ResolvedDiagnosticsConfig = { enabled: true, consoleTee: true }
+
+/**
  * Lazy: index.ts re-paths userData for dev builds at module top, and the log
- * must land in the same profile directory as everything else.
+ * must land in the same profile directory as everything else. `enabled`
+ * mirrors the resolved diagnostics setting so a disabled log never touches
+ * disk (no `logs/` dir created in a default packaged install).
  */
 export function getDiagnosticsLog(): DiagnosticsLog {
   if (!singleton) {
     singleton = new DiagnosticsLog({
-      filePath: path.join(app.getPath('userData'), 'logs', 'diagnostics.jsonl')
+      filePath: path.join(app.getPath('userData'), 'logs', 'diagnostics.jsonl'),
+      enabled: diagConfig.enabled
     })
   }
   return singleton
@@ -60,11 +76,46 @@ export function installMainDiagnostics(): void {
   installed = true
 
   // Main is built to out/main/index.js; with the map emitted (electron.vite.config)
-  // this turns `index.js:105:9` in a stack into the TypeScript location.
+  // this turns `index.js:105:9` in a stack into the TypeScript location. Kept
+  // unconditional: with no map file in a production build this is a harmless
+  // no-op, and it's still useful in dev regardless of the diagnostics setting.
   if (typeof process.setSourceMapsEnabled === 'function') process.setSourceMapsEnabled(true)
 
+  // settingsService's persisted overrides are not loaded yet this early — its
+  // `.load()` normally runs inside app.whenReady() (see index.ts), well after
+  // this module-scope call. Load now (idempotent fs read; safe pre-ready,
+  // exactly like the `app.getPath('userData')` dev re-path just above this
+  // call in index.ts) so `enabled`/`consoleTee` reflect the user's actual
+  // saved preference instead of silently falling back to defaults.
+  // Guarded: this runs at module scope, BEFORE the uncaughtException handler
+  // below is installed, so an unhandled throw here would kill startup with no
+  // dialog and no log. Reading a diagnostics preference must never be able to
+  // stop the app booting -- fall back to the "auto" defaults instead.
+  try {
+    settingsService.load()
+    diagConfig = resolveDiagnosticsConfig(
+      {
+        mode: settingsService.get('diagnostics.mode'),
+        consoleTee: settingsService.get('diagnostics.consoleTee')
+      },
+      app.isPackaged
+    )
+  } catch (err) {
+    diagConfig = resolveDiagnosticsConfig({ mode: 'auto', consoleTee: true }, app.isPackaged)
+    rawConsole.error(`${DIAG_CONSOLE_PREFIX} could not read diagnostics settings:`, err)
+  }
+
   const diag = getDiagnosticsLog()
-  teeConsole(diag)
+  if (diagConfig.consoleTee) teeConsole(diag)
+
+  // The renderer can't read `app.isPackaged`; hand it the resolved flag over a
+  // synchronous channel at preload init — same pattern as the pre-existing
+  // `platform:windowsBuild` query (see src/main/ipc/windowHandlers.ts and
+  // src/preload/index.ts), including the bare channel-name string on both
+  // sides rather than a shared constant (preload cannot import main modules).
+  ipcMain.on('diagnostics:enabled', (event) => {
+    event.returnValue = diagConfig.enabled
+  })
 
   process.on('uncaughtException', (err) => {
     diag.record({
@@ -76,7 +127,9 @@ export function installMainDiagnostics(): void {
     })
     rawConsole.error(`${DIAG_CONSOLE_PREFIX} main uncaughtException:`, err)
     // Installing this listener suppresses Electron's default error dialog; keep
-    // the user-facing signal in packaged builds. In dev the terminal is enough.
+    // the user-facing signal in packaged builds regardless of the diagnostics
+    // setting — this is a crash safety net, not a diagnostics feature. In dev
+    // the terminal is enough.
     if (app.isPackaged) {
       dialog.showErrorBox(
         'Kleron: unexpected error',
@@ -96,6 +149,8 @@ export function installMainDiagnostics(): void {
     rawConsole.error(`${DIAG_CONSOLE_PREFIX} main unhandledRejection:`, reason)
   })
 
+  if (!diagConfig.enabled) return
+
   diag.record({
     src: 'main',
     level: 'info',
@@ -106,7 +161,8 @@ export function installMainDiagnostics(): void {
       packaged: app.isPackaged,
       version: app.getVersion(),
       electron: process.versions.electron,
-      platform: process.platform
+      platform: process.platform,
+      consoleTee: diagConfig.consoleTee
     }
   })
   rawConsole.log(`${DIAG_CONSOLE_PREFIX} log file: ${diag.filePath}`)
@@ -176,19 +232,28 @@ export function attachWindowDiagnostics(win: BrowserWindow): void {
     diag.record({ src: 'window', wc: wc.id, level, tag, msg, ...(data ? { data } : {}) })
   }
 
-  wc.on('console-message', (details) => {
-    const message = details.message ?? ''
-    // Structured reports already carry this; skip the renderer's own re-log.
-    if (message.startsWith(DIAG_CONSOLE_PREFIX)) return
-    const level = toDiagLevel(details.level)
-    if (level === 'debug') return
-    record(level, 'console', message, { source: details.sourceId, line: details.lineNumber })
-    if (level === 'warn' || level === 'error') {
-      rawConsole[level](
-        `[renderer:${wc.id}] ${truncateText(message, 600)}  (${shortSource(details.sourceId)}:${details.lineNumber})`
-      )
-    }
-  })
+  // The renderer→main console-message tee. Attached only while diagnostics is
+  // enabled at all; within that, `consoleTee` (the volume knob) governs only
+  // whether the line is written to the log file — the warn/error terminal
+  // echo stays regardless, since that's the only path these ever hit a
+  // terminal and consoleTee is about file volume, not that signal.
+  if (diagConfig.enabled) {
+    wc.on('console-message', (details) => {
+      const message = details.message ?? ''
+      // Structured reports already carry this; skip the renderer's own re-log.
+      if (message.startsWith(DIAG_CONSOLE_PREFIX)) return
+      const level = toDiagLevel(details.level)
+      if (level === 'debug') return
+      if (diagConfig.consoleTee) {
+        record(level, 'console', message, { source: details.sourceId, line: details.lineNumber })
+      }
+      if (level === 'warn' || level === 'error') {
+        rawConsole[level](
+          `[renderer:${wc.id}] ${truncateText(message, 600)}  (${shortSource(details.sourceId)}:${details.lineNumber})`
+        )
+      }
+    })
+  }
 
   wc.on('render-process-gone', (_event, gone) => {
     record('error', 'window:render-process-gone', `renderer process ended: ${gone.reason}`, {
