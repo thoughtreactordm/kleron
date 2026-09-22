@@ -17,7 +17,8 @@ import { spawn as cpSpawn } from 'child_process'
 import pty, { type IPty } from 'node-pty'
 import { ptyRegistry } from '../services/ptyRegistry'
 import { streamParserService } from '../services/StreamParserService'
-import { getShellSpawnConfig, listAvailableShells, resolveLoginShellPATH } from '../services/shells'
+import { getShellSpawnConfig, listAvailableShells } from '../services/shells'
+import { resolveExecutable, resolveLoginShellPATH } from '../platform'
 import { getCurrentProjectPath } from '../services/projectState'
 import { broadcast } from '../services/windowBroadcast'
 import { kleronMcpService } from '../services/KleronMcpService'
@@ -199,8 +200,10 @@ function spawnPtyWithFallback(
     throw new Error(helperWarning)
   }
 
+  const targetShell = resolveExecutable(shellPath) ?? shellPath
+
   try {
-    return pty.spawn(shellPath, args, {
+    return pty.spawn(targetShell, args, {
       name: 'xterm-256color',
       cols: 80,
       rows: 30,
@@ -218,7 +221,7 @@ function spawnPtyWithFallback(
       }`
     )
 
-    return pty.spawn(shellPath, [], {
+    return pty.spawn(targetShell, [], {
       name: 'xterm-256color',
       cols: 80,
       rows: 30,
@@ -277,7 +280,7 @@ export function listShells(): ReturnType<typeof listAvailableShells> {
 
 export function spawnTerminal(opts: TerminalSpawnOptions): string {
   const shellConfig = getShellSpawnConfig(opts.shell, opts.command)
-  const shell = shellConfig.shell.path
+  const shell = resolveExecutable(shellConfig.shell.path) ?? shellConfig.shell.path
   const spawnArgs = shellConfig.args
   const { cwd, warning: cwdWarning } = resolveTerminalCwd(opts.cwd, !opts.agentId && !opts.command)
   const env = buildTerminalEnv(shell, opts.env)

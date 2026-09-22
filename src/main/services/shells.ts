@@ -1,5 +1,4 @@
 import fs from 'fs'
-import os from 'os'
 import path from 'path'
 import { execFileSync } from 'child_process'
 
@@ -10,7 +9,13 @@ import type {
   TerminalShellInfo
 } from '@shared/terminalShell'
 
-let _cachedLoginPATH: string | null = null
+import { resolveExecutable, resolveLoginShellPATH, getLoginShellPath } from '../platform'
+
+// Compatibility re-export. ~10 modules still import resolveLoginShellPATH from
+// here (two of them via a lazy require()), so migrating them to '../platform'
+// is its own change — tracked on the platform backlog. New code should import
+// from '../platform' directly.
+export { resolveExecutable, resolveLoginShellPATH, getLoginShellPath }
 
 interface ShellCandidate {
   id: ResolvedTerminalShellId
@@ -25,12 +30,60 @@ export interface ShellSpawnConfig {
 }
 
 const WINDOWS_CANDIDATES: ShellCandidate[] = [
-  { id: 'pwsh', label: 'PowerShell 7', paths: ['pwsh'], dialect: 'powershell' },
+  {
+    id: 'pwsh',
+    label: 'PowerShell 7',
+    paths: [
+      'pwsh.exe',
+      'pwsh',
+      ...(process.env.ProgramFiles
+        ? [path.join(process.env.ProgramFiles, 'PowerShell', '7', 'pwsh.exe')]
+        : []),
+      ...(process.env['ProgramFiles(x86)']
+        ? [path.join(process.env['ProgramFiles(x86)'], 'PowerShell', '7', 'pwsh.exe')]
+        : []),
+      ...(process.env.LOCALAPPDATA
+        ? [path.join(process.env.LOCALAPPDATA, 'Microsoft', 'WindowsApps', 'pwsh.exe')]
+        : [])
+    ],
+    dialect: 'powershell'
+  },
   {
     id: 'powershell',
     label: 'Windows PowerShell',
-    paths: ['powershell.exe'],
+    paths: [
+      'powershell.exe',
+      'powershell',
+      ...(process.env.SystemRoot
+        ? [
+            path.join(
+              process.env.SystemRoot,
+              'System32',
+              'WindowsPowerShell',
+              'v1.0',
+              'powershell.exe'
+            )
+          ]
+        : ['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'])
+    ],
     dialect: 'powershell'
+  },
+  {
+    id: 'bash',
+    label: 'Git Bash',
+    paths: [
+      ...(process.env.ProgramFiles
+        ? [path.join(process.env.ProgramFiles, 'Git', 'bin', 'bash.exe')]
+        : ['C:\\Program Files\\Git\\bin\\bash.exe']),
+      ...(process.env['ProgramFiles(x86)']
+        ? [path.join(process.env['ProgramFiles(x86)'], 'Git', 'bin', 'bash.exe')]
+        : []),
+      ...(process.env.LOCALAPPDATA
+        ? [path.join(process.env.LOCALAPPDATA, 'Programs', 'Git', 'bin', 'bash.exe')]
+        : []),
+      'bash.exe'
+    ],
+    dialect: 'posix'
   }
 ]
 
@@ -96,7 +149,7 @@ function getShellLabel(id: ResolvedTerminalShellId): string {
     case 'zsh':
       return 'Zsh'
     case 'bash':
-      return 'Bash'
+      return process.platform === 'win32' ? 'Git Bash' : 'Bash'
     case 'fish':
       return 'Fish'
     case 'sh':
@@ -108,56 +161,6 @@ function getShellDialect(id: ResolvedTerminalShellId): TerminalShellDialect {
   if (id === 'pwsh' || id === 'powershell') return 'powershell'
   if (id === 'fish') return 'fish'
   return 'posix'
-}
-
-function getLoginShellPath(): string | null {
-  if (process.platform === 'win32') return null
-
-  const envShell = process.env.SHELL
-  if (envShell && path.isAbsolute(envShell) && canExecute(envShell)) return envShell
-
-  const userInfo = os.userInfo() as os.UserInfo<string> & { shell?: string }
-  if (userInfo.shell && path.isAbsolute(userInfo.shell) && canExecute(userInfo.shell)) {
-    return userInfo.shell
-  }
-
-  if (process.platform === 'darwin') {
-    try {
-      const raw = execFileSync('dscl', ['.', '-read', `/Users/${userInfo.username}`, 'UserShell'], {
-        encoding: 'utf8'
-      })
-      const match = raw.match(/UserShell:\s*(\S+)/)
-      if (match?.[1] && canExecute(match[1])) return match[1]
-    } catch {
-      // Fall through to candidates.
-    }
-  }
-
-  return null
-}
-
-export function resolveLoginShellPATH(): string | null {
-  if (process.platform === 'win32') return null
-  if (_cachedLoginPATH !== null) return _cachedLoginPATH
-
-  const shellPath = getLoginShellPath()
-  if (!shellPath) return null
-
-  try {
-    const raw = execFileSync(shellPath, ['-ilc', 'echo -n "__PATH__:$PATH"'], {
-      encoding: 'utf8',
-      timeout: 5000,
-      env: { ...process.env }
-    })
-    const marker = raw.indexOf('__PATH__:')
-    if (marker !== -1) {
-      _cachedLoginPATH = raw.slice(marker + 9).trim()
-      return _cachedLoginPATH
-    }
-  } catch {
-    // Shell timed out or errored — fall back to process.env.PATH
-  }
-  return null
 }
 
 function pushUniqueShell(
@@ -187,9 +190,16 @@ export function listAvailableShells(): TerminalShellInfo[] {
 
   if (process.platform === 'win32') {
     for (const candidate of WINDOWS_CANDIDATES) {
-      const command = candidate.paths.find((p) => canRun(p))
-      if (command) {
-        pushUniqueShell(shells, seenPaths, command, shells.length === 0)
+      let resolvedCommand: string | null = null
+      for (const p of candidate.paths) {
+        const resolved = resolveExecutable(p)
+        if (resolved && canRun(resolved)) {
+          resolvedCommand = resolved
+          break
+        }
+      }
+      if (resolvedCommand) {
+        pushUniqueShell(shells, seenPaths, resolvedCommand, shells.length === 0)
       }
     }
     return shells
@@ -233,7 +243,7 @@ export function resolveShell(requested?: string): TerminalShellInfo {
       ? {
           id: 'powershell',
           label: 'Windows PowerShell',
-          path: 'powershell.exe',
+          path: resolveExecutable('powershell.exe') ?? 'powershell.exe',
           available: true,
           default: true,
           dialect: 'powershell'
@@ -251,15 +261,32 @@ export function resolveShell(requested?: string): TerminalShellInfo {
 
   if (match) return match
 
-  if (path.isAbsolute(normalized) || normalized.includes(path.sep)) {
-    const id = getShellId(normalized)
+  if (path.isAbsolute(normalized) || normalized.includes(path.sep) || normalized.includes('/')) {
+    const resolved =
+      process.platform === 'win32' ? (resolveExecutable(normalized) ?? normalized) : normalized
+    const id = getShellId(resolved)
     return {
       id,
       label: getShellLabel(id),
-      path: normalized,
+      path: resolved,
       available: true,
       default: false,
       dialect: getShellDialect(id)
+    }
+  }
+
+  if (process.platform === 'win32') {
+    const resolved = resolveExecutable(normalized)
+    if (resolved) {
+      const id = getShellId(resolved)
+      return {
+        id,
+        label: getShellLabel(id),
+        path: resolved,
+        available: true,
+        default: false,
+        dialect: getShellDialect(id)
+      }
     }
   }
 
