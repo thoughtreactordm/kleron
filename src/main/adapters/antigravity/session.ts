@@ -979,7 +979,10 @@ export class AntigravitySession {
       const spec = specs[i]
       const role = child.role ?? spec?.role
       const prompt = child.prompt ?? spec?.prompt
-      const model = child.model ?? spec?.model
+      const rawModel = child.model ?? spec?.model
+      const model = rawModel 
+        ? AntigravityServerManager.shared().resolveDisplayNameSync(rawModel) ?? rawModel
+        : undefined
       const task: BackgroundTask = {
         id: child.conversationId,
         toolUseId: ev.toolCallId,
