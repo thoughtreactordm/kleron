@@ -1,77 +1,101 @@
 # Kleron
 
-`Kleron` is an Electron desktop **agentic command center** — a panel-based workspace where chat drives agent orchestration, terminals show execution, timelines provide observability, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple LLM CLI agents (Claude Code, Cursor Composer) via WebSocket messaging, surfacing their activity in a unified UI.
-
-> **Note:** This project recently pivoted from an editor-lite IDE to the panel-based command center described above. See `docs/pivot/PIVOT.md` for full context.
+`Kleron` is an Electron desktop **agentic command center** for solo developers — a panel-based workspace where chat drives agent orchestration, terminals show execution, and a built-in wiki/kanban powers spec-driven workflows. It coordinates multiple coding agents (Claude Code, Codex, Cursor, Ollama, OpenRouter, Kimi, and Google Antigravity/Gemini) through persistent CLI stream sessions and in-process agent loops, surfacing their activity in a unified UI.
 
 ## What It Does
 
-- **Panel workspace** — Dockable panels arranged around a central Chat panel; panels dock into left/right/bottom slots with tab stacking
+- **Panel workspace** — Dockable panels (Dockview) arranged around a central Chat panel; panels dock into left/right/bottom slots with tab stacking, drag-to-move, and popout windows
 - **Layout presets** — Switch between named layouts (Planning, Building, Debugging, Review) and save/restore custom presets
-- **Chat-driven orchestration** — Chat with local and CLI-backed coding agents; file references open inline in EditorPanel
-- **EditorPanel** — Shiki-based code preview, Monaco editing with TypeScript IntelliSense and Prettier formatting, and a diff sub-mode
-- **External editor integration** — Open files in your preferred external editor from the file explorer or chat
-- **Terminal** — Integrated PTY-backed terminal sessions
-- **Git** — Project git state, worktree support, and related actions
-- **Timeline** — Agent reasoning, tool use, cost, and completion tracking
-- **File explorer** — Navigate project files; click to preview in EditorPanel or open externally
-- **Project persistence** — Open a local project folder and reopen recent projects
-- **Ollama** — Local model chat via the Ollama HTTP API (optional)
+- **Chat-driven orchestration** — Multi-chat sidebar, SQLite-persisted conversations, diff and plan cards, permission prompts, usage HUD, background sub-agents, and in-flight turn replay across reloads
+- **Agents panel** — Every running agent's reasoning, tool use, cost, and completion in one place
+- **Wiki and Kanban** — Obsidian-compatible wiki and a kanban board stored in git-tracked `.kleron/`, with card kickoff straight into an agent
+- **Ouro** — Loop builder for multi-step agent runs with checkpoints and guards
+- **Editor** — Tabbed CodeMirror 6 editor with diff mode, Shiki previews, and LSP-backed IntelliSense from bundled language servers
+- **Preview and Insights** — Embedded app preview with console and network inspection, element picking, and screenshot capture
+- **Terminal** — Integrated PTY-backed terminals (xterm + `node-pty`)
+- **Git** — Project git state, agent worktrees, and related actions
+- **Artifacts and Media** — Agent-produced artifacts with version switching; image and media viewing
+- **Speech** — Offline Piper text-to-speech and Whisper speech-to-text (binaries fetched at build time)
+- **Kleron MCP server** — Exposes workspace, kanban, wiki, preview, and artifact tools to any connected agent
+- **Diagnostics** — Structured main and renderer diagnostics log for crash and reload investigation (see `docs/DIAGNOSTICS.md`)
 
 ## Stack
 
-- Electron + `electron-vite`
+- Electron 39 + `electron-vite` 5 (Vite 7)
 - Vue 3 + Vue Router + Pinia
 - TypeScript across main, preload, renderer, and shared code
-- `@nuxt/ui` v4 as the renderer component library
-- Tailwind CSS v4
-- Monaco Editor (with TypeScript language service)
-- Shiki (syntax highlighting)
+- `@nuxt/ui` v4 as the renderer component library, Tailwind CSS v4
+- Dockview (panel system)
+- CodeMirror 6 (editor), Shiki (syntax highlighting)
 - xterm + `node-pty`
+- `better-sqlite3` (chat persistence), `electron-store` (settings)
 - `simple-git`
-- `electron-store`
-- Ollama HTTP integration
+- `@modelcontextprotocol/sdk` (Kleron MCP server)
+- Vue Flow (Ouro loop builder), Mermaid
+- Piper and Whisper (speech, bundled at build)
+- Vitest, Playwright, ESLint, Prettier
 
 ## Repository Layout
 
 ```text
 src/
-  main/       Electron main process, IPC handlers, PTY, git
+  main/       Electron main process: IPC handlers, agent adapters, services, PTY, git, LSP, speech
   preload/    contextBridge surface exposed to the renderer
-  renderer/   Vue application, stores, views, components, composables
-  shared/     cross-process types, schemas, commands, stream event contracts
+  renderer/   Vue application: stores, components, composables (only /welcome remains a route)
+  shared/     cross-process types, settings schema, adapters, panels, commands, stream events
+
+packages/
+  vite-plugin-source-map/   workspace package used by Builder Mode element picking
 
 docs/
-  pivot/      strategic pivot documentation
-  pulls/      implementation notes and workstream writeups
-  specs/      planning and feature specs
-  ideas/      longer-horizon product notes
-  details/    focused implementation details
+  0.9/          current milestone specs and design notes
+  adapter/      runtime adapter contract
+  bg-tasks/     background task design
+  insights/     preview and insights panel notes
+  pkm/          wiki and knowledge management notes
+  pulls/        per-PR implementation writeups (the PR description convention)
+  specs/        feature specs
+  widgets/, widget-ideas/   widget system notes
+  plans/, logs/, media/     local working folders (tracked as empty, contents ignored)
+  _archive/     pre-0.9 material, including the original pivot doc
+  DIAGNOSTICS.md
 
-scripts/      utility and spike scripts
-resources/    app assets such as icons
+scripts/      build helpers (Piper/Whisper fetch, asar checks, LSP smoke test) and spikes
+resources/    icons and macOS entitlements; Piper/Whisper binaries land here at build time
 ```
 
 ## Panel Inventory
 
-| Panel             | Default slot            | Description                                |
-| ----------------- | ----------------------- | ------------------------------------------ |
-| ChatPanel         | Center (always visible) | Primary agent chat interface               |
-| FileExplorerPanel | Left                    | Project file tree                          |
-| EditorPanel       | Right                   | Shiki preview + Monaco editing + diff mode |
-| TerminalPanel     | Bottom                  | PTY-backed terminal                        |
-| TimelinePanel     | Right                   | Agent timeline and observability           |
-| GitPanel          | Right                   | Git state and worktree actions             |
-| MarkdownPanel     | Right                   | Rendered markdown viewer                   |
+| Panel     | Default slot            | Description                                  |
+| --------- | ----------------------- | -------------------------------------------- |
+| Chat      | Center (always visible) | Primary agent chat interface, multi-instance |
+| Explorer  | Left                    | Project file tree                            |
+| Terminal  | Bottom                  | PTY-backed terminals, multi-instance         |
+| Agents    | Right                   | Running agents, reasoning, tool use, cost    |
+| Git       | Right                   | Git state and worktree actions               |
+| Markdown  | Right                   | Rendered markdown viewer                     |
+| Wiki      | Right                   | Obsidian-compatible wiki, multi-instance     |
+| Editor    | Right                   | CodeMirror editor with diff mode and LSP     |
+| Preview   | Right                   | Embedded app preview                         |
+| Media     | Right                   | Image and media viewer                       |
+| Artifact  | Right                   | Agent-produced artifacts with versions       |
+| Insights  | Right                   | Preview console and network inspection       |
+| Wellbeing | Right                   | Hydration, posture, and break reminders      |
+| Settings  | Right                   | Searchable settings                          |
+| Kanban    | Right                   | Project board backed by `.kleron/`           |
+| Ouro      | Right                   | Loop builder and run monitor                 |
+
+Panel metadata lives in `src/shared/panels.ts`.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Node.js and npm
-- Git available on your PATH
-- PowerShell on Windows; `pwsh` is preferred when installed
-- Ollama is optional, but required for local model chat features
+- **Node.js 22 LTS or newer** and npm 10 or newer. The repo is developed against npm 12.
+- **Git** on your PATH.
+- **A C++ toolchain is only needed if a prebuilt native binary is unavailable** for your platform: Visual Studio Build Tools on Windows, Xcode Command Line Tools on macOS, `build-essential` and Python 3 on Linux. `better-sqlite3` and `node-pty` normally install prebuilt binaries, and `postinstall` rebuilds `better-sqlite3` against Electron's ABI.
+- PowerShell on Windows; `pwsh` is preferred when installed.
+- Optional, detected at startup: the `claude`, `codex`, and Cursor `agent` CLIs on your PATH; the Antigravity desktop app for Gemini; an Ollama server for local models.
 
 ### Install
 
@@ -79,68 +103,82 @@ resources/    app assets such as icons
 npm install
 ```
 
+**npm 12 and dependency install scripts.** npm 12 blocks every dependency's install script by default and prints the list it skipped. Electron downloads its binary in a postinstall step, and `better-sqlite3`, `node-pty`, and `esbuild` build or fetch native code the same way, so a blocked install leaves `npm run dev` unable to start. The `allowScripts` field in `package.json` allowlists them. If npm reports skipped scripts after an install (for example after a dependency version bump), refresh the allowlist and reinstall:
+
+```bash
+npm approve-scripts
+npm install
+```
+
+On npm 11.16 and later the field is advisory: scripts still run, and npm only warns about packages not yet listed. Older npm ignores the field entirely.
+
 ### Run In Development
 
 ```bash
 npm run dev
 ```
 
-### Typecheck And Lint
+Speech features are absent in dev until the binaries are fetched once:
+
+```bash
+npm run fetch:piper
+npm run fetch:whisper
+```
+
+### Typecheck, Lint, Test
 
 ```bash
 npm run typecheck
 npm run lint
+npm run test:run
 ```
 
-### Build
+### Build and Package
 
 ```bash
-npm run build
-```
-
-### Package
-
-```bash
-# Windows
+npm run build          # typecheck + electron-vite build
+npm run build:unpack   # unpacked app in dist/<version>/ for local smoke testing
 npm run build:win
-
-# macOS
 npm run build:mac
-
-# Linux
-npm run build:linux
+npm run build:linux    # AppImage, Snap, Deb
 ```
+
+Packaging fetches the platform's Piper and Whisper binaries, runs electron-builder, then `npm run smoke:lsp` to verify the bundled language servers start. `npm run check:asar` verifies the asar unpack list matches the language servers' dependency closure.
 
 ## Development Notes
 
-- The renderer is a standard Vue SPA, not a Nuxt app
-- Main and renderer communicate through preload-exposed IPC only
-- Shared contracts and settings schemas live under `src/shared/`
-- The canonical settings schema is `src/shared/settings/schema.ts`
-- Every new settings key must be added to `schema.ts` AND wired into `src/renderer/src/views/Settings.vue`
-- The repo includes substantial product and implementation context in `docs/`
+- The renderer is a standard Vue 3 SPA, not a Nuxt app.
+- Main and renderer communicate through preload-exposed IPC only; shared contracts live under `src/shared/`.
+- The settings schema is `src/shared/settings/schema.ts` (a barrel over `types.ts`, `defaults.ts`, `metadata.ts`). Every new key must be added there and wired into the matching tab under `src/renderer/src/components/settings/`.
+- Diagnostics are written to `logs/diagnostics.jsonl` under the app's user data directory; see `docs/DIAGNOSTICS.md`.
+- Each PR gets a writeup in `docs/pulls/` following the existing files there.
+- Project-scoped `.claude/` and `.planning/` are gitignored; keep personal agent config local.
 
 ## Current State
 
-The panel workspace, layout presets (built-in and custom), EditorPanel (Shiki preview, Monaco with TypeScript IntelliSense and Prettier, diff mode), external editor integration, PTY terminals, file explorer, git integration, worktree support, settings infrastructure, agent stream parsing, and Ollama chat are all functional.
-
-Active development (M1 — The Pivot):
-
-- Panel docking system (WS-B)
-- Chat promotion to primary interface (WS-C)
-- MarkdownPanel (WS-D)
-- Removal of pre-pivot views and Builder Mode infrastructure (WS-F)
+The 0.9 milestone (Project Management Layer) is active: wiki, kanban, `/task` commands, git-tracked project management, and agent orchestration. Completed milestones and the standing per-milestone policy are listed in `AGENTS.md`.
 
 ## Useful Commands
 
 ```bash
 npm run dev
-npm run lint
+npm run dev:inspect
 npm run typecheck
+npm run lint
+npm run format
+npm run test
+npm run test:run
 npm run build
+npm run build:unpack
 npm run build:win
 npm run build:mac
 npm run build:linux
+npm run fetch:piper
+npm run fetch:whisper
+npm run smoke:lsp
+npm run check:asar
+npm run seed:jumbo        # seed a large chat for performance testing
+npm run audit:typography
 ```
 
 ## Contributing Context
