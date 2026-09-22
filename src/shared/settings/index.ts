@@ -5,6 +5,7 @@ export {
   isSecretSettingKey,
   redactSecrets,
   type ChatDensityMode,
+  type ChatToolAutoExpandMode,
   type ColorModePreference,
   type SecretSettingKey,
   type SecretsStatus,

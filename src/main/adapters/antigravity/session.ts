@@ -121,7 +121,20 @@ interface AntigravitySessionEntry {
    * an unknown sender.
    */
   knownChildren: Map<string, BackgroundTask>
+  /**
+   * Where the last completed leg left this cascade's trajectory, kept ACROSS
+   * turns. `cursor` seeds the next turn's pre-send cursor capture so a
+   * long-lived cascade stops re-fetching its whole history from offset 0 every
+   * turn; `trajectoryId` seeds a `resume()` leg, which has no USER_INPUT echo
+   * to harvest one from. Tagged with the cascade it was measured against and
+   * ignored if that ever changes, since neither value means anything against a
+   * different trajectory.
+   */
+  trajectoryCursor: { cascadeId: string; cursor: number; trajectoryId?: string } | null
 }
+
+/** What one `run()`/`resume()` leg reports when it reaches its terminal step. */
+type CascadeLegEnd = { cursor: number; trajectoryId?: string }
 
 function slog(event: string, conversationId: string, meta?: Record<string, unknown>): void {
   console.log(
@@ -218,6 +231,16 @@ function toInteractionMode(mode: ClaudePermissionMode): CascadeInteractionMode {
  *  `invoke_subagent`, its `subagents_spawned` event) arrives. */
 type PendingToolCall = { id: string; name: string; args: Record<string, unknown> }
 
+/**
+ * Cap on `AntigravitySessionEntry.knownChildren`. That map is retention, not
+ * bookkeeping — it exists so a child's SECOND `send_message` still resolves
+ * after the first cleared it from `outstanding` — so it never shrank on its
+ * own and grew without bound across a long-lived session. Well past any
+ * plausible fan-out, and eviction is oldest-first (Map preserves insertion
+ * order), so the entries most likely to still report back are the ones kept.
+ */
+const MAX_KNOWN_CHILDREN = 200
+
 export class AntigravitySession {
   private sessions = new Map<string, AntigravitySessionEntry>()
   private readonly server = AntigravityServerManager.shared()
@@ -225,7 +248,6 @@ export class AntigravitySession {
   private readonly cascadeProtocol = new AntigravityCascadeProtocol({
     cascadeClient: this.cascadeClient
   })
-  private configured = false
   /** Poll cadence while parked on background work. Overridable for tests only. */
   private readonly parkPollIntervalMs: number
 
@@ -233,10 +255,15 @@ export class AntigravitySession {
     this.parkPollIntervalMs = opts?.parkPollIntervalMs ?? 2500
   }
 
-  /** Apply Kleron settings to the (singleton) server manager. Idempotent, cheap. */
+  /**
+   * Apply Kleron settings to the (singleton) server manager. Runs on every
+   * `start()`: this used to latch on a `configured` flag that was never reset,
+   * so the FIRST session of the app baked in `antigravity.overrideIdeVersion`
+   * and every later session ignored the user changing it until a restart.
+   * `configure()` is idempotent by its own contract (see `serverConfig.ts`),
+   * and a per-session settings read is not a hot path.
+   */
   private applyServerConfig(): void {
-    if (this.configured) return
-    this.configured = true
     applyAntigravityServerConfig(this.server)
   }
 
@@ -263,6 +290,14 @@ export class AntigravitySession {
       return settingsService.get('agents.mcp.interactionTimeoutMinutes')
     } catch {
       return 30
+    }
+  }
+
+  private idleTimeoutMinutes(): number {
+    try {
+      return settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+    } catch {
+      return 60
     }
   }
 
@@ -362,8 +397,10 @@ export class AntigravitySession {
       parked: false,
       turnPromise: null,
       pendingClose: false,
-      knownChildren: new Map()
+      knownChildren: new Map(),
+      trajectoryCursor: null
     }
+    if (this.sessions.has(conversationId)) this.stop(conversationId)
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
     slog('start', conversationId, { terminalId, model: entry.model, mcp: !!mcpSessionToken })
@@ -521,7 +558,7 @@ export class AntigravitySession {
       }
       slog('sendUser', conversationId, { status: 'restart-after-interrupt' })
       entry.pendingClose = true
-      void (entry.turnPromise ?? Promise.resolve()).then(() => this.startTurn(entry, text))
+      this.chainRestart(entry, entry.turnPromise, text)
       this.resetIdleTimer(conversationId)
       return true
     }
@@ -544,9 +581,9 @@ export class AntigravitySession {
       // an accepted v1 gap, not attempted here.
       slog('sendUser', conversationId, { status: 'restart-while-parked' })
       entry.pendingClose = true
-      const priorTurn = entry.turnPromise ?? Promise.resolve()
+      const priorTurn = entry.turnPromise
       entry.abort.abort()
-      void priorTurn.then(() => this.startTurn(entry, text))
+      this.chainRestart(entry, priorTurn, text)
       this.resetIdleTimer(conversationId)
       return true
     }
@@ -554,6 +591,24 @@ export class AntigravitySession {
     this.startTurn(entry, text)
     this.resetIdleTimer(conversationId)
     return true
+  }
+
+  /**
+   * Queue a restart behind the settlement of the turn being replaced. Both
+   * restart paths in `sendUser()` go through here so neither can drop the
+   * user's prompt: `startTurn()` must run whether the prior turn resolved or
+   * REJECTED, and a bare `.then()` skipped it entirely on a rejection --
+   * silently losing the message and raising an unhandled rejection with it
+   * (the prior turn's own `.catch()` had already reported the failure, so
+   * there is nothing left to report here).
+   */
+  private chainRestart(
+    entry: AntigravitySessionEntry,
+    priorTurn: Promise<void> | null,
+    text: string
+  ): void {
+    const settled = priorTurn ? priorTurn.catch(() => {}) : Promise.resolve()
+    void settled.then(() => this.startTurn(entry, text))
   }
 
   /**
@@ -568,9 +623,20 @@ export class AntigravitySession {
    * to pick the message.
    */
   private startTurn(entry: AntigravitySessionEntry, text: string): void {
+    if (entry.dead) {
+      slog('startTurn', entry.conversationId, { status: 'rejected', reason: 'dead' })
+      return
+    }
     const controller = new AbortController()
     entry.abort = controller
     entry.parked = false
+    // The flag belongs to the turn being REPLACED, and that turn's settlement
+    // handler normally clears it before this runs. When the prior turn had
+    // already settled before `sendUser()` set it, nothing ever cleared it --
+    // so THIS turn inherited it and swallowed its own `turn:end`, freezing the
+    // streaming bubble for good. Whatever it meant, it cannot apply to a turn
+    // that is only starting now.
+    entry.pendingClose = false
     // `entry.cascadeId` is undefined on a session's first turn (the cascade is
     // only established inside driveTurn() below) and populated from the second
     // turn onward — chat.ts's ingestStreamEvent() captures it here exactly
@@ -595,6 +661,7 @@ export class AntigravitySession {
         slog('turn-end', entry.conversationId, { message })
       })
       .catch((err: unknown) => {
+        this.abandonOutstanding(entry)
         if (entry.pendingClose) {
           entry.pendingClose = false
           return
@@ -610,7 +677,11 @@ export class AntigravitySession {
       })
       .finally(() => {
         if (entry.abort === controller) entry.abort = null
-        this.resetIdleTimer(entry.conversationId)
+        try {
+          this.resetIdleTimer(entry.conversationId)
+        } catch (err) {
+          slog('idle-timer-error', entry.conversationId, { error: String(err) })
+        }
       })
   }
 
@@ -630,6 +701,7 @@ export class AntigravitySession {
     initialText: string,
     signal: AbortSignal
   ): Promise<void> {
+    const previousCascadeId = entry.cascadeId
     const { cascadeId, resumed } = await this.cascadeClient.ensureCascade({
       workspacePath: entry.cwd,
       modelKeyOrEnum: entry.model,
@@ -638,6 +710,10 @@ export class AntigravitySession {
     })
     entry.cascadeId = cascadeId
     slog('cascade-ready', entry.conversationId, { cascadeId, resumed })
+
+    if (previousCascadeId && !resumed && entry.outstanding.size > 0) {
+      this.abandonOutstanding(entry)
+    }
 
     const pendingCalls = new Map<string, PendingToolCall>()
 
@@ -670,19 +746,30 @@ export class AntigravitySession {
       // Only load-bearing in 'ask' mode: the server abandons a WAITING step
       // once this elapses, so it must cover the same human-response window
       // as the broker's own wait() timeout, not the short probe placeholder.
+      // Add a 30s buffer so the server-side timeout does not race Kleron's broker.
       userInteractionTimeoutSeconds:
-        interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 : undefined,
+        interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 + 30 : undefined,
       timeoutMs: this.turnTimeoutMs(),
       abortSignal: signal
     }
 
-    let cursor = await this.consumeLeg(
+    // Only reusable against the cascade it was measured on -- a fresh cascade
+    // restarts the trajectory, and a stale hint would undercount its steps.
+    const carried =
+      entry.trajectoryCursor?.cascadeId === cascadeId ? entry.trajectoryCursor : undefined
+
+    let leg = await this.consumeLeg(
       entry,
-      protocol.run({ ...commonTurnParams, userMessage: initialText }),
+      protocol.run({
+        ...commonTurnParams,
+        userMessage: initialText,
+        ...(carried ? { cursorHint: carried.cursor } : {})
+      }),
       pendingCalls,
       signal
     )
-    if (cursor === null) return // aborted before a terminal step
+    if (leg === null) return // aborted before a terminal step
+    this.rememberTrajectory(entry, cascadeId, leg, carried?.trajectoryId)
 
     while (true) {
       const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
@@ -692,17 +779,39 @@ export class AntigravitySession {
       if (entry.outstanding.size === 0) return
 
       entry.parked = true
-      const parkResult = await this.waitForBackgroundTasks(entry, cascadeId, cursor, signal)
+      const parkResult = await this.waitForBackgroundTasks(entry, cascadeId, leg.cursor, signal)
       entry.parked = false
       if (parkResult !== 'resumed') return // 'aborted' or 'gave-up'
 
-      cursor = await this.consumeLeg(
+      const resumeTrajectoryId = entry.trajectoryCursor?.trajectoryId
+      leg = await this.consumeLeg(
         entry,
-        protocol.resume({ ...commonTurnParams, cursor }),
+        protocol.resume({
+          ...commonTurnParams,
+          cursor: leg.cursor,
+          ...(resumeTrajectoryId ? { trajectoryId: resumeTrajectoryId } : {})
+        }),
         pendingCalls,
         signal
       )
-      if (cursor === null) return
+      if (leg === null) return
+      this.rememberTrajectory(entry, cascadeId, leg, resumeTrajectoryId)
+    }
+  }
+
+  /** Carry a completed leg's cursor (and trajectoryId, if one was ever seen)
+   *  forward to the next leg and the next turn. */
+  private rememberTrajectory(
+    entry: AntigravitySessionEntry,
+    cascadeId: string,
+    leg: CascadeLegEnd,
+    priorTrajectoryId: string | undefined
+  ): void {
+    const trajectoryId = leg.trajectoryId ?? priorTrajectoryId
+    entry.trajectoryCursor = {
+      cascadeId,
+      cursor: leg.cursor,
+      ...(trajectoryId ? { trajectoryId } : {})
     }
   }
 
@@ -718,10 +827,12 @@ export class AntigravitySession {
     gen: AsyncGenerator<CascadeProtocolEvent>,
     pendingCalls: Map<string, PendingToolCall>,
     signal: AbortSignal
-  ): Promise<number | null> {
+  ): Promise<CascadeLegEnd | null> {
     for await (const ev of gen) {
       if (signal.aborted) return null
-      if (ev.type === 'complete') return ev.cursor
+      if (ev.type === 'complete') {
+        return { cursor: ev.cursor, ...(ev.trajectoryId ? { trajectoryId: ev.trajectoryId } : {}) }
+      }
       this.handleProtocolEvent(entry, ev, pendingCalls)
     }
     return null
@@ -764,6 +875,8 @@ export class AntigravitySession {
     // lasted: a daemon (a dev server) never reports back, and a per-park
     // deadline would re-park every later turn for the full wait again.
     const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
+    let consecutivePollErrors = 0
+    const MAX_CONSECUTIVE_PARK_POLL_ERRORS = 5
     while (true) {
       if (signal.aborted) return 'aborted'
       await delay(this.parkPollIntervalMs, signal)
@@ -782,9 +895,16 @@ export class AntigravitySession {
           undefined,
           signal
         )
+        consecutivePollErrors = 0
       } catch (err) {
         if (signal.aborted) return 'aborted'
-        slog('park-poll-error', entry.conversationId, { error: String(err) })
+        consecutivePollErrors++
+        slog('park-poll-error', entry.conversationId, { error: String(err), consecutivePollErrors })
+        if (consecutivePollErrors >= MAX_CONSECUTIVE_PARK_POLL_ERRORS) {
+          slog('park-poll-errors-exhausted', entry.conversationId, { consecutivePollErrors })
+          this.abandonOutstanding(entry)
+          return 'gave-up'
+        }
         continue
       }
       if ((resp.steps?.length ?? 0) > 0) {
@@ -808,6 +928,16 @@ export class AntigravitySession {
    *  which is not the same as the task having failed) so the waiting UI
    *  clears, without touching `knownChildren` (a late report from one of
    *  these still resolves via that map, same as any other second report). */
+  /** Record a child in the retention map, evicting the oldest past the cap. */
+  private rememberChild(entry: AntigravitySessionEntry, task: BackgroundTask): void {
+    entry.knownChildren.set(task.id, task)
+    while (entry.knownChildren.size > MAX_KNOWN_CHILDREN) {
+      const oldest = entry.knownChildren.keys().next()
+      if (oldest.done) break
+      entry.knownChildren.delete(oldest.value)
+    }
+  }
+
   private abandonOutstanding(
     entry: AntigravitySessionEntry,
     only: (task: BackgroundTask) => boolean = () => true
@@ -845,7 +975,14 @@ export class AntigravitySession {
       })
     } else if (ev.type === 'tool_result') {
       const pending = pendingCalls.get(ev.id)
-      if (!pending) return // no announce chunk to attribute this to
+      // A missing announce entry is no longer a reason to drop the result: the
+      // renderer joins tool cards by `callId`, so the card exists whether or
+      // not THIS leg saw the announcing call. Returning early here left those
+      // cards spinning forever -- routine after a resume, whose `pendingCalls`
+      // never saw the prior leg's announcements.
+      if (!pending) {
+        slog('tool-result-unannounced', entry.conversationId, { callId: ev.id, toolName: ev.name })
+      }
       const snapshot = buildEditSnapshotFromCascadeToolResult(ev.name, ev.result)
       if (snapshot) {
         slog('edit-snapshot', entry.conversationId, { path: snapshot.path })
@@ -880,7 +1017,18 @@ export class AntigravitySession {
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {
-      this.emit(entry, { type: 'agent:error', message: ev.error })
+      if (ev.fatal !== false) {
+        this.abandonOutstanding(entry)
+        this.emit(entry, { type: 'agent:error', message: ev.error })
+        slog('protocol-fatal-error', entry.conversationId, { error: ev.error })
+      } else {
+        this.emit(entry, {
+          type: 'agent:reasoning',
+          message: '',
+          content: ev.error
+        })
+        slog('protocol-nonfatal-error', entry.conversationId, { error: ev.error })
+      }
     } else if (ev.type === 'background_task_started') {
       this.onBackgroundTaskStarted(entry, ev)
     } else if (ev.type === 'subagents_spawned') {
@@ -935,7 +1083,10 @@ export class AntigravitySession {
       const spec = specs[i]
       const role = child.role ?? spec?.role
       const prompt = child.prompt ?? spec?.prompt
-      const model = child.model ?? spec?.model
+      const rawModel = child.model ?? spec?.model
+      const model = rawModel
+        ? (AntigravityServerManager.shared().resolveDisplayNameSync(rawModel) ?? rawModel)
+        : undefined
       const task: BackgroundTask = {
         id: child.conversationId,
         toolUseId: ev.toolCallId,
@@ -951,7 +1102,7 @@ export class AntigravitySession {
         }
       }
       entry.outstanding.set(task.id, task)
-      entry.knownChildren.set(task.id, task)
+      this.rememberChild(entry, task)
       this.emit(entry, { type: 'agent:task-started', message: task.label, backgroundTask: task })
     })
     pendingCalls.delete(ev.toolCallId)
@@ -978,6 +1129,10 @@ export class AntigravitySession {
       slog('system-message-no-sender', entry.conversationId, { content: ev.content.slice(0, 200) })
       return
     }
+    if (sender === 'system') {
+      slog('system-notice', entry.conversationId, { content: ev.content.slice(0, 200) })
+      return
+    }
     const base = entry.outstanding.get(sender) ?? entry.knownChildren.get(sender)
     if (!base) {
       slog('system-message-unknown-sender', entry.conversationId, { sender })
@@ -988,10 +1143,18 @@ export class AntigravitySession {
       ...base,
       status: 'done',
       finishedAt: Date.now(),
-      ...(isSubagent ? { subagent: { source: 'antigravity-native', result: ev.content } } : {})
+      ...(isSubagent
+        ? {
+            subagent: {
+              source: 'antigravity-native',
+              ...base.subagent,
+              result: ev.content
+            }
+          }
+        : {})
     }
     entry.outstanding.delete(sender)
-    if (isSubagent) entry.knownChildren.set(sender, task)
+    if (isSubagent) this.rememberChild(entry, task)
     this.emit(entry, { type: 'agent:task-done', message: task.label, backgroundTask: task })
     slog('system-message-task-done', entry.conversationId, { sender, isSubagent })
   }
@@ -1057,7 +1220,10 @@ export class AntigravitySession {
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
     this.abandonOutstanding(entry)
-    entry.abort?.abort()
+    if (entry.abort) {
+      entry.pendingClose = true
+      entry.abort.abort()
+    }
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
     }
@@ -1101,7 +1267,7 @@ export class AntigravitySession {
     if (!entry || entry.dead) return
     this.clearIdleTimer(entry)
 
-    const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+    const timeoutMinutes = this.idleTimeoutMinutes()
     const timeoutMs = timeoutMinutes * 60 * 1000
 
     entry.idleTimer = setTimeout(() => {

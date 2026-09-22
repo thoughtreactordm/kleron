@@ -44,6 +44,15 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
   )
     return false
 
+  // Must not be preceded by '%' (e.g. %20 in URL) or '://' (e.g. file:// or https://)
+  if (state.pos > 0 && state.src.charCodeAt(state.pos - 1) === 0x25) {
+    return false
+  }
+  const prefix = state.src.slice(Math.max(0, state.pos - 10), state.pos)
+  if (prefix.includes('://')) {
+    return false
+  }
+
   // Grab the rest of the inline token up to whitespace / punctuation
   const remaining = state.src.slice(state.pos, state.posMax + 1)
   // Find end: stop at whitespace, newline, or special markdown chars (but allow : for line number)
@@ -86,6 +95,10 @@ const fileRefInlineRule = (state: any, silent: boolean): boolean => {
  *    (`src/foo.ts:42`) also get the `chat-file-ref` treatment.
  */
 export function fileRefPlugin(md: MarkdownIt): void {
+  // Allow file:// URLs in markdown-it link validation (blocked by default in browser environments)
+  const originalValidateLink = md.validateLink.bind(md)
+  md.validateLink = (url: string) => /^file:\/\//i.test(url) || originalValidateLink(url)
+
   // ── Bare path detection in prose ──────────────────────────────────────────
   md.inline.ruler.before('text', 'file_ref', fileRefInlineRule)
 
@@ -148,17 +161,37 @@ export function fileRefPlugin(md: MarkdownIt): void {
 
   md.renderer.rules['link_open'] = (tokens, idx, options, env, self) => {
     const token = tokens[idx]
-    const href = token.attrGet('href') ?? ''
+    const rawHref = token.attrGet('href') ?? ''
+
+    // Detect file:// URI or local file links (including Windows paths like C:/...)
+    let href = rawHref
+    let isFileScheme = false
+    if (/^file:\/\/\/?/i.test(href)) {
+      isFileScheme = true
+      try {
+        href = decodeURIComponent(href.replace(/^file:\/\/\/?/i, ''))
+      } catch {
+        href = href.replace(/^file:\/\/\/?/i, '')
+      }
+      // Strip leading slash before Windows drive letter if present (e.g. /C:/path -> C:/path)
+      href = href.replace(/^\/([a-zA-Z]:)/, '$1')
+    }
+
+    const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(href)
 
     // Skip external URLs, anchor links, empty hrefs
-    if (!href || href.startsWith('#') || PROTOCOL_RE.test(href)) {
+    if (
+      !isFileScheme &&
+      !isWindowsDrive &&
+      (!href || href.startsWith('#') || PROTOCOL_RE.test(href))
+    ) {
       if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)
       return self.renderToken(tokens, idx, options)
     }
 
     if (LINK_FILE_EXT_RE.test(href)) {
-      // Strip fragment/line suffixes to get the clean file path
-      const cleaned = href.replace(/[:#].*$/, '')
+      // Strip fragment/line suffixes to get the clean file path (only match :line at end, not Windows drive letter)
+      const cleaned = href.replace(/:(\d+)$|#.*$/, '')
       // Extract line number from :N or #LN suffix
       const lineMatch = href.match(/:(\d+)$|#L?(\d+)$/i)
       const lineNum = lineMatch ? (lineMatch[1] ?? lineMatch[2]) : undefined

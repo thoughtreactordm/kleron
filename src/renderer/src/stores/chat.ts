@@ -1,7 +1,11 @@
 import { defineStore } from 'pinia'
 import { ref, reactive, computed, watch, toRaw, markRaw } from 'vue'
 
-import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
+import {
+  useAgentConfig,
+  adapterOf,
+  ANTIGRAVITY_AGENT_PREFIX
+} from '@renderer/composables/useAgentConfig'
 import { useAppStore } from '@renderer/stores/app'
 import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useSettingsStore } from '@renderer/stores/settings'
@@ -38,6 +42,7 @@ import { chatPanelId, parsePanelId } from '@shared/panelId'
 import { dockviewApi, useLayoutStore } from './layout'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { reportCritical } from '@shared/errorStrategy'
 
 export interface SlashCommand {
@@ -588,6 +593,9 @@ export const useChatStore = defineStore('chat', () => {
     const focusedKey = keyFor(_currentConvId.value)
     for (const [key, state] of convStates) {
       if (!state.agentId) continue
+      if (state.agentId.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
+        useAntigravityModels().ensureModelsLoaded()
+      }
       const agent = getAgentById(state.agentId)
       if (agent && isAgentAvailable(agent)) continue
       state.agentId = fallbackId
@@ -2730,6 +2738,9 @@ export const useChatStore = defineStore('chat', () => {
       if (conv?.composerSelection) {
         state.agentId = conv.composerSelection.agentId
         state.effort = parseEffort(conv.composerSelection.effort)
+        if (state.agentId?.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
+          useAntigravityModels().ensureModelsLoaded()
+        }
       }
       state.fafoMode = false
       state.freshMode = false
@@ -2848,10 +2859,12 @@ export const useChatStore = defineStore('chat', () => {
 
     useOllamaModels().listInstalled()
     useOpenRouterModels().listModels()
-    // Antigravity discovery is NOT eager here (unlike Ollama/OpenRouter, which
-    // are cheap daemon/network checks): for a user who has the IDE installed,
-    // discovery can spawn a ~120MB language-server process. That cost is paid
-    // lazily, only when the agent picker opens (see AgentSelector.vue).
+    // Antigravity discovery is lazy by default (avoiding a ~120MB LS spawn on startup),
+    // but if the user's sticky composer selection is an Antigravity agent, load eagerly.
+    const sticky = stickyComposerSelection()
+    if (sticky.agentId?.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
+      useAntigravityModels().ensureModelsLoaded()
+    }
     loadSlashCommands()
 
     // Populate conversation summaries up front so anything that derives from

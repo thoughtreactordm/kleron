@@ -66,6 +66,12 @@ src/
 - Keep components focused and composable. Prefer small, single-responsibility components.
 - Do not over-engineer. Only build what the current phase requires.
 
+### File References in Chat
+
+- **Always use workspace-relative paths**: e.g. `src/main/adapters/antigravity/session.ts` or `[session.ts](src/main/adapters/antigravity/session.ts)`.
+- **Never use `file:///` URIs, absolute local filesystem paths, or URL-encoded characters (e.g. `%20`)**.
+- Kleron's chat markdown parser natively intercepts workspace-relative file paths and renders them as interactive, clickable `.chat-file-ref` preview/editor pills. `file:///` URIs break or bypass this parser.
+
 ### Settings & Theming (established Phase 2.75)
 
 - **Settings consumer**: `useSettingsStore` (Pinia) in renderer — `useSettings` and `useEditorSettings` are deleted.

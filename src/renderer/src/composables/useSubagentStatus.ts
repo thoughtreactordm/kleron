@@ -35,6 +35,30 @@ export interface SubagentFallback {
   label?: string
 }
 
+/**
+ * Antigravity's server-side model enums (`MODEL_PLACEHOLDER_M318`). The main
+ * process resolves these to human labels when the child is spawned, but a run
+ * persisted BEFORE that resolution existed — or one spawned while the model
+ * catalog was still loading — hydrates with the raw token, which is meaningless
+ * in a badge.
+ */
+const RAW_MODEL_ENUM_RE = /^MODEL_[A-Z0-9_]*$/
+
+/**
+ * Antigravity's own "same model as the parent" sentinel — the only `Model`
+ * value observed live in an `invoke_subagent` payload. Not a model name, so it
+ * defers to the parent's label exactly like an unresolved enum does.
+ */
+const INHERIT_MODEL = 'inherit'
+
+/** Undefined for anything that isn't a real model name, so callers fall through. */
+export function displayableModel(model: string | undefined): string | undefined {
+  if (!model) return undefined
+  if (model.toLowerCase() === INHERIT_MODEL) return undefined
+  if (RAW_MODEL_ENUM_RE.test(model)) return undefined
+  return model
+}
+
 export function subagentTitle(
   task: BackgroundTask | undefined,
   fallback?: SubagentFallback
@@ -57,7 +81,10 @@ export function subagentDuration(task: BackgroundTask | undefined, nowMs: number
 export function useSubagentStatus(
   task: () => BackgroundTask | undefined,
   fallback?: () => SubagentFallback | undefined,
-  visible: () => boolean = () => true
+  visible: () => boolean = () => true,
+  /** The spawning session's own model — shown when the child declares
+   *  `inherit` or an enum that was never resolved to a label. */
+  parentModel: () => string | undefined = () => undefined
 ): {
   status: ComputedRef<SubagentStatus>
   isRunning: ComputedRef<boolean>
@@ -97,7 +124,14 @@ export function useSubagentStatus(
     statusColor: computed(() => SUBAGENT_STATUS_COLORS[status.value]),
     title: computed(() => subagentTitle(task(), fallback?.())),
     role: computed(() => task()?.subagent?.role ?? fallback?.()?.role),
-    model: computed(() => task()?.subagent?.model ?? fallback?.()?.model),
+    // `inherit` and unresolved enums are skipped rather than shown, so the
+    // badge lands on the parent's real model instead of `MODEL_PLACEHOLDER_M318`.
+    model: computed(
+      () =>
+        displayableModel(task()?.subagent?.model) ??
+        displayableModel(fallback?.()?.model) ??
+        displayableModel(parentModel())
+    ),
     durationLabel: computed(() => subagentDuration(task(), now.value))
   }
 }

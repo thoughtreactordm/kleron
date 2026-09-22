@@ -129,6 +129,8 @@ export class AntigravityServerManager {
   private startPromise: Promise<AntigravityEndpoint> | null = null
   /** Cache of key -> enum, valid for the current endpoint only. */
   private enumCache = new Map<string, string>()
+  /** Cache of the last fetched catalog, used for synchronous reverse-lookups. */
+  private catalogCache: Map<string, AntigravityModelInfo> | null = null
 
   // Falls back to the hardcoded defaults when the host hasn't called
   // configure() (dev harness, unit tests).
@@ -583,7 +585,20 @@ export class AntigravityServerManager {
         maxOutputTokens: v.maxOutputTokens
       })
     }
+    this.catalogCache = out
     return out
+  }
+
+  /**
+   * Synchronously resolve a server-assigned enum like "MODEL_PLACEHOLDER_M16"
+   * to its human label, using the last fetched catalog cache.
+   */
+  resolveDisplayNameSync(enumString: string): string | undefined {
+    if (!this.catalogCache) return undefined
+    for (const info of this.catalogCache.values()) {
+      if (info.enum === enumString) return info.displayName || info.key
+    }
+    return undefined
   }
 
   /**

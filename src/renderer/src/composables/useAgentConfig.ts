@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { AgentConfig } from '@renderer/types'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
+import { useSettingsStore } from '@renderer/stores/settings'
 import { getOpenAIModelCapability } from '@shared/modelCapabilities'
 import { BRAND_CAPABILITY } from '@shared/capabilities'
 import type { CapabilityId } from '@shared/capabilities'
@@ -72,20 +73,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Claude Code (via `claude` CLI) --
   {
     ...CLAUDE_BASE,
-    id: 'claude-fable-5.1',
-    label: 'Fable 5.1',
-    model: 'claude-fable-5-1',
-    metered: true
-  },
-  {
-    ...CLAUDE_BASE,
-    id: 'claude-fable-5',
-    label: 'Fable 5',
-    model: 'claude-fable-5',
-    metered: true
-  },
-  {
-    ...CLAUDE_BASE,
     id: 'claude-opus-5',
     label: 'Opus 5',
     model: 'claude-opus-5'
@@ -132,6 +119,20 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'claude-haiku',
     label: 'Haiku',
     model: 'haiku'
+  },
+  {
+    ...CLAUDE_BASE,
+    id: 'claude-fable-5.1',
+    label: 'Fable 5.1',
+    model: 'claude-fable-5-1',
+    metered: true
+  },
+  {
+    ...CLAUDE_BASE,
+    id: 'claude-fable-5',
+    label: 'Fable 5',
+    model: 'claude-fable-5',
+    metered: true
   },
   // -- Codex (via `codex` CLI) --
   ...(
@@ -244,20 +245,6 @@ const PHASE1_AGENTS: AgentConfig[] = [
   // -- Cursor (via `agent` CLI) — Claude models --
   {
     ...CURSOR_AGENT_BASE,
-    id: 'cursor-fable-5.1',
-    label: 'Fable 5.1',
-    model: 'claude-fable-5-1',
-    metered: true
-  },
-  {
-    ...CURSOR_AGENT_BASE,
-    id: 'cursor-fable-5',
-    label: 'Fable 5',
-    model: 'claude-fable-5',
-    metered: true
-  },
-  {
-    ...CURSOR_AGENT_BASE,
     id: 'cursor-opus-5',
     label: 'Opus 5',
     model: 'claude-opus-5'
@@ -291,6 +278,20 @@ const PHASE1_AGENTS: AgentConfig[] = [
     id: 'cursor-sonnet',
     label: 'Sonnet 4.6',
     model: 'claude-sonnet-4-6'
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-fable-5.1',
+    label: 'Fable 5.1',
+    model: 'claude-fable-5-1',
+    metered: true
+  },
+  {
+    ...CURSOR_AGENT_BASE,
+    id: 'cursor-fable-5',
+    label: 'Fable 5',
+    model: 'claude-fable-5',
+    metered: true
   }
 ]
 
@@ -418,6 +419,7 @@ export function resumeSessionFor(
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
+  const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
   const openrouter = useOpenRouterModels()
   const antigravity = useAntigravityModels()
@@ -441,13 +443,46 @@ export function useAgentConfig() {
 
   const availableAgents = computed(() => agents.value.filter(isAgentAvailable))
 
-  // First *available* agent — a fresh user without Claude should default to a
-  // runnable agent, not a disabled one. Falls back to the static head only if
-  // nothing is available (e.g. total PATH detection failure).
-  const defaultAgent = computed(() => availableAgents.value[0] ?? PHASE1_AGENTS[0])
+  // First *available* agent — prefer user's configured defaultModel from settings
+  // if available, else first non-metered available agent, falling back to the static head.
+  const defaultAgent = computed(() => {
+    const configuredId = settingsStore.get('chat.defaultModel') as string | undefined
+    if (configuredId) {
+      const configured = availableAgents.value.find((a) => a.id === configuredId)
+      if (configured) return configured
+    }
+    const nonMetered = availableAgents.value.find((a) => !a.metered)
+    return nonMetered ?? availableAgents.value[0] ?? PHASE1_AGENTS[0]
+  })
 
   function getAgentById(id: string): AgentConfig | undefined {
-    return agents.value.find((a) => a.id === id)
+    const found = agents.value.find((a) => a.id === id)
+    if (found) return found
+
+    // If an Antigravity agent was requested but dynamic discovery hasn't completed yet
+    // (or models.value is still empty), synthesize a provisional agent rather than
+    // returning undefined. This prevents chatStore reload / watcher from clobbering
+    // the user's Antigravity selection to a fallback CLI agent.
+    if (id.startsWith(ANTIGRAVITY_AGENT_PREFIX)) {
+      const modelKey = id.slice(ANTIGRAVITY_AGENT_PREFIX.length)
+      return {
+        id,
+        label: modelKey,
+        model: modelKey,
+        brand: 'antigravity' as const,
+        icon: 'simple-icons:google',
+        cliCommand: 'antigravity',
+        shell: AGENT_SHELL,
+        supportsRemoteControl: false,
+        supportsResume: true,
+        supportsEffort: false,
+        supportsStreamInput: false,
+        supportsVision: false,
+        supportsToolUse: true
+      }
+    }
+
+    return undefined
   }
 
   return { agents, availableAgents, defaultAgent, isAgentAvailable, getAgentById }

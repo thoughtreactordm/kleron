@@ -743,6 +743,20 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
       'Open subagent cards in the chat transcript expanded prompt activity result Task Agent invoke_subagent kleron_delegate'
   },
   {
+    id: 'chat.tools.autoExpandMode',
+    section: 'chat',
+    label: 'Tool Call Expansion',
+    description:
+      'How tool calls expand in the chat transcript active only always never auto-collapse finished running open'
+  },
+  {
+    id: 'chat.tools.maxVisibleCalls',
+    section: 'chat',
+    label: 'Max Visible Tool Calls',
+    description:
+      'How many tool calls to show in a round before folding the rest behind a show all toggle cap limit compact'
+  },
+  {
     id: 'artifacts.enabled',
     section: 'chat',
     label: 'Artifacts',

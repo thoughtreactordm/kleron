@@ -91,6 +91,19 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
           void window.api.openExternal(url.toString())
           return
         }
+        if (url.protocol === 'file:') {
+          event.preventDefault()
+          event.stopPropagation()
+          const decodedPath = decodeURIComponent(url.pathname).replace(/^\/([a-zA-Z]:)/, '$1')
+          const lineMatch = (url.hash || url.search).match(/L?(\d+)/i)
+          const line = lineMatch ? parseInt(lineMatch[1], 10) : undefined
+          const filePath = resolveProjectFilePath(
+            decodedPath,
+            chatStore.chatSession.worktreePath ?? appStore.currentProject?.path
+          )
+          void editorPanel.openFile(filePath, line !== undefined ? { line } : undefined)
+          return
+        }
       } catch {
         // Let malformed or nonstandard links fall through to the browser.
       }

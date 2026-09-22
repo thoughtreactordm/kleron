@@ -30,4 +30,30 @@ describe('fileRefPlugin', () => {
     const code = md.renderInline('[`src/app.ts`](src/app.ts)')
     expect(code.match(/chat-file-ref/g)?.length).toBe(1)
   })
+
+  it('transforms file:// URIs with URL-encoding into chat-file-ref elements', () => {
+    const rendered = md.renderInline(
+      '[session.ts](file:///C:/Users/steph/Documents/Software%20Dev/Workspace/kleron/src/session.ts)'
+    )
+    expect(rendered).toContain('class="chat-file-ref"')
+    expect(rendered).toContain(
+      'data-path="C:/Users/steph/Documents/Software Dev/Workspace/kleron/src/session.ts"'
+    )
+    expect(rendered).toContain('session.ts')
+    // Must not be split into raw text or have multiple broken refs
+    expect(rendered.match(/chat-file-ref/g)?.length).toBe(1)
+  })
+
+  it('supports Windows drive letter paths in markdown links', () => {
+    const rendered = md.renderInline('[app.ts](C:/project/src/app.ts)')
+    expect(rendered).toContain('class="chat-file-ref"')
+    expect(rendered).toContain('data-path="C:/project/src/app.ts"')
+  })
+
+  it('does not split URL-encoded paths in prose into bare file refs', () => {
+    const text = 'Check https://example.com/dir%20name/src/test.ts for info'
+    const rendered = md.renderInline(text)
+    // The bare path rule must not have stolen /src/test.ts out of the URL
+    expect(rendered).not.toContain('chat-file-ref')
+  })
 })

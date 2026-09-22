@@ -205,10 +205,8 @@
           :class="[roundPartsGapClass, useToolCards ? 'chat-round-box' : '']"
         >
           <template v-if="useToolCards">
-            <RoundGroupView
-              v-for="(g, gIdx) in groupRoundParts(seg.parts)"
-              :key="gIdx"
-              :group="g"
+            <RoundCardList
+              :parts="seg.parts"
               :streaming="streaming"
               :keep-expanded="keepToolCardsExpanded"
             />
@@ -234,7 +232,7 @@ import { useChatConversation } from '@renderer/composables/useChatConversation'
 import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import RoundPart from './RoundPart.vue'
-import RoundGroupView from './RoundGroupView.vue'
+import RoundCardList from './RoundCardList.vue'
 import ChatDiffCard from './ChatDiffCard.vue'
 import ChatPlanCard from './ChatPlanCard.vue'
 import ChatArtifactCard from './ChatArtifactCard.vue'
@@ -246,7 +244,6 @@ import type {
   PlanPart,
   RoundInnerPart
 } from '@renderer/composables/useMessageSegments'
-import { groupRoundParts } from '@renderer/composables/useMessageSegments'
 
 const props = defineProps<{
   segments: Segment[]

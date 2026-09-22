@@ -42,9 +42,17 @@
       v-if="stepItems.length"
       class="flex flex-col gap-1.5"
     >
-      <span class="text-xs font-medium uppercase tracking-wide text-muted">Activity</span>
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-medium uppercase tracking-wide text-muted">Activity</span>
+        <span
+          v-if="stepItems.length > MAX_VISIBLE_ACTIVITY"
+          class="text-xs text-dimmed tabular-nums"
+        >
+          {{ stepItems.length }} steps
+        </span>
+      </div>
       <template
-        v-for="(item, i) in stepItems"
+        v-for="(item, i) in visibleStepItems"
         :key="i"
       >
         <div
@@ -58,6 +66,25 @@
           :streaming="isRunning"
         />
       </template>
+
+      <div
+        v-if="stepItems.length > MAX_VISIBLE_ACTIVITY"
+        class="flex justify-center pt-1"
+      >
+        <UButton
+          variant="ghost"
+          color="neutral"
+          size="xs"
+          :icon="showAllActivity ? 'i-lucide-chevron-up' : 'i-lucide-chevron-down'"
+          :label="
+            showAllActivity
+              ? 'Show fewer steps'
+              : `Show all ${stepItems.length} steps (${stepItems.length - visibleStepItems.length} hidden)`
+          "
+          class="text-xs text-muted hover:text-default"
+          @click="showAllActivity = !showAllActivity"
+        />
+      </div>
     </div>
 
     <!-- Result -->
@@ -190,5 +217,22 @@ const stepItems = computed<StepRenderItem[]>(() => {
   }
   flush()
   return items
+})
+
+const MAX_VISIBLE_ACTIVITY = 5
+const showAllActivity = ref(false)
+
+const visibleStepItems = computed<StepRenderItem[]>(() => {
+  if (stepItems.value.length <= MAX_VISIBLE_ACTIVITY || showAllActivity.value) {
+    return stepItems.value
+  }
+  // While running, keep first 4 items + active/last item so current activity is always visible
+  if (isRunning.value && stepItems.value.length > MAX_VISIBLE_ACTIVITY) {
+    return [
+      ...stepItems.value.slice(0, MAX_VISIBLE_ACTIVITY - 1),
+      stepItems.value[stepItems.value.length - 1]
+    ]
+  }
+  return stepItems.value.slice(0, MAX_VISIBLE_ACTIVITY)
 })
 </script>

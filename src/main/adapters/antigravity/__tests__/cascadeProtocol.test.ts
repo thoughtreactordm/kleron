@@ -262,7 +262,7 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
       status: 'CORTEX_STEP_STATUS_DONE',
       errorMessage: { shouldShowUser: true, error: { userErrorMessage: 'boom' } }
     }
-    expect(mapCascadeStepToEvents(shown)).toEqual([{ type: 'error', error: 'boom' }])
+    expect(mapCascadeStepToEvents(shown)).toEqual([{ type: 'error', error: 'boom', fatal: false }])
 
     const modelOnly: CascadeStep = {
       type: 'CORTEX_STEP_TYPE_ERROR_MESSAGE',
@@ -270,6 +270,54 @@ describe('mapCascadeStepToEvents -- typed step mapping', () => {
       errorMessage: { shouldShowModel: true }
     }
     expect(mapCascadeStepToEvents(modelOnly)).toEqual([])
+  })
+
+  it('maps non-DONE terminal tool statuses to tool_error so tool cards do not leak running', () => {
+    for (const status of [
+      'CORTEX_STEP_STATUS_CANCELED',
+      'CORTEX_STEP_STATUS_INVALID',
+      'CORTEX_STEP_STATUS_CLEARED',
+      'CORTEX_STEP_STATUS_INTERRUPTED'
+    ]) {
+      const step: CascadeStep = {
+        type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+        status,
+        metadata: { toolCall: { id: 'call_x', name: 'run_command' } }
+      }
+      const events = mapCascadeStepToEvents(step)
+      expect(events).toHaveLength(1)
+      expect(events[0]).toMatchObject({
+        type: 'tool_error',
+        id: 'call_x',
+        name: 'run_command'
+      })
+    }
+  })
+
+  it('maps non-DONE planner response status to fatal error and suppresses text', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_ERROR',
+      plannerResponse: { response: 'partial text that must not be emitted' },
+      error: { userErrorMessage: 'planner crashed' }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'error', error: 'planner crashed', fatal: true }
+    ])
+  })
+
+  it('maps client_stream_error stop reason to fatal error and suppresses text', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      plannerResponse: {
+        response: 'aborted stream text',
+        stopReason: STOP_REASON_CLIENT_STREAM_ERROR
+      }
+    }
+    expect(mapCascadeStepToEvents(step)).toEqual([
+      { type: 'error', error: 'Cascade generation cancelled.', fatal: true }
+    ])
   })
 })
 
@@ -355,6 +403,29 @@ describe('mapCascadeStepToEvents -- background-task launch detection', () => {
     })
   })
 
+  it('extracts taskId and description from a JSON-stringified runCommand payload with escaped newlines', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_cmd', name: 'run_command' } },
+      runCommand: {
+        output:
+          'Tool is running as a background task with task id: 334afb7c-fbe0-4864-89a1-122dc6a471d6/task-19\n' +
+          'Task Description: Timer: 60s, Prompt: Check in on subagents\n' +
+          'Task logs are available at: file:///tmp/log\nYOU MUST TAKE ONE OF ...'
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({
+      type: 'background_task_started',
+      taskId: '334afb7c-fbe0-4864-89a1-122dc6a471d6/task-19',
+      toolCallId: 'call_cmd',
+      toolName: 'run_command',
+      description: 'Timer: 60s, Prompt: Check in on subagents'
+    })
+  })
+
   it('does not fire on an ordinary tool_result with no launch text', () => {
     const step: CascadeStep = {
       type: 'CORTEX_STEP_TYPE_LIST_DIRECTORY',
@@ -422,6 +493,51 @@ describe('mapCascadeStepToEvents -- invoke_subagent (native subagent spawn)', ()
           role: 'Test Coverage Reviewer',
           prompt: 'Check test coverage.',
           model: 'gemini-3.7-flash-high'
+        }
+      ]
+    })
+  })
+
+  it('typed invokeSubagent.results: preserves index alignment when an earlier result is missing a conversationId', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: announceCall },
+      invokeSubagent: {
+        subagents: [
+          {
+            role: 'Subagent 0',
+            model: 'gemini-3.7-flash',
+            initialPrompt: 'Prompt 0'
+          },
+          {
+            role: 'Subagent 1',
+            model: 'gemini-3.7-pro',
+            initialPrompt: 'Prompt 1'
+          }
+        ],
+        results: [
+          {
+            // Missing conversationId at index 0
+            logAbsoluteUri: 'file:///failed/transcript.jsonl'
+          },
+          {
+            conversationId: 'child-1-id',
+            logAbsoluteUri: 'file:///b/transcript.jsonl'
+          }
+        ]
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events[1]).toEqual({
+      type: 'subagents_spawned',
+      toolCallId: 'call_sub',
+      children: [
+        {
+          conversationId: 'child-1-id',
+          role: 'Subagent 1',
+          prompt: 'Prompt 1',
+          model: 'gemini-3.7-pro'
         }
       ]
     })
@@ -682,7 +798,12 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(2)
     // Phase 2A step 9: a WAITING cascade can't be answered yet, so it must
     // not be left parked server-side.
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     // Plan step 4 is opt-in: with no handler the answer RPC is never reached
     // and the default request body carries no interaction mode.
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
@@ -727,7 +848,12 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     )
 
     expect((events[0] as { error: string }).error).not.toMatch(/"/)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
   })
 
   it('surfaces a rejected SendUserCascadeMessage as an error event, not a thrown exception', async () => {
@@ -746,7 +872,7 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     )
 
     expect(events).toEqual([
-      { type: 'error', error: 'neither PlanModel nor RequestedModel specified' }
+      { type: 'error', error: 'neither PlanModel nor RequestedModel specified', fatal: true }
     ])
     expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(1)
   })
@@ -780,10 +906,16 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     // A visible in-flight step is the server asserting liveness, so it is
     // waited out, never nudged.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
-      error: expect.stringMatching(/timed out/i)
+      error: expect.stringMatching(/timed out/i),
+      fatal: true
     })
   })
 
@@ -811,6 +943,72 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     expect(events).toEqual([])
     // Must not have polled after the abort.
     expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries transient poll failures with backoff and succeeds on subsequent poll', async () => {
+    const fake = fakeClient()
+    let polls = 0
+    fake.getCascadeTrajectorySteps.mockImplementation(async () => {
+      polls++
+      if (polls === 1) return { steps: [] } // baseline cursor capture
+      if (polls === 2) throw new Error('transient 503 network glitch')
+      return { steps: [terminalPlannerResponse] }
+    })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    // Poll 2 threw, was retried, Poll 3 succeeded and returned terminalPlannerResponse + complete
+    expect(events.some((e) => e.type === 'complete')).toBe(true)
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(3)
+  })
+
+  it('yields fatal error when consecutive poll retries are exhausted', async () => {
+    const fake = fakeClient()
+    let polls = 0
+    fake.getCascadeTrajectorySteps.mockImplementation(async () => {
+      polls++
+      if (polls === 1) return { steps: [] } // baseline cursor capture
+      throw new Error('persistent connection refusal')
+    })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(events).toEqual([{ type: 'error', error: 'persistent connection refusal', fatal: true }])
+    // 1 baseline + 1 initial fail + 3 retries = 5 calls
+    expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(5)
+  })
+
+  it('handles malformed responses where steps is not an array without crashing', async () => {
+    const fake = fakeClient()
+    let polls = 0
+    fake.getCascadeTrajectorySteps.mockImplementation(async () => {
+      polls++
+      if (polls === 1) return { steps: [] }
+      if (polls === 2) return { steps: null as unknown as CascadeStep[] }
+      return { steps: [terminalPlannerResponse] }
+    })
+
+    const protocol = new AntigravityCascadeProtocol({
+      cascadeClient: client(fake),
+      pollIntervalMs: 0
+    })
+    const events = await collect(
+      protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
+    )
+
+    expect(events.some((e) => e.type === 'complete')).toBe(true)
   })
 })
 
@@ -908,10 +1106,16 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
     // Exactly one nudge: a loop that ignored the first gives no reason to
     // think a second would land.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(2)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
-      error: expect.stringMatching(/did not respond to a nudge/)
+      error: expect.stringMatching(/did not respond to a nudge/),
+      fatal: true
     })
     expect(events.some((e) => e.type === 'complete')).toBe(false)
   })
@@ -940,10 +1144,16 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
       protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
     )
 
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
-      error: expect.stringMatching(/nudge was rejected/)
+      error: expect.stringMatching(/nudge was rejected/),
+      fatal: true
     })
   })
 
@@ -1375,7 +1585,13 @@ describe('WAITING with an interaction handler', () => {
     // No nudge: the only send is the user's message. A nudge here would inject
     // a user turn into a cascade that is mid-prompt.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
-    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 4 })
+    // The harvested trajectoryId rides out on `complete` so the next leg (a
+    // resume, which has no USER_INPUT echo of its own) can be seeded with it.
+    expect(events[events.length - 1]).toEqual({
+      type: 'complete',
+      cursor: 4,
+      trajectoryId: 't1'
+    })
   })
 
   it('cancels when the handler declines (null), without calling the answer RPC', async () => {
@@ -1394,9 +1610,14 @@ describe('WAITING with an interaction handler', () => {
     )
 
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
-      { type: 'error', error: expect.stringMatching(/declined .* "runCommand"/) }
+      { type: 'error', error: expect.stringMatching(/declined .* "runCommand"/), fatal: true }
     ])
   })
 
@@ -1418,9 +1639,18 @@ describe('WAITING with an interaction handler', () => {
     )
 
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
-      { type: 'error', error: expect.stringMatching(/handler failed \(renderer gone\)/) }
+      {
+        type: 'error',
+        error: expect.stringMatching(/handler failed \(renderer gone\)/),
+        fatal: true
+      }
     ])
   })
 
@@ -1440,9 +1670,18 @@ describe('WAITING with an interaction handler', () => {
       protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
     )
 
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
-      { type: 'error', error: expect.stringMatching(/rejected \(400 unknown interaction\)/) }
+      {
+        type: 'error',
+        error: expect.stringMatching(/rejected \(400 unknown interaction\)/),
+        fatal: true
+      }
     ])
   })
 
@@ -1464,8 +1703,15 @@ describe('WAITING with an interaction handler', () => {
 
     expect(handler).not.toHaveBeenCalled()
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
-    expect(events).toEqual([{ type: 'error', error: expect.stringMatching(/no trajectoryId/) }])
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
+    expect(events).toEqual([
+      { type: 'error', error: expect.stringMatching(/no trajectoryId/), fatal: true }
+    ])
   })
 
   it('returns silently, without answering, when the turn is aborted while the handler is waiting on a human', async () => {

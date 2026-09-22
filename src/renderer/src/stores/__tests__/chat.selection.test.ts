@@ -394,4 +394,36 @@ describe('per-conversation composer selection', () => {
     chat.currentConversationId = 'conv-B'
     expect(chat.selectedAgent?.id).not.toBe('cursor-sonnet')
   })
+
+  it('preserves Antigravity selection across reload when catalog is initially empty', async () => {
+    const caps = useCapabilitiesStore()
+    const antigravityModels = useAntigravityModels().models
+
+    // Simulate pre-reload state: conversation has an Antigravity agent selected
+    chat.currentConversationId = 'conv-ag'
+    const agent = catalogAgent('antigravity:gemini-3-flash-agent')
+    chat.selectedAgent = agent
+
+    expect(chat.selectedAgent?.id).toBe('antigravity:gemini-3-flash-agent')
+
+    // Simulate renderer reload: models ref starts empty before discovery
+    antigravityModels.value = []
+
+    // Simulate capabilities detection settling after reload
+    mockRefresh(h, CAP_ALL_AVAILABLE)
+    await caps.refresh()
+    await nextTick()
+
+    // Selection must NOT be clobbered to Fable 5.1 or fallback
+    expect(chat.selectedAgent?.id).toBe('antigravity:gemini-3-flash-agent')
+    expect(chat.selectedAgent?.metered).not.toBe(true)
+
+    // When catalog discovery completes, display name resolves
+    antigravityModels.value = [
+      { key: 'gemini-3-flash-agent', displayName: 'Gemini 3.8 Flash (High)' }
+    ]
+    await nextTick()
+
+    expect(chat.selectedAgent?.label).toBe('Gemini 3.8 Flash (High)')
+  })
 })
