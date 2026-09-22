@@ -26,6 +26,9 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_wiki_search',
   'kleron_wiki_create',
   'kleron_wiki_update',
+  // Chat history FTS. Text-only and cheap — it returns snippets, not whole
+  // messages, unless the caller opts in.
+  'kleron_chat_search',
   'kleron_create_artifact',
   'kleron_screenshot_artifact',
   // Preview observe loop (WS18) — text-legible only; screenshot, network and
@@ -54,4 +57,42 @@ export const CURATED_KLERON_TOOL_NAMES = new Set([
   'kleron_ouro_stop_run',
   'kleron_ouro_kill_run',
   'kleron_ouro_delete_run'
+])
+
+/**
+ * Registry tools deliberately kept off the curated menu, so that "not curated"
+ * is always a decision rather than an oversight.
+ *
+ * Every `KLERON_TOOLS` entry must appear in exactly one of these two sets --
+ * `curatedKleronToolNames.test.ts` fails otherwise. Without that, a newly
+ * registered tool silently defaults to invisible on the http-agentic loop while
+ * still working over MCP, which is hard to notice: it looks like the model
+ * "chose not to" use it. `kleron_chat_search` shipped that way.
+ */
+export const DELIBERATELY_UNCURATED_KLERON_TOOL_NAMES = new Set([
+  // Vision- or volume-heavy preview tools: curated targets small local models
+  // that usually lack vision and drown in a full request log.
+  'kleron_preview_screenshot',
+  'kleron_preview_network',
+  'kleron_preview_evaluate',
+  'kleron_preview_click',
+  'kleron_preview_type',
+  // Preview session lifecycle: driving the dev server is an operator action,
+  // not something a small local model should start or stop on its own.
+  'kleron_preview_start',
+  'kleron_preview_stop',
+  'kleron_preview_status',
+  'kleron_preview_reload',
+  // Workspace-mutating or window-driving verbs, held back for the same reason.
+  'kleron_open_project',
+  'kleron_create_project',
+  'kleron_change_settings',
+  'kleron_open_card',
+  'kleron_open_doc',
+  // Destructive; the curated menu offers create/update/move but not delete.
+  'kleron_kanban_delete_card',
+  // Workstreams are themselves gated off by default (workstreams.enabled).
+  'kleron_workstream_list',
+  'kleron_workstream_create',
+  'kleron_workstream_update'
 ])
