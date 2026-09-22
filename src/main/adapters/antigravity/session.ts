@@ -668,7 +668,7 @@ export class AntigravitySession {
       const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
       if (maxAgeMs === 0) return
       // Drop tasks already past their wait (a long-lived daemon) so they cannot park this turn.
-      this.failOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
+      this.abandonOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
       if (entry.outstanding.size === 0) return
 
       entry.parked = true
@@ -718,7 +718,7 @@ export class AntigravitySession {
    * mapping), 'aborted' on `interrupt()`/`stop()`/a parked-restart
    * `sendUser()`, or 'gave-up' once `backgroundWaitMaxSeconds` elapses with
    * nothing ever reporting back -- in which case every outstanding task is
-   * marked failed here so the waiting UI clears (see `failOutstanding`).
+   * marked abandoned here so the waiting UI clears (see `abandonOutstanding`).
    * A transient poll error is logged and retried up to the same deadline,
    * not surfaced as `agent:error` -- one failed poll is not the turn failing.
    */
@@ -748,7 +748,7 @@ export class AntigravitySession {
       if (signal.aborted) return 'aborted'
       await delay(this.parkPollIntervalMs, signal)
       if (signal.aborted) return 'aborted'
-      this.failOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
+      this.abandonOutstanding(entry, (task) => Date.now() - task.startedAt >= maxAgeMs)
       if (entry.outstanding.size === 0) {
         slog('background-wait-timeout', entry.conversationId, {})
         return 'gave-up'
@@ -784,17 +784,22 @@ export class AntigravitySession {
 
   /** Every case that ends a turn's background wait without a real answer --
    *  a max-wait deadline, `interrupt()`, or `stop()` -- clears `outstanding`
-   *  the same way: mark each task failed so the waiting UI clears, without
-   *  touching `knownChildren` (a late report from one of these still resolves
-   *  via that map, same as any other second report). */
-  private failOutstanding(
+   *  the same way: mark each task abandoned (Kleron stopped waiting on it,
+   *  which is not the same as the task having failed) so the waiting UI
+   *  clears, without touching `knownChildren` (a late report from one of
+   *  these still resolves via that map, same as any other second report). */
+  private abandonOutstanding(
     entry: AntigravitySessionEntry,
     only: (task: BackgroundTask) => boolean = () => true
   ): void {
     for (const task of [...entry.outstanding.values()]) {
       if (!only(task)) continue
-      const failed: BackgroundTask = { ...task, status: 'failed', finishedAt: Date.now() }
-      this.emit(entry, { type: 'agent:task-done', message: failed.label, backgroundTask: failed })
+      const abandoned: BackgroundTask = { ...task, status: 'abandoned', finishedAt: Date.now() }
+      this.emit(entry, {
+        type: 'agent:task-done',
+        message: abandoned.label,
+        backgroundTask: abandoned
+      })
       entry.outstanding.delete(task.id)
     }
   }
@@ -975,8 +980,8 @@ export class AntigravitySession {
    * Cascade keeps generating server-side unless told to stop. Cleans up any
    * outstanding background work regardless of whether the turn was parked --
    * `cancelInvocation`'s own `killBackgroundTasks` defaults to true, so the
-   * server is about to kill those tasks anyway; marking them failed here just
-   * keeps the client-side waiting UI honest about it. Closes with exactly one
+   * server is about to kill those tasks anyway; marking them abandoned here
+   * just keeps the client-side waiting UI honest about it. Closes with exactly one
    * `turn:end('interrupted')` via `startTurn()`'s own `.then()` (it checks
    * `controller.signal.aborted`), whether the turn was parked or not.
    */
@@ -987,7 +992,7 @@ export class AntigravitySession {
     // Cancel any tool-permission card awaiting the user on a Kleron MCP tool
     // call before aborting — otherwise a live question card outlives the turn.
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Interrupted')
-    this.failOutstanding(entry)
+    this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
@@ -1031,7 +1036,7 @@ export class AntigravitySession {
     entry.dead = true
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
-    this.failOutstanding(entry)
+    this.abandonOutstanding(entry)
     entry.abort?.abort()
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})

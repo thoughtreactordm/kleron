@@ -65,7 +65,11 @@ export interface BackgroundTask {
   label: string
   /** Unix epoch (ms) when the task started, from the parser's clock. */
   startedAt: number
-  status: 'running' | 'done' | 'failed'
+  /** `'abandoned'` is terminal like `'done'`/`'failed'`, but means neither: Kleron
+   *  stopped waiting on the task (a max-wait deadline, an interrupt, or a session
+   *  stop) without the task itself reporting anything — it may still be running
+   *  server-side (a daemon/dev server). Never repurpose `'failed'` for this. */
+  status: 'running' | 'done' | 'failed' | 'abandoned'
   /** Unix epoch (ms) when the task reached a terminal status. */
   finishedAt?: number
   /** `task_notification.output_file` — path to the captured task output. */

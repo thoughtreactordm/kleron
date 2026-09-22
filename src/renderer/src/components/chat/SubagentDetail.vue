@@ -75,6 +75,12 @@
       Failed — no result returned.
     </p>
     <p
+      v-else-if="status === 'abandoned'"
+      class="text-xs italic text-muted"
+    >
+      Stopped waiting — Kleron is no longer tracking this task; it may still be running.
+    </p>
+    <p
       v-else-if="status === 'untracked'"
       class="text-xs italic text-muted"
     >

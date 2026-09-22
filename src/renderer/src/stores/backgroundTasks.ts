@@ -156,8 +156,10 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     if (!convId) return
     const m = tasksMap(convId)
 
-    const terminal =
-      event.type === 'agent:task-done' || task.status === 'done' || task.status === 'failed'
+    // `!== 'running'` (rather than an explicit `'done' | 'failed'` list) so
+    // any non-running status -- including 'abandoned' -- is dropped from this
+    // running-only list, instead of leaking forever.
+    const terminal = event.type === 'agent:task-done' || task.status !== 'running'
 
     // Terminal → drop from the live list; otherwise upsert as running.
     if (terminal) {
@@ -280,9 +282,9 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
    * state always wins over whatever SQLite captured. A persisted run whose
    * status is still `'running'` means the app reloaded mid-task: the CLI
    * process that would have reported completion is gone, so it can never
-   * reach a real terminal event. It's loaded as `'failed'` with no
-   * `finishedAt`/result — those would be fabricated, since the CLI never
-   * actually reported them.
+   * reach a real terminal event. It's loaded as `'abandoned'` (Kleron simply
+   * stopped tracking it, not a failure) with no `finishedAt`/result — those
+   * would be fabricated, since the CLI never actually reported them.
    */
   async function hydrateConversation(convId: string): Promise<void> {
     if (hydratedConvIds.has(convId)) return
@@ -293,7 +295,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       for (const row of rows) {
         if (map.has(row.taskId)) continue // live state wins
         const task: BackgroundTask =
-          row.task.status === 'running' ? { ...row.task, status: 'failed' } : row.task
+          row.task.status === 'running' ? { ...row.task, status: 'abandoned' } : row.task
         map.set(row.taskId, { task, steps: row.steps })
       }
     } catch (err) {

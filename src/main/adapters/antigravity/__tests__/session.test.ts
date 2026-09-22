@@ -510,7 +510,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     )
   })
 
-  it('interrupt() while parked: stops the watcher, cancels server-side, clears outstanding as failed, and closes with turn:end "interrupted"', async () => {
+  it('interrupt() while parked: stops the watcher, cancels server-side, clears outstanding as abandoned, and closes with turn:end "interrupted"', async () => {
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
     nextRunEvents.push(async function* () {
@@ -530,10 +530,36 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     await waitForEventType('turn:end')
 
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
-    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'failed' })
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'abandoned' })
     const turnEnds = parserEvents().filter((e) => e.type === 'turn:end')
     expect(turnEnds).toHaveLength(1)
     expect(turnEnds[0].message).toBe('interrupted')
+    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+  })
+
+  it('stop() while parked: cancels server-side and clears outstanding as abandoned, not failed', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:waiting')
+
+    // A healthy long-running dev server that never reports back must not be
+    // relabeled "failed" just because Kleron stopped tracking it on stop().
+    session.stop('c1')
+    await waitForEventType('agent:task-done')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'abandoned' })
     expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
   })
 
@@ -570,7 +596,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'done' })
   })
 
-  it('gives up quietly once backgroundWaitMaxSeconds elapses: outstanding tasks marked failed, turn:end, no server-side cancel', async () => {
+  it('gives up quietly once backgroundWaitMaxSeconds elapses: outstanding tasks marked abandoned, turn:end, no server-side cancel', async () => {
     settingsWith({ 'antigravity.backgroundWaitMaxSeconds': 0.02 })
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })
     await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
@@ -589,7 +615,7 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     await waitForEventType('turn:end')
 
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
-    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'failed' })
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'abandoned' })
     expect(clientInstances[0].cancelInvocation).not.toHaveBeenCalled()
   })
 
@@ -613,6 +639,6 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
 
     expect(parserEvents().some((e) => e.type === 'turn:waiting')).toBe(false)
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
-    expect(done?.backgroundTask).toMatchObject({ id: 'dev-server', status: 'failed' })
+    expect(done?.backgroundTask).toMatchObject({ id: 'dev-server', status: 'abandoned' })
   })
 })
