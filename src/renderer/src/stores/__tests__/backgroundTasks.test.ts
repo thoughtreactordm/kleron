@@ -512,3 +512,86 @@ describe('backgroundTasks store — subagent run persistence', () => {
     expect(task?.subagent?.prompt).toBe('interrupted')
   })
 })
+
+// ---------------------------------------------------------------------------
+// `subagentsFor` — the retained per-conversation list the in-panel drawer's tab
+// strip reads. Distinct from `tasksFor`, which drops a task the moment it goes
+// terminal: the drawer stays open on a finished subagent's result, so its tab
+// has to outlive the run.
+// ---------------------------------------------------------------------------
+
+describe('backgroundTasks store — subagentsFor (drawer tab source)', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  function startSubagent(convId: string, id: string, startedAt: number, role: string): void {
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', streamTerminal(convId), {
+        backgroundTask: {
+          id,
+          taskType: 'subagent',
+          label: role,
+          startedAt,
+          status: 'running',
+          subagent: { source: 'claude-native', role }
+        }
+      })
+    )
+  }
+
+  it('returns an empty list for an unknown or null conversation', () => {
+    const store = useBackgroundTasksStore()
+    expect(store.subagentsFor('nobody')).toEqual([])
+    expect(store.subagentsFor(null)).toEqual([])
+    expect(store.subagentsFor(undefined)).toEqual([])
+  })
+
+  it('lists every retained subagent oldest first', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-2', 2_000, 'Database Debugger')
+    startSubagent('conv-a', 'sa-1', 1_000, 'Codebase Researcher')
+
+    expect(store.subagentsFor('conv-a').map((t) => t.id)).toEqual(['sa-1', 'sa-2'])
+  })
+
+  it('KEEPS a finished subagent, unlike the running-only tasksFor', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-1', 1_000, 'Codebase Researcher')
+    startSubagent('conv-a', 'sa-2', 2_000, 'Database Debugger')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', streamTerminal('conv-a'), {
+        backgroundTask: {
+          id: 'sa-1',
+          taskType: 'subagent',
+          label: 'Codebase Researcher',
+          startedAt: 1_000,
+          finishedAt: 3_000,
+          status: 'done',
+          subagent: { source: 'claude-native', role: 'Codebase Researcher', result: 'found it' }
+        }
+      })
+    )
+
+    // The bar loses the row...
+    expect(store.tasksFor('conv-a').map((t) => t.id)).toEqual(['sa-2'])
+    // ...but the drawer keeps the tab, with its result attached.
+    const retained = store.subagentsFor('conv-a')
+    expect(retained.map((t) => t.id)).toEqual(['sa-1', 'sa-2'])
+    expect(retained[0].status).toBe('done')
+    expect(retained[0].subagent?.result).toBe('found it')
+  })
+
+  it('does not leak subagents across conversations', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-a', 1_000, 'A')
+    startSubagent('conv-b', 'sa-b', 1_000, 'B')
+
+    expect(store.subagentsFor('conv-a').map((t) => t.id)).toEqual(['sa-a'])
+    expect(store.subagentsFor('conv-b').map((t) => t.id)).toEqual(['sa-b'])
+  })
+})

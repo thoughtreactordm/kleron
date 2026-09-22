@@ -200,6 +200,20 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       .sort((a, b) => a.startedAt - b.startedAt)
   }
 
+  /**
+   * Every retained subagent of a conversation, oldest first — including ones
+   * that have already finished. `tasksFor` deliberately drops a task the moment
+   * it goes terminal, which is right for a "what is running" bar but wrong for
+   * anything that has to keep offering a finished subagent (the drawer's tabs
+   * stay switchable after the work is done).
+   */
+  function subagentsFor(convId: string | null | undefined): BackgroundTask[] {
+    if (!convId) return []
+    const m = subagentsByConversation.get(convId)
+    if (!m) return []
+    return [...m.values()].map((e) => e.task).sort((a, b) => a.startedAt - b.startedAt)
+  }
+
   /** A single retained subagent task by id (e.g. a `kleron_delegate` jobId). */
   function subagentTask(
     convId: string | null | undefined,
@@ -337,6 +351,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     tasksFor,
     countFor,
     subagentsForCall,
+    subagentsFor,
     subagentTask,
     subagentSteps,
     subagentExpandSignal,
