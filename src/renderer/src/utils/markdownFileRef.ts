@@ -180,7 +180,11 @@ export function fileRefPlugin(md: MarkdownIt): void {
     const isWindowsDrive = /^[a-zA-Z]:[\\/]/.test(href)
 
     // Skip external URLs, anchor links, empty hrefs
-    if (!isFileScheme && !isWindowsDrive && (!href || href.startsWith('#') || PROTOCOL_RE.test(href))) {
+    if (
+      !isFileScheme &&
+      !isWindowsDrive &&
+      (!href || href.startsWith('#') || PROTOCOL_RE.test(href))
+    ) {
       if (originalLinkOpen) return originalLinkOpen(tokens, idx, options, env, self)
       return self.renderToken(tokens, idx, options)
     }

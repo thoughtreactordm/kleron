@@ -101,7 +101,7 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
             decodedPath,
             chatStore.chatSession.worktreePath ?? appStore.currentProject?.path
           )
-          void editorPanel.openFile(filePath, line)
+          void editorPanel.openFile(filePath, line !== undefined ? { line } : undefined)
           return
         }
       } catch {

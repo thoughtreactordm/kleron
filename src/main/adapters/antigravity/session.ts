@@ -266,6 +266,14 @@ export class AntigravitySession {
     }
   }
 
+  private idleTimeoutMinutes(): number {
+    try {
+      return settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+    } catch {
+      return 60
+    }
+  }
+
   /** How long a turn that ended with background work still outstanding stays
    *  parked before giving up quietly. 0 ends the turn immediately -- see
    *  `driveTurn()`. Falls back to the schema default (900s). */
@@ -364,6 +372,7 @@ export class AntigravitySession {
       pendingClose: false,
       knownChildren: new Map()
     }
+    if (this.sessions.has(conversationId)) this.stop(conversationId)
     this.sessions.set(conversationId, entry)
     this.resetIdleTimer(conversationId)
     slog('start', conversationId, { terminalId, model: entry.model, mcp: !!mcpSessionToken })
@@ -568,6 +577,10 @@ export class AntigravitySession {
    * to pick the message.
    */
   private startTurn(entry: AntigravitySessionEntry, text: string): void {
+    if (entry.dead) {
+      slog('startTurn', entry.conversationId, { status: 'rejected', reason: 'dead' })
+      return
+    }
     const controller = new AbortController()
     entry.abort = controller
     entry.parked = false
@@ -595,6 +608,7 @@ export class AntigravitySession {
         slog('turn-end', entry.conversationId, { message })
       })
       .catch((err: unknown) => {
+        this.abandonOutstanding(entry)
         if (entry.pendingClose) {
           entry.pendingClose = false
           return
@@ -610,7 +624,11 @@ export class AntigravitySession {
       })
       .finally(() => {
         if (entry.abort === controller) entry.abort = null
-        this.resetIdleTimer(entry.conversationId)
+        try {
+          this.resetIdleTimer(entry.conversationId)
+        } catch (err) {
+          slog('idle-timer-error', entry.conversationId, { error: String(err) })
+        }
       })
   }
 
@@ -630,6 +648,7 @@ export class AntigravitySession {
     initialText: string,
     signal: AbortSignal
   ): Promise<void> {
+    const previousCascadeId = entry.cascadeId
     const { cascadeId, resumed } = await this.cascadeClient.ensureCascade({
       workspacePath: entry.cwd,
       modelKeyOrEnum: entry.model,
@@ -638,6 +657,10 @@ export class AntigravitySession {
     })
     entry.cascadeId = cascadeId
     slog('cascade-ready', entry.conversationId, { cascadeId, resumed })
+
+    if (previousCascadeId && !resumed && entry.outstanding.size > 0) {
+      this.abandonOutstanding(entry)
+    }
 
     const pendingCalls = new Map<string, PendingToolCall>()
 
@@ -670,8 +693,9 @@ export class AntigravitySession {
       // Only load-bearing in 'ask' mode: the server abandons a WAITING step
       // once this elapses, so it must cover the same human-response window
       // as the broker's own wait() timeout, not the short probe placeholder.
+      // Add a 30s buffer so the server-side timeout does not race Kleron's broker.
       userInteractionTimeoutSeconds:
-        interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 : undefined,
+        interactionMode === 'ask' ? this.interactionTimeoutMinutes() * 60 + 30 : undefined,
       timeoutMs: this.turnTimeoutMs(),
       abortSignal: signal
     }
@@ -764,6 +788,8 @@ export class AntigravitySession {
     // lasted: a daemon (a dev server) never reports back, and a per-park
     // deadline would re-park every later turn for the full wait again.
     const maxAgeMs = this.backgroundWaitMaxSeconds() * 1000
+    let consecutivePollErrors = 0
+    const MAX_CONSECUTIVE_PARK_POLL_ERRORS = 5
     while (true) {
       if (signal.aborted) return 'aborted'
       await delay(this.parkPollIntervalMs, signal)
@@ -782,9 +808,16 @@ export class AntigravitySession {
           undefined,
           signal
         )
+        consecutivePollErrors = 0
       } catch (err) {
         if (signal.aborted) return 'aborted'
-        slog('park-poll-error', entry.conversationId, { error: String(err) })
+        consecutivePollErrors++
+        slog('park-poll-error', entry.conversationId, { error: String(err), consecutivePollErrors })
+        if (consecutivePollErrors >= MAX_CONSECUTIVE_PARK_POLL_ERRORS) {
+          slog('park-poll-errors-exhausted', entry.conversationId, { consecutivePollErrors })
+          this.abandonOutstanding(entry)
+          return 'gave-up'
+        }
         continue
       }
       if ((resp.steps?.length ?? 0) > 0) {
@@ -880,7 +913,18 @@ export class AntigravitySession {
     } else if (ev.type === 'stall_nudge') {
       slog('stall-nudge', entry.conversationId, { idleMs: ev.idleMs, attempt: ev.attempt })
     } else if (ev.type === 'error') {
-      this.emit(entry, { type: 'agent:error', message: ev.error })
+      if (ev.fatal !== false) {
+        this.abandonOutstanding(entry)
+        this.emit(entry, { type: 'agent:error', message: ev.error })
+        slog('protocol-fatal-error', entry.conversationId, { error: ev.error })
+      } else {
+        this.emit(entry, {
+          type: 'agent:reasoning',
+          message: '',
+          content: ev.error
+        })
+        slog('protocol-nonfatal-error', entry.conversationId, { error: ev.error })
+      }
     } else if (ev.type === 'background_task_started') {
       this.onBackgroundTaskStarted(entry, ev)
     } else if (ev.type === 'subagents_spawned') {
@@ -1057,7 +1101,10 @@ export class AntigravitySession {
     this.clearIdleTimer(entry)
     kleronMcpInteractionBroker.cancelByConversation(conversationId, 'Session ended')
     this.abandonOutstanding(entry)
-    entry.abort?.abort()
+    if (entry.abort) {
+      entry.pendingClose = true
+      entry.abort.abort()
+    }
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
     }
@@ -1101,7 +1148,7 @@ export class AntigravitySession {
     if (!entry || entry.dead) return
     this.clearIdleTimer(entry)
 
-    const timeoutMinutes = settingsService.get('chat.claudeSessionIdleTimeoutMinutes')
+    const timeoutMinutes = this.idleTimeoutMinutes()
     const timeoutMs = timeoutMinutes * 60 * 1000
 
     entry.idleTimer = setTimeout(() => {

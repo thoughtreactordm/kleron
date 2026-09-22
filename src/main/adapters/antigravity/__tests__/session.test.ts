@@ -39,7 +39,12 @@ const { protocolCtor, clientCtor, protocolInstances, clientInstances, nextRunEve
 
     const clientCtor = vi.fn(() => {
       const inst = {
-        ensureCascade: vi.fn().mockResolvedValue({ cascadeId: 'cascade-1', resumed: false }),
+        ensureCascade: vi
+          .fn()
+          .mockImplementation(async (params?: { persistedCascadeId?: string }) => ({
+            cascadeId: params?.persistedCascadeId ?? 'cascade-1',
+            resumed: !!params?.persistedCascadeId
+          })),
         cancelInvocation: vi.fn().mockResolvedValue(undefined),
         // Empty by default -- a park's watcher loop keeps polling until a
         // test arms a non-empty response (or the max-wait deadline gives up).
@@ -209,7 +214,10 @@ describe('AntigravitySession -- interaction-mode wiring', () => {
     const askInstance = protocolInstances[protocolInstances.length - 1]
     expect(askInstance.opts.interactionHandler).toBeInstanceOf(Function)
     expect(askInstance.run).toHaveBeenCalledWith(
-      expect.objectContaining({ interactionMode: 'ask', userInteractionTimeoutSeconds: 30 * 60 })
+      expect.objectContaining({
+        interactionMode: 'ask',
+        userInteractionTimeoutSeconds: 30 * 60 + 30
+      })
     )
   })
 
@@ -681,5 +689,138 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     expect(parserEvents().some((e) => e.type === 'turn:waiting')).toBe(false)
     const done = parserEvents().find((e) => e.type === 'agent:task-done')
     expect(done?.backgroundTask).toMatchObject({ id: 'dev-server', status: 'abandoned' })
+  })
+
+  it('startTurn: does not run a turn if session was stopped while send was queued', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-1',
+        toolCallId: 'call_1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+    session.sendUser('c1', 'first')
+    await waitForEventType('turn:waiting')
+
+    // While parked, queue a second send:
+    session.sendUser('c1', 'second')
+    // Stop the session before the queued turn can run:
+    session.stop('c1')
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    // The second turn must not have executed turn:start
+    const turnStarts = parserEvents().filter((e) => e.type === 'turn:start')
+    expect(turnStarts).toHaveLength(1)
+  })
+
+  it('handleProtocolEvent: non-fatal error emits agent:reasoning without agent:error', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield { type: 'error', error: 'Recoverable server advisory', fatal: false }
+      yield { type: 'text', content: 'Turn continued' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'test')
+    await waitForEventType('turn:end')
+
+    const errors = parserEvents().filter((e) => e.type === 'agent:error')
+    expect(errors).toHaveLength(0)
+    const reasoning = parserEvents().find(
+      (e) =>
+        e.type === 'agent:reasoning' &&
+        (e as { content?: string }).content === 'Recoverable server advisory'
+    )
+    expect(reasoning).toBeDefined()
+  })
+
+  it('handleProtocolEvent: fatal error emits agent:error and abandons outstanding tasks', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'bg-1',
+        toolCallId: 'c1',
+        toolName: 'run_command'
+      }
+      yield { type: 'error', error: 'Unrecoverable transport failure', fatal: true }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'test')
+    await waitForEventType('turn:end')
+
+    const errors = parserEvents().filter((e) => e.type === 'agent:error')
+    expect(errors).toHaveLength(1)
+    expect(errors[0].message).toBe('Unrecoverable transport failure')
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'bg-1', status: 'abandoned' })
+  })
+
+  it('waitForBackgroundTasks: abandons outstanding tasks and gives up after 5 consecutive poll errors', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'task-park',
+        toolCallId: 'c1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    clientInstances[0].getCascadeTrajectorySteps.mockRejectedValue(new Error('connection reset'))
+
+    session.sendUser('c1', 'go')
+    await waitForEventType('turn:waiting')
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'task-park', status: 'abandoned' })
+    expect(clientInstances[0].getCascadeTrajectorySteps).toHaveBeenCalledTimes(5)
+  })
+
+  it('driveTurn: abandons prior outstanding tasks if subsequent turn fails to resume cascade', async () => {
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+
+    nextRunEvents.push(async function* () {
+      yield {
+        type: 'background_task_started',
+        taskId: 'old-task',
+        toolCallId: 'c1',
+        toolName: 'run_command'
+      }
+      yield { type: 'complete', cursor: 2 }
+    })
+    session.sendUser('c1', 'turn 1')
+    await waitForEventType('turn:waiting')
+
+    // Simulate server respawn on turn 2 where persistedCascadeId cannot be loaded
+    clientInstances[0].ensureCascade.mockResolvedValueOnce({
+      cascadeId: 'cascade-2-new',
+      resumed: false
+    })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'new trajectory' }
+      yield { type: 'complete', cursor: 2 }
+    })
+
+    session.sendUser('c1', 'turn 2')
+    await waitForEventType('turn:end')
+
+    const done = parserEvents().find((e) => e.type === 'agent:task-done')
+    expect(done?.backgroundTask).toMatchObject({ id: 'old-task', status: 'abandoned' })
   })
 })

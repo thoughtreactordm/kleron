@@ -227,7 +227,7 @@ export type CascadeProtocolEvent =
   // event arrives.
   | { type: 'tool_result'; id: string; name: string; result: string; description?: string }
   | { type: 'tool_error'; id: string; name: string; error: string; description?: string }
-  | { type: 'error'; error: string }
+  | { type: 'error'; error: string; fatal?: boolean }
   // Internal signal, not a transcript chunk: the turn went silent and is being
   // woken. The provider logs it; the user sees nothing unless the nudge fails.
   | { type: 'stall_nudge'; idleMs: number; attempt: number }
@@ -305,8 +305,20 @@ type AnswerOutcome =
   | { outcome: 'aborted' }
   | { outcome: 'failed'; error: string }
 
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
+function delay(ms: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve()
+      return
+    }
+    const done = (): void => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, ms)
+    signal?.addEventListener('abort', done, { once: true })
+  })
 }
 
 // `permission` is [LIVE] as of 2026-09-16: a `run_command` WAITING step's
@@ -497,6 +509,17 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
 
   if (type === STEP_TYPE_PLANNER_RESPONSE) {
     const pr = step.plannerResponse ?? {}
+    if (status !== STATUS_DONE) {
+      const msg =
+        step.error?.userErrorMessage ??
+        step.error?.shortError ??
+        step.error?.fullError ??
+        'Cascade planner step failed.'
+      return [{ type: 'error', error: msg, fatal: true }]
+    }
+    if (pr.stopReason === STOP_REASON_CLIENT_STREAM_ERROR) {
+      return [{ type: 'error', error: 'Cascade generation cancelled.', fatal: true }]
+    }
     const events: CascadeProtocolEvent[] = []
     // `thinking` is dropped, not folded into 'text': StreamChunk has no
     // 'thinking' member, and sendMessage persists 'text' content as the
@@ -538,7 +561,7 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
         em.error?.shortError ??
         em.error?.fullError ??
         'The Cascade agent reported an error.'
-      return [{ type: 'error', error: msg }]
+      return [{ type: 'error', error: msg, fatal: false }]
     }
     return []
   }
@@ -554,19 +577,6 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // step's `metadata.toolSummary`, a sibling of `metadata.toolCall`, not
     // from anything inside the tool call's own arguments.
     const description = step.metadata?.toolSummary ?? step.metadata?.toolAction
-    if (status === STATUS_ERROR) {
-      const msg =
-        step.error?.userErrorMessage ??
-        step.error?.shortError ??
-        step.error?.fullError ??
-        'Cascade tool step failed.'
-      return [{ type: 'tool_error', id: toolCall.id, name: toolCall.name, error: msg, description }]
-    }
-    if (status === STATUS_CANCELED) {
-      // The provider's own abortController path already stops yielding on
-      // cancellation; nothing more to say here.
-      return []
-    }
     if (status === STATUS_DONE) {
       const result = extractResultPayload(step)
       const events: CascadeProtocolEvent[] = [
@@ -593,6 +603,22 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       }
       return events
     }
+
+    // Every non-DONE terminal status (STATUS_ERROR, STATUS_CANCELED, STATUS_INVALID, STATUS_CLEARED, STATUS_INTERRUPTED)
+    // must resolve the tool card with a tool_error rather than leaking the pending call.
+    const fallbackMsg =
+      status === STATUS_CANCELED
+        ? 'Cascade tool step was canceled.'
+        : status === STATUS_INTERRUPTED
+          ? 'Cascade tool step was interrupted.'
+          : status === STATUS_CLEARED
+            ? 'Cascade tool step was cleared.'
+            : status === STATUS_INVALID
+              ? 'Cascade tool step was invalid.'
+              : 'Cascade tool step failed.'
+    const msg =
+      step.error?.userErrorMessage ?? step.error?.shortError ?? step.error?.fullError ?? fallbackMsg
+    return [{ type: 'tool_error', id: toolCall.id, name: toolCall.name, error: msg, description }]
   }
   return []
 }
@@ -765,7 +791,7 @@ export class AntigravityCascadeProtocol {
     } catch {
       // The error below is what the caller acts on.
     }
-    yield { type: 'error', error }
+    yield { type: 'error', error, fatal: true }
   }
 
   /**
@@ -796,6 +822,8 @@ export class AntigravityCascadeProtocol {
     let stall: CascadeStallState = initialCascadeStallState(this.now())
     let harvestedTrajectoryId: string | undefined
     const answeredStepIndexes = new Set<number>()
+    let consecutivePollErrors = 0
+    const MAX_POLL_RETRIES = 3
 
     while (true) {
       if (abortSignal?.aborted) return
@@ -808,11 +836,19 @@ export class AntigravityCascadeProtocol {
           undefined,
           abortSignal
         )
+        consecutivePollErrors = 0
       } catch (err) {
-        yield { type: 'error', error: describeError(err) }
+        if (abortSignal?.aborted) return
+        consecutivePollErrors++
+        if (consecutivePollErrors <= MAX_POLL_RETRIES) {
+          const backoffMs = Math.min(250 * Math.pow(2, consecutivePollErrors - 1), 2000)
+          await delay(backoffMs, abortSignal)
+          continue
+        }
+        yield { type: 'error', error: describeError(err), fatal: true }
         return
       }
-      const steps = resp.steps ?? []
+      const steps = Array.isArray(resp?.steps) ? resp.steps : []
 
       let advanced = 0
       let turnDone = false
@@ -861,7 +897,13 @@ export class AntigravityCascadeProtocol {
           pending = { status: status ?? '', fingerprint: pendingStepFingerprint(step) }
           break
         }
-        for (const ev of mapCascadeStepToEvents(step)) yield ev
+        let stepEvents: CascadeProtocolEvent[] = []
+        try {
+          stepEvents = mapCascadeStepToEvents(step)
+        } catch (err) {
+          yield { type: 'error', error: `Failed to map step: ${describeError(err)}`, fatal: false }
+        }
+        for (const ev of stepEvents) yield ev
         advanced++
         if (isCascadeTurnTerminal(step)) {
           turnDone = true
@@ -918,7 +960,7 @@ export class AntigravityCascadeProtocol {
         return
       }
 
-      await delay(this.pollIntervalMs)
+      await delay(this.pollIntervalMs, abortSignal)
     }
   }
 
@@ -959,7 +1001,7 @@ export class AntigravityCascadeProtocol {
       )
       cursor = before.steps?.length ?? 0
     } catch (err) {
-      yield { type: 'error', error: describeError(err) }
+      yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
 
@@ -987,7 +1029,7 @@ export class AntigravityCascadeProtocol {
     try {
       await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
     } catch (err) {
-      yield { type: 'error', error: describeError(err) }
+      yield { type: 'error', error: describeError(err), fatal: true }
       return
     }
 
