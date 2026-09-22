@@ -140,6 +140,15 @@ export class AgentParser {
    * `task_notification`.
    */
   private subagentTaskIds = new Set<string>()
+  /**
+   * Tasks whose `task_updated` terminal patch already removed them from
+   * `backgroundTasks`, parked here until their `task_notification` arrives so
+   * that notification's `agent:task-done` carries the real label/toolUseId/
+   * subagent prompt rather than a stub. Insertion-ordered and capped — a task
+   * that ends with no notification is evicted once the cap is hit.
+   */
+  private endedTasks = new Map<string, BackgroundTask>()
+  private static readonly MAX_ENDED_TASKS = 100
   /** Accumulates Cursor thinking deltas until `thinking/completed`. */
   private cursorThinkingBuffer = ''
   private usageSource: UsageSource
@@ -555,6 +564,18 @@ export class AgentParser {
           if (terminal) {
             task.finishedAt = Date.now()
             this.backgroundTasks.delete(taskId)
+            // The CLI's task_notification follows this terminal patch. Park
+            // the full record so that notification can carry label/toolUseId/
+            // subagent prompt instead of rebuilding a stub whose label is the
+            // result summary (observed: subagent rows persisted with the whole
+            // report as their label). Bounded; drained by the notification.
+            if (existing) {
+              this.endedTasks.set(taskId, existing)
+              if (this.endedTasks.size > AgentParser.MAX_ENDED_TASKS) {
+                const oldest = this.endedTasks.keys().next().value
+                if (oldest !== undefined) this.endedTasks.delete(oldest)
+              }
+            }
           } else if (existing) {
             this.backgroundTasks.set(taskId, task)
           }
@@ -565,12 +586,14 @@ export class AgentParser {
           if (!taskId) return []
           const status = obj.status as string | undefined
           const summary = obj.summary as string | undefined
-          const existing = this.backgroundTasks.get(taskId)
+          const existing = this.backgroundTasks.get(taskId) ?? this.endedTasks.get(taskId)
           const wasSubagent = existing?.subagent != null || this.subagentTaskIds.has(taskId)
           const task: BackgroundTask = {
             ...(existing ?? {
               id: taskId,
-              label: summary || 'Background task',
+              // Never the summary: that is the task's RESULT, and consumers
+              // merge a defined label over the one task_started carried.
+              label: 'Background task',
               startedAt: Date.now(),
               status: 'running'
             })
@@ -579,12 +602,17 @@ export class AgentParser {
           task.finishedAt = Date.now()
           task.outputFile = obj.output_file as string | undefined
           // Consumers merge `subagent` fields across events rather than
-          // replacing — this notification only ever learns `result`, not the
-          // original prompt/role (those already went out on `task_started`).
+          // replacing — this notification learns `result`; prompt/role ride
+          // along from the parked record when the terminal patch preceded us.
           if (wasSubagent) {
-            task.subagent = { source: 'claude-native', ...(summary != null && { result: summary }) }
+            task.subagent = {
+              ...existing?.subagent,
+              source: 'claude-native',
+              ...(summary != null && { result: summary })
+            }
           }
           this.backgroundTasks.delete(taskId)
+          this.endedTasks.delete(taskId)
           this.subagentTaskIds.delete(taskId)
           return [this.makeEvent('agent:task-done', task.label, { backgroundTask: task })]
         }

@@ -163,7 +163,7 @@
       <UFormField
         v-show="vis('chat.subagents.expandByDefault')"
         label="Expand Subagents by Default"
-        description="Open subagent cards in the chat transcript expanded — prompt, activity, and result visible without a click."
+        description="Open subagent cards in the chat transcript expanded — prompt, activity, and result visible without a click. Off keeps them collapsed, even while the subagent is running, until you open one."
       >
         <USwitch v-model="chatSubagentsExpandByDefault" />
       </UFormField>

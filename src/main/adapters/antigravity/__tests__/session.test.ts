@@ -596,6 +596,47 @@ describe('AntigravitySession -- background tasks and self-resuming turns', () =>
     expect(done?.backgroundTask).toMatchObject({ id: 'task-1', status: 'done' })
   })
 
+  it('sendUser() while an interrupted turn is still unwinding: accepted, queued behind it, and only the new turn closes the bubble', async () => {
+    // Live 2026-09-22: interrupt at T, sendUser at T+231ms while driveTurn()
+    // was still settling -> rejected 'turn-in-flight', and the OLD turn's
+    // turn:end "interrupted" then closed the renderer's fresh bubble as
+    // "Agent completed with no text output."
+    const session = new AntigravitySession({ parkPollIntervalMs: 5 })
+    await session.start({ conversationId: 'c1', cwd: '', model: 'gemini-3.7-flash-high' })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'working on the first thing' }
+      // Slow unwind: the leg keeps the turn in flight for a while after abort.
+      await new Promise((r) => setTimeout(r, 40))
+      yield { type: 'complete', cursor: 1 }
+    })
+    nextRunEvents.push(async function* () {
+      yield { type: 'text', content: 'second reply' }
+      yield { type: 'complete', cursor: 3 }
+    })
+
+    session.sendUser('c1', 'first')
+    await waitForEventType('turn:start')
+
+    session.interrupt('c1')
+    // Synchronously after interrupt: the old controller is aborted but not
+    // yet cleared -- exactly the window that used to reject.
+    const accepted = session.sendUser('c1', 'second, right after Stop')
+    expect(accepted).toBe(true)
+    // A third send in the same window must not chain another start.
+    expect(session.sendUser('c1', 'third')).toBe(false)
+
+    await waitForEventCount('turn:start', 2)
+    await waitForEventType('turn:end')
+
+    const turnEnds = parserEvents().filter((e) => e.type === 'turn:end')
+    expect(turnEnds).toHaveLength(1)
+    expect(turnEnds[0].message).not.toBe('interrupted')
+    expect(
+      parserEvents().some((e) => e.type === 'agent:reasoning' && e.content === 'second reply')
+    ).toBe(true)
+    expect(clientInstances[0].cancelInvocation).toHaveBeenCalledWith('cascade-1')
+  })
+
   it('gives up quietly once backgroundWaitMaxSeconds elapses: outstanding tasks marked abandoned, turn:end, no server-side cancel', async () => {
     settingsWith({ 'antigravity.backgroundWaitMaxSeconds': 0.02 })
     const session = new AntigravitySession({ parkPollIntervalMs: 5 })

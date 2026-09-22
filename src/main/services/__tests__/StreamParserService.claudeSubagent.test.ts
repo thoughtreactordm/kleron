@@ -239,6 +239,40 @@ describe('AgentParser — Claude native subagent (Agent/Task) events', () => {
     })
   })
 
+  it('task-done keeps the label, toolUseId and prompt through the task_updated → task_notification ordering', () => {
+    // task_updated's terminal patch removes the task before task_notification
+    // arrives. The notification used to rebuild a stub whose LABEL was the
+    // result summary — persisted subagent rows carried the whole report as
+    // their label (observed 2026-09-22).
+    const { events } = run([TASK_STARTED, TASK_UPDATED, TASK_NOTIFICATION])
+    const done = events.find((e) => e.type === 'agent:task-done')
+    expect(done).toBeDefined()
+    expect(done!.backgroundTask).toMatchObject({
+      id: 'task1',
+      toolUseId: 'toolu_parent1',
+      taskType: 'local_agent',
+      label: 'Calculate 17 times 23',
+      status: 'done',
+      subagent: {
+        source: 'claude-native',
+        prompt: 'Compute 17*23 without using any tools. Just calculate it and report the number.',
+        role: 'general-purpose',
+        result: '17 × 23 = 391'
+      }
+    })
+    expect(done!.backgroundTask?.label).not.toContain('391')
+
+    // Same ordering for a plain background command: label stays the description.
+    const bash = run([BASH_TASK_STARTED, BASH_TASK_UPDATED, BASH_TASK_NOTIFICATION])
+    const bashDone = bash.events.find((e) => e.type === 'agent:task-done')
+    expect(bashDone!.backgroundTask).toMatchObject({
+      label: 'Sleep 12 seconds then print SPIKE_DONE',
+      toolUseId: 'toolu_bash1',
+      status: 'done'
+    })
+    expect(bashDone!.backgroundTask?.subagent).toBeUndefined()
+  })
+
   it('routes tagged child text to agent:task-updated with a text subagentStep, not agent:reasoning', () => {
     const { events } = run([TASK_STARTED, CHILD_TEXT])
     expect(events.some((e) => e.type === 'agent:reasoning')).toBe(false)

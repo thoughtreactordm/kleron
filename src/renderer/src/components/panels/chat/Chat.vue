@@ -373,7 +373,8 @@
         <ChatTaskChecklist :tasks="convTasks" />
 
         <ChatWaitingBar
-          :tasks="convWaitingTasks"
+          :tasks="convWaitingTasks.length ? convWaitingTasks : convRunningTasks"
+          :parked="convWaitingTasks.length > 0"
           :conversation-id="effectiveConvId"
         />
 
@@ -549,6 +550,7 @@ import SkillSuggestionBar from '@renderer/components/chat/SkillSuggestionBar.vue
 import ChatPermissionPrompt from '@renderer/components/chat/ChatPermissionPrompt.vue'
 import ChatTaskChecklist from '@renderer/components/chat/ChatTaskChecklist.vue'
 import ChatWaitingBar from '@renderer/components/chat/ChatWaitingBar.vue'
+import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import ChatQueueBar from '@renderer/components/chat/ChatQueueBar.vue'
 import type { AgentConfig, ChatGagGif, ChatMessage, ChatMessagePart } from '../../../types'
 import type { ContextCard } from '@shared/contextCards'
@@ -651,6 +653,12 @@ const convChatSession = computed(() => chatStore.getChatSessionFor(effectiveConv
 const convPermissions = computed(() => chatStore.getPermissionsFor(effectiveConvId.value))
 const convTasks = computed(() => chatStore.getTasksFor(effectiveConvId.value))
 const convWaitingTasks = computed(() => chatStore.getWaitingTasksFor(effectiveConvId.value))
+// The bar above the composer lists background work whether the turn is parked
+// on it (`turn:waiting` snapshot) or still live with subagents/commands in
+// flight (running-only registry). Claude's foreground `Agent` calls never park
+// the turn, so without the live list they'd only ever show as transcript cards.
+const backgroundTasksStore = useBackgroundTasksStore()
+const convRunningTasks = computed(() => backgroundTasksStore.tasksFor(effectiveConvId.value))
 const convQueue = computed(() => chatStore.getQueueFor(effectiveConvId.value))
 const convSkillSuggestions = computed(() => chatStore.getSkillSuggestionsFor(effectiveConvId.value))
 const convQueueHold = computed<'none' | 'stopped' | 'manual'>(() => {

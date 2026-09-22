@@ -502,8 +502,28 @@ export class AntigravitySession {
       return false
     }
     if (entry.abort && !entry.parked) {
-      slog('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
-      return false
+      if (!entry.abort.signal.aborted) {
+        slog('sendUser', conversationId, { status: 'rejected', reason: 'turn-in-flight' })
+        return false
+      }
+      // interrupt() already aborted this turn, but driveTurn() takes a few
+      // hundred ms to unwind before startTurn()'s .finally() clears
+      // `entry.abort`. A send landing in that window (Stop then type, or the
+      // queue's push path) used to be rejected as 'turn-in-flight' -- and the
+      // renderer's optimistic bubble was then closed by the OLD turn's
+      // turn:end as "no text output" (observed live 2026-09-22, 231ms gap).
+      // Queue the new turn behind the old settlement instead, exactly like
+      // the parked restart below: `pendingClose` makes the old settlement
+      // emit nothing, so the new turn owns the visible bubble.
+      if (entry.pendingClose) {
+        slog('sendUser', conversationId, { status: 'rejected', reason: 'restart-already-pending' })
+        return false
+      }
+      slog('sendUser', conversationId, { status: 'restart-after-interrupt' })
+      entry.pendingClose = true
+      void (entry.turnPromise ?? Promise.resolve()).then(() => this.startTurn(entry, text))
+      this.resetIdleTimer(conversationId)
+      return true
     }
 
     if (entry.abort && entry.parked) {

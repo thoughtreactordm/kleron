@@ -923,19 +923,30 @@ export const useChatStore = defineStore('chat', () => {
     readState(convId).queuePaused = paused
   }
 
-  /** Pop the next queued message (FIFO). Returns null when the queue is empty. */
+  /**
+   * Pop the next queued message (FIFO). Returns null when the queue is empty.
+   *
+   * Unwrapped with `toRaw`: an element read through the reactive queue comes
+   * back as a Vue proxy, and its object-valued fields (`imageBlocks`, `parts`)
+   * are then handed to `ipcRenderer.invoke`, whose structured clone rejects
+   * proxies with "An object could not be cloned". The direct send path never
+   * touches the store, which is why only queued messages with images failed.
+   */
   function dequeueMessage(convId: string | null): QueuedChatMessage | null {
-    return readState(convId).messageQueue.shift() ?? null
+    const next = readState(convId).messageQueue.shift()
+    return next ? toRaw(next) : null
   }
 
   /**
    * Remove a specific queued message and hand it back — the "push" path, where
    * the user promotes a message out of order to interrupt the running turn.
+   * Unwrapped for the same reason as `dequeueMessage`.
    */
   function takeQueued(convId: string | null, id: string): QueuedChatMessage | null {
     const queue = readState(convId).messageQueue
     const idx = queue.findIndex((m) => m.id === id)
-    return idx === -1 ? null : (queue.splice(idx, 1)[0] ?? null)
+    const taken = idx === -1 ? undefined : queue.splice(idx, 1)[0]
+    return taken ? toRaw(taken) : null
   }
 
   function removeQueued(convId: string | null, id: string): void {
@@ -1495,6 +1506,13 @@ export const useChatStore = defineStore('chat', () => {
     state.messages.push(message)
     if (streamTerminal) {
       state.streamingTurnTerminalId = terminalId
+      // A stream session reuses one terminal id across turns. Starting a new
+      // turn supersedes any soft stop on it: when the send lands while the
+      // interrupted turn is still unwinding, the session (Antigravity) queues
+      // the new turn behind it and suppresses the old turn:end — the only
+      // thing that would otherwise clear this flag — so the new turn's output
+      // would be discarded as the old turn's tail.
+      if (state.softStopTerminal === terminalId) state.softStopTerminal = null
     } else {
       state.activeTerminalId = terminalId
     }
@@ -1845,7 +1863,15 @@ export const useChatStore = defineStore('chat', () => {
         const streamCwd =
           state.chatSession.worktreePath ?? state.cwd ?? useAppStore().currentProject?.path
         enhancePlanContent(msg)
-          .then(() => injectDiffCard(terminalId, msg, state.messages, streamCwd))
+          // A bubble that never streamed anything (a send that failed before
+          // the agent saw it) must not pick up a "Net changes" card for work
+          // the previous turn did — it read as a reply to a message that was
+          // actually lost (observed live 2026-09-22).
+          .then(() =>
+            msg.parts?.length
+              ? injectDiffCard(terminalId, msg, state.messages, streamCwd)
+              : undefined
+          )
           // Every completion-time injection has now run — freeze the bubble out
           // of the reactive graph (WS20-10) before it persists and scrolls away.
           .then(() => freezeCompletedMessage(state, msg))
