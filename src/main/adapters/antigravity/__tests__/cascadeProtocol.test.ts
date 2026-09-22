@@ -798,7 +798,12 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     expect(fake.getCascadeTrajectorySteps).toHaveBeenCalledTimes(2)
     // Phase 2A step 9: a WAITING cascade can't be answered yet, so it must
     // not be left parked server-side.
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     // Plan step 4 is opt-in: with no handler the answer RPC is never reached
     // and the default request body carries no interaction mode.
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
@@ -843,7 +848,12 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     )
 
     expect((events[0] as { error: string }).error).not.toMatch(/"/)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
   })
 
   it('surfaces a rejected SendUserCascadeMessage as an error event, not a thrown exception', async () => {
@@ -896,7 +906,12 @@ describe('AntigravityCascadeProtocol.run -- polling loop', () => {
     // A visible in-flight step is the server asserting liveness, so it is
     // waited out, never nudged.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
       error: expect.stringMatching(/timed out/i),
@@ -1091,7 +1106,12 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
     // Exactly one nudge: a loop that ignored the first gives no reason to
     // think a second would land.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(2)
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
       error: expect.stringMatching(/did not respond to a nudge/),
@@ -1124,7 +1144,12 @@ describe('AntigravityCascadeProtocol.run -- stall nudging', () => {
       protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
     )
 
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events[events.length - 1]).toEqual({
       type: 'error',
       error: expect.stringMatching(/nudge was rejected/),
@@ -1560,7 +1585,13 @@ describe('WAITING with an interaction handler', () => {
     // No nudge: the only send is the user's message. A nudge here would inject
     // a user turn into a cascade that is mid-prompt.
     expect(fake.sendUserCascadeMessage).toHaveBeenCalledTimes(1)
-    expect(events[events.length - 1]).toEqual({ type: 'complete', cursor: 4 })
+    // The harvested trajectoryId rides out on `complete` so the next leg (a
+    // resume, which has no USER_INPUT echo of its own) can be seeded with it.
+    expect(events[events.length - 1]).toEqual({
+      type: 'complete',
+      cursor: 4,
+      trajectoryId: 't1'
+    })
   })
 
   it('cancels when the handler declines (null), without calling the answer RPC', async () => {
@@ -1579,7 +1610,12 @@ describe('WAITING with an interaction handler', () => {
     )
 
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
       { type: 'error', error: expect.stringMatching(/declined .* "runCommand"/), fatal: true }
     ])
@@ -1603,7 +1639,12 @@ describe('WAITING with an interaction handler', () => {
     )
 
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
       {
         type: 'error',
@@ -1629,7 +1670,12 @@ describe('WAITING with an interaction handler', () => {
       protocol.run({ cascadeId: 'c1', modelKeyOrEnum: 'MODEL_PLACEHOLDER_M318', userMessage: 'hi' })
     )
 
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
       {
         type: 'error',
@@ -1657,7 +1703,12 @@ describe('WAITING with an interaction handler', () => {
 
     expect(handler).not.toHaveBeenCalled()
     expect(fake.handleUserInteraction).not.toHaveBeenCalled()
-    expect(fake.cancelInvocation).toHaveBeenCalledWith('c1', true, undefined, undefined)
+    expect(fake.cancelInvocation).toHaveBeenCalledWith(
+      'c1',
+      true,
+      undefined,
+      expect.any(AbortSignal)
+    )
     expect(events).toEqual([
       { type: 'error', error: expect.stringMatching(/no trajectoryId/), fatal: true }
     ])

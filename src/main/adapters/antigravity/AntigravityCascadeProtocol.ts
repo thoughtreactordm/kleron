@@ -193,6 +193,15 @@ export interface CascadeTurnParams {
    * `cascadeStallWatchdog.ts` for the idle budget that catches a dead loop.
    */
   timeoutMs?: number
+  /**
+   * A lower bound on this cascade's trajectory length -- normally the `cursor`
+   * a prior turn's `complete` reported. The pre-send cursor capture fetches
+   * from here instead of 0, so a long-lived cascade stops re-downloading its
+   * whole history every turn just to read `.length`. Must never exceed the
+   * real length (the count would come out short); omit it whenever that is not
+   * guaranteed, and the fetch behaves exactly as it always did.
+   */
+  cursorHint?: number
   abortSignal?: AbortSignal
 }
 
@@ -204,7 +213,16 @@ export interface CascadeTurnParams {
  * on its own -- see the file header), plus the `cursor` to continue from
  * (a prior leg's `complete.cursor`).
  */
-export type CascadeResumeParams = Omit<CascadeTurnParams, 'userMessage'> & { cursor: number }
+export type CascadeResumeParams = Omit<CascadeTurnParams, 'userMessage'> & {
+  cursor: number
+  /**
+   * The `trajectoryId` a prior leg's `complete` reported. A resumed leg sends
+   * no message, so it has no USER_INPUT echo of its own to harvest one from --
+   * without this, an interactive tool running on a resumed leg failed with
+   * "no trajectoryId was visible" and cancelled the turn.
+   */
+  trajectoryId?: string
+}
 
 /** One native `invoke_subagent` child, as reported by `subagents_spawned`. */
 export interface SubagentChild {
@@ -262,8 +280,12 @@ export type CascadeProtocolEvent =
   | { type: 'system_message'; sender?: string; content: string }
   // `cursor` is the absolute index of the next unconsumed step -- what a
   // later `resume()` call (see below) must be given so a woken cascade picks
-  // up exactly where this leg left off.
-  | { type: 'complete'; cursor: number }
+  // up exactly where this leg left off. `trajectoryId` is this leg's harvest,
+  // reported so the caller can seed the NEXT leg with it (a `resume()` has no
+  // USER_INPUT echo to harvest one from) and so a later turn on the same
+  // cascade can skip re-reading history from offset 0. Absent when this leg
+  // never saw one.
+  | { type: 'complete'; cursor: number; trajectoryId?: string }
 
 /**
  * What the host sees when a step parks in WAITING and a handler is
@@ -304,6 +326,42 @@ type AnswerOutcome =
   | { outcome: 'answered' }
   | { outcome: 'aborted' }
   | { outcome: 'failed'; error: string }
+
+/**
+ * How long a step may stay `WAITING` AFTER its interaction was answered before
+ * the turn is abandoned. The server is supposed to move the step within a poll
+ * or two; when it does not, the old code busy-polled it for the full
+ * `pendingStepStallMs` (10 minutes) with nothing to show for it.
+ */
+const POST_ANSWER_WAIT_MS = 45_000
+
+/** How long `giveUp`'s cancel RPC gets, independent of the turn's own signal. */
+const CANCEL_INVOCATION_TIMEOUT_MS = 5_000
+
+/** Distinct from any `CascadeUserInteractionDecision`, so narrowing is exact. */
+const HANDLER_TIMEOUT = Symbol('cascade-interaction-handler-timeout')
+
+/**
+ * Resolve to `HANDLER_TIMEOUT` if `promise` has not settled within `ms`. A
+ * rejection arriving after the timeout already won is absorbed by the race's
+ * own handler, so it never surfaces as an unhandled rejection.
+ */
+async function withTimeout<T>(
+  promise: Promise<T>,
+  ms: number
+): Promise<T | typeof HANDLER_TIMEOUT> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<typeof HANDLER_TIMEOUT>((resolve) => {
+        timer = setTimeout(() => resolve(HANDLER_TIMEOUT), ms)
+      })
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
 
 function delay(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -517,6 +575,11 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
     // Emits nothing when the step carries no systemMessage payload at all.
     const sm = extractSystemMessage(step)
     if (!sm) return []
+    // A payload carrying neither a sender nor any content is noise: the
+    // session's `onSystemMessage` would log it as sender-less and drop it
+    // anyway. A sender with empty content still counts -- that is a child
+    // reporting back with nothing to say, which still resolves its task.
+    if (!sm.sender && sm.content.trim().length === 0) return []
     return [{ type: 'system_message', sender: sm.sender, content: sm.content }]
   }
 
@@ -554,7 +617,17 @@ export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[
       let args: Record<string, unknown> = {}
       if (tc.argumentsJson) {
         try {
-          args = JSON.parse(tc.argumentsJson) as Record<string, unknown>
+          const parsed: unknown = JSON.parse(tc.argumentsJson)
+          // The cast this replaces was a lie for every non-object JSON value:
+          // `JSON.parse('null')` is null, and a bare array/string/number
+          // parses fine too. All of them reached `describeToolCall()` (which
+          // reads `args.path`) as a `Record` and threw "Cannot read properties
+          // of null", killing the turn. Only a plain object is usable; every
+          // other shape degrades to no-args, exactly like the malformed-JSON
+          // catch below already did.
+          if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            args = parsed as Record<string, unknown>
+          }
         } catch {
           args = {}
         }
@@ -732,6 +805,7 @@ export class AntigravityCascadeProtocol {
     step: CascadeStep,
     stepIndex: number,
     harvestedTrajectoryId: string | undefined,
+    interactionTimeoutMs: number,
     abortSignal: AbortSignal | undefined
   ): Promise<AnswerOutcome> {
     const handler = this.interactionHandler
@@ -752,15 +826,30 @@ export class AntigravityCascadeProtocol {
     }
     let decision: CascadeUserInteractionDecision | null
     try {
-      decision = await handler({
-        cascadeId,
-        trajectoryId,
-        stepIndex,
-        kind,
-        requestedInteraction: step.requestedInteraction,
-        step,
-        abortSignal
-      })
+      // Bounded by the SAME budget the server was told to honour
+      // (`userInteractionTimeoutSeconds`): a handler that never settles used
+      // to park this turn forever, since nothing downstream had a clock on it.
+      const answered = await withTimeout(
+        handler({
+          cascadeId,
+          trajectoryId,
+          stepIndex,
+          kind,
+          requestedInteraction: step.requestedInteraction,
+          step,
+          abortSignal
+        }),
+        interactionTimeoutMs
+      )
+      if (answered === HANDLER_TIMEOUT) {
+        return {
+          outcome: 'failed',
+          error:
+            `The interaction handler did not answer within ` +
+            `${Math.round(interactionTimeoutMs / 1000)}s; cancelled the turn.`
+        }
+      }
+      decision = answered
     } catch (err) {
       return {
         outcome: 'failed',
@@ -777,7 +866,11 @@ export class AntigravityCascadeProtocol {
           : 'Nimbalyst declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
       }
     }
-    const interaction = { trajectoryId, stepIndex, ...decision } as CascadeUserInteraction
+    // `...decision` FIRST: a handler returning its own `trajectoryId`/
+    // `stepIndex` (the two fields this protocol exists to get right -- see
+    // `CascadeInteractionHandler`'s contract) would otherwise override the
+    // resolved ones and answer the wrong step.
+    const interaction = { ...decision, trajectoryId, stepIndex } as CascadeUserInteraction
     try {
       await this.cascadeClient.handleUserInteraction(cascadeId, interaction, undefined, abortSignal)
     } catch (err) {
@@ -794,13 +887,20 @@ export class AntigravityCascadeProtocol {
    * this stays parked server-side -- the old timeout branch did exactly that,
    * while the WAITING branch cancelled; the asymmetry was unintended.
    */
-  private async *giveUp(
-    cascadeId: string,
-    error: string,
-    abortSignal: AbortSignal | undefined
-  ): AsyncGenerator<CascadeProtocolEvent> {
+  private async *giveUp(cascadeId: string, error: string): AsyncGenerator<CascadeProtocolEvent> {
     try {
-      await this.cascadeClient.cancelInvocation(cascadeId, true, undefined, abortSignal)
+      // Deliberately NOT the turn's own signal. `giveUp` runs precisely
+      // because the turn is ending, and on any abort-driven path that signal
+      // is already aborted -- handing it to the RPC destroyed the request
+      // before it left the client, leaving the cascade parked server-side,
+      // which is the exact failure this method exists to prevent. Its own
+      // short budget instead, so a hung cancel still cannot stall the caller.
+      await this.cascadeClient.cancelInvocation(
+        cascadeId,
+        true,
+        undefined,
+        AbortSignal.timeout(CANCEL_INVOCATION_TIMEOUT_MS)
+      )
     } catch {
       // The error below is what the caller acts on.
     }
@@ -816,10 +916,10 @@ export class AntigravityCascadeProtocol {
    * Stall state (`harvestedTrajectoryId`, `answeredStepIndexes`, the
    * idle/nudge clock) is local to ONE call: each leg of a self-resuming turn
    * (file header) gets its own fresh budget rather than inheriting one from a
-   * leg that may have ended minutes or hours earlier. On a `resume()` leg
-   * there is no USER_INPUT echo to harvest a trajectoryId from, so
-   * `harvestedTrajectoryId` starts undefined every time -- 'ask' mode still
-   * works there because `answerWaitingStep` checks the WAITING step's OWN
+   * leg that may have ended minutes or hours earlier. The one exception is
+   * `seedTrajectoryId`: a `resume()` leg has no USER_INPUT echo to harvest a
+   * trajectoryId from, so it inherits the prior leg's (reported on that leg's
+   * `complete`). `answerWaitingStep` still checks the WAITING step's OWN
    * `metadata.sourceTrajectoryStepInfo` first (PROTOCOL.md: live-confirmed
    * present there for a `run_command` WAITING step) and only falls back to
    * the harvest when that's absent.
@@ -829,12 +929,19 @@ export class AntigravityCascadeProtocol {
     cursorStart: number,
     sendParams: Omit<SendCascadeMessageParams, 'text'>,
     timeoutMs: number,
-    abortSignal: AbortSignal | undefined
+    abortSignal: AbortSignal | undefined,
+    seedTrajectoryId?: string
   ): AsyncGenerator<CascadeProtocolEvent> {
     let cursor = cursorStart
     let stall: CascadeStallState = initialCascadeStallState(this.now())
-    let harvestedTrajectoryId: string | undefined
-    const answeredStepIndexes = new Set<number>()
+    // A `resume()` leg has no USER_INPUT echo of its own to harvest from, so
+    // without the caller's seed an interactive tool landing on a resumed leg
+    // failed with "no trajectoryId was visible" and cancelled the turn.
+    let harvestedTrajectoryId: string | undefined = seedTrajectoryId
+    /** stepIndex -> `this.now()` when its interaction was answered. */
+    const answeredStepIndexes = new Map<number, number>()
+    const interactionTimeoutMs =
+      (sendParams.userInteractionTimeoutSeconds ?? DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS) * 1000
     let consecutivePollErrors = 0
     const MAX_POLL_RETRIES = 3
 
@@ -858,7 +965,11 @@ export class AntigravityCascadeProtocol {
           await delay(backoffMs, abortSignal)
           continue
         }
-        yield { type: 'error', error: describeError(err), fatal: true }
+        // Exhausting the retries ends the turn, so the cascade must be
+        // cancelled too -- this path used to just report and walk away,
+        // leaving it generating server-side (the same asymmetry `giveUp`
+        // was introduced to fix on the timeout path).
+        yield* this.giveUp(cascadeId, describeError(err))
         return
       }
       const steps = Array.isArray(resp?.steps) ? resp.steps : []
@@ -881,7 +992,21 @@ export class AntigravityCascadeProtocol {
           // server moves it, and the pending budget -- not a nudge, which
           // would inject a user message into a cascade mid-prompt -- is the
           // backstop if it never does.
-          if (answeredStepIndexes.has(stepIndex)) {
+          const answeredAt = answeredStepIndexes.get(stepIndex)
+          if (answeredAt !== undefined) {
+            // Already answered. The server normally moves the step within a
+            // poll or two; when it does not, this used to ride the 10-minute
+            // pending budget, busy-polling ~1,200 times for nothing.
+            const waitedMs = this.now() - answeredAt
+            if (waitedMs >= POST_ANSWER_WAIT_MS) {
+              yield* this.giveUp(
+                cascadeId,
+                `The Cascade agent stayed parked on an interaction for ${Math.round(
+                  waitedMs / 1000
+                )}s after it was answered; the turn was ended. Send your message again to retry.`
+              )
+              return
+            }
             pending = { status, fingerprint: pendingStepFingerprint(step) }
             break
           }
@@ -890,14 +1015,15 @@ export class AntigravityCascadeProtocol {
             step,
             stepIndex,
             harvestedTrajectoryId,
+            interactionTimeoutMs,
             abortSignal
           )
           if (answer.outcome === 'aborted') return
           if (answer.outcome === 'failed') {
-            yield* this.giveUp(cascadeId, answer.error, abortSignal)
+            yield* this.giveUp(cascadeId, answer.error)
             return
           }
-          answeredStepIndexes.add(stepIndex)
+          answeredStepIndexes.set(stepIndex, this.now())
           pending = { status, fingerprint: pendingStepFingerprint(step) }
           break
         }
@@ -926,7 +1052,13 @@ export class AntigravityCascadeProtocol {
       cursor += advanced
 
       if (turnDone) {
-        yield { type: 'complete', cursor }
+        // Only present when this leg actually saw one, so a turn that never
+        // exposed a trajectoryId reports the same `complete` shape as before.
+        yield {
+          type: 'complete',
+          cursor,
+          ...(harvestedTrajectoryId ? { trajectoryId: harvestedTrajectoryId } : {})
+        }
         return
       }
       if (abortSignal?.aborted) return
@@ -956,11 +1088,7 @@ export class AntigravityCascadeProtocol {
             abortSignal
           )
         } catch (err) {
-          yield* this.giveUp(
-            cascadeId,
-            nudgeRejectedMessage(plan.idleMs, describeError(err)),
-            abortSignal
-          )
+          yield* this.giveUp(cascadeId, nudgeRejectedMessage(plan.idleMs, describeError(err)))
           return
         }
         // Poll straight away: the echo lands at the cursor, and consuming it is
@@ -969,7 +1097,7 @@ export class AntigravityCascadeProtocol {
       }
 
       if (plan.action === 'give-up') {
-        yield* this.giveUp(cascadeId, giveUpMessage(plan), abortSignal)
+        yield* this.giveUp(cascadeId, giveUpMessage(plan))
         return
       }
 
@@ -998,21 +1126,24 @@ export class AntigravityCascadeProtocol {
       systemPrompt,
       interactionMode,
       timeoutMs = DEFAULT_PENDING_STEP_STALL_MS,
+      cursorHint = 0,
       abortSignal
     } = params
 
     // Capture the cursor BEFORE sending: a cascade's step list holds every
     // turn ever sent to it, not just this one (doc 04 §3.2) -- without this,
-    // there is no way to tell this turn's steps from a prior turn's.
+    // there is no way to tell this turn's steps from a prior turn's. Counting
+    // forward from `cursorHint` (a prior turn's cursor, 0 when unknown) yields
+    // the same total without re-downloading the steps before it.
     let cursor: number
     try {
       const before = await this.cascadeClient.getCascadeTrajectorySteps(
         cascadeId,
-        0,
+        cursorHint,
         undefined,
         abortSignal
       )
-      cursor = before.steps?.length ?? 0
+      cursor = cursorHint + (before.steps?.length ?? 0)
     } catch (err) {
       yield { type: 'error', error: describeError(err), fatal: true }
       return
@@ -1068,6 +1199,7 @@ export class AntigravityCascadeProtocol {
       cascadeId,
       modelKeyOrEnum,
       cursor,
+      trajectoryId,
       maxGeneratorInvocations = DEFAULT_MAX_GENERATOR_INVOCATIONS,
       completionMaxTokens = DEFAULT_COMPLETION_MAX_TOKENS,
       userInteractionTimeoutSeconds = DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS,
@@ -1094,6 +1226,6 @@ export class AntigravityCascadeProtocol {
       ...(interactionMode ? { interactionMode } : {})
     }
 
-    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal)
+    yield* this.consume(cascadeId, cursor, sendParams, timeoutMs, abortSignal, trajectoryId)
   }
 }
