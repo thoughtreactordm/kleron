@@ -67,7 +67,8 @@ const LOCAL_BRANDS: ReadonlySet<AgentBrand> = new Set([
   'cursor',
   'ollama',
   'openrouter',
-  'kimi'
+  'kimi',
+  'antigravity'
 ])
 
 function isAgentBrand(value: string): value is AgentBrand {

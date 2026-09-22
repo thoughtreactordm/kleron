@@ -5,6 +5,7 @@ import { CURSOR_ADAPTER } from './cursor'
 import { OLLAMA_ADAPTER } from './ollama'
 import { OPENROUTER_ADAPTER } from './openrouter'
 import { KIMI_ADAPTER } from './kimi'
+import { ANTIGRAVITY_ADAPTER } from './antigravity'
 
 export * from './types'
 export * from './markerGrammar'
@@ -15,7 +16,8 @@ export {
   CURSOR_ADAPTER,
   OLLAMA_ADAPTER,
   OPENROUTER_ADAPTER,
-  KIMI_ADAPTER
+  KIMI_ADAPTER,
+  ANTIGRAVITY_ADAPTER
 }
 
 export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
@@ -24,7 +26,8 @@ export const ADAPTERS: Record<AgentBrand, KleronAgentAdapter> = {
   cursor: CURSOR_ADAPTER,
   ollama: OLLAMA_ADAPTER,
   openrouter: OPENROUTER_ADAPTER,
-  kimi: KIMI_ADAPTER
+  kimi: KIMI_ADAPTER,
+  antigravity: ANTIGRAVITY_ADAPTER
 }
 
 export function getAdapter(brand: AgentBrand): KleronAgentAdapter {
@@ -44,4 +47,16 @@ export const HTTP_AGENTIC_BRANDS: ReadonlySet<AgentBrand> = new Set([
 /** Whether a brand runs on the in-process HTTP-agentic runtime. */
 export function isHttpAgenticBrand(brand: AgentBrand | undefined): boolean {
   return !!brand && HTTP_AGENTIC_BRANDS.has(brand)
+}
+
+/**
+ * Brands with no CLI process at all — they drive an RPC client or session
+ * directly (e.g. Antigravity's Cascade transport) and must never fall through
+ * to a one-shot terminal spawn, which would shell out a nonexistent `cliCommand`.
+ */
+export const NO_CLI_BRANDS: ReadonlySet<AgentBrand> = new Set(['antigravity'])
+
+/** Whether a brand has no CLI fallback and must always route through a stream session. */
+export function hasNoCliTransport(brand: AgentBrand | undefined): boolean {
+  return !!brand && NO_CLI_BRANDS.has(brand)
 }

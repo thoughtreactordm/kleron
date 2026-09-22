@@ -152,7 +152,7 @@ import { useWorkspaceStore } from '@renderer/stores/workspace'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { adapterOf } from '@renderer/composables/useAgentConfig'
-import { isHttpAgenticBrand } from '@shared/adapters'
+import { isHttpAgenticBrand, hasNoCliTransport } from '@shared/adapters'
 import type { EffortLevel } from '../../types'
 import type { DropdownMenuItem } from '@nuxt/ui'
 
@@ -309,6 +309,9 @@ const onStreamPipeline = computed(() => {
     return true
   }
   if (isHttpAgenticBrand(agent.brand)) return true
+  // hasNoCliTransport brands (Antigravity) must never route through the
+  // one-shot terminal-spawn fallback — see @shared/adapters.
+  if (hasNoCliTransport(agent.brand)) return true
   return (
     selectedAdapter.value?.capabilities.multiTurn === 'resume-exec' &&
     (settingsStore.get('chat.codexMultiTurn') as boolean)

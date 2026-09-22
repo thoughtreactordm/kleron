@@ -8,6 +8,10 @@ import { THEME_COLORS, PALETTE_COLOR_MAP } from './src/shared/uiColors'
 export default defineConfig({
   main: {
     build: {
+      // Main runs with `process.setSourceMapsEnabled(true)` (mainDiagnostics), so
+      // stack traces in the terminal and the diagnostics log point at the .ts
+      // source instead of out/main/index.js.
+      sourcemap: true,
       rollupOptions: {
         external: ['node-pty', 'better-sqlite3', '@vue/compiler-sfc']
       }
@@ -20,6 +24,7 @@ export default defineConfig({
   },
   preload: {
     build: {
+      sourcemap: true,
       externalizeDeps: false
     }
   },

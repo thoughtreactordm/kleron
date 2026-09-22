@@ -11,6 +11,7 @@ import { addCollection } from '@iconify/vue'
 import lucide from '@iconify-json/lucide/icons.json'
 import deviconPlain from '@iconify-json/devicon-plain/icons.json'
 import simpleIcons from '@iconify-json/simple-icons/icons.json'
+import { installRendererDiagnostics } from './diagnostics/install'
 
 addCollection(lucide)
 addCollection(deviconPlain)
@@ -52,6 +53,7 @@ if (popoutPanelId) {
   document.getElementById('splash')?.remove()
   import('./components/layout/PopoutShell.vue').then(({ default: PopoutShell }) => {
     const app = createApp(PopoutShell, { panelId: popoutPanelId })
+    installRendererDiagnostics(app, { kind: 'popout' })
     app.use(createPinia())
     app.use(ui)
     app.mount('#app')
@@ -65,6 +67,7 @@ if (popoutPanelId) {
       void initSettingsJsonSchema()
 
       const app = createApp(App)
+      installRendererDiagnostics(app, { kind: 'app' })
 
       app.use(createPinia())
       app.use(ui)

@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setupHarness, streamTerminal, flushFrame, type ApiMock } from './_harness'
 import { useChatStore } from '../chat'
 import type { ChatMessage } from '../../types'
+import type { StreamEvent } from '@shared/streamEvents'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 
 // ---------------------------------------------------------------------------
 // Characterization: chat-store conversation lifecycle — switch, Fresh, retry,
@@ -109,6 +111,105 @@ describe('chat store — conversation switching', () => {
     await chat.switchConversation('live')
     expect(chat.persistentStreamConvIds.has('live')).toBe(true)
     expect(chat.chatSession.claudeSessionId).toBe('sess-live')
+  })
+
+  it('replays an active turn on switch-in when session is alive', async () => {
+    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      terminalId: 'stream:live',
+      events: [
+        {
+          type: 'turn:start',
+          agentId: 'stream:live',
+          agentLabel: 'Gemini',
+          model: 'gemini-2.5-pro'
+        },
+        { type: 'agent:thinking', agentId: 'stream:live', message: 'Analyzing code...' },
+        {
+          type: 'agent:tool-use',
+          agentId: 'stream:live',
+          toolName: 'view_file',
+          toolInput: { path: 'a.ts' }
+        },
+        { type: 'agent:reasoning', agentId: 'stream:live', message: 'Proceeding with edit' }
+      ]
+    })
+    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'live',
+      sessionIds: { claude: 'sess-live', claudeAgentId: 'claude' }
+    })
+
+    await chat.switchConversation('live')
+    await flushFrame()
+
+    expect(chat.persistentStreamConvIds.has('live')).toBe(true)
+    expect(chat.streamingTurnTerminalId).toBe('stream:live')
+    const tail = chat.messages.at(-1)
+    expect(tail).toBeDefined()
+    expect(tail?.streaming).toBe(true)
+    expect(tail?.agentLabel).toBe('Gemini')
+    expect(tail?.parts).toHaveLength(3)
+    expect(tail?.parts?.[0].type).toBe('thinking')
+    expect(tail?.parts?.[1].type).toBe('tool-use')
+    expect(tail?.parts?.[2].type).toBe('text')
+
+    // Pushing turn:end should complete and persist the message
+    chat.ingestStreamEvent({
+      type: 'turn:end',
+      agentId: 'stream:live'
+    } as unknown as StreamEvent)
+    await vi.waitFor(() => expect(h.api.chatAddMessage).toHaveBeenCalled())
+    const call = (h.api.chatAddMessage as ReturnType<typeof vi.fn>).mock.calls.at(-1)
+    expect(call?.[0]).toBe('live')
+    expect(call?.[1].role).toBe('agent')
+  })
+
+  it('leaves no streaming message when getActiveTurn returns null', async () => {
+    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce(null)
+    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'live-noturn',
+      sessionIds: { claude: 'sess-live', claudeAgentId: 'claude' }
+    })
+
+    await chat.switchConversation('live-noturn')
+    await flushFrame()
+
+    expect(chat.persistentStreamConvIds.has('live-noturn')).toBe(true)
+    expect(chat.streamingTurnTerminalId).toBeNull()
+    const streaming = chat.messages.find((m) => m.streaming)
+    expect(streaming).toBeUndefined()
+  })
+
+  it('replays an active turn for a brand with no sessionIds.claude (regression guard for the alive-only gate)', async () => {
+    // Antigravity and http-agentic conversations never populate sessionIds.claude.
+    // A regression back to `alive && sessionIds.claude` would silently drop
+    // replay for exactly these brands — assert it does not.
+    ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+    ;(h.api.claudeStreamGetActiveTurn as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      terminalId: 'stream:live-nosession',
+      events: [
+        {
+          type: 'turn:start',
+          agentId: 'stream:live-nosession',
+          agentLabel: 'Gemini',
+          model: 'gemini-3.8-flash'
+        },
+        { type: 'agent:thinking', agentId: 'stream:live-nosession', message: 'Working...' }
+      ]
+    })
+    ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+      id: 'live-nosession',
+      sessionIds: {}
+    })
+
+    await chat.switchConversation('live-nosession')
+    await flushFrame()
+
+    expect(chat.streamingTurnTerminalId).toBe('stream:live-nosession')
+    const tail = chat.messages.at(-1)
+    expect(tail?.streaming).toBe(true)
+    expect(tail?.agentLabel).toBe('Gemini')
   })
 
   it('is a no-op when switching to the already-current conversation', async () => {
@@ -438,6 +539,102 @@ describe('chat store — session id persistence (resume binding)', () => {
     expect(chat.chatSession.claudeSessionId).toBe('sess-new')
     expect(h.api.chatUpdateConversation).toHaveBeenCalledWith('conv-sess', {
       sessionIds: { claude: 'sess-new', claudeAgentId: 'claude' }
+    })
+  })
+
+  // Antigravity (Google's Cascade backend) resume: the main process now emits
+  // `sessionId` on `turn:start` for every brand, same as Claude. These guard
+  // that the renderer attributes the persisted slot to the brand that actually
+  // produced it (`sessionIds[<brand>]`) instead of the fixed 'claude' key,
+  // and that doing so cannot silently drop another brand's own resumable
+  // session — `chatUpdateConversation` replaces the whole `sessionIds` column,
+  // it does not merge, so the renderer must merge before writing.
+  describe('brand-keyed sessionIds (antigravity)', () => {
+    afterEach(() => {
+      // `useAntigravityModels()`'s `models` ref is a module-level singleton
+      // shared with the store's own useAgentConfig() — reset it so a seeded
+      // fake model here never leaks into unrelated tests in this file.
+      useAntigravityModels().models.value = []
+    })
+
+    it("attributes a turn:start session id to the brand that produced it, without clobbering another brand's persisted slot", async () => {
+      useAntigravityModels().models.value = [{ key: 'cascade-test', displayName: 'Cascade Test' }]
+      ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(false)
+      ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        id: 'conv-mixed',
+        sessionIds: { claude: 'sess-old' },
+        composerSelection: { agentId: 'antigravity:cascade-test', effort: null }
+      })
+
+      await chat.switchConversation('conv-mixed')
+
+      // Brand is captured once, at the moment a stream actually starts (see
+      // ChatSession.brand doc in chat.ts) — hydration alone can't infer it
+      // here since sessionIds has no antigravity slot yet. This mutation is
+      // what Chat.vue's streamSessionKickoff / useKickoff.ts's kickoff()
+      // perform unconditionally right after claudeStreamStart().
+      chat.chatSession.brand = 'antigravity'
+
+      chat.ingestStreamEvent({
+        type: 'turn:start',
+        agentId: streamTerminal('conv-mixed'),
+        sessionId: 'cascade-abc-123'
+      } as unknown as StreamEvent)
+
+      expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('conv-mixed', {
+        sessionIds: { claude: 'sess-old', antigravity: 'cascade-abc-123' }
+      })
+    })
+
+    it("does not re-attribute a running stream's session id to a brand the composer switched to mid-turn (regression guard)", () => {
+      // The bug: setClaudeSessionId used to re-derive brand from the
+      // conversation's CURRENT composer selection at write time
+      // (agentConfigFor(convKey)?.brand) instead of the brand that actually
+      // started the stream. Switching the composer to a different brand
+      // while a turn is still running would silently attribute that turn's
+      // session id to the NEW brand's slot, corrupting both.
+      chat.currentConversationId = 'conv-switch'
+      chat.bindChatWorktree('wt-1', '/tmp/wt-1', 'claude')
+      // Captured at stream-start, same as Chat.vue/useKickoff.ts now do.
+      chat.chatSession.brand = 'claude'
+
+      // Composer moves to a different brand while the claude stream above is
+      // still the one actually running.
+      chat.setComposerAgent('conv-switch', {
+        id: 'antigravity:cascade-test',
+        label: 'Google',
+        brand: 'antigravity',
+        cliCommand: 'antigravity',
+        shell: 'bash'
+      })
+
+      chat.setClaudeSessionId('sess-claude-1')
+
+      expect(h.api.chatUpdateConversation).toHaveBeenLastCalledWith('conv-switch', {
+        sessionIds: { claude: 'sess-claude-1', claudeAgentId: 'claude' }
+      })
+    })
+
+    it('hydrates a persisted antigravity session id back into chatSession and marks it a live persistent stream', async () => {
+      useAntigravityModels().models.value = [{ key: 'cascade-test', displayName: 'Cascade Test' }]
+      ;(h.api.claudeStreamIsAlive as ReturnType<typeof vi.fn>).mockResolvedValueOnce(true)
+      ;(h.api.chatGetConversation as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
+        id: 'conv-antigravity-resume',
+        sessionIds: {
+          antigravity: 'cascade-abc-123',
+          antigravityAgentId: 'antigravity:cascade-test'
+        },
+        composerSelection: { agentId: 'antigravity:cascade-test', effort: null }
+      })
+
+      await chat.switchConversation('conv-antigravity-resume')
+
+      // Same read-back shape the Chat.vue resume gate consumes — claudeSessionId
+      // is the shared "last-run" slot every brand writes through (see the
+      // ChatSession.sessionIds doc in chat.ts).
+      expect(chat.chatSession.claudeSessionId).toBe('cascade-abc-123')
+      expect(chat.chatSession.agentId).toBe('antigravity:cascade-test')
+      expect(chat.persistentStreamConvIds.has('conv-antigravity-resume')).toBe(true)
     })
   })
 })

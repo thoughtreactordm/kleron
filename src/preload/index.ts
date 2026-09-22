@@ -549,6 +549,14 @@ const api = {
       | { ok: false; error: { type: string; message: string } }
     >,
 
+  // Antigravity Cascade model catalog — discovered live off the local
+  // language server; falls back to a seed list (see ProviderCatalogHealth).
+  antigravityListModels: () =>
+    ipcRenderer.invoke('antigravity:listModels') as Promise<{
+      models: { key: string; displayName: string }[]
+      health: import('../main/adapters/antigravity/models').ProviderCatalogHealth
+    }>,
+
   // Capability detection — which agent CLIs / bundled engines are present
   capabilitiesDetect: () =>
     ipcRenderer.invoke('capabilities:detect') as Promise<
@@ -862,11 +870,15 @@ const api = {
     ipcRenderer.invoke('claudeStream:end', conversationId) as Promise<void>,
   claudeStreamIsAlive: (conversationId: string) =>
     ipcRenderer.invoke('claudeStream:isAlive', conversationId) as Promise<boolean>,
+  claudeStreamGetActiveTurn: (
+    conversationId: string
+  ): Promise<import('../shared/streamEvents').ActiveTurnSnapshot | null> =>
+    ipcRenderer.invoke('claudeStream:getActiveTurn', conversationId),
 
   // Kleron MCP bridge (0.9 — runtime adapter)
   kleronMcpIssueSession: (opts: {
     conversationId: string
-    brand: 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
+    brand: import('../shared/adapters/types').AgentBrand
     agentLabel?: string
     transport?: 'one-shot' | 'stream-session'
     terminalId?: string

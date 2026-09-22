@@ -531,6 +531,10 @@ export interface SettingsSchema {
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
   'kimi.baseUrl': string
+  /** Explicit Antigravity IDE version to identify as. Empty = auto-detect the installed app's version. */
+  'antigravity.overrideIdeVersion': string
+  /** Wall-clock timeout (ms) for a single Cascade RPC call before it's treated as dead. */
+  'antigravity.turnTimeoutMs': number
   /**
    * When OS encryption (Electron safeStorage / keyring) is unavailable, store
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.

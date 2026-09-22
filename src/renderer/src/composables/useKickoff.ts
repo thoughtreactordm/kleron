@@ -8,12 +8,13 @@ import { useKanbanStore } from '../stores/kanban'
 import { useTaskBindingsStore } from '../stores/taskBindings'
 import { useLayoutStore } from '../stores/layout'
 import type { AgentConfig, ChatMessage, EffortLevel, MarkdownDoc } from '@renderer/types'
-import { adapterOf } from './useAgentConfig'
+import { adapterOf, resumeSessionFor } from './useAgentConfig'
 import { historyBeforeCurrentTurn } from '@renderer/utils/conversationHistory'
 import type { ExecutionMode } from '@renderer/types/terminal'
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import { normalizeReasoningEffort } from '@shared/modelCapabilities'
 import type { KanbanCard, TaskWorktreeBinding } from '@shared/kanban'
+import { hasNoCliTransport } from '@shared/adapters'
 
 type KickoffSource = 'spec' | 'chat'
 
@@ -554,10 +555,16 @@ export function useKickoff() {
     // route through the persistent stream-json transport instead of a
     // one-shot terminal process. Not gated on source — spec autostart
     // and chat turns both enter here.
+    //
+    // `hasNoCliTransport` brands (Antigravity: drives a Cascade RPC client
+    // directly via AgentSessionService) must never fall through to the
+    // terminal-spawn path below, which would shell out a nonexistent
+    // `cliCommand`. Unconditional on `mode`/the stream-input flag, unlike
+    // Claude's branch: there is no one-shot mode for these brands to fall
+    // back to.
     if (
-      mode === 'auto' &&
-      agent.supportsStreamInput &&
-      settingsStore.get('chat.claudeStreamInput')
+      hasNoCliTransport(agent.brand) ||
+      (mode === 'auto' && agent.supportsStreamInput && settingsStore.get('chat.claudeStreamInput'))
     ) {
       const convTitle =
         source === 'spec' && specDoc?.title
@@ -614,18 +621,25 @@ export function useKickoff() {
         }
 
         const session = chatStore.chatSession
-        const resumeSessionId =
-          agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-            ? session.claudeSessionId
-            : undefined
+        const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
 
         await window.api.claudeStreamStart({
           conversationId: convId,
           cwd: streamCwd,
           model: agent.model,
           effort: effort ?? undefined,
-          resumeSessionId
+          resumeSessionId,
+          brand: agent.brand,
+          agentLabel: agent.label
         })
+
+        // Capture which brand/agent actually started this stream — unconditionally,
+        // not only when bindChatWorktree fires (worktree-creation paths only) — so
+        // setClaudeSessionId attributes this turn's session id to the right
+        // sessionIds slot even if the composer moves to a different brand before
+        // the stream finishes. See the ChatSession.brand doc in chat.ts.
+        session.agentId = agent.id
+        session.brand = agent.brand
 
         chatStore.persistentStreamConvIds.add(convId)
         chatStore.clearSessionEndState(convId)
@@ -934,8 +948,11 @@ export function useKickoff() {
     const wt = await createCardWorktree(agent, conversationId, terminalId)
     if (!wt) return { status: 'error', message: 'Could not create worktree' }
 
+    // hasNoCliTransport brands (Antigravity) must never fall through to the
+    // one-shot terminal branch below — matches kickoff()'s own gate above.
     const useStream =
-      agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean)
+      hasNoCliTransport(agent.brand) ||
+      (agent.supportsStreamInput && (settingsStore.get('chat.claudeStreamInput') as boolean))
 
     let spawnedTerminalId = terminalId
     try {

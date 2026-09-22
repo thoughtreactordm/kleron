@@ -1,0 +1,54 @@
+import type { StreamEvent } from '@shared/streamEvents'
+
+const TURN_START = 'turn:start'
+const TURN_TERMINAL = new Set(['turn:end', 'turn:waiting', 'agent:complete', 'agent:error'])
+/** Not replayable: transient or handled by their own stores. */
+const SKIP = new Set(['agent:raw', 'agent:usage', 'agent:permission-request', 'agent:cost-update'])
+const MAX_EVENTS = 1000 // matches StreamParserService MAX_RING_BUFFER
+
+interface JournalEntry {
+  active: boolean
+  events: StreamEvent[]
+}
+
+/**
+ * Per-terminal record of the current turn's stream events, kept so a renderer
+ * that reloads mid-turn (Vite page reload, window recreate) can rebuild the
+ * streaming bubble from main, which is the only process that saw the events.
+ * Brand-agnostic by construction: it observes `parser:event` after batching.
+ */
+export class TurnJournal {
+  private entries = new Map<string, JournalEntry>()
+
+  record(events: StreamEvent[]): void {
+    for (const event of events) {
+      if (SKIP.has(event.type)) continue
+      if (event.type === TURN_START) {
+        this.entries.set(event.agentId, { active: true, events: [event] })
+        continue
+      }
+      const entry = this.entries.get(event.agentId)
+      if (!entry) continue // events before the first turn:start are not a turn
+      entry.events.push(event)
+      if (entry.events.length > MAX_EVENTS) {
+        // Retain index 0 (turn:start) so replay always has the bubble-creating event.
+        if (entry.events.length > 1) {
+          entry.events.splice(1, 1)
+        } else {
+          entry.events.shift()
+        }
+      }
+      if (TURN_TERMINAL.has(event.type)) entry.active = false
+    }
+  }
+
+  /** Events of the in-flight turn on `terminalId`, or null when no turn is open. */
+  activeTurn(terminalId: string): StreamEvent[] | null {
+    const entry = this.entries.get(terminalId)
+    return entry?.active ? entry.events : null
+  }
+
+  forget(terminalId: string): void {
+    this.entries.delete(terminalId)
+  }
+}

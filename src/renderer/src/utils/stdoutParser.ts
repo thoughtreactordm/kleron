@@ -31,131 +31,6 @@ const CHAT_ROUTED_EVENTS = new Set([
 ])
 
 // ---------------------------------------------------------------------------
-// Chat store event routing
-// ---------------------------------------------------------------------------
-
-function routeEventToChat(chatStore: ReturnType<typeof useChatStore>, event: StreamEvent): void {
-  const terminalId = event.agentId
-
-  // During history replay (D2 retry), suppress content events so replayed
-  // turns don't appear in the chat UI. Lifecycle events still flow through
-  // for session-ID capture and turn-completion detection.
-  if (chatStore.isReplayingHistory && terminalId === chatStore.replayTerminalId) {
-    if (event.type === 'agent:started' || event.type === 'turn:start') {
-      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId, terminalId)
-    }
-    return
-  }
-
-  switch (event.type) {
-    case 'agent:started':
-    case 'turn:start':
-      if (event.sessionId) chatStore.setClaudeSessionId(event.sessionId, terminalId)
-      // A turn that starts with no live streaming bubble is an unsolicited
-      // auto-resume (the CLI woke after a background task completed). Recreate
-      // the bubble so the resumed content has somewhere to render; no-op for
-      // user-initiated turns that already opened one.
-      if (event.type === 'turn:start') chatStore.ensureResumeMessage(terminalId)
-      break
-    case 'agent:reasoning':
-      chatStore.appendPart(terminalId, { type: 'text', text: event.content ?? event.message })
-      break
-    case 'agent:thinking':
-      chatStore.appendPart(terminalId, { type: 'thinking', text: event.content ?? event.message })
-      break
-    case 'agent:tool-use':
-    case 'agent:file-edit':
-    case 'agent:shell-cmd': {
-      const input = event.toolInput as Record<string, unknown> | undefined
-      // The task-tracking tools (TaskCreate / TaskUpdate, plus read-only Task*
-      // queries) drive the live checklist above the composer rather than inline
-      // chips. Ingest the state-changing ones and suppress every Task* chip.
-      if (event.toolName?.startsWith('Task')) {
-        if (event.toolName === 'TaskCreate') {
-          chatStore.ingestTaskCreate(terminalId, {
-            subject: String(input?.subject ?? ''),
-            activeForm: input?.activeForm as string | undefined
-          })
-        } else if (event.toolName === 'TaskUpdate') {
-          chatStore.ingestTaskUpdate(terminalId, {
-            taskId: String(input?.taskId ?? ''),
-            status: input?.status as 'pending' | 'in_progress' | 'completed' | undefined,
-            subject: input?.subject as string | undefined,
-            activeForm: input?.activeForm as string | undefined
-          })
-        }
-        break
-      }
-      const filePath =
-        event.type === 'agent:file-edit' && input
-          ? ((input.file_path ?? input.path ?? input.filePath ?? input.file) as string | undefined)
-          : undefined
-      chatStore.appendPart(terminalId, {
-        type: 'tool-use',
-        toolName: event.toolName ?? 'unknown',
-        callId: event.callId,
-        summary: event.message,
-        ...(filePath && { filePath }),
-        ...(input && { toolInput: input })
-      })
-      break
-    }
-    case 'agent:tool-result':
-      chatStore.appendPart(terminalId, {
-        type: 'tool-result',
-        callId: event.callId,
-        content: event.content ?? event.message,
-        isError: event.isError
-      })
-      break
-    case 'agent:artifact':
-      // Inline artifact reference (WS14-7). The panel is routed separately by
-      // the `kleron:open-artifact` broadcast — this only lands the card.
-      if (event.artifact) {
-        chatStore.appendPart(terminalId, {
-          type: 'artifact',
-          artifactId: event.artifact.id,
-          artifactType: event.artifact.type,
-          title: event.artifact.title,
-          version: event.artifact.version
-        })
-      }
-      break
-    case 'agent:screenshot':
-      // Inline preview screenshot (WS18-3) — the visible proof the agent really
-      // captured the running app. Reuses the `image` transcript part (base64
-      // data URI, persists via message_parts) so it renders and survives reload.
-      if (event.screenshot) {
-        chatStore.appendPart(terminalId, {
-          type: 'image',
-          dataUri: event.screenshot.dataUri,
-          mediaType: event.screenshot.mediaType,
-          ...(event.screenshot.caption ? { caption: event.screenshot.caption } : {})
-        })
-      }
-      break
-    case 'agent:complete':
-      chatStore.completeAgentMessage(terminalId, true, 'completed')
-      break
-    case 'agent:error':
-      if (event.message) {
-        chatStore.appendPart(terminalId, { type: 'error', text: event.message })
-      }
-      chatStore.completeAgentMessage(terminalId, true, 'error')
-      break
-    case 'turn:end':
-      chatStore.completeAgentMessage(terminalId, false)
-      break
-    case 'turn:waiting':
-      // The turn's content is finished, but the CLI is parked on background
-      // work and will auto-resume. Close the streaming bubble like turn:end,
-      // then record the waiting state so the composer area shows a chip
-      // instead of looking idle/done.
-      chatStore.completeAgentMessage(terminalId, false)
-      chatStore.setBackgroundWaiting(terminalId, event.pendingTasks ?? [])
-      break
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Public API
@@ -234,7 +109,7 @@ export function initStdoutParser(): void {
       event.type === 'turn:waiting' ||
       event.type === 'turn:start'
     if (alwaysRoute || chatStore.hasActiveTerminal(event.agentId)) {
-      routeEventToChat(chatStore, event)
+      chatStore.ingestStreamEvent(event)
     }
   })
 

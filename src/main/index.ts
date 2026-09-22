@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerOpenRouterHandlers } from './ipc/openrouterHandlers'
+import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
 import { registerCapabilityHandlers } from './ipc/capabilityHandlers'
@@ -79,6 +80,8 @@ import {
   createTray
 } from './window/WindowManager'
 import { registerPopoutHandlers, closeAllPopoutWindows } from './window/PopoutWindowManager'
+import { installMainDiagnostics, attachWindowDiagnostics } from './diagnostics/mainDiagnostics'
+import { registerDiagnosticsHandlers } from './ipc/diagnosticsHandlers'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 
 // Isolate dev builds into a separate userData directory so running electron-vite
@@ -86,6 +89,11 @@ import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 if (is.dev) {
   app.setPath('userData', `${app.getPath('userData')}-dev`)
 }
+
+// Diagnostics log (userData/logs/diagnostics.jsonl): main console tee, process
+// crash hooks, and later every window's console + renderer reports. Installed
+// right after userData is final and before anything else can fail.
+installMainDiagnostics()
 
 // Chromium locks its scheme registry at startup, so the privileged
 // `kleron-artifact://` scheme must be declared here — before app-ready — even
@@ -125,9 +133,11 @@ app.whenReady().then(() => {
   // see https://github.com/alex8088/electron-toolkit/tree/master/packages/utils
   app.on('browser-window-created', (_, window) => {
     optimizer.watchWindowShortcuts(window)
+    attachWindowDiagnostics(window)
   })
 
   registerWindowHandlers()
+  registerDiagnosticsHandlers()
 
   registerStoreHandlers()
   registerGitHandlers()
@@ -144,6 +154,7 @@ app.whenReady().then(() => {
   registerSecretsHandlers()
   registerOllamaHandlers()
   registerOpenRouterHandlers()
+  registerAntigravityHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()
   registerMcpLibraryHandlers()

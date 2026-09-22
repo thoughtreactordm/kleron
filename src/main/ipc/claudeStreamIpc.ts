@@ -11,6 +11,8 @@ import {
 // delegate to the brand-agnostic AgentSessionService facade (which routes
 // Claude → stream session, Codex → exec-resume) so the renderer is untouched.
 export function registerClaudeStreamHandlers(): void {
+  agentSessionService.ensureTapped()
+
   ipcMain.handle('claudeStream:start', (_event, opts: AgentSessionStartOpts) => {
     return agentSessionService.start(opts)
   })
@@ -64,5 +66,9 @@ export function registerClaudeStreamHandlers(): void {
 
   ipcMain.handle('claudeStream:isAlive', (_event, conversationId: string) => {
     return agentSessionService.isAlive(conversationId)
+  })
+
+  ipcMain.handle('claudeStream:getActiveTurn', (_event, conversationId: string) => {
+    return agentSessionService.getActiveTurn(conversationId)
   })
 }

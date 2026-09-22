@@ -1,0 +1,236 @@
+// =============================================================================
+// mainDiagnostics — Electron wiring for the diagnostics log.
+// =============================================================================
+// Three hooks, installed once from src/main/index.ts:
+//
+//   installMainDiagnostics()      tee main's console into the file, catch
+//                                 process-level failures, enable source maps
+//   attachWindowDiagnostics(win)  forward a BrowserWindow's console and its
+//                                 load / crash lifecycle
+//   (ipc/diagnosticsHandlers.ts)  accept structured reports from the renderer
+//
+// Attach per BrowserWindow (from `browser-window-created`), not from
+// `web-contents-created`: preview WebContentsViews and artifact views already
+// own their crash handlers and would be double-handled.
+// =============================================================================
+
+import { app, dialog, type BrowserWindow } from 'electron'
+import path from 'path'
+import util from 'util'
+import {
+  DIAG_CONSOLE_PREFIX,
+  serializeError,
+  truncateText,
+  type DiagLevel
+} from '@shared/diagnostics'
+import { DiagnosticsLog } from './DiagnosticsLog'
+
+/**
+ * The console as it was before the tee. Everything this module echoes to the
+ * terminal goes through these so a forwarded renderer line can never loop back
+ * into the file as a main-console entry.
+ */
+export const rawConsole = {
+  log: console.log.bind(console),
+  info: console.info.bind(console),
+  warn: console.warn.bind(console),
+  error: console.error.bind(console),
+  debug: console.debug.bind(console)
+}
+
+let singleton: DiagnosticsLog | null = null
+
+/**
+ * Lazy: index.ts re-paths userData for dev builds at module top, and the log
+ * must land in the same profile directory as everything else.
+ */
+export function getDiagnosticsLog(): DiagnosticsLog {
+  if (!singleton) {
+    singleton = new DiagnosticsLog({
+      filePath: path.join(app.getPath('userData'), 'logs', 'diagnostics.jsonl')
+    })
+  }
+  return singleton
+}
+
+let installed = false
+
+export function installMainDiagnostics(): void {
+  if (installed) return
+  installed = true
+
+  // Main is built to out/main/index.js; with the map emitted (electron.vite.config)
+  // this turns `index.js:105:9` in a stack into the TypeScript location.
+  if (typeof process.setSourceMapsEnabled === 'function') process.setSourceMapsEnabled(true)
+
+  const diag = getDiagnosticsLog()
+  teeConsole(diag)
+
+  process.on('uncaughtException', (err) => {
+    diag.record({
+      src: 'main',
+      level: 'error',
+      tag: 'process:uncaughtException',
+      msg: err instanceof Error ? `${err.name}: ${err.message}` : String(err),
+      data: { error: serializeError(err) }
+    })
+    rawConsole.error(`${DIAG_CONSOLE_PREFIX} main uncaughtException:`, err)
+    // Installing this listener suppresses Electron's default error dialog; keep
+    // the user-facing signal in packaged builds. In dev the terminal is enough.
+    if (app.isPackaged) {
+      dialog.showErrorBox(
+        'Kleron: unexpected error',
+        err instanceof Error ? (err.stack ?? err.message) : String(err)
+      )
+    }
+  })
+
+  process.on('unhandledRejection', (reason) => {
+    diag.record({
+      src: 'main',
+      level: 'error',
+      tag: 'process:unhandledRejection',
+      msg: reason instanceof Error ? `${reason.name}: ${reason.message}` : truncateText(reason),
+      data: { reason: serializeError(reason) }
+    })
+    rawConsole.error(`${DIAG_CONSOLE_PREFIX} main unhandledRejection:`, reason)
+  })
+
+  diag.record({
+    src: 'main',
+    level: 'info',
+    tag: 'startup',
+    msg: 'diagnostics log opened',
+    data: {
+      pid: process.pid,
+      packaged: app.isPackaged,
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      platform: process.platform
+    }
+  })
+  rawConsole.log(`${DIAG_CONSOLE_PREFIX} log file: ${diag.filePath}`)
+}
+
+const CONSOLE_TEE: ReadonlyArray<[keyof typeof rawConsole, DiagLevel]> = [
+  ['log', 'info'],
+  ['info', 'info'],
+  ['warn', 'warn'],
+  ['error', 'error']
+]
+
+/** Every main-process `console.*` (debug excluded) also lands in the file. */
+function teeConsole(diag: DiagnosticsLog): void {
+  let inTee = false
+  for (const [method, level] of CONSOLE_TEE) {
+    const original = rawConsole[method]
+    console[method] = (...args: unknown[]): void => {
+      original(...args)
+      if (inTee) return
+      inTee = true
+      try {
+        diag.record({ src: 'main', level, tag: 'console', msg: util.format(...args) })
+      } catch {
+        // logging must never throw into the caller
+      } finally {
+        inTee = false
+      }
+    }
+  }
+}
+
+type ChromiumConsoleLevel = 'info' | 'warning' | 'error' | 'debug' | number
+
+function toDiagLevel(level: ChromiumConsoleLevel): DiagLevel {
+  switch (level) {
+    case 'error':
+    case 3:
+      return 'error'
+    case 'warning':
+    case 2:
+      return 'warn'
+    case 'debug':
+    case 0:
+      return 'debug'
+    default:
+      return 'info'
+  }
+}
+
+function shortSource(sourceId: string | undefined): string {
+  if (!sourceId) return '?'
+  const noQuery = sourceId.split('?')[0]
+  const idx = noQuery.lastIndexOf('/src/')
+  return idx >= 0 ? noQuery.slice(idx + 1) : noQuery.slice(-60)
+}
+
+export function attachWindowDiagnostics(win: BrowserWindow): void {
+  const wc = win.webContents
+  const diag = getDiagnosticsLog()
+  const record = (
+    level: DiagLevel,
+    tag: string,
+    msg: string,
+    data?: Record<string, unknown>
+  ): void => {
+    diag.record({ src: 'window', wc: wc.id, level, tag, msg, ...(data ? { data } : {}) })
+  }
+
+  wc.on('console-message', (details) => {
+    const message = details.message ?? ''
+    // Structured reports already carry this; skip the renderer's own re-log.
+    if (message.startsWith(DIAG_CONSOLE_PREFIX)) return
+    const level = toDiagLevel(details.level)
+    if (level === 'debug') return
+    record(level, 'console', message, { source: details.sourceId, line: details.lineNumber })
+    if (level === 'warn' || level === 'error') {
+      rawConsole[level](
+        `[renderer:${wc.id}] ${truncateText(message, 600)}  (${shortSource(details.sourceId)}:${details.lineNumber})`
+      )
+    }
+  })
+
+  wc.on('render-process-gone', (_event, gone) => {
+    record('error', 'window:render-process-gone', `renderer process ended: ${gone.reason}`, {
+      reason: gone.reason,
+      exitCode: gone.exitCode,
+      url: wc.getURL()
+    })
+    rawConsole.error(
+      `[renderer:${wc.id}] renderer process ended: ${gone.reason} (${gone.exitCode})`
+    )
+  })
+
+  wc.on('unresponsive', () => {
+    record('warn', 'window:unresponsive', 'renderer stopped responding')
+    rawConsole.warn(`[renderer:${wc.id}] unresponsive`)
+  })
+  wc.on('responsive', () => record('info', 'window:responsive', 'renderer responding again'))
+
+  wc.on('preload-error', (_event, preloadPath, error) => {
+    record('error', 'window:preload-error', error.message, {
+      preloadPath,
+      error: serializeError(error)
+    })
+    rawConsole.error(`[renderer:${wc.id}] preload error in ${preloadPath}:`, error)
+  })
+
+  wc.on('did-fail-load', (_event, code, description, url, isMainFrame) => {
+    if (!isMainFrame || code === -3 /* ERR_ABORTED: a navigation we replaced */) return
+    record('error', 'window:did-fail-load', `${description} (${code})`, { url })
+    rawConsole.error(`[renderer:${wc.id}] failed to load ${url}: ${description} (${code})`)
+  })
+
+  // A main-frame, non-same-document navigation is a page reload: the Vite
+  // full-reload path, `webContents.reload()`, or a crash-recovery reload.
+  // Everything renderer-side (Pinia, the streaming bubble) is gone after this.
+  wc.on('did-start-navigation', (details) => {
+    if (!details.isMainFrame || details.isSameDocument) return
+    record('info', 'window:navigation', 'main frame navigation started', { url: details.url })
+    rawConsole.log(`[renderer:${wc.id}] page load started: ${details.url}`)
+  })
+
+  wc.on('did-finish-load', () => record('info', 'window:did-finish-load', wc.getURL()))
+
+  record('info', 'window:created', wc.getURL() || '(not loaded yet)')
+}

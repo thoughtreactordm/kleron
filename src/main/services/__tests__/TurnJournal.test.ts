@@ -1,0 +1,123 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { TurnJournal } from '../TurnJournal'
+import type { StreamEvent } from '@shared/streamEvents'
+
+describe('TurnJournal', () => {
+  let journal: TurnJournal
+
+  beforeEach(() => {
+    journal = new TurnJournal()
+  })
+
+  function makeEvent(
+    type: string,
+    agentId = 'stream:conv-1',
+    data: Record<string, unknown> = {}
+  ): StreamEvent {
+    return {
+      type,
+      agentId,
+      timestamp: Date.now(),
+      ...data
+    } as StreamEvent
+  }
+
+  it('opens an active turn on turn:start', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
+    journal.record([start])
+
+    const active = journal.activeTurn('stream:conv-1')
+    expect(active).toEqual([start])
+  })
+
+  it('returns null when no turn is active or recorded', () => {
+    expect(journal.activeTurn('stream:conv-none')).toBeNull()
+  })
+
+  it('ignores events that arrive before turn:start', () => {
+    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'hello' })
+    journal.record([text])
+
+    expect(journal.activeTurn('stream:conv-1')).toBeNull()
+  })
+
+  it('appends content events to the active turn', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
+    const thinking = makeEvent('agent:thinking', 'stream:conv-1', { content: 'hmm' })
+    const tool = makeEvent('agent:tool-use', 'stream:conv-1', { tool: 'view_file' })
+    journal.record([start, thinking, tool])
+
+    const active = journal.activeTurn('stream:conv-1')
+    expect(active).toEqual([start, thinking, tool])
+  })
+
+  it('skips non-replayable event types', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1')
+    const raw = makeEvent('agent:raw', 'stream:conv-1', { raw: 'data' })
+    const usage = makeEvent('agent:usage', 'stream:conv-1')
+    const perm = makeEvent('agent:permission-request', 'stream:conv-1')
+    const cost = makeEvent('agent:cost-update', 'stream:conv-1')
+    const text = makeEvent('agent:text', 'stream:conv-1', { content: 'ok' })
+
+    journal.record([start, raw, usage, perm, cost, text])
+
+    const active = journal.activeTurn('stream:conv-1')
+    expect(active).toEqual([start, text])
+  })
+
+  it.each(['turn:end', 'turn:waiting', 'agent:complete', 'agent:error'])(
+    'closes the turn on terminal event %s',
+    (termType) => {
+      const start = makeEvent('turn:start', 'stream:conv-1')
+      const text = makeEvent('agent:text', 'stream:conv-1', { content: 'final' })
+      const term = makeEvent(termType, 'stream:conv-1')
+
+      journal.record([start, text, term])
+
+      expect(journal.activeTurn('stream:conv-1')).toBeNull()
+    }
+  )
+
+  it('resets entry when a new turn:start arrives on the same terminal', () => {
+    const start1 = makeEvent('turn:start', 'stream:conv-1', { turn: 1 })
+    const text1 = makeEvent('agent:text', 'stream:conv-1', { content: 'first turn' })
+    journal.record([start1, text1])
+
+    const start2 = makeEvent('turn:start', 'stream:conv-1', { turn: 2 })
+    const text2 = makeEvent('agent:text', 'stream:conv-1', { content: 'second turn' })
+    journal.record([start2, text2])
+
+    const active = journal.activeTurn('stream:conv-1')
+    expect(active).toEqual([start2, text2])
+  })
+
+  it('preserves index 0 (turn:start) when exceeding MAX_EVENTS cap', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1', { agentLabel: 'Claude' })
+    journal.record([start])
+
+    // Push 1005 content events
+    const batch: StreamEvent[] = []
+    for (let i = 1; i <= 1005; i++) {
+      batch.push(makeEvent('agent:text', 'stream:conv-1', { seq: i }))
+    }
+    journal.record(batch)
+
+    const active = journal.activeTurn('stream:conv-1')
+    expect(active).not.toBeNull()
+    expect(active?.length).toBe(1000)
+    expect(active?.[0]).toEqual(start) // Index 0 must be preserved
+    // Oldest items (1..6) should have been shifted out; index 1 should be seq: 7
+    expect((active?.[1] as unknown as { seq: number }).seq).toBe(7)
+    // Last item should be seq: 1005
+    expect((active?.[999] as unknown as { seq: number }).seq).toBe(1005)
+  })
+
+  it('forgets the terminal when forget() is called', () => {
+    const start = makeEvent('turn:start', 'stream:conv-1')
+    journal.record([start])
+    expect(journal.activeTurn('stream:conv-1')).not.toBeNull()
+
+    journal.forget('stream:conv-1')
+    expect(journal.activeTurn('stream:conv-1')).toBeNull()
+  })
+})

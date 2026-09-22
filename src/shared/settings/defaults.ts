@@ -266,6 +266,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'openrouter.title': 'Kleron',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
+  'antigravity.overrideIdeVersion': '',
+  'antigravity.turnTimeoutMs': 120_000,
   'secrets.allowPlaintextFallback': true,
 
   // Ouro

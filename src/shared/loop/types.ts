@@ -7,6 +7,7 @@
 
 import type { GuardAction, GuardSpec, JudgeVerdict, Predicate } from './guards'
 import type { LoopExecutorId } from './executor'
+import { STREAM_TERMINAL_PREFIX } from '../streamEvents'
 
 /** Current on-disk schema version for {@link LoopGraph}. Bump with migrations. */
 export const LOOP_GRAPH_VERSION = 1 as const
@@ -40,7 +41,8 @@ export function isOuroConversationId(id: string | null | undefined): boolean {
 /** True when a stream terminal belongs to an Ouro loop session (`stream:ouro-…`). */
 export function isOuroStreamTerminalId(terminalId: string | null | undefined): boolean {
   return (
-    typeof terminalId === 'string' && terminalId.startsWith(`stream:${OURO_CONVERSATION_PREFIX}`)
+    typeof terminalId === 'string' &&
+    terminalId.startsWith(`${STREAM_TERMINAL_PREFIX}${OURO_CONVERSATION_PREFIX}`)
   )
 }
 

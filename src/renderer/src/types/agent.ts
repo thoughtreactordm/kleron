@@ -1,6 +1,6 @@
 import type { ResolvedTerminalShellId } from '@shared/terminalShell'
 import type { ModelCapability, ReasoningEffort } from '@shared/modelCapabilities'
-import type { KleronAgentAdapter } from '@shared/adapters/types'
+import type { AgentBrand, KleronAgentAdapter } from '@shared/adapters/types'
 
 export type EffortLevel = ReasoningEffort
 
@@ -15,7 +15,7 @@ export interface AgentConfig {
   /** Iconify name for the brand backing this agent (e.g. 'simple-icons:claude'). */
   icon?: string
   /** Brand the model is delivered through — used to group agents in pickers. */
-  brand?: 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
+  brand?: AgentBrand
   /** CLI binary name, expected on PATH (e.g. 'claude', 'agent') */
   cliCommand: string
   /** Model alias passed via --model flag (e.g. 'opus', 'sonnet', 'haiku'). When set, appended to headlessFlags. */

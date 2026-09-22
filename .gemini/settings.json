@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "nuxt-ui-remote": {
+      "httpUrl": "https://ui.nuxt.com/mcp"
+    }
+  }
+}

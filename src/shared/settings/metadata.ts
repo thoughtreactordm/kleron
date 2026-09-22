@@ -1610,6 +1610,25 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'antigravity.overrideIdeVersion',
+    valueType: 'string',
+    default: '',
+    description:
+      'Explicit Antigravity IDE version to identify as when talking to the local language server. Leave empty to auto-detect the installed app version.',
+    group: 'ai'
+  },
+  {
+    key: 'antigravity.turnTimeoutMs',
+    valueType: 'number',
+    default: 120_000,
+    min: 30_000,
+    max: 600_000,
+    step: 10_000,
+    description:
+      'Wall-clock timeout for a single Antigravity Cascade RPC call before it is treated as dead and retried.',
+    group: 'ai'
+  },
+  {
     key: 'secrets.allowPlaintextFallback',
     valueType: 'boolean',
     default: true,

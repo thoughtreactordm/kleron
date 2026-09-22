@@ -117,7 +117,9 @@
 import { computed, ref, watch } from 'vue'
 import type { CommandPaletteGroup, CommandPaletteItem, NavigationMenuItem } from '@nuxt/ui'
 import { useAgentConfig, OPENROUTER_AGENT_PREFIX } from '@renderer/composables/useAgentConfig'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { AGENT_BRAND_LABELS, agentBrandLabel, agentBrandIcon } from '@shared/agentBrands'
 import { OPENROUTER_FEATURED_MODELS } from '@shared/openrouter'
 import type { AgentConfig } from '@renderer/types'
 import AgentSelectorTrailing, {
@@ -132,31 +134,12 @@ interface AgentPaletteItem extends CommandPaletteItem {
   keywords?: string
 }
 
-const BRAND_LABELS: Record<string, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  ollama: 'Ollama',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-  kimi: 'Kimi'
-}
-
 /**
  * Rail labels name the *provider* rather than the model family — the group
  * heading in the list still reads "Claude" for the Anthropic models.
  */
 const BRAND_RAIL_LABELS: Record<string, string> = {
   claude: 'Anthropic'
-}
-
-/** Provider glyphs for the rail; falls back to the first agent's own icon. */
-const BRAND_RAIL_ICONS: Record<string, string> = {
-  claude: 'simple-icons:anthropic',
-  openai: 'simple-icons:openai',
-  cursor: 'simple-icons:cursor',
-  openrouter: 'simple-icons:openrouter',
-  ollama: 'simple-icons:ollama',
-  kimi: 'i-lucide-bot'
 }
 
 /** Stable provider order in the rail and the palette. */
@@ -167,6 +150,7 @@ const BRAND_ORDER: string[] = [
   'openrouter',
   'ollama',
   'kimi',
+  'antigravity',
   'other'
 ]
 
@@ -197,6 +181,7 @@ const emit = defineEmits<{
 }>()
 
 const { agents, getAgentById, isAgentAvailable } = useAgentConfig()
+const antigravity = useAntigravityModels()
 
 // Open state is a model so a parent (e.g. a keyboard shortcut in
 // AgentSelectorBar) can pop the picker without a mouse; defaults closed for the
@@ -222,6 +207,7 @@ watch(open, (isOpen) => {
     searchTerm.value = ''
     paletteValue.value = props.selectedId ?? undefined
     activeBrand.value = defaultBrand()
+    antigravity.ensureModelsLoaded()
   }
 })
 
@@ -241,7 +227,7 @@ const selectedLabel = computed(() => {
   if (selectedAgent.value) return selectedAgent.value.label
   if (props.brands?.length === 1) {
     const brand = props.brands[0]
-    return `Select ${BRAND_LABELS[brand] ?? brand} model`
+    return `Select ${AGENT_BRAND_LABELS[brand]} model`
   }
   return 'Select agent'
 })
@@ -346,16 +332,31 @@ const openrouterCurated = computed(
     (agentsByBrand.value.get('openrouter')?.length ?? 0) > brandDisplayAgents('openrouter').length
 )
 
+/**
+ * Antigravity has no BRAND_CAPABILITY entry (auth rides the IDE login, not a
+ * detected CLI), so it never hits the unavailable/disabled path above. Its
+ * discovery health is a softer signal — most degraded reasons still return a
+ * clickable seed-model fallback that may or may not actually work — so it
+ * surfaces as a per-agent warning hint instead of gating the brand out.
+ */
+function antigravityHealthHint(): string | undefined {
+  const health = antigravity.health.value
+  if (health.state !== 'degraded') return undefined
+  return health.detail ?? 'Antigravity model discovery is degraded; this model may not work.'
+}
+
 const trailingById = computed(() => {
   const map = new Map<string, AgentSelectorTrailingMeta>()
+  const antigravityHint = antigravityHealthHint()
   for (const agent of filteredAgents.value) {
     map.set(agent.id, {
       badges: capabilityBadges(agent),
       metered: !!agent.metered,
-      available: isAgentAvailable(agent)
+      available: isAgentAvailable(agent),
+      healthHint: agent.brand === 'antigravity' ? antigravityHint : undefined
     })
   }
-  for (const brand of Object.keys(BRAND_LABELS)) {
+  for (const brand of Object.keys(AGENT_BRAND_LABELS)) {
     const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
     if (cap && !brandAvailable(brand)) {
       map.set(`brand-${brand}-unavailable`, {
@@ -371,7 +372,7 @@ const trailingById = computed(() => {
 
 function buildGroup(brand: string): CommandPaletteGroup<AgentPaletteItem> {
   const brandAgents = brandDisplayAgents(brand)
-  const brandLabel = BRAND_LABELS[brand] ?? brand
+  const brandLabel = agentBrandLabel(brand)
   const available = brandAvailable(brand)
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
 
@@ -444,8 +445,8 @@ const railItems = computed<NavigationMenuItem[][]>(() => [
   brandKeys.value.map((brand) => {
     const available = brandAvailable(brand)
     return {
-      label: BRAND_RAIL_LABELS[brand] ?? BRAND_LABELS[brand] ?? brand,
-      icon: BRAND_RAIL_ICONS[brand] ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot',
+      label: BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand),
+      icon: agentBrandIcon(brand) ?? agentsByBrand.value.get(brand)?.[0]?.icon ?? 'i-lucide-bot',
       active: brand === activeBrand.value,
       class: available ? undefined : 'opacity-50',
       onSelect: (event: Event) => {
@@ -466,12 +467,16 @@ const footerHint = computed(() => {
   if (!brand) return ''
   const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
   if (cap && !brandAvailable(brand)) return CAPABILITY_META[cap].hint
+  if (brand === 'antigravity') {
+    const hint = antigravityHealthHint()
+    if (hint) return hint
+  }
   if (brand === 'openrouter' && openrouterCurated.value) {
     const count = brandDisplayAgents(brand).length
     return `${count} featured · OpenRouter · search for the full catalog`
   }
   const count = agentsByBrand.value.get(brand)?.length ?? 0
-  const label = BRAND_RAIL_LABELS[brand] ?? BRAND_LABELS[brand] ?? brand
+  const label = BRAND_RAIL_LABELS[brand] ?? agentBrandLabel(brand)
   return `${count} ${count === 1 ? 'model' : 'models'} · ${label}`
 })
 

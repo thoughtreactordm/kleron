@@ -10,6 +10,7 @@ import { getAdapter } from '@shared/adapters'
 import type { KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import type { OpenRouterModelInfo } from '@shared/openrouter'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
@@ -343,6 +344,35 @@ function buildOpenRouterAgents(models: OpenRouterModelInfo[]): AgentConfig[] {
   }))
 }
 
+/** Stable id prefix for synthesized Antigravity agents (`antigravity:<model key>`). */
+export const ANTIGRAVITY_AGENT_PREFIX = 'antigravity:'
+
+/**
+ * Synthesize an AgentConfig per discovered Antigravity Cascade model. No CLI
+ * (the in-process Cascade session drives the language server directly) —
+ * `cliCommand` is nominal and unused, same as Ollama/OpenRouter. No API key —
+ * `antigravity` is intentionally absent from BRAND_CAPABILITY, so
+ * `isAgentAvailable` fails open; discovery itself reports install/sign-in
+ * problems via `health` rather than gating the brand out of the picker.
+ */
+function buildAntigravityAgents(models: { key: string; displayName: string }[]): AgentConfig[] {
+  return models.map((m) => ({
+    id: `${ANTIGRAVITY_AGENT_PREFIX}${m.key}`,
+    label: m.displayName,
+    model: m.key,
+    brand: 'antigravity' as const,
+    icon: 'simple-icons:google',
+    cliCommand: 'antigravity',
+    shell: AGENT_SHELL,
+    supportsRemoteControl: false,
+    supportsResume: true,
+    supportsEffort: false,
+    supportsStreamInput: false,
+    supportsVision: false,
+    supportsToolUse: true
+  }))
+}
+
 /** The capability that gates an agent, or undefined if its brand isn't gated. */
 export function agentCapability(agent: AgentConfig): CapabilityId | undefined {
   return agent.brand ? BRAND_CAPABILITY[agent.brand as keyof typeof BRAND_CAPABILITY] : undefined
@@ -356,11 +386,41 @@ export function adapterOf(agent: AgentConfig): KleronAgentAdapter | undefined {
   return agent.adapter ?? (agent.brand ? getAdapter(agent.brand) : undefined)
 }
 
+/**
+ * Resolve the CLI/session id to resume `agent` with, from a chat thread's
+ * session state. `session.sessionIds` is a brand-keyed map (see the
+ * `ChatSession.sessionIds` doc in chat.ts); prefer it so a brand switch
+ * mid-conversation resumes its own session rather than inheriting whichever
+ * brand most recently overwrote the legacy single "last-run" slot
+ * (`claudeSessionId`/`agentId`). Falls back to that legacy slot for threads
+ * that predate the brand-keyed map.
+ *
+ * Shared by Chat.vue's `streamSessionKickoff` and useKickoff.ts's `kickoff()`
+ * so both stream-start paths resume identically — do not reintroduce a
+ * second, divergent copy of this check.
+ */
+export function resumeSessionFor(
+  session: { claudeSessionId?: string; agentId?: string; sessionIds?: Record<string, string> },
+  agent: Pick<AgentConfig, 'id' | 'brand'>
+): string | undefined {
+  const brandSessionId = agent.brand ? session.sessionIds?.[agent.brand] : undefined
+  if (brandSessionId) {
+    const brandAgentId = session.sessionIds?.[`${agent.brand}AgentId`]
+    // Require an explicit agent-id match before resuming this brand's slot —
+    // a missing marker means "unknown", not "safe to assume it matches".
+    // Falls through to the legacy single-slot check below, same as an
+    // explicit mismatch always did.
+    if (brandAgentId === agent.id) return brandSessionId
+  }
+  return session.agentId === agent.id ? session.claudeSessionId : undefined
+}
+
 // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
 export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
   const ollama = useOllamaModels()
   const openrouter = useOpenRouterModels()
+  const antigravity = useAntigravityModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve
   // even when a brand's CLI is missing (it renders disabled, not removed).
@@ -368,7 +428,8 @@ export function useAgentConfig() {
     return [
       ...PHASE1_AGENTS,
       ...buildOllamaAgents(ollama.installed.value),
-      ...buildOpenRouterAgents(openrouter.models.value)
+      ...buildOpenRouterAgents(openrouter.models.value),
+      ...buildAntigravityAgents(antigravity.models.value)
     ]
   })
 

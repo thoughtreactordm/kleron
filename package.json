@@ -20,6 +20,7 @@
     "check:asar": "electron scripts/check-asar-lock.cjs",
     "start": "electron-vite preview",
     "dev": "electron-vite dev",
+    "dev:inspect": "electron-vite dev --inspect",
     "prebuild": "electron-vite build",
     "build": "npm run typecheck && electron-vite build",
     "fetch:piper": "node scripts/fetch-piper.cjs",
@@ -128,5 +129,15 @@
     "vue-eslint-parser": "^10.2.0",
     "vue-router": "^4.6.4",
     "vue-tsc": "^3.1.6"
+  },
+  "allowScripts": {
+    "better-sqlite3@12.9.0": true,
+    "electron@39.8.10": true,
+    "electron-winstaller@5.4.0": true,
+    "esbuild@0.25.12": true,
+    "esbuild@0.27.3": true,
+    "esbuild@0.28.1": true,
+    "node-pty@1.1.0": true,
+    "vue-demi@0.14.10": true
   }
 }

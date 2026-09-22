@@ -14,7 +14,14 @@
 import type { CapabilityId } from '../capabilities'
 import type { MarkerGrammarSpec } from './markerGrammar'
 
-export type AgentBrand = 'claude' | 'cursor' | 'ollama' | 'openai' | 'openrouter' | 'kimi'
+export type AgentBrand =
+  | 'claude'
+  | 'cursor'
+  | 'ollama'
+  | 'openai'
+  | 'openrouter'
+  | 'kimi'
+  | 'antigravity'
 
 /**
  * Parser dispatch key consumed by StreamParserService.attach().

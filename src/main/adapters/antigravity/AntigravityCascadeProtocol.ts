@@ -1,0 +1,790 @@
+/**
+ * AntigravityCascadeProtocol.
+ *
+ * Phase 2A steps 2-3 of `gemini-power-parity.md` section 6: drive one Cascade
+ * turn and map `gemini_coder.Step` to a discriminated event union, the
+ * Cascade-transport analogue of `AntigravityToolLoopProtocol.run()`. Not the
+ * same shape of machine, deliberately: the text loop re-parses the model's
+ * own text output as intent (hence its allowlist/brace-matching/
+ * `<tool-output>`-sanitization hardenings against a model that could
+ * fabricate a tool result inside the one channel it fully controls). Cascade
+ * steps arrive pre-typed from the server -- there is no text to re-parse and
+ * no channel the model can forge a result into (waste-reduction doc 04 §4)
+ * -- so none of that hardening has an analogue here.
+ *
+ * Default transport is polling (`GetCascadeTrajectorySteps` every
+ * `pollIntervalMs`), per the plan: confirmed live at 0.01-0.12s per call,
+ * cheaper than holding an HTTP connection open for the whole turn.
+ * `blocking: true` is supported (pass `blocking: true` to the constructor)
+ * but only changes how long `SendUserCascadeMessage` itself takes; the same
+ * polling loop runs afterward either way -- a blocking send just means the
+ * first poll typically already finds the turn done.
+ *
+ * Step-type and status strings below are copied verbatim from
+ * `cascade-spike/step3-results.md` (live-confirmed: USER_INPUT,
+ * ERROR_MESSAGE, LIST_DIRECTORY, VIEW_FILE, FIND, CODE_ACTION, and the
+ * DONE/ERROR/CANCELED/WAITING statuses) and from
+ * `waste-reduction/04-cascade-transport.md` §3.1 (read from `descriptors.json`,
+ * not guessed, but never exercised live: PLANNER_RESPONSE, GENERIC,
+ * SYSTEM_MESSAGE, EPHEMERAL_MESSAGE, WAIT, FINISH, and the terminal-status
+ * set). The live probe CONTRADICTED doc 04's "only `generic` is used"
+ * assumption -- this build emits typed variants -- so each typed step is
+ * mapped explicitly; `generic`/`runCommand` remain as the documented fallback
+ * for step types the probe did not exercise (e.g. `run_command`).
+ *
+ * Permission gating (plan step 4) is opt-in via `interactionHandler` and is
+ * [LIVE] as of 2026-09-16 for `run_command` -- see PROTOCOL.md's
+ * interaction-modes section for the exact request/response evidence. Without
+ * a handler (the default, and the only configuration Kleron ships today) a
+ * step parked in `CORTEX_STEP_STATUS_WAITING` cancels the turn exactly as
+ * before. With one, the protocol resolves the two identity fields
+ * `HandleCascadeUserInteraction` needs -- `trajectoryId` harvested from the
+ * turn's own USER_INPUT echo, confirmed live to also be present on the
+ * WAITING step's own `metadata.sourceTrajectoryStepInfo` (the harvest is a
+ * fallback for whichever step it is NOT on, not the only source anymore),
+ * `stepIndex` as the step's absolute position in the trajectory -- asks the
+ * handler for the oneof arm, and forwards the answer. Confirmed live for
+ * both an allow and a deny decision: both resolve the WAITING step and let
+ * the turn continue (a deny becomes a `tool_error` the model sees and
+ * responds to, not a cancelled turn). Every failure along that path (no
+ * trajectoryId, handler declines or throws, RPC rejected) falls back to the
+ * cancel path, so opting in can never leave a cascade parked server-side.
+ */
+
+import type {
+  AntigravityCascadeClient,
+  CascadeInteractionMode,
+  CascadeStep,
+  CascadeUserInteraction,
+  CascadeUserInteractionDecision
+} from './AntigravityCascadeClient'
+import {
+  DEFAULT_COMPLETION_MAX_TOKENS,
+  DEFAULT_MAX_GENERATOR_INVOCATIONS,
+  DEFAULT_TOOL_OUTPUT_MAX_BYTES,
+  DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS
+} from './AntigravityCascadeClient'
+import type { McpEndpointInput } from './cascadeMcpConfig'
+import {
+  DEFAULT_IDLE_STALL_MS,
+  DEFAULT_MAX_STALL_NUDGES,
+  STALL_NUDGE_TEXT,
+  initialCascadeStallState,
+  pendingStepFingerprint,
+  planCascadeStallResponse,
+  type CascadeStallPlan,
+  type CascadeStallState
+} from './cascadeStallWatchdog'
+
+export const DEFAULT_POLL_INTERVAL_MS = 500
+// Budget for ONE in-flight step to show no visible change -- not a cap on the
+// turn. A turn used to carry a total wall-clock deadline; it was dropped
+// because every path already terminates (an alive turn is bounded server-side
+// by `executorConfig.maxGeneratorInvocations`, honoured exactly per
+// AntigravityCascadeClient's header; a dead loop by the idle budget in
+// `cascadeStallWatchdog.ts`) and the only case the total cap ever fired on was
+// the dead loop, which it reported ~8 minutes late.
+const DEFAULT_PENDING_STEP_STALL_MS = 600_000
+
+// Confirmed live, step3-results.md.
+const STEP_TYPE_USER_INPUT = 'CORTEX_STEP_TYPE_USER_INPUT'
+const STEP_TYPE_ERROR_MESSAGE = 'CORTEX_STEP_TYPE_ERROR_MESSAGE'
+const STEP_TYPE_LIST_DIRECTORY = 'CORTEX_STEP_TYPE_LIST_DIRECTORY'
+const STEP_TYPE_VIEW_FILE = 'CORTEX_STEP_TYPE_VIEW_FILE'
+const STEP_TYPE_FIND = 'CORTEX_STEP_TYPE_FIND'
+const STEP_TYPE_CODE_ACTION = 'CORTEX_STEP_TYPE_CODE_ACTION'
+// Documented (waste-reduction doc 04 §3.1, read from descriptors.json), not
+// exercised live by step3-results.md -- kept as the fallback path for step
+// types the probe never triggered (e.g. run_command).
+const STEP_TYPE_PLANNER_RESPONSE = 'CORTEX_STEP_TYPE_PLANNER_RESPONSE'
+const STEP_TYPE_GENERIC = 'CORTEX_STEP_TYPE_GENERIC'
+const STEP_TYPE_RUN_COMMAND = 'CORTEX_STEP_TYPE_RUN_COMMAND'
+const STEP_TYPE_SYSTEM_MESSAGE = 'CORTEX_STEP_TYPE_SYSTEM_MESSAGE'
+const STEP_TYPE_EPHEMERAL_MESSAGE = 'CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE'
+const STEP_TYPE_WAIT = 'CORTEX_STEP_TYPE_WAIT'
+const STEP_TYPE_FINISH = 'CORTEX_STEP_TYPE_FINISH'
+
+const STATUS_DONE = 'CORTEX_STEP_STATUS_DONE'
+const STATUS_ERROR = 'CORTEX_STEP_STATUS_ERROR'
+const STATUS_CANCELED = 'CORTEX_STEP_STATUS_CANCELED'
+// Confirmed live (step3-results.md cancellation probe): a cancelled
+// generation transitions to DONE, not CANCELED -- the tell is `stopReason`.
+const STATUS_WAITING = 'CORTEX_STEP_STATUS_WAITING'
+const STATUS_INVALID = 'CORTEX_STEP_STATUS_INVALID'
+const STATUS_CLEARED = 'CORTEX_STEP_STATUS_CLEARED'
+const STATUS_INTERRUPTED = 'CORTEX_STEP_STATUS_INTERRUPTED'
+
+/** A step in one of these statuses will not mutate further; safe to consume once. */
+const TERMINAL_STATUSES = new Set([
+  STATUS_DONE,
+  STATUS_ERROR,
+  STATUS_CANCELED,
+  STATUS_INVALID,
+  STATUS_CLEARED,
+  STATUS_INTERRUPTED
+])
+
+/**
+ * Confirmed live (step3-results.md cancellation probe): a `CancelCascadeInvocation`
+ * call causes the in-flight `PLANNER_RESPONSE` to finish with this stopReason,
+ * not a `CANCELED` status. Exported so a later cancel-wiring step can reuse
+ * the same terminal-signal detection this protocol already does.
+ */
+export const STOP_REASON_CLIENT_STREAM_ERROR = 'STOP_REASON_CLIENT_STREAM_ERROR'
+
+/**
+ * The response overran `completionConfigOverride.maxTokens` and was cut off
+ * mid-token. Confirmed honoured live (step3-results.md, probes d5/d6): the
+ * server truncates, then retries on its own with a user-facing "cut off ...
+ * exceeded the output token limit" message. So a step carrying this is a
+ * discarded draft, not the turn's answer.
+ */
+export const STOP_REASON_MAX_TOKENS = 'STOP_REASON_MAX_TOKENS'
+
+export interface CascadeTurnParams {
+  cascadeId: string
+  /** A stable model KEY, or an already-resolved server enum (`MODEL_...`). */
+  modelKeyOrEnum: string
+  userMessage: string
+  maxGeneratorInvocations?: number
+  /** `plannerConfig.completionConfigOverride.maxTokens` -- the bound that is actually honoured. */
+  completionMaxTokens?: number
+  userInteractionTimeoutSeconds?: number
+  toolOutputMaxBytes?: number
+  /** [LIVE] Nimbalyst MCP endpoints to expose to this turn (step 6). Omit/empty for none. */
+  mcpEndpoints?: McpEndpointInput[]
+  /** Nimbalyst system prompt / behavioral contract to append to the cascade turn (step 7). Omit/empty for none. */
+  systemPrompt?: string
+  /**
+   * Plan step 4. Defaults to `'auto-allow'` (the client's default too). Only
+   * `'ask'` makes the server pause for the handler -- but a handler, if
+   * configured, is consulted for ANY WAITING step regardless of mode, since
+   * doc 04 §3.1 warns an askQuestion can arrive despite auto-allow.
+   */
+  interactionMode?: CascadeInteractionMode
+  /**
+   * How long one in-flight (non-terminal) step may sit with no visible change
+   * before the turn is abandoned. Not a total-turn cap -- see
+   * `cascadeStallWatchdog.ts` for the idle budget that catches a dead loop.
+   */
+  timeoutMs?: number
+  abortSignal?: AbortSignal
+}
+
+export type CascadeProtocolEvent =
+  | { type: 'text'; content: string }
+  | { type: 'tool_call'; id: string; name: string; args: Record<string, unknown> }
+  // `result` is always a string: the typed step payload (listDirectory/
+  // viewFile/find/codeAction/...) JSON-stringified whole, raw and
+  // unprocessed, so a later snapshot builder (a separate slice) has the full
+  // typed diff to work from rather than a summary this protocol decided was
+  // enough. `description` comes from the RESULT step's `metadata.toolSummary`
+  // (confirmed live, step3-results.md) -- not available at announce time, so
+  // the `tool_call` event above carries none; the host attaches it when this
+  // event arrives.
+  | { type: 'tool_result'; id: string; name: string; result: string; description?: string }
+  | { type: 'tool_error'; id: string; name: string; error: string; description?: string }
+  | { type: 'error'; error: string }
+  // Internal signal, not a transcript chunk: the turn went silent and is being
+  // woken. The provider logs it; the user sees nothing unless the nudge fails.
+  | { type: 'stall_nudge'; idleMs: number; attempt: number }
+  | { type: 'complete' }
+
+/**
+ * What the host sees when a step parks in WAITING and a handler is
+ * configured. `kind` is the oneof arm the step asked with, or null when the
+ * step carried no recognisable `requestedInteraction` (a WAITING step with
+ * nothing to answer -- return null and the turn is cancelled). `step` is the
+ * raw step because `requestedInteraction` alone is not always enough context:
+ * for the confirmed-live `permission` arm on a `run_command` WAITING step,
+ * `requestedInteraction.permission.resource.target` carries the command
+ * line, but the tool's full arguments (cwd, etc.) are only on
+ * `step.metadata.toolCall` / `step.generic.args` -- join on
+ * `step.metadata.toolCall.id` against the turn's own already-announced
+ * `tool_call` event for the clean, already-parsed version of those args.
+ */
+export interface CascadeInteractionRequest {
+  cascadeId: string
+  trajectoryId: string
+  /** Absolute index in the trajectory's step list -- what `CascadeUserInteraction.stepIndex` is inferred to want. */
+  stepIndex: number
+  kind: string | null
+  requestedInteraction: unknown
+  step: CascadeStep
+  abortSignal?: AbortSignal
+}
+
+/**
+ * Return the oneof arm only (`{ runCommand: { confirm: false } }`); the
+ * protocol adds `trajectoryId`/`stepIndex` itself so a host cannot get the
+ * identity fields wrong. Return null to decline -- the turn is then
+ * cancelled, exactly as if no handler were configured. A deny is a decision
+ * (`confirm: false` / `allow: false`), not a null.
+ */
+export type CascadeInteractionHandler = (
+  request: CascadeInteractionRequest
+) => Promise<CascadeUserInteractionDecision | null>
+
+type AnswerOutcome =
+  | { outcome: 'answered' }
+  | { outcome: 'aborted' }
+  | { outcome: 'failed'; error: string }
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+// `permission` is [LIVE] as of 2026-09-16: a `run_command` WAITING step's
+// `requestedInteraction` carried exactly `{permission: {resource, ...}}` --
+// NOT `runCommand`, despite the name matching the tool. The other 17 arms of
+// `exa.cortex_pb.RequestedInteraction` (19 arms, field numbers 2-23; the same
+// JSON keys as the `CascadeUserInteraction` oneof a handler answers with,
+// read from descriptors.json) remain [DESCRIPTOR-ONLY]. Order is otherwise
+// unchanged from the original schema-derived guess (kept for a stable
+// priority when more than one key is ever present) -- used for naming only,
+// never trusted for behavior beyond `permission`.
+const REQUESTED_INTERACTION_VARIANT_KEYS = [
+  'runCommand',
+  'filePermission',
+  'permission',
+  'askQuestion',
+  'mcp',
+  'approvalInteraction',
+  'elicitation',
+  'sendCommandInput',
+  'deploy',
+  'openBrowserUrl',
+  'runExtensionCode',
+  'executeBrowserJavascript',
+  'captureBrowserScreenshot',
+  'clickBrowserPixel',
+  'browserAction',
+  'openBrowserSetup',
+  'confirmBrowserSetup',
+  'readUrlContent'
+] as const
+
+function describeRequestedInteraction(interaction: unknown): string | null {
+  if (!interaction || typeof interaction !== 'object') return null
+  for (const key of REQUESTED_INTERACTION_VARIANT_KEYS) {
+    if (key in (interaction as Record<string, unknown>)) return key
+  }
+  return null
+}
+
+function describeError(err: unknown): string {
+  return err instanceof Error ? err.message : String(err)
+}
+
+/**
+ * Typed-payload extraction for a result-carrying step. Each typed variant is
+ * JSON-stringified whole (raw wire shape, not summarized) -- confirmed live
+ * shapes (step3-results.md): `listDirectory{directoryPathUri, results:[{name,
+ * sizeBytes}]}`; `codeAction.actionResult.edit.diff.unifiedDiff.lines[]` with
+ * typed UNCHANGED/DELETE/INSERT lines. `viewFile`/`find` were confirmed typed
+ * but their field-level shape was not read off the wire in the probe --
+ * stringified whole regardless, so no field name had to be guessed.
+ * `generic`/`runCommand` are the documented (not live-observed) fallback.
+ */
+function extractResultPayload(step: CascadeStep): string {
+  switch (step.type) {
+    case STEP_TYPE_LIST_DIRECTORY:
+      return JSON.stringify(step.listDirectory ?? {})
+    case STEP_TYPE_VIEW_FILE:
+      return JSON.stringify(step.viewFile ?? {})
+    case STEP_TYPE_FIND:
+      return JSON.stringify(step.find ?? {})
+    case STEP_TYPE_CODE_ACTION:
+      return JSON.stringify(step.codeAction ?? {})
+    case STEP_TYPE_RUN_COMMAND:
+      return JSON.stringify(step.runCommand ?? {})
+    case STEP_TYPE_GENERIC:
+    default: {
+      const generic = step.generic
+      if (typeof generic?.result?.result === 'string') return generic.result.result
+      return JSON.stringify(step.generic ?? {})
+    }
+  }
+}
+
+/**
+ * Map one already-terminal `Step` to zero or more protocol events. Only
+ * called on a step whose status is in `TERMINAL_STATUSES` -- a step that is
+ * still `GENERATING`/`RUNNING`/`PENDING`/`QUEUED` mutates in place and must
+ * not be consumed yet (see the poll loop in `run()`).
+ */
+export function mapCascadeStepToEvents(step: CascadeStep): CascadeProtocolEvent[] {
+  const { type, status } = step
+
+  if (
+    type === STEP_TYPE_USER_INPUT ||
+    type === STEP_TYPE_SYSTEM_MESSAGE ||
+    type === STEP_TYPE_EPHEMERAL_MESSAGE ||
+    type === STEP_TYPE_WAIT
+  ) {
+    // Host's own input echoed back, or status-line noise -- emitting it would
+    // duplicate the user's message in the transcript (doc 04 §3.1).
+    return []
+  }
+
+  if (type === STEP_TYPE_PLANNER_RESPONSE) {
+    const pr = step.plannerResponse ?? {}
+    const events: CascadeProtocolEvent[] = []
+    // `thinking` is dropped, not folded into 'text': StreamChunk has no
+    // 'thinking' member, and sendMessage persists 'text' content as the
+    // saved assistant turn -- reasoning would leak into the transcript.
+    // A token-capped response is a fragment the server is about to regenerate.
+    // Emitting it would both show the user half a sentence and persist it as
+    // the saved assistant turn -- observed live 2026-09-14, where the fragment
+    // was the model's own deliberation caught mid-thought.
+    const truncated = pr.stopReason === STOP_REASON_MAX_TOKENS
+    if (!truncated && typeof pr.response === 'string' && pr.response.trim().length > 0) {
+      events.push({ type: 'text', content: pr.response })
+    }
+    for (const tc of pr.toolCalls ?? []) {
+      if (!tc.id || !tc.name) continue
+      if (tc.invalidJsonErr) {
+        events.push({ type: 'tool_error', id: tc.id, name: tc.name, error: tc.invalidJsonErr })
+        continue
+      }
+      let args: Record<string, unknown> = {}
+      if (tc.argumentsJson) {
+        try {
+          args = JSON.parse(tc.argumentsJson) as Record<string, unknown>
+        } catch {
+          args = {}
+        }
+      }
+      events.push({ type: 'tool_call', id: tc.id, name: tc.name, args })
+    }
+    return events
+  }
+
+  if (type === STEP_TYPE_ERROR_MESSAGE) {
+    const em = step.errorMessage
+    // Only surface when shouldShowUser -- shouldShowModel-only means the
+    // server is feeding it back to the planner itself, not us (doc 04 §3.1).
+    if (em?.shouldShowUser) {
+      const msg =
+        em.error?.userErrorMessage ??
+        em.error?.shortError ??
+        em.error?.fullError ??
+        'The Cascade agent reported an error.'
+      return [{ type: 'error', error: msg }]
+    }
+    return []
+  }
+
+  // Result-carrying step: typed (listDirectory/viewFile/find/codeAction/
+  // runCommand) or the generic fallback. `metadata.toolCall.id` is the join
+  // key back to the announcing PLANNER_RESPONSE's toolCalls[] entry --
+  // confirmed populated on the wire (step3-results.md b′), not merely in the
+  // offline SQLite decode doc 04 flagged as unverified.
+  const toolCall = step.metadata?.toolCall
+  if (toolCall?.id && toolCall?.name) {
+    // Confirmed live (step3-results.md): the title comes from the RESULT
+    // step's `metadata.toolSummary`, a sibling of `metadata.toolCall`, not
+    // from anything inside the tool call's own arguments.
+    const description = step.metadata?.toolSummary ?? step.metadata?.toolAction
+    if (status === STATUS_ERROR) {
+      const msg =
+        step.error?.userErrorMessage ??
+        step.error?.shortError ??
+        step.error?.fullError ??
+        'Cascade tool step failed.'
+      return [{ type: 'tool_error', id: toolCall.id, name: toolCall.name, error: msg, description }]
+    }
+    if (status === STATUS_CANCELED) {
+      // The provider's own abortController path already stops yielding on
+      // cancellation; nothing more to say here.
+      return []
+    }
+    if (status === STATUS_DONE) {
+      return [
+        {
+          type: 'tool_result',
+          id: toolCall.id,
+          name: toolCall.name,
+          result: extractResultPayload(step),
+          description
+        }
+      ]
+    }
+  }
+  return []
+}
+
+/**
+ * True when this step ends the whole turn: a `PLANNER_RESPONSE` with no
+ * pending tool calls (confirmed live terminal signal, step3-results.md b2:
+ * "last step a non-empty final response with no toolCalls"), a
+ * `PLANNER_RESPONSE` whose generation was cancelled server-side (stopReason,
+ * not status -- see STOP_REASON_CLIENT_STREAM_ERROR above), or a
+ * `CORTEX_STEP_TYPE_FINISH` step (only produced if a future step sets
+ * `executorConfig.requireFinishTool`; recognized here so that wiring needs no
+ * rework of this function).
+ */
+export function isCascadeTurnTerminal(step: CascadeStep): boolean {
+  if (step.type === STEP_TYPE_FINISH) return true
+  if (step.type !== STEP_TYPE_PLANNER_RESPONSE) return false
+  const pr = step.plannerResponse ?? {}
+  if (pr.stopReason === STOP_REASON_CLIENT_STREAM_ERROR) return true
+  // Truncated drafts carry no tool calls, so without this they read as a
+  // finished answer and end the turn while the server is still retrying.
+  // If the server ever exhausts its retries silently, the stall watchdog is
+  // the backstop rather than a wrong answer being shown.
+  if (pr.stopReason === STOP_REASON_MAX_TOKENS) return false
+  return !(Array.isArray(pr.toolCalls) && pr.toolCalls.length > 0)
+}
+
+/**
+ * User-facing copy for a turn the watchdog ended. Each names what was observed
+ * and what the user can do, rather than an internal budget expiring.
+ */
+function nudgeRejectedMessage(idleMs: number, reason: string): string {
+  return (
+    `The Cascade agent stopped producing steps for ${Math.round(idleMs / 1000)}s and the nudge ` +
+    `was rejected (${reason}); the turn was ended.`
+  )
+}
+
+/** The default path's copy, unchanged from before handlers existed. */
+function waitingUnansweredMessage(step: CascadeStep): string {
+  const kind = describeRequestedInteraction(step.requestedInteraction)
+  return kind
+    ? `The Cascade agent is waiting for a "${kind}" interaction Nimbalyst cannot answer yet; cancelled the turn.`
+    : 'The Cascade agent is waiting on a user interaction Nimbalyst cannot answer yet; cancelled the turn.'
+}
+
+function giveUpMessage(plan: Extract<CascadeStallPlan, { action: 'give-up' }>): string {
+  const seconds = Math.round(plan.idleMs / 1000)
+  return plan.reason === 'idle-after-nudge'
+    ? `The Cascade agent stopped producing steps for ${seconds}s and did not respond to a nudge; ` +
+        'the turn was ended. Send your message again to continue.'
+    : `Cascade turn timed out: a step stayed in flight with no change for ${seconds}s. ` +
+        'The turn was ended -- send your message again to retry.'
+}
+
+export class AntigravityCascadeProtocol {
+  private readonly cascadeClient: AntigravityCascadeClient
+  private readonly pollIntervalMs: number
+  private readonly blocking: boolean
+  private readonly idleStallMs: number
+  private readonly maxStallNudges: number
+  private readonly now: () => number
+  private readonly interactionHandler: CascadeInteractionHandler | null
+
+  constructor(opts: {
+    cascadeClient: AntigravityCascadeClient
+    pollIntervalMs?: number
+    blocking?: boolean
+    idleStallMs?: number
+    maxStallNudges?: number
+    /** Injectable clock so stall budgets are testable without real waiting. */
+    now?: () => number
+    /**
+     * Opt-in (plan step 4). Absent -- the default -- a WAITING step cancels
+     * the turn, the behaviour every live run has had. See the file header.
+     */
+    interactionHandler?: CascadeInteractionHandler
+  }) {
+    this.cascadeClient = opts.cascadeClient
+    this.pollIntervalMs = opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
+    this.blocking = opts.blocking ?? false
+    this.idleStallMs = opts.idleStallMs ?? DEFAULT_IDLE_STALL_MS
+    this.maxStallNudges = opts.maxStallNudges ?? DEFAULT_MAX_STALL_NUDGES
+    this.now = opts.now ?? Date.now
+    this.interactionHandler = opts.interactionHandler ?? null
+  }
+
+  /**
+   * Resolve identity, consult the handler, forward its answer. Pure outcome
+   * reporting -- the caller decides between "keep polling" and the cancel
+   * path -- because every failure here must end in `giveUp`, never in a
+   * cascade left parked. [LIVE] for the `permission` arm as of 2026-09-16
+   * (both allow and deny confirmed to resolve the WAITING step); other arms
+   * remain [DESCRIPTOR-ONLY].
+   */
+  private async answerWaitingStep(
+    cascadeId: string,
+    step: CascadeStep,
+    stepIndex: number,
+    harvestedTrajectoryId: string | undefined,
+    abortSignal: AbortSignal | undefined
+  ): Promise<AnswerOutcome> {
+    const handler = this.interactionHandler
+    if (!handler) return { outcome: 'failed', error: waitingUnansweredMessage(step) }
+    const kind = describeRequestedInteraction(step.requestedInteraction)
+    // The WAITING step's own metadata first (never seen populated there
+    // live, but it is the authoritative spot if it ever is), else the id
+    // harvested from this turn's USER_INPUT echo.
+    const trajectoryId =
+      step.metadata?.sourceTrajectoryStepInfo?.trajectoryId ?? harvestedTrajectoryId
+    if (!trajectoryId) {
+      return {
+        outcome: 'failed',
+        error:
+          'The Cascade agent is waiting on a user interaction but no trajectoryId was visible on ' +
+          'any step of this turn, so it cannot be answered; cancelled the turn.'
+      }
+    }
+    let decision: CascadeUserInteractionDecision | null
+    try {
+      decision = await handler({
+        cascadeId,
+        trajectoryId,
+        stepIndex,
+        kind,
+        requestedInteraction: step.requestedInteraction,
+        step,
+        abortSignal
+      })
+    } catch (err) {
+      return {
+        outcome: 'failed',
+        error: `The interaction handler failed (${describeError(err)}); cancelled the turn.`
+      }
+    }
+    // A human may have taken minutes; the turn may be gone by now.
+    if (abortSignal?.aborted) return { outcome: 'aborted' }
+    if (!decision) {
+      return {
+        outcome: 'failed',
+        error: kind
+          ? `Nimbalyst declined to answer the Cascade agent's "${kind}" interaction; cancelled the turn.`
+          : 'Nimbalyst declined to answer a Cascade user interaction it could not identify; cancelled the turn.'
+      }
+    }
+    const interaction = { trajectoryId, stepIndex, ...decision } as CascadeUserInteraction
+    try {
+      await this.cascadeClient.handleUserInteraction(cascadeId, interaction, undefined, abortSignal)
+    } catch (err) {
+      return {
+        outcome: 'failed',
+        error: `HandleCascadeUserInteraction was rejected (${describeError(err)}); cancelled the turn.`
+      }
+    }
+    return { outcome: 'answered' }
+  }
+
+  /**
+   * Best-effort cleanup then a single error event. A cascade abandoned without
+   * this stays parked server-side -- the old timeout branch did exactly that,
+   * while the WAITING branch cancelled; the asymmetry was unintended.
+   */
+  private async *giveUp(
+    cascadeId: string,
+    error: string,
+    abortSignal: AbortSignal | undefined
+  ): AsyncGenerator<CascadeProtocolEvent> {
+    try {
+      await this.cascadeClient.cancelInvocation(cascadeId, true, undefined, abortSignal)
+    } catch {
+      // The error below is what the caller acts on.
+    }
+    yield { type: 'error', error }
+  }
+
+  /**
+   * Run one Cascade turn: capture the pre-turn step count as a cursor, send
+   * the message, then consume steps from that cursor forward until a
+   * terminal signal or the wall-clock deadline. All cascade history lives
+   * server-side (that is the whole point of the transport), so this method
+   * carries no state across calls -- one instance can be reused for every
+   * turn of every session.
+   */
+  async *run(params: CascadeTurnParams): AsyncGenerator<CascadeProtocolEvent> {
+    const {
+      cascadeId,
+      modelKeyOrEnum,
+      userMessage,
+      maxGeneratorInvocations = DEFAULT_MAX_GENERATOR_INVOCATIONS,
+      completionMaxTokens = DEFAULT_COMPLETION_MAX_TOKENS,
+      userInteractionTimeoutSeconds = DEFAULT_USER_INTERACTION_TIMEOUT_SECONDS,
+      toolOutputMaxBytes = DEFAULT_TOOL_OUTPUT_MAX_BYTES,
+      mcpEndpoints,
+      systemPrompt,
+      interactionMode,
+      timeoutMs = DEFAULT_PENDING_STEP_STALL_MS,
+      abortSignal
+    } = params
+
+    // Capture the cursor BEFORE sending: a cascade's step list holds every
+    // turn ever sent to it, not just this one (doc 04 §3.2) -- without this,
+    // there is no way to tell this turn's steps from a prior turn's.
+    let cursor: number
+    try {
+      const before = await this.cascadeClient.getCascadeTrajectorySteps(
+        cascadeId,
+        0,
+        undefined,
+        abortSignal
+      )
+      cursor = before.steps?.length ?? 0
+    } catch (err) {
+      yield { type: 'error', error: describeError(err) }
+      return
+    }
+
+    if (abortSignal?.aborted) return
+
+    // Hoisted so a stall nudge re-sends with identical params. Dropping
+    // `mcpEndpoints` there would silently strip Nimbalyst's tools for the rest
+    // of the turn.
+    const sendParams = {
+      cascadeId,
+      text: userMessage,
+      modelKeyOrEnum,
+      blocking: this.blocking,
+      maxGeneratorInvocations,
+      completionMaxTokens,
+      userInteractionTimeoutSeconds,
+      toolOutputMaxBytes,
+      mcpEndpoints,
+      systemPrompt,
+      // Only present when a caller chose one, so the default request is the
+      // same object it always was.
+      ...(interactionMode ? { interactionMode } : {})
+    }
+
+    try {
+      await this.cascadeClient.sendUserCascadeMessage(sendParams, timeoutMs, abortSignal)
+    } catch (err) {
+      yield { type: 'error', error: describeError(err) }
+      return
+    }
+
+    let stall: CascadeStallState = initialCascadeStallState(this.now())
+    // Plan step 4 state, inert without a handler. The trajectoryId rides on
+    // the USER_INPUT echo at the cursor (see CascadeSourceTrajectoryStepInfo),
+    // which is consumed long before any step parks in WAITING -- so it is
+    // remembered as steps go by. Answered indexes stop a still-WAITING step
+    // from re-prompting the host on every poll while the server catches up.
+    let harvestedTrajectoryId: string | undefined
+    const answeredStepIndexes = new Set<number>()
+
+    while (true) {
+      if (abortSignal?.aborted) return
+
+      let resp
+      try {
+        resp = await this.cascadeClient.getCascadeTrajectorySteps(
+          cascadeId,
+          cursor,
+          undefined,
+          abortSignal
+        )
+      } catch (err) {
+        yield { type: 'error', error: describeError(err) }
+        return
+      }
+      const steps = resp.steps ?? []
+
+      let advanced = 0
+      let turnDone = false
+      let pending: { status: string; fingerprint: string } | null = null
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i]
+        const status = step.status
+        const stepIndex = cursor + i
+        harvestedTrajectoryId =
+          step.metadata?.sourceTrajectoryStepInfo?.trajectoryId ?? harvestedTrajectoryId
+        if (status === STATUS_WAITING) {
+          // Hang risk (doc 04 §3.1): a cascade parked in WAITING produces no
+          // further steps and no error on its own. Without a handler (the
+          // default) cancel rather than leave it parked server-side, naming
+          // what it waited on when identifiable. With one, answer it once and
+          // then treat it as in flight: the step stays at the cursor until the
+          // server moves it, and the pending budget -- not a nudge, which
+          // would inject a user message into a cascade mid-prompt -- is the
+          // backstop if it never does.
+          if (answeredStepIndexes.has(stepIndex)) {
+            pending = { status, fingerprint: pendingStepFingerprint(step) }
+            break
+          }
+          const answer = await this.answerWaitingStep(
+            cascadeId,
+            step,
+            stepIndex,
+            harvestedTrajectoryId,
+            abortSignal
+          )
+          if (answer.outcome === 'aborted') return
+          if (answer.outcome === 'failed') {
+            yield* this.giveUp(cascadeId, answer.error, abortSignal)
+            return
+          }
+          answeredStepIndexes.add(stepIndex)
+          pending = { status, fingerprint: pendingStepFingerprint(step) }
+          break
+        }
+        if (!status || !TERMINAL_STATUSES.has(status)) {
+          // Still mutating (GENERATING/RUNNING/PENDING/QUEUED) -- stop this
+          // batch here so the next poll re-fetches from this exact index
+          // rather than losing the step's eventual result (doc 04 §3.2). Its
+          // mere presence is the server asserting liveness, which is what
+          // keeps the watchdog from nudging a slow step.
+          pending = { status: status ?? '', fingerprint: pendingStepFingerprint(step) }
+          break
+        }
+        for (const ev of mapCascadeStepToEvents(step)) yield ev
+        advanced++
+        if (isCascadeTurnTerminal(step)) {
+          turnDone = true
+          break
+        }
+      }
+      cursor += advanced
+
+      if (turnDone) {
+        yield { type: 'complete' }
+        return
+      }
+      if (abortSignal?.aborted) return
+
+      const plan = planCascadeStallResponse(
+        {
+          now: this.now(),
+          consumed: advanced,
+          remaining: steps.length - advanced,
+          pendingStep: pending
+        },
+        stall,
+        {
+          idleStallMs: this.idleStallMs,
+          pendingStepStallMs: timeoutMs,
+          maxNudges: this.maxStallNudges
+        }
+      )
+      stall = plan.state
+
+      if (plan.action === 'nudge') {
+        yield { type: 'stall_nudge', idleMs: plan.idleMs, attempt: stall.nudgesSent }
+        try {
+          await this.cascadeClient.sendUserCascadeMessage(
+            { ...sendParams, text: STALL_NUDGE_TEXT },
+            timeoutMs,
+            abortSignal
+          )
+        } catch (err) {
+          yield* this.giveUp(
+            cascadeId,
+            nudgeRejectedMessage(plan.idleMs, describeError(err)),
+            abortSignal
+          )
+          return
+        }
+        // Poll straight away: the echo lands at the cursor, and consuming it is
+        // what proves the cascade woke up.
+        continue
+      }
+
+      if (plan.action === 'give-up') {
+        yield* this.giveUp(cascadeId, giveUpMessage(plan), abortSignal)
+        return
+      }
+
+      await delay(this.pollIntervalMs)
+    }
+  }
+}

@@ -66,6 +66,7 @@
     </UTooltip>
 
     <UDropdownMenu
+      v-model:open="kickoffOpen"
       :items="kickOffItems"
       size="sm"
       :modal="false"
@@ -96,8 +97,10 @@ import { useMarkdownStore } from '@renderer/stores/markdown'
 import { useMarkdownFiles } from '@renderer/composables/useMarkdownFiles'
 import { useKickoff } from '@renderer/composables/useKickoff'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
+import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { agentBrandLabel } from '@shared/agentBrands'
 import type { AgentConfig } from '@renderer/types'
 
 defineProps<{
@@ -108,11 +111,22 @@ const specStore = useMarkdownStore()
 const { saveDoc } = useMarkdownFiles()
 const { kickoff } = useKickoff()
 const { agents } = useAgentConfig()
+const antigravity = useAntigravityModels()
 const capStore = useCapabilitiesStore()
 const toast = useToast()
 
 const executionMode = ref<ExecutionMode>('auto')
 const remoteControl = ref(false)
+
+// Antigravity/Google discovery is lazy (spawns a ~120MB language server) and
+// only fires when a picker opens — AgentSelector.vue does this for the main
+// agent picker. This dropdown reads the same shared `antigravity.models` ref
+// via useAgentConfig(), so without its own trigger here, "Google" never
+// appears in this menu unless AgentSelector happened to populate it first.
+const kickoffOpen = ref(false)
+watch(kickoffOpen, (isOpen) => {
+  if (isOpen) antigravity.ensureModelsLoaded()
+})
 
 const remoteControlTooltip = computed(() =>
   executionMode.value !== 'confirm'
@@ -123,15 +137,6 @@ const remoteControlTooltip = computed(() =>
 watch(executionMode, (mode) => {
   if (mode === 'auto') remoteControl.value = false
 })
-
-const BRAND_LABELS: Record<NonNullable<AgentConfig['brand']>, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  ollama: 'Ollama',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-  kimi: 'Kimi'
-}
 
 const kickOffItems = computed<DropdownMenuItem[][]>(() => {
   const rc = remoteControl.value && executionMode.value === 'confirm'
@@ -149,7 +154,7 @@ const kickOffItems = computed<DropdownMenuItem[][]>(() => {
   const brandItems: DropdownMenuItem[] = Array.from(groups.entries()).map(
     ([brand, brandAgents]) => {
       const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
-      const brandLabel = BRAND_LABELS[brand as keyof typeof BRAND_LABELS] ?? brand
+      const brandLabel = agentBrandLabel(brand)
       const icon = brandAgents[0]?.icon
 
       // Missing CLI → a single disabled brand row (no model submenu).

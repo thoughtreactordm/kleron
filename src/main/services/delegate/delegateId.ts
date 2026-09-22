@@ -11,7 +11,7 @@
 // no electron stub). See [[delegator-design]] (Q1).
 
 /** Brands a delegate can run on in v1 (OpenRouter/Kimi join when WS2 adapters land). */
-export const DELEGATE_BRANDS = ['ollama', 'claude'] as const
+export const DELEGATE_BRANDS = ['ollama', 'claude', 'antigravity'] as const
 export type DelegateBrand = (typeof DELEGATE_BRANDS)[number]
 
 export interface DelegateTarget {

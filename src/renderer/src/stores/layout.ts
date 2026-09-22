@@ -42,6 +42,7 @@ import {
 // Stored outside Pinia state (class instance, not serializable).
 // PanelHost sets this on dockview ready; consumers read it for direct API calls.
 export const dockviewApi = shallowRef<DockviewApi | null>(null)
+let restoreGeneration = 0
 
 // ── Panel drag state ────────────────────────────────────────────────────
 // Set by PanelHost during Dockview drag operations. Read by
@@ -94,6 +95,10 @@ function customLayoutsKey(
   mode: WorkspaceMode
 ): 'layout.customLayouts' | 'layout.editorCustomLayouts' {
   return mode === 'editor' ? EDITOR_CUSTOM_LAYOUTS_KEY : CHAT_CUSTOM_LAYOUTS_KEY
+}
+
+export function defaultPresetForMode(): LayoutPresetName {
+  return workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET
 }
 
 function currentProjectPath(): string | null {
@@ -477,12 +482,14 @@ export function replaceLegacyPanel(
  * numbered `chat-N`) panel to `chat:<conversationId>`, repair disagreeing
  * params from the id, and prune views whose conversation was deleted.
  */
-export async function repairChatPanels(api: DockviewApi): Promise<void> {
+export async function repairChatPanels(api: DockviewApi, isCurrent?: () => boolean): Promise<void> {
   const chat = useChatStore()
   if (chat.conversations.length === 0) await chat.loadConversations()
+  if (isCurrent && !isCurrent()) return
 
   let seedConvId = peekChatZoneConvId()
   if (!seedConvId) seedConvId = await chat.createConversation()
+  if (isCurrent && !isCurrent()) return
   const known = new Set(chat.conversations.map((c) => c.id))
   known.add(seedConvId)
 
@@ -698,33 +705,64 @@ export const useLayoutStore = defineStore('layout', () => {
 
   /**
    * Re-apply `savedState` (or seed the mode's first-entry topology) to the
-   * already-mounted dockview. Used on project switch and by PanelHost onReady.
+   * mounted dockview. Any failure falls back to the default preset and is logged;
+   * a newer restore (PanelHost remounted mid-await) supersedes this one and the
+   * stale continuation exits without touching the replaced api.
    */
-  function restoreLiveLayout(): Promise<void> {
+  async function restoreLiveLayout(): Promise<void> {
     const api = dockviewApi.value
-    if (!api) return Promise.resolve()
-    if (savedState.value) {
-      try {
-        api.fromJSON(savedState.value)
-        // A snapshot that restores to an empty grid is a broken workspace, not a
-        // valid layout — fall through to the default preset rather than present a
-        // blank, un-interactable dock. (See the persistLayout floor below: an
-        // empty grid should never have been saved, but restore defends anyway.)
-        if (api.panels.length === 0) throw new Error('restored layout has no panels')
-        return finishRestore(api, { migratedLegacy: pendingLegacyCleanup != null })
-      } catch {
-        // Corrupt/incompatible/empty snapshot — fall back to the default preset.
-        if (pendingLegacyCleanup) {
-          toastLayoutWarning(
-            'Layout could not be restored',
-            'Using the default Chat Mode layout. Your previous layout was left untouched.'
-          )
-          pendingLegacyCleanup = null
+    if (!api) return
+    const generation = ++restoreGeneration
+    const isCurrent = (): boolean => generation === restoreGeneration && dockviewApi.value === api
+
+    try {
+      let restoredFromSnapshot = false
+      if (savedState.value) {
+        try {
+          api.fromJSON(savedState.value)
+          // A snapshot that restores to an empty grid is a broken workspace, not a
+          // valid layout — fall through to the default preset rather than present a
+          // blank, un-interactable dock. (See the persistLayout floor below: an
+          // empty grid should never have been saved, but restore defends anyway.)
+          if (api.panels.length === 0) throw new Error('restored layout has no panels')
+          restoredFromSnapshot = true
+        } catch (err) {
+          console.error('[layout] snapshot restore failed, seeding default layout', err)
+          if (pendingLegacyCleanup) {
+            toastLayoutWarning(
+              'Layout could not be restored',
+              'Using the default Chat Mode layout. Your previous layout was left untouched.'
+            )
+            pendingLegacyCleanup = null
+          }
         }
       }
+      if (!restoredFromSnapshot) seedIncomingLayout(api)
+      await finishRestore(
+        api,
+        { migratedLegacy: restoredFromSnapshot && pendingLegacyCleanup != null },
+        isCurrent
+      )
+    } catch (err) {
+      console.error('[layout] restore failed', err)
     }
-    seedIncomingLayout(api)
-    return finishRestore(api, { migratedLegacy: false })
+
+    // Floor: never leave a mounted dock empty. Covers a throwing seed as well as
+    // a snapshot that restored to nothing. Built-in preset only (a custom preset
+    // may be what just failed), and NOT via applyPreset: that calls
+    // rememberActivePreset and would overwrite the user's chosen preset on a
+    // transient failure.
+    if (isCurrent() && api.panels.length === 0) {
+      console.error('[layout] dock empty after restore, building default preset')
+      try {
+        buildPreset(api, defaultPresetForMode())
+        cleanupEmptyEdgeGroups(api)
+        await finishRestore(api, { migratedLegacy: false }, isCurrent)
+      } catch (err) {
+        console.error('[layout] default preset failed too', err)
+        toastLayoutWarning('Layout could not be restored', 'Choose a layout from the preset menu.')
+      }
+    }
   }
 
   function seedIncomingLayout(api: DockviewApi): void {
@@ -736,8 +774,13 @@ export const useLayoutStore = defineStore('layout', () => {
     buildDefaultLayout(api)
   }
 
-  async function finishRestore(api: DockviewApi, opts: { migratedLegacy: boolean }): Promise<void> {
-    await repairChatPanels(api)
+  async function finishRestore(
+    api: DockviewApi,
+    opts: { migratedLegacy: boolean },
+    isCurrent?: () => boolean
+  ): Promise<void> {
+    await repairChatPanels(api, isCurrent)
+    if (isCurrent && !isCurrent()) return
     if (workspaceMode.value === 'chat') lockChatZone(api)
     syncChatZoneConvId(api)
     applyAllConstraints(api)
@@ -766,7 +809,7 @@ export const useLayoutStore = defineStore('layout', () => {
     if (customs?.[activePreset.value]) {
       void applyCustomPreset(activePreset.value)
     } else {
-      buildPreset(api, workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
+      buildPreset(api, defaultPresetForMode())
     }
   }
 
@@ -798,7 +841,7 @@ export const useLayoutStore = defineStore('layout', () => {
     // tiles; fall back to the default rather than replay it. See
     // `referencesUnknownPanel`.
     if (referencesUnknownPanel(layout)) {
-      buildPreset(api, workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
+      buildPreset(api, defaultPresetForMode())
       cleanupEmptyEdgeGroups(api)
       return
     }
@@ -849,7 +892,7 @@ export const useLayoutStore = defineStore('layout', () => {
     delete customs[name]
     await settings.set(key, customs)
     if (activePreset.value === name) {
-      await applyPreset(workspaceMode.value === 'editor' ? EDITOR_SEED_PRESET : DEFAULT_PRESET)
+      await applyPreset(defaultPresetForMode())
     }
   }
 

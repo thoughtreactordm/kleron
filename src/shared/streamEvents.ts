@@ -38,17 +38,28 @@ export type UsageSource =
   | 'openai'
   | 'openrouter'
   | 'kimi'
+  | 'antigravity'
 
-/** A background task the CLI is running out-of-band (a `run_in_background` Bash
- *  command, or a `Task`/sub-agent). Derived from the CLI's `system/task_*`
- *  events. The turn that spawned it can end while the task is still in flight —
- *  the CLI auto-resumes the conversation when the task completes. */
+export const STREAM_TERMINAL_PREFIX = 'stream:'
+
+/** In-flight turn on a still-alive session, for renderer reattach after a reload. */
+export interface ActiveTurnSnapshot {
+  terminalId: string
+  events: StreamEvent[]
+}
+
+/** A background task an agent is running out-of-band (a `run_in_background` Bash
+ *  command, a `Task`/sub-agent, an Antigravity timer or child cascade, or a
+ *  `kleron_delegate` job). Derived from each brand's own task signals (Claude's
+ *  `system/task_*` events, Cascade steps, DelegateJobService). The turn that
+ *  spawned it can end while the task is still in flight — the conversation
+ *  auto-resumes when the task completes. */
 export interface BackgroundTask {
-  /** CLI `task_id` — stable across started/updated/notification events. */
+  /** Brand task id (CLI `task_id`, child cascade id, delegate job id) — stable across events. */
   id: string
-  /** Anthropic tool_use id of the spawning tool call. */
+  /** Tool call id of the spawning tool call — matches the tool-use part's `callId`. */
   toolUseId?: string
-  /** CLI `task_type`, e.g. `local_bash`. Passed through verbatim (open set). */
+  /** Task kind, e.g. `local_bash`, `local_agent`, `delegate`. Passed through verbatim (open set). */
   taskType?: string
   /** Human label from `task_started.description` / `task_notification.summary`. */
   label: string
@@ -59,6 +70,36 @@ export interface BackgroundTask {
   finishedAt?: number
   /** `task_notification.output_file` — path to the captured task output. */
   outputFile?: string
+  /** Present when the task is a spawned agent — what the parent asked and what came back. */
+  subagent?: SubagentDetails
+}
+
+/** Brand-neutral view of a spawned agent: Claude `Agent`/`Task` (task_type
+ *  `local_agent`), Antigravity `invoke_subagent` children, and `kleron_delegate`
+ *  jobs all normalize to this. Later events may carry only the fields they
+ *  learned (e.g. `result` on done) — consumers merge, never replace. */
+export interface SubagentDetails {
+  source: 'claude-native' | 'antigravity-native' | 'kleron-delegate'
+  /** The exact prompt the parent gave the subagent. */
+  prompt?: string
+  /** Subagent type / role, e.g. `general-purpose` or an Antigravity role name. */
+  role?: string
+  model?: string
+  /** Final output (or the brand's summary of it) once the task is terminal. */
+  result?: string
+}
+
+/** One unit of a subagent's own activity — carried by `agent:task-updated` as
+ *  `subagentStep` and appended, in arrival order, to that task's history. */
+export interface SubagentStep {
+  kind: 'text' | 'tool-use' | 'tool-result'
+  timestamp: number
+  text?: string
+  toolName?: string
+  toolInput?: unknown
+  /** Links a subagent tool-use to its tool-result. */
+  callId?: string
+  isError?: boolean
 }
 
 /** A permission suggestion the CLI attaches to a `can_use_tool` request — e.g.
@@ -190,6 +231,8 @@ export interface StreamEvent {
   pendingTasks?: BackgroundTask[]
   /** The task this event concerns — present on `agent:task-*` events. */
   backgroundTask?: BackgroundTask
+  /** A subagent's own step — present on `agent:task-updated` for tasks with `subagent`. */
+  subagentStep?: SubagentStep
   /** The artifact just published — present on `agent:artifact` (WS14-7). */
   artifact?: ArtifactOpenPayload
   /** A screenshot the agent captured — present on `agent:screenshot` (WS18-3);

@@ -145,4 +145,4 @@ npm run build:linux
 
 ## Contributing Context
 
-If you are making changes in this repo, read the local project guidance in `CLAUDE.md` first. It contains the current architectural conventions, milestone status, workstream dependencies, and project-specific workflow expectations that are more detailed than this README.
+If you are making changes in this repo, read the local project guidance in `AGENTS.md` first. It contains the current architectural conventions, milestone status, workstream dependencies, and project-specific workflow expectations that are more detailed than this README. `CLAUDE.md` and `GEMINI.md` import it and add only tool-specific notes.

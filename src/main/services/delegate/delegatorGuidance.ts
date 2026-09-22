@@ -1,0 +1,90 @@
+// delegatorGuidance.ts — canonical delegator steering text, shared by every
+// brand session that can attach Kleron's kleron_delegate/kleron_delegate_await
+// MCP tools. Moved out of ClaudeStreamSession.ts (Golden Rule 1 — the
+// Antigravity system prompt was hardcoding its own delegation prose,
+// ignoring the user's `agents.delegator.assertiveness` setting entirely).
+// Electron-import-free, like `delegateId.ts` next to it, so both brands' unit
+// tests stay vitest-safe.
+//
+// A model weights a system-prompt instruction far more than a lone MCP tool
+// description, and left to its own priors reads large content itself or
+// spawns a native subagent instead of the (cheaper) Kleron delegator — hence
+// this steer exists at all. It scales with `agents.delegator.assertiveness`:
+// `suggest` injects nothing (tool descriptions only, never call this for that
+// level), `encourage`/`insist` are brand-agnostic (they only cite the delegate
+// tools by name). `force` is NOT brand-agnostic: Claude's `force` rung also
+// disables its native `Task` tool at spawn (`--disallowedTools Task`, see
+// ClaudeStreamSessionService.start()), so Claude's wording can truthfully
+// claim that tool is unavailable. Antigravity has no equivalent kill switch
+// for its native `invoke_subagent` tool, so Antigravity's `force` steers away
+// from it by instruction only, without the (false) "disabled" claim.
+
+import type { DelegatorAssertiveness } from '../../../shared/settings/types'
+
+export type { DelegatorAssertiveness }
+
+export interface DelegatorGuidanceOptions {
+  /**
+   * Name of a native subagent-spawning tool this session ALSO disables
+   * alongside the guidance text (Claude passes `'Task'`; Antigravity passes
+   * nothing since `invoke_subagent` is never disabled). Only read at the
+   * `force` level.
+   */
+  disabledNativeSubagentTool?: string
+}
+
+const ENCOURAGE_GUIDANCE =
+  'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). ' +
+  'For read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
+  'docs, logs, or directories — prefer calling kleron_delegate to run it on a cheaper model and ' +
+  'await the result, INSTEAD OF reading that content yourself or spawning a subagent. It keeps ' +
+  'the raw content out of your context and costs a fraction of doing it yourself. Preload the ' +
+  'relevant files/wikiDocs on the call. Reserve your own reading and subagents for work that ' +
+  'genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
+
+const INSIST_GUIDANCE =
+  'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). You MUST ' +
+  'route read-and-digest work — reading, summarizing, extracting from, or searching large files, ' +
+  'docs, logs, or directories — through kleron_delegate: preload the relevant files/wikiDocs, ' +
+  'call it to run on a cheaper model, then await the result. Do NOT read that content yourself ' +
+  'and do NOT spawn a subagent for it — that wastes your context and costs far more. Reserve ' +
+  'your own reading and subagents ONLY for work that genuinely needs your full capability ' +
+  '(reasoning, writing code, multi-step judgment).'
+
+/** `force` wording when a native subagent tool is disabled alongside it (Claude, byte-identical to the pre-move text). */
+function forceGuidanceDisabled(toolName: string): string {
+  return (
+    'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await), and your ' +
+    `native subagent (${toolName}) tool is DISABLED — kleron_delegate is your only way to offload work. ` +
+    'You MUST route all read-and-digest work — reading, summarizing, extracting from, or searching ' +
+    'large files, docs, logs, or directories — through kleron_delegate: preload the relevant ' +
+    'files/wikiDocs, call it to run on a cheaper model, then await the result. Do NOT read that ' +
+    'content yourself — it wastes your context and costs far more. Reserve your own reading ONLY ' +
+    'for work that genuinely needs your full capability (reasoning, writing code, multi-step judgment).'
+  )
+}
+
+/** `force` wording when the native subagent tool stays available (Antigravity's `invoke_subagent`). */
+const FORCE_GUIDANCE_AVAILABLE =
+  'This session has Kleron delegate tools (kleron_delegate, kleron_delegate_await). You MUST route ' +
+  'all read-and-digest work — reading, summarizing, extracting from, or searching large files, docs, ' +
+  'logs, or directories — through kleron_delegate: preload the relevant files/wikiDocs, call it to run ' +
+  'on a cheaper model, then await the result, INSTEAD OF your native subagent tool or reading that ' +
+  'content yourself. Do NOT read that content yourself — it wastes your context and costs far more. ' +
+  'Reserve your own reading and your native subagent tool ONLY for work that genuinely needs your ' +
+  'full capability (reasoning, writing code, multi-step judgment).'
+
+/**
+ * The steer text for one assertiveness level. Never call this for `suggest`
+ * — that level injects nothing, by design, at every call site.
+ */
+export function delegatorGuidance(
+  level: Exclude<DelegatorAssertiveness, 'suggest'>,
+  opts: DelegatorGuidanceOptions = {}
+): string {
+  if (level === 'encourage') return ENCOURAGE_GUIDANCE
+  if (level === 'insist') return INSIST_GUIDANCE
+  return opts.disabledNativeSubagentTool
+    ? forceGuidanceDisabled(opts.disabledNativeSubagentTool)
+    : FORCE_GUIDANCE_AVAILABLE
+}

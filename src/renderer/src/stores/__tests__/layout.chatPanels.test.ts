@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DockviewApi } from 'dockview-core'
+import type { DockviewApi, SerializedDockview } from 'dockview-core'
 import { setupHarness } from './_harness'
 import { useChatStore } from '../chat'
 import { useLayoutStore, dockviewApi, repairChatPanels, workspaceMode } from '../layout'
@@ -113,7 +113,23 @@ function fakeApi(initial: FakePanel[]): {
       }
       const gi = panel.group.panels.indexOf(panel)
       if (gi !== -1) panel.group.panels.splice(gi, 1)
-    }
+    },
+    clear() {
+      panels.length = 0
+    },
+    fromJSON: vi.fn(),
+    toJSON: vi.fn(() => ({})),
+    getEdgeGroup: vi.fn(() => undefined),
+    addEdgeGroup: vi.fn((pos: string) => {
+      const eg = fakeGroup(`edge-${pos}`)
+      groups.push(eg)
+      return {
+        id: eg.id,
+        collapse: vi.fn(),
+        isCollapsed: vi.fn(() => false)
+      }
+    }),
+    removeEdgeGroup: vi.fn()
   } as unknown as DockviewApi
   return { api, panels, added, removed }
 }
@@ -253,5 +269,72 @@ describe('layout — chat panel restore repair', () => {
     expect(removed).toContain(chatPanelId('conv-gone'))
     expect(api.getPanel(chatPanelId('conv-gone'))).toBeUndefined()
     expect(api.getPanel(chatPanelId('conv-keep'))).toBe(keep)
+  })
+})
+
+describe('layout — restore fallback & generation guard', () => {
+  let h: ReturnType<typeof setupHarness>
+  let chat: ReturnType<typeof useChatStore>
+  let layout: ReturnType<typeof useLayoutStore>
+
+  beforeEach(() => {
+    h = setupHarness()
+    chat = useChatStore()
+    layout = useLayoutStore()
+    workspaceMode.value = 'chat'
+    dockviewApi.value = null
+  })
+
+  it('builds default preset and logs error when api.fromJSON throws', async () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const { api } = fakeApi([])
+    dockviewApi.value = api
+    layout.savedState = {} as unknown as SerializedDockview
+    ;(api.fromJSON as ReturnType<typeof vi.fn>).mockImplementation(() => {
+      throw new Error('corrupted snapshot JSON')
+    })
+
+    await layout.restoreLiveLayout()
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[layout] snapshot restore failed, seeding default layout',
+      expect.any(Error)
+    )
+    expect(api.panels.length).toBeGreaterThan(0)
+    errorSpy.mockRestore()
+  })
+
+  it('generation guard prevents stale async restore from mutating replaced api', async () => {
+    expect(chat.conversations).toHaveLength(0)
+
+    let resolveSummaries!: (val: ConversationSummary[]) => void
+    const deferred = new Promise<ConversationSummary[]>((resolve) => {
+      resolveSummaries = resolve
+    })
+    ;(h.api.chatListConversationSummaries as ReturnType<typeof vi.fn>).mockReturnValue(deferred)
+
+    const api1 = fakeApi([])
+    dockviewApi.value = api1.api
+
+    // Start first restore — seeds layout, enters finishRestore -> repairChatPanels -> awaits loadConversations
+    const restorePromise1 = layout.restoreLiveLayout()
+
+    const addedCount = api1.added.length
+    const removedCount = api1.removed.length
+
+    // Simulate second mount / burst while the first is awaiting:
+    // Switch to api2 and start second restore (increments generation)
+    const api2 = fakeApi([])
+    dockviewApi.value = api2.api
+    const restorePromise2 = layout.restoreLiveLayout()
+
+    // Resolve deferred loadConversations promise
+    resolveSummaries([summary('conv-1', 'One')])
+
+    await Promise.all([restorePromise1, restorePromise2])
+
+    // Assert that api1 received no further mutations after the second restore superseded it
+    expect(api1.added.length).toBe(addedCount)
+    expect(api1.removed.length).toBe(removedCount)
   })
 })

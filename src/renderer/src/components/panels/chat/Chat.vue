@@ -523,9 +523,9 @@ import { useShortcuts } from '@renderer/composables/useShortcuts'
 import { matchesNuxtShortcut } from '@renderer/utils/shortcutMatch'
 import { useContextCardsStore, type ImageSerializeOpts } from '@renderer/stores/contextCards'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { useAgentConfig, adapterOf } from '@renderer/composables/useAgentConfig'
+import { useAgentConfig, adapterOf, resumeSessionFor } from '@renderer/composables/useAgentConfig'
 import { useKickoff } from '@renderer/composables/useKickoff'
-import { buildEmulatedPlanPrompt, isHttpAgenticBrand } from '@shared/adapters'
+import { buildEmulatedPlanPrompt, isHttpAgenticBrand, hasNoCliTransport } from '@shared/adapters'
 import { usePromptHistory } from '@renderer/composables/usePromptHistory'
 import { useChatTypeaheads } from '@renderer/composables/useChatTypeaheads'
 import { useFileDrop } from '@renderer/composables/useFileDrop'
@@ -737,6 +737,9 @@ function usesStreamSession(agent: AgentConfig): boolean {
   // HTTP-agentic brands (Ollama/OpenRouter/Kimi) run on the in-process
   // HttpAgenticSession, which presents the same stream-session surface.
   if (isHttpAgenticBrand(agent.brand)) return true
+  // hasNoCliTransport brands (Antigravity) must never fall through to
+  // kickoff()'s one-shot terminal spawn — see @shared/adapters.
+  if (hasNoCliTransport(agent.brand)) return true
   const adapter = adapterOf(agent)
   return (
     adapter?.capabilities.multiTurn === 'resume-exec' && !!settingsStore.get('chat.codexMultiTurn')
@@ -1840,10 +1843,7 @@ async function streamSessionKickoff(
       // Capture resume eligibility BEFORE resolving the worktree — creating a
       // fresh worktree binds the agent id into chatSession, and we don't want
       // that to retroactively change this turn's resume decision.
-      const resumeSessionId =
-        agent.supportsResume && session.claudeSessionId && session.agentId === agent.id
-          ? session.claudeSessionId
-          : undefined
+      const resumeSessionId = agent.supportsResume ? resumeSessionFor(session, agent) : undefined
 
       // Restore worktree-create + FAFO on the stream path (B3): FAFO off →
       // create-or-reuse an isolated worktree; FAFO on → run on the live branch.
@@ -1883,6 +1883,14 @@ async function streamSessionKickoff(
         brand: agent.brand,
         agentLabel: agent.label
       })
+
+      // Capture which brand/agent actually started this stream — unconditionally,
+      // not only when bindChatWorktree fires (worktree-creation paths only) — so
+      // setClaudeSessionId attributes this turn's session id to the right
+      // sessionIds slot even if the composer moves to a different brand before
+      // the stream finishes. See the ChatSession.brand doc in chat.ts.
+      session.agentId = agent.id
+      session.brand = agent.brand
 
       chatStore.persistentStreamConvIds.add(convId)
       chatStore.clearSessionEndState(convId)

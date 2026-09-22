@@ -195,8 +195,10 @@ import { ref, computed, watch, watchEffect, nextTick, useTemplateRef } from 'vue
 import { useCommandRegistry } from '../composables/useCommandRegistry'
 import { useFileOpen } from '../composables/useFileOpen'
 import { useAgentConfig } from '../composables/useAgentConfig'
+import { useAntigravityModels } from '../composables/useAntigravityModels'
 import { useCapabilitiesStore } from '@renderer/stores/capabilities'
 import { BRAND_CAPABILITY, CAPABILITY_META } from '@shared/capabilities'
+import { agentBrandLabel } from '@shared/agentBrands'
 import { useKickoff } from '../composables/useKickoff'
 import { useAppStore } from '../stores/app'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -279,18 +281,14 @@ const MAX_RECENTS = 10
 
 type PaletteMode = 'file' | 'command' | 'terminal' | 'chat' | 'wiki' | 'kanban' | 'artifact'
 
-const BRAND_LABELS: Record<string, string> = {
-  claude: 'Claude',
-  cursor: 'Cursor',
-  ollama: 'Ollama',
-  openai: 'OpenAI'
-}
-
 const BRAND_BADGE_COLORS: Record<string, string> = {
   claude: 'primary',
   openai: 'success',
   cursor: 'secondary',
-  ollama: 'neutral'
+  ollama: 'neutral',
+  antigravity: 'info',
+  openrouter: 'neutral',
+  kimi: 'neutral'
 }
 
 function recentsKey(projectPath: string, mode: PaletteMode): string {
@@ -327,6 +325,7 @@ const emit = defineEmits<{
 const { commands } = useCommandRegistry()
 const { openFile } = useFileOpen()
 const { agents } = useAgentConfig()
+const antigravity = useAntigravityModels()
 const capStore = useCapabilitiesStore()
 const { kickoff } = useKickoff()
 const store = useAppStore()
@@ -550,6 +549,7 @@ watch(searchTerm, (val) => {
     isCommandMode.value = false
     isTerminalMode.value = false
     chatPhase.value = 'agent'
+    antigravity.ensureModelsLoaded()
     chatSelectedAgent.value = null
     searchTerm.value = val.replace(/^@\s*/, '')
   }
@@ -647,6 +647,7 @@ watch(
     isArtifactMode.value = newMode === 'artifact'
     if (newMode === 'chat') {
       chatPhase.value = 'agent'
+      antigravity.ensureModelsLoaded()
       chatSelectedAgent.value = null
     }
     gitPhase.value = 'none'
@@ -673,6 +674,7 @@ watch(
     isArtifactMode.value = props.mode === 'artifact'
     if (props.mode === 'chat') {
       chatPhase.value = 'agent'
+      antigravity.ensureModelsLoaded()
       chatSelectedAgent.value = null
     }
     gitPhase.value = 'none'
@@ -762,6 +764,7 @@ function chipAgent(agent: AgentConfig): void {
 function unchipAgent(): void {
   chatSelectedAgent.value = null
   chatPhase.value = 'agent'
+  antigravity.ensureModelsLoaded()
   searchTerm.value = ''
   nextTick(measureBadgePad)
 }
@@ -1067,7 +1070,7 @@ const groups = computed((): any[] => {
       for (const [brand, brandAgents] of byBrand) {
         const cap = BRAND_CAPABILITY[brand as keyof typeof BRAND_CAPABILITY]
         const available = !cap || capStore.isAvailable(cap)
-        const brandLabel = BRAND_LABELS[brand] ?? brand
+        const brandLabel = agentBrandLabel(brand)
         result.push({
           id: `brand-${brand}`,
           label: brandLabel,
@@ -1089,7 +1092,7 @@ const groups = computed((): any[] => {
                   id: agent.id,
                   label: agent.label,
                   icon: agent.icon ?? 'i-lucide-bot',
-                  suffix: BRAND_LABELS[agent.brand ?? ''] ?? agent.brand,
+                  suffix: agent.brand ? agentBrandLabel(agent.brand) : undefined,
                   onSelect: () => chipAgent(agent)
                 }))
         })
