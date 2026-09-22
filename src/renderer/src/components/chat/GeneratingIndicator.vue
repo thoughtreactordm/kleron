@@ -75,6 +75,7 @@ function pickPhrase(): string {
 function buildProgressPhrase(p: ProgressState): string {
   if (p.kind === 'file-edits') {
     if (p.total === 1) return p.done === 0 ? 'Editing file...' : 'Edited 1 file.'
+    if (p.done >= p.total) return `Edited ${p.total} files.`
     return `Editing files... ${p.done}/${p.total} done`
   }
   if (p.kind === 'shell-cmd') return 'Running command...'

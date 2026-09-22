@@ -70,6 +70,12 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
     if (!parts || parts.length === 0) return []
     const out: Segment[] = []
     let currentRound: RoundInnerPart[] | null = null
+    // Call ids of tool-uses promoted to diff slices below. Their successful
+    // tool-result ("File created successfully at …") would otherwise land in
+    // the next round as an orphan "Result" row under every edit card — the
+    // slice already shows the outcome. Error results still flow through so a
+    // failed edit is visible.
+    const slicedCallIds = new Set<string>()
 
     const flushRound = (): void => {
       if (currentRound && currentRound.length > 0) {
@@ -131,8 +137,17 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
         if (slice) {
           flushRound()
           out.push({ kind: 'diff-slice', file: slice, toolName: part.toolName })
+          if (part.callId) slicedCallIds.add(part.callId)
           continue
         }
+      }
+      if (
+        part.type === 'tool-result' &&
+        !part.isError &&
+        part.callId &&
+        slicedCallIds.has(part.callId)
+      ) {
+        continue
       }
       if (!currentRound) currentRound = []
       if (part.type === 'tool-use') {
@@ -254,9 +269,16 @@ export function useMessageSegments(msg: Ref<ChatMessage>): UseMessageSegmentsRet
       }
     }
 
-    if (!latestPending) return { kind: null, total: 0, done: 0 }
+    // Nothing pending: every call has its result. Keep reporting edit progress
+    // while the most recent call was an edit, so the counter reads "3/3" in the
+    // gap before the next call (or the closing text) instead of flashing back
+    // to a random phrase — with results arriving sub-second, that gap is where
+    // the user actually sees the indicator.
+    const latest = latestPending ?? toolUses[toolUses.length - 1]
+    if (!latest) return { kind: null, total: 0, done: 0 }
 
-    const pendingKind = classifyToolUse(latestPending.toolName, latestPending.filePath)
+    const pendingKind = classifyToolUse(latest.toolName, latest.filePath)
+    if (!latestPending && pendingKind !== 'file-edit') return { kind: null, total: 0, done: 0 }
 
     if (pendingKind === 'file-edit') {
       const fileEdits = toolUses.filter(
