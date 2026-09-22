@@ -94,4 +94,110 @@ describe('AntigravityServerManager running hub discovery', () => {
 
     await expect(tm.discoverRunningHub()).resolves.toBeNull()
   })
+
+  // Linux used to `return null` before discovery ran at all, so an IDE hub
+  // sitting right there was never adopted -- and because the Linux binary path
+  // was wrong too, the spawn fallback also failed and the provider vanished
+  // from the picker entirely. Both halves are exercised here.
+  it('attaches to a healthy Linux IDE hub using ss listener ports', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+
+    const manager = freshManager()
+    const tm = testable(manager)
+    vi.spyOn(tm, 'runCommand').mockImplementation(async (executable, args) => {
+      if (executable === '/bin/ps') {
+        expect(args).toEqual(['-eww', '-o', 'pid=,command='])
+        return (
+          ' 548938 /opt/Antigravity/resources/bin/language_server --standalone ' +
+          '--override_ide_name antigravity --subclient_type hub --https_server_port 0 ' +
+          '--csrf_token live-csrf --app_data_dir antigravity --enable_sidecars\n'
+        )
+      }
+      if (executable === '/usr/bin/ss') {
+        return (
+          'State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\n' +
+          'LISTEN 0 4096 127.0.0.1:43695 0.0.0.0:* users:(("language_server",pid=548938,fd=18))\n' +
+          'LISTEN 0 4096 127.0.0.1:45573 0.0.0.0:* users:(("language_server",pid=548938,fd=22))\n'
+        )
+      }
+      throw new Error(`Unexpected executable: ${executable}`)
+    })
+    const healthy = vi
+      .spyOn(tm, 'isHealthy')
+      .mockImplementation(async (endpoint) => endpoint.httpsPort === 45573)
+
+    await expect(tm.discoverRunningHub()).resolves.toEqual({
+      httpsPort: 45573,
+      csrf: 'live-csrf',
+      owned: false
+    })
+    // The TLS port is not reliably the lower one, so both get probed.
+    expect(healthy).toHaveBeenNthCalledWith(1, {
+      httpsPort: 43695,
+      csrf: 'live-csrf',
+      owned: false
+    })
+  })
+
+  // The hub shares a socket with the IDE process, so `ss` prints multi-owner
+  // `users:` entries. Ports belonging only to some other pid must not be
+  // probed as if they were the hub's.
+  it('ignores ss listeners owned by a different process', async () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+
+    const manager = freshManager()
+    const tm = testable(manager)
+    vi.spyOn(tm, 'runCommand').mockImplementation(async (executable) => {
+      if (executable === '/bin/ps') {
+        return (
+          ' 548938 /opt/Antigravity/resources/bin/language_server --subclient_type hub ' +
+          '--csrf_token live-csrf --app_data_dir antigravity\n'
+        )
+      }
+      return (
+        'LISTEN 0 4096 127.0.0.1:9999 0.0.0.0:* users:(("something-else",pid=1234,fd=7))\n' +
+        'LISTEN 0 10 127.0.0.1:33805 0.0.0.0:* ' +
+        'users:(("language_server",pid=548938,fd=64),("antigravity",pid=548790,fd=64))\n'
+      )
+    })
+    const healthy = vi.spyOn(tm, 'isHealthy').mockResolvedValue(false)
+
+    await expect(tm.discoverRunningHub()).resolves.toBeNull()
+    expect(healthy).toHaveBeenCalledTimes(1)
+    expect(healthy).toHaveBeenCalledWith({ httpsPort: 33805, csrf: 'live-csrf', owned: false })
+  })
+})
+
+describe('AntigravityServerManager binary path resolution', () => {
+  const realPath = process.env.PATH
+  const realOverride = process.env.ANTIGRAVITY_LANGUAGE_SERVER
+
+  afterEach(() => {
+    process.env.PATH = realPath
+    if (realOverride === undefined) delete process.env.ANTIGRAVITY_LANGUAGE_SERVER
+    else process.env.ANTIGRAVITY_LANGUAGE_SERVER = realOverride
+  })
+
+  it('searches the real Linux install roots, not just ~/.local/share', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    // Empty PATH so the launcher-symlink probe cannot add a machine-specific
+    // root and make this assertion depend on the host.
+    process.env.PATH = ''
+    delete process.env.ANTIGRAVITY_LANGUAGE_SERVER
+
+    const candidates = AntigravityServerManager.binaryPathCandidates()
+
+    expect(candidates).toContain('/opt/Antigravity/resources/bin/language_server')
+    expect(candidates.some((c) => c.endsWith('.local/share/antigravity/bin/language_server'))).toBe(
+      true
+    )
+  })
+
+  it('checks the env override ahead of every built-in candidate', () => {
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    process.env.PATH = ''
+    process.env.ANTIGRAVITY_LANGUAGE_SERVER = '/custom/language_server'
+
+    expect(AntigravityServerManager.binaryPathCandidates()[0]).toBe('/custom/language_server')
+  })
 })
