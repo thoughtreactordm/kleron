@@ -56,4 +56,26 @@ describe('fileRefPlugin', () => {
     // The bare path rule must not have stolen /src/test.ts out of the URL
     expect(rendered).not.toContain('chat-file-ref')
   })
+
+  it('correctly closes standard web links following file-ref links across blocks without unclosed <a> tags', () => {
+    const text = `
+- Item 1 with [file.ts](src/file.ts)
+- Item 2 with [\`f4fcd74c\`](https://github.com/org/repo/commit/f4fcd74c)
+
+Following paragraph
+`
+    const rendered = md.render(text)
+    expect(rendered).toContain(
+      '<a href="https://github.com/org/repo/commit/f4fcd74c"><code>f4fcd74c</code></a>'
+    )
+    expect(rendered).not.toContain(
+      '<a href="https://github.com/org/repo/commit/f4fcd74c"><code>f4fcd74c</code></span>'
+    )
+    const openA = (rendered.match(/<a\b/g) || []).length
+    const closeA = (rendered.match(/<\/a>/g) || []).length
+    expect(openA).toBe(closeA)
+    const openSpan = (rendered.match(/<span\b/g) || []).length
+    const closeSpan = (rendered.match(/<\/span>/g) || []).length
+    expect(openSpan).toBe(closeSpan)
+  })
 })
