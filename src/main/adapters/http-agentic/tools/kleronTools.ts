@@ -49,6 +49,7 @@ import { createGit } from '../../../git/gitService'
 import { listWorktrees } from '../../../git/WorktreeService'
 import { kanbanService, KanbanService } from '../../../services/KanbanService'
 import { wikiService } from '../../../services/WikiService'
+import { searchMessages } from '../../../services/ChatDatabase'
 import { workstreamService } from '../../../services/WorkstreamService'
 import { delegateJobService, resolveDelegateModel } from '../../../services/delegate'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
@@ -2578,6 +2579,58 @@ const delegateStatus = defineTool({
   }
 })
 
+// ── Chat history ───────────────────────────────────────────────────────────
+
+const chatSearch = defineTool({
+  name: 'kleron_chat_search',
+  description:
+    "Full-text search this project's chat history and return the matching messages. Use it to " +
+    'locate a past conversation from a detail you already know — a commit hash, a file path, an ' +
+    'error string, a distinctive phrase. When the user shows you a screenshot of a past chat, ' +
+    'read the distinctive text out of the image yourself and pass it as `query`; this tool ' +
+    'searches text only. Returns conversationId + messageId, so a hit can be opened or read back.',
+  inputSchema: {
+    query: z
+      .string()
+      .describe(
+        'Text to match. Tokens are ANDed, and each is matched literally — file paths, hashes ' +
+          'and punctuation are safe to pass verbatim.'
+      ),
+    conversationId: z.string().optional().describe('Restrict the search to one conversation'),
+    role: z
+      .enum(['user', 'agent', 'system'])
+      .optional()
+      .describe('Only match messages from this speaker'),
+    limit: z.number().int().min(1).max(25).optional().describe('Max results (default 5, max 25)'),
+    includeContent: z
+      .boolean()
+      .optional()
+      .describe(
+        'Return each full message body instead of just a snippet. Off by default — whole ' +
+          'messages are long, so narrow the search first and re-run with this on.'
+      )
+  },
+  gate: gateAlways,
+  async handler({ query, conversationId, role, limit, includeContent }) {
+    const projectPath = getCurrentProjectPath()
+    if (!projectPath)
+      return textResult('No project is open — there is no chat history to search.', true)
+
+    try {
+      const results = searchMessages(projectPath, query, {
+        conversationId,
+        role,
+        limit: limit ?? 5,
+        includeContent
+      })
+      if (results.length === 0) return textResult(`No chat messages match "${query}".`)
+      return textResult(JSON.stringify(results))
+    } catch (err) {
+      return textResult(errMessage(err), true)
+    }
+  }
+})
+
 /**
  * The registry. Order mirrors the former `buildServerFor` registration order so
  * the catalog presents tools to the model in a familiar sequence. Each tool's
@@ -2631,6 +2684,7 @@ export const KLERON_TOOLS: KleronTool[] = [
   wikiCreate,
   wikiUpdate,
   openDoc,
+  chatSearch,
   createArtifact,
   screenshotArtifact,
   // Delegator (gated by agents.delegator.enabled).

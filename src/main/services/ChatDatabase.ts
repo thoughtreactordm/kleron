@@ -12,6 +12,7 @@ import type {
   Conversation,
   ConversationSummary,
   ChatSearchResult,
+  SearchMessagesOptions,
   CreateConversationInput,
   UpdateConversationInput,
   CreateMessageInput,
@@ -542,21 +543,66 @@ export function deleteMessage(projectPath: string, messageId: string): void {
 
 // --- Full-text search ---
 
-export function searchMessages(projectPath: string, query: string): ChatSearchResult[] {
+/**
+ * Turn arbitrary user/agent text into a valid FTS5 MATCH expression.
+ *
+ * Raw input cannot go straight to MATCH: `-` means NOT, `:` is a column filter
+ * and `'` / `"` are string delimiters, so everyday queries (an apostrophe, a
+ * branch name, a file path) raise `fts5: syntax error`. Quoting each
+ * whitespace-separated token as a phrase makes every character literal while
+ * keeping the implicit AND between tokens that callers expect. A path like
+ * `src/main/platform/executable.ts` becomes one phrase whose tokens must appear
+ * adjacently — exactly the match we want.
+ */
+function toFtsMatchQuery(raw: string): string {
+  return raw
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((token) => `"${token.replace(/"/g, '""')}"`)
+    .join(' ')
+}
+
+export function searchMessages(
+  projectPath: string,
+  query: string,
+  opts: SearchMessagesOptions = {}
+): ChatSearchResult[] {
+  const match = toFtsMatchQuery(query)
+  // An all-whitespace query has no tokens to match; MATCH '' is a syntax error.
+  if (!match) return []
+
   const db = getChatDatabase(projectPath)
+
+  const params: unknown[] = [match]
+  let where = 'messages_fts MATCH ?'
+  if (opts.conversationId) {
+    where += ' AND m.conversationId = ?'
+    params.push(opts.conversationId)
+  }
+  if (opts.role) {
+    where += ' AND m.role = ?'
+    params.push(opts.role)
+  }
+
+  let limit = ''
+  if (opts.limit !== undefined) {
+    limit = ' LIMIT ?'
+    params.push(opts.limit)
+  }
 
   const rows = db
     .prepare(
       `SELECT m.id AS messageId, m.conversationId, c.title AS conversationTitle,
               snippet(messages_fts, 0, '<mark>', '</mark>', '…', 48) AS snippet,
-              m.timestamp, m.role
+              m.timestamp, m.role${opts.includeContent ? ', m.content' : ''}
        FROM messages_fts fts
        JOIN messages m ON m.rowid = fts.rowid
        JOIN conversations c ON c.id = m.conversationId
-       WHERE messages_fts MATCH ?
-       ORDER BY fts.rank`
+       WHERE ${where}
+       ORDER BY fts.rank${limit}`
     )
-    .all(query) as ChatSearchResult[]
+    .all(...params) as ChatSearchResult[]
 
   return rows
 }
