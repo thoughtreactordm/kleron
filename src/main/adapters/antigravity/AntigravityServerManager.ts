@@ -589,9 +589,9 @@ export class AntigravityServerManager {
     return out
   }
 
-  /** 
-   * Synchronously resolve a server-assigned enum like "MODEL_PLACEHOLDER_M16" 
-   * to its human label, using the last fetched catalog cache. 
+  /**
+   * Synchronously resolve a server-assigned enum like "MODEL_PLACEHOLDER_M16"
+   * to its human label, using the last fetched catalog cache.
    */
   resolveDisplayNameSync(enumString: string): string | undefined {
     if (!this.catalogCache) return undefined

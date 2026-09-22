@@ -406,8 +406,9 @@ function extractResultPayload(step: CascadeStep): string {
 //   "...Tool is running as a background task with task id: <id>\n
 //   Task Description: <text>\nTask logs are available at: ...\n
 //   YOU MUST TAKE ONE OF ..."
-const BACKGROUND_TASK_LAUNCH_RE = /running as a background task with task id:\s*(\S+)/i
-const BACKGROUND_TASK_DESCRIPTION_RE = /^Task Description:\s*(.+)$/m
+const BACKGROUND_TASK_LAUNCH_RE =
+  /running as a background task with task id:\s*["'\\]*([A-Za-z0-9_\-/]+)/i
+const BACKGROUND_TASK_DESCRIPTION_RE = /(?:^|\\n|\n)\s*Task Description:\s*([^\r\n"\\]+)/i
 
 function detectBackgroundTaskLaunch(
   resultText: string
@@ -437,11 +438,23 @@ const SUBAGENT_CONVERSATION_ID_RE = /"conversationId":\s*"([^"]+)"/g
 function extractSubagentChildren(step: CascadeStep, resultText: string): SubagentChild[] {
   const specs = step.invokeSubagent?.subagents
   const typedResults = step.invokeSubagent?.results
-  const conversationIds =
-    typedResults && typedResults.length > 0
-      ? typedResults.map((r) => r.conversationId).filter((id): id is string => !!id)
-      : [...resultText.matchAll(SUBAGENT_CONVERSATION_ID_RE)].map((m) => m[1])
 
+  if (typedResults && typedResults.length > 0) {
+    return typedResults
+      .map((r, i) => {
+        if (!r.conversationId) return null
+        const spec = specs?.[i]
+        return {
+          conversationId: r.conversationId,
+          ...(spec?.role ? { role: spec.role } : {}),
+          ...(spec?.initialPrompt ? { prompt: spec.initialPrompt } : {}),
+          ...(spec?.model ? { model: spec.model } : {})
+        }
+      })
+      .filter((child): child is SubagentChild => child !== null)
+  }
+
+  const conversationIds = [...resultText.matchAll(SUBAGENT_CONVERSATION_ID_RE)].map((m) => m[1])
   return conversationIds.map((conversationId, i) => {
     const spec = specs?.[i]
     return {

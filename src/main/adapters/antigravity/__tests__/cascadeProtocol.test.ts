@@ -403,6 +403,29 @@ describe('mapCascadeStepToEvents -- background-task launch detection', () => {
     })
   })
 
+  it('extracts taskId and description from a JSON-stringified runCommand payload with escaped newlines', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_RUN_COMMAND',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: { id: 'call_cmd', name: 'run_command' } },
+      runCommand: {
+        output:
+          'Tool is running as a background task with task id: 334afb7c-fbe0-4864-89a1-122dc6a471d6/task-19\n' +
+          'Task Description: Timer: 60s, Prompt: Check in on subagents\n' +
+          'Task logs are available at: file:///tmp/log\nYOU MUST TAKE ONE OF ...'
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events).toHaveLength(2)
+    expect(events[1]).toEqual({
+      type: 'background_task_started',
+      taskId: '334afb7c-fbe0-4864-89a1-122dc6a471d6/task-19',
+      toolCallId: 'call_cmd',
+      toolName: 'run_command',
+      description: 'Timer: 60s, Prompt: Check in on subagents'
+    })
+  })
+
   it('does not fire on an ordinary tool_result with no launch text', () => {
     const step: CascadeStep = {
       type: 'CORTEX_STEP_TYPE_LIST_DIRECTORY',
@@ -470,6 +493,51 @@ describe('mapCascadeStepToEvents -- invoke_subagent (native subagent spawn)', ()
           role: 'Test Coverage Reviewer',
           prompt: 'Check test coverage.',
           model: 'gemini-3.7-flash-high'
+        }
+      ]
+    })
+  })
+
+  it('typed invokeSubagent.results: preserves index alignment when an earlier result is missing a conversationId', () => {
+    const step: CascadeStep = {
+      type: 'CORTEX_STEP_TYPE_INVOKE_SUBAGENT',
+      status: 'CORTEX_STEP_STATUS_DONE',
+      metadata: { toolCall: announceCall },
+      invokeSubagent: {
+        subagents: [
+          {
+            role: 'Subagent 0',
+            model: 'gemini-3.7-flash',
+            initialPrompt: 'Prompt 0'
+          },
+          {
+            role: 'Subagent 1',
+            model: 'gemini-3.7-pro',
+            initialPrompt: 'Prompt 1'
+          }
+        ],
+        results: [
+          {
+            // Missing conversationId at index 0
+            logAbsoluteUri: 'file:///failed/transcript.jsonl'
+          },
+          {
+            conversationId: 'child-1-id',
+            logAbsoluteUri: 'file:///b/transcript.jsonl'
+          }
+        ]
+      }
+    }
+    const events = mapCascadeStepToEvents(step)
+    expect(events[1]).toEqual({
+      type: 'subagents_spawned',
+      toolCallId: 'call_sub',
+      children: [
+        {
+          conversationId: 'child-1-id',
+          role: 'Subagent 1',
+          prompt: 'Prompt 1',
+          model: 'gemini-3.7-pro'
         }
       ]
     })

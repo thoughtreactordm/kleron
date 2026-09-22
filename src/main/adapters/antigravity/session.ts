@@ -980,8 +980,8 @@ export class AntigravitySession {
       const role = child.role ?? spec?.role
       const prompt = child.prompt ?? spec?.prompt
       const rawModel = child.model ?? spec?.model
-      const model = rawModel 
-        ? AntigravityServerManager.shared().resolveDisplayNameSync(rawModel) ?? rawModel
+      const model = rawModel
+        ? (AntigravityServerManager.shared().resolveDisplayNameSync(rawModel) ?? rawModel)
         : undefined
       const task: BackgroundTask = {
         id: child.conversationId,
@@ -1025,6 +1025,10 @@ export class AntigravitySession {
       slog('system-message-no-sender', entry.conversationId, { content: ev.content.slice(0, 200) })
       return
     }
+    if (sender === 'system') {
+      slog('system-notice', entry.conversationId, { content: ev.content.slice(0, 200) })
+      return
+    }
     const base = entry.outstanding.get(sender) ?? entry.knownChildren.get(sender)
     if (!base) {
       slog('system-message-unknown-sender', entry.conversationId, { sender })
@@ -1035,7 +1039,15 @@ export class AntigravitySession {
       ...base,
       status: 'done',
       finishedAt: Date.now(),
-      ...(isSubagent ? { subagent: { source: 'antigravity-native', result: ev.content } } : {})
+      ...(isSubagent
+        ? {
+            subagent: {
+              source: 'antigravity-native',
+              ...base.subagent,
+              result: ev.content
+            }
+          }
+        : {})
     }
     entry.outstanding.delete(sender)
     if (isSubagent) entry.knownChildren.set(sender, task)
