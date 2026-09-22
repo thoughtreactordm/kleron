@@ -3,6 +3,7 @@ import { useEditorPanel } from '@renderer/composables/useEditorPanel'
 import { useAppStore } from '@renderer/stores/app'
 import { useChatStore } from '@renderer/stores/chat'
 import { resolveProjectFilePath } from '@renderer/utils/resolveProjectFilePath'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 
 interface ActiveFileRef {
   filePath: string
@@ -117,9 +118,13 @@ export function useFileRefPreview(): UseFileRefPreviewReturn {
       const pre = copyBtn.closest('.code-block-wrapper')?.querySelector('pre')
       const codeEl = pre?.querySelector('code') ?? pre
       if (codeEl) {
-        navigator.clipboard.writeText(codeEl.textContent?.trim() ?? '')
-        copyBtn.classList.add('code-copy-btn--copied')
-        setTimeout(() => copyBtn.classList.remove('code-copy-btn--copied'), 2000)
+        const textToCopy = codeEl.textContent?.trim() ?? ''
+        void copyToClipboard(textToCopy).then((success) => {
+          if (success) {
+            copyBtn.classList.add('code-copy-btn--copied')
+            setTimeout(() => copyBtn.classList.remove('code-copy-btn--copied'), 2000)
+          }
+        })
       }
       return
     }

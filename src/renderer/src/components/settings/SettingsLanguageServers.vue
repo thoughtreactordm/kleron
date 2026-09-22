@@ -241,6 +241,7 @@ import type {
 } from '@shared/lsp'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useEditorPanel } from '@renderer/composables/useEditorPanel'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 
 const settingsStore = useSettingsStore()
 const editorPanel = useEditorPanel()
@@ -303,7 +304,7 @@ async function setEnabled(id: string, enabled: boolean): Promise<void> {
 
 const copiedHint = ref<string | null>(null)
 async function copyHint(id: string, hint: string): Promise<void> {
-  await navigator.clipboard.writeText(hint)
+  if (!(await copyToClipboard(hint))) return
   copiedHint.value = id
   window.setTimeout(() => {
     if (copiedHint.value === id) copiedHint.value = null

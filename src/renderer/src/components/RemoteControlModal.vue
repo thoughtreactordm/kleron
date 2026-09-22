@@ -56,6 +56,7 @@ import { ref, watch } from 'vue'
 import QRCode from 'qrcode'
 import { isLightColorMode } from '@renderer/codemirror/theme'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 
 const props = defineProps<{
   open: boolean
@@ -86,9 +87,11 @@ watch(
   }
 )
 
-function copyUrl(): void {
-  navigator.clipboard.writeText(props.url)
-  toast.add({ title: 'URL copied', color: 'success', icon: 'i-lucide-check' })
+async function copyUrl(): Promise<void> {
+  const success = await copyToClipboard(props.url)
+  if (success) {
+    toast.add({ title: 'URL copied', color: 'success', icon: 'i-lucide-check' })
+  }
 }
 
 function openUrl(): void {

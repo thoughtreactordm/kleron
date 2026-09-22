@@ -34,6 +34,9 @@ declare global {
       diagnosticsEnabled: boolean
       openFolder: () => Promise<string | null>
       openExternal: (url: string) => Promise<void>
+      /** Resolves true only when the OS clipboard actually holds the text afterwards. */
+      clipboardWriteText: (text: string) => Promise<boolean>
+      clipboardReadText: () => Promise<string>
       setWindowTitle: (title: string) => Promise<void>
       readDirectory: (path: string) => Promise<
         Array<{
