@@ -16,6 +16,7 @@ import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
+import type { SubagentStep } from '../../../shared/streamEvents'
 import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
 import { parseDelegateId, pickDelegateId } from './delegateId'
 import { DelegateJobService } from './DelegateJobService'
@@ -45,6 +46,14 @@ export interface RunDelegateOptions {
   cwd?: string
   /** Optional external abort (e.g. the job being cancelled). */
   signal?: AbortSignal
+  /**
+   * Forwards the delegate's own activity live, as `SubagentStep`s. Only the KRA
+   * runner can supply these: `runClaudeDelegate` is a one-shot `claude -p`
+   * invocation and `runAntigravityDelegate` consumes a cascade it does not
+   * narrate per-step, so both stay silent here and their cards show prompt and
+   * result only.
+   */
+  onStep?: (step: SubagentStep) => void
 }
 
 // ── Tool wiring (the seam) ───────────────────────────────────────────────────
@@ -229,7 +238,8 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       allowBash,
       numCtx: delegateNumCtx(),
       timeoutMs,
-      signal: opts.signal
+      signal: opts.signal,
+      onStep: opts.onStep
     })
   } finally {
     opts.signal?.removeEventListener('abort', onAbort)

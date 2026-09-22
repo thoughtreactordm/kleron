@@ -11,7 +11,7 @@
 // INJECTED so the queue/await/retention logic is unit-testable with a fake.
 // See [[delegator-design]] (Q3, Q7).
 
-import type { StreamEvent } from '../../../shared/streamEvents'
+import type { StreamEvent, SubagentStep } from '../../../shared/streamEvents'
 import type { DelegateRunResult } from './runners'
 
 /** Emit a synthetic StreamEvent for the job's conversation (agentId/timestamp added by the consumer). */
@@ -26,6 +26,8 @@ export type DelegateRunner = (opts: {
   timeoutSeconds?: number
   cwd?: string
   signal?: AbortSignal
+  /** Forwards the delegate's own activity live; see `onStep` in `run()`. */
+  onStep?: (step: SubagentStep) => void
 }) => Promise<DelegateRunResult>
 
 export type DelegateJobStatus = 'queued' | 'running' | 'done' | 'failed'
@@ -292,7 +294,26 @@ export class DelegateJobService {
         wikiDocs: job.params.wikiDocs,
         timeoutSeconds: job.params.timeoutSeconds,
         cwd: job.params.cwd,
-        signal: job.controller.signal
+        signal: job.controller.signal,
+        // The delegate's activity rides the same rail Claude-native and
+        // Antigravity children use: `agent:task-updated` + `subagentStep`,
+        // which the background-tasks store accumulates and `SubagentDetail`
+        // renders. `subagent` is omitted deliberately — the prompt already
+        // went out on `agent:task-started` and the renderer merges by id, so
+        // re-sending it per step is wasted IPC (mirrors `routeSubagentStep`).
+        onStep: (step) =>
+          job.emit({
+            type: 'agent:task-updated',
+            message: `Delegate: ${job.promptHead}`,
+            backgroundTask: {
+              id: job.jobId,
+              taskType: 'delegate',
+              label: `Delegate (${job.model}): ${job.promptHead}`,
+              startedAt: job.startedAt,
+              status: 'running'
+            },
+            subagentStep: step
+          })
       })
     } catch (err) {
       result = {

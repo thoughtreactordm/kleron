@@ -30,6 +30,7 @@ import { claudeDelegatePermissionArgs } from './toolCatalog'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
+import type { SubagentStep } from '../../../shared/streamEvents'
 
 // ── Shared shapes / defaults ─────────────────────────────────────────────────
 
@@ -138,7 +139,17 @@ export interface KraDelegateParams {
   maxIterations?: number
   /** Optional external abort, composed with the wall-clock timeout. */
   signal?: AbortSignal
+  /**
+   * Forwards the delegate's own activity as it happens, as the same
+   * `SubagentStep` shape Claude-native and Antigravity children already emit —
+   * so a delegate's card fills its Activity section from the same store and
+   * renders through the same components, with no parallel pipeline.
+   */
+  onStep?: (step: SubagentStep) => void
 }
+
+/** Matches the cap Antigravity's session applies to a tool result before emitting. */
+const MAX_STEP_RESULT_CHARS = 2000
 
 /**
  * Run one bounded delegate turn over the http-agentic loop and return its
@@ -173,13 +184,71 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
 
   let inputTokens = 0
   let outputTokens = 0
+
+  // `TurnEmitter.text` fires per streamed token, but the established rail is one
+  // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
+  // responses), so deltas are coalesced and flushed only when a tool call ends
+  // the run of prose.
+  //
+  // The turn's FINAL prose is deliberately never flushed: it is what
+  // `lastAssistantText` returns as the run's `text`, which the card already
+  // renders under "Result". Flushing it here too would print the delegate's
+  // answer twice, once as its last activity and once as its result.
+  const onStep = params.onStep
+  let pendingText = ''
+  const flushText = (): void => {
+    if (!onStep) {
+      pendingText = ''
+      return
+    }
+    const text = pendingText.trim()
+    pendingText = ''
+    if (text.length === 0) return
+    onStep({ kind: 'text', timestamp: Date.now(), text })
+  }
+
   const emit: TurnEmitter = {
-    text: () => {},
+    text: (delta) => {
+      if (onStep) pendingText += delta
+    },
     usage: (u) => {
       inputTokens += u.inputTokens ?? 0
       outputTokens += u.outputTokens ?? 0
     }
   }
+
+  // Wraps the caller's dispatcher so the announce/result pair is emitted around
+  // the real call, sharing the provider's own `call.id` so the renderer joins
+  // them into one tool card exactly like any other subagent's.
+  const runTool = onStep
+    ? async (call: ToolCall): Promise<ToolResult> => {
+        flushText()
+        let toolInput: unknown
+        try {
+          toolInput = call.function.arguments ? JSON.parse(call.function.arguments) : {}
+        } catch {
+          // Unparseable arguments still deserve a visible card; the name alone
+          // is more use than dropping the step.
+          toolInput = undefined
+        }
+        onStep({
+          kind: 'tool-use',
+          timestamp: Date.now(),
+          toolName: call.function.name,
+          callId: call.id,
+          ...(toolInput !== undefined && { toolInput })
+        })
+        const result = await params.runTool(call)
+        onStep({
+          kind: 'tool-result',
+          timestamp: Date.now(),
+          callId: call.id,
+          text: result.content.slice(0, MAX_STEP_RESULT_CHARS),
+          isError: result.isError
+        })
+        return result
+      }
+    : params.runTool
 
   const startedAt = Date.now()
   try {
@@ -192,7 +261,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       numCtx: params.numCtx,
       signal: controller.signal,
       emit,
-      runTool: params.runTool,
+      runTool,
       maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations
     })
     const text = lastAssistantText(messages)
