@@ -13,5 +13,6 @@ All project guidance lives in `AGENTS.md` (imported above, and also discovered d
 ## Antigravity specifics
 
 - Antigravity reads `AGENTS.md` and this file directly, so keep this file minimal and put rules in `AGENTS.md`.
+- File links in chat: follow the rule in `AGENTS.md` — always use workspace-relative paths (e.g. `src/file.ts` or `[file.ts](src/file.ts)`), NEVER `file:///` URIs, absolute local paths, or `%20` encodings.
 - Add the Nuxt UI MCP through the Antigravity MCP store or `mcp_config.json` (HTTP, `https://ui.nuxt.com/mcp`); project-level `.gemini/settings.json` does not apply to Antigravity.
 - Per-concern rules and workflows belong in `.agents/rules/` and `.agents/workflows/`; the existing `.agents/skills/` directory is shared with Codex.

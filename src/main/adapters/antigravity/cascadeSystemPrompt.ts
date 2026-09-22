@@ -112,7 +112,9 @@ export function buildAntigravitySystemPrompt(
 
   if (sections.length === 0) return undefined
   return (
-    'You are working inside Kleron, a local-first agentic workspace.\n\n' + sections.join('\n\n')
+    'You are working inside Kleron, a local-first agentic workspace.\n' +
+    'When referencing files in messages, always use workspace-relative paths (e.g. `src/file.ts` or `[file.ts](src/file.ts)`). Never use `file:///` URIs, absolute local filesystem paths, or URL-encoded paths.\n\n' +
+    sections.join('\n\n')
   )
 }
 
