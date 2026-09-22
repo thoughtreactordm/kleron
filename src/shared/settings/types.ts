@@ -63,6 +63,14 @@ export type DelegatorAssertiveness = 'suggest' | 'encourage' | 'insist' | 'force
 export type ChatDensityMode = 'default' | 'spacious' | 'compact' | 'quiet'
 
 /**
+ * Auto-expansion mode for individual tool call cards in the chat transcript.
+ * - `active-only` — auto-expand while the tool call is running; auto-collapse when result arrives
+ * - `never` — cards stay collapsed by default even while running
+ * - `always` — cards stay expanded both while running and after completion
+ */
+export type ChatToolAutoExpandMode = 'active-only' | 'always' | 'never'
+
+/**
  * Default working directory a new chat conversation or terminal pins to.
  * - `activeRepo` — the repo the Picker currently points at (a folder or worktree)
  * - `pmRoot` — the project-management root (the opened project folder)
@@ -374,6 +382,10 @@ export interface SettingsSchema {
   'chat.queue.autoSend': boolean
   /** Open subagent cards in the transcript expanded (prompt, activity, result) instead of collapsed */
   'chat.subagents.expandByDefault': boolean
+  /** Auto-expansion mode for tool-call cards (active-only = expand while running, collapse on result) */
+  'chat.tools.autoExpandMode': ChatToolAutoExpandMode
+  /** Number of tool calls shown per message round before folding remaining calls behind a toggle */
+  'chat.tools.maxVisibleCalls': number
 
   // Chat — Artifacts (.kleron/artifacts/ agent-authored documents)
   /** Expose the `kleron_create_artifact` tool / `create_artifact` marker verb and the Artifact panel */

@@ -176,6 +176,8 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'chat.densityMode': 'default',
   'chat.queue.autoSend': true,
   'chat.subagents.expandByDefault': false,
+  'chat.tools.autoExpandMode': 'active-only',
+  'chat.tools.maxVisibleCalls': 4,
 
   // Chat — Artifacts
   'artifacts.enabled': true,

@@ -131,6 +131,8 @@ import { useWikiPanel } from '@renderer/composables/useWikiPanel'
 import { useWikiIndex } from '@renderer/composables/useWikiIndex'
 import { useKanbanSidePanel } from '@renderer/composables/useKanbanSidePanel'
 import { useLayoutStore } from '@renderer/stores/layout'
+import { useSettingsStore } from '@renderer/stores/settings'
+import type { ChatToolAutoExpandMode } from '@shared/settings/schema'
 import { toolIcon, toolCardId, toolDocRef } from '@renderer/utils/toolPartUi'
 
 type ToolUsePart = Extract<ChatMessagePart, { type: 'tool-use' }> & { count?: number }
@@ -152,6 +154,11 @@ const wikiPanel = useWikiPanel()
 const wikiIndex = useWikiIndex()
 const kanbanSidePanel = useKanbanSidePanel()
 const layoutStore = useLayoutStore()
+const settingsStore = useSettingsStore()
+
+const autoExpandMode = computed(
+  () => (settingsStore.get('chat.tools.autoExpandMode') as ChatToolAutoExpandMode) ?? 'active-only'
+)
 
 const thinking = computed(() => props.thinking ?? [])
 const hasBody = computed(
@@ -159,26 +166,49 @@ const hasBody = computed(
 )
 
 /**
- * Auto-open while streaming (or always when keepExpanded); user can still
- * toggle. A manual collapse is sticky for the rest of the stream: the watch
- * below re-fires when this card's result lands (hasBody/hasResult flip), and
- * without the guard that re-expanded a card the user had just closed.
+ * Governed by `chat.tools.autoExpandMode`:
+ * - 'always' (or keepExpanded): keep body open.
+ * - 'never': keep body collapsed by default; user can still manually toggle.
+ * - 'active-only' (default): open while this card is actively running (no result yet),
+ *   auto-collapsing the moment its result arrives so the chat stream stays compact.
+ * A manual user toggle (`userManualState`) is sticky for the rest of the stream.
  */
 const expanded = ref(false)
-const userCollapsed = ref(false)
+const userManualState = ref<'expanded' | 'collapsed' | null>(null)
+
 watch(
-  () => [props.streaming, props.keepExpanded, hasBody.value, !!props.result] as const,
-  ([streaming, keepExpanded, body, hasResult]) => {
+  () =>
+    [
+      props.streaming,
+      props.keepExpanded,
+      hasBody.value,
+      !!props.result,
+      autoExpandMode.value
+    ] as const,
+  ([streaming, keepExpanded, body, hasResult, mode]) => {
     if (!body) {
       expanded.value = false
       return
     }
-    if (keepExpanded || (streaming && !userCollapsed.value)) {
+    if (keepExpanded || mode === 'always') {
+      expanded.value = true
+      return
+    }
+    if (userManualState.value === 'expanded') {
+      expanded.value = true
+      return
+    }
+    if (userManualState.value === 'collapsed' || mode === 'never') {
+      expanded.value = false
+      return
+    }
+    // 'active-only' (default):
+    // Expand while streaming and waiting for result; auto-collapse once finished.
+    if (streaming && !hasResult) {
       expanded.value = true
       return
     }
     if (hasResult) {
-      // Default/compact: collapse finished cards so the stream stays scannable.
       expanded.value = false
     }
   },
@@ -199,7 +229,7 @@ const rootRef = ref<HTMLElement | null>(null)
 function toggleExpanded(): void {
   if (!hasBody.value) return
   expanded.value = !expanded.value
-  userCollapsed.value = !expanded.value
+  userManualState.value = expanded.value ? 'expanded' : 'collapsed'
   if (expanded.value) {
     nextTick(() => rootRef.value?.scrollIntoView({ block: 'nearest' }))
   }
@@ -241,7 +271,7 @@ function openDoc(nameOrPath: string): void {
   align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
-  padding: 0.35rem 0.65rem;
+  padding: 0.25rem 0.55rem;
 }
 
 .tool-card-header--clickable {
@@ -257,7 +287,7 @@ function openDoc(nameOrPath: string): void {
 }
 
 .tool-card-section {
-  padding: 0.4rem 0.65rem 0.5rem;
+  padding: 0.35rem 0.55rem 0.45rem;
 }
 
 .tool-card-section + .tool-card-section {
@@ -307,7 +337,7 @@ function openDoc(nameOrPath: string): void {
 
 .tool-card-pre {
   margin: 0;
-  max-height: 10rem;
+  max-height: 8rem;
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-word;

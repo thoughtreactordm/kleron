@@ -167,6 +167,31 @@
       >
         <USwitch v-model="chatSubagentsExpandByDefault" />
       </UFormField>
+      <UFormField
+        v-show="vis('chat.tools.autoExpandMode')"
+        label="Tool Call Expansion"
+        description="How tool calls expand in the chat transcript. Active tool only keeps only the currently running tool call open, collapsing finished ones so the chat stays clean and scannable."
+      >
+        <USelect
+          v-model="chatToolsAutoExpandMode"
+          :items="TOOL_EXPAND_MODE_ITEMS"
+          value-key="value"
+          class="w-80"
+        />
+      </UFormField>
+      <UFormField
+        v-show="vis('chat.tools.maxVisibleCalls')"
+        label="Max Visible Tool Calls"
+        description="How many tool calls to show in a round before folding the rest behind a “Show all” toggle. Keeps long tool sequences compact while still letting you expand each call individually."
+      >
+        <UInput
+          v-model.number="chatToolsMaxVisibleCalls"
+          type="number"
+          :min="1"
+          :max="20"
+          class="w-32"
+        />
+      </UFormField>
 
       <!-- ── Artifacts ──────────────────────────────────────────────────── -->
       <UFormField
@@ -383,6 +408,7 @@ import { useSpeechToText } from '@renderer/composables/useSpeechToText'
 import { LOOP_EXECUTOR_IDS, LOOP_EXECUTOR_OPTIONS, loopExecutorOption } from '@shared/loop'
 import type {
   ChatDensityMode,
+  ChatToolAutoExpandMode,
   LastComposerSelection,
   SettingsSchema
 } from '@shared/settings/schema'
@@ -529,6 +555,23 @@ const chatQueueAutoSend = computed({
 const chatSubagentsExpandByDefault = computed({
   get: () => settingsStore.get('chat.subagents.expandByDefault') as boolean,
   set: (v: boolean) => settingsStore.set('chat.subagents.expandByDefault', v)
+})
+
+const TOOL_EXPAND_MODE_ITEMS = [
+  { label: 'Active tool only (auto-collapse when done)', value: 'active-only' },
+  { label: 'Always collapsed', value: 'never' },
+  { label: 'Always expanded', value: 'always' }
+]
+
+const chatToolsAutoExpandMode = computed({
+  get: () =>
+    (settingsStore.get('chat.tools.autoExpandMode') as ChatToolAutoExpandMode) ?? 'active-only',
+  set: (v: ChatToolAutoExpandMode) => settingsStore.set('chat.tools.autoExpandMode', v)
+})
+
+const chatToolsMaxVisibleCalls = computed({
+  get: () => (settingsStore.get('chat.tools.maxVisibleCalls') as number) ?? 4,
+  set: (v: number) => settingsStore.set('chat.tools.maxVisibleCalls', v)
 })
 
 // ── Artifacts ─────────────────────────────────────────────────────────────────

@@ -1026,6 +1026,23 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
       'Open subagent cards in the chat transcript expanded, showing the prompt, live activity, and result without a click.',
     group: 'chat'
   },
+  {
+    key: 'chat.tools.autoExpandMode',
+    valueType: 'string',
+    default: 'active-only',
+    description:
+      'How tool-call cards expand in the chat transcript: Active tool only (expands while running, collapses on result), Always collapsed, or Always expanded.',
+    group: 'chat',
+    enum: ['active-only', 'always', 'never']
+  },
+  {
+    key: 'chat.tools.maxVisibleCalls',
+    valueType: 'number',
+    default: 4,
+    description:
+      'Maximum number of tool calls shown per message round before folding remaining calls behind a "Show all" toggle.',
+    group: 'chat'
+  },
 
   // ── Chat — Artifacts ────────────────────────────────────────────────────────
   {
