@@ -68,6 +68,7 @@
 import { ref, watch } from 'vue'
 import SubagentDetail from './SubagentDetail.vue'
 import { useChatConversation } from '@renderer/composables/useChatConversation'
+import { useChatStore } from '@renderer/stores/chat'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useSubagentStatus } from '@renderer/composables/useSubagentStatus'
@@ -89,10 +90,17 @@ const props = defineProps<{
   steps?: SubagentStep[]
 }>()
 
+const chatStore = useChatStore()
+const { conversationId } = useChatConversation()
 const { status, isRunning, statusLabel, statusColor, title, role, model, durationLabel } =
   useSubagentStatus(
     () => props.task,
-    () => props.spec
+    () => props.spec,
+    () => true,
+    // Antigravity children commonly declare `Model: "inherit"`, and a run
+    // persisted before enum resolution existed carries a raw placeholder —
+    // both mean "whatever the parent is running".
+    () => chatStore.agentActivity.get(conversationId.value ?? '')?.model
   )
 
 // Settings → Chat → "Expand Subagents by Default" owns the starting state AND
@@ -115,7 +123,6 @@ watch(
 // useAgentCommands.ts. The store bumps a per-conversation nonce so this fires
 // even when `expanded` repeats (e.g. collapse, collapse again); after it
 // fires, a manual click on this card's own header is honoured as usual.
-const { conversationId } = useChatConversation()
 const backgroundTasksStore = useBackgroundTasksStore()
 watch(
   () => backgroundTasksStore.subagentExpandSignal(conversationId.value)?.nonce,

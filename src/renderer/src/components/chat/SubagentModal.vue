@@ -62,6 +62,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useChatStore } from '@renderer/stores/chat'
 import { useSubagentStatus } from '@renderer/composables/useSubagentStatus'
 import SubagentDetail from './SubagentDetail.vue'
 
@@ -81,6 +82,7 @@ defineEmits<{
 }>()
 
 const backgroundTasksStore = useBackgroundTasksStore()
+const chatStore = useChatStore()
 const task = computed(() => backgroundTasksStore.subagentTask(props.conversationId, props.taskId))
 const steps = computed(() => backgroundTasksStore.subagentSteps(props.conversationId, props.taskId))
 
@@ -88,6 +90,7 @@ const { title, role, model, statusLabel, statusColor, isRunning, durationLabel }
   useSubagentStatus(
     () => task.value,
     undefined,
-    () => props.open
+    () => props.open,
+    () => chatStore.agentActivity.get(props.conversationId ?? '')?.model
   )
 </script>

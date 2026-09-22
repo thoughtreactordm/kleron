@@ -187,9 +187,9 @@
           />
           <span class="truncate">{{ subagentTitle(entry.task) }}</span>
           <span
-            v-if="entry.task.subagent?.model"
+            v-if="subagentModel(entry.task)"
             class="shrink-0 truncate font-mono text-dimmed"
-            >{{ entry.task.subagent.model }}</span
+            >{{ subagentModel(entry.task) }}</span
           >
         </span>
         <span class="flex shrink-0 items-center gap-1.5">
@@ -274,18 +274,25 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import { useChatStore } from '@renderer/stores/chat'
 import { useAgentRunsStore } from '@renderer/stores/agentRuns'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import type { BackgroundTask } from '@shared/streamEvents'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import {
   subagentTitle,
   SUBAGENT_STATUS_LABELS,
   SUBAGENT_STATUS_COLORS,
-  subagentDuration
+  subagentDuration,
+  displayableModel
 } from '@renderer/composables/useSubagentStatus'
 import WorktreeDiscardDialog from '@renderer/components/WorktreeDiscardDialog.vue'
 import SubagentModal from '@renderer/components/chat/SubagentModal.vue'
 
 const props = defineProps<{ run: AgentRun }>()
+
+/** `inherit` and unresolved server enums defer to the run's own model. */
+function subagentModel(task: BackgroundTask): string | undefined {
+  return displayableModel(task.subagent?.model) ?? displayableModel(props.run.model)
+}
 
 // Clicking the card body focuses its conversation in chat — focus only; never
 // starts or stops a stream (D-PANEL). Action buttons stop propagation so they
