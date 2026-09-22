@@ -170,16 +170,27 @@ export function createWindow(): void {
     ptyRegistry.clear()
   })
 
-  // Allow microphone access for the app's own dictation (speech-to-text); deny
-  // everything else by default. getUserMedia triggers both a request and a
-  // synchronous check, so both handlers must approve 'media' or it is blocked.
-  const isMediaPermission = (permission: string): boolean =>
-    permission === 'media' || permission === 'microphone' || permission === 'audioCapture'
+  // Allow microphone access for the app's own dictation (speech-to-text) plus
+  // sanitized clipboard writes; deny everything else by default. getUserMedia
+  // triggers both a request and a synchronous check, so both handlers must
+  // approve 'media' or it is blocked.
+  //
+  // 'clipboard-sanitized-write' is what Chromium checks for
+  // navigator.clipboard.writeText(). Denying it is what made copy buttons fail
+  // silently. It only enables the fallback tier in utils/clipboard.ts — the
+  // primary path is the main-process clipboard over IPC, which needs no
+  // permission at all. Clipboard *reads* deliberately stay denied: terminal
+  // paste goes through that same IPC bridge, so no web content needs to read
+  // the user's clipboard. Only the names in Electron's permission union are
+  // ever passed here ('microphone'/'audioCapture'/'clipboard-write' are not
+  // among them — 'media' covers the mic).
+  const isAllowedPermission = (permission: string): boolean =>
+    permission === 'media' || permission === 'clipboard-sanitized-write'
   mainWindow.webContents.session.setPermissionRequestHandler((_wc, permission, callback) => {
-    callback(isMediaPermission(permission))
+    callback(isAllowedPermission(permission))
   })
   mainWindow.webContents.session.setPermissionCheckHandler((_wc, permission) =>
-    isMediaPermission(permission)
+    isAllowedPermission(permission)
   )
 
   mainWindow.webContents.setWindowOpenHandler((details) => {

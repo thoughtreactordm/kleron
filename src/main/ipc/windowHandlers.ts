@@ -7,7 +7,7 @@
 // title-bar overlay are preserved exactly.
 // =============================================================================
 
-import { BrowserWindow, ipcMain, nativeTheme, shell } from 'electron'
+import { BrowserWindow, clipboard, ipcMain, nativeTheme, shell } from 'electron'
 import os from 'os'
 import { getMainWindow } from '../window/WindowManager'
 import { getPopoutWindows } from '../window/PopoutWindowManager'
@@ -50,5 +50,20 @@ export function registerWindowHandlers(): void {
       throw new Error('Only HTTP(S) links can be opened')
     }
     await shell.openExternal(parsed.toString())
+  })
+
+  // clipboard.writeText() returns void, so read the value back and report
+  // whether the OS actually took it — a Wayland compositor can refuse a write
+  // from an unfocused surface without raising. Renderers show a "copied"
+  // affirmation off this boolean, so a silent failure must not read as success.
+  // Windows stores text as CRLF, so compare on normalized line endings.
+  ipcMain.handle('clipboard:writeText', (_event, text: string): boolean => {
+    clipboard.writeText(text)
+    const normalize = (s: string): string => s.replace(/\r\n/g, '\n')
+    return normalize(clipboard.readText()) === normalize(text)
+  })
+
+  ipcMain.handle('clipboard:readText', () => {
+    return clipboard.readText()
   })
 }

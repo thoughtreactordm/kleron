@@ -119,6 +119,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { renderMarkdown } from '@renderer/utils/markdown'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import RoundGroupView from './RoundGroupView.vue'
 import {
   groupRoundParts,
@@ -159,9 +160,10 @@ function htmlFor(step: SubagentStep): string {
 // ── Copy prompt ──────────────────────────────────────────────────────────────
 const isCopied = ref(false)
 let copyTimeout: ReturnType<typeof setTimeout> | null = null
-function copyPrompt(): void {
+async function copyPrompt(): Promise<void> {
   if (!prompt.value) return
-  navigator.clipboard.writeText(prompt.value)
+  const success = await copyToClipboard(prompt.value)
+  if (!success) return
   isCopied.value = true
   if (copyTimeout) clearTimeout(copyTimeout)
   copyTimeout = setTimeout(() => {

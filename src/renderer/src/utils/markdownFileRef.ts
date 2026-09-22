@@ -197,7 +197,7 @@ export function fileRefPlugin(md: MarkdownIt): void {
       const lineNum = lineMatch ? (lineMatch[1] ?? lineMatch[2]) : undefined
       const lineAttr = lineNum ? ` data-line="${lineNum}"` : ''
       const title = `Open ${md.utils.escapeHtml(cleaned)}${lineNum ? `:${lineNum}` : ''}`
-      ;(env._fileRefLink ??= new Set()).add(idx)
+      token.meta = { ...(token.meta || {}), isFileRef: true }
       // Mark that we're inside a file-ref link so the inner file_ref / code_inline
       // renderers don't emit a second nested badge for the label content.
       env._fileRefLinkDepth = (env._fileRefLinkDepth ?? 0) + 1
@@ -217,7 +217,11 @@ export function fileRefPlugin(md: MarkdownIt): void {
       if (tokens[openIdx].type === 'link_open') depth--
       if (depth > 0) openIdx--
     }
-    if ((env._fileRefLink as Set<number> | undefined)?.has(openIdx)) {
+    // Read the marker off the token itself, not a doc-level index set: markdown-it
+    // parses each block with its own token array whose indices restart at 0, so
+    // indices collide across blocks and a web link could close with </span>.
+    const openMeta = tokens[openIdx]?.meta as { isFileRef?: boolean } | undefined
+    if (openIdx >= 0 && openMeta?.isFileRef) {
       env._fileRefLinkDepth = Math.max(0, (env._fileRefLinkDepth ?? 1) - 1)
       return '</span>'
     }

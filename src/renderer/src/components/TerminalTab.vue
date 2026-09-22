@@ -91,6 +91,7 @@ import {
 import type { ContextCard } from '@shared/contextCards'
 import { CONTEXT_CARD_MIME } from '@shared/contextCards'
 import { useContextCardsStore } from '@renderer/stores/contextCards'
+import { copyToClipboard, readFromClipboard } from '@renderer/utils/clipboard'
 import type { ContextMenuItem, DropdownMenuItem } from '@nuxt/ui'
 
 import '@xterm/xterm/css/xterm.css'
@@ -268,7 +269,7 @@ function initXterm(): void {
     const sel = localTerm.getSelection()
     hasSelection.value = sel.length > 0
     if (settingsStore.get('terminal.copyOnSelect')) {
-      if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
+      if (sel) void copyToClipboard(sel)
     }
   })
 
@@ -386,13 +387,9 @@ function pinSelectionToChat(): void {
   contextCardsStore.add(card)
 }
 
-function pasteFromClipboard(): void {
-  navigator.clipboard
-    .readText()
-    .then((text) => {
-      if (text) window.api.terminalInput({ id: props.tabId, data: text })
-    })
-    .catch(() => undefined)
+async function pasteFromClipboard(): Promise<void> {
+  const text = await readFromClipboard()
+  if (text) window.api.terminalInput({ id: props.tabId, data: text })
 }
 
 const terminalContextItems = computed<ContextMenuItem[][]>(() => {
@@ -409,7 +406,7 @@ const terminalContextItems = computed<ContextMenuItem[][]>(() => {
         icon: 'i-lucide-copy',
         onSelect: () => {
           const sel = term?.getSelection()
-          if (sel) navigator.clipboard.writeText(sel).catch(() => undefined)
+          if (sel) void copyToClipboard(sel)
         }
       }
     ])

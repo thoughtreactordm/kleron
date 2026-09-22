@@ -111,6 +111,7 @@ import { useSettingsStore } from '@renderer/stores/settings'
 import type { ChatDensityMode } from '@shared/settings/schema'
 import { useSpeech, speakableText } from '@renderer/composables/useSpeech'
 import { useMountEntrance } from '@renderer/composables/useMountEntrance'
+import { copyToClipboard } from '@renderer/utils/clipboard'
 import {
   useMessageSegments,
   type ChoicePart,
@@ -168,8 +169,9 @@ const {
 const isMsgCopied = ref(false)
 let msgCopyTimeout: ReturnType<typeof setTimeout> | null = null
 
-function copyMessage(): void {
-  navigator.clipboard.writeText(props.msg.content)
+async function copyMessage(): Promise<void> {
+  const success = await copyToClipboard(props.msg.content)
+  if (!success) return
   isMsgCopied.value = true
   if (msgCopyTimeout) clearTimeout(msgCopyTimeout)
   msgCopyTimeout = setTimeout(() => {
