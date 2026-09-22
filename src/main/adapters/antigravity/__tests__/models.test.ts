@@ -156,18 +156,19 @@ describe('bareGeminiModelKey', () => {
 //
 // These keys are the server's own catalog identifiers (`GetAvailableModels`),
 // not display labels -- a key absent from the live catalog throws
-// `resolveModelEnum`'s "not found" error at session start. Display-name-shaped
-// keys (`gemini-3.7-flash`, no `-high` suffix) appear nowhere as a confirmed
-// live entry; `gemini-3-flash-agent` resolves but is server-deprecated at
-// generation time. `gemini-3.7-flash-high` is the key PROTOCOL.md's 2026-09-16
-// live probe ran on.
+// `resolveModelEnum`'s "not found" error at session start. `gemini-3-flash-agent`
+// resolves but is server-deprecated at generation time. Both seed keys below
+// were confirmed live in a direct catalog probe on 2026-09-22;
+// `gemini-3.8-flash-high` additionally completed a full Kleron session
+// (cascade-ready -> turn-end) on 2026-09-17, so it is the default.
 describe('stable catalog keys', () => {
-  it('defaults to the live-probed key', () => {
-    expect(DEFAULT_GEMINI_MODEL_KEY).toBe('gemini-3.7-flash-high')
+  it('defaults to the proven-working key', () => {
+    expect(DEFAULT_GEMINI_MODEL_KEY).toBe('gemini-3.8-flash-high')
   })
 
-  it('seeds only the live-probed key', () => {
+  it('seeds exactly the two proven keys, newest first', () => {
     expect(SEED_GEMINI_MODELS).toEqual([
+      { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)' },
       { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }
     ])
   })
@@ -296,6 +297,22 @@ describe('discoverGeminiCatalog', () => {
         retryable: true
       })
       expect(result.health.detail).toMatch(/Heartbeat timed out/)
+    })
+
+    it('logs the classified reason and the full underlying error on a discovery failure', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const server = new AntigravityServerManager()
+      vi.spyOn(AntigravityServerManager, 'isInstalled').mockReturnValue(true)
+      vi.spyOn(server, 'ensureRunning').mockRejectedValue(
+        new Error('Antigravity Heartbeat timed out after 4s')
+      )
+
+      await discoverGeminiCatalog(server)
+
+      expect(warn).toHaveBeenCalledTimes(1)
+      const [line] = warn.mock.calls[0]
+      expect(line).toMatch(/not-running/)
+      expect(line).toMatch(/Antigravity Heartbeat timed out after 4s/)
     })
   })
 

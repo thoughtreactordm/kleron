@@ -30,8 +30,22 @@ const SERVICE = 'exa.language_server_pb.LanguageServerService'
 // Defaults used when nothing calls configure() (tests, dev harness). The
 // version floor is what the language server enforces against
 // --override_ide_version; raise it here when Antigravity rejects the build.
-const DEFAULT_OVERRIDE_IDE_VERSION = '2.1.4'
+// This is only the fallback used when exe-version detection fails, so it
+// should track the latest known-good install (currently 2.15.1) rather than
+// an older one that the backend may no longer accept.
+const DEFAULT_OVERRIDE_IDE_VERSION = '2.15.1'
 const DEFAULT_SPAWN_PORT_CANDIDATES: readonly number[] = [51717, 8765, 13456, 21345, 31987, 41234]
+
+/**
+ * Default Gemini model key for a new Antigravity session, and the one
+ * `resolveModelEnum` falls back to when a requested key has aged out of the
+ * live catalog. Defined here rather than in models.ts because
+ * `resolveModelEnum`'s fallback needs it and models.ts already imports from
+ * this file -- importing it back from models.ts would be a circular import.
+ * models.ts re-exports this constant as `DEFAULT_GEMINI_MODEL_KEY` so it
+ * stays the single source of truth.
+ */
+export const DEFAULT_ANTIGRAVITY_MODEL_KEY = 'gemini-3.8-flash-high'
 
 const PLIST_SHORT_VERSION_RE = /<key>CFBundleShortVersionString<\/key>\s*<string>([^<]+)<\/string>/
 
@@ -574,7 +588,14 @@ export class AntigravityServerManager {
 
   /**
    * Resolve a stable model KEY (or displayName) to the server's current enum.
-   * Cached per endpoint. Throws if not found.
+   * Cached per endpoint.
+   *
+   * A miss falls back ONCE to `DEFAULT_ANTIGRAVITY_MODEL_KEY`: a persisted or
+   * seeded key can age out of the live catalog (the backend's model lineup
+   * rotates roughly weekly), and dead-ending the turn on a missing key hands
+   * the user a raw "not found; available keys: ..." error with no way
+   * forward. If the default also misses, this still throws, since a fuzzy
+   * nearest-key match would guess wrong more often than it helps.
    */
   async resolveModelEnum(keyOrDisplayName: string, ep?: AntigravityEndpoint): Promise<string> {
     const cached = this.enumCache.get(keyOrDisplayName)
@@ -582,20 +603,30 @@ export class AntigravityServerManager {
     const endpoint = ep ?? (await this.ensureRunning())
     const catalog = await this.getAvailableModels(endpoint)
 
-    const byKey = catalog.get(keyOrDisplayName)
-    if (byKey?.enum) {
-      this.enumCache.set(keyOrDisplayName, byKey.enum)
-      return byKey.enum
+    const enumName = matchModelInCatalog(catalog, keyOrDisplayName)
+    if (enumName) {
+      this.enumCache.set(keyOrDisplayName, enumName)
+      return enumName
     }
-    for (const info of catalog.values()) {
-      if (info.displayName.toLowerCase() === keyOrDisplayName.toLowerCase() && info.enum) {
-        this.enumCache.set(keyOrDisplayName, info.enum)
-        return info.enum
+
+    if (keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY) {
+      const fallbackEnum = matchModelInCatalog(catalog, DEFAULT_ANTIGRAVITY_MODEL_KEY)
+      if (fallbackEnum) {
+        console.warn(
+          `[Antigravity] model "${keyOrDisplayName}" not found in the live catalog; ` +
+            `falling back to default model "${DEFAULT_ANTIGRAVITY_MODEL_KEY}".`
+        )
+        this.enumCache.set(keyOrDisplayName, fallbackEnum)
+        return fallbackEnum
       }
     }
+
     throw new Error(
       `Antigravity model ${keyOrDisplayName} not found; available keys: ` +
-        `${[...catalog.keys()].join(', ')}`
+        `${[...catalog.keys()].join(', ')}` +
+        (keyOrDisplayName !== DEFAULT_ANTIGRAVITY_MODEL_KEY
+          ? ` (default model ${DEFAULT_ANTIGRAVITY_MODEL_KEY} is also unavailable)`
+          : '')
     )
   }
 
@@ -887,4 +918,19 @@ function parseLsofListenerPorts(output: string): number[] {
 
 function delay(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms))
+}
+
+/** Match a key or displayName (case-insensitive) against a catalog; null on a miss. */
+function matchModelInCatalog(
+  catalog: Map<string, AntigravityModelInfo>,
+  keyOrDisplayName: string
+): string | null {
+  const byKey = catalog.get(keyOrDisplayName)
+  if (byKey?.enum) return byKey.enum
+  for (const info of catalog.values()) {
+    if (info.displayName.toLowerCase() === keyOrDisplayName.toLowerCase() && info.enum) {
+      return info.enum
+    }
+  }
+  return null
 }

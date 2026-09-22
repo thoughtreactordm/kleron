@@ -20,7 +20,11 @@
  */
 
 import type { AntigravityModelInfo } from './AntigravityServerManager'
-import { AntigravityServerManager, AntigravityVersionGateError } from './AntigravityServerManager'
+import {
+  AntigravityServerManager,
+  AntigravityVersionGateError,
+  DEFAULT_ANTIGRAVITY_MODEL_KEY
+} from './AntigravityServerManager'
 
 /** `apiProvider` value the language server reports for Google-served models. */
 const GOOGLE_API_PROVIDER = 'API_PROVIDER_GOOGLE_GEMINI'
@@ -43,16 +47,22 @@ export interface ProviderCatalogHealth {
  * keys seen working against a live server belong here. `gemini-3-flash-agent`
  * (labelled "Gemini 3.5 Flash (High)") still resolves but is server-deprecated:
  * a turn against it only returns "Gemini 3.5 Flash is no longer available"
- * (PROTOCOL.md, "Interaction modes", 2026-09-16). `gemini-3.7-flash-high` is
- * the key that live probe ran on. The live catalog replaces this list as soon
- * as the server is reached, so persisted selections of older keys still
- * resolve there.
+ * (PROTOCOL.md, "Interaction modes", 2026-09-16). Both keys below were live in
+ * a direct catalog probe on 2026-09-22 (`GetAvailableModels` off the
+ * self-updated 2.15.1 language server); `gemini-3.8-flash-high` additionally
+ * ran a full Kleron session (cascade-ready -> turn-end) successfully on
+ * 2026-09-17, so it is the proven default. The live catalog replaces this
+ * list as soon as the server is reached, so persisted selections of older
+ * keys still resolve there.
  */
 export const SEED_GEMINI_MODELS: ReadonlyArray<{ key: string; displayName: string }> =
-  Object.freeze([{ key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }])
+  Object.freeze([
+    { key: 'gemini-3.8-flash-high', displayName: 'Gemini 3.8 Flash (High)' },
+    { key: 'gemini-3.7-flash-high', displayName: 'Gemini 3.7 Flash (High)' }
+  ])
 
 /** Default model key for a new Antigravity session. */
-export const DEFAULT_GEMINI_MODEL_KEY = 'gemini-3.7-flash-high'
+export const DEFAULT_GEMINI_MODEL_KEY = DEFAULT_ANTIGRAVITY_MODEL_KEY
 
 /**
  * Strip a namespace prefix off a stored model id, if the host namespaces
@@ -213,6 +223,9 @@ export async function discoverGeminiCatalog(
       }
     }
   } catch (err) {
-    return { models: [...SEED_GEMINI_MODELS], health: classifyDiscoveryFailure(err) }
+    const health = classifyDiscoveryFailure(err)
+    const message = err instanceof Error ? err.message : String(err)
+    console.warn(`[Antigravity] model discovery failed (${health.reason ?? 'unknown'}): ${message}`)
+    return { models: [...SEED_GEMINI_MODELS], health }
   }
 }

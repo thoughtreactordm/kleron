@@ -93,7 +93,8 @@ mistakes one for the other.
 
 Probed against a real, already-running standalone hub (attached, not
 spawned) with `interactionMode: 'ask'` on `gemini-3.7-flash-high` (the
-catalog's `gemini-3-flash-agent` — this port's `DEFAULT_GEMINI_MODEL_KEY` —
+catalog's `gemini-3-flash-agent` — this port's `DEFAULT_GEMINI_MODEL_KEY` at
+the time of this probe; the default is now `gemini-3.8-flash-high` —
 is server-deprecated as of this probe: `GetAvailableModels` still lists it,
 but a turn against it returns only the text "Gemini 3.5 Flash is no longer
 available. Please switch to Gemini 3.7 Flash in the latest version of

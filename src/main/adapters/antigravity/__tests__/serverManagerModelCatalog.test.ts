@@ -1,6 +1,12 @@
 // @vitest-environment node
-import { describe, expect, it, vi } from 'vitest'
-import { AntigravityServerManager, type AntigravityEndpoint } from '../AntigravityServerManager'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  AntigravityServerManager,
+  DEFAULT_ANTIGRAVITY_MODEL_KEY,
+  type AntigravityEndpoint
+} from '../AntigravityServerManager'
+
+afterEach(() => vi.restoreAllMocks())
 
 const EP: AntigravityEndpoint = { httpsPort: 1, csrf: 'x', owned: false }
 
@@ -132,5 +138,46 @@ describe('AntigravityServerManager.resolveModelEnum', () => {
     await expect(manager.resolveModelEnum('not-a-real-model', EP)).rejects.toThrow(
       /gemini-3-flash-agent/
     )
+  })
+
+  describe('falling back to the default model when the requested key has aged out', () => {
+    const CATALOG_WITH_DEFAULT = {
+      ...CATALOG,
+      [DEFAULT_ANTIGRAVITY_MODEL_KEY]: {
+        model: 'MODEL_PLACEHOLDER_DEFAULT',
+        displayName: 'Gemini 3.8 Flash (High)'
+      }
+    }
+
+    it('falls back once to the default key and warns, instead of throwing', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { manager } = managerReturning(CATALOG_WITH_DEFAULT)
+
+      await expect(manager.resolveModelEnum('gemini-3.7-flash-tiered', EP)).resolves.toBe(
+        'MODEL_PLACEHOLDER_DEFAULT'
+      )
+      expect(warn).toHaveBeenCalledTimes(1)
+      const [line] = warn.mock.calls[0]
+      expect(line).toMatch(/gemini-3.7-flash-tiered/)
+      expect(line).toMatch(new RegExp(DEFAULT_ANTIGRAVITY_MODEL_KEY))
+    })
+
+    it('caches the fallback enum under the originally requested key', async () => {
+      const { manager, rpc } = managerReturning(CATALOG_WITH_DEFAULT)
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      await manager.resolveModelEnum('gemini-3.7-flash-tiered', EP)
+      await manager.resolveModelEnum('gemini-3.7-flash-tiered', EP)
+
+      expect(rpc).toHaveBeenCalledTimes(1)
+    })
+
+    it('still throws, naming both keys, when the default is also missing from the catalog', async () => {
+      const { manager } = managerReturning(CATALOG)
+
+      await expect(manager.resolveModelEnum('not-a-real-model', EP)).rejects.toThrow(
+        new RegExp(DEFAULT_ANTIGRAVITY_MODEL_KEY)
+      )
+    })
   })
 })
