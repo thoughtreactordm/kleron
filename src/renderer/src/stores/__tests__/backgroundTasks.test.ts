@@ -306,6 +306,52 @@ describe('backgroundTasks store — expand/collapse-all signal', () => {
   })
 })
 
+describe('backgroundTasks store — drawer toggle signal', () => {
+  beforeEach(() => {
+    setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  it('is undefined for a conversation that never received a toggle command', () => {
+    const store = useBackgroundTasksStore()
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+    expect(store.subagentDrawerToggleSignal(null)).toBeUndefined()
+  })
+
+  it('toggleSubagentDrawer bumps nonce and carries optional taskId', () => {
+    const store = useBackgroundTasksStore()
+
+    store.toggleSubagentDrawer('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: undefined, nonce: 1 })
+
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: 'task-1', nonce: 2 })
+
+    store.toggleSubagentDrawer('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: undefined, nonce: 3 })
+  })
+
+  it('keeps drawer toggle signals independent per conversation', () => {
+    const store = useBackgroundTasksStore()
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.toggleSubagentDrawer('conv-b', 'task-2')
+
+    expect(store.subagentDrawerToggleSignal('conv-a')).toEqual({ taskId: 'task-1', nonce: 1 })
+    expect(store.subagentDrawerToggleSignal('conv-b')).toEqual({ taskId: 'task-2', nonce: 1 })
+  })
+
+  it('dropConversation() and clear() forget the drawer toggle signal', () => {
+    const store = useBackgroundTasksStore()
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.dropConversation('conv-a')
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+
+    store.toggleSubagentDrawer('conv-a', 'task-1')
+    store.clear()
+    expect(store.subagentDrawerToggleSignal('conv-a')).toBeUndefined()
+  })
+})
+
 // ---------------------------------------------------------------------------
 // SQLite persistence of the retained subagent registry (mirrors agent_runs /
 // agentRuns.ts, but event-triggered rather than watcher-debounced — see the
@@ -510,5 +556,88 @@ describe('backgroundTasks store — subagent run persistence', () => {
     expect(task?.finishedAt).toBeUndefined()
     expect(task?.subagent?.result).toBeUndefined()
     expect(task?.subagent?.prompt).toBe('interrupted')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// `subagentsFor` — the retained per-conversation list the in-panel drawer's tab
+// strip reads. Distinct from `tasksFor`, which drops a task the moment it goes
+// terminal: the drawer stays open on a finished subagent's result, so its tab
+// has to outlive the run.
+// ---------------------------------------------------------------------------
+
+describe('backgroundTasks store — subagentsFor (drawer tab source)', () => {
+  let mock: ApiMock
+
+  beforeEach(() => {
+    mock = setupHarness()
+    useBackgroundTasksStore().init()
+  })
+
+  function startSubagent(convId: string, id: string, startedAt: number, role: string): void {
+    mock.emitParserEvent(
+      streamEvent('agent:task-started', streamTerminal(convId), {
+        backgroundTask: {
+          id,
+          taskType: 'subagent',
+          label: role,
+          startedAt,
+          status: 'running',
+          subagent: { source: 'claude-native', role }
+        }
+      })
+    )
+  }
+
+  it('returns an empty list for an unknown or null conversation', () => {
+    const store = useBackgroundTasksStore()
+    expect(store.subagentsFor('nobody')).toEqual([])
+    expect(store.subagentsFor(null)).toEqual([])
+    expect(store.subagentsFor(undefined)).toEqual([])
+  })
+
+  it('lists every retained subagent oldest first', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-2', 2_000, 'Database Debugger')
+    startSubagent('conv-a', 'sa-1', 1_000, 'Codebase Researcher')
+
+    expect(store.subagentsFor('conv-a').map((t) => t.id)).toEqual(['sa-1', 'sa-2'])
+  })
+
+  it('KEEPS a finished subagent, unlike the running-only tasksFor', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-1', 1_000, 'Codebase Researcher')
+    startSubagent('conv-a', 'sa-2', 2_000, 'Database Debugger')
+
+    mock.emitParserEvent(
+      streamEvent('agent:task-done', streamTerminal('conv-a'), {
+        backgroundTask: {
+          id: 'sa-1',
+          taskType: 'subagent',
+          label: 'Codebase Researcher',
+          startedAt: 1_000,
+          finishedAt: 3_000,
+          status: 'done',
+          subagent: { source: 'claude-native', role: 'Codebase Researcher', result: 'found it' }
+        }
+      })
+    )
+
+    // The bar loses the row...
+    expect(store.tasksFor('conv-a').map((t) => t.id)).toEqual(['sa-2'])
+    // ...but the drawer keeps the tab, with its result attached.
+    const retained = store.subagentsFor('conv-a')
+    expect(retained.map((t) => t.id)).toEqual(['sa-1', 'sa-2'])
+    expect(retained[0].status).toBe('done')
+    expect(retained[0].subagent?.result).toBe('found it')
+  })
+
+  it('does not leak subagents across conversations', () => {
+    const store = useBackgroundTasksStore()
+    startSubagent('conv-a', 'sa-a', 1_000, 'A')
+    startSubagent('conv-b', 'sa-b', 1_000, 'B')
+
+    expect(store.subagentsFor('conv-a').map((t) => t.id)).toEqual(['sa-a'])
+    expect(store.subagentsFor('conv-b').map((t) => t.id)).toEqual(['sa-b'])
   })
 })

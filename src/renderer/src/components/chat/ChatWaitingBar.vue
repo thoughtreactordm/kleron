@@ -1,4 +1,19 @@
 <template>
+  <!-- The drawer sits between the transcript and the bar, and OUTSIDE the
+       `v-if="tasks.length"` below: the bar only lists running tasks, but the
+       drawer is meant to stay open on a finished subagent's result until the
+       user dismisses it, long after the bar itself is gone. -->
+  <ChatSubagentDrawer
+    :open="drawer.open.value"
+    :task-id="drawer.selectedTaskId.value"
+    :conversation-id="conversationId"
+    :available-tasks="drawer.tabs.value"
+    @select="drawer.select"
+    @minimize="drawer.minimize"
+    @close="drawer.close"
+    @popout="popoutCurrent"
+  />
+
   <div
     v-if="tasks.length"
     class="mb-2 rounded-lg border border-default bg-elevated/40"
@@ -32,28 +47,37 @@
         v-for="task in tasks"
         :key="task.id"
       >
-        <!-- Subagent rows are clickable — they open a full detail view (prompt,
-             role/model, live activity, result) via SubagentModal. Plain
-             background tasks (a run_in_background Bash, a timer) stay static:
-             there's nothing more to show than the label already here. -->
+        <!-- Subagent rows are clickable — they open the in-panel drawer below
+             (prompt, role/model, live activity, result). Plain background tasks
+             (a run_in_background Bash, a timer) stay static: there's nothing
+             more to show than the label already here. -->
         <UButton
           v-if="isSubagentTask(task)"
           color="neutral"
           variant="ghost"
           block
           class="justify-between gap-2 px-0 py-0.5 text-left text-sm"
-          @click="openSubagent(task.id)"
+          @click="drawer.toggle(task.id)"
         >
           <span class="flex min-w-0 items-center gap-2">
             <UIcon
               :name="backgroundTaskIcon(task.taskType)"
               class="size-4 shrink-0 text-muted"
             />
-            <span class="truncate text-default">{{ task.label }}</span>
+            <span
+              class="truncate"
+              :class="drawer.isActive(task.id) ? 'text-highlighted' : 'text-default'"
+              >{{ task.label }}</span
+            >
           </span>
           <UIcon
-            name="i-lucide-maximize-2"
-            class="size-3.5 shrink-0 text-dimmed"
+            :name="
+              drawer.isActive(task.id)
+                ? 'i-lucide-panel-bottom-close'
+                : 'i-lucide-panel-bottom-open'
+            "
+            class="size-3.5 shrink-0"
+            :class="drawer.isActive(task.id) ? 'text-primary' : 'text-dimmed'"
           />
         </UButton>
         <div
@@ -70,26 +94,27 @@
     </ul>
   </div>
 
-  <!-- Rendered as a sibling of the `v-if="tasks.length"` root above (not nested
-       inside it) so opening a subagent's modal survives the bar itself
-       disappearing — the bar only lists RUNNING tasks and only while the turn
-       is parked, but the modal reads the retained registry by id and keeps
-       working after the task finishes or the bar's own row is gone. -->
+  <!-- Now only the "Pop Out" destination: the drawer above is the default way
+       in. Same sibling placement and the same reason — it reads the retained
+       registry by id, so it keeps working after the task finishes or its row
+       is gone. -->
   <SubagentModal
     v-if="conversationId"
     :conversation-id="conversationId"
-    :task-id="selectedTaskId"
+    :task-id="poppedOutTaskId"
     :open="modalOpen"
     @update:open="modalOpen = $event"
   />
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { BackgroundTask } from '@shared/streamEvents'
 import { backgroundTaskIcon } from '@renderer/utils/backgroundTaskIcon'
 import { useBackgroundTasksStore } from '@renderer/stores/backgroundTasks'
+import { useSubagentDrawer } from '@renderer/composables/useSubagentDrawer'
 import SubagentModal from './SubagentModal.vue'
+import ChatSubagentDrawer from './ChatSubagentDrawer.vue'
 
 const props = defineProps<{
   tasks: BackgroundTask[]
@@ -124,14 +149,39 @@ function isSubagentTask(task: BackgroundTask): boolean {
   return !!task.subagent || !!backgroundTasksStore.subagentTask(props.conversationId, task.id)
 }
 
-// `selectedTaskId` deliberately stays set once a subagent has been opened —
+// The drawer owns the primary selection. Tabs read the RETAINED registry, not
+// `props.tasks` (running-only) — a drawer left open on a finished subagent
+// would otherwise lose its own tab, and with it the ability to switch back.
+const drawer = useSubagentDrawer(() => backgroundTasksStore.subagentsFor(props.conversationId))
+
+// Listen for the command-palette "Chat: Toggle Subagent Drawer" action
+watch(
+  () =>
+    props.conversationId
+      ? backgroundTasksStore.subagentDrawerToggleSignal(props.conversationId)?.nonce
+      : undefined,
+  () => {
+    if (!props.conversationId) return
+    const sig = backgroundTasksStore.subagentDrawerToggleSignal(props.conversationId)
+    if (!sig) return
+    const targetId = sig.taskId ?? drawer.selectedTaskId.value ?? drawer.tabs.value[0]?.id
+    if (targetId) {
+      drawer.toggle(targetId)
+    }
+  }
+)
+
+// `poppedOutTaskId` deliberately stays set once the modal has been opened —
 // only `modalOpen` toggles. UModal keeps its content mounted through its
 // ~200ms close transition; nulling the id on close would swap the still-
 // fading modal to its "no longer tracked" empty state mid-animation.
-const selectedTaskId = ref<string | null>(null)
+const poppedOutTaskId = ref<string | null>(null)
 const modalOpen = ref(false)
-function openSubagent(taskId: string): void {
-  selectedTaskId.value = taskId
+
+/** Drawer header's `⤢` — hand the same subagent to the full-window view. */
+function popoutCurrent(): void {
+  if (!drawer.selectedTaskId.value) return
+  poppedOutTaskId.value = drawer.selectedTaskId.value
   modalOpen.value = true
 }
 </script>

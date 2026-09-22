@@ -141,6 +141,18 @@ export function useAgentCommands(): void {
   registerAction('chat:expand-all-subagents', () => setAllSubagentsExpanded(true))
   registerAction('chat:collapse-all-subagents', () => setAllSubagentsExpanded(false))
 
+  registerAction('chat:toggle-subagent-drawer', () => {
+    if (!requireActiveChat()) return
+    const convId = chatStore.currentConversationId
+    if (!convId) return
+    const subagents = backgroundTasksStore.subagentsFor(convId)
+    if (subagents.length === 0) {
+      toast.add({ title: 'No subagents in this conversation', icon: 'i-lucide-info' })
+      return
+    }
+    backgroundTasksStore.toggleSubagentDrawer(convId)
+  })
+
   // ── Chat turn control ────────────────────────────────────────────────────
 
   registerAction('chat:show-earlier', () => {

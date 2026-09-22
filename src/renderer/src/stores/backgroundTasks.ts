@@ -78,6 +78,16 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     new Map<string, { expanded: boolean; nonce: number }>()
   )
 
+  /**
+   * convId → the most recent "toggle subagent drawer" command for that
+   * conversation (see command palette `chat:toggle-subagent-drawer`, wired in
+   * `useAgentCommands`). `nonce` is bumped on every call so `ChatWaitingBar`
+   * can toggle or open the drawer repeatedly.
+   */
+  const drawerToggleSignalByConversation = reactive(
+    new Map<string, { taskId?: string; nonce: number }>()
+  )
+
   function tasksMap(convId: string): Map<string, BackgroundTask> {
     let m = byConversation.get(convId)
     if (!m) {
@@ -200,6 +210,20 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
       .sort((a, b) => a.startedAt - b.startedAt)
   }
 
+  /**
+   * Every retained subagent of a conversation, oldest first — including ones
+   * that have already finished. `tasksFor` deliberately drops a task the moment
+   * it goes terminal, which is right for a "what is running" bar but wrong for
+   * anything that has to keep offering a finished subagent (the drawer's tabs
+   * stay switchable after the work is done).
+   */
+  function subagentsFor(convId: string | null | undefined): BackgroundTask[] {
+    if (!convId) return []
+    const m = subagentsByConversation.get(convId)
+    if (!m) return []
+    return [...m.values()].map((e) => e.task).sort((a, b) => a.startedAt - b.startedAt)
+  }
+
   /** A single retained subagent task by id (e.g. a `kleron_delegate` jobId). */
   function subagentTask(
     convId: string | null | undefined,
@@ -230,6 +254,20 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
   function setAllSubagentsExpanded(convId: string, expanded: boolean): void {
     const current = expandSignalByConversation.get(convId)
     expandSignalByConversation.set(convId, { expanded, nonce: (current?.nonce ?? 0) + 1 })
+  }
+
+  /** The current drawer toggle signal for a conversation, if one has fired. */
+  function subagentDrawerToggleSignal(
+    convId: string | null | undefined
+  ): { taskId?: string; nonce: number } | undefined {
+    if (!convId) return undefined
+    return drawerToggleSignalByConversation.get(convId)
+  }
+
+  /** Tell the chat panel's subagent drawer in `convId` to toggle. */
+  function toggleSubagentDrawer(convId: string, taskId?: string): void {
+    const current = drawerToggleSignalByConversation.get(convId)
+    drawerToggleSignalByConversation.set(convId, { taskId, nonce: (current?.nonce ?? 0) + 1 })
   }
 
   // ── SQLite persistence (retained subagent registry) ───────────────────────
@@ -310,6 +348,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     byConversation.delete(convId)
     subagentsByConversation.delete(convId)
     expandSignalByConversation.delete(convId)
+    drawerToggleSignalByConversation.delete(convId)
     hydratedConvIds.delete(convId)
   }
 
@@ -327,6 +366,7 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     byConversation.clear()
     subagentsByConversation.clear()
     expandSignalByConversation.clear()
+    drawerToggleSignalByConversation.clear()
     hydratedConvIds.clear()
   }
 
@@ -337,10 +377,13 @@ export const useBackgroundTasksStore = defineStore('backgroundTasks', () => {
     tasksFor,
     countFor,
     subagentsForCall,
+    subagentsFor,
     subagentTask,
     subagentSteps,
     subagentExpandSignal,
     setAllSubagentsExpanded,
+    subagentDrawerToggleSignal,
+    toggleSubagentDrawer,
     dropConversation,
     hydrateConversation,
     init,
