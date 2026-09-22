@@ -76,6 +76,20 @@ export interface ChatSearchResult {
   snippet: string
   timestamp: string
   role: ChatMessageRole
+  /** Full message body — only populated when `includeContent` is requested. */
+  content?: string
+}
+
+/** Optional narrowing for {@link ChatSearchResult} lookups. Omitted fields mean "no filter". */
+export interface SearchMessagesOptions {
+  /** Restrict to a single conversation. */
+  conversationId?: string
+  /** Restrict to one speaker. */
+  role?: ChatMessageRole
+  /** Cap the result count. Unset returns every match (the sidebar's behaviour). */
+  limit?: number
+  /** Return the whole message body alongside the snippet. */
+  includeContent?: boolean
 }
 
 export interface PersistedChatMessage {
