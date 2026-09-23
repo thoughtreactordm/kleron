@@ -1,0 +1,49 @@
+// ladder.ts — structural validation of the user's tier ladder.
+
+import { TIERS, type Tier, type TierLadder } from '../../../../shared/delegate/route'
+import { DelegateIdError, parseDelegateId } from '../delegateId'
+
+export interface LadderIssue {
+  tier: Tier
+  id: string
+  message: string
+}
+
+/**
+ * Every ladder id must parse as a delegate id, `local` only accepts `ollama:*`,
+ * and an id may sit in one tier only (its tier is what routing reports).
+ */
+export function validateLadder(ladder: TierLadder): LadderIssue[] {
+  const issues: LadderIssue[] = []
+  const seen = new Map<string, Tier>()
+  for (const tier of TIERS) {
+    for (const id of ladder[tier] ?? []) {
+      let brand: string
+      try {
+        brand = parseDelegateId(id).brand
+      } catch (err) {
+        issues.push({
+          tier,
+          id,
+          message: err instanceof DelegateIdError ? err.message : String(err)
+        })
+        continue
+      }
+      if (tier === 'local' && brand !== 'ollama') {
+        issues.push({
+          tier,
+          id,
+          message: `The local tier only accepts ollama:* models, not "${id}".`
+        })
+        continue
+      }
+      const first = seen.get(id)
+      if (first) {
+        issues.push({ tier, id, message: `"${id}" is already in the ${first} tier.` })
+        continue
+      }
+      seen.set(id, tier)
+    }
+  }
+  return issues
+}
