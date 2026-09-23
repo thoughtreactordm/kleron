@@ -48,7 +48,7 @@ Category is **derived** from existing metadata (`multiInstance`), not stored in 
 - **D3 — Editor order is fixed:** New Chat, New Terminal, New Editor, New Wiki, New Artifact, New Media. The list is explicit (`EDITOR_ORDER`) rather than taken from object-key order, so it doesn't drift when `PANEL_METADATA` is edited. Editors are always available, so **1–6 always mean the same thing** in every group. Stable numbering falls out of D2 for free.
 - **D4 — Labels drop the "Panel" suffix.** The heading carries the category, so entries read "New Terminal" rather than "New Terminal Panel". Panels and Widgets keep their bare titles.
 - **D5 — Docked single-instance entries stay listed.** They are not hidden. Each shows an `Open` badge in the trailing slot (plus "here" when it's already in this group), and selecting it **moves it into this group and focuses it**. Selecting an entry that's already in this group just focuses it. This keeps positions stable (D6) and turns the "+" into a "bring X here" action, which is what a user clicking "+" on a group wants.
-- **D6 — Number keys 1–9 pick instantly.** They apply to the first nine entries of the **unfiltered** list in display order, across group boundaries, and only work while the search term is empty.
+- **D6 — Number keys 1–9 pick instantly.** They bind to the first nine **catalog** entries (Editors → Panels → Widgets, canonical order), across group boundaries, and only work while the search term is empty. The dynamic "Move here" rows (D13) are never numbered, so their presence never shifts a number.
   - A bare digit with no modifier, pressed while the query is empty, selects the entry. The keystroke is swallowed, so it never reaches the input.
   - Once you start typing, digits go into the query and the number badges hide. Picking from filtered results uses Enter or the arrow keys, as in the model selector.
   - Numbers are rendered as a `UKbd` in a fixed-width leading gutter, so labels stay aligned.
@@ -71,6 +71,20 @@ Category is **derived** from existing metadata (`multiInstance`), not stored in 
 - **D10 — Trailing slot.** It shows the entry's existing toggle/focus shortcut, if any, as dimmed `UKbd`s (for example Explorer shows `ctrl_b` and Git shows `ctrl_shift_g`), resolved through `useShortcuts().resolve`. This is free discoverability, and the `Open` badge from D5 sits beside it. No capability badges.
 - **D11 — No new settings key beyond the rebindable shortcut.** Number picking is always on. It only fires on an empty query in a popover you opened on purpose, so there's nothing to conflict with.
 - **D12 — Placement.** Edge groups open upward (`side: 'top'`), as today. The chat-zone group still suppresses its "+" (`layout.isChatZoneGroup`). The popover is narrower than the model selector: `w-[min(22rem,calc(100vw-2rem))]`.
+- **D13 — "Move here" section: bring an existing instance into this group without dragging.** D5 already covers single-instance panels and widgets through their `Open` badge row. This section covers the rest: live **multi-instance** panels docked in *other* groups, such as terminal groups, chat conversations (`chat:<convId>`), editor/wiki/artifact/media instances, and dynamic timers. Singletons and widgets are deliberately excluded so no panel is listed twice.
+  - **Placement:** a fourth group headed **Move here**, between Editors and Panels. It's omitted when empty.
+  - **Rows:**
+    - The label is the panel's **live title**, e.g. `auth.ts`, the conversation title, or `Terminal 2`. It comes from `panel.api.title`, which `PanelTab` already tracks via `onDidTitleChange` ([[dockview-tab-title-set-from-content]]).
+    - The icon comes from the kind's `PanelMeta.icon`.
+    - The suffix says where the panel lives now: the edge side for edge groups, otherwise "with <front tab title>".
+    - The trailing slot shows a muted move icon. Rows are unnumbered.
+  - **Order and cap:** rows are sorted most-recently-active first. With an empty query the section shows the top **5**, and the footer hint notes "search for all open panels" when more exist. A search matches every eligible panel, just as the model selector trims OpenRouter to a shortlist until you search.
+  - **Eligibility:**
+    - The panel is docked in a different group than this one.
+    - Its capabilities say it's movable (`panelCapabilities(role, mode).movable`). That excludes the chat-zone occupant in Chat Mode.
+    - It isn't popped out.
+  - **Selecting a row** calls `movePanelToGroup(panelId, groupId)` (see D5) and then focuses the panel. If that empties the source group, Dockview's normal empty-group handling applies. Verify that edge groups survive, and re-use the preset edge-group handling if they don't.
+  - **State:** the layout store keeps an in-memory MRU list, `panelMru: string[]`. It's updated from the existing `onDidActivePanelChange` hook (the same place that sets `activePanelId`), pruned on panel removal and capped at about 50 entries. It isn't persisted: recency across restarts has no value here, and persisting it would churn layout saves.
 
 ## Layout sketch
 
@@ -85,6 +99,10 @@ Category is **derived** from existing metadata (`multiInstance`), not stored in 
 │ [4] 📖 New Wiki                           │
 │ [5] ◇ New Artifact                        │
 │ [6] 🖼 New Media                          │
+│ MOVE HERE                                 │
+│     </> auth.ts        with Git      ⇥    │
+│     >_ Terminal 2      Bottom        ⇥    │
+│     💬 Fix login bug   with Agents   ⇥    │
 │ PANELS                                    │
 │ [7] 🗂 Explorer            Open   ⌃B      │
 │ [8] 🤖 Agents                     ⌃⇧T     │
@@ -108,6 +126,8 @@ While searching: numbers hide, the headings stay (Fuse ranks within the preserve
   - `movePanelToGroup(panelId, groupId)`, following the existing `panel.api.moveTo({ group })` usage at `layout.ts:1290`.
   - `panelPickerRequest` nonce with `requestPanelPicker(groupId?)`.
   - Tracking of the last active standard group.
+  - `panelMru` (D13). It lives beside `activePanelId` and isn't persisted.
+- **`usePanelCatalog`** also returns a separate `movable` list for D13 (live instances elsewhere, MRU-sorted). It's kept apart from the static catalog so numbering logic never sees it.
 - **`PanelTabAdd.vue`** shrinks to trigger + popover + palette rendering over the catalog. It's reasonable to extract `PanelPicker.vue` if the template grows, since `AgentSelector` is the sibling reference.
 - **Out of scope for now:** adopting the Editors/Panels/Widgets taxonomy in the View menu and the command palette's `view:*`/`panel:focus-*` categories. The composable makes that a cheap follow-up. The same goes for user-assignable number slots and frecency ordering; fixed order is what makes 1–9 memorable.
 
@@ -116,9 +136,11 @@ While searching: numbers hide, the headings stay (Fuse ranks within the preserve
 1. **Wellbeing dynamic timers** go under **Panels**, appended after the built-ins so they never shift built-in numbers. They're single-instance, user-configured panels, not API widgets.
 2. **Number keys are positional, not user-assigned.** Pinning "slot 1 = Terminal" per user is deferred. D3's fixed order covers the common case.
 3. **D5 move-here vs focus-in-place.** The default is move, because the "+" is scoped to a group. If users find that surprising, fall back to focus plus an `Open` badge.
+4. **D13 placement and scope.** The "Move here" section sits between Editors and Panels, capped at 5 MRU rows. If moving is the more common action than spawning, put it above Editors; numbers are unaffected either way. It lists every open instance elsewhere, not just the front tab of each group; the cap keeps it short.
 
 ## Cards (WS9)
 
 1. **Panel catalog composable.** `usePanelCatalog`, `PanelMeta.keywords`, `EDITOR_ORDER`, the de-duplication fix, and unit tests.
 2. **Panel picker UI.** The `UPopover` + `UCommandPalette` swap, number quick-pick, the `Open` badge with move-here, the trailing shortcut kbds, New Chat into the clicked group, and a live-app screenshot check.
 3. **Keyboard entry point.** The `panel.addToGroup` shortcut, a command palette entry, the nonce request, and target-group resolution.
+4. **"Move here" section (D13).** The `panelMru` store state, the `movable` list in the catalog, the new palette group, and move + focus on select.
