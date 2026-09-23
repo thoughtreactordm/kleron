@@ -7,16 +7,10 @@ import type { NormalizedRequest } from '../request'
 import type { NormalizedDelta, StreamState } from '../stream'
 import type { ModelCapabilities } from '../capabilities'
 import type { AgentBrand } from '../../../../shared/adapters/types'
+import type { CatalogModelInfo } from '../../../../shared/httpAgentic'
 
 /** A selectable model exposed by a provider's model-list endpoint. */
-export interface ModelInfo {
-  id: string
-  label?: string
-  /** Native OpenAI-compat tool calling, when the catalog advertises it. */
-  tools?: boolean
-  /** Image input, when the catalog advertises it. */
-  vision?: boolean
-}
+export type ModelInfo = CatalogModelInfo
 
 export interface HttpProvider {
   id: AgentBrand
@@ -34,4 +28,6 @@ export interface HttpProvider {
   probeModel(model: string): Promise<ModelCapabilities>
   /** List selectable models from the provider catalog. */
   listModels(): Promise<ModelInfo[]>
+  /** Drop any cached catalog so the next probe/list hits the network. */
+  invalidateCatalog?(): void
 }

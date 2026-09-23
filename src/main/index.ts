@@ -8,7 +8,7 @@ import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
-import { registerOpenRouterHandlers } from './ipc/openrouterHandlers'
+import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
 import { registerSpeechHandlers } from './ipc/speechHandlers'
 import { SpeechService } from './services/speech/SpeechService'
@@ -159,7 +159,7 @@ app.whenReady().then(() => {
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
   registerOllamaHandlers()
-  registerOpenRouterHandlers()
+  registerHttpAgenticHandlers()
   registerAntigravityHandlers()
   registerSpeechHandlers()
   registerCapabilityHandlers()

@@ -292,12 +292,10 @@ declare global {
       ollamaDetect: () => Promise<import('@shared/ollamaRegistry').OllamaStatus>
       ollamaInstallCommand: () => Promise<import('@shared/ollamaRegistry').OllamaInstallCommand>
       ollamaOpenExternal: (url: string) => Promise<void>
-      openrouterListModels: (
+      httpAgenticListModels: (
+        brand: import('../shared/adapters/types').AgentBrand,
         force?: boolean
-      ) => Promise<
-        | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
-        | { ok: false; error: { type: string; message: string } }
-      >
+      ) => Promise<import('../shared/httpAgentic').CatalogListResult>
       antigravityListModels: () => Promise<{
         models: { key: string; displayName: string }[]
         health: import('../main/adapters/antigravity/models').ProviderCatalogHealth

@@ -9,7 +9,7 @@ import {
   type SettingsSectionId
 } from '@renderer/stores/settingsNavigation'
 import { resolvedColorMode } from '@renderer/composables/useThemeSync'
-import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useCommandRegistry } from './useCommandRegistry'
 import { useProjectPicker } from './useProjectPicker'
 
@@ -97,7 +97,7 @@ export function usePanelCommands(): void {
     openSettingsSection('ai')
   })
   registerAction('openrouter:refresh-models', () => {
-    void useOpenRouterModels().listModels(true)
+    void useCatalogModels('openrouter').listModels(true)
   })
 
   registerAction('picker:open', () => useProjectPicker().openProjectPicker())

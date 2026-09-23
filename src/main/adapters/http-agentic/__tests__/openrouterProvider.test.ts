@@ -1,12 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import {
-  invalidateOpenRouterCatalog,
-  OpenRouterProvider,
-  parseOpenRouterModels
-} from '../providers/openrouter'
+import { OpenRouterProvider, parseOpenRouterModels } from '../providers/openrouter'
+import { invalidateAllCatalogs } from '../providers/catalogCache'
 
 afterEach(() => {
-  invalidateOpenRouterCatalog()
+  invalidateAllCatalogs()
   vi.unstubAllGlobals()
 })
 
@@ -125,6 +122,16 @@ describe('OpenRouterProvider', () => {
     expect(await p.probeModel('unknown/model')).toEqual({ tools: false })
     // catalog is cached — a second list does not re-fetch
     expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('refetches after invalidateCatalog and dedupes concurrent loads', async () => {
+    stubCatalogFetch()
+    const p = provider()
+    await Promise.all([p.listModels(), p.listModels(), p.probeModel('openai/gpt-4o')])
+    expect(fetch).toHaveBeenCalledTimes(1)
+    p.invalidateCatalog()
+    await p.listModels()
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('surfaces a catalog HTTP error', async () => {

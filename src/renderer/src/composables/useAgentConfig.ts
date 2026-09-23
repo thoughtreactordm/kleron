@@ -10,9 +10,9 @@ import type { CapabilityId } from '@shared/capabilities'
 import { getAdapter } from '@shared/adapters'
 import type { KleronAgentAdapter } from '@shared/adapters/types'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import { useOpenRouterModels } from '@renderer/composables/useOpenRouterModels'
+import { useCatalogModels } from '@renderer/composables/useCatalogModels'
 import { useAntigravityModels } from '@renderer/composables/useAntigravityModels'
-import type { OpenRouterModelInfo } from '@shared/openrouter'
+import type { CatalogModelInfo } from '@shared/httpAgentic'
 
 /** Stable id prefix for synthesized Ollama agents (model name follows). */
 export const OLLAMA_AGENT_PREFIX = 'ollama:'
@@ -338,7 +338,7 @@ function buildOllamaAgents(models: { name: string }[]): AgentConfig[] {
  * BRAND_CAPABILITY, so `isAgentAvailable` fails open and the picker simply
  * hides the brand group when this list is empty.
  */
-function buildOpenRouterAgents(models: OpenRouterModelInfo[]): AgentConfig[] {
+function buildOpenRouterAgents(models: CatalogModelInfo[]): AgentConfig[] {
   return models.map((m) => ({
     id: `${OPENROUTER_AGENT_PREFIX}${m.id}`,
     label: m.label,
@@ -433,7 +433,7 @@ export function useAgentConfig() {
   const capStore = useCapabilitiesStore()
   const settingsStore = useSettingsStore()
   const ollama = useOllamaModels()
-  const openrouter = useOpenRouterModels()
+  const openrouter = useCatalogModels('openrouter')
   const antigravity = useAntigravityModels()
 
   // Full list — kept UNFILTERED so getAgentById and persisted ids still resolve

@@ -554,12 +554,13 @@ const api = {
   ollamaOpenExternal: (url: string) =>
     ipcRenderer.invoke('ollama:openExternal', url) as Promise<void>,
 
-  // OpenRouter catalog (WS2-2) — key-gated; empty when unset.
-  openrouterListModels: (force?: boolean) =>
-    ipcRenderer.invoke('openrouter:listModels', force ? { force: true } : undefined) as Promise<
-      | { ok: true; result: import('../shared/openrouter').OpenRouterModelInfo[] }
-      | { ok: false; error: { type: string; message: string } }
-    >,
+  // HTTP-agentic provider catalog (OpenRouter, …) — key-gated; NOT_CONFIGURED when unset.
+  httpAgenticListModels: (brand: import('../shared/adapters/types').AgentBrand, force?: boolean) =>
+    ipcRenderer.invoke(
+      'httpAgentic:listModels',
+      brand,
+      force ? { force: true } : undefined
+    ) as Promise<import('../shared/httpAgentic').CatalogListResult>,
 
   // Antigravity Cascade model catalog — discovered live off the local
   // language server; falls back to a seed list (see ProviderCatalogHealth).
