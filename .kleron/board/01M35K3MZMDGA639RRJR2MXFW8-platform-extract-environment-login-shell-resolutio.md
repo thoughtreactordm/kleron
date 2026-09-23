@@ -7,10 +7,12 @@ labels:
   - platform
   - infra
   - cross-platform
+workstream: WS22
+workstreamId: WS22-2
 effort: medium
 order: 84
 created: '2026-09-22T22:17:15.500Z'
-updated: '2026-09-22T22:17:15.500Z'
+updated: '2026-09-23T15:10:19.128Z'
 ---
 Extract `resolveLoginShellPATH()` and login shell environment discovery (macOS `dscl`, `-ilc` login shell execution, Windows environment) from `src/main/services/shells.ts` into `src/main/platform/environment.ts`. Decouple environment discovery from terminal UI and wire all background CLI adapters (`ClaudeStreamSession`, `codex`, `cursor`, `antigravity`) to use the unified platform environment service.
 

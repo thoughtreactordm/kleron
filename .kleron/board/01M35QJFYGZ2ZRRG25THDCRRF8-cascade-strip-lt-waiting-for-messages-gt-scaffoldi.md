@@ -8,10 +8,12 @@ labels:
   - cascade
   - bug
   - chat-ui
+workstream: WS21
+workstreamId: WS21-9
 effort: low
 order: 90
 created: '2026-09-22T23:35:16.167Z'
-updated: '2026-09-22T23:35:16.167Z'
+updated: '2026-09-23T15:10:14.757Z'
 ---
 When Gemini 3.8 Flash delegates to a subagent and finishes its tool calls, it emits internal scaffolding into `pr.response`:
 

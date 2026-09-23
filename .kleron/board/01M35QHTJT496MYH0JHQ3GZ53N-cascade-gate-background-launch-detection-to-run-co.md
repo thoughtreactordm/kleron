@@ -7,10 +7,12 @@ labels:
   - antigravity
   - cascade
   - bug
+workstream: WS21
+workstreamId: WS21-7
 effort: medium
 order: 88
 created: '2026-09-22T23:34:54.288Z'
-updated: '2026-09-22T23:34:54.288Z'
+updated: '2026-09-23T15:10:13.363Z'
 ---
 **Root cause of the ghost background tasks — and of the waiting-bar spinner that never stops.**
 

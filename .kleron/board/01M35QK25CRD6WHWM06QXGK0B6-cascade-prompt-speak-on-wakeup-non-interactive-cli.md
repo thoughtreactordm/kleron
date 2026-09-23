@@ -9,10 +9,12 @@ labels:
   - antigravity
   - prompt
   - agents
+workstream: WS21
+workstreamId: WS21-11
 effort: low
 order: 92
 created: '2026-09-22T23:35:34.821Z'
-updated: '2026-09-22T23:35:34.821Z'
+updated: '2026-09-23T15:10:16.185Z'
 ---
 Behavioural steering in `src/main/adapters/antigravity/cascadeSystemPrompt.ts` (and the CLI guidance in `AGENTS.md`). Three rules, all drawn from the session `47f00c38` trace.
 

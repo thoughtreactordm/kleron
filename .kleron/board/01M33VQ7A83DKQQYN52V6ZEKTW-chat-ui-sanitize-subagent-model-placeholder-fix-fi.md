@@ -10,9 +10,11 @@ labels:
   - chat
   - ui
   - editor
+workstream: WS21
+workstreamId: WS21-6
 order: 18
 created: '2026-09-22T06:09:16.609Z'
-updated: '2026-09-22T11:40:00.000Z'
+updated: '2026-09-23T15:10:12.564Z'
 ---
 **Target Files:**
 - `src/renderer/src/components/chat/ChatSubagentCard.vue`

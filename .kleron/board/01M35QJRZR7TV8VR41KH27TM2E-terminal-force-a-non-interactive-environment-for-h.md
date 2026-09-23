@@ -9,10 +9,12 @@ labels:
   - terminal
   - agents
   - reliability
+workstream: WS21
+workstreamId: WS21-10
 effort: medium
 order: 91
 created: '2026-09-22T23:35:25.424Z'
-updated: '2026-09-22T23:35:25.424Z'
+updated: '2026-09-23T15:10:15.425Z'
 ---
 **The failure that made an agent look dead for hours.**
 
