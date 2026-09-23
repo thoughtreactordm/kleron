@@ -10,9 +10,11 @@ labels:
   - session
   - lifecycle
   - concurrency
+workstream: WS21
+workstreamId: WS21-4
 order: 16
 created: '2026-09-22T06:08:58.493Z'
-updated: '2026-09-22T11:40:00.000Z'
+updated: '2026-09-23T15:10:10.896Z'
 ---
 **Target File:** `src/main/adapters/antigravity/session.ts`
 

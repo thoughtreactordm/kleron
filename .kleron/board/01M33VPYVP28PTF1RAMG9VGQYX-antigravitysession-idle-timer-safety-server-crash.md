@@ -10,9 +10,11 @@ labels:
   - session
   - reliability
   - cleanup
+workstream: WS21
+workstreamId: WS21-5
 order: 17
 created: '2026-09-22T06:09:07.951Z'
-updated: '2026-09-22T11:40:00.000Z'
+updated: '2026-09-23T15:10:11.759Z'
 ---
 **Target File:** `src/main/adapters/antigravity/session.ts`
 

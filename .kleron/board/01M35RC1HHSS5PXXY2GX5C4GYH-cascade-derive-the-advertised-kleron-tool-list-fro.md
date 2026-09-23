@@ -10,10 +10,12 @@ labels:
   - cascade
   - agents
   - dry
+workstream: WS21
+workstreamId: WS21-13
 effort: medium
 order: 93
 created: '2026-09-22T23:49:13.383Z'
-updated: '2026-09-23T00:00:01.996Z'
+updated: '2026-09-23T15:10:17.664Z'
 ---
 **Every non-Claude agent can only use the handful of tools someone remembered to name in a string.**
 

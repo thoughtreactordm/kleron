@@ -10,9 +10,11 @@ labels:
   - protocol
   - bug
   - error-handling
+workstream: WS21
+workstreamId: WS21-1
 order: 13
 created: '2026-09-22T06:08:29.613Z'
-updated: '2026-09-22T11:40:00.000Z'
+updated: '2026-09-23T15:10:08.715Z'
 ---
 **Target File:** `src/main/adapters/antigravity/AntigravityCascadeProtocol.ts`
 

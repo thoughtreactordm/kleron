@@ -47,7 +47,7 @@
       "description": "Agent/model infrastructure and surfacing. Claude context-% accuracy fix, cross-brand usage parity (best-effort per brand, from stream parsing), ACP (Agent Client Protocol) research spike, MCP-marketplace keep/retool decision (lean: cross-agent MCP manager), and upgrading all model/agent pickers to a shared UPopover + command palette grouped by provider with capability badges.",
       "color": "indigo",
       "order": 10,
-      "cardCounter": 5
+      "cardCounter": 6
     },
     {
       "tag": "WS12",
@@ -130,6 +130,22 @@
       "color": "red",
       "order": 19,
       "cardCounter": 11
+    },
+    {
+      "tag": "WS21",
+      "name": "Antigravity Cascade",
+      "description": "Hardening the Antigravity adapter's Cascade protocol and session lifecycle. Covers the 2026-09-22 audit of AntigravityCascadeProtocol.ts / session.ts (RPC polling resilience, silent step-error suppression, subagent alignment, restart races, idle-timer safety) and the background-task + tool-discovery epic from the session 47f00c38 forensic trace: gating launch detection, consuming RUNNING launch steps, stripping WAITING_FOR_MESSAGES scaffolding, non-interactive headless spawns, prompt steering, registry-derived tool advertising, and confirming the waiting-bar settles.",
+      "color": "sky",
+      "order": 20,
+      "cardCounter": 13
+    },
+    {
+      "tag": "WS22",
+      "name": "Cross-Platform",
+      "description": "Consolidate scattered platform handling into a shared platform layer: src/shared/platform.ts primitives (OS checks, primary-modifier, path normalization), src/main/platform/environment.ts login-shell PATH resolution, a unified resolveExecutable() for CLI/audio binaries, and a cross-platform node-pty spawn helper (macOS spawn-helper chmod, Windows ConPTY, Linux fallback).",
+      "color": "lime",
+      "order": 21,
+      "cardCounter": 4
     }
   ],
   "config": {
