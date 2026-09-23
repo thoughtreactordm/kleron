@@ -13,13 +13,20 @@
 
 import type { ToolCall } from './request'
 
+/** One provider call's usage. `costUsd` only when the provider reports a real charge. */
+export interface TurnUsage {
+  inputTokens?: number
+  outputTokens?: number
+  costUsd?: number
+}
+
 export interface NormalizedDelta {
   /** Assistant text appended this chunk. */
   textDelta?: string
   /** Fully-assembled tool calls — emitted on the chunk that ends the turn. */
   toolCalls?: ToolCall[]
   /** Usage totals, present on the terminal chunk. */
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: TurnUsage
   /** True once the provider signalled end-of-stream (`[DONE]` / `done:true`). */
   done?: boolean
 }
@@ -49,7 +56,10 @@ interface OpenAiSseChunk {
     delta?: { content?: string; tool_calls?: OpenAiToolCallDelta[] }
     finish_reason?: string | null
   }>
-  usage?: { prompt_tokens?: number; completion_tokens?: number }
+  /** `cost` is OpenRouter's (with `usage: { include: true }`), in USD credits. */
+  usage?: { prompt_tokens?: number; completion_tokens?: number; cost?: number }
+  /** Vercel AI Gateway attaches its charge here as a (string) USD amount. */
+  providerMetadata?: { gateway?: { cost?: unknown } }
 }
 
 interface OllamaNativeToolCall {
@@ -140,8 +150,21 @@ export function parseOpenAiCompatChunk(raw: string, state: StreamState): Normali
         }
       })
     }
+    const costUsd = chunkCostUsd(obj)
+    if (costUsd !== undefined) append(merged, { usage: { costUsd } })
   }
   return merged
+}
+
+/**
+ * The real USD charge a chunk reports, if any: OpenRouter's `usage.cost`, else
+ * Vercel AI Gateway's `providerMetadata.gateway.cost`. Undefined when neither is
+ * present — callers never synthesize a price from tokens.
+ */
+function chunkCostUsd(obj: OpenAiSseChunk): number | undefined {
+  const raw = obj.usage?.cost ?? obj.providerMetadata?.gateway?.cost
+  const n = typeof raw === 'string' ? Number(raw) : raw
+  return typeof n === 'number' && Number.isFinite(n) ? n : undefined
 }
 
 /** Parse one raw network chunk of an Ollama-native NDJSON stream (fallback). */

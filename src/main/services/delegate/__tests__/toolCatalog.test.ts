@@ -9,6 +9,7 @@ import {
   DELEGATE_WRITE_TOOLS,
   buildDelegateTools,
   claudeDelegatePermissionArgs,
+  delegateMarkerTool,
   refuseDelegateTool
 } from '../toolCatalog'
 
@@ -140,5 +141,15 @@ describe('delegate writes are confined to the project root', () => {
     )
     expect(absolute.isError).toBe(true)
     expect(absolute.content).toContain('escapes the project directory')
+  })
+})
+
+describe('delegateMarkerTool', () => {
+  it('maps core verbs to their core tool and refuses the chat-only kleron verbs', () => {
+    expect(delegateMarkerTool('read_file')).toBe('read_file')
+    expect(delegateMarkerTool('edit_file')).toBe('edit_file')
+    expect(delegateMarkerTool('bash')).toBe('bash') // still gated by refuseDelegateTool
+    expect(delegateMarkerTool('task_create')).toBeNull()
+    expect(delegateMarkerTool('ask_user')).toBeNull()
   })
 })

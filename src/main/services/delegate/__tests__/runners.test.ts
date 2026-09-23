@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpenAiCompatProvider } from '../../../adapters/http-agentic/providers/openaiCompat'
+import { OpenRouterProvider } from '../../../adapters/http-agentic/providers/openrouter'
+import { VercelGatewayProvider } from '../../../adapters/http-agentic/providers/vercelGateway'
 import type { ToolCall } from '../../../adapters/http-agentic/request'
 import type { SubagentStep } from '../../../../shared/streamEvents'
 
@@ -376,5 +378,174 @@ describe('runKraDelegate — onStep activity forwarding', () => {
     })
     expect(result.success).toBe(true)
     expect(result.text).toBe('the digest')
+  })
+})
+
+// ── HTTP gateway brands (WS23-5) ─────────────────────────────────────────────
+
+/** A fetch that answers each call from `responses` in order and records the request bodies. */
+function stubFetchResponses(responses: Array<() => Response>): Array<Record<string, unknown>> {
+  const bodies: Array<Record<string, unknown>> = []
+  let i = 0
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: { body: string }) => {
+      bodies.push(JSON.parse(init.body) as Record<string, unknown>)
+      return (responses[i++] ?? (() => sse('')))()
+    })
+  )
+  return bodies
+}
+
+function sse(body: string): Response {
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(body))
+      controller.close()
+    }
+  })
+  return new Response(stream, { status: 200 })
+}
+
+const openRouter = new OpenRouterProvider({ baseUrl: 'http://or', apiKey: 'k' })
+const vercel = new VercelGatewayProvider({ baseUrl: 'http://vg', apiKey: 'k' })
+
+describe('runKraDelegate — OpenRouter / Vercel AI Gateway', () => {
+  it('sends native tools + usage accounting and sums OpenRouter usage.cost', async () => {
+    const bodies = stubFetchResponses([
+      () =>
+        sse(
+          'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"read_file","arguments":"{\\"path\\":\\"a\\"}"}}]},"finish_reason":"tool_calls"}]}\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":5,"cost":0.0012}}\n'
+        ),
+      () =>
+        sse(
+          'data: {"choices":[{"delta":{"content":"done"}}]}\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":20,"completion_tokens":3,"cost":0.0008}}\ndata: [DONE]\n'
+        )
+    ])
+    const tools = [{ type: 'function' as const, function: { name: 'read_file' } }]
+    const result = await runKraDelegate({
+      provider: openRouter,
+      model: 'anthropic/claude-haiku-4.5',
+      prompt: 'digest a',
+      tools,
+      runTool: async () => ({ content: 'body', isError: false })
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('done')
+    expect(result.inputTokens).toBe(30)
+    expect(result.outputTokens).toBe(8)
+    expect(result.costUsd).toBeCloseTo(0.002)
+    expect(bodies[0].tools).toEqual(tools)
+    expect(bodies[0].usage).toEqual({ include: true })
+    expect(bodies[0].model).toBe('anthropic/claude-haiku-4.5')
+  })
+
+  it("reads Vercel AI Gateway's providerMetadata.gateway.cost", async () => {
+    stubFetchResponses([
+      () =>
+        sse(
+          'data: {"choices":[{"delta":{"content":"ok"}}]}\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":2},"providerMetadata":{"gateway":{"cost":"0.00042"}}}\ndata: [DONE]\n'
+        )
+    ])
+    const result = await runKraDelegate({
+      provider: vercel,
+      model: 'openai/gpt-5-nano',
+      prompt: 'hi',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(true)
+    expect(result.costUsd).toBeCloseTo(0.00042)
+  })
+
+  it('leaves costUsd undefined when the gateway reports none', async () => {
+    stubFetchResponses([
+      () =>
+        sse(
+          'data: {"choices":[{"delta":{"content":"ok"}}]}\n' +
+            'data: {"choices":[],"usage":{"prompt_tokens":4,"completion_tokens":2}}\ndata: [DONE]\n'
+        )
+    ])
+    const result = await runKraDelegate({
+      provider: vercel,
+      model: 'm',
+      prompt: 'hi',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.costUsd).toBeUndefined()
+  })
+
+  it('drives a tool-less model through the marker grammar', async () => {
+    const bodies = stubFetchResponses([
+      () =>
+        sse(
+          'data: {"choices":[{"delta":{"content":"⟦KLERON:read_file {\\"path\\":\\"a.md\\"}⟧\\n⟦KLERON:task_create {\\"subject\\":\\"x\\"}⟧"}}]}\ndata: [DONE]\n'
+        ),
+      () => sse('data: {"choices":[{"delta":{"content":"summary"}}]}\ndata: [DONE]\n')
+    ])
+    const called: ToolCall[] = []
+    const result = await runKraDelegate({
+      provider: openRouter,
+      model: 'some/toolless',
+      prompt: 'digest a.md',
+      tools: [{ type: 'function', function: { name: 'read_file' } }],
+      useMarkers: true,
+      runTool: async (call) => {
+        called.push(call)
+        return { content: 'contents', isError: false }
+      }
+    })
+
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('summary')
+    expect(bodies[0].tools).toBeUndefined() // no native catalog on the marker path
+    const system = (bodies[0].messages as Array<{ content: string }>)[0].content
+    expect(system).toMatch(/⟦KLERON:<verb>/)
+    expect(system).not.toMatch(/- bash /) // allowBash off → shell verb not taught
+    expect(called.map((c) => c.function.name)).toEqual(['read_file'])
+    expect(JSON.parse(called[0].function.arguments)).toEqual({ path: 'a.md' })
+    const feedback = (bodies[1].messages as Array<{ role: string; content: string }>).at(-1)!
+    expect(feedback.role).toBe('user')
+    expect(feedback.content).toMatch(/not available to delegates/) // task_create refused
+  })
+
+  it('falls back to markers when the upstream rejects native tools mid-run', async () => {
+    const bodies = stubFetchResponses([
+      () =>
+        new Response('{"error":{"message":"No endpoints found that support tool use"}}', {
+          status: 404
+        }),
+      () => sse('data: {"choices":[{"delta":{"content":"fine"}}]}\ndata: [DONE]\n')
+    ])
+    const result = await runKraDelegate({
+      provider: openRouter,
+      model: 'x/y',
+      prompt: 'p',
+      tools: [{ type: 'function', function: { name: 'read_file' } }],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(true)
+    expect(result.text).toBe('fine')
+    expect(bodies[0].tools).toBeDefined()
+    expect(bodies[1].tools).toBeUndefined()
+    expect((bodies[1].messages as Array<{ content: string }>)[0].content).toMatch(/⟦KLERON:/)
+  })
+
+  it('maps a 401 to a clear "API key was rejected" error', async () => {
+    stubFetchResponses([() => new Response('{"error":"bad key"}', { status: 401 })])
+    const result = await runKraDelegate({
+      provider: openRouter,
+      model: 'x/y',
+      prompt: 'p',
+      tools: [],
+      runTool: async () => ({ content: '', isError: false })
+    })
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('OpenRouter API key was rejected')
   })
 })

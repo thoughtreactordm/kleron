@@ -1,8 +1,9 @@
 // runners.ts — the bounded, one-shot delegate execution primitives (WS7-1).
 //
 // A delegate takes a prompt (plus optional preloaded context) and returns a
-// single structured result: `{ text, tokens, cost? }`. Two runners:
-//   • KRA bounded runner — drives the shared `runLoop` (the http-agentic tool
+// single structured result: `{ text, tokens, cost? }`. Runners:
+//   • KRA bounded runner — for every HTTP-agentic brand (Ollama, OpenRouter,
+//     Vercel AI Gateway). Drives the shared `runLoop` (the http-agentic tool
 //     loop) with a FRESH message array, a text-collecting emitter, a caller-built
 //     tool subset, its own AbortController + wall-clock timeout, and a low
 //     iteration cap. This is the awaitable run API that `HttpAgenticSession`
@@ -24,13 +25,17 @@ import {
   type CascadeInteractionHandler
 } from '../../adapters/antigravity/AntigravityCascadeProtocol'
 import { applyAntigravityServerConfig } from '../../adapters/antigravity/serverConfig'
-import { runLoop, type TurnEmitter } from '../../adapters/http-agentic/loop'
+import { runLoop, type RunLoopArgs, type TurnEmitter } from '../../adapters/http-agentic/loop'
+import { isToolRejection, providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
+import { flattenToolHistory } from '../../adapters/http-agentic/request'
+import { coreMarkerGrammarLines } from '../../adapters/http-agentic/tools/markerVerbTools'
 import { resolveLoginShellPATH } from '../shells'
-import { claudeDelegatePermissionArgs } from './toolCatalog'
+import { claudeDelegatePermissionArgs, delegateMarkerTool } from './toolCatalog'
 import type { HttpProvider } from '../../adapters/http-agentic/providers/types'
 import type { ChatMessage, ToolCall, ToolDefinition } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
+import type { MarkerDirective } from '../../../shared/adapters/markerGrammar'
 
 // ── Shared shapes / defaults ─────────────────────────────────────────────────
 
@@ -43,7 +48,11 @@ export interface DelegateRunResult {
   model: string
   inputTokens?: number
   outputTokens?: number
-  /** Real USD cost — Claude one-shots only; Ollama reports tokens, no synthetic $. */
+  /**
+   * Real USD cost as reported by the provider: Claude one-shots, OpenRouter
+   * (`usage.cost`), Vercel AI Gateway when it returns one. Never synthesized
+   * from tokens — Ollama and cost-less responses leave it undefined.
+   */
   costUsd?: number
   durationMs: number
   /** Present when success is false: a surfaced, human-readable reason. */
@@ -70,9 +79,11 @@ export const DELEGATE_DEFAULTS = {
  * The delegate's system prompt. It may read and it may write/edit files inside the
  * project root; shell access rides `allowBash` (off by default), so the prompt says
  * so explicitly rather than letting the model burn iterations on a refused `bash`.
+ * Tool-less models (`useMarkers`) are also taught the core marker grammar — the
+ * only way they can act.
  */
-export function delegateSystemPrompt(allowBash: boolean): string {
-  return (
+export function delegateSystemPrompt(allowBash: boolean, useMarkers = false): string {
+  const base =
     'You are a delegate sub-agent handling one bounded task for another agent. Use the ' +
     'tools to gather exactly what you need, then reply with a single concise, self-contained ' +
     'answer to the request. Do not ask clarifying questions — work with what is available. ' +
@@ -83,7 +94,8 @@ export function delegateSystemPrompt(allowBash: boolean): string {
       : 'You cannot run shell commands — do not attempt it.') +
     ' When the task asks for a file to be written, write it and then report what you did ' +
     'rather than pasting the whole file back.'
-  )
+  if (!useMarkers) return base
+  return [base, '', ...coreMarkerGrammarLines({ bash: allowBash })].join('\n')
 }
 
 /**
@@ -120,7 +132,7 @@ export function resolveTimeoutMs(requested?: number): number {
   return Math.min(requested, DELEGATE_DEFAULTS.maxTimeoutMs)
 }
 
-// ── KRA bounded runner (Ollama today; OpenRouter/Kimi when their adapters land) ─
+// ── KRA bounded runner (every HTTP-agentic brand with a wired provider) ──────
 
 export interface KraDelegateParams {
   provider: HttpProvider
@@ -128,6 +140,12 @@ export interface KraDelegateParams {
   prompt: string
   /** Tool catalog advertised to the delegate (assembled by the caller). */
   tools: ToolDefinition[]
+  /**
+   * The model can't take native `tools[]` (probed by the caller): drive the loop
+   * through the marker grammar instead, as chat does. A native run whose
+   * upstream rejects tools mid-flight also drops to this path.
+   */
+  useMarkers?: boolean
   /** Executes one tool call — dispatches core read/write tools + wiki tools (caller-owned). */
   runTool(call: ToolCall): Promise<ToolResult>
   preload?: PreloadDoc[]
@@ -154,7 +172,8 @@ const MAX_STEP_RESULT_CHARS = 2000
 /**
  * Run one bounded delegate turn over the http-agentic loop and return its
  * result. Never throws — an abort, timeout, or provider error becomes a
- * `{ success: false, error }`. Token totals are summed across the loop's calls.
+ * `{ success: false, error }`. Token totals (and any reported cost) are summed
+ * across the loop's calls.
  */
 export async function runKraDelegate(params: KraDelegateParams): Promise<DelegateRunResult> {
   const timeoutMs = resolveTimeoutMs(params.timeoutMs)
@@ -176,14 +195,17 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
   const onExternalAbort = (): void => controller.abort()
   params.signal?.addEventListener('abort', onExternalAbort, { once: true })
 
+  const allowBash = params.allowBash === true
+  let useMarkers = params.useMarkers === true
   const messages: ChatMessage[] = [
-    { role: 'system', content: delegateSystemPrompt(params.allowBash === true) }
+    { role: 'system', content: delegateSystemPrompt(allowBash, useMarkers) }
   ]
   const preloadBlock = formatPreload(params.preload)
   messages.push({ role: 'user', content: preloadBlock + params.prompt })
 
   let inputTokens = 0
   let outputTokens = 0
+  let costUsd: number | undefined
 
   // `TurnEmitter.text` fires per streamed token, but the established rail is one
   // step per LOGICAL unit (Claude's stream-json blocks, Antigravity's planner
@@ -214,6 +236,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
     usage: (u) => {
       inputTokens += u.inputTokens ?? 0
       outputTokens += u.outputTokens ?? 0
+      if (u.costUsd !== undefined) costUsd = (costUsd ?? 0) + u.costUsd
     }
   }
 
@@ -250,20 +273,51 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       }
     : params.runTool
 
+  // Tool-less path: a directive becomes a synthetic ToolCall through the same
+  // `runTool` (guard, step cards, dispatch) as a native call.
+  let markerSeq = 0
+  const runMarkerDirective = async (directive: MarkerDirective): Promise<ToolResult> => {
+    const name = delegateMarkerTool(directive.verb)
+    if (!name) {
+      return {
+        content: `The ${directive.verb} directive is not available to delegates.`,
+        isError: true
+      }
+    }
+    return runTool({
+      id: `marker-${++markerSeq}`,
+      type: 'function',
+      function: { name, arguments: JSON.stringify(directive.payload ?? {}) }
+    })
+  }
+
+  const loopArgs = (markers: boolean): RunLoopArgs => ({
+    provider: params.provider,
+    model: params.model,
+    messages,
+    tools: markers ? [] : params.tools,
+    temperature: params.temperature,
+    numCtx: params.numCtx,
+    signal: controller.signal,
+    emit,
+    runTool,
+    maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations,
+    ...(markers ? { runMarkerDirective } : {})
+  })
+
   const startedAt = Date.now()
   try {
-    await runLoop({
-      provider: params.provider,
-      model: params.model,
-      messages,
-      tools: params.tools,
-      temperature: params.temperature,
-      numCtx: params.numCtx,
-      signal: controller.signal,
-      emit,
-      runTool,
-      maxIterations: params.maxIterations ?? DELEGATE_DEFAULTS.maxIterations
-    })
+    try {
+      await runLoop(loopArgs(useMarkers))
+    } catch (err) {
+      // The catalog advertised tools but the upstream refused them (and the
+      // provider couldn't reroute): continue on the marker grammar, as chat does.
+      if (useMarkers || controller.signal.aborted || !isToolRejection(err)) throw err
+      useMarkers = true
+      flattenToolHistory(messages)
+      messages[0] = { role: 'system', content: delegateSystemPrompt(allowBash, true) }
+      await runLoop(loopArgs(true))
+    }
     const text = lastAssistantText(messages)
     return {
       success: true,
@@ -271,6 +325,7 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       model: params.model,
       inputTokens,
       outputTokens,
+      ...(costUsd !== undefined && { costUsd }),
       durationMs: Date.now() - startedAt
     }
   } catch (err) {
@@ -278,15 +333,14 @@ export async function runKraDelegate(params: KraDelegateParams): Promise<Delegat
       ? `Delegate timed out after ${Math.round(timeoutMs / 1000)}s.`
       : params.signal?.aborted
         ? 'Delegate was cancelled.'
-        : err instanceof Error
-          ? err.message
-          : String(err)
+        : providerErrorPayload(params.provider.id, err).message
     return {
       success: false,
       text: '',
       model: params.model,
       inputTokens,
       outputTokens,
+      ...(costUsd !== undefined && { costUsd }),
       durationMs: Date.now() - startedAt,
       error
     }

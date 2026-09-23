@@ -2487,7 +2487,7 @@ const delegate = defineTool({
       .string()
       .optional()
       .describe(
-        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b" or "claude:haiku"); overrides the configured default'
+        'Brand-qualified delegate id (e.g. "ollama:qwen3:8b", "openrouter:anthropic/claude-haiku-4.5" or "claude:haiku"); overrides the configured default'
       ),
     files: z
       .array(z.string())

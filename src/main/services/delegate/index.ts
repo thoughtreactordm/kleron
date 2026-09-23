@@ -13,6 +13,8 @@ import { settingsService } from '../SettingsService'
 import { getCurrentProjectPath } from '../projectState'
 import { wikiService } from '../WikiService'
 import { resolveProvider } from '../../adapters/http-agentic/providers/resolve'
+import { providerErrorPayload } from '../../adapters/http-agentic/providerErrors'
+import { resolveCapabilities } from '../../adapters/http-agentic/capabilities'
 import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
@@ -34,7 +36,7 @@ export { parseDelegateId, DelegateIdError, DELEGATE_BRANDS } from './delegateId'
 
 /** Everything a caller (WS7-2) supplies to run one delegate job. */
 export interface RunDelegateOptions {
-  /** Brand-qualified delegate id, e.g. `ollama:qwen3:8b` or `claude:haiku`. */
+  /** Brand-qualified delegate id, e.g. `ollama:qwen3:8b`, `openrouter:x/y` or `claude:haiku`. */
   id: string
   prompt: string
   /** Project-relative files preloaded into the delegate's context. */
@@ -169,8 +171,8 @@ function delegateNumCtx(): number | undefined {
 /**
  * Run one bounded delegate job end-to-end and return its structured result.
  * Resolves the brand-qualified id, assembles the tool catalog + preloaded
- * context, and dispatches to the KRA or Claude runner. Never throws — an invalid
- * id or provider error becomes a `{ success: false, error }`.
+ * context, and dispatches to the Claude, Antigravity, or KRA (HTTP) runner.
+ * Never throws — an invalid id or provider error becomes a `{ success: false, error }`.
  */
 export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRunResult> {
   const startedAt = Date.now()
@@ -216,14 +218,16 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
     })
   }
 
-  // ollama (the only wired HTTP brand today; OpenRouter/Kimi throw here until
-  // their WS2 adapters land — the error is surfaced as a failed result).
+  // HTTP-agentic brands. A missing key throws here and surfaces as a failed result.
   let provider: ReturnType<typeof resolveProvider>
   try {
     provider = resolveProvider(target.brand)
   } catch (err) {
-    return fail(err instanceof Error ? err.message : String(err))
+    return fail(providerErrorPayload(target.brand, err).message)
   }
+  // Same probe chat runs at session start: a tool-less model is driven through
+  // the marker grammar instead of native `tools[]` (probe failure → the floor).
+  const capabilities = await resolveCapabilities(provider, target.brand, target.model)
   const controller = new AbortController()
   const onAbort = (): void => controller.abort()
   opts.signal?.addEventListener('abort', onAbort, { once: true })
@@ -234,9 +238,10 @@ export async function runDelegate(opts: RunDelegateOptions): Promise<DelegateRun
       prompt: opts.prompt,
       preload,
       tools: buildDelegateTools(allowBash),
+      useMarkers: capabilities.usesMarkerFallback,
       runTool: makeRunTool(cwd, controller.signal, allowBash),
       allowBash,
-      numCtx: delegateNumCtx(),
+      numCtx: target.brand === 'ollama' ? delegateNumCtx() : undefined,
       timeoutMs,
       signal: opts.signal,
       onStep: opts.onStep

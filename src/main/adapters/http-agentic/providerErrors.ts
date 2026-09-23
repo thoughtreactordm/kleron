@@ -3,6 +3,9 @@
 // for a model whose catalog advertised it (e.g. a Vercel AI Gateway upstream
 // returning 405 "Tool calling is not supported for model: …"). Callers recover
 // by rerouting (provider hook) or by dropping the session to the marker grammar.
+// Also the shared user-facing mapping for "not configured" / "key rejected".
+
+import { agentBrandLabel } from '../../../shared/agentBrands'
 
 /** Response body kept for recovery hooks (routing metadata can sit past 500 chars). */
 const MAX_DETAIL_CHARS = 20_000
@@ -36,4 +39,25 @@ export function isToolRejection(err: unknown): err is ProviderHttpError {
     err.status < 500 &&
     TOOL_REJECTION.test(err.detail)
   )
+}
+
+/** A provider failure classified for the user (catalog IPC + delegate results). */
+export interface ProviderErrorPayload {
+  type: 'NOT_CONFIGURED' | 'UNAUTHORIZED' | 'UNKNOWN'
+  message: string
+}
+
+/**
+ * Classify a provider failure: a missing key (`resolveProvider` throws "…not
+ * configured…") or an HTTP 401 get a clear message; anything else passes through.
+ */
+export function providerErrorPayload(brand: string, err: unknown): ProviderErrorPayload {
+  const message = err instanceof Error ? err.message : String(err)
+  if (/not configured/i.test(message)) {
+    return { type: 'NOT_CONFIGURED', message }
+  }
+  if (/HTTP 401/.test(message)) {
+    return { type: 'UNAUTHORIZED', message: `${agentBrandLabel(brand)} API key was rejected` }
+  }
+  return { type: 'UNKNOWN', message }
 }

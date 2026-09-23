@@ -14,7 +14,9 @@
 // `DELEGATE_WRITE_TOOLS` on purpose.
 
 import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
+import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
+import type { MarkerVerb } from '../../../shared/adapters/markerGrammar'
 
 /** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
 export const WIKI_READ = 'wiki_read'
@@ -97,6 +99,17 @@ export function refuseDelegateTool(name: string, allowBash: boolean): string | n
     return `Tool '${name}' is not available to delegates.`
   }
   return null
+}
+
+/**
+ * The core tool a tool-less delegate's marker directive runs as, or null for a
+ * verb delegates don't get (the interaction/PM verbs route to `kleron_*` tools,
+ * which are chat-only). The result still passes through `refuseDelegateTool`,
+ * so `bash` stays behind its setting on this path too.
+ */
+export function delegateMarkerTool(verb: MarkerVerb): string | null {
+  const name = MARKER_VERB_TO_TOOL[verb]
+  return CORE_TOOLS.some((t) => t.name === name) ? name : null
 }
 
 /** Claude CLI tool names pre-approved for a delegate one-shot (the KRA policy, CLI-side). */

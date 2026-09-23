@@ -8,6 +8,7 @@
 import { OpenAiCompatProvider } from './openaiCompat'
 import { createCatalogCache } from './catalogCache'
 import { parseContextLength, parsePricingPerM } from './catalogFields'
+import { buildChatBody, type NormalizedRequest } from '../request'
 import type { ModelInfo } from './types'
 import type { ModelCapabilities } from '../capabilities'
 
@@ -40,6 +41,11 @@ export class OpenRouterProvider extends OpenAiCompatProvider {
       chatPath: '/chat/completions',
       authHeaders: openRouterAuthHeaders(config)
     })
+  }
+
+  /** Opt into usage accounting so the terminal chunk carries `usage.cost` (USD). */
+  buildBody(req: NormalizedRequest): unknown {
+    return { ...buildChatBody(req), usage: { include: true } }
   }
 
   async probeModel(model: string): Promise<ModelCapabilities> {

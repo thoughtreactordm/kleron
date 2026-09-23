@@ -16,7 +16,7 @@
 // caller's AbortSignal — an aborted fetch throws out of here and the session
 // maps it to a clean turn end.
 
-import { createStreamState } from './stream'
+import { createStreamState, type TurnUsage } from './stream'
 import { isToolRejection, ProviderHttpError } from './providerErrors'
 import {
   flushMarkerScan,
@@ -34,7 +34,7 @@ export interface TurnEmitter {
   /** A streamed assistant text delta. */
   text(delta: string): void
   /** Usage totals from a provider call's terminal chunk. */
-  usage(u: { inputTokens?: number; outputTokens?: number }): void
+  usage(u: TurnUsage): void
 }
 
 export interface RunLoopArgs {
@@ -67,7 +67,7 @@ const DEFAULT_MAX_ITERATIONS = 25
 interface OnceResult {
   text: string
   toolCalls: ToolCall[]
-  usage?: { inputTokens?: number; outputTokens?: number }
+  usage?: TurnUsage
 }
 
 /**

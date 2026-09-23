@@ -32,7 +32,7 @@ import { resolveProvider } from './providers/resolve'
 import { buildToolCatalog } from './tools/catalog'
 import { runLoop, type TurnEmitter } from './loop'
 import { dispatchToolCall, getTool } from './tools/dispatcher'
-import { MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
+import { coreMarkerGrammarLines, MARKER_VERB_TO_TOOL } from './tools/markerVerbTools'
 import { attachWriteFileBeforeSnapshot } from './tools/coreTools'
 import {
   clearKleronToolConversation,
@@ -259,25 +259,11 @@ export class HttpAgenticSession {
 
   /**
    * Instructions for tool-less models, which cannot emit native tool calls: they
-   * act by writing marker directives inline. Mirrors `KLERON_MARKER_GRAMMAR` —
-   * keep the verb/payload examples in sync with `markerGrammar.ts`.
+   * act by writing marker directives inline. The core verbs come from
+   * `coreMarkerGrammarLines`; the interaction/PM verbs are chat-only.
    */
   private buildMarkerGrammarPrompt(kleronGate: KleronToolGateInput | null): string {
-    const lines = [
-      '',
-      'You cannot call tools directly. To take an action, write a directive on its own line:',
-      '⟦KLERON:<verb> <one-line JSON>⟧',
-      'After writing your directive(s), STOP and wait. Each result comes back in the next message as',
-      '⟦KLERON:result {"verb":"<verb>","payload":{…}}⟧ — read it, then continue or finish.',
-      'Rules: one directive per line; the JSON must be valid and on a single line; never put a',
-      'directive inside a code fence (it will be ignored there).',
-      'File & shell verbs:',
-      '- read_file {"path":"src/x.ts"}',
-      '- write_file {"path":"notes.txt","content":"…"}',
-      '- edit_file {"path":"src/x.ts","old_string":"…","new_string":"…","replace_all":false}',
-      '- list_dir {"path":"src"}',
-      '- bash {"command":"git status --short"}'
-    ]
+    const lines = ['', ...coreMarkerGrammarLines({ bash: true })]
     if (kleronGate) {
       lines.push(
         'Interaction & task verbs:',
