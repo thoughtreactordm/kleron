@@ -1237,7 +1237,9 @@ export class AntigravitySession {
     if (entry.cascadeId) {
       void this.cascadeClient.cancelInvocation(entry.cascadeId).catch(() => {})
     }
-    if (entry.mcpSessionToken) kleronMcpService.revoke(entry.mcpSessionToken)
+    // Session end: revoke the bridge AND drop per-conversation tool state
+    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
+    kleronMcpService.revokeByConversation(conversationId)
     this.sessions.delete(conversationId)
     this.emit(entry, { type: 'agent:complete', message: 'Session ended' })
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })

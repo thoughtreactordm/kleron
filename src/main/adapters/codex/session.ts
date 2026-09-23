@@ -285,7 +285,9 @@ export class CodexExecSession {
       const killTimeout = setTimeout(() => entry.proc?.kill('SIGTERM'), 5000)
       entry.proc.once('exit', () => clearTimeout(killTimeout))
     }
-    if (entry.mcpToken) kleronMcpService.revoke(entry.mcpToken)
+    // Session end: revoke the bridge AND drop per-conversation tool state
+    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
+    kleronMcpService.revokeByConversation(conversationId)
     streamParserService.detach(entry.terminalId, 0)
     broadcast('terminal:exit', { id: entry.terminalId, exitCode: 0 })
   }

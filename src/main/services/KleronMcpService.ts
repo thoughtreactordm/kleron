@@ -380,7 +380,8 @@ export class KleronMcpService {
     const gateInput = kleronToolGateInput({
       nativeInteractionTools: adapter.capabilities.nativeInteractionTools,
       transport: binding.transport,
-      planFlow: adapter.capabilities.planFlow
+      planFlow: adapter.capabilities.planFlow,
+      taskSource: adapter.capabilities.taskSource
     })
     const ctx = this.toolContext(binding)
     for (const tool of KLERON_TOOLS) {

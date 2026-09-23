@@ -168,7 +168,8 @@ export class HttpAgenticSession {
       ? kleronToolGateInput({
           nativeInteractionTools: capabilities.nativeInteractionTools,
           transport: 'stream-session',
-          planFlow: capabilities.planFlow
+          planFlow: capabilities.planFlow,
+          taskSource: capabilities.taskSource
         })
       : null
   }

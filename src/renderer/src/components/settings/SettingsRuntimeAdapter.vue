@@ -1,7 +1,7 @@
 <template>
   <SettingsSection
     label="Runtime Adapter"
-    description="Attach Kleron's internal MCP bridge to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Nothing is written to your agent CLI configs."
+    description="Attach Kleron's internal MCP bridge to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs are never edited; the one exception is Cursor, which only reads MCP servers from a file, so a temporary `kleron` entry is added to the project's .cursor/mcp.json while a Cursor chat runs."
   >
     <UCard>
       <div class="space-y-4">
@@ -9,7 +9,7 @@
         <UFormField
           v-show="vis('agents.mcp.enabled')"
           label="Agent Bridge (MCP)"
-          description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Nothing is written to your agent CLI configs."
+          description="Attach Kleron's internal MCP server to agent sessions — gives non-Claude agents interactive questions, task checklists, and app tools. Your agent CLI configs are never edited; the one exception is Cursor, which only reads MCP servers from a file, so a temporary `kleron` entry is added to the project's .cursor/mcp.json while a Cursor chat runs."
         >
           <USwitch v-model="agentsMcpEnabled" />
         </UFormField>

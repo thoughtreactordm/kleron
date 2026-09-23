@@ -542,6 +542,11 @@ export class ClaudeStreamSessionService {
     slog('stop', conversationId, { lifetimeMs: Date.now() - entry.startedAt })
     this.clearIdleTimer(entry)
     this.clearInterruptFallback(entry)
+    // Session end: revoke the bridge AND drop per-conversation tool state
+    // (bound card, task counter, preview grants, delegate jobs), like http-agentic.
+    // Here, not on process close: a superseded process can close after a
+    // replacement session for the same conversation has already started.
+    kleronMcpService.revokeByConversation(conversationId)
 
     if (!entry.dead) {
       // Close stdin to signal EOF, then give the process time to drain stdout

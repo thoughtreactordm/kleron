@@ -57,6 +57,7 @@ import {
   type DelegateResolution
 } from '../../../services/delegate'
 import { TASK_CLASSES, TIERS } from '../../../../shared/delegate/route'
+import { exposesKleronTaskTools } from './taskToolPolicy'
 import { DelegateIdError } from '../../../services/delegate/delegateId'
 import {
   getBindingForConversation,
@@ -476,6 +477,8 @@ export interface KleronToolGateInput {
    */
   transport: 'one-shot' | 'stream-session'
   planFlow: AdapterCapabilities['planFlow']
+  /** Where the brand's in-chat task list comes from; own-stream sources hide kleron_task_*. */
+  taskSource: AdapterCapabilities['taskSource']
   planFlowEnabled: boolean
   kanbanEnabled: boolean
   workstreamsEnabled: boolean
@@ -508,6 +511,7 @@ export function kleronToolGateInput(opts: {
   nativeInteractionTools: boolean
   transport: 'one-shot' | 'stream-session'
   planFlow: AdapterCapabilities['planFlow']
+  taskSource: AdapterCapabilities['taskSource']
 }): KleronToolGateInput {
   return {
     ...opts,
@@ -561,7 +565,7 @@ const gateWiki = (g: KleronToolGateInput): boolean => g.wikiEnabled
 const gateAlways = (): boolean => true
 const gateAskUser = (g: KleronToolGateInput): boolean =>
   !(g.nativeInteractionTools && g.transport === 'stream-session')
-const gateTaskTools = (g: KleronToolGateInput): boolean => !g.nativeInteractionTools
+const gateTaskTools = (g: KleronToolGateInput): boolean => exposesKleronTaskTools(g)
 const gateProposePlan = (g: KleronToolGateInput): boolean =>
   g.planFlow === 'emulated' && g.planFlowEnabled && g.transport === 'stream-session'
 const gateDelegator = (g: KleronToolGateInput): boolean => g.delegatorEnabled
