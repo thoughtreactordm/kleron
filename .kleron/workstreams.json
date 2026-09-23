@@ -146,6 +146,17 @@
       "color": "lime",
       "order": 21,
       "cardCounter": 4
+    },
+    {
+      "tag": "WS23",
+      "name": "Delegator Router",
+      "description": "Auto-routing for the delegator: an orchestrator calls `kleron_delegate` without naming a model, a cheap typed-decision call (TypeSafe Jev) profiles the task, and a deterministic 4-tier ladder (local → cheap → standard → strong) picks the delegate. Two layers: (1) a generic main-process DecisionService — `decide(state, questions) → typed answers` over three Jev transports (TypeSafe direct, Vercel AI Gateway, OpenRouter) with validation and a circuit breaker; (2) the Delegator Router as its first consumer — multi-question profile (taskClass + complexity + needsWrite/Vision/LongCtx), heuristic fallback when Jev is unavailable, bias-up on low confidence, one-hop escalation on failure, peer cap below the orchestrator's tier, prefer-local-first, session/daily budgets, a minimal SQLite route log, and a tier badge on job rows. Widens the roster with HTTP (OpenRouter/Vercel) and Codex/Cursor delegate runners plus catalog pricing/context enrichment. Depends on WS11-7 (catalog generalization) and WS11-8 (Vercel Gateway brand). Spec: [[jev-decision-model-integration]].",
+      "color": "yellow",
+      "order": 22,
+      "cardCounter": 12,
+      "dependsOn": [
+        "WS11"
+      ]
     }
   ],
   "config": {
