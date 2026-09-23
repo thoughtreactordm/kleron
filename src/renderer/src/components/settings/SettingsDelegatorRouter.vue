@@ -203,6 +203,21 @@
       Task class × complexity (1 = trivial, 5 = expert) → starting tier, before the confidence bump,
       the tier limits and prefer-local. Read-only.
     </p>
+    <p
+      v-for="(tier, cls) in CLASS_FLOOR"
+      :key="cls"
+      class="text-sm text-muted"
+    >
+      <span class="font-medium text-default">{{ cls }}</span> never routes below
+      <UBadge
+        :color="TIER_COLOR[tier!]"
+        variant="subtle"
+        size="sm"
+        :label="TIER_LABEL[tier!]"
+      />
+      when a model at that tier or above can run — small local models miss results when they search
+      the repo themselves.
+    </p>
     <UTable
       :data="policyRows"
       :columns="policyColumns"
@@ -272,6 +287,7 @@ import type { SettingsSchema } from '@shared/settings/types'
 import { useAgentConfig } from '@renderer/composables/useAgentConfig'
 import { TIER_COLOR, TIER_LABEL, type TierColor } from '@renderer/utils/delegateTier'
 import {
+  CLASS_FLOOR,
   DELEGATE_BRAND_OF_AGENT,
   ROUTING_POLICY,
   TASK_CLASSES,

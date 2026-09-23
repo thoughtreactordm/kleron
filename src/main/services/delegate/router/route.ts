@@ -13,6 +13,7 @@
 // Wiring into `kleron_delegate`, escalation and logging are WS23-8.
 
 import {
+  CLASS_FLOOR,
   TIERS,
   type RouteDecision,
   type RouteProfile,
@@ -229,7 +230,9 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
     longCtx: facts.needsLongCtx,
     tokenEstimate: facts.tokenEstimate
   }
-  const { floor, ceiling } = tierBounds(input, reasons)
+  const bounds = tierBounds(input, reasons)
+  const { ceiling } = bounds
+  let floor = bounds.floor
 
   // 4. Short-circuit on the hard constraints alone.
   const inBounds = (c: Candidate): boolean =>
@@ -256,6 +259,30 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
   const profiled = await profileTask(input, deps, reasons)
   const profile = mergeFacts(profiled.profile, facts, reasons)
 
+  const req: Requirements = {
+    write: profile.needsWrite,
+    vision: profile.needsVision,
+    longCtx: profile.needsLongCtx,
+    tokenEstimate: facts.tokenEstimate
+  }
+
+  // Class floor: lifts the clamp (and so disables prefer-local), but only when
+  // a qualifying model sits at or above it — never strands the task.
+  const classFloor = CLASS_FLOOR[profile.taskClass]
+  if (
+    classFloor &&
+    tierIndex(classFloor) > tierIndex(floor) &&
+    candidates.some(
+      (c) =>
+        tierIndex(c.tier) >= tierIndex(classFloor) &&
+        tierIndex(c.tier) <= tierIndex(ceiling) &&
+        qualifies(deps.capabilities(c.id), req)
+    )
+  ) {
+    floor = classFloor
+    reasons.push(`${profile.taskClass} floor → ${floor}`)
+  }
+
   // 6. Policy tier → confidence bump → clamp → prefer-local.
   const baseTier = policyTier(profile.taskClass, profile.complexity)
   reasons.push(`policy ${profile.taskClass} × ${profile.complexity} → ${baseTier}`)
@@ -271,12 +298,6 @@ export async function routeDelegate(input: RouteInput, deps: RouteDeps): Promise
     tier = clamped
   }
 
-  const req: Requirements = {
-    write: profile.needsWrite,
-    vision: profile.needsVision,
-    longCtx: profile.needsLongCtx,
-    tokenEstimate: facts.tokenEstimate
-  }
   const qualifyingIn = (t: Tier): Candidate[] =>
     candidates.filter((c) => c.tier === t && qualifies(deps.capabilities(c.id), req))
 

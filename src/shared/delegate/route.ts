@@ -132,6 +132,17 @@ export const ROUTING_POLICY: Readonly<Record<TaskClass, readonly Tier[]>> = Obje
   reasoning: Object.freeze(['standard', 'standard', 'standard', 'strong', 'strong'] as const)
 })
 
+/**
+ * The lowest tier a class may route to, whatever the policy, prefer-local or a
+ * minTier hint say (only a lower maxTier beats it). `search` explores the repo
+ * with tools, and small local models return confident but low-recall results
+ * there — a partial answer that never trips failure escalation. `read-digest`
+ * stays local-friendly: its content is preloaded, not searched for.
+ */
+export const CLASS_FLOOR: Readonly<Partial<Record<TaskClass, Tier>>> = Object.freeze({
+  search: 'cheap'
+})
+
 export const DEFAULT_ROUTER_CONFIDENCE_THRESHOLD = 0.6
 
 /**

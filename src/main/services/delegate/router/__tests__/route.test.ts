@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { DecisionAnswer, DecisionResult } from '../../../../../shared/decision/types'
 import {
+  CLASS_FLOOR,
   ROUTING_POLICY,
   TASK_CLASSES,
   TIERS,
@@ -21,7 +22,7 @@ import {
   profileQuestionsFor
 } from '../profileQuestions'
 import { RouteError, qualifies, routeDelegate } from '../route'
-import { clampTier, policyTier, tierDown, tierUp } from '../routingPolicy'
+import { clampTier, policyTier, tierDown, tierIndex, tierUp } from '../routingPolicy'
 import type { ModelCapabilities, PreloadManifest, RouteInput } from '../types'
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -124,10 +125,13 @@ describe('routing policy', () => {
       const expected = EXPECTED[cls][complexity - 1]
       it(`${cls} × ${complexity} → ${expected}`, async () => {
         expect(policyTier(cls, complexity)).toBe(expected)
-        // And end-to-end: a full ladder, no clamps, no bump.
+        // And end-to-end: a full ladder, no clamps, no bump — only a class floor lifts it.
         const decision = await routeDelegate(input(), deps(jev(answers(cls, complexity))))
         expect(decision.baseTier).toBe(expected)
-        expect(decision.tier).toBe(expected)
+        const floor = CLASS_FLOOR[cls]
+        expect(decision.tier).toBe(
+          floor && tierIndex(floor) > tierIndex(expected) ? floor : expected
+        )
       })
     }
   }
@@ -290,6 +294,46 @@ describe('budget clamp and prefer-local', () => {
       })
     )
     expect(d.tier).toBe('cheap')
+  })
+})
+
+// ── Class floor ─────────────────────────────────────────────────────────────
+
+describe('class floor (search)', () => {
+  it('keeps search off local even with prefer-local on', async () => {
+    const d = await routeDelegate(
+      input({ config: { preferLocal: true } as RouteInput['config'] }),
+      deps(jev(answers('search', 1)))
+    )
+    expect(d.tier).toBe('cheap')
+    expect(d.model).toBe('openrouter:google/gemini-flash')
+    expect(d.reasons).toContain('search floor → cheap')
+    expect(d.reasons).not.toContain('prefer-local: a local model qualifies → local')
+  })
+
+  it('read-digest stays local-friendly', async () => {
+    const d = await routeDelegate(
+      input({ config: { preferLocal: true } as RouteInput['config'] }),
+      deps(jev(answers('read-digest', 1)))
+    )
+    expect(d.tier).toBe('local')
+  })
+
+  it('a maxTier: local hint still forces a local search', async () => {
+    const d = await routeDelegate(
+      input({ hints: { maxTier: 'local' } }),
+      deps(jev(answers('search', 1)))
+    )
+    expect(d.tier).toBe('local')
+  })
+
+  it('never strands a search when only local models can run', async () => {
+    const d = await routeDelegate(
+      input(),
+      deps(jev(answers('search', 1)), { runnable: (id) => id.startsWith('ollama:') })
+    )
+    expect(d.tier).toBe('local')
+    expect(d.reasons).not.toContain('search floor → cheap')
   })
 })
 
