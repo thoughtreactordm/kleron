@@ -273,12 +273,18 @@ export const SETTINGS_DEFAULTS: SettingsSchema = {
   'openrouter.title': 'Kleron',
   'vercelGateway.apiKey': '',
   'vercelGateway.baseUrl': 'https://ai-gateway.vercel.sh/v1',
+  'typesafe.apiKey': '',
   'kimi.apiKey': '',
   'kimi.baseUrl': 'https://api.moonshot.cn/v1',
   'antigravity.overrideIdeVersion': '',
   'antigravity.turnTimeoutMs': 120_000,
   'antigravity.backgroundWaitMaxSeconds': 900,
   'secrets.allowPlaintextFallback': true,
+
+  // Decision service
+  'decision.transports': ['vercel-gateway', 'typesafe', 'openrouter'],
+  'decision.model': 'jev-latest',
+  'decision.timeoutMs': 1500,
 
   // Ouro
   'ouro.maxIterations': 10,

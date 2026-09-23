@@ -1150,6 +1150,30 @@ const SEARCH_REGISTRY: SearchableEntry[] = [
     description: 'Vercel AI Gateway API base URL https://ai-gateway.vercel.sh/v1'
   },
   {
+    id: 'typesafe.apiKey',
+    section: 'ai',
+    label: 'TypeSafe API Key',
+    description: 'TypeSafe Jev decision model API key encrypted keyring secret provider'
+  },
+  {
+    id: 'decision.transports',
+    section: 'ai',
+    label: 'Decision Transport Order',
+    description: 'Jev decision service transport order TypeSafe Vercel OpenRouter router'
+  },
+  {
+    id: 'decision.model',
+    section: 'ai',
+    label: 'Decision Model',
+    description: 'Jev decision model id jev-latest router'
+  },
+  {
+    id: 'decision.timeoutMs',
+    section: 'ai',
+    label: 'Decision Timeout (ms)',
+    description: 'Jev decision service per-transport timeout milliseconds router fallback'
+  },
+  {
     id: 'kimi.apiKey',
     section: 'ai',
     label: 'Kimi API Key',

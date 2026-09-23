@@ -6,6 +6,7 @@ import type { DynamicTimerConfig } from '../wellbeing'
 import type { TerminalShellId } from '../terminalShell'
 import type { PreviewBuildConfig } from '../previewConfig'
 import type { KanbanCardDensity, WorkstreamNumberingModel } from '../kanban'
+import type { DecisionTransportId } from '../decision/types'
 
 // ── Tailwind palette unions ────────────────────────────────────────────────
 
@@ -562,6 +563,8 @@ export interface SettingsSchema {
   'vercelGateway.apiKey': string
   /** Vercel AI Gateway base URL */
   'vercelGateway.baseUrl': string
+  /** TypeSafe API key for the Jev decision model (encrypted at rest) */
+  'typesafe.apiKey': string
   /** Moonshot / Kimi API key (encrypted at rest) */
   'kimi.apiKey': string
   /** Moonshot API base URL (cn default; use https://api.moonshot.ai/v1 for intl) */
@@ -582,6 +585,14 @@ export interface SettingsSchema {
    * provider API keys as prefixed plaintext in settings.json. Off → refuse to save.
    */
   'secrets.allowPlaintextFallback': boolean
+
+  // Decision service (WS23-2) — Jev typed decisions via TypeSafe / Vercel / OpenRouter
+  /** Transport order; only transports with a key are tried */
+  'decision.transports': DecisionTransportId[]
+  /** Logical decision model id, mapped per transport */
+  'decision.model': string
+  /** Per-transport-attempt timeout (ms) */
+  'decision.timeoutMs': number
 
   // Wellbeing
   /** Master toggle — all wellbeing features are disabled when false */

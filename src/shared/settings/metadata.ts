@@ -1653,6 +1653,41 @@ export const SETTINGS_METADATA: readonly SettingMetadata[] = [
     group: 'ai'
   },
   {
+    key: 'typesafe.apiKey',
+    valueType: 'string',
+    default: '',
+    description:
+      'TypeSafe API key for the Jev decision model (DecisionService). Stored encrypted via the OS keyring when available; never shown back in the UI.',
+    group: 'ai',
+    secret: true
+  },
+  {
+    key: 'decision.transports',
+    valueType: 'string[]',
+    default: ['vercel-gateway', 'typesafe', 'openrouter'],
+    description:
+      'Order in which decision transports are tried (typesafe, vercel-gateway, openrouter). Only transports with an API key are used; the first to answer wins.',
+    group: 'ai'
+  },
+  {
+    key: 'decision.model',
+    valueType: 'string',
+    default: 'jev-latest',
+    description: "Decision model id, mapped to each transport's own id for Jev",
+    group: 'ai'
+  },
+  {
+    key: 'decision.timeoutMs',
+    valueType: 'number',
+    default: 1500,
+    min: 250,
+    max: 60_000,
+    step: 250,
+    description:
+      'Timeout for one decision transport attempt. After it, the next transport is tried and then the consumer falls back (the router uses its heuristic).',
+    group: 'ai'
+  },
+  {
     key: 'kimi.apiKey',
     valueType: 'string',
     default: '',

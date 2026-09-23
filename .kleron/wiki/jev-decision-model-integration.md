@@ -68,6 +68,8 @@ OpenRouter `GET /models` omits Jev entirely (only `/models/typesafe/jev-1.13/end
 Main process, **electron-free core** (vitest-reachable — see [[vitest-no-electron-stub]]), thin electron wrapper for secrets/settings. **Not** an `HttpProvider`: it has no stream, no tools, no `TurnEmitter`, and a different response contract. It *may* reuse the provider resolvers for base URL + auth headers.
 
 > ⚠️ WS23-1 found that the score/noul shapes below don't match any transport's wire contract, and the 1500 ms timeout default is too tight for observed latency. See **WS23-1 findings** before implementing.
+>
+> **As built (WS23-2):** `src/shared/decision/types.ts` is the source of truth and adopts the WS23-1 normalization: score takes `levels: string[]` and answers `{ score, level, probabilities?, confidence? }`, noul answers `{ probability }`, and choice `probabilities` is optional. Decisions made: **`decision.timeoutMs` stays 1500** (a late decision is worth less than the heuristic), and **the default order is Vercel first**: `['vercel-gateway','typesafe','openrouter']`. `DecisionError` also carries `aborted` and `http`. Bad questions throw `RangeError`, and oversize state throws `DecisionError('oversize')`, both before any call. An invalid answer is recorded as that transport's cause and the walk falls through to the next transport, so consumers only need to catch `DecisionUnavailableError`. The circuit breaker is WS23-3.
 
 ```ts
 // src/shared/decision/types.ts

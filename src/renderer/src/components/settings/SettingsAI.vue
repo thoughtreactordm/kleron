@@ -244,6 +244,102 @@
     </SettingsSection>
 
     <SettingsSection
+      label="Decisions (Jev)"
+      description="TypeSafe's Jev model answers typed questions (choice / score / yes-no) for features such as delegate routing. The first transport with a key that answers in time wins."
+    >
+      <UCard>
+        <div class="space-y-4">
+          <div v-show="vis('typesafe.apiKey')">
+            <label class="block type-item-title mb-1">TypeSafe API Key</label>
+            <SecretInput secret-key="typesafe.apiKey" />
+            <p class="text-xs text-muted mt-1">
+              For calling TypeSafe directly. Vercel AI Gateway and OpenRouter reuse their keys
+              above. Never shown back after save.
+            </p>
+          </div>
+          <div v-show="vis('decision.transports')">
+            <label class="block type-item-title mb-1">Transport Order</label>
+            <div class="space-y-1">
+              <div
+                v-for="(row, i) in decisionTransportRows"
+                :key="row.id"
+                class="flex items-center gap-2"
+              >
+                <USwitch
+                  :model-value="row.enabled"
+                  size="sm"
+                  @update:model-value="toggleDecisionTransport(row.id, $event)"
+                />
+                <span
+                  class="text-sm flex-1"
+                  :class="row.enabled ? '' : 'text-muted'"
+                >
+                  {{ row.label }}
+                </span>
+                <UBadge
+                  :color="row.keyed ? 'success' : 'neutral'"
+                  variant="subtle"
+                  size="sm"
+                >
+                  {{ row.keyed ? 'Key set' : 'No key' }}
+                </UBadge>
+                <UButton
+                  icon="i-lucide-arrow-up"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  aria-label="Move up"
+                  :disabled="!row.enabled || i === 0"
+                  @click="moveDecisionTransport(row.id, -1)"
+                />
+                <UButton
+                  icon="i-lucide-arrow-down"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  aria-label="Move down"
+                  :disabled="!row.enabled || i === decisionTransports.length - 1"
+                  @click="moveDecisionTransport(row.id, 1)"
+                />
+              </div>
+            </div>
+            <p class="text-xs text-muted mt-1">
+              Tried top to bottom. Transports without a key are skipped.
+            </p>
+          </div>
+          <div v-show="vis('decision.timeoutMs')">
+            <label class="block type-item-title mb-1">Timeout (ms)</label>
+            <UInput
+              :model-value="decisionTimeoutMs"
+              type="number"
+              size="sm"
+              :min="250"
+              :max="60000"
+              :step="250"
+              class="w-40"
+              @update:model-value="setDecisionTimeoutMs($event)"
+            />
+            <p class="text-xs text-muted mt-1">
+              How long one transport gets to answer. Jev is often fast (~250 ms) but sometimes takes
+              5–18 s. A decision that is late is worth less than a local fallback. Default: 1500
+            </p>
+          </div>
+          <div v-show="vis('decision.model')">
+            <label class="block type-item-title mb-1">Model</label>
+            <UInput
+              :model-value="settingsStore.get('decision.model') as string"
+              size="sm"
+              placeholder="jev-latest"
+              class="w-60"
+              @update:model-value="settingsStore.set('decision.model', $event)"
+            />
+            <p class="text-xs text-muted mt-1">Default: jev-latest</p>
+          </div>
+        </div>
+      </UCard>
+    </SettingsSection>
+
+    <SettingsSection
       label="Kimi"
       description="Direct Moonshot API. API key is stored encrypted via the OS keyring when available."
     >
@@ -356,7 +452,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
-import type { SecretsStatus } from '@shared/settings/secrets'
+import type { SecretSettingKey, SecretsStatus } from '@shared/settings/secrets'
+import { DECISION_TRANSPORT_IDS, type DecisionTransportId } from '@shared/decision/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
 import SecretInput from './SecretInput.vue'
@@ -406,6 +503,53 @@ function setNumCtx(value: string | number): void {
   const n = Math.round(Number(value))
   if (!Number.isFinite(n)) return
   settingsStore.set('ollama.numCtx', Math.min(131072, Math.max(2048, n)))
+}
+
+const DECISION_TRANSPORT_META: Record<
+  DecisionTransportId,
+  { label: string; secretKey: SecretSettingKey }
+> = {
+  typesafe: { label: 'TypeSafe (direct)', secretKey: 'typesafe.apiKey' },
+  'vercel-gateway': { label: 'Vercel AI Gateway', secretKey: 'vercelGateway.apiKey' },
+  openrouter: { label: 'OpenRouter', secretKey: 'openrouter.apiKey' }
+}
+
+const decisionTransports = computed(
+  () => (settingsStore.get('decision.transports') as DecisionTransportId[]) ?? []
+)
+
+// Enabled transports in their configured order, then the disabled ones.
+const decisionTransportRows = computed(() => {
+  const enabled = decisionTransports.value.filter((id) => id in DECISION_TRANSPORT_META)
+  const disabled = DECISION_TRANSPORT_IDS.filter((id) => !enabled.includes(id))
+  return [...enabled, ...disabled].map((id) => ({
+    id,
+    label: DECISION_TRANSPORT_META[id].label,
+    enabled: enabled.includes(id),
+    keyed: secretsStatus.value?.configured[DECISION_TRANSPORT_META[id].secretKey] === true
+  }))
+})
+
+function toggleDecisionTransport(id: DecisionTransportId, on: boolean): void {
+  const current = decisionTransports.value.filter((t) => t !== id)
+  settingsStore.set('decision.transports', on ? [...current, id] : current)
+}
+
+function moveDecisionTransport(id: DecisionTransportId, delta: -1 | 1): void {
+  const next = [...decisionTransports.value]
+  const from = next.indexOf(id)
+  const to = from + delta
+  if (from < 0 || to < 0 || to >= next.length) return
+  ;[next[from], next[to]] = [next[to], next[from]]
+  settingsStore.set('decision.transports', next)
+}
+
+const decisionTimeoutMs = computed(() => settingsStore.get('decision.timeoutMs') as number)
+
+function setDecisionTimeoutMs(value: string | number): void {
+  const n = Math.round(Number(value))
+  if (!Number.isFinite(n)) return
+  settingsStore.set('decision.timeoutMs', Math.min(60_000, Math.max(250, n)))
 }
 
 const antigravityTurnTimeoutMs = computed(

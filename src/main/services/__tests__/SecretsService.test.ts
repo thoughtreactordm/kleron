@@ -59,6 +59,7 @@ describe('SecretsService', () => {
     expect(secrets.status().configured).toMatchObject({
       'openrouter.apiKey': false,
       'vercelGateway.apiKey': true,
+      'typesafe.apiKey': false,
       'kimi.apiKey': false
     })
   })

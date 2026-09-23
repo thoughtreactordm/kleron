@@ -71,6 +71,7 @@ export class SecretsService {
       configured: {
         'openrouter.apiKey': this.isConfigured('openrouter.apiKey'),
         'vercelGateway.apiKey': this.isConfigured('vercelGateway.apiKey'),
+        'typesafe.apiKey': this.isConfigured('typesafe.apiKey'),
         'kimi.apiKey': this.isConfigured('kimi.apiKey')
       }
     }
