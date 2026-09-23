@@ -1,0 +1,390 @@
+{
+  "transport": "vercel-gateway",
+  "probedAt": "2026-09-23T21:01:03.773Z",
+  "keyed": true,
+  "model": "typesafe-ai/jev",
+  "request": {
+    "url": "https://ai-gateway.vercel.sh/v4/ai/evaluation-model",
+    "headers": {
+      "Authorization": "Bearer <key>",
+      "ai-gateway-protocol-version": "0.0.1",
+      "ai-gateway-auth-method": "api-key",
+      "ai-evaluation-model-specification-version": "4",
+      "ai-model-id": "typesafe-ai/jev"
+    },
+    "body": {
+      "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+      "questions": {
+        "taskClass": {
+          "type": "choice",
+          "instructions": "What kind of work is this delegated task?",
+          "criteria": {
+            "read-digest": "Summarize or extract from files/docs that are already provided",
+            "search": "Locate code, symbols, or facts across the repository",
+            "codegen": "Write new code or edit existing code",
+            "review": "Critique or analyze code, a diff, or a design",
+            "writing": "Produce prose: docs, specs, commit or PR text",
+            "reasoning": "Multi-step judgment: design, debugging, planning"
+          }
+        },
+        "complexity": {
+          "type": "score",
+          "instructions": "How demanding is this task for a model?",
+          "criteria": [
+            "Trivial, mechanical",
+            "Simple, well-specified",
+            "Moderate, some judgment",
+            "Hard, subtle or cross-cutting",
+            "Expert-level, ambiguous or high-stakes"
+          ]
+        },
+        "needsWrite": {
+          "type": "boolean",
+          "instructions": "The task requires modifying or creating files."
+        },
+        "needsVision": {
+          "type": "boolean",
+          "instructions": "The task involves images or screenshots."
+        }
+      }
+    }
+  },
+  "variantsTried": [],
+  "success": {
+    "ok": true,
+    "status": 200,
+    "ms": 372,
+    "headers": {
+      "content-type": "application/json",
+      "x-vercel-id": "<scrubbed>"
+    },
+    "body": {
+      "answers": {
+        "taskClass": {
+          "type": "choice",
+          "choice": "read-digest",
+          "probabilities": {
+            "reasoning": 0,
+            "review": 0,
+            "writing": 0,
+            "read-digest": 1,
+            "codegen": 0,
+            "search": 0
+          }
+        },
+        "complexity": {
+          "type": "score",
+          "score": 1.03,
+          "probabilities": {
+            "0": 0.04,
+            "1": 0.9,
+            "2": 0.06,
+            "3": 0,
+            "4": 0
+          }
+        },
+        "needsWrite": {
+          "type": "boolean",
+          "probability": 0.03
+        },
+        "needsVision": {
+          "type": "boolean",
+          "probability": 0.02
+        }
+      },
+      "rounding": {
+        "probabilityDecimals": 2,
+        "scoreDecimals": 2
+      },
+      "usage": {
+        "inputTokens": 584,
+        "outputTokens": 120
+      },
+      "warnings": [],
+      "providerMetadata": {
+        "typesafe": {
+          "confidence": {
+            "taskClass": 1,
+            "complexity": 0.91
+          }
+        },
+        "gateway": {
+          "routing": {
+            "originalModelId": "typesafe-ai/jev",
+            "resolvedProvider": "typesafe-ai",
+            "fallbacksAvailable": [],
+            "planningReasoning": "System credentials planned for: typesafe-ai. Total execution order: typesafe-ai(system)",
+            "canonicalSlug": "typesafe-ai/jev",
+            "finalProvider": "typesafe-ai",
+            "modelAttemptCount": 1,
+            "modelAttempts": [
+              {
+                "canonicalSlug": "typesafe-ai/jev",
+                "success": true,
+                "providerAttemptCount": 1,
+                "providerAttempts": [
+                  {
+                    "provider": "typesafe-ai",
+                    "credentialType": "system",
+                    "success": true,
+                    "startTime": 1790197264048,
+                    "endTime": 1790197264200,
+                    "statusCode": 200
+                  }
+                ]
+              }
+            ],
+            "totalProviderAttemptCount": 1
+          },
+          "cost": "0",
+          "marketCost": "0.000024528",
+          "surchargeCost": "0",
+          "gatewayCost": "0",
+          "generationId": "<scrubbed>"
+        }
+      }
+    }
+  },
+  "errors": {
+    "badKey": {
+      "request": {
+        "url": "https://ai-gateway.vercel.sh/v4/ai/evaluation-model",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "ai-gateway-protocol-version": "0.0.1",
+          "ai-gateway-auth-method": "api-key",
+          "ai-evaluation-model-specification-version": "4",
+          "ai-model-id": "typesafe-ai/jev"
+        },
+        "body": {
+          "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "boolean",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "boolean",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 401,
+      "ms": 68,
+      "headers": {
+        "content-type": "application/json",
+        "x-vercel-id": "<scrubbed>"
+      },
+      "body": {
+        "error": {
+          "message": "Authentication failed. Create an API key and set in AI_GATEWAY_API_KEY environment variable: https://vercel.com/d?to=%2F%5Bteam%5D%2F%7E%2Fai-gateway%2Fapi-keys%3FshowCreateKeyModal",
+          "type": "authentication_error"
+        }
+      }
+    },
+    "oversizeState": {
+      "request": {
+        "url": "https://ai-gateway.vercel.sh/v4/ai/evaluation-model",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "ai-gateway-protocol-version": "0.0.1",
+          "ai-gateway-auth-method": "api-key",
+          "ai-evaluation-model-specification-version": "4",
+          "ai-model-id": "typesafe-ai/jev"
+        },
+        "body": {
+          "state": "<900000 chars>",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "boolean",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "boolean",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 503,
+      "ms": 549,
+      "headers": {
+        "content-type": "application/json",
+        "x-vercel-id": "<scrubbed>"
+      },
+      "body": {
+        "error": {
+          "message": "Service temporarily unavailable. Please try again shortly.",
+          "type": "service_unavailable_error",
+          "param": {
+            "error": "Service temporarily unavailable. Please try again shortly.",
+            "type": "service_unavailable_error",
+            "statusCode": 503
+          }
+        },
+        "providerMetadata": {
+          "gateway": {
+            "routing": {
+              "originalModelId": "typesafe-ai/jev",
+              "resolvedProvider": "typesafe-ai",
+              "fallbacksAvailable": [],
+              "canonicalSlug": "typesafe-ai/jev",
+              "modelAttemptCount": 1,
+              "modelAttempts": [
+                {
+                  "canonicalSlug": "typesafe-ai/jev",
+                  "success": false,
+                  "providerAttemptCount": 1,
+                  "providerAttempts": [
+                    {
+                      "provider": "typesafe-ai",
+                      "credentialType": "system",
+                      "success": false,
+                      "error": "Service temporarily unavailable",
+                      "startTime": 1790197264592,
+                      "endTime": 1790197264773,
+                      "statusCode": 503
+                    }
+                  ]
+                }
+              ],
+              "totalProviderAttemptCount": 1
+            },
+            "generationId": "<scrubbed>"
+          }
+        }
+      }
+    },
+    "unknownModel": {
+      "request": {
+        "url": "https://ai-gateway.vercel.sh/v4/ai/evaluation-model",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "ai-gateway-protocol-version": "0.0.1",
+          "ai-gateway-auth-method": "api-key",
+          "ai-evaluation-model-specification-version": "4",
+          "ai-model-id": "typesafe-ai/jev-does-not-exist"
+        },
+        "body": {
+          "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "boolean",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "boolean",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 404,
+      "ms": 54,
+      "headers": {
+        "content-type": "application/json",
+        "x-vercel-id": "<scrubbed>"
+      },
+      "body": {
+        "error": {
+          "message": "Model 'typesafe-ai/jev-does-not-exist' not found",
+          "type": "model_not_found",
+          "param": {
+            "modelId": "typesafe-ai/jev-does-not-exist"
+          }
+        }
+      }
+    }
+  },
+  "latency": {
+    "runs": 10,
+    "failures": 0,
+    "p50Ms": 336,
+    "p95Ms": 18503,
+    "samplesMs": [
+      9485,
+      255,
+      11304,
+      366,
+      336,
+      247,
+      18503,
+      14245,
+      256,
+      251
+    ]
+  }
+}

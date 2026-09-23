@@ -55,9 +55,9 @@ Several questions per call, all evaluated against the same state. **Limits:** st
 
 | Transport | Endpoint | Auth | Contract status |
 |---|---|---|---|
-| TypeSafe direct | `POST https://api.typesafe.ai/v1/systemone` body `{ state, model: 'jev-latest', questions }` → `{ model, answers, usage }` | new secret `typesafe.apiKey` | Documented (LiteLLM pass-through docs) |
-| Vercel AI Gateway | `POST https://ai-gateway.vercel.sh/v4/ai/evaluation-model` body `{ state, questions }` + model header | `vercelGateway.apiKey` (WS11-8) | Documented at headline level; **model slug + header names need confirming** |
-| OpenRouter | `POST /api/v1/chat/completions` with `model: 'typesafe/jev-1.13'` and (per OpenAI-compat gateways) `response_format: { type: 'questions', questions }` → answers in the assistant message | `openrouter.apiKey` (existing) | **Unverified.** Endpoint metadata confirms `modality: text->decisions`, `supported_parameters: []`, `supports_tool_choice: all` — needs a live probe (WS23-1) |
+| TypeSafe direct | `POST https://api.typesafe.ai/v1/systemone` body `{ state, model: 'jev-latest', questions }` → `{ model, answers, usage }` | `Authorization: Bearer <key>` · new secret `typesafe.apiKey` | **Verified live** (keyed run 2026-09-23) + typesafe-sdk 0.7.1 OpenAPI models. Answer shapes **differ from `DecisionAnswer`** (see WS23-1 findings). ⚠️ **p50 7.4 s** |
+| Vercel AI Gateway | `POST https://ai-gateway.vercel.sh/v4/ai/evaluation-model` body `{ state, questions }`, model id `typesafe-ai/jev` in header `ai-model-id` | `Authorization: Bearer <key>` + `ai-gateway-protocol-version: 0.0.1`, `ai-gateway-auth-method: api-key`, `ai-evaluation-model-specification-version: 4` · `vercelGateway.apiKey` (WS11-8) | **Verified live** (keyed run 2026-09-23). Uses the AI SDK **`boolean`** type, not `noul`. p50 336 ms but bimodal (p95 18.5 s) |
+| OpenRouter | **`POST https://openrouter.ai/api/alpha/decisions`** (note: *not* under `/api/v1`) body `{ state, model: 'typesafe/jev-1.13', questions }` → `{ id, model, provider, answers, usage: { input_tokens, output_tokens, cost } }` | `Authorization: Bearer <key>` · `openrouter.apiKey` (existing) | **Verified live** (keyed run 2026-09-23; chat/completions returns 400 naming this route). TypeSafe-native shapes; `model` echoes `typesafe/jev-1.13-20260917`, `provider: 'TypeSafe'`. ⚠️ **p50 7.1 s** |
 
 OpenRouter `GET /models` omits Jev entirely (only `/models/typesafe/jev-1.13/endpoints` lists it), and `parseOpenRouterModelRow` drops non-text outputs by design. **Leave both alone** — Jev never enters the chat catalog; the decision transport addresses it by a fixed id.
 
@@ -66,6 +66,8 @@ OpenRouter `GET /models` omits Jev entirely (only `/models/typesafe/jev-1.13/end
 ## Layer 1 — DecisionService
 
 Main process, **electron-free core** (vitest-reachable — see [[vitest-no-electron-stub]]), thin electron wrapper for secrets/settings. **Not** an `HttpProvider`: it has no stream, no tools, no `TurnEmitter`, and a different response contract. It *may* reuse the provider resolvers for base URL + auth headers.
+
+> ⚠️ WS23-1 found that the score/noul shapes below don't match any transport's wire contract, and the 1500 ms timeout default is too tight for observed latency. See **WS23-1 findings** before implementing.
 
 ```ts
 // src/shared/decision/types.ts
@@ -302,15 +304,70 @@ Parallelization notes: 2/4/5/6 can run concurrently after 1 (disjoint files exce
 
 ## Open items / risks
 
-- **OpenRouter Jev contract is unverified** (WS23-1 gates WS23-3's OpenRouter half). If OpenRouter only exposes a tool-choice routing mode, adapt the transport; the DecisionService interface doesn't change.
-- **Vercel Gateway Jev model slug/headers** — confirm in WS23-1.
+- ~~OpenRouter Jev contract / Vercel slug + headers~~ — **resolved by WS23-1** (see findings).
+- **Wire shapes differ from the spec's `DecisionAnswer` union** on every transport; WS23-2 adopts the normalization in WS23-1 findings.
 - **Codex / Cursor cost reporting** — may be unavailable; budgets undercount (flagged `cost_unknown`).
 - **Privacy:** routing sends the task prompt (not preloaded contents) to a cloud decision transport. Acceptable because it's opt-in twice (router enabled + a transport key). No key → heuristic, fully local.
-- **Latency target:** decision overhead p50 < 500 ms, hard cap = `decision.timeoutMs`; short-circuit skips it entirely when the roster is trivially determined.
+- **Latency target:** decision overhead p50 < 500 ms, hard cap = `decision.timeoutMs`; short-circuit skips it entirely when the roster is trivially determined. ⚠️ **Not met today:** WS23-1 measured TypeSafe's backend as bimodal (~230 ms vs 5–18 s) on all three transports. The timeout default, transport order, and breaker rules need a decision in WS23-2.
 - **Guidance drift:** orchestrators habitually pass `model`; the router-aware guidance must steer toward omitting it or the router never fires.
+
+## WS23-1 findings (2026-09-23)
+
+Probe: `scripts/spike-jev-probe.mjs` (throwaway). Fixtures: `src/main/services/decision/__tests__/fixtures/{typesafe,vercel-gateway,openrouter}.json` (keys, request/generation/user ids scrubbed). All three come from **keyed runs**. The first OpenRouter run hit chat/completions and got a 400 naming the real route (`/api/alpha/decisions`), which the probe now targets.
+
+All three transports agree on the answers: `read-digest` with p = 1.0, complexity level index 1 at p = 0.9, and both yes/no answers ≈ 0.03.
+
+### Contract mismatches — WS23-2/3 must fix these before building
+
+The spec's `DecisionQuestion` / `DecisionAnswer` union above is **wrong on every transport**. TypeSafe and OpenRouter share one native shape; Vercel uses the AI SDK v4 shape:
+
+| | Spec (above) | TypeSafe + OpenRouter | Vercel AI Gateway (AI SDK v4) |
+|---|---|---|---|
+| score input | `rubric: { level: desc }` | `criteria: [desc, …]` (ordered array, level = index from **0**, 1–10 levels) | same |
+| yes/no type | `noul` | `noul` (OpenRouter: `instructions` required; `criteria`, if sent, needs both `true` and `false`) | **`boolean`** |
+| choice answer | `{ choice, probabilities, confidence }` | same ✓ (OpenRouter: `confidence`/`probabilities` optional) | `{ choice, probabilities }`. Confidence only in **`providerMetadata.typesafe.confidence[questionId]`** |
+| score answer | `{ level, position?, confidence? }` | `{ score: float, confidence, legend: { "0": desc }, probabilities: { "0": p } }`. `score` = probability-weighted mean, **fractional** | `{ score: 1.03, probabilities }`. Confidence in `providerMetadata.typesafe.confidence` |
+| yes/no answer | `{ probability }` | **`{ noul: p }`** | `{ probability: p }` |
+| usage / cost | `{ inputTokens, outputTokens }` | `{ input_tokens, output_tokens }` (+ OpenRouter `cost`: number, `2.4528e-05` for 584 tokens) | `{ inputTokens, outputTokens }`; cost in `providerMetadata.gateway.cost` / `marketCost` (**strings**) |
+
+Recommended normalization. It lives in the transports, so `DecisionService`'s interface stays stable:
+- **Question input:** `score` takes an ordered `levels: string[]`. The `complexity` rubric becomes a 5-element array; the consumer maps index `i` → complexity `i + 1`. Each transport serializes it as `criteria`. Vercel serializes `noul` → `boolean`.
+- **Score answer:** `{ type: 'score'; score: number /* fractional, 0-based */; level: number /* Math.round(score) */; probabilities?: Record<string, number>; confidence?: number }`. Validation checks `0 ≤ score ≤ levels.length − 1`.
+- **Confidence:** the Vercel transport lifts `providerMetadata.typesafe.confidence[id]` onto the choice/score answer. If it's absent, fall back to `max(probabilities)`.
+- **Yes/no answer:** TypeSafe/OpenRouter `noul` and Vercel `probability` → `{ type: 'noul'; probability }`.
+- **Cost:** OpenRouter `usage.cost` (number); Vercel `Number(providerMetadata.gateway.cost)` — `"0"` in the probe, with `marketCost` `"0.000024528"`, so bill on `marketCost` if `cost` stays 0. TypeSafe direct returns no cost; use pricing × `input_tokens`.
+
+### Error shapes (live)
+
+| Case | TypeSafe | Vercel | OpenRouter |
+|---|---|---|---|
+| bad key | 401 `{ detail: { error_type: 'authentication_error', message } }` | 401 `{ error: { message, type: 'authentication_error' } }` | 401 `{ error: { message: 'Missing Authentication header', code } }` (a *wrong* key reads as *missing*) |
+| oversize state | 400 `{ detail: { error_type: 'max_tokens_exceeded' } }` | ⚠️ **503 `service_unavailable_error`**: the gateway masks the size error as an outage | 400 `{ error: { message: 'HTTP 400: {"detail":{"error_type":"max_tokens_exceeded"}}', code } }`: the upstream body is **stringified inside `message`** |
+| unknown model | 400 `{ detail: { error_type: 'api_usage_error', message: 'Unknown model: …' } }` | 404 `{ error: { type: 'model_not_found', param: { modelId } } }` | 400 `{ error: { message: 'Model … does not exist', code } }` (fast, ~50 ms) |
+| wrong endpoint | — | — | 400 `…is a decisions model and cannot be used with the chat/completions endpoint. Use the /api/alpha/decisions endpoint instead.` |
+
+The Vercel 503-on-oversize case matters. The circuit breaker would read a too-big request as a transport outage and open. **`DecisionService` must enforce the state budget client-side** (the truncation helper, ~24k tokens) before sending, never rely on the server's size error, and must not count a 400 or `max_tokens_exceeded` toward the breaker.
+
+### Latency — ⚠️ breaks the 1500 ms default
+
+| Transport | p50 | p95 | Samples (ms, 10 calls) |
+|---|---|---|---|
+| TypeSafe direct | **7 409** | 15 409 | 6776 5796 5677 7409 10814 **232** 10662 15409 10689 10383 |
+| Vercel Gateway | 336 | **18 503** | 9485 **255** 11304 **366 336 247** 18503 14245 **256 251** |
+| OpenRouter | **7 065** | 12 572 | 8170 12572 **234** 8957 9195 8430 7065 **228** 5570 4061 |
+
+Both are **bimodal**: a fast mode of ~250 ms, which matches the spec's "~0.4 s", and a slow mode of 6–18 s. Vercel's own routing metadata shows the upstream call on a fast request taking ~150 ms, so the slow mode is queueing or cold start at TypeSafe, not network. OpenRouter shows the same pattern (fast mode ~230 ms), which confirms that **the slowness is TypeSafe's, whichever transport sits in front**. TypeSafe direct also took 12.7 s just to return the bad-key 401, which points to slowness at TypeSafe's edge rather than in the model. With `decision.timeoutMs = 1500`, roughly **80–90 % of TypeSafe-direct and OpenRouter calls and 50 % of Vercel calls would time out**, so the router would mostly run on the heuristic profiler.
+
+Implications for WS23-2/3 (a user decision, not settled here):
+- Keep the timeout short. The heuristic fallback is designed for exactly this case, and a slow decision is worse than a heuristic one. But **don't count timeouts toward the circuit breaker**, or it stays permanently open.
+- Default the transport order to **Vercel first** until TypeSafe direct's latency is understood. Re-probe at a different time of day; this was one run from one location.
+- Consider a background warm-up ping when the router is enabled.
 
 ## Sources
 
+- `typesafe-sdk` 0.7.1 (PyPI) `_schemas/models.py`: generated OpenAPI wire models for `/v1/systemone` (WS23-1)
+- `@ai-sdk/gateway` 4.0.90 `GatewayEvaluationModel` + `@ai-sdk/provider` `EvaluationModelV4*` types: Vercel headers and answer schema (WS23-1)
+- Vercel `GET https://ai-gateway.vercel.sh/v1/models`: `typesafe-ai/jev`, `type: evaluation`, 32k context (probed 2026-09-23)
 - OpenRouter endpoint metadata: `GET https://openrouter.ai/api/v1/models/typesafe/jev-1.13/endpoints` (probed 2026-09-23)
 - [LiteLLM — TypeSafe pass-through](https://docs.litellm.ai/docs/pass_through/typesafe) (request/response JSON)
 - [Pydantic AI — TypeSafe (Jev)](https://pydantic.dev/docs/ai/models/typesafe/) (limits, question types, confidence)

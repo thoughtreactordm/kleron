@@ -1,0 +1,308 @@
+{
+  "transport": "openrouter",
+  "probedAt": "2026-09-23T21:05:08.482Z",
+  "keyed": true,
+  "model": "typesafe/jev-1.13",
+  "request": {
+    "url": "https://openrouter.ai/api/alpha/decisions",
+    "headers": {
+      "Authorization": "Bearer <key>",
+      "HTTP-Referer": "https://github.com/kleron",
+      "X-Title": "Kleron WS23-1 probe"
+    },
+    "body": {
+      "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+      "model": "typesafe/jev-1.13",
+      "questions": {
+        "taskClass": {
+          "type": "choice",
+          "instructions": "What kind of work is this delegated task?",
+          "criteria": {
+            "read-digest": "Summarize or extract from files/docs that are already provided",
+            "search": "Locate code, symbols, or facts across the repository",
+            "codegen": "Write new code or edit existing code",
+            "review": "Critique or analyze code, a diff, or a design",
+            "writing": "Produce prose: docs, specs, commit or PR text",
+            "reasoning": "Multi-step judgment: design, debugging, planning"
+          }
+        },
+        "complexity": {
+          "type": "score",
+          "instructions": "How demanding is this task for a model?",
+          "criteria": [
+            "Trivial, mechanical",
+            "Simple, well-specified",
+            "Moderate, some judgment",
+            "Hard, subtle or cross-cutting",
+            "Expert-level, ambiguous or high-stakes"
+          ]
+        },
+        "needsWrite": {
+          "type": "noul",
+          "instructions": "The task requires modifying or creating files."
+        },
+        "needsVision": {
+          "type": "noul",
+          "instructions": "The task involves images or screenshots."
+        }
+      }
+    }
+  },
+  "success": {
+    "ok": true,
+    "status": 200,
+    "ms": 375,
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "model": "typesafe/jev-1.13-20260917",
+      "answers": {
+        "taskClass": {
+          "type": "choice",
+          "choice": "read-digest",
+          "probabilities": {
+            "review": 0,
+            "read-digest": 1,
+            "codegen": 0,
+            "search": 0,
+            "writing": 0,
+            "reasoning": 0
+          },
+          "confidence": 1
+        },
+        "complexity": {
+          "type": "score",
+          "score": 1.01,
+          "legend": {
+            "0": "Trivial, mechanical",
+            "1": "Simple, well-specified",
+            "2": "Moderate, some judgment",
+            "3": "Hard, subtle or cross-cutting",
+            "4": "Expert-level, ambiguous or high-stakes"
+          },
+          "probabilities": {
+            "0": 0.04,
+            "1": 0.91,
+            "2": 0.05,
+            "3": 0,
+            "4": 0
+          },
+          "confidence": 0.92
+        },
+        "needsWrite": {
+          "type": "noul",
+          "noul": 0.03
+        },
+        "needsVision": {
+          "type": "noul",
+          "noul": 0.02
+        }
+      },
+      "usage": {
+        "input_tokens": 584,
+        "output_tokens": 120,
+        "cost": 0.000024528
+      },
+      "id": "<scrubbed>",
+      "provider": "TypeSafe"
+    }
+  },
+  "errors": {
+    "badKey": {
+      "request": {
+        "url": "https://openrouter.ai/api/alpha/decisions",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "HTTP-Referer": "https://github.com/kleron",
+          "X-Title": "Kleron WS23-1 probe"
+        },
+        "body": {
+          "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+          "model": "typesafe/jev-1.13",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "noul",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "noul",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 401,
+      "ms": 59,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "error": {
+          "message": "Missing Authentication header",
+          "code": 401
+        }
+      }
+    },
+    "oversizeState": {
+      "request": {
+        "url": "https://openrouter.ai/api/alpha/decisions",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "HTTP-Referer": "https://github.com/kleron",
+          "X-Title": "Kleron WS23-1 probe"
+        },
+        "body": {
+          "state": "<900000 chars>",
+          "model": "typesafe/jev-1.13",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "noul",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "noul",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 400,
+      "ms": 7720,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "error": {
+          "message": "HTTP 400: {\"detail\":{\"error_type\":\"max_tokens_exceeded\"}}",
+          "code": 400
+        }
+      }
+    },
+    "unknownModel": {
+      "request": {
+        "url": "https://openrouter.ai/api/alpha/decisions",
+        "headers": {
+          "Authorization": "Bearer <key>",
+          "HTTP-Referer": "https://github.com/kleron",
+          "X-Title": "Kleron WS23-1 probe"
+        },
+        "body": {
+          "state": "Delegated task: Summarize the public API of src/main/services/SecretsService.ts\nand list every method that touches Electron safeStorage. Do not modify files.\n\nPreloaded: src/main/services/SecretsService.ts (6.1 KB)",
+          "model": "typesafe/jev-does-not-exist",
+          "questions": {
+            "taskClass": {
+              "type": "choice",
+              "instructions": "What kind of work is this delegated task?",
+              "criteria": {
+                "read-digest": "Summarize or extract from files/docs that are already provided",
+                "search": "Locate code, symbols, or facts across the repository",
+                "codegen": "Write new code or edit existing code",
+                "review": "Critique or analyze code, a diff, or a design",
+                "writing": "Produce prose: docs, specs, commit or PR text",
+                "reasoning": "Multi-step judgment: design, debugging, planning"
+              }
+            },
+            "complexity": {
+              "type": "score",
+              "instructions": "How demanding is this task for a model?",
+              "criteria": [
+                "Trivial, mechanical",
+                "Simple, well-specified",
+                "Moderate, some judgment",
+                "Hard, subtle or cross-cutting",
+                "Expert-level, ambiguous or high-stakes"
+              ]
+            },
+            "needsWrite": {
+              "type": "noul",
+              "instructions": "The task requires modifying or creating files."
+            },
+            "needsVision": {
+              "type": "noul",
+              "instructions": "The task involves images or screenshots."
+            }
+          }
+        }
+      },
+      "ok": false,
+      "status": 400,
+      "ms": 50,
+      "headers": {
+        "content-type": "application/json"
+      },
+      "body": {
+        "error": {
+          "message": "Model typesafe/jev-does-not-exist does not exist",
+          "code": 400
+        }
+      }
+    }
+  },
+  "latency": {
+    "runs": 10,
+    "failures": 0,
+    "p50Ms": 7065,
+    "p95Ms": 12572,
+    "samplesMs": [
+      8170,
+      12572,
+      234,
+      8957,
+      9195,
+      8430,
+      7065,
+      228,
+      5570,
+      4061
+    ]
+  }
+}
