@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import fs from 'fs'
 import path from 'path'
 import {
@@ -7,6 +7,13 @@ import {
   getShellSpawnConfig,
   resolveExecutable
 } from '../shells'
+
+// These exercise real shell discovery: listAvailableShells() probes each
+// candidate by spawning it with --version, so a single test can run for
+// seconds. Under the full suite's parallel load that tips past vitest's 5s
+// default and fails on duration alone — the assertions still hold. Give the
+// file room rather than trading away the real-binary coverage.
+vi.setConfig({ testTimeout: 30_000 })
 
 describe('shells service', () => {
   it('listAvailableShells returns at least one available shell with a default', () => {
