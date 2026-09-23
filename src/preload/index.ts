@@ -407,6 +407,11 @@ const api = {
       ipcRenderer.removeListener('secrets:changed', handler)
     }
   },
+  // Jev decisions (WS23-3): one sample decision, all transports in order or just one.
+  decisionTest: (transport?: import('../shared/decision/types').DecisionTransportId) =>
+    ipcRenderer.invoke('decision:test', transport) as Promise<
+      import('../shared/decision/types').DecisionTestOutcome
+    >,
 
   // MCP library (configured servers available to agents)
   mcpLibraryList: () =>

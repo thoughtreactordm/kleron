@@ -7,6 +7,7 @@ import { registerStoreHandlers } from './ipc/storeHandlers'
 import { registerGitHandlers } from './ipc/gitHandlers'
 import { registerSettingsHandlers } from './ipc/settingsHandlers'
 import { registerSecretsHandlers } from './ipc/secretsHandlers'
+import { registerDecisionHandlers } from './ipc/decisionHandlers'
 import { registerOllamaHandlers } from './ipc/ollamaHandlers'
 import { registerHttpAgenticHandlers } from './ipc/httpAgenticHandlers'
 import { registerAntigravityHandlers } from './ipc/antigravityHandlers'
@@ -158,6 +159,7 @@ app.whenReady().then(() => {
   settingsService.watchFile()
   registerSettingsHandlers(() => getMainWindow())
   registerSecretsHandlers()
+  registerDecisionHandlers()
   registerOllamaHandlers()
   registerHttpAgenticHandlers()
   registerAntigravityHandlers()

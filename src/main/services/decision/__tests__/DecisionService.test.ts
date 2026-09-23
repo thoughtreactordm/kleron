@@ -229,6 +229,28 @@ describe('DecisionService', () => {
     await expect(svc.decide({ state: 'x', questions: {} })).rejects.toBeInstanceOf(RangeError)
     expect(t.calls).toHaveLength(0)
   })
+
+  it('reports the transports that failed before the winner', async () => {
+    const typesafe = fakeTransport('typesafe', new DecisionError('auth', 'bad key'))
+    const vercel = fakeTransport('vercel-gateway', GOOD)
+    const result = await service([typesafe, vercel]).decide({ state: 's', questions: QUESTIONS })
+
+    expect(result.transport).toBe('vercel-gateway')
+    expect(result.failed).toEqual([{ transport: 'typesafe', code: 'auth', message: 'bad key' }])
+  })
+
+  it('honors a per-call transport order override', async () => {
+    const typesafe = fakeTransport('typesafe', GOOD)
+    const openrouter = fakeTransport('openrouter', GOOD)
+    const result = await service([typesafe, openrouter]).decide(
+      { state: 's', questions: QUESTIONS },
+      { transports: ['openrouter'] }
+    )
+
+    expect(result.transport).toBe('openrouter')
+    expect(result.failed).toBeUndefined()
+    expect(typesafe.calls).toHaveLength(0)
+  })
 })
 
 describe('truncateState', () => {

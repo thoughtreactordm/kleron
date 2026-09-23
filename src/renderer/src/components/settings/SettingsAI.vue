@@ -284,6 +284,15 @@
                   {{ row.keyed ? 'Key set' : 'No key' }}
                 </UBadge>
                 <UButton
+                  label="Test"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  :loading="decisionTesting === row.id"
+                  :disabled="!row.keyed || (decisionTesting !== null && decisionTesting !== row.id)"
+                  @click="runDecisionTest(row.id)"
+                />
+                <UButton
                   icon="i-lucide-arrow-up"
                   size="xs"
                   color="neutral"
@@ -304,8 +313,46 @@
               </div>
             </div>
             <p class="text-xs text-muted mt-1">
-              Tried top to bottom. Transports without a key are skipped.
+              Tried top to bottom. Transports without a key are skipped. A row's Test checks only
+              that transport, allowing up to 20 s.
             </p>
+            <div class="flex items-center gap-2 mt-3">
+              <UButton
+                label="Test routing"
+                icon="i-lucide-route"
+                size="sm"
+                color="neutral"
+                variant="outline"
+                :loading="decisionTesting === 'all'"
+                :disabled="decisionTesting !== null && decisionTesting !== 'all'"
+                @click="runDecisionTest()"
+              />
+              <span class="text-xs text-muted">
+                Sends one sample decision through the order above with the timeout below, just as a
+                real decision would.
+              </span>
+            </div>
+            <UAlert
+              v-if="decisionTestView"
+              class="mt-3"
+              :color="decisionTestView.ok ? 'success' : 'error'"
+              variant="subtle"
+              :icon="decisionTestView.ok ? 'i-lucide-circle-check' : 'i-lucide-circle-x'"
+              :title="decisionTestView.title"
+              close
+              @update:open="decisionTestResult = null"
+            >
+              <template #description>
+                <ul class="text-xs space-y-0.5">
+                  <li
+                    v-for="line in decisionTestView.lines"
+                    :key="line"
+                  >
+                    {{ line }}
+                  </li>
+                </ul>
+              </template>
+            </UAlert>
           </div>
           <div v-show="vis('decision.timeoutMs')">
             <label class="block type-item-title mb-1">Timeout (ms)</label>
@@ -453,7 +500,12 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useSettingsStore } from '@renderer/stores/settings'
 import { useOllamaModels } from '@renderer/composables/useOllamaModels'
 import type { SecretSettingKey, SecretsStatus } from '@shared/settings/secrets'
-import { DECISION_TRANSPORT_IDS, type DecisionTransportId } from '@shared/decision/types'
+import {
+  DECISION_TRANSPORT_IDS,
+  type DecisionAnswer,
+  type DecisionTestOutcome,
+  type DecisionTransportId
+} from '@shared/decision/types'
 import SettingsSection from './SettingsSection.vue'
 import SettingsOllamaModels from './SettingsOllamaModels.vue'
 import SecretInput from './SecretInput.vue'
@@ -543,6 +595,71 @@ function moveDecisionTransport(id: DecisionTransportId, delta: -1 | 1): void {
   ;[next[from], next[to]] = [next[to], next[from]]
   settingsStore.set('decision.transports', next)
 }
+
+const decisionTesting = ref<DecisionTransportId | 'all' | null>(null)
+const decisionTestResult = ref<{
+  scope: DecisionTransportId | 'all'
+  outcome: DecisionTestOutcome
+} | null>(null)
+
+async function runDecisionTest(transport?: DecisionTransportId): Promise<void> {
+  const scope = transport ?? 'all'
+  decisionTesting.value = scope
+  decisionTestResult.value = null
+  try {
+    decisionTestResult.value = { scope, outcome: await window.api.decisionTest(transport) }
+  } catch (err) {
+    decisionTestResult.value = {
+      scope,
+      outcome: {
+        failures: [],
+        durationMs: 0,
+        error: err instanceof Error ? err.message : String(err)
+      }
+    }
+  } finally {
+    decisionTesting.value = null
+  }
+}
+
+function formatDecisionAnswer(id: string, a: DecisionAnswer): string {
+  if (a.type === 'choice')
+    return `${id}: ${a.choice} (${Math.round(a.confidence * 100)}% confident)`
+  if (a.type === 'score') return `${id}: level ${a.level} (score ${a.score.toFixed(2)})`
+  return `${id}: ${Math.round(a.probability * 100)}% yes`
+}
+
+const decisionTestView = computed(() => {
+  const test = decisionTestResult.value
+  if (!test) return null
+  const { outcome, scope } = test
+  const label = (id: DecisionTransportId): string => DECISION_TRANSPORT_META[id].label
+  const failureLines = outcome.failures.map(
+    (f) => `${label(f.transport)} failed (${f.code}): ${f.message}`
+  )
+  const r = outcome.result
+  if (!r) {
+    return {
+      ok: false,
+      title: scope === 'all' ? 'No transport answered' : `${label(scope)} did not answer`,
+      lines: outcome.error ? [outcome.error, ...failureLines] : failureLines
+    }
+  }
+  return {
+    ok: true,
+    title: `Answered by ${label(r.transport)} in ${r.durationMs} ms (model ${r.model})`,
+    lines: [
+      ...failureLines,
+      ...Object.entries(r.answers).map(([id, a]) => formatDecisionAnswer(id, a)),
+      [
+        r.usage ? `${r.usage.inputTokens} input tokens` : null,
+        r.costUsd !== undefined ? `$${r.costUsd.toFixed(6)}` : 'cost not reported'
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    ]
+  }
+})
 
 const decisionTimeoutMs = computed(() => settingsStore.get('decision.timeoutMs') as number)
 

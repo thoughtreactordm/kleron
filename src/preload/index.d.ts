@@ -215,6 +215,10 @@ declare global {
       onSecretsChanged: (
         callback: (status: import('../shared/settings/secrets').SecretsStatus) => void
       ) => () => void
+      // Jev decisions (WS23-3)
+      decisionTest: (
+        transport?: import('../shared/decision/types').DecisionTransportId
+      ) => Promise<import('../shared/decision/types').DecisionTestOutcome>
       // MCP library (configured servers available to agents)
       mcpLibraryList: () => Promise<import('../shared/mcpRegistry').McpLibraryResult>
       // Appearance IPC (WS-B-1)

@@ -80,6 +80,11 @@ export class DecisionService {
     return this.availableTransports().length > 0
   }
 
+  /** Close every breaker — a key changed, or the user asked to try now. */
+  resetBreakers(): void {
+    this.breakers.clear()
+  }
+
   /**
    * Throws:
    * - RangeError — malformed questions (programming error), before any call.
@@ -88,8 +93,14 @@ export class DecisionService {
    * - DecisionError('aborted') — the caller's signal fired.
    * - DecisionUnavailableError — no transport returned valid answers; carries
    *   each attempt's DecisionError.
+   *
+   * `opts.transports` overrides the configured order for this call only
+   * (the settings test pins one transport this way).
    */
-  async decide(req: DecisionRequest): Promise<DecisionResult> {
+  async decide(
+    req: DecisionRequest,
+    opts: { transports?: readonly DecisionTransportId[] } = {}
+  ): Promise<DecisionResult> {
     assertValidQuestions(req.questions)
     const state = serializeState(req.state)
     const tokens = estimateTokens(state)
@@ -101,7 +112,9 @@ export class DecisionService {
     }
     if (req.signal?.aborted) throw abortedError()
 
-    const config = this.getConfig()
+    const config = opts.transports
+      ? { ...this.getConfig(), transports: opts.transports }
+      : this.getConfig()
     const timeoutMs = req.timeoutMs ?? config.timeoutMs
     const causes: Array<{ transport: DecisionTransportId; error: DecisionError }> = []
 
@@ -134,7 +147,16 @@ export class DecisionService {
           model: res.model,
           ...(res.usage ? { usage: res.usage } : {}),
           ...(res.costUsd !== undefined ? { costUsd: res.costUsd } : {}),
-          durationMs: this.now() - started
+          durationMs: this.now() - started,
+          ...(causes.length > 0
+            ? {
+                failed: causes.map((c) => ({
+                  transport: c.transport,
+                  code: c.error.code,
+                  message: c.error.message
+                }))
+              }
+            : {})
         }
       } catch (err) {
         const error = toDecisionError(err, transport.id)

@@ -82,4 +82,25 @@ export interface DecisionResult {
   usage?: { inputTokens: number; outputTokens: number }
   costUsd?: number
   durationMs: number
+  /** Transports tried and failed before this one answered (omitted when none). */
+  failed?: DecisionTransportFailure[]
+}
+
+export interface DecisionTransportFailure {
+  transport: DecisionTransportId
+  /** A main-side DecisionErrorCode (`auth`, `timeout`, `circuit-open`, …). */
+  code: string
+  message: string
+}
+
+/** Outcome of the Settings → Decisions test (`decision:test` IPC). */
+export interface DecisionTestOutcome {
+  /** Present when some transport answered. */
+  result?: DecisionResult
+  /** Why each transport before the winner (or all of them) failed, in order tried. */
+  failures: DecisionTransportFailure[]
+  /** Set when the test failed before any transport ran (e.g. none has a key). */
+  error?: string
+  /** Wall-clock for the whole walk, failures included. */
+  durationMs: number
 }

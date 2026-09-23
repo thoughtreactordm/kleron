@@ -3,9 +3,13 @@ import { broadcast } from '../services/windowBroadcast'
 import { assertSecretKey } from '../services/SecretsService'
 import { getSecretsService } from '../services/secretsHost'
 import { invalidateAllCatalogs } from '../adapters/http-agentic/providers/catalogCache'
+import { getDecisionService } from '../services/decision'
 import type { SecretsStatus } from '../../shared/settings/secrets'
 
 function pushStatus(): void {
+  // A new key deserves a fresh chance: don't leave its decision transport
+  // skipped by a breaker the old (bad) key tripped.
+  getDecisionService().resetBreakers()
   const status: SecretsStatus = getSecretsService().status()
   broadcast('secrets:changed', status)
 }
