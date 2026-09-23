@@ -2,9 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ShortcutAction } from '@shared/shortcuts'
 import type { WidgetManifest } from '@shared/widgets'
 import {
+  buildMovableEntries,
   buildPanelCatalog,
   EDITOR_ORDER,
   panelSurfaceWidgets,
+  type MovablePanel,
   type PanelCatalogInput
 } from '../usePanelCatalog'
 
@@ -172,5 +174,69 @@ describe('panelSurfaceWidgets', () => {
       ['todo', 'Todo'],
       ['notes', 'Scratch']
     ])
+  })
+})
+
+describe('buildMovableEntries', () => {
+  function docked(id: string, overrides: Partial<MovablePanel> = {}): MovablePanel {
+    return {
+      id,
+      title: id,
+      groupId: 'g-other',
+      source: 'with x',
+      movable: true,
+      poppedOut: false,
+      ...overrides
+    }
+  }
+  const ids = (panels: MovablePanel[], mru: string[] = []): string[] =>
+    buildMovableEntries({ groupId: 'g-here', panels, mru, move: vi.fn() }).map((e) => e.id)
+
+  it('lists multi-instance panels docked in other groups', () => {
+    expect(ids([docked('terminal'), docked('editor-2'), docked('chat:c1')])).toEqual([
+      'terminal',
+      'editor-2',
+      'chat:c1'
+    ])
+  })
+
+  it('excludes panels in this group, non-movable, and popped out', () => {
+    expect(
+      ids([
+        docked('terminal', { groupId: 'g-here' }),
+        docked('chat:zone', { movable: false }),
+        docked('editor-3', { poppedOut: true }),
+        docked('wiki-1')
+      ])
+    ).toEqual(['wiki-1'])
+  })
+
+  it('excludes singletons, widgets and timers (their Open rows already cover them)', () => {
+    expect(
+      ids([docked('explorer'), docked('widget:todo'), docked('timer-abc'), docked('media-1')])
+    ).toEqual(['media-1'])
+  })
+
+  it('sorts most-recently-active first, unseen panels last in dock order', () => {
+    expect(
+      ids(
+        [docked('terminal'), docked('editor-1'), docked('wiki-1'), docked('chat:c1')],
+        ['wiki-1', 'explorer', 'terminal']
+      )
+    ).toEqual(['wiki-1', 'terminal', 'editor-1', 'chat:c1'])
+  })
+
+  it('carries the live title, kind icon and source; selecting moves that panel', () => {
+    const move = vi.fn()
+    const [entry] = buildMovableEntries({
+      groupId: 'g-here',
+      panels: [docked('editor-2', { title: 'auth.ts', source: 'Left edge' })],
+      mru: [],
+      move
+    })
+    expect(entry).toMatchObject({ label: 'auth.ts', source: 'Left edge' })
+    expect(entry.icon).toMatch(/^i-/)
+    entry.spawn()
+    expect(move).toHaveBeenCalledWith('editor-2')
   })
 })

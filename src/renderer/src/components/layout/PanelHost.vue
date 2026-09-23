@@ -273,6 +273,7 @@ function onReady(event: DockviewReadyEvent): void {
   // Safety net: ensure a chat-zone occupant in Chat Mode if the chat panel was
   // removed programmatically. Editor Mode has no chat zone, so this does nothing.
   event.api.onDidRemovePanel((removed) => {
+    layout.forgetPanel(removed.id)
     if (
       panelKind(removed.id) === 'chat' &&
       workspaceMode.value === 'chat' &&

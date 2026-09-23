@@ -1,12 +1,12 @@
 import { computed, ref, toValue, type ComputedRef, type MaybeRefOrGetter } from 'vue'
-import type { DockviewGroupPanel } from 'dockview-core'
+import type { DockviewGroupPanel, IDockviewPanel } from 'dockview-core'
 import { PANEL_METADATA } from '@shared/panels'
 import type { ShortcutAction } from '@shared/shortcuts'
 import { widgetHasPanelSurface, type WidgetManifest } from '@shared/widgets'
-import { widgetPanelId } from '@shared/panelId'
+import { panelKind, widgetPanelId } from '@shared/panelId'
 import type { DynamicTimerConfig } from '@shared/wellbeing'
 import { useSettingsStore } from '@renderer/stores/settings'
-import { dockviewApi, useLayoutStore } from '@renderer/stores/layout'
+import { dockviewApi, panelCapabilitiesFor, useLayoutStore } from '@renderer/stores/layout'
 import { useWidgetStore } from '@renderer/stores/widgets'
 import { useChatStore } from '@renderer/stores/chat'
 import { useShortcuts } from './useShortcuts'
@@ -190,6 +190,70 @@ export function buildPanelCatalog(input: PanelCatalogInput): PanelCatalogEntry[]
 }
 
 // ---------------------------------------------------------------------------
+// "Move here" — live instances docked elsewhere (D13)
+// ---------------------------------------------------------------------------
+
+/** A docked panel as seen by the "Move here" section. */
+export interface MovablePanel {
+  id: string
+  /** Live tab title (`panel.api.title`). */
+  title: string
+  groupId: string
+  /** Where it lives now: "Left edge", "with auth.ts", … */
+  source: string
+  /** `panelCapabilities(role, mode).movable`. */
+  movable: boolean
+  poppedOut: boolean
+}
+
+export interface MovableEntry {
+  id: string
+  label: string
+  icon: string
+  source: string
+  spawn: () => void
+}
+
+export interface MovableInput {
+  groupId: string
+  panels: MovablePanel[]
+  /** Most-recently-active panel ids, newest first. */
+  mru: string[]
+  move: (panelId: string) => void
+}
+
+/**
+ * Multi-instance panels docked in other groups, MRU-first. Singletons, widgets
+ * and timers are left out — their D5 `Open` rows already bring them here.
+ * Never numbered, so it can't shift 1–9 (D6).
+ */
+export function buildMovableEntries(input: MovableInput): MovableEntry[] {
+  const rank = (id: string): number => {
+    const i = input.mru.indexOf(id)
+    return i === -1 ? input.mru.length : i
+  }
+  return input.panels
+    .filter((p) => {
+      const meta = PANEL_METADATA[panelKind(p.id)]
+      return (
+        !!meta?.multiInstance &&
+        !meta.internal &&
+        p.groupId !== input.groupId &&
+        p.movable &&
+        !p.poppedOut
+      )
+    })
+    .sort((a, b) => rank(a.id) - rank(b.id))
+    .map((p) => ({
+      id: p.id,
+      label: p.title,
+      icon: PANEL_METADATA[panelKind(p.id)].icon,
+      source: p.source,
+      spawn: () => input.move(p.id)
+    }))
+}
+
+// ---------------------------------------------------------------------------
 // Live composable
 // ---------------------------------------------------------------------------
 
@@ -204,8 +268,29 @@ export interface CatalogContainerApi {
   getPanel?: (id: string) => CatalogPanel | undefined
 }
 
+const EDGE_LABELS: Record<string, string> = {
+  left: 'Left edge',
+  right: 'Right edge',
+  top: 'Top edge',
+  bottom: 'Bottom edge'
+}
+
+/** Where a docked panel lives now: its edge side, else "with <front tab>". */
+function sourceLabel(panel: IDockviewPanel): string {
+  const group = panel.group
+  const location = group?.api.location
+  if (location?.type === 'edge') return EDGE_LABELS[location.position] ?? 'Edge'
+  const front =
+    group?.activePanel && group.activePanel !== panel
+      ? group.activePanel
+      : group?.panels.find((p) => p !== panel)
+  return front ? `with ${front.api.title ?? front.id}` : 'alone'
+}
+
 export interface PanelCatalog {
   entries: ComputedRef<PanelCatalogEntry[]>
+  /** "Move here" rows (D13) — separate so they never take a 1–9 number. */
+  movable: ComputedRef<MovableEntry[]>
   /**
    * Re-read open state. Dockview's panel list isn't reactive, so call this when
    * the picker opens — otherwise `Open` badges reflect the last read.
@@ -315,8 +400,28 @@ export function usePanelCatalog(
     })
   })
 
+  const movable = computed(() => {
+    void version.value
+    const api = dockviewApi.value
+    if (!api) return []
+    return buildMovableEntries({
+      groupId: toValue(groupId),
+      panels: api.panels.map((panel) => ({
+        id: panel.id,
+        title: panel.api.title ?? panel.id,
+        groupId: panel.group?.id ?? '',
+        source: sourceLabel(panel),
+        movable: panelCapabilitiesFor(api, panel.id).movable,
+        poppedOut: layout.isPoppedOut(panel.id) || panel.group?.api.location.type === 'popout'
+      })),
+      mru: layout.panelMru,
+      move: (panelId) => layout.movePanelToGroup(panelId, toValue(groupId))
+    })
+  })
+
   return {
     entries,
+    movable,
     refresh: () => {
       version.value++
     }

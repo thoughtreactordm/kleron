@@ -64,6 +64,11 @@
 
               <template #item-trailing="{ item: raw }">
                 <span class="flex items-center gap-1.5 shrink-0">
+                  <UIcon
+                    v-if="pickerItem(raw).move"
+                    name="i-lucide-move-down-left"
+                    class="size-3.5 text-dimmed"
+                  />
                   <UBadge
                     v-if="pickerItem(raw).openState !== 'closed'"
                     :label="pickerItem(raw).openState === 'here' ? 'Open · here' : 'Open'"
@@ -102,6 +107,7 @@
                     <UKbd value="1" />–<UKbd value="9" />
                     <span>quick pick</span>
                   </span>
+                  <span v-if="hiddenMovable > 0">search for all open panels</span>
                   <span class="flex items-center gap-1">
                     <UKbd value="arrowup" />
                     <UKbd value="arrowdown" />
@@ -128,6 +134,7 @@ import { useLayoutStore } from '@renderer/stores/layout'
 import {
   usePanelCatalog,
   type CatalogContainerApi,
+  type MovableEntry,
   type PanelCatalogEntry,
   type PanelCatalogKind,
   type PanelOpenState
@@ -149,6 +156,8 @@ interface PanelPickerItem extends CommandPaletteItem {
   openState: PanelOpenState
   shortcutKbds: string[]
   keywords: string
+  /** A D13 "Move here" row — an existing instance, not a catalog entry. */
+  move?: boolean
 }
 
 const props = defineProps<{
@@ -169,7 +178,7 @@ const thisGroup = (): NonNullable<ContainerApi['groups']>[number] | undefined =>
 
 const isEdgeGroup = computed(() => thisGroup()?.api?.location?.type === 'edge')
 
-const { entries, refresh } = usePanelCatalog(
+const { entries, movable, refresh } = usePanelCatalog(
   () => props.params?.containerApi,
   () => props.params.group.id
 )
@@ -209,13 +218,39 @@ const GROUPS: Array<{ kind: PanelCatalogKind; label: string }> = [
 /** Slot items come back as the base palette item type. */
 const pickerItem = (item: CommandPaletteItem): PanelPickerItem => item as PanelPickerItem
 
-function pick(entry: PanelCatalogEntry): void {
+/** D13 — rows shown with an empty query; search reaches every eligible panel. */
+const MOVE_HERE_LIMIT = 5
+
+function pick(entry: PanelCatalogEntry | MovableEntry): void {
   open.value = false
   entry.spawn()
 }
 
-const groups = computed<CommandPaletteGroup[]>(() =>
-  GROUPS.map(({ kind, label }) => ({
+const hiddenMovable = computed(() =>
+  searching.value ? 0 : Math.max(0, movable.value.length - MOVE_HERE_LIMIT)
+)
+
+const moveHereGroup = computed<CommandPaletteGroup>(() => ({
+  id: 'move',
+  label: 'Move here',
+  items: (searching.value
+    ? movable.value
+    : movable.value.slice(0, MOVE_HERE_LIMIT)
+  ).map<PanelPickerItem>((entry) => ({
+    id: entry.id,
+    label: entry.label,
+    icon: entry.icon,
+    suffix: entry.source,
+    keywords: 'Move here',
+    openState: 'closed',
+    shortcutKbds: [],
+    move: true,
+    onSelect: () => pick(entry)
+  }))
+}))
+
+const groups = computed<CommandPaletteGroup[]>(() => {
+  const catalog = GROUPS.map<CommandPaletteGroup>(({ kind, label }) => ({
     id: kind,
     label,
     items: entries.value
@@ -233,8 +268,11 @@ const groups = computed<CommandPaletteGroup[]>(() =>
         shortcutKbds: entry.shortcut ? bindingToKbds(entry.shortcut) : [],
         onSelect: () => pick(entry)
       }))
-  })).filter((group) => group.items.length > 0)
-)
+  }))
+  // D13 — between Editors and Panels; unnumbered, so 1–9 never shift.
+  catalog.splice(1, 0, moveHereGroup.value)
+  return catalog.filter((group) => !!group.items?.length)
+})
 
 /** D6 — a bare 1–9 on an empty query picks that entry; the digit never reaches the input. */
 function onQuickPick(e: KeyboardEvent): void {

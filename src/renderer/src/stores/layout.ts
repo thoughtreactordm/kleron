@@ -134,6 +134,14 @@ export function panelCapabilitiesFor(api: DockviewApi, panelId: string): PanelCa
   return panelCapabilities(roleForPanel(api, panelId), workspaceMode.value)
 }
 
+const PANEL_MRU_CAP = 50
+
+/** Move `id` to the front of an MRU list, capped at `cap` entries. */
+export function touchMru(list: string[], id: string, cap = PANEL_MRU_CAP): string[] {
+  if (list[0] === id) return list
+  return [id, ...list.filter((p) => p !== id)].slice(0, cap)
+}
+
 /** Hide the chat-zone group's header so its occupant reads as a fixed zone. */
 function lockChatZone(api: DockviewApi): void {
   const group = chatZoneGroup(api)
@@ -564,8 +572,16 @@ export const useLayoutStore = defineStore('layout', () => {
   // chat shortcuts target" and which panel gets the visible focus treatment.
   // PanelHost feeds `onDidActivePanelChange` here; nothing else writes it.
   const activePanelId = ref<string | null>(null)
+  // Most-recently-active panel ids, newest first — orders the picker's "Move
+  // here" rows (panel picker D13). In-memory only; never persisted.
+  const panelMru = ref<string[]>([])
   function setActivePanel(id: string | null): void {
     activePanelId.value = id
+    if (id) panelMru.value = touchMru(panelMru.value, id)
+  }
+  /** PanelHost feeds `onDidRemovePanel` here so closed panels leave the MRU. */
+  function forgetPanel(id: string): void {
+    if (panelMru.value.includes(id)) panelMru.value = panelMru.value.filter((p) => p !== id)
   }
   /** True when the visibly active Dockview panel is a chat conversation panel. */
   const activePanelIsChat = computed(() => panelKind(activePanelId.value ?? '') === 'chat')
@@ -1630,6 +1646,8 @@ export const useLayoutStore = defineStore('layout', () => {
     activePanelIsChat,
     activeChatConversationId,
     setActivePanel,
+    panelMru,
+    forgetPanel,
     isBuiltInPreset,
     customPresetNames,
     poppedOutPanels,
