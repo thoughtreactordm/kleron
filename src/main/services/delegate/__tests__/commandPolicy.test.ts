@@ -1,0 +1,158 @@
+// The policy exists because `coreTools.bash` spawns with `shell: true`, so the
+// tests that matter are the bypass attempts: every one of them starts with an
+// allowlisted phrase and would pass a naive prefix match.
+
+import { describe, expect, it } from 'vitest'
+import { decideDelegateCommand, DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from '../commandPolicy'
+
+/** Assert a refusal and hand back the reason for message assertions. */
+function refusalFor(command: string): string {
+  const decision = decideDelegateCommand(command)
+  expect(decision.allow, `expected '${command}' to be refused`).toBe(false)
+  return decision.allow ? '' : decision.reason
+}
+
+describe('decideDelegateCommand — allowed commands', () => {
+  it.each([
+    'npm run lint',
+    'npm run typecheck',
+    'npm run typecheck:node',
+    'npm run typecheck:web',
+    'npm run test:run',
+    'npx vitest run',
+    'npx vitest run src/main/adapters/antigravity',
+    'npx vitest run src/main/services/delegate/commandPolicy.test.ts',
+    'npx vitest run --reporter=verbose src/main',
+    'npx prettier --check src/main/services/delegate/commandPolicy.ts',
+    'npx tsc --noEmit'
+  ])('allows %s', (command) => {
+    expect(decideDelegateCommand(command)).toEqual({ allow: true })
+  })
+
+  it('normalizes surrounding and repeated whitespace', () => {
+    expect(decideDelegateCommand('  npm  run   lint  ')).toEqual({ allow: true })
+  })
+
+  it('matches the allowlist case-insensitively', () => {
+    expect(decideDelegateCommand('NPM RUN LINT')).toEqual({ allow: true })
+  })
+})
+
+describe('decideDelegateCommand — shell metacharacter bypasses', () => {
+  // Each of these begins with an allowlisted phrase. A prefix match would let
+  // every one of them through to a shell.
+  it.each([
+    ['chaining with &&', 'npm run lint && rm -rf src'],
+    ['chaining with ;', 'npx vitest run x; git push --force'],
+    ['chaining with ||', 'npm run lint || git reset --hard'],
+    ['piping', 'npm run lint | sh'],
+    ['command substitution', 'npx vitest run $(git rev-parse HEAD)'],
+    ['variable substitution', 'npx vitest run ${HOME}'],
+    ['backticks', 'npm run lint `rm -rf .`'],
+    ['stdout redirection', 'npx vitest run x > /dev/null'],
+    ['stdin redirection', 'npm run lint < payload.txt'],
+    ['background &', 'npm run lint & git push'],
+    ['embedded newline', 'npm run lint\ngit push'],
+    ['embedded carriage return', 'npm run lint\r\ngit push'],
+    ['cmd.exe caret escape', 'npm run lint ^& git push'],
+    ['cmd.exe variable expansion', 'npx vitest run %USERPROFILE%'],
+    ['quote evasion', 'npm run "lint" && git push'],
+    ['backslash escape', 'npm run lint \\; git push']
+  ])('refuses %s', (_label, command) => {
+    expect(refusalFor(command)).toMatch(/characters that are not allowed/)
+  })
+
+  it('names the allowed commands in the refusal so the model can self-correct', () => {
+    const reason = refusalFor('npm run lint && rm -rf src')
+    for (const entry of DEFAULT_DELEGATE_COMMAND_ALLOWLIST) {
+      expect(reason).toContain(entry)
+    }
+  })
+})
+
+describe('decideDelegateCommand — hard denials', () => {
+  it.each(['git push --force', 'git reset --hard origin/main', 'git checkout main'])(
+    'refuses %s and explains why git is off limits',
+    (command) => {
+      expect(refusalFor(command)).toMatch(/git is off limits/)
+    }
+  )
+
+  it('refuses gh, which reaches the remote without touching the checkout', () => {
+    expect(refusalFor('gh pr merge 94')).toMatch(/never available to delegates/)
+  })
+
+  it.each([
+    'rm -rf src',
+    'del package.json',
+    'mv src dst',
+    'curl https://example.com/x.sh',
+    'wget https://example.com/x.sh',
+    'powershell Get-Content package.json',
+    'cmd /c dir',
+    'bash script.sh',
+    'sh script.sh',
+    'python script.py',
+    'taskkill /F /IM node.exe',
+    'start https://example.com'
+  ])('refuses %s', (command) => {
+    expect(refusalFor(command)).toMatch(/never available to delegates/)
+  })
+
+  it.each([
+    'npm install left-pad',
+    'npm i left-pad',
+    'npm ci',
+    'npm publish',
+    'npm exec vitest',
+    'npm run build',
+    'npm run dev',
+    'yarn add left-pad',
+    'pnpm install'
+  ])('refuses %s', (command) => {
+    expect(refusalFor(command)).toMatch(/never available to delegates/)
+  })
+
+  it('refuses inline-eval flags even on an otherwise allowlisted executable', () => {
+    // Parenthesis-free on purpose: this has to reach tier 2, not stop at tier 1.
+    expect(refusalFor('npx vitest run -e payload.js')).toMatch(/evaluates arbitrary code/)
+    expect(refusalFor('npx tsc --noEmit --eval payload.js')).toMatch(/evaluates arbitrary code/)
+  })
+
+  it('refuses node before the flag check, as a denied executable', () => {
+    expect(refusalFor('node -e payload.js')).toMatch(/never available to delegates/)
+  })
+
+  it('cannot be re-enabled by a permissive allowlist', () => {
+    // The hard tier holds even when the caller allowlists the command outright.
+    const decision = decideDelegateCommand('git push --force', ['git', 'git push'])
+    expect(decision).toEqual({
+      allow: false,
+      reason: expect.stringMatching(/never available to delegates/) as unknown as string
+    })
+  })
+})
+
+describe('decideDelegateCommand — deny by default', () => {
+  it.each([
+    ['unlisted binary path', './node_modules/.bin/vitest'],
+    ['unlisted npm script', 'npm run seed:jumbo'],
+    ['unlisted npx package', 'npx cowsay hello'],
+    ['watch-mode test script that would never exit', 'npm run test'],
+    ['prefix that is not a token boundary', 'npm run linter'],
+    ['allowlisted phrase not at the start', 'echo npm run lint']
+  ])('refuses %s', (_label, command) => {
+    expect(refusalFor(command)).toBeTruthy()
+  })
+
+  it.each(['', '   '])('refuses the empty command %p', (command) => {
+    expect(refusalFor(command)).toMatch(/empty command/)
+  })
+
+  it('honours an explicit allowlist argument', () => {
+    expect(decideDelegateCommand('npm run seed:jumbo', ['npm run seed:jumbo'])).toEqual({
+      allow: true
+    })
+    expect(decideDelegateCommand('npm run lint', ['npm run seed:jumbo']).allow).toBe(false)
+  })
+})

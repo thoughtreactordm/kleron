@@ -24,7 +24,14 @@ import { dispatchToolCall } from '../../adapters/http-agentic/tools/dispatcher'
 import type { ToolCall } from '../../adapters/http-agentic/request'
 import type { ToolResult } from '../../adapters/http-agentic/tools/dispatcher'
 import type { SubagentStep } from '../../../shared/streamEvents'
-import { buildDelegateTools, refuseDelegateTool, WIKI_READ, WIKI_SEARCH } from './toolCatalog'
+import {
+  BASH_TOOL,
+  buildDelegateTools,
+  refuseDelegateTool,
+  WIKI_READ,
+  WIKI_SEARCH
+} from './toolCatalog'
+import { decideDelegateCommand } from './commandPolicy'
 import { parseDelegateId } from './delegateId'
 import { DelegateJobService, type DelegateJobRecord } from './DelegateJobService'
 import { buildRouteRow, getBudgetState } from './routeLog'
@@ -106,8 +113,12 @@ function delegateAllowBash(): boolean {
  * unknown tools) after the catalog guard refuses anything the delegate may not
  * call — a small model can name `bash` from its priors even when it was never
  * advertised.
+ *
+ * Exported for the enforcement test: `./commandPolicy` being correct in
+ * isolation proves nothing unless this dispatcher actually consults it before
+ * reaching `dispatchToolCall`.
  */
-function makeRunTool(
+export function makeRunTool(
   cwd: string,
   signal: AbortSignal,
   allowBash: boolean
@@ -121,6 +132,13 @@ function makeRunTool(
       input = call.function.arguments ? JSON.parse(call.function.arguments) : {}
     } catch {
       return { content: `Invalid JSON arguments for '${name}'.`, isError: true }
+    }
+    // `bash` passes the catalog guard only when the setting is on; the command
+    // itself still has to clear the policy, because `shell: true` means the
+    // string reaches cmd.exe/sh intact (see `./commandPolicy`).
+    if (name === BASH_TOOL) {
+      const decision = decideDelegateCommand(String(input.command ?? ''))
+      if (!decision.allow) return { content: decision.reason, isError: true }
     }
     try {
       if (name === WIKI_READ) {

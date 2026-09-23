@@ -12,11 +12,16 @@
 // held behind an off-by-default setting, because a shell escapes that confinement.
 // Any OTHER mutating core tool added later still stays out until it is listed in
 // `DELEGATE_WRITE_TOOLS` on purpose.
+//
+// Turning that setting on does NOT grant a general shell: the command must also
+// clear `./commandPolicy`, which is deny-by-default. This module decides whether
+// the *tool* is available; that one decides whether the *command* is.
 
 import { CORE_TOOLS } from '../../adapters/http-agentic/tools/coreTools'
 import { MARKER_VERB_TO_TOOL } from '../../adapters/http-agentic/tools/markerVerbTools'
 import type { ToolDefinition } from '../../adapters/http-agentic/request'
 import type { MarkerVerb } from '../../../shared/adapters/markerGrammar'
+import { DEFAULT_DELEGATE_COMMAND_ALLOWLIST } from './commandPolicy'
 
 /** Delegate-private wiki tool names (read-only; not the kleron MCP registry). */
 export const WIKI_READ = 'wiki_read'
@@ -34,7 +39,22 @@ export const DELEGATE_WRITE_TOOLS: ReadonlySet<string> = new Set(['write_file', 
 /** The refusal a delegate sees when it calls `bash` with the setting off. */
 export const BASH_REFUSAL =
   "Tool 'bash' is disabled for delegates. Enable Settings → Runtime Adapter → " +
-  'Delegator → "Allow Shell Commands" to let delegates run commands.'
+  'Delegator → "Allow Shell Commands" to let delegates run allowlisted commands.'
+
+/**
+ * The delegate-facing `bash` description. The setting grants a *governed* shell,
+ * not a general one, so the advertised contract names the allowlist up front.
+ */
+function delegateBashDescription(): string {
+  return (
+    'Run ONE allowlisted verification command in the project directory and return its ' +
+    'combined stdout/stderr and exit code. Allowed: ' +
+    `${DEFAULT_DELEGATE_COMMAND_ALLOWLIST.join(', ')}. ` +
+    'Anything else is refused, including git, package installs, and any command that ' +
+    'chains, pipes, redirects or substitutes (`&&`, `;`, `|`, `$(...)`). Use forward-slash ' +
+    'paths and run one command per call.'
+  )
+}
 
 /** Whether the delegate's catalog includes a given core tool. */
 function isDelegateTool(name: string, mutating: boolean, allowBash: boolean): boolean {
@@ -52,7 +72,14 @@ export function buildDelegateTools(allowBash: boolean): ToolDefinition[] {
     isDelegateTool(t.name, t.mutating, allowBash)
   ).map((t) => ({
     type: 'function',
-    function: { name: t.name, description: t.description, parameters: t.parameters }
+    function: {
+      name: t.name,
+      // The shared core description promises a general shell; for a delegate the
+      // command still has to clear `./commandPolicy`, so advertise the real
+      // contract rather than letting the model discover it through refusals.
+      description: t.name === BASH_TOOL ? delegateBashDescription() : t.description,
+      parameters: t.parameters
+    }
   }))
   tools.push(
     {
@@ -127,6 +154,13 @@ const BASH_TOOL_CLI = 'Bash'
  * from the allowlist still ran `echo hi`, because the user's own settings
  * allowlist still applies. So withholding the shell needs the deny side:
  * `--disallowedTools Bash` removes the tool outright.
+ *
+ * That same additivity is why `./commandPolicy` does NOT reach this brand: a
+ * scoped `Bash(npm run lint:*)` pattern would not subtract anything the user's
+ * own Claude settings already permit, so it would only look like a restriction.
+ * With `allowBash` on, a `claude` delegate's shell is governed by the user's
+ * Claude permissions; the command policy governs `ollama` and `antigravity`,
+ * which run through Kleron's own in-process `bash` tool.
  */
 export function claudeDelegatePermissionArgs(allowBash: boolean): string[] {
   const allowed = allowBash ? [...CLAUDE_ALLOWED_TOOLS, BASH_TOOL_CLI] : CLAUDE_ALLOWED_TOOLS
